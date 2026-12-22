@@ -132,6 +132,7 @@ async function receive(
     case "machine/tell":
       return MachineOps.receive(access, message);
     case "jobs/unanswered":
+    case "jobs/overdue":
       return UnansweredActor.receive(access, message);
     case "link/lost":
     case "link/back":
@@ -653,7 +654,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return noContent();
       }
       case "POST /ended": {
-        const { cut, failed, ran } = Parse.parseEnded(
+        const { cut, failed, crash, ran } = Parse.parseEnded(
           await readObject(request),
         );
         // Its minutes first: a charge that fails answers an error, and the engine tells it again,
@@ -664,17 +665,19 @@ class RunnerQueueDomain extends DurableObject<Env> {
             context.entity.ownerId,
             Minutes.minutesCharge(context.entity.runnerId, machine, ran, true),
           );
-        const moved = storage.transactionSync(() => {
+        const { first, moved } = storage.transactionSync(() => {
           // A container's githostd is gone with it, and so is any job it had taken and not answered:
           // offered again now, with a container booted to take it, rather than left until SILENT_MS
           // fails it ("took it and never answered") and its session is left refused. Once for each
           // container: an end told again must not free what the next container has taken since.
           // The next container's wait to be asked for its work starts now, not when the lease lapsed:
           // the end is heard up to SILENT_BUSY_MS after, and it gets its own GIVE_UP_MS to boot.
-          if (
+          const first =
             RunnerQueue.isCloud(context.entity.kind) &&
             ran !== undefined &&
-            RunnerSql.endedFirst(context.sql, ran.start) &&
+            RunnerSql.endedFirst(context.sql, ran.start);
+          if (
+            first &&
             // A job it was held back from (another size, jobs-ops.ts `resizing`) was never taken, so
             // it isn't released, but it waits all the same: the next container is booted for it too.
             (JobsOps.releaseHeld(context, now) > 0 ||
@@ -683,7 +686,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             BootSql.settle(context.sql);
             BootActor.queueAsk(context, now);
           }
-          return [
+          const moved = [
             // Before the reconcile, which would put them to sleep as if they'd finished.
             ...(cut === undefined
               ? ran === undefined
@@ -702,12 +705,22 @@ class RunnerQueueDomain extends DurableObject<Env> {
               now,
             ).moved,
           ];
+          return { first, moved };
         });
         if (moved.length > 0) LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
-          await MachineOps.noteGone(context, failed === true, now);
-          CodespaceOps.ended(context, now);
+          let again = false;
+          if (first && ran !== undefined && context.entity.kind === "codespace")
+            again = await CodespaceOps.ended(
+              context,
+              { ran, crash, failed: failed === true },
+              now,
+            );
+          else await MachineOps.noteGone(context, failed === true, now);
+          CodespaceOps.isOff(context, now);
           await BootActor.givePlaceBack(context);
+          // Last: its start asks for a place of its own, and is told after its end.
+          if (again) CodespaceOps.again(context);
         }
         return noContent();
       }
@@ -808,7 +821,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
     });
     const context = this.initContext();
     if (context === undefined) return notFound();
-    CodespaceOps.setLocked(context, def.locked, Date.now());
+    if (def.locked !== undefined)
+      CodespaceOps.setLocked(context, def.locked, Date.now());
     // Before the start, which their month's limit can refuse: what they chose stands all the same.
     const standing = CodespaceOps.press(
       context,

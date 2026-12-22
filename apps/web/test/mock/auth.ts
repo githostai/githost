@@ -101,6 +101,7 @@ function ownCodespaces(
       save: null,
       git: null,
       unpushed: null,
+      crashes: [],
       held: null,
       ...rest,
     };

@@ -284,6 +284,8 @@ function change(
       idleMinutes: body.idleMinutes ?? before.idleMinutes,
       retentionMinutes: body.retentionMinutes ?? before.retentionMinutes,
     });
+    if (body.crashesSeen !== undefined)
+      CodespaceSql.putCrashesAway(context.sql, before.id, body.crashesSeen);
     const after = CodespaceOps.requireOwn(access, name);
     if (
       after.expiresAt !== null &&
@@ -330,6 +332,9 @@ function told(context: Account.Context, said: Codespace.Told): void {
         );
       CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
     }
+    // Said once, so it's kept though a newer word of its state came first.
+    if (said.crash !== undefined)
+      CodespaceSql.addCrash(sql, said.runner, said.crash);
     CodespaceSql.setStandingBy(sql, said.runner, {
       standingBy: said.standing.on,
       choice: said.standing.choice,

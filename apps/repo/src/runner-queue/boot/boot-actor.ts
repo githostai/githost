@@ -118,8 +118,9 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     if (revokedAt !== null) return undefined;
     // Locked, only its keep brings it up. What waits, waits for its person, whose start asks again.
     if (isLocked(context) && !keeping(context)) {
-      if (MachineOps.isOff(context)) JobsOps.stopsDone(context, now);
+      const more = MachineOps.isOff(context) && JobsOps.stopsDone(context, now);
       BootSql.settle(sql);
+      if (more) queueAsk(context, now);
       return undefined;
     }
     // What's held (codespace/standing-by.ts) starts no container: only its person's wanting it does, or an end.
@@ -159,6 +160,13 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
       return;
     }
   }
+  // Up for somebody, or for an agent: one that dies is started again (codespace-ops.ts ended).
+  if (
+    starts &&
+    context.entity.kind === "codespace" &&
+    CodespaceSql.selectCrashes(sql) === null
+  )
+    CodespaceSql.setCrashes(sql, 0);
   if (starts && !(await placed(context, runnerId, ownerId, machine))) return;
   const answer = await context.ports.boot({
     runnerId,

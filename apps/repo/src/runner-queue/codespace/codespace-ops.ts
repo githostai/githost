@@ -9,6 +9,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type { OpenedClaims } from "@githost/lib/claims";
 import * as BootActor from "../boot/boot-actor.ts";
 import * as BootSql from "../boot/boot-sql.ts";
+import { RAN_WELL_MS } from "../boot/cut-ops.ts";
 import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
@@ -19,6 +20,9 @@ import * as UnansweredActor from "../jobs/unanswered-actor.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as StandingBy from "./standing-by.ts";
 import { unwant, wanted } from "./wanted.ts";
+
+/** The crash in a row it isn't started again after. */
+const MAX_CRASHES = 2;
 
 /** In the caller's transaction: what its person's Stop held goes on, and the Stop is over. */
 function letGoAll(context: Ctx.Context): void {
@@ -48,15 +52,13 @@ function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
     if (CodespaceSql.select(sql)?.locked === locked) return;
     CodespaceSql.setLocked(sql, locked, now);
     if (locked) unwant(context);
-    else
-      for (const end of JobsSql.selectQueuedEnds(sql))
-        UnansweredActor.queueBound(context, end.id, now);
+    else UnansweredActor.queueOverdue(context, now);
     BootActor.queueAsk(context, now);
   });
 }
 
 /** Its machine has ended: what waited for that is seen to, if it's locked. */
-function ended(context: Ctx.Context, now: number): void {
+function isOff(context: Ctx.Context, now: number): void {
   if (StandingBy.isLocked(context))
     context.storage.transactionSync(() => {
       BootActor.queueAsk(context, now);
@@ -80,11 +82,61 @@ async function start(context: Ctx.Context): Promise<void> {
     });
   const now = Date.now();
   context.storage.transactionSync(() => {
+    CodespaceSql.setCrashes(context.sql, 0);
     want(context, now);
   });
   // Up already, it takes what goes on now.
   LinkOps.offer(context, now);
   await MachineOps.noteStillUp(context, now);
+}
+
+/**
+ * Its container ended, once for each: `crash` when nobody asked it to, which its person is told (1 send). Whether
+ * to start it `again` by itself, as whoever was using it would do: not when the last such start ended the same way
+ * before it had run RAN_WELL_MS, since what stops it would go on stopping it, nor when it was up only to hand its
+ * work over (nobody may open it any more), nor while it's locked.
+ */
+async function ended(
+  context: Ctx.Context,
+  end: {
+    readonly ran: RunnerQueue.Ran;
+    readonly crash: { readonly savedAt: number | null } | undefined;
+    readonly failed: boolean;
+  },
+  now: number,
+): Promise<boolean> {
+  const { crash, ran, failed } = end;
+  if (crash === undefined) {
+    CodespaceSql.setCrashes(context.sql, null);
+    await MachineOps.noteGone(context, failed, now);
+    return false;
+  }
+  const before = CodespaceSql.selectCrashes(context.sql);
+  const crashes = ran.to - ran.start >= RAN_WELL_MS ? 1 : (before ?? 0) + 1;
+  const starts =
+    before !== null && crashes < MAX_CRASHES && !StandingBy.isLocked(context);
+  CodespaceSql.setCrashes(context.sql, starts ? crashes : null);
+  await MachineOps.noteCrashed(
+    context,
+    failed || crashes >= MAX_CRASHES,
+    now,
+    crashes < MAX_CRASHES
+      ? null
+      : "it stopped unexpectedly, and did again soon after githost started it",
+    { at: ran.to, savedAt: crash.savedAt },
+  );
+  return starts;
+}
+
+/**
+ * It's started again by itself. An agent's wake that comes too finds this start already asked for. The month's limit
+ * is asked as for any start (boot-actor.ts), and one stopped or deleted meanwhile starts nothing.
+ */
+function again(context: Ctx.Context): void {
+  context.storage.transactionSync(() => {
+    if (CodespaceSql.selectCrashes(context.sql) === null) return;
+    want(context, Date.now());
+  });
 }
 
 /**
@@ -122,13 +174,14 @@ function ready(context: Ctx.Context, now: number): void {
 async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
   context.storage.transactionSync(() => {
     CodespaceSql.setWanted(context.sql, null);
+    CodespaceSql.setCrashes(context.sql, null);
     CodespaceSql.setStopped(context.sql, now);
     if (JobsSql.holdOpen(context.sql, now) > 0) HeldOps.queueSweep(context);
     BootSql.settle(context.sql);
   });
   if (context.entity.machineState !== "Queued") return true;
   await MachineOps.noteGone(context, false, now);
-  ended(context, now);
+  isOff(context, now);
   return false;
 }
 
@@ -138,10 +191,11 @@ function isUp(context: Ctx.Context): void {
   unwant(context);
 }
 
-/** Its machine didn't take the stop made at `at`: what that held goes on. */
+/** Its machine didn't take the stop made at `at`: what that held goes on, and it's started again if it crashes. */
 function notStopped(context: Ctx.Context, at: number): void {
   context.storage.transactionSync(() => {
     CodespaceSql.setStopped(context.sql, null);
+    CodespaceSql.setCrashes(context.sql, 0);
     JobsSql.letGoFrom(context.sql, at);
     HeldOps.queueSweep(context);
   });
@@ -234,10 +288,12 @@ async function idleTold(
 }
 
 export {
+  again,
   asked,
   ended,
   idleTold,
   isItsPerson,
+  isOff,
   isUp,
   notStopped,
   press,

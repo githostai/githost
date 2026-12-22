@@ -1421,6 +1421,40 @@ describe("what its machine says of it", () => {
     // One deleted since is nobody's to keep, and isn't an error.
     await machineSays("r-none", { state: "Shutdown" });
   });
+
+  it("keeps each time it stopped by itself until its person puts it away", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    expect((await read(c.id))?.crashes).toEqual([]);
+    const now = Date.now();
+    const crashes = [
+      { at: now - 9000, savedAt: now - 9900 },
+      { at: now - 5000, savedAt: null },
+    ];
+    for (const crash of crashes)
+      await machineSays(c.id, { state: "Failed", at: crash.at, crash });
+    // Told twice, and late: kept once. Up again, and then an ordinary stop, both leave them.
+    await machineSays(c.id, { state: "Failed", at: 5, crash: crashes[0] });
+    await machineSays(c.id, { state: "Available", at: now });
+    await machineSays(c.id, { state: "Shutdown", at: now + 1 });
+    expect((await read(c.id))?.crashes).toEqual(crashes);
+    // Away with the one they were shown, not with one since.
+    const seen = await send("PATCH", "/codespaces/" + c.name, {
+      crashesSeen: now - 9000,
+    });
+    expect(seen.body).toMatchObject({ crashes: [crashes[1]] });
+    // The newest five, however many there were.
+    for (let i = 1; i <= 7; i++)
+      await machineSays(c.id, {
+        state: "Failed",
+        at: now + i,
+        crash: { at: now + i, savedAt: now },
+      });
+    expect((await read(c.id))?.crashes.map((x) => x.at - now)).toEqual([
+      3, 4, 5, 6, 7,
+    ]);
+  });
 });
 
 describe("changing one", () => {

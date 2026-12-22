@@ -46,6 +46,9 @@ function full(
  */
 const STOP_BOUND_MS = 25 * 60_000;
 
+/** Most stops and retires finished in one pass of a message. */
+const ENDS_PAGE = 20;
+
 /**
  * A stop or retire not done STOP_BOUND_MS after it was queued fails, as an unanswered one (1 move). A retire in a
  * locked codespace waits, since only its machine can keep the agent's work, and has that long from the unlock.
@@ -864,9 +867,25 @@ function failWaiting(
 }
 
 /** The stops waiting to be taken are done: their machine is off, so what they'd stop has ended. */
-function stopsDone(context: Ctx.Context, now: number): void {
-  for (const job of JobsSql.selectQueuedEnds(context.sql))
-    if (job.kind === "stop") finish(context, job, { ok: true }, now, false);
+function stopsDone(context: Ctx.Context, now: number): boolean {
+  const stops = JobsSql.selectQueuedStops(context.sql, ENDS_PAGE);
+  for (const job of stops) finish(context, job, { ok: true }, now, false);
+  return stops.length === ENDS_PAGE;
+}
+
+/**
+ * STOP_BOUND_MS after a codespace is unlocked: the next page of the ends that waited while it was locked, and
+ * weren't done since, fail as unanswered ones. Whether there may be more. Locked again since, they wait on, and that
+ * lock's end sees to them.
+ */
+function settleWaited(context: Ctx.Context, now: number): boolean {
+  const row = CodespaceSql.select(context.sql);
+  const at = row?.unlockedAt ?? null;
+  if (row === undefined || row.locked || at === null) return false;
+  if (now - at < STOP_BOUND_MS) return false;
+  const waited = JobsSql.selectEndsBefore(context.sql, at, ENDS_PAGE);
+  for (const job of waited) settleOverdue(context, job, now);
+  return waited.length === ENDS_PAGE;
 }
 
 /** A job no runner took fails with `why`, as the runner's own answer would (untaken-actor.ts). */
@@ -927,6 +946,7 @@ export {
   requeueHeld,
   push,
   settleOverdue,
+  settleWaited,
   stopsDone,
   stopAll,
   take,
