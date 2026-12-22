@@ -171,6 +171,12 @@ interface SessionOwedMessage {
   readonly attempt?: number | undefined;
 }
 
+/** Say again a line about the agent that didn't arrive (SessionOps.tellAboutAgain). */
+interface SessionAboutMessage {
+  readonly type: "session/about";
+  readonly about: Session.About;
+}
+
 /**
  * Look at the agent's Remote Control link: the down one that began at `since`, once it has lasted, or,
  * null, whether the one its person was told of is over (SessionOps.tellLink). `attempt`: failures before it.
@@ -211,6 +217,7 @@ type SessionMessage =
   | SessionListedMessage
   | SessionToldMessage
   | SessionLineMessage
+  | SessionAboutMessage
   | SessionAsleepMessage
   | SessionLeftMessage
   | SessionWaitsMessage
@@ -242,6 +249,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     why: "An agent that can't go on is one account's to put right, and this line is all that tells them; lost once it's over, it asks for good for what nobody has to do. Ensured in the step that writes what it's about, so a restart between them loses nothing. The receiver never throws: it says how things stand as it runs, so a try again can't bring old news; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. Its event is when it went wrong, so a repeat lands once.",
     cost: 3,
     rows: { read: 14, written: 6 },
+  },
+  "session/about": {
+    kind: "must-not-be-lost",
+    why: "A line about the agent that its Inbox or its people's didn't take when it was said, such as that it stopped because its repository was deleted. Nothing else says it, so lost, nobody hears. The receiver never throws: a send that may pass later queues its own successor with backoff, for an hour, after which it's old news; one refused for good is logged and let go. Its event is when it was said, so a repeat lands once.",
+    cost: 1,
+    // The message itself, or its successor queued.
+    rows: { read: 5, written: 5 },
   },
   "session/link": {
     kind: "must-not-be-lost",
@@ -387,6 +401,8 @@ async function receiveSessionMessage(
         message.to,
         message.attempt ?? 0,
       );
+    case "session/about":
+      return await SessionOps.tellAboutAgain(access.context, message.about);
     case "session/link":
       return await SessionOps.tellLink(access.context, message);
     case "session/coming-up":

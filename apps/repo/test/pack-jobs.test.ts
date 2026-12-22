@@ -483,10 +483,10 @@ describe("pack jobs", () => {
       (await post(9103, req.job_id, { ...report(9103, req), repo: "r1" }))
         .status,
     ).toBe(400);
-    // The consumer acks a refusal for good, and a body it can't route.
+    // The consumer acks a refusal for good. A body it can't read may be a newer engine's, and is tried again.
     const ends: string[] = [];
     await processBatch(env, batchOf([other, { job_id: "x" }], ends));
-    expect(ends).toEqual(["ack", "ack"]);
+    expect(ends).toEqual(["ack", "retry"]);
   });
 
   it("marks nothing while the plan isn't due", async () => {
