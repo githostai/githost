@@ -40,7 +40,7 @@ const REPOSITORIES: usize = 100;
 pub struct Left {
     pub name: String,
     pub bytes: u64,
-    /// The files in it, its note left out.
+    /// The agent's files in it: not its note, nor the bundle.
     pub files: usize,
     /// The clone's folder, as the answer's `kept` names it; none for the files in no repository.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -211,7 +211,7 @@ fn repository(login: &str, workdir: &Path, r: &Refused, name: &str, out: &dyn Ou
     for path in &beside.changed {
         zip.file(&format!("{CHANGED}/{path}"), &clone.join(path))?;
     }
-    let files = zip.entries - 1;
+    let files = beside.changed.len();
     Ok(Left {
         name: name.into(),
         bytes: zip.finish()?,
@@ -273,7 +273,7 @@ fn note(login: &str, r: &Refused, beside: &Beside) -> String {
         login.rsplit('/').next().unwrap_or(login)
     );
     if !beside.ignored.is_empty() {
-        s += "\nNot here, because the repository's .gitignore leaves them out:\n\n";
+        s += "\nNot here, because git ignores them there:\n\n";
         for i in &beside.ignored {
             s += &format!("  {i}\n");
         }
@@ -477,7 +477,7 @@ mod tests {
                 .map(|l| (l.name.as_str(), l.repo.as_deref(), l.files))
                 .collect::<Vec<_>>(),
             [
-                ("left-1.zip", Some("harbor"), 2),
+                ("left-1.zip", Some("harbor"), 1),
                 ("left-files.zip", None, 1)
             ]
         );

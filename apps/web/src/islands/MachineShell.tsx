@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ICONS, type IconName } from "../components/icons";
 import {
   isOwn,
+  isPersons,
   machineUrl,
   placeOf,
   RUNNER_TITLE,
@@ -86,10 +87,11 @@ export default function MachineShell({
 }: Props): ReactNode {
   // In a codespace, an agent is stepped into by its session, since others may work there too.
   const itsOwn = whose.as === undefined ? "agent" : `agent:${whose.as}`;
-  // An agent's place in a codespace opens on its session: that's what somebody came to see.
+  // An agent's place in a codespace opens on its session: that's what somebody came to see. A folder it left has none.
+  const itsSession = !isPersons(whose);
   const [asked, setAsked] = useState<Asked>({
     n: 0,
-    join: whose.as === undefined ? "" : itsOwn,
+    join: whose.as === undefined || !itsSession ? "" : itsOwn,
     take: false,
   });
   const [here, setHere] = useState<string | null>(null);
@@ -181,7 +183,7 @@ export default function MachineShell({
             </button>
           )}
           {/* An agent's own session is a terminal in its place, and never among a person's own. */}
-          {!isOwn(whose) && (
+          {itsSession && (
             <button
               type="button"
               aria-pressed={!onRun && inSession}
@@ -266,7 +268,9 @@ export default function MachineShell({
               : `This is ${short}'s own session.`
             : isOwn(whose)
               ? "Commands here run in your codespace. They go on when you close this page."
-              : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
+              : !itsSession
+                ? `Commands here run as you, in the folder ${short} left. They go on when you close this page.`
+                : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
       </p>
       {end === "asking" && (
         <div className="mc-said" role="group" aria-label="End this terminal">

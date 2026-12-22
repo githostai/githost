@@ -233,7 +233,7 @@ const turnEnd: Tool = {
   name: "turn_end",
   title: "Your goal, at a turn's end",
   description:
-    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message, a key you asked for, or watch (one that answers once), `person` when only people can move it, `until` when it stops counting, and whose or what it is: `account` and `repo_id` by id, and `thing`), and `unanswered` when nothing is pending and your last word to someone (`to`, at `at`) had no answer in the time it counted, and what waits on you until you answer it (`ready`: at most 5, the longest waiting first, `kind` a review, an approval or a key, with its `title`, `url` and `since`). With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted.",
+    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message, a key you asked for, or watch (one that answers once), `person` when only people can move it, `until` when it stops counting, and whose or what it is: `account` and `repo_id` by id, and `thing`), and `unanswered` when nothing is pending and your last word to someone (`to`, at `at`) had no answer in the time it counted, and what waits on you until you answer it (`ready`: at most 5, the longest waiting first, `kind` a review, an approval or a key, with its `title`, `url` and `since`). With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted. With `live`, the window's generation as begin_session gave it, `moved` is true when the agent isn't live in that window any more, and nothing else is said.",
   inputSchema: object(
     {
       nudged: {
@@ -241,6 +241,7 @@ const turnEnd: Tool = {
         properties: { used_tool: { type: "boolean" } },
         required: ["used_tool"],
       },
+      live: { type: "integer" },
     },
     [],
   ),
@@ -265,9 +266,21 @@ const turnEnd: Tool = {
       n === undefined || n === null
         ? null
         : { usedTool: (n as { used_tool: boolean }).used_tool };
+    const live = int(a, "live", 0, Number.MAX_SAFE_INTEGER);
+    if (typeof live === "string") return badArguments(live);
     const turn = await ctx.call("auth", (token) =>
-      GoalClient.endTurn(...ownAccount(ctx, token), { nudged }),
+      GoalClient.endTurn(...ownAccount(ctx, token), {
+        nudged,
+        live: live ?? null,
+      }),
     );
+    if (turn.moved)
+      return toolResult(false, {
+        goal: null,
+        waiting: [],
+        ready: [],
+        moved: true,
+      });
     const goal = turn.goal;
     const tenantId =
       ctx.principal.kind === "agent" ? ctx.principal.owner : null;

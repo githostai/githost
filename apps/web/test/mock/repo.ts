@@ -5106,6 +5106,7 @@ const TENANTS: Record<
             invitedBy: 102,
             createdAt: now - 3 * H,
             answerable: true,
+            personRole: null,
             expiresAt: now + 4 * 24 * H,
           },
           {

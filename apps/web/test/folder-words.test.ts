@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AgentFolder } from "@githost/lib/agent-folders";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
-import { folderLines, mayLoseWork } from "../src/lib/folder-words.ts";
+import {
+  folderLines,
+  leftThere,
+  mayLoseWork,
+} from "../src/lib/folder-words.ts";
 
 const FOLDER: AgentFolder = {
   agent: "ada/scout",
@@ -43,6 +47,61 @@ void describe("what's only in an ended agent's folder", () => {
     ]);
   });
 
+  void it("says over the open folder how much was only there, and names what can be opened apart", () => {
+    const clone = {
+      path: "harbor",
+      repository: "acme/harbor",
+      own: false,
+      branch: "main",
+      commits: 2,
+      behind: 0,
+      files: 1,
+      stashes: 0,
+      unsure: false,
+    };
+    const left = (more: Partial<AgentFolder>) =>
+      leftThere({ ...FOLDER, ...more }, "computer");
+    const looked = (clones: readonly object[], cut = false) =>
+      machineUnpushedOf({ ...FOLDER.unpushed, clones, cut }) ?? null;
+    const files = { files: 4, named: ["notes.md", "a/plan.md"], whole: true };
+    const both = left({ loose: files, unpushed: looked([clone]) });
+    assert.equal(
+      both.summary,
+      "2 commits and 5 files were only here when githost last looked",
+    );
+    assert.deepEqual(both.lines, [
+      "In acme/harbor, 2 commits and 1 changed file were never pushed.",
+    ]);
+    assert.deepEqual(both.loose, files);
+    // What was saved elsewhere isn't only there.
+    const saved = left({
+      unpushed: looked([{ ...clone, saved: "refs/heads/ended/ada/scout/1" }]),
+    });
+    assert.equal(
+      saved.summary,
+      "Nothing was found only here when githost last looked",
+    );
+    assert.deepEqual(saved.saved, [
+      {
+        repository: "acme/harbor",
+        path: "harbor",
+        branch: "ended/ada/scout/1",
+      },
+    ]);
+    assert.equal(
+      left({ unpushed: looked([{ ...clone, commits: 0 }], true) }).summary,
+      "At least 1 file was only here when githost last looked",
+    );
+    assert.equal(
+      left({ unpushed: looked([], true) }).summary,
+      "githost couldn't look everywhere in it",
+    );
+    assert.equal(
+      left({ loose: null, unpushed: null }).summary,
+      "githost couldn't look in it",
+    );
+  });
+
   void it("tells work saved as the agent ended from work that's only there", () => {
     const clone = {
       path: "harbor",
@@ -71,7 +130,7 @@ void describe("what's only in an ended agent's folder", () => {
       "What it hadn't pushed to acme/harbor is saved there, on ended/ada/scout/2026-12-22T08-00Z.";
     assert.deepEqual(unpushed([saved]), [there]);
     assert.deepEqual(unpushed([saved, { ...clone, repository: "acme/tide" }]), [
-      "Never pushed: acme/tide: 1 commit and 2 changed files.",
+      "In acme/tide, 1 commit and 2 changed files were never pushed.",
       there,
     ]);
   });
