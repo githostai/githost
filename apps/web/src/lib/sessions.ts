@@ -4,6 +4,10 @@ import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import type * as Started from "@githost/auth/started";
 import type { RanOn, RunsOnFrom } from "@githost/lib/agent-model";
+import type {
+  RemoteControlCause,
+  RemoteControlLink,
+} from "@githost/lib/remote-control";
 import { issuePath } from "./format";
 import { usd, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
@@ -128,6 +132,8 @@ export interface AgentSession {
   ran: RanOn | null;
   /** Its claude.ai/code link, given only to the person whose Claude login it runs on; null otherwise. */
   remoteControlUrl: string | null;
+  /** Whether the Claude app can reach it over that link; null while it isn't running, or its runner hasn't said. */
+  remoteControlLink: RemoteControlLink | null;
 }
 
 /** One repository's work at a session's end, as its runner kept it (or couldn't). */
@@ -268,6 +274,31 @@ const str = (v: unknown): string | null =>
 export const closedThere = (
   s: Pick<AgentSession, "state" | "runner"> | undefined,
 ): boolean => s?.state === "asleep" && onMachine(s.runner);
+
+/** What signing in to Claude where the session runs mends; starting it again doesn't. */
+const SIGN_IN: ReadonlySet<RemoteControlCause> = new Set([
+  "signed-out",
+  "other-account",
+  "no-login",
+]);
+
+/** Why the Claude app can't reach a running session, and since when, in a sentence without its end; null where it can. */
+export function linkDown(s: Pick<AgentSession, "remoteControlLink">): {
+  readonly why: string;
+  readonly since: number;
+  readonly signIn: boolean;
+} | null {
+  const link = s.remoteControlLink;
+  if (link === null || link.live) return null;
+  const signIn = SIGN_IN.has(link.cause);
+  return {
+    why: signIn
+      ? "The Claude app can't reach it: Claude Code there isn't signed in to your Claude account"
+      : "The Claude app can't reach it",
+    since: link.since,
+    signIn,
+  };
+}
 
 /** A Remote Control link as Claude Code prints it, or null: nothing else becomes a link on the page. */
 export function remoteControlUrlOf(v: unknown): string | null {
