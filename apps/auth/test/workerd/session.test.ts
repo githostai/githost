@@ -2830,16 +2830,24 @@ describe("an agent revoked or retired while its session runs", () => {
         )
       ).body,
     ).toEqual({ refused: "no-session" });
-    // A lock ends what was given before it, for good.
-    await runInDurableObject(stubOf("person"), (_i, state) => {
-      state.storage.transactionSync(() => {
-        CodespaceSql.lockAll(state.storage.sql, Date.now());
-      });
-    });
-    await personSql("UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL");
-    expect((await front(next)).status).toBe(401);
-    next = text(await runnersToken(id), "token");
-    expect((await front(next)).status).toBe(200);
+    // A lock ends what was given before it, for good: of every codespace, or of those a token made.
+    await personSql("UPDATE Codespace SET madeWithId = 'made'");
+    const { person } = ACCOUNTS;
+    for (const lock of [
+      (sql: SqlStorage) => CodespaceSql.lockAll(sql, Date.now()),
+      (sql: SqlStorage) => CodespaceSql.lock(sql, person, ["made"], Date.now()),
+    ]) {
+      const locked = await runInDurableObject(stubOf("person"), (_i, state) =>
+        state.storage.transactionSync(() => lock(state.storage.sql)),
+      );
+      expect(locked).toEqual(["r1"]);
+      await personSql(
+        "UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL",
+      );
+      expect((await front(next)).status).toBe(401);
+      next = text(await runnersToken(id), "token");
+      expect((await front(next)).status).toBe(200);
+    }
     await personSql("UPDATE CodespaceSave SET expiresAt = 1");
     expect((await front(next)).status).toBe(401);
     expect(
