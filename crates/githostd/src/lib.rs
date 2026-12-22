@@ -2,7 +2,6 @@
 //! docs/contributing/runners.md for why.
 
 pub mod api;
-pub mod caps;
 // The machine door's `/port`: only githost's containers serve it.
 #[cfg(unix)]
 mod app_port;
@@ -21,6 +20,8 @@ pub mod disk_save;
 pub mod door_bridge;
 pub mod ended;
 mod find;
+#[cfg(unix)]
+pub mod first_shell;
 pub mod follow;
 pub mod harness;
 pub mod helper;
@@ -42,8 +43,6 @@ pub mod secrets;
 pub mod session_env;
 pub mod sign_in;
 pub mod socket;
-#[cfg(unix)]
-pub mod first_shell;
 #[cfg(unix)]
 pub mod standing_by;
 pub mod sweep;

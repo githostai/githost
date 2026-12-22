@@ -37,15 +37,16 @@ function actorOf(access: Tenant.ContextAccess): Repo.Actor | null {
 
 /**
  * Queue the telling, in the change's transaction, and an agent's own (reach-agent-told-ops.ts). A change of
- * limits alone leaves the role: nothing.
+ * limits alone leaves the role: nothing. `making`: the agent is being made with this role, so it isn't told.
  */
 function queue(
   access: Tenant.ContextAccess,
   repoId: number,
   change: Pick<Members.Change, "accountId" | "from" | "to">,
   now: number,
+  making = false,
 ): void {
-  queueBy(access.context, repoId, change, actorOf(access), now);
+  queueBy(access.context, repoId, change, actorOf(access), now, making);
 }
 
 /** The same, from a queued step with no caller: `by` is whose act it follows from, null for githost's own. */
@@ -55,6 +56,7 @@ function queueBy(
   change: Pick<Members.Change, "accountId" | "from" | "to">,
   by: Repo.Actor | null,
   now: number,
+  making = false,
 ): void {
   if (change.from === change.to) return;
   const message: ToldMessage = {
@@ -63,14 +65,15 @@ function queueBy(
     change: { ...change, by, at: now },
   };
   // An agent hears it too, and its person where somebody else did it (githost#674).
-  ReachAgentToldOps.queue(context, {
-    repoId,
-    accountId: change.accountId,
-    from: change.from,
-    to: change.to,
-    by: by?.accountId ?? null,
-    at: now,
-  });
+  if (!making)
+    ReachAgentToldOps.queue(context, {
+      repoId,
+      accountId: change.accountId,
+      from: change.from,
+      to: change.to,
+      by: by?.accountId ?? null,
+      at: now,
+    });
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_IDLE,
     scheduled: now,

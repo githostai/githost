@@ -596,6 +596,8 @@ const PIN_ENTRY = {
   createdAt: 1,
   description: "The pin",
   topics: ["git"],
+  archived: true,
+  hasWiki: true,
   defaultBranch: "main",
   parentId: null,
   updatedAt: 2,
@@ -869,9 +871,10 @@ describe("a Project's items whose repositories' owners weren't all asked", () =>
 });
 
 describe("a Project item's repository", () => {
-  // Every Repository field GitHub never answers null, as gh and other clients may ask for it.
+  // The Repository fields GitHub never answers null that its owner's Tenant knows; the rest are the
+  // repository's own settings, refused by name (the #204 tests at the end).
   const WHOLE =
-    "id name nameWithOwner owner{login} url sshUrl isPrivate isFork isArchived visibility hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed createdAt updatedAt viewerCanAdminister isInOrganization isTemplate isMirror hasDiscussionsEnabled stargazerCount viewerHasStarred";
+    "id name nameWithOwner owner{login} url sshUrl isPrivate isFork isArchived visibility hasIssuesEnabled hasWikiEnabled createdAt updatedAt viewerCanAdminister isInOrganization isTemplate isMirror hasDiscussionsEnabled stargazerCount viewerHasStarred";
 
   it("answers every non-null field through an item's content and its Repository value, reading every item's together once", async () => {
     const fields = [...FIELDS, field(22, "Repository", "REPOSITORY")];
@@ -938,11 +941,7 @@ describe("a Project item's repository", () => {
       isArchived: false,
       visibility: "PUBLIC",
       hasIssuesEnabled: expect.any(Boolean) as boolean,
-      hasWikiEnabled: expect.any(Boolean) as boolean,
-      hasProjectsEnabled: expect.any(Boolean) as boolean,
-      mergeCommitAllowed: expect.any(Boolean) as boolean,
-      rebaseMergeAllowed: expect.any(Boolean) as boolean,
-      squashMergeAllowed: expect.any(Boolean) as boolean,
+      hasWikiEnabled: true,
       createdAt: expect.any(String) as string,
       updatedAt: expect.any(String) as string,
       viewerCanAdminister: false,
@@ -2125,7 +2124,7 @@ describe("gh repo list, release list and view, pr view --json files, repo create
                 description: "The pin",
                 isPrivate: true,
                 isFork: false,
-                isArchived: false,
+                isArchived: true,
                 createdAt: "1970-01-01T00:00:00Z",
                 pushedAt: "1970-01-01T00:00:00Z",
                 visibility: "PRIVATE",
@@ -4799,7 +4798,7 @@ describe("what gh's --json asks of a repository, a merged pull request and an is
         `{ repositoryOwner(login:"acceptance"){ repositories(first:5){ nodes{ ${fields} } } } }`,
       );
     const r = await list(
-      "isInOrganization stargazerCount repositoryTopics(first:100){nodes{topic{name}}}",
+      "isArchived hasWikiEnabled isInOrganization stargazerCount repositoryTopics(first:100){nodes{topic{name}}}",
     );
     bounded(r);
     expect(answerOf(r)).toMatchObject({
@@ -4808,6 +4807,8 @@ describe("what gh's --json asks of a repository, a merged pull request and an is
           repositories: {
             nodes: [
               {
+                isArchived: true,
+                hasWikiEnabled: true,
                 isInOrganization: true,
                 stargazerCount: 0,
                 repositoryTopics: { nodes: [{ topic: { name: "git" } }] },
@@ -4818,7 +4819,13 @@ describe("what gh's --json asks of a repository, a merged pull request and an is
       },
       errors: [],
     });
-    for (const field of ["forkCount", "isEmpty", "homepageUrl"])
+    for (const field of [
+      "forkCount",
+      "isEmpty",
+      "homepageUrl",
+      "hasProjectsEnabled",
+      "mergeCommitAllowed",
+    ])
       expect(answerOf(await list(field)).errors).toMatchObject([
         {
           type: "UNPROCESSABLE",
