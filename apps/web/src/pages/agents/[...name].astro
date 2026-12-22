@@ -64,6 +64,7 @@ import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
 import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { onMachine } from "@githost/auth/machine";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -609,6 +610,22 @@ const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
 const whereNext = markedIn(whereShown, place);
+/**
+ * What becomes of what it hadn't pushed, said before it's stopped or retired. githost saves it as a session at work ends.
+ * It can't from somebody's Claude Code window, nor from a computer or codespace that's off, and it leaves an agent
+ * asleep on its own machine as it is when it's stopped, and saves that when it's retired.
+ */
+const endsHow = (how: "stop" | "retire"): string => {
+  if (live !== undefined && onMachine(live.runner))
+    return "githost can't close its Claude Code window or save from it: what it hadn't pushed stays in its folder on that computer.";
+  const others = `Other files in its folder aren't saved to githost${how === "retire" ? ", so have it push anything you want to keep first" : ""}.`;
+  if (live?.state === "asleep") {
+    if (live.place !== "githost")
+      return `It's asleep. If its computer or codespace is on, what it hadn't pushed from its repositories is saved to githost; otherwise that stays in its folder there. ${others}`;
+    if (how === "stop") return "It's asleep, and its folder is kept as it is: what it hadn't pushed is there when it's started again.";
+  }
+  return `${live === undefined ? "Any session it's running" : "Its session"} ends, after saving what it hadn't pushed from its repositories. ${others}`;
+};
 /** A computer or codespace the viewer may know, by name. */
 const nameOfRunner = (id: string) => codespaces.find((c) => c.id === id)?.displayName ?? runners.find((r) => r.id === id && r.kind === "local")?.name;
 /** The computer or codespace its session is on, by name. */
@@ -848,7 +865,7 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
           {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
         </Fragment>
-        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it's running ends, after saving what it hadn't pushed from its repositories. Other files in its folder aren't saved to githost. What it remembers, may reach and has left to spend stays.
+        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. {endsHow("stop")} What it remembers, may reach and has left to spend stays.
       </Confirm>
     </div>
   )}
@@ -862,7 +879,7 @@ const haltRunner = live === undefined ? null : (() => {
             <span class="hint" id="retire-why-hint">Kept with it, and told to whoever it hands its work to.</span>
           </div>
         </Fragment>
-        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. A session it's running ends, after saving what it hadn't pushed from its repositories. Other files in its folder aren't saved to githost, so have it push anything you want to keep first.</p>
+        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {endsHow("retire")}</p>
         <p>{(() => {
           const to = head.creator ?? head.person ?? "whoever made it";
           const owner = head.org ?? head.person;
