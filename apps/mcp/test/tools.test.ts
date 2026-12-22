@@ -8,7 +8,7 @@ import {
   AGENT_TOOLS,
   ALL_TOOLS,
   CONNECTOR_TOOLS,
-  PLUGIN_ONLY,
+  PLUGIN_TOOLS,
   SUPERVISOR_TOOLS,
   VIEW_TOOLS,
 } from "../src/tools/tools.ts";
@@ -1896,10 +1896,11 @@ function codeAnswer(action: string): Answer {
   }
 }
 
-/** Whose token a tool runs with here: only an agent says what it's on. */
+/** Whose token a tool runs with here: only an agent says what it's on, or has a session to read. */
 function callerOf(t: (typeof ALL_TOOLS)[number]) {
   if (CONNECTOR_TOOLS.includes(t) || VIEW_TOOLS.includes(t)) return "connector";
   return t.name === "status" ||
+    t.name === "session" ||
     t.name === "status_since" ||
     t.name === "turn_end" ||
     t.name === "turn_rest" ||
@@ -2009,7 +2010,7 @@ describe("the tool table", () => {
       // Some tools call elsewhere for an agent than for a person, or for a person's connection.
       const ofAgents = AGENT_TOOLS.includes(t) || SUPERVISOR_TOOLS.includes(t);
       for (const { token } of [
-        ...(CONNECTOR_TOOLS.includes(t) || PLUGIN_ONLY.includes(t)
+        ...(CONNECTOR_TOOLS.includes(t) || PLUGIN_TOOLS.includes(t)
           ? [connector]
           : []),
         ...(ofAgents ? [person, agent] : []),
@@ -2034,7 +2035,7 @@ describe("the tool table", () => {
   });
 
   it("answers every tool a person's connection has, as its person", async () => {
-    for (const t of [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_ONLY]) {
+    for (const t of [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_TOOLS]) {
       const w = fakeWorld({
         inbox: answerFor,
         reads: answerFor,
@@ -2212,14 +2213,54 @@ describe("the tool table", () => {
     expect(await names(w.accounts.connector.token)).toEqual(
       CONNECTOR_TOOLS.map((t) => t.name),
     );
+    // In Claude Code, the plugin's few too, at the end: it refuses a plugin's call to a tool that isn't
+    // listed (githost#287). By the name it gives on each request, or, before 2026, at initialize.
+    const withPlugin = [...CONNECTOR_TOOLS, ...PLUGIN_TOOLS].map((t) => t.name);
+    const named = async (name: string, modern: boolean) => {
+      const { token } = w.accounts.connector;
+      const clientInfo = { name, version: "2.1.354" };
+      const init = modern
+        ? undefined
+        : await rpc(w, {
+            token,
+            method: "initialize",
+            modern,
+            params: { protocolVersion: "2025-11-25", clientInfo },
+          });
+      const r = await rpc(w, {
+        token,
+        method: "tools/list",
+        modern,
+        ...(init === undefined
+          ? {
+              params: {
+                _meta: { "io.modelcontextprotocol/clientInfo": clientInfo },
+              },
+            }
+          : { sessionId: String(init.headers.get("mcp-session-id")) }),
+      });
+      const tools = at(r.body, "result", "tools");
+      return Array.isArray(tools) ? tools.map((t) => at(t, "name")) : [];
+    };
+    for (const modern of [true, false]) {
+      expect(await named("claude-code", modern)).toEqual(withPlugin);
+      expect(await named("another-app", modern)).toEqual(
+        CONNECTOR_TOOLS.map((t) => t.name),
+      );
+    }
     // An agent's own session's tools are unknown to it.
     const r = await callTool(w, w.accounts.connector.token, "turn_end", {});
     expect(at(r.body, "error", "code")).toBe(-32602);
-    // But githost's plugin, signed in as the person, takes and acknowledges their deliveries
-    // (githost#287), with neither in the list above.
+    // The plugin's answer to any connection, named or not: its person's deliveries, and that the
+    // session is a person's.
+    const whose = await callTool(w, w.accounts.connector.token, "session", {});
+    expect(at(whose.body, "result", "structuredContent")).toEqual({
+      agent: false,
+      session: null,
+    });
     const answered = fakeWorld({ inbox: answerFor });
     for (const name of ["take_delivery", "waiting_delivery", "ack_delivery"]) {
-      const t = PLUGIN_ONLY.find((x) => x.name === name);
+      const t = PLUGIN_TOOLS.find((x) => x.name === name);
       expect(t, name).toBeDefined();
       const c = await callTool(
         answered,

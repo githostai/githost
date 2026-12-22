@@ -4793,7 +4793,7 @@ impl Runner {
              your goal, or a mention), then end your turn: their answer wakes you."
         };
         p += &format!(
-            "\nAn app you leave running stops when you go to sleep, about {} minutes after the turn that \
+            "\nAn app you leave running, detached or not, stops when you go to sleep, about {} minutes after the turn that \
              started it ends. Say so to anybody you tell about it, and stop one that nobody needs.",
             crate::harness::WAITING_SECS / 60
         );

@@ -190,7 +190,7 @@ const SUPERVISOR_TOOLS: readonly Tool[] = [
 
 /**
  * What only an agent's own session does: what it says it's on, its session's bookkeeping, its usage,
- * its deliveries (the plugin takes a person's, PLUGIN_ONLY), saying its own goal is done, asking its
+ * its deliveries (the plugin takes a person's, PLUGIN_TOOLS), saying its own goal is done, asking its
  * person for a key.
  */
 const AGENT_ONLY: ReadonlySet<Tool> = new Set([
@@ -328,6 +328,20 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
 const VIEW_TOOLS: readonly Tool[] = [showOpen];
 
 /**
+ * What githost's Claude Code plugin calls on a person's connection (githost#287): `session`, which says
+ * it's a person's, and taking what their own agents said to them. Listed to Claude Code alone, which
+ * refuses a plugin's call to a tool the server didn't list, before githost hears of it; the plugin
+ * hides them from the model. A chat app pays nothing for them. Any connection may call them, as it
+ * would only read the person's own deliveries, so a client whose name githost doesn't know still can.
+ */
+const PLUGIN_TOOLS: readonly Tool[] = [
+  session,
+  takeDelivery,
+  waitingDelivery,
+  ackDelivery,
+].map(briefly);
+
+/**
  * Every registered tool, once each: what the table's own test walks. `send` and
  * `start_agent` are each two tools of one name (and `suspend_agent`), an agent's and a connection's: no caller is listed
  * both.
@@ -338,30 +352,41 @@ const ALL_TOOLS: readonly Tool[] = [
     ...SUPERVISOR_TOOLS,
     ...CONNECTOR_TOOLS,
     ...VIEW_TOOLS,
+    ...PLUGIN_TOOLS,
   ]),
 ];
 
-/** The tools a caller sees: a connector's own (and the views' when it draws them), or the agents'. */
-function toolsFor(connector: boolean, views: boolean): readonly Tool[] {
-  if (!connector) return [...AGENT_TOOLS, ...SUPERVISOR_TOOLS];
-  return views ? [...CONNECTOR_TOOLS, ...VIEW_TOOLS] : CONNECTOR_TOOLS;
+/** What a person's connection's client does with tools, which says which it's listed. */
+interface ClientKind {
+  /** It draws views. */
+  readonly views: boolean;
+  /** It's Claude Code, which githost's plugin runs in. */
+  readonly plugin: boolean;
 }
 
-/**
- * What a person's connection may call without seeing it: githost's Claude Code plugin, signed in as
- * them, takes what their own agents said to them (githost#287). Listed to no connector, so a chat
- * app's list is what it was; one that called them would only read the person's own deliveries.
- */
-const PLUGIN_ONLY: readonly Tool[] = [
-  takeDelivery,
-  waitingDelivery,
-  ackDelivery,
+/** Every kind of client, as a list's hash covers what each is listed (listing.ts). */
+const CLIENT_KINDS: readonly ClientKind[] = [
+  { views: false, plugin: false },
+  { views: true, plugin: false },
+  { views: false, plugin: true },
+  { views: true, plugin: true },
 ];
 
-/** The tools a caller may call: what it sees, and for a connector the plugin's unlisted ones. */
-function callableBy(connector: boolean, views: boolean): readonly Tool[] {
-  const seen = toolsFor(connector, views);
-  return connector ? [...seen, ...PLUGIN_ONLY] : seen;
+/** The tools a person's connection sees, by what its client is; or, with no `client`, an agent's. */
+function toolsFor(client: ClientKind | undefined): readonly Tool[] {
+  if (client === undefined) return [...AGENT_TOOLS, ...SUPERVISOR_TOOLS];
+  return [
+    ...CONNECTOR_TOOLS,
+    ...(client.views ? VIEW_TOOLS : []),
+    ...(client.plugin ? PLUGIN_TOOLS : []),
+  ];
+}
+
+/** The tools a caller may call: what it sees, and any person's connection the plugin's. */
+function callableBy(client: ClientKind | undefined): readonly Tool[] {
+  return toolsFor(
+    client === undefined ? undefined : { ...client, plugin: true },
+  );
 }
 
 /** A tool as tools/list describes it. */
@@ -396,13 +421,14 @@ function describe(t: Tool, views: boolean): ToolDescription {
   };
 }
 
-export type { ToolDescription };
+export type { ClientKind, ToolDescription };
 export {
   AGENT_TOOLS,
   ALL_TOOLS,
+  CLIENT_KINDS,
   CONNECTOR_TOOLS,
   SUPERVISOR_TOOLS,
-  PLUGIN_ONLY,
+  PLUGIN_TOOLS,
   VIEW_TOOLS,
   callableBy,
   describe,
