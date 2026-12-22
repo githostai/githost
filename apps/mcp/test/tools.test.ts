@@ -3075,6 +3075,72 @@ describe("the issue tools", () => {
     });
   });
 
+  it("issue answers from a comment on, without the body its reader has (githost#98)", async () => {
+    // 60 comments, 101 to 160: the page carries its first and last 20.
+    const comments = (from: number, to: number): unknown[] => {
+      const page = repoAnswer({
+        to: "repo",
+        name: "r501",
+        method: "GET",
+        path: "/issues/7/page",
+      } as Sent).body;
+      const one: unknown = at(page, "timeline", "head", 0);
+      const comment: unknown = at(one, "comment");
+      return Array.from({ length: to - from + 1 }, (_, i) => ({
+        ...(one as object),
+        comment: { ...(comment as object), commentId: from + i },
+      }));
+    };
+    const long = (s: Sent): Answer => {
+      const a = repoAnswer(s);
+      const page: unknown = a.body;
+      return typeof page === "object" && page !== null && "timeline" in page
+        ? {
+            ...a,
+            body: {
+              ...page,
+              timeline: {
+                total: 60,
+                head: comments(101, 120),
+                headNext: null,
+                middle: null,
+                tailFrom: 40,
+                tail: comments(141, 160),
+              },
+            },
+          }
+        : a;
+    };
+    const read = async (args: object): Promise<unknown> => {
+      const w = fakeWorld({ repo: long });
+      const r = await callTool(w, w.accounts.person.token, "issue", {
+        repo: "mona/kiosk",
+        number: 7,
+        ...args,
+      });
+      return at(r.body, "result", "structuredContent");
+    };
+    const ids = (out: unknown): unknown[] =>
+      (at(out, "timeline", "items") as unknown[]).map((i) => at(i, "id"));
+    const whole = await read({});
+    expect(at(whole, "issue")).toHaveProperty("body");
+    const late = await read({ from_comment: 158 });
+    expect(ids(late)).toEqual([158, 159, 160]);
+    expect(at(late, "timeline", "from")).toBe(57);
+    expect(at(late, "timeline")).not.toHaveProperty("omitted");
+    expect(at(late, "issue")).not.toHaveProperty("body");
+    // Among the first: what's between them and the last is said to be left out.
+    const early = await read({ from_comment: 119 });
+    expect(ids(early).slice(0, 3)).toEqual([119, 120, 141]);
+    expect(at(early, "timeline", "omitted")).toEqual({ from: 20, to: 40 });
+    // Between them, or not on this issue: the whole answer, as without it.
+    expect(await read({ from_comment: 130 })).toEqual(whole);
+    expect(await read({ from: 40 })).not.toHaveProperty("issue.body");
+    expect(at(await read({ from: 40, from_comment: 158 }), "error")).toBe(
+      "Pass from or from_comment, not both",
+    );
+  });
+
   it("issue says why a locked conversation was locked, as GitHub's active_lock_reason", async () => {
     const locked = (s: Sent): Answer => {
       const a = repoAnswer(s);
