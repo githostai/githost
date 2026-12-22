@@ -313,6 +313,8 @@ export async function homeNeeds(deps: Deps) {
     as_of: whenOf(now),
     stuck_count: Tenant.Needs.countOf(groups, "stuck"),
     asks_count: Tenant.Needs.countOf(groups, "asks"),
+    // Stopped with the goal not done and nothing they wait on, nobody having written to them since.
+    idle_count: Tenant.Needs.countOf(groups, "idle"),
     waits_count: Tenant.Needs.countOf(groups, "waits"),
     unheard_count: Tenant.Needs.countOf(groups, "unheard"),
     // An owner has more than it counts (Tenant.Needs.MAX_COUNTED), so each count is at least that many.
