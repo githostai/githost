@@ -30,7 +30,8 @@ export interface WhereRunner {
 export interface ClaudeHere {
   readonly containers: boolean;
   readonly credential:
-    | { readonly state: "kept" | "none" | "unsure" }
+    | { readonly state: "kept"; readonly secret?: string | undefined }
+    | { readonly state: "none" | "unsure" }
     | { readonly state: "not-chosen"; readonly secret: string }
     | null;
 }
@@ -173,6 +174,22 @@ export function codespaceChoice(c: WhereCodespace): WhereChoice {
   };
 }
 
+/** Who pays for a start on githost, by the name its Claude credential is kept under; "" where that isn't known. */
+function paysWords(state: ClaudeHere["credential"], whose: string): string {
+  const secret =
+    state?.state === "kept" || state?.state === "not-chosen"
+      ? state.secret
+      : // None yet: the form asks for a key.
+        state?.state === "none"
+        ? "ANTHROPIC_API_KEY"
+        : undefined;
+  if (secret === "CLAUDE_CODE_OAUTH_TOKEN")
+    return ` It runs on ${whose} Claude plan.`;
+  if (secret === "ANTHROPIC_API_KEY")
+    return ` Anthropic bills ${whose} Claude API key for what it uses.`;
+  return "";
+}
+
 /** What a form offers: any of several computers and codespaces standing by, githost, the one and then the other, then each computer, one that's on first, then the viewer's own codespaces. */
 export function whereChoices(of: {
   readonly runners: readonly WhereRunner[];
@@ -203,9 +220,9 @@ export function whereChoices(of: {
         ? `${state.secret} is for it`
         : null;
   const githost = state !== null && (missing === null || of.maySet);
-  // One budget, said the same wherever it runs: what githost stops it at. Who Anthropic bills is said only where it's
-  // githost's key and githost's start; on a computer, how its Claude is paid for is that computer's own.
-  const bills = ` Anthropic bills ${whose} Claude API key for what it uses.`;
+  // One budget, said the same wherever it runs: what githost stops it at. Who pays is said only where it's githost's
+  // credential and githost's start; on a computer, how its Claude is paid for is that computer's own.
+  const bills = paysWords(state, whose);
   const credit = STOPS + bills;
   const one = computers.length === 1 ? computers[0] : undefined;
   const standing = of.codespaces.filter((c) => c.standingBy).length;

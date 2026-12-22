@@ -244,7 +244,8 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
       for (const e of form.querySelectorAll(q)) if (e.textContent !== t) e.textContent = t;
     };
     // The name follows the words until somebody writes one of their own.
-    let suggested = name === null || name.value === "" || name.value === nameFrom(words?.value ?? "");
+    const follows = () => name === null || name.value === "" || name.value === nameFrom(words?.value ?? "");
+    let suggested = follows();
     const update = () => {
       if (suggested && name !== null && words !== null) name.value = nameFrom(words.value);
       if (name !== null && owner !== null && kind() !== "have") {
@@ -254,8 +255,10 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         const said = one("[data-sp-public]");
         if (said !== null) said.hidden = !open;
       }
-      if (lead !== null && owner !== null && kind() !== "have")
-        put("[data-sp-lead-name]", `${owner.value}/${lead.value === "" ? "…" : lead.value}`);
+      // Whose the lead is: the owner chosen, or the owner of the repository they have.
+      const whose = kind() === "have" ? one<HTMLInputElement>("[data-sp-have]")?.value.split("/")[0] : owner?.value;
+      if (lead !== null && whose !== undefined && whose !== "")
+        put("[data-sp-lead-name]", `${whose}/${lead.value === "" ? "…" : lead.value}`);
       const n = dollars(amount?.value ?? "");
       if (go !== null) go.textContent = Number.isFinite(n) && n > 0 ? `Start, up to ${amountWords(n)}` : "Start";
       const picked = one<HTMLInputElement>("input[name=where]:checked");
@@ -272,13 +275,44 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
     };
     // What it makes depends on whose it is and on what's in the repository: the page is asked again, with everything written kept.
     const AT = "githost:start-program:at";
+    // What's typed or chosen until the answer is here isn't in it, so it's carried over, and so is where they were typing.
+    const TYPED = "githost:start-program:typed";
+    const FOCUS = "githost:start-program:focus";
+    const fields = () => [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input:not([type=hidden]), textarea")];
+    const radio = (e: HTMLInputElement | HTMLTextAreaElement) => e instanceof HTMLInputElement && e.type === "radio";
+    const written = (): [string, string][] =>
+      fields().filter((e) => !radio(e) || e.matches(":checked")).map((e) => [e.name, e.value]);
     const look = () => {
       sessionStorage.setItem(AT, String(scrollY));
       form.requestSubmit(one<HTMLButtonElement>("[data-sp-look]"));
+      const sent = new Map(written());
+      window.addEventListener(
+        "pagehide",
+        () => {
+          sessionStorage.setItem(TYPED, JSON.stringify(written().filter(([n, v]) => sent.get(n) !== v)));
+          sessionStorage.setItem(FOCUS, document.activeElement?.id ?? "");
+        },
+        { once: true },
+      );
     };
     const at = sessionStorage.getItem(AT);
-    sessionStorage.removeItem(AT);
-    if (at !== null) scrollTo({ top: Number(at), behavior: "instant" });
+    const typed = new Map<string, string>(JSON.parse(sessionStorage.getItem(TYPED) ?? "[]"));
+    const focus = sessionStorage.getItem(FOCUS);
+    for (const k of [AT, TYPED, FOCUS]) sessionStorage.removeItem(k);
+    if (at !== null) {
+      for (const e of fields()) {
+        const v = typed.get(e.name);
+        if (v === undefined) continue;
+        if (e instanceof HTMLInputElement && radio(e)) e.checked = e.value === v;
+        else e.value = v;
+      }
+      suggested = follows();
+      if (focus !== null && focus !== "" && document.activeElement === document.body)
+        document.getElementById(focus)?.focus({ preventScroll: true });
+      scrollTo({ top: Number(at), behavior: "instant" });
+      // They named another repository, or changed which kind it is, meanwhile.
+      if (typed.has("have") || typed.has("kind")) look();
+    }
     name?.addEventListener("input", () => (suggested = name.value === ""));
     form.addEventListener("input", update);
     form.addEventListener("change", (e) => {
