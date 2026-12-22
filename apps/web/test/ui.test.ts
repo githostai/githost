@@ -1941,6 +1941,34 @@ void describe("server rendering", () => {
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
   });
 
+  void test("a live agent's page says what an earlier session left in a codespace, and opens it", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const html = await (
+      await fetch(`${base}/agents/ada/builder-1`, { headers })
+    ).text();
+    assert.match(
+      html,
+      /What an earlier session hadn(?:&#39;|')t pushed isn(?:&#39;|')t saved until harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
+    );
+  });
+
+  void test("an agent nobody has started says, before you write to it, that sending starts it (githost#813)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    for (const at of ["/agents/ada/tern", "/agents/ada/tern/messages"]) {
+      const res = await fetch(`${base}${at}`, { headers });
+      assert.equal(res.status, 200, at);
+      const html = await res.text();
+      assert.match(
+        html,
+        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it\./,
+      );
+      assert.match(
+        html,
+        /Not read yet\. It reads this once it(?:'|&#39;)s started\./,
+      );
+    }
+  });
+
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
@@ -2335,6 +2363,34 @@ void describe("server rendering", () => {
     const cookie = ok.headers.get("set-cookie") ?? "";
     assert.ok(cookie.startsWith(`githost_session=${SESSION};`), cookie);
     assert.match(cookie, /HttpOnly/i);
+  });
+
+  void test("a commit's colors that aren't ready don't hold up its page, which says where the rest are", async () => {
+    const at = `/acceptance/atlas/commit/${"a0".repeat(20)}`;
+    const cookie = `githost_session=${SESSION}`;
+    const read = async (path: string): Promise<Response> =>
+      fetch(`${base}${path}`, { headers: { cookie } });
+    const fileOf = (html: string): string =>
+      /data-path="src\/parse\.ts"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    const page = await (await read(at)).text();
+    assert.match(page, new RegExp(`data-colors="${at}/colors"`));
+    assert.match(fileOf(page), /splitOutsideQuotes/);
+    assert.doesNotMatch(fileOf(page), /class="t-k"/);
+    const colors = await read(`${at}/colors`);
+    assert.equal(colors.status, 200);
+    const html = await colors.text();
+    assert.match(fileOf(html), /class="t-k"/);
+    // The diff alone: no page around it, and nothing more to ask for.
+    assert.doesNotMatch(html, /<header|data-colors=/);
+    // The reader's own view of the diff is the one that's colored.
+    assert.match(
+      await (await read(`${at}?w=1&diff=split`)).text(),
+      new RegExp(`data-colors="${at}/colors\\?w=1&(?:amp;|#38;)?diff=split"`),
+    );
+    assert.equal(
+      (await read(`/acceptance/atlas/commit/${"ee".repeat(20)}/colors`)).status,
+      404,
+    );
   });
 
   void test("a post that isn't a form, to a page that reads one, is a 400 that says so", async () => {
@@ -3013,6 +3069,17 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=ci.yml")
     ).text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
+    // One nothing starts leaves no run, so the list of every run says so, and its own page says why.
+    assert.match(
+      runs,
+      /Nothing starts <a [^>]*>Deploy<\/a>: its file asks only/,
+    );
+    assert.doesNotMatch(byFile, /Nothing starts <a/);
+    const idle = await (
+      await get("/acceptance/atlas/actions?workflow=2")
+    ).text();
+    assert.match(idle, /Nothing starts this workflow\./);
+    assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
     // And one that isn't among the workflows listed, with its runs.
     const beyond = await (
       await get("/acceptance/atlas/actions?workflow=past-the-page.yml")
@@ -9858,6 +9925,15 @@ void describe("server rendering", () => {
         assert.equal([...page.matchAll(lifts)].length, 1, path);
         assert.equal([...page.matchAll(more)].length, 1, path);
       }
+      // No press there that can only be refused.
+      const settings = await (
+        await ask("/codespaces/week-numbers-3333333333333333/settings")
+      ).text();
+      assert.match(
+        settings,
+        /can(?:'|&#39;)t start until this month(?:'|&#39;)s limit lifts\./,
+      );
+      assert.doesNotMatch(settings, /name="action" value="(?:start|stand-by)"/);
       // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
       // says it failed, or is waking.
       const waits = await (await ask("/agents/ada/builder-1")).text();
@@ -11411,6 +11487,53 @@ void describe("in a browser", () => {
     assert.equal(await box.inputValue(), "Seen in Lyon too.");
     assert.equal(await box.evaluate((b) => b === document.activeElement), true);
     assert.equal(await shown.isVisible(), false);
+    await ctx.close();
+  });
+
+  void test("a codespace a limit keeps asleep offers Start only once the limit has lifted, and starts by a press (githost#163)", async (t) => {
+    if (browser === undefined) return t.skip(browserError);
+    const ctx = await signedIn("light");
+    const page = await ctx.newPage();
+    let limited = true;
+    let wakes = 0;
+    await page.route("**/-/machine/**", async (route) => {
+      const op = new URL(route.request().url()).pathname.split("/").at(-1);
+      if (op === "limit")
+        return route.fulfill({
+          json: {
+            limit: limited
+              ? {
+                  kind: "cost",
+                  account: "ada",
+                  mine: true,
+                  setBy: "account",
+                  until: Date.UTC(2027, 0, 1),
+                  mayRaise: true,
+                  page: "/settings/billing",
+                }
+              : null,
+          },
+        });
+      if (op === "wake") {
+        wakes++;
+        return route.fulfill({
+          status: 403,
+          json: { type: "over-limit", message: "the month's limit is reached" },
+        });
+      }
+      return route.fulfill({ status: 404, json: { type: "not-found" } });
+    });
+    await page.goto(`${base}/codespaces/week-numbers-3333333333333333`);
+    await page.getByRole("link", { name: "Raise the limit" }).waitFor();
+    const start = page.getByRole("button", { name: "Start week-numbers" });
+    assert.equal(await start.count(), 0);
+    limited = false;
+    // Coming back to the page from raising it, which asks at most every two seconds.
+    await page.waitForTimeout(2_100);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await start.waitFor();
+    assert.equal(await page.getByText("limit").count(), 0);
+    assert.equal(wakes, 1, "only its opening asked it to start");
     await ctx.close();
   });
 

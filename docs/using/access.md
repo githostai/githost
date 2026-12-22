@@ -57,7 +57,8 @@ team, organization).
 From the API, GitHub's collaborators endpoint takes the limits too: `PUT
 /api/v3/repos/<owner>/<repo>/collaborators/<login>` `{"permission": "push", "refs":
 ["refs/heads/agents/builder-7/**"]}`, with `paths` for folders and files. Changing only the
-`permission` keeps the limits already set; `null` lifts one.
+`permission` keeps the limits already set; `null` lifts one. `DELETE` takes a role away. With your own login, it's how
+you leave a repository you were added to.
 
 ## Invitations
 

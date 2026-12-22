@@ -1,4 +1,4 @@
-// The plan aspect beyond its fixtures: a payer's limits reach its Tenant on construction and on a
+// The plan aspect beyond its fixtures: a payer's plan reaches its Tenant on construction and on a
 // change, acked before PUT /plan answers; the usage view reads the Tenant's counters; and the
 // agents limit is kept here. The pool's PLANS (vitest.config.ts) is "free" (CI 2000 minutes, 1 GB,
 // 10 agents) by default, and "team", the operator's own, with no limits.
@@ -52,7 +52,7 @@ async function call(
   };
 }
 
-/** The `account/plan` facts `accountId`'s own Tenant was delivered, in order. */
+/** The plans `accountId`'s own Tenant was told it was given, in order. */
 async function planFacts(accountId: number): Promise<unknown[]> {
   const sent = await sentTo(env.TenantDomain, "t" + String(accountId));
   return sent
@@ -64,10 +64,7 @@ async function planFacts(accountId: number): Promise<unknown[]> {
       return list;
     })
     .filter((e: unknown) => field(e, "type") === "account/plan")
-    .map((e: unknown) => ({
-      assigned: field(e, "assigned"),
-      limits: field(e, "limits"),
-    }));
+    .map((e: unknown) => field(e, "assigned"));
 }
 
 async function onTenant(
@@ -83,26 +80,12 @@ async function onTenant(
   );
 }
 
-const FREE = {
-  unlimited: false,
-  plan: "free",
-  label: "Free",
-  account: "mona",
-  page: env.PUBLIC_ORIGIN + "/settings/billing",
-  grace: 1.1,
-  storageBytes: 1e9,
-  repoCount: Number.MAX_SAFE_INTEGER,
-  ciSeconds: 2000 * 60,
-};
-
 describe("a payer's plan", () => {
   it("reaches its Tenant when it's made, and again, acked, when an administrator changes it", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
-    expect(await planFacts(ACCOUNTS.person)).toEqual([
-      { assigned: null, limits: FREE },
-    ]);
+    expect(await planFacts(ACCOUNTS.person)).toEqual([null]);
 
-    // The person can't; an administrator can, and the Tenant has the new limits when it answers.
+    // The person can't; an administrator can, and the Tenant has the new plan when it answers.
     expect(
       (
         await call(stubOf("person"), "person", "PUT", "/plan", {
@@ -118,10 +101,7 @@ describe("a payer's plan", () => {
       reason: "dogfood",
     });
     expect(set).toEqual({ status: 200, body: { plan: "team" } });
-    expect(await planFacts(ACCOUNTS.person)).toEqual([
-      { assigned: null, limits: FREE },
-      { assigned: "team", limits: { unlimited: true, plan: "team" } },
-    ]);
+    expect(await planFacts(ACCOUNTS.person)).toEqual([null, "team"]);
     // Setting the plan in force sends nothing.
     await call(stubOf("person"), "admin", "PUT", "/plan", {
       plan: "team",
@@ -320,7 +300,7 @@ describe("the agents limit", () => {
       refusedAt: 10,
       setBy: "plan",
       until: null,
-      page: FREE.page,
+      page: env.PUBLIC_ORIGIN + "/settings/billing",
     });
     await call(stubOf("person"), "admin", "PUT", "/plan", {
       plan: "team",

@@ -50,7 +50,8 @@ const lineOf = (c: LineComment): PullsClient.WireLineComment => {
     body: c.body,
     path: c.path,
     line: c.line,
-    side: c.side,
+    // A whole file has no side.
+    ...(c.line === null ? {} : { side: c.side }),
     ...(commitOid !== undefined ? { commitOid } : {}),
   };
 };
@@ -309,6 +310,18 @@ export function repoPullWrites(
         );
         return { sha: out.oid };
       } catch (e) {
+        // Merged already, by somebody else or by this same press sent twice while nothing answered: repo refuses it as
+        // GitHub does, "not mergeable", which reads as if it hadn't been. One more call, only then.
+        if (e instanceof HttpError && (e.status === 405 || e.status === 409)) {
+          const p = await onRepo(s, "repo pull", (a) =>
+            PullsClient.get(a, repoId, number),
+          ).catch(() => null);
+          if (p !== null && p.merged !== null)
+            return {
+              sha: p.merged.oid,
+              already: p.base.ref.replace(/^refs\/heads\//, ""),
+            };
+        }
         // A conflict's paths ride on the refusal's body, which the client doesn't keep: the merge
         // box names them (one more call, only then). A box repo refuses to read (gone since, say)
         // leaves the conflict unnamed; anything else is thrown as it came.
