@@ -131,3 +131,42 @@ export async function commitPeople(
     return null;
   };
 }
+
+/**
+ * The addresses here that name the person or agent `login`, as commitPeople reads them, in lowercase; a
+ * `*` stands for whatever login goes with their id, since a commit keeps the one they had. None for a login
+ * that's nobody's. At most 2 D1 reads.
+ */
+export async function addressesOf(
+  r: Reads,
+  origin: string,
+  login: string,
+): Promise<string[]> {
+  const asked = login.trim().toLowerCase();
+  const [accounts, agents] = await Promise.all([
+    accountsByLogins(r, [asked]),
+    agentsByLogins(r, agentLogins(asked).slice(0, MAX_LOOKUP), "retired-too"),
+  ]);
+  const { host, hostname } = new URL(origin);
+  const hosts = [...new Set([host, hostname])].flatMap((h) => [
+    "noreply." + h.toLowerCase(),
+    "users.noreply." + h.toLowerCase(),
+  ]);
+  const named = (id: number, logins: readonly string[]): string[] => [
+    ...hosts.map((h) => String(id) + "+*@" + h),
+    ...[...new Set(logins.map((l) => l.toLowerCase()))].flatMap((l) => [
+      ...hosts.map((h) => l + "@" + h),
+      l + "@githost",
+    ]),
+  ];
+  const person = accounts.get(asked);
+  if (person !== undefined && person.type === "User")
+    return named(person.id, [asked, person.login]);
+  const [agent] = agents.values();
+  return agent === undefined
+    ? []
+    : named(agent.id, [
+        agent.owner + "/" + agent.name,
+        agent.owner + "." + agent.name,
+      ]);
+}

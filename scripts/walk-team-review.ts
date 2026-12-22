@@ -226,8 +226,11 @@ export default async function walk(w: Walk): Promise<void> {
   });
   check(
     "noor can't be assigned it",
-    (await assignees.locator('input[value="noor"]').count()) === 0 &&
-      (await assignees.locator('input[value="ines"]').count()) === 1,
+    (await assignees.locator('input[value="noor"]').count()) === 0,
+  );
+  check(
+    "ines can be assigned it",
+    (await assignees.locator('input[value="ines"]').count()) > 0,
   );
 
   // 2. Asked: the team, and noor.
@@ -245,6 +248,16 @@ export default async function walk(w: Walk): Promise<void> {
     "the timeline says the team was asked",
     /requested a review from gauge/.test(line),
     line.slice(0, 1500),
+  );
+  check(
+    "it's confirmed by name",
+    line.includes("Requested a review from noor and gauge"),
+    line.slice(0, 600),
+  );
+  check(
+    "Next names both",
+    line.includes("Ready for noor and gauge to review"),
+    line.slice(0, 600),
   );
   await four("asked", "#side-reviewers");
   // A team that can't open it, asked over REST: whatever that answers, nobody in it hears.
@@ -276,6 +289,11 @@ export default async function walk(w: Walk): Promise<void> {
   check("ruth can ask noor", hers.includes("noor"), hers);
   const seen = await page.locator("main").innerText();
   check("ruth is told a team was asked", seen.includes("a team"), seen);
+  check(
+    "Next tells ruth so too",
+    seen.includes("Ready for noor and a team to review"),
+    seen,
+  );
   check("ruth isn't told its name", !(await page.content()).includes('gauge"'));
   await four("outside", "#side-reviewers");
   // The team's id, posted by hand to a pull request that doesn't ask it: refused, and nobody hears.

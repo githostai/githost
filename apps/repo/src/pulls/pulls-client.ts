@@ -3,6 +3,7 @@
 // conversation go through the issues client with its number.
 import type { VersionListed } from "@githost/lib/versions";
 import {
+  type Since,
   pageQuery,
   pathSegment as seg,
   queryString as query,
@@ -439,7 +440,7 @@ async function listLineComments(
   access: CollabAccess,
   repoId: number,
   number: number,
-  page: Repo.PageParams = {},
+  page: Repo.PageParams & Since = {},
 ): Promise<Repo.Page<Pulls.ReviewCommentVal>> {
   return (
     await callRepo(
@@ -546,7 +547,7 @@ async function getThread(
 async function listRepoLineComments(
   access: CollabAccess,
   repoId: number,
-  page: Repo.PageParams = {},
+  page: Repo.PageParams & Since = {},
 ): Promise<Repo.Page<Pulls.ReviewCommentVal>> {
   return (
     await callRepo(access, repoId, "GET", "/pulls/comments" + pageQuery(page))

@@ -8215,11 +8215,12 @@ impl Runner {
     }
 
     /// Look at the agents' folders as a codespace goes to sleep, all of them in the time one look has: its sleep
-    /// waits for this, and not for a look under way beside the tick.
+    /// waits for this, and not for a look under way beside the tick. Every agent here is asleep by then, so nothing is
+    /// changing, and theirs are looked in too: whoever deletes the codespace is told what's only there.
     fn look_at_folders(&self) {
         let until = Instant::now() + left_here::LOOK;
         for (agent, folder) in self.folders_now() {
-            self.look_at_folder(agent, folder, until, Some(until));
+            self.look_at_folder(agent, folder, until, Some(until), true);
         }
     }
 
@@ -8227,7 +8228,7 @@ impl Runner {
     fn look_again(&self, login: &str) {
         let until = Instant::now() + left_here::LOOK;
         if let Some(folder) = self.folders_now().remove(login) {
-            self.look_at_folder(login.to_string(), folder, until, Some(until));
+            self.look_at_folder(login.to_string(), folder, until, Some(until), false);
         } else {
             let mut folders = self.folders.lock().unwrap();
             folders.0.remove(login);
@@ -8236,17 +8237,19 @@ impl Runner {
     }
 
     /// Look at one, for the next report to tell (agent_folders.rs), until `until`, and size it until `sized`.
+    /// `still`: no agent is at work here.
     fn look_at_folder(
         &self,
         agent: String,
         (path, last_used_at, retired): (PathBuf, Option<i64>, bool),
         until: Instant,
         sized: Option<Instant>,
+        still: bool,
     ) {
         let looked_at = now_ms();
         let saved = self.with_state(|st| st.ended.get(&agent).map(EndedFolder::saves));
-        // One its agent has a session in may be changing, so nobody looks.
-        let found = last_used_at.map(|_| {
+        // One its agent has a session in may be changing, so nobody looks until the agent sleeps.
+        let found = (still || last_used_at.is_some()).then(|| {
             let saved = saved.unwrap_or_default();
             agent_folders::look(&path, self.cfg.host(), &saved, looked_at, until)
         });
@@ -8301,7 +8304,7 @@ impl Runner {
                     return;
                 }
                 // Each has its own time: it isn't looked at again until its agent begins, ends or is retired.
-                me.look_at_folder(agent, folder, Instant::now() + left_here::LOOK, None);
+                me.look_at_folder(agent, folder, Instant::now() + left_here::LOOK, None, false);
             }
         });
     }
@@ -9022,7 +9025,12 @@ impl Runner {
                             // Out of a turn, busy is a command left running. What it has listening is timed from
                             // the start, so githost hears the session stayed up for that.
                             let left = busy && !in_turn && quiet >= after;
-                            let may = r.may_sleep(quiet, after, asked, in_turn);
+                            let done = quiet >= after
+                                && r.id.as_deref().is_some_and(|id| {
+                                    let note = claude_dir().join("jobs").join(id).join("state.json");
+                                    crate::harness::left_nothing(&note, now() - quiet)
+                                });
+                            let may = r.may_sleep(quiet, after, asked, in_turn, done);
                             let up = (left || may) && self.stays_up(&s, quiet);
                             let waits = left && self.waits_for_a_command(&s, quiet);
                             // Looked at only as it stops: `stays_up` has said by now what's listening.
@@ -13789,6 +13797,35 @@ mod tests {
         r.look_again("ann/fay");
         assert_eq!(r.folders_owed().unwrap()["folders"], json!([]));
         assert_eq!(why("ann/fay", looked()), "no-folder");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_sleeping_agents_folder_is_looked_in_only_as_everything_here_sleeps() {
+        let home = std::env::temp_dir().join(format!("githostd-asleep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let r = Runner::new(home.clone(), Config::default(), "t", None);
+        let folder = r.root().join("ann/fay");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("plan.md"), "1").unwrap();
+        r.with_state(|st| {
+            let sleeps = serde_json::from_value(json!({
+                "session": "s", "agent": { "login": "ann/fay" }, "native": { "id": "", "session_id": "n" },
+                "nonce": "n", "workdir": folder, "state": "asleep", "started": 0
+            }));
+            st.sessions.insert("s".into(), sleeps.unwrap());
+        });
+        // With the machine up, the agent may wake and change it.
+        r.look_again("ann/fay");
+        let told = r.folders_owed().unwrap();
+        assert_eq!(told["folders"][0]["loose"], json!(null), "{told}");
+        // Going to sleep: whoever deletes the codespace then is told what's only there.
+        std::thread::sleep(Duration::from_millis(2));
+        r.look_at_folders();
+        let told = r.folders_owed().unwrap();
+        let f = &told["folders"][0];
+        assert_eq!(f["session"], true, "{told}");
+        assert_eq!(f["loose"]["named"], json!(["plan.md"]), "{told}");
         let _ = std::fs::remove_dir_all(&home);
     }
 

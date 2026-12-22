@@ -18,7 +18,7 @@ import {
   listCommits,
   MAX_WALK,
 } from "../src/commits.ts";
-import { BLOB, HEAD, HUGE, README, TREE } from "./code-fake.ts";
+import { BLOB, COMMIT, HEAD, HUGE, NEWEST, README, TREE } from "./code-fake.ts";
 import { ORIGIN, mona, within, world } from "./fakes.ts";
 
 const status = (n: number) => (e: unknown) =>
@@ -35,6 +35,9 @@ async function textOf(b: CodeBytes | null): Promise<string> {
     if (value !== undefined) out += dec.decode(value, { stream: true });
   }
 }
+
+/** The address Mona commits with, in the fake. */
+const MONA_EMAIL = COMMIT.author.email;
 
 /** A listed commit's sha. */
 const shaOf = (c: unknown): unknown =>
@@ -262,6 +265,73 @@ void describe("the commits list", () => {
     });
     assert.equal(last.items.length, 1);
     assert.equal(last.next, null);
+  });
+
+  void it("keeps the commits of a time and of a person, whichever page they're on (githost#840)", async () => {
+    const { deps, counts } = world(mona);
+    const hour = 3_600_000;
+    const ask = async (q: Partial<Parameters<typeof listCommits>[3]>) => {
+      const r = await listCommits(deps, "mona", "kiosk", {
+        sha: "dated",
+        path: undefined,
+        perPage: 30,
+        page: 1,
+        cursor: undefined,
+        ...q,
+      });
+      // How many hours before the newest each was made.
+      return {
+        at: r.items.map((c) => parseInt(String(shaOf(c)), 16) - 1),
+        next: r.next,
+      };
+    };
+    const every = async (q: Partial<Parameters<typeof listCommits>[3]>) => {
+      const at: number[] = [];
+      let cursor: string | undefined;
+      for (let i = 0; i < 40; i++) {
+        const r = await ask({ ...q, cursor });
+        at.push(...r.at);
+        if (r.next === null) return at;
+        cursor = r.next;
+      }
+      throw new Error("its pages never end");
+    };
+    for (const path of [undefined, "src"]) {
+      // Both ends are in. What's looked through is the engine's to end (code.rs).
+      assert.deepEqual(
+        await ask({
+          path,
+          since: NEWEST - 4 * hour,
+          until: NEWEST - 2 * hour,
+        }),
+        { at: [2, 3, 4], next: "400" },
+      );
+      assert.deepEqual(
+        (await ask({ path, until: NEWEST - 350 * hour, perPage: 1 })).at,
+        [350],
+      );
+      // Over more pages than one, and more commits than one request looks through.
+      assert.deepEqual(
+        await every({ path, until: NEWEST - 490 * hour, perPage: 4 }),
+        Array.from({ length: 110 }, (_, i) => 490 + i),
+      );
+      for (const author of ["mona", "Mona", MONA_EMAIL])
+        assert.deepEqual(
+          await every({ path, author, perPage: 2 }),
+          [0, 100, 200, 300, 400, 500],
+        );
+      assert.deepEqual(await every({ path, committer: "nobody" }), []);
+      assert.deepEqual(
+        (await ask({ path, author: "mona", page: 2, perPage: 2 })).at,
+        [200, 300],
+      );
+    }
+    const before = counts.d1;
+    await ask({ author: "kai@example.com" });
+    assert.ok(counts.d1 - before <= 3, "an address needs no looking up");
+    await ask({ author: "mona", committer: "kai@example.com" });
+    // Past what one request looks through: refused, or its next would be an earlier page.
+    await assert.rejects(ask({ author: "mona", page: 9 }), status(422));
   });
 
   void it("follows a path's history with the engine's cursor, and refuses a page past MAX_WALK commits before any read", async () => {

@@ -321,12 +321,28 @@ export async function listAssets(
 
 /** An asset shaped with its release's tag (for its download URL): the asset (1), its release (1), the people (1). */
 async function shapeAsset(deps: Deps, d: DirectoryRepo, a: Releases.AssetVal) {
-  const r = await getReleaseAt(deps.collab, d.id, {
-    kind: "id",
-    releaseId: a.releaseId,
-  });
-  const names = await namesOf(deps, [], [a.uploader.accountId]);
-  return assetShape(shapingOf(deps, d, names), a, r.tag);
+  return await assetIn(deps, d, await tagOf(deps, d, a.releaseId), a, namesOf);
+}
+
+/** A release's tag, by its id: 1 call. A write that adds a file asks first, so that nothing it needs can fail after. */
+const tagOf = async (
+  deps: Deps,
+  d: DirectoryRepo,
+  releaseId: number,
+): Promise<string> =>
+  (await getReleaseAt(deps.collab, d.id, { kind: "id", releaseId })).tag;
+
+/** An asset shaped in its release, whose tag is known: the people (1). */
+async function assetIn(
+  deps: Deps,
+  d: DirectoryRepo,
+  tag: string,
+  a: Releases.AssetVal,
+  /** namesOf for a read. */
+  named: typeof namesOf = namesAfter,
+) {
+  const names = await named(deps, [], [a.uploader.accountId]);
+  return assetShape(shapingOf(deps, d, names), a, tag);
 }
 
 /** `GET /repos/:owner/:repo/releases/assets/:id`: the asset's JSON. Calls: 4. */
@@ -407,6 +423,7 @@ export async function uploadAsset(
   )
     throw invalid("an asset is 1 byte to 2 GiB");
   const d = await repoNamed(deps, owner, name);
+  const tag = await tagOf(deps, d, releaseId);
   const made = await upload(
     d.id,
     releaseId,
@@ -418,7 +435,7 @@ export async function uploadAsset(
     },
     body,
   );
-  return await shapeAsset(deps, d, made);
+  return await assetIn(deps, d, tag, made);
 }
 
 /** An upload in parts: each part at most this (64 MiB), every one but the last the same size. */
@@ -447,6 +464,7 @@ export async function beginAssetUpload(
   if (bytes === undefined || bytes > MAX_ASSET_BYTES)
     throw invalid("size is required: an asset is 1 byte to 2 GiB");
   const d = await repoNamed(deps, owner, name);
+  const tag = await tagOf(deps, d, releaseId);
   const begun = await beginAssetAt(deps.collab, d.id, releaseId, {
     name: q.name,
     label: q.label,
@@ -454,7 +472,7 @@ export async function beginAssetUpload(
     bytes,
   });
   return {
-    ...(await shapeAsset(deps, d, begun.asset)),
+    ...(await assetIn(deps, d, tag, begun.asset)),
     asset_id: begun.asset.assetId,
     part_size: begun.partSize,
   };

@@ -10,7 +10,7 @@ import { formText } from "./form";
 import { RESTORE_WINDOW_DAYS } from "./restore";
 import { sendIdOf } from "./sent";
 import type { LockReason, ReactionContent } from "./collab";
-import { LOCK_REASONS, REACTIONS, names } from "./collab";
+import { LOCK_REASONS, REACTIONS, names, teamsSaid } from "./collab";
 
 export type Outcome = {
   done: string;
@@ -137,9 +137,13 @@ const people = (logins: readonly string[]): Reviewers => ({
 export interface PullWrites {
   /**
    * GitHub's review requests (requested_reviewers): request `add`, then withdraw `remove`'s, so a refused
-   * request leaves who was asked as it was.
+   * request leaves who was asked as it was. `asked`: what the teams just asked are called, which whoever may ask
+   * them may know.
    */
-  requestReviewers(add: Reviewers, remove: Reviewers): Promise<void>;
+  requestReviewers(
+    add: Reviewers,
+    remove: Reviewers,
+  ): Promise<{ readonly asked: readonly string[] }>;
   /** A comment on its conversation, as issueAction's "comment" posts. */
   comment(body: string, sendId?: string): Promise<{ id: number }>;
   submitReview(r: {
@@ -616,16 +620,20 @@ export async function pullAction(
       const wasTeams = teamsIn(form, "requested_team");
       const addTeams = tickedTeams.filter((t) => !wasTeams.includes(t));
       const removeTeams = wasTeams.filter((t) => !tickedTeams.includes(t));
-      const teamed = (n: number): string[] =>
-        n === 0 ? [] : [n === 1 ? "a team" : `${n} teams`];
-      const adding = [...add, ...teamed(addTeams.length)];
-      const removing = [...remove, ...teamed(removeTeams.length)];
-      if (adding.length === 0 && removing.length === 0)
+      if (
+        add.length + addTeams.length + remove.length + removeTeams.length ===
+        0
+      )
         return { done: "Reviewers unchanged.", anchor: "side-reviewers" };
-      await w.requestReviewers(
+      const { asked } = await w.requestReviewers(
         { people: add, teams: addTeams },
         { people: remove, teams: removeTeams },
       );
+      const adding = [...add, ...asked];
+      const removing = [
+        ...remove,
+        ...teamsSaid(removeTeams.map((id) => ({ id, named: undefined }))),
+      ];
       return {
         done: [
           adding.length > 0 ? `Requested a review from ${names(adding)}.` : "",

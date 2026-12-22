@@ -8666,7 +8666,7 @@ describe("what an agent's line says changed", () => {
     }
   });
 
-  /** auth's lineDelivery (apps/auth/src/session/session-ops.ts), field for field. */
+  /** auth's lineDelivery (apps/auth/src/session/telling-ops.ts), field for field. */
   const goalLine = (
     session: string,
     v: number,

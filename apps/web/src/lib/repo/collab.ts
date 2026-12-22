@@ -1245,25 +1245,31 @@ export async function readPull(
   repoId: number,
   number: number,
   signedIn: boolean,
+  /** Names the teams asked to review it (asked-teams.ts). */
+  teamsOf: (ids: readonly number[]) => Promise<TeamNames>,
 ): Promise<{ stored: Pulls.Val; pull: Pull; who: People }> {
   const stored = await onRepo(s, "repo pull", (a) =>
     PullsClient.get(a, repoId, number),
   );
   // The pull request is there: a read that fails from here on is an error, never "Not found".
-  const [who, owners] = await alreadyFound(signedIn, "This pull request", () =>
-    Promise.all([
-      people(s, [
-        ...pullIds(stored),
-        ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+  const [who, owners, teams] = await alreadyFound(
+    signedIn,
+    "This pull request",
+    () =>
+      Promise.all([
+        people(s, [
+          ...pullIds(stored),
+          ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+        ]),
+        headOwners(s, stored),
+        teamsOf(stored.requestedTeams),
       ]),
-      headOwners(s, stored),
-    ]),
   );
   return {
     stored,
     pull: withHeadOwner(
       {
-        ...pullOf(stored, who),
+        ...pullOf(stored, who, null, teams),
         merge_queue_entry: pullQueueEntry(stored, who),
       },
       stored,

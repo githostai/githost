@@ -53,7 +53,7 @@ const GRACE_MS = 5 * 60_000;
 /**
  * Why a session its computer went away under is asleep: agent-life's cause, in `why` until moveSession
  * takes status and cause. It names the computer, because its makers' one line for the incident is the
- * computer's (auth's session-ops.ts lostFold): a person with two computers has to know which went.
+ * computer's (auth's telling-ops.ts lostFold): a person with two computers has to know which went.
  */
 const LOST_PREFIX = "machine-lost: ";
 const LOST_SUFFIX = " went offline";
