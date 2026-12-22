@@ -10,6 +10,7 @@ import * as OrgHooksActor from "./org-hooks/org-hooks-actor.ts";
 import * as OrgCodespacesActor from "./org-codespaces/org-codespaces-actor.ts";
 import * as PlacesActor from "./places/places-actor.ts";
 import * as ReachActor from "./reach/reach-actor.ts";
+import * as RepoStandsActor from "./repo-stands/repo-stands-actor.ts";
 import * as RetentionActor from "./retention/retention-actor.ts";
 import * as ReviewsActor from "./reviews/reviews-actor.ts";
 import type * as Tenant from "./tenant.ts";
@@ -27,6 +28,7 @@ type TenantMessage =
   | OrgHooksActor.Message
   | PlacesActor.Message
   | ReachActor.Message
+  | RepoStandsActor.Message
   | RetentionActor.Message
   | ReviewsActor.Message
   | UsageActor.Message
@@ -82,6 +84,8 @@ async function receiveTenantMessage(
     case "told/below":
     case "told/brought-limits":
       return ReachActor.receive(access, message);
+    case "repo/stands":
+      return RepoStandsActor.receive(access, message);
     case "retention/prune":
       return RetentionActor.receive(access, message);
     case "reviews/merge":
@@ -110,6 +114,7 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...OrgHooksActor.policies,
   ...PlacesActor.policies,
   ...ReachActor.policies,
+  ...RepoStandsActor.policies,
   ...RetentionActor.policies,
   ...ReviewsActor.policies,
   ...UsageActor.policies,

@@ -102,6 +102,7 @@ import * as CodespaceClient from "../codespace/codespace-client.ts";
 import type * as Codespace from "../codespace/codespace.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import type * as Place from "../place/place.ts";
+import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
 import * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import { signService, type Acting } from "../sign.ts";
@@ -1815,7 +1816,9 @@ function resumable(
   return last !== undefined &&
     last.state === "ended" &&
     // Or not confirmed: its runner stops what's left of it before it takes a job.
-    (last.stopCause === "stopped" || last.stopCause === "stop-unconfirmed") &&
+    (last.stopCause === "stopped" ||
+      last.stopCause === "stop-unconfirmed" ||
+      last.stopCause === "repo-deleted") &&
     last.nativeId !== null
     ? last
     : undefined;
@@ -3620,14 +3623,18 @@ const MOVED_OFF = "moved: its computer was offline";
 
 /**
  * The end to record for `session`, which `end` says was stopped: left on a computer that was offline
- * (leaveLost), it moved, and nobody stopped it. Any other end stands as said.
+ * (leaveLost), it moved, and nobody stopped it; or its repository's deletion ended it (githost#628). Any other end
+ * stands as said.
  */
-function movedOffEnd(
+function stoppedEnd(
+  context: Account.Context,
   session: Session.Val,
   end: { readonly why: string | null; readonly cause: Cause | null },
 ): { readonly why: string | null; readonly cause: Cause | null } {
-  return session.stopsBy !== null && end.cause === "stopped"
-    ? { why: MOVED_OFF, cause: "moved" }
+  if (end.cause !== "stopped") return end;
+  if (session.stopsBy !== null) return { why: MOVED_OFF, cause: "moved" };
+  return RepoStandsSql.endedSession(context.sql, session.id)
+    ? { why: "stopped: its repository was deleted", cause: "repo-deleted" }
     : end;
 }
 
@@ -3672,7 +3679,7 @@ function leaveLost(
   now: number,
 ): void {
   // By nobody: whoever started it elsewhere, or woke it, didn't end it, and neither its page nor its
-  // computer's terminal says they did (movedOffEnd).
+  // computer's terminal says they did (stoppedEnd).
   SessionSql.move(context.sql, from, "stopping", now, {
     stopsBy: now + LOST_STOP_MS,
   });
@@ -4046,6 +4053,8 @@ async function endSession(
     const stopping = open.state !== "stopping";
     if (stopping)
       SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
+    // Ending with its repository, and now by someone's own word: a restore doesn't bring it back.
+    else RepoStandsSql.letGo(context.sql, open.id);
     if (overdue) endOverdue(context, open, now);
     recompact(context);
     return stopping || overdue;
@@ -4182,7 +4191,7 @@ async function queueStop(
     const now = Date.now();
     context.storage.transactionSync(() => {
       SessionSql.move(context.sql, open, "ended", now, {
-        ...movedOffEnd(open, {
+        ...stoppedEnd(context, open, {
           why:
             "stopped; the runner had nothing to stop (" +
             (error.type ?? "refused") +
@@ -6644,6 +6653,24 @@ function personOf(context: Account.Context, agent: Account.BotDef): number {
   return chain?.find((id) => !isAgentId(id)) ?? agent.ownerId;
 }
 
+/** One delivery to the person who answers for the agent (1); a failure is logged. */
+async function tellPerson(
+  access: RunnerAccess,
+  agent: Account.BotDef,
+  title: string,
+  kind: string,
+  now: number,
+): Promise<void> {
+  await tellAbout(
+    access,
+    agent,
+    personOf(access.context, agent),
+    title,
+    kind,
+    now,
+  );
+}
+
 /** The most repositories a line names; the rest are counted. */
 const LEFT_NAMED = 3;
 
@@ -6797,6 +6824,7 @@ const ACT_NEEDED: ReadonlySet<string> = new Set([
   "lost",
   "unheard",
   "machine-limit",
+  "repo-deleted",
 ]);
 
 /** One delivery to `to` about the agent (1), its event `kind` at `now`; throws when it fails. */
@@ -7319,7 +7347,7 @@ async function sessionMoved(
       SessionSql.setResumed(context.sql, ref, body.why);
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       ...(body.state === "ended"
-        ? movedOffEnd(session, { why: body.why, cause })
+        ? stoppedEnd(context, session, { why: body.why, cause })
         : { why: null, cause: null }),
       nativeId: body.nativeId,
       workdir: body.workdir,
@@ -9391,6 +9419,8 @@ export {
   reclaimFolder,
   stopCreatorLeft,
   stopEnded,
+  tellMaker,
+  tellPerson,
   tellRetire,
   tellLine,
   tellAsleep,

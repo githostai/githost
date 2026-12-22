@@ -73,6 +73,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "ended by lead; its machine didn't confirm it",
     "none",
   ],
+  [
+    "stopped: its repository was deleted",
+    "repo-deleted",
+    "stopped: its repository was deleted",
+    "none",
+  ],
   ["renewed", "renewed", "ended for a fresh session by lead", "none"],
   ["retired", "retired", "retired by lead", "none"],
   [

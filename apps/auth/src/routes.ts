@@ -2146,6 +2146,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A person saved a Claude secret, or gave this agent one (githost-session-moved's claude/saved, githost#744): an agent asleep since before that for want of one, in a container of its own, is woken where it stopped, by them, if its budget has something left and there's a secret it may use. 204 either way: anything else about it stays as it is.",
   },
   {
+    aspect: "repo-stands",
+    method: "POST",
+    path: "/session/repo-stands",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // The repository its goal names, from the directory (1), and its maker or its person told (1).
+    subrequests: 2,
+    rows: { read: 50, written: 14 },
+    summary:
+      "A repository the agent has a role on was deleted or restored (githost-session-moved's repo/stands, githost#628). Deleted: its session, if it's at work there, ends as DELETE /session ends one, `repo-deleted`, and the agent stays free to be started on something else; on a person's own computer, which githost can't stop, its person is told. Restored: that session goes on, from the agent's queue (repo-stands/resume). 204 either way; a word older than the last changes nothing.",
+  },
+  {
     aspect: "session",
     method: "POST",
     path: "/session/removed",

@@ -238,6 +238,14 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 
 **Saving a Claude secret again starts the agents that stopped for want of one** (githost#744). The account's keys object keeps an audit entry with each such change and sends it to the account's Tenant until it's taken, so that entry is the only word needed (`tenant/claude-saved`). The Tenant finds who waits by an index of the listing, a page at a time, and tells each agent's Account through `githost-session-moved`. The Account decides from its own rows: asleep since before the save, for want of a secret (`Session.waitsOnKey`), on githost's own machine, and not suspended. An agent in a codespace or on a computer uses the Claude signed in there, which no secret changes. Two cases are left to **Start** or a message: an agent whose start failed and left no session, and an organization's agent on a person's own Remote Control sign-in, which that person's Tenant doesn't list.
 
+**An agent stops when the repository it works in is deleted, and goes on when it's restored** (githost#628). The repository's Tenant tells every agent with a role on it, or on all of its owner's, a page at a time through `githost-session-moved` (`tenant/repo-stands`): roles outlive a deletion, so the same agents hear of the restore. Each agent's Account decides from its own session (`auth/src/repo-stands`): at work there, by its goal, by what started it, or by what its container was made for. Three choices to know before changing it:
+
+- **The session ends; the agent isn't stopped.** So it can be started on something else, and then the old session stays ended.
+- **The newest word wins, by the repository's clock.** Queues don't keep order, and a repository's own counters go back when it's recovered to an earlier time (githost#779).
+- **The session stays named in `RepoStands` until it goes on,** so a repository deleted again before that still brings it back. Someone ending the session themselves takes the name out.
+
+An agent asleep as its repository is deleted is left asleep: it spends nothing.
+
 `tests/system/walk-secret.ts` takes the Claude secret from a running agent and checks the whole path, from the refused call to the words its person reads.
 
 ## Who reads a transcript

@@ -4593,6 +4593,190 @@ describe("a Claude secret its person saved (githost#744)", () => {
   });
 });
 
+describe("the repository it works in deleted, and restored (githost#628)", () => {
+  const SITE = 7_628;
+  /** `mona/<name>` in the directory. */
+  const repository = async (id: number, name: string): Promise<void> => {
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO repos (id, owner_id, name, name_lc, created_at, state, at) " +
+          "VALUES (?, ?, ?, ?, 0, 'ready', 0) RETURNING id",
+      )
+      .bind(id, ACCOUNTS.person, name, name)
+      .all();
+  };
+  const word = async (
+    deleted: boolean,
+    at: number,
+    id = SITE,
+  ): Promise<void> => {
+    await env.directory
+      .prepare("UPDATE repos SET state = ? WHERE id = ? RETURNING id")
+      .bind(deleted ? "deleted" : "ready", id)
+      .all();
+    const answer = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "POST",
+      "/session/repo-stands",
+      {
+        kind: "repo/stands",
+        agentId: AGENT,
+        repo: { id, name: "mona/site" },
+        deleted,
+        at,
+      },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+  };
+  const settle = async (): Promise<void> => {
+    for (
+      let n = 0;
+      n < 10 && (await runDurableObjectAlarm(stubOf("agent")));
+      n++
+    );
+  };
+  /** The agent at work on an issue of mona/site. */
+  const atWork = async (): Promise<string> => {
+    await world();
+    await repository(SITE, "site");
+    const id = await started();
+    await move(moveOf(id, 1, "running", { nativeId: "n1" }));
+    return id;
+  };
+  const told = async (): Promise<string[]> =>
+    (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((s) => JSON.stringify(s.body))
+      .filter((s) => s.includes("deleted") || s.includes("restored"));
+
+  it("ends its session, saying why, tells its maker once, and goes on with it once it's restored", async () => {
+    const id = await atWork();
+    const before = (await told()).length;
+    await word(true, 100);
+    await word(true, 100);
+    expect(await newest()).toMatchObject({ id, state: "stopping" });
+    await settle();
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "stop", session: id },
+    });
+    await move(moveOf(id, 2, "ended", { why: "stopped", cause: "stopped" }));
+    expect(await newest()).toMatchObject({
+      id,
+      state: "ended",
+      stopCause: "repo-deleted",
+    });
+    const heard = (await told()).slice(before);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toContain("stopped: mona/site was deleted");
+    // The agent itself isn't stopped.
+    await runInDurableObject(stubOf("agent"), (_instance, state) => {
+      expect(StopSql.selectOwn(state.storage.sql, AGENT)).toBeUndefined();
+    });
+
+    await word(false, 200);
+    await settle();
+    const after = await newest();
+    expect(after).toMatchObject({ resumes: id, state: "starting" });
+    expect(field(after, "goal")).toEqual({ repo: "mona/site", number: 7 });
+    // Heard again, it starts nothing more.
+    const once = text(after, "id");
+    await word(false, 200);
+    await settle();
+    expect(await newest()).toMatchObject({ id: once });
+  });
+
+  it("goes on when it's restored before the session has finished ending", async () => {
+    const id = await atWork();
+    await word(true, 100);
+    await word(false, 200);
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await newest()).toMatchObject({ id, state: "stopping" });
+    await move(moveOf(id, 2, "ended", { why: "stopped", cause: "stopped" }));
+    await vi.waitFor(
+      async () => {
+        await runDurableObjectAlarm(stubOf("agent"));
+        expect(await newest()).toMatchObject({ resumes: id });
+      },
+      { timeout: 20_000, interval: 500 },
+    );
+  });
+
+  it("believes the newest word, whichever comes first", async () => {
+    const id = await atWork();
+    await word(false, 200);
+    await word(true, 100);
+    expect(await newest()).toMatchObject({ id, state: "running" });
+  });
+
+  it("leaves an agent working in another repository, and one asleep", async () => {
+    const id = await atWork();
+    await repository(SITE + 1, "other");
+    await word(true, 100, SITE + 1);
+    expect(await newest()).toMatchObject({ id, state: "running" });
+    await move(moveOf(id, 2, "asleep"));
+    await word(true, 100);
+    expect(await newest()).toMatchObject({ id, state: "asleep" });
+  });
+
+  it("knows the repository by a name it had before", async () => {
+    await atWork();
+    await env.directory.batch([
+      env.directory
+        .prepare("UPDATE repos SET name = 'new', name_lc = 'new' WHERE id = ?")
+        .bind(SITE),
+      env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO repo_redirects (owner_id, name_lc, repo_id, at) VALUES (?, 'site', ?, 1)",
+        )
+        .bind(ACCOUNTS.person, SITE),
+    ]);
+    await word(true, 100);
+    expect(await newest()).toMatchObject({ state: "stopping" });
+    await env.directory
+      .prepare("DELETE FROM repo_redirects WHERE repo_id = ?")
+      .bind(SITE)
+      .run();
+  });
+
+  it("leaves it where it is when it's been started on something else since", async () => {
+    const id = await atWork();
+    await word(true, 100);
+    await move(moveOf(id, 2, "ended", { why: "stopped", cause: "stopped" }));
+    const other = await started({ goal: { text: "Something else." } });
+    await word(false, 200);
+    await settle();
+    expect(await newest()).toMatchObject({ id: other });
+  });
+
+  it("stays ended when someone ends the session, or stops the agent, themselves", async () => {
+    const id = await atWork();
+    await word(true, 100);
+    const end = await call(
+      AGENT,
+      await seal("person"),
+      "DELETE",
+      "/session",
+      null,
+    );
+    expect(end.status, JSON.stringify(end.body)).toBeLessThan(300);
+    await move(moveOf(id, 2, "ended", { why: "stopped", cause: "stopped" }));
+    expect(await newest()).toMatchObject({ stopCause: "stopped" });
+    await word(false, 200);
+    await settle();
+    expect(await newest()).toMatchObject({ id, state: "ended" });
+
+    const next = await started();
+    await move(moveOf(next, 1, "running", { nativeId: "n2" }));
+    await word(true, 300);
+    await move(moveOf(next, 2, "ended", { why: "stopped", cause: "stopped" }));
+    const stop = await call(AGENT, await seal("person"), "PUT", "/stop", null);
+    expect(stop.status, JSON.stringify(stop.body)).toBe(200);
+    await word(false, 400);
+    await settle();
+    expect(await newest()).toMatchObject({ id: next, state: "ended" });
+  });
+});
+
 describe("a wake its runner refused", () => {
   it("says why to whoever made it though the session was asleep already, and keeps its sleep", async () => {
     await world();
