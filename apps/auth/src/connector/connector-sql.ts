@@ -13,6 +13,7 @@ import migration0001 from "../../migrations/connector/0001-initial.sql";
 import migration0002 from "../../migrations/connector/0002-audit.sql";
 import migration0004 from "../../migrations/connector/0004-acts.sql";
 import migration0005 from "../../migrations/connector/0005-one-yes.sql";
+import migration0006 from "../../migrations/connector/0006-made-with.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 
 /** The connector aspect's migrations, spread into the Domain's list. Append only. */
@@ -22,6 +23,7 @@ const connectorMigrations: readonly Migration[] = [
   { aspect: "connector", version: 3, name: "audit-start", run: startApps },
   { aspect: "connector", version: 4, name: "acts", sql: migration0004 },
   { aspect: "connector", version: 5, name: "one-yes", sql: migration0005 },
+  { aspect: "connector", version: 6, name: "made-with", sql: migration0006 },
 ];
 
 /** The apps connected before connecting one was recorded, those that haven't run out. */
@@ -58,6 +60,10 @@ type GrantRow = {
   endsAt: number;
   lastUsedAt: number;
   revokedAt: number | null;
+  /** What approved it, a MadeWith; null from before that was kept. */
+  madeWith: string | null;
+  /** The token that approved it, with madeWith "token". */
+  madeWithId: string | null;
 };
 
 type CodeRow = {
@@ -70,6 +76,9 @@ type CodeRow = {
   challenge: string;
   expiresAt: number;
   grantId: string | null;
+  /** As the grant it becomes keeps them. */
+  madeWith: string | null;
+  madeWithId: string | null;
 };
 
 type TokenRow = {
@@ -86,9 +95,9 @@ type TokenRow = {
 };
 
 const GRANT_COLUMNS =
-  "id, clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, revokedAt";
+  "id, clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, revokedAt, madeWith, madeWithId";
 const CODE_COLUMNS =
-  "hash, clientId, clientName, redirectUri, resource, scope, challenge, expiresAt, grantId";
+  "hash, clientId, clientName, redirectUri, resource, scope, challenge, expiresAt, grantId, madeWith, madeWithId";
 const TOKEN_COLUMNS =
   "hash, grantId, kind, pair, expiresAt, rotatedAt, successor, graceUsed, revokedAt, createdAt";
 
@@ -144,7 +153,7 @@ function insertGrant(sql: SqlStorage, grant: GrantRow): GrantRow {
     .exec<GrantRow>(
       "INSERT INTO ConnectorGrant (" +
         GRANT_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         GRANT_COLUMNS,
       grant.id,
       grant.clientId,
@@ -156,6 +165,8 @@ function insertGrant(sql: SqlStorage, grant: GrantRow): GrantRow {
       grant.endsAt,
       grant.lastUsedAt,
       grant.revokedAt,
+      grant.madeWith,
+      grant.madeWithId,
     )
     .one();
 }
@@ -219,7 +230,7 @@ function insertCode(sql: SqlStorage, code: CodeRow, stale: number): void {
     .exec(
       "INSERT INTO ConnectorCode (" +
         CODE_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING hash",
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING hash",
       code.hash,
       code.clientId,
       code.clientName,
@@ -229,6 +240,8 @@ function insertCode(sql: SqlStorage, code: CodeRow, stale: number): void {
       code.challenge,
       code.expiresAt,
       code.grantId,
+      code.madeWith,
+      code.madeWithId,
     )
     .toArray();
 }

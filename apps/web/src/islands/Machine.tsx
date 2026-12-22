@@ -27,6 +27,7 @@ import {
   type MachineListing,
   type HeldIn,
   type MachineRefusal,
+  placeInCodespace,
   placeOf,
   type StandIn,
   refusalOf,
@@ -59,7 +60,7 @@ interface Props {
   ended?: boolean | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
-  /** Who's at work in one's own codespace. */
+  /** Who's at work in one's own codespace, on its page and in each one's place there. */
   agents?: readonly AgentThere[] | undefined;
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
   codespaceName?: string | undefined;
@@ -477,8 +478,15 @@ export default function Machine(props: Props): ReactNode {
             agent you let work in it.
           </p>
           <div className="mc-acts">
-            <a className="btn btn-primary" href={ownCodespacePath(r.in.name)}>
-              Open {r.in.displayName}
+            <a
+              className="btn btn-primary"
+              href={
+                whose.agent === undefined
+                  ? ownCodespacePath(r.in.name)
+                  : placeInCodespace(r.in.name, whose.agent)
+              }
+            >
+              Open {short} in {r.in.displayName}
             </a>
             <a className="btn" href={back}>
               Back to {backTo}
@@ -969,14 +977,14 @@ function Open({
                 ? "stopped"
                 : "not running"}
         </span>
-        {isOwn(whose) && whose.codespace !== undefined ? (
+        {!isOwn(whose) && following.line}
+        {whose.codespace !== undefined && (
           <WhoIsHere
             codespace={whose.codespace}
             agents={agents}
+            except={whose.as}
             starts={starts}
           />
-        ) : (
-          following.line
         )}
       </div>
       <div role="status">

@@ -6,6 +6,8 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import { HttpError } from "@githost/lib/http-error";
+import { countItems, meterPart } from "@githost/lib/row-meter-part";
+import type { RowCeiling } from "@githost/lib/route-table";
 import type * as Account from "../account/account.ts";
 import migration0003 from "../../migrations/ledger/0003-tables.sql";
 import marks0001 from "../../migrations/ledger-marks/0001-marks.sql";
@@ -283,6 +285,17 @@ function* entriesBetween(
 }
 
 /**
+ * What adding the ledger up may read, for each entry since its newest close. Counted as a part of its own,
+ * out of what each route and message is held to: which of them finds the object just woken is chance, and
+ * how many entries the open days hold follows how many agents, sessions and models spent in them.
+ */
+const BOOKS_ROWS: RowCeiling = {
+  read: 6,
+  written: 0,
+  each: { read: 1, written: 0, most: 10_000 },
+};
+
+/**
  * This account's ledger, added up. A read of one row, or, once the object wakes, of its newest close and
  * the entries since: the days no spend can still come into are closed (closeDay), so that's two or three
  * days of them, however old the ledger is.
@@ -299,9 +312,20 @@ function booksOf(context: Account.Context): Ledger.Books {
     .toArray()[0];
   const rev = row?.rev ?? 0;
   if (held?.rev === rev) return held.books;
+  const books = meterPart("books", () => addedUp(sql, accountId), BOOKS_ROWS);
+  kept.set(storage, { books, rev });
+  return books;
+}
+
+/** The ledger's newest close and every entry since, added up. */
+function addedUp(sql: SqlStorage, accountId: number): Ledger.Books {
   const books = Ledger.newBooks(accountId, selectClose(sql, accountId));
-  for (const e of entriesBetween(sql, accountId, books.until))
+  let entries = 0;
+  for (const e of entriesBetween(sql, accountId, books.until)) {
     Ledger.add(books, e);
+    entries++;
+  }
+  countItems(entries);
   const was = sql
     .exec<{ books: string | null }>(
       "SELECT books FROM SpendTold WHERE accountId = ?",
@@ -312,7 +336,6 @@ function booksOf(context: Account.Context): Ledger.Books {
   // still say it all.
   if (was !== undefined && was !== null)
     Ledger.restand(books, JSON.parse(was) as Ledger.Standing);
-  kept.set(storage, { books, rev });
   return books;
 }
 
