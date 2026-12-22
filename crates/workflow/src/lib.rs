@@ -114,6 +114,16 @@ pub struct Concurrency {
     pub cancel_in_progress: Option<Value>,
 }
 
+/// `environment:` (a job's): where it deploys. Both are templates: the name is worked out as its turn
+/// comes, and the address once its steps are done, so it may read what they put out.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Environment {
+    pub name: String,
+    pub url: Option<String>,
+    /// `deployment: false` records none; the environment is still the job's.
+    pub deployment: Option<Value>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Triggers {
     pub push: Option<RefFilter>,
@@ -221,6 +231,7 @@ pub struct Job {
     pub defaults: RunDefaults,
     pub steps: Vec<Step>,
     pub concurrency: Option<Concurrency>,
+    pub environment: Option<Environment>,
     pub permissions: Option<Permissions>,
     /// `container:`, as written: an image or a mapping.
     pub container: Option<Value>,
@@ -230,8 +241,6 @@ pub struct Job {
     pub call: Option<Call>,
     /// Keys githost doesn't run: the job fails with this message instead of running without them.
     pub unsupported: Option<String>,
-    /// Keys accepted and ignored (environment): noted in the log.
-    pub ignored: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -286,6 +295,29 @@ impl Concurrency {
             Some(v) => expr::truthy(&expr::eval_deep(v, scope).map_err(|e| format!("concurrency.cancel-in-progress: {e}"))?),
         };
         Ok(Some((group, cancel)))
+    }
+}
+
+/// An environment's name may be this long, as githost's Deployments API has it.
+const ENVIRONMENT_MAX: usize = 255;
+
+impl Environment {
+    /// Its name (trimmed) and whether a deployment is recorded, evaluated in `scope`. An empty name
+    /// means none, as on GitHub when the expression comes out empty.
+    pub fn eval(&self, scope: &expr::Scope) -> Result<Option<(String, bool)>, String> {
+        let name = expr::eval_string(&self.name, scope).map_err(|e| format!("environment.name: {e}"))?;
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Ok(None);
+        }
+        if name.chars().count() > ENVIRONMENT_MAX || name.chars().any(char::is_control) {
+            return Err(format!("environment.name must be at most {ENVIRONMENT_MAX} characters, without control characters"));
+        }
+        let deployment = match &self.deployment {
+            None => true,
+            Some(v) => expr::truthy(&expr::eval_deep(v, scope).map_err(|e| format!("environment.deployment: {e}"))?),
+        };
+        Ok(Some((name, deployment)))
     }
 }
 
@@ -424,6 +456,36 @@ impl P {
                 None
             }
             _ => self.string(n, what).map(|group| Concurrency { group, cancel_in_progress: None }),
+        }
+    }
+
+    /// `environment: <name>` or `environment: {name, url, deployment}`.
+    fn environment(&mut self, n: &Node, what: &str) -> Option<Environment> {
+        match &n.v {
+            N::Map(m) => {
+                let mut e = Environment::default();
+                let mut have_name = false;
+                for (k, v) in m {
+                    match k.key().as_str() {
+                        "name" => {
+                            have_name = true;
+                            e.name = self.string(v, &format!("{what}.name")).unwrap_or_default();
+                        }
+                        "url" => e.url = self.string(v, &format!("{what}.url")),
+                        "deployment" => e.deployment = self.scalar_value(v, &format!("{what}.deployment")),
+                        other => self.err(k.line, format!("unknown key {what}.{other} (allowed: name, url, deployment)")),
+                    }
+                }
+                if !have_name {
+                    self.err(n.line, format!("{what} needs a name"));
+                }
+                Some(e)
+            }
+            N::Seq(_) | N::Null => {
+                self.err(n.line, format!("{what} must be an environment's name or a mapping with name and url"));
+                None
+            }
+            _ => self.string(n, what).map(|name| Environment { name, ..Default::default() }),
         }
     }
 
@@ -972,14 +1034,14 @@ impl P {
                 }
                 "concurrency" => j.concurrency = self.concurrency(v, &format!("jobs.{id}.concurrency")),
                 "permissions" => j.permissions = self.permissions(v, &format!("jobs.{id}.permissions")),
-                "environment" => j.ignored.push(key),
-                other => self.err(k.line, format!("unknown key jobs.{id}.{other} (allowed: name, runs-on, needs, if, strategy, timeout-minutes, continue-on-error, outputs, env, defaults, concurrency, permissions, container, services, steps, uses, with, secrets)")),
+                "environment" => j.environment = self.environment(v, &format!("jobs.{id}.environment")),
+                other => self.err(k.line, format!("unknown key jobs.{id}.{other} (allowed: name, runs-on, needs, if, strategy, timeout-minutes, continue-on-error, outputs, env, defaults, concurrency, environment, permissions, container, services, steps, uses, with, secrets)")),
             }
         }
         let reusable = !call.uses.is_empty();
         if reusable {
             // A calling job runs nothing of its own: the called workflow's jobs say where and how.
-            let own = [("runs-on", have_runs_on), ("steps", steps_line.is_some()), ("container", j.container.is_some()), ("services", !j.services.is_empty()), ("env", !j.env.is_empty()), ("outputs", !j.outputs.is_empty()), ("timeout-minutes", j.timeout_minutes.is_some()), ("continue-on-error", j.continue_on_error.is_some()), ("defaults", j.defaults != RunDefaults::default())];
+            let own = [("runs-on", have_runs_on), ("steps", steps_line.is_some()), ("container", j.container.is_some()), ("services", !j.services.is_empty()), ("env", !j.env.is_empty()), ("outputs", !j.outputs.is_empty()), ("timeout-minutes", j.timeout_minutes.is_some()), ("continue-on-error", j.continue_on_error.is_some()), ("defaults", j.defaults != RunDefaults::default()), ("environment", j.environment.is_some())];
             for (key, has) in own {
                 if has {
                     self.err(k.line, format!("jobs.{id} calls a reusable workflow, so it has no {key} of its own (the called workflow's jobs have theirs)"));

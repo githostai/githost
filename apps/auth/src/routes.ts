@@ -1016,7 +1016,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "runner",
     method: "GET",
     path: "/runners",
-    accepts: [principal],
+    // Its codespaces too, where a chat about to start a program could run it in one.
+    accepts: [principal, service(["mcp"], "proposal")],
     subrequests: 1,
     summary:
       "The account's runners: the person itself, or an org member (whichMembers).",
