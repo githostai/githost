@@ -4,10 +4,15 @@
 // however long the chain, and one call passes the batch on, before anything is acknowledged: a
 // failure is the sender's to retry, and the heir ignores an event it has.
 //
+// What became of an issue (`stands`) goes another way: every Inbox a line may have passed through must hear
+// it, and one that was the heir once may be retired since. So it goes to the agent right above, which
+// passes it on the same way when it's retired itself.
+//
 // The heir hears only what it may: a repository's line settles there by the heir's own role, and a
 // message is put to the same question as one sent to it directly.
 import { HttpError } from "@githost/lib/http-error";
 import { isInt, isObject } from "../../tenant/tenant-parse.ts";
+import * as ChainSql from "../chain/chain-sql.ts";
 import type * as Ctx from "../inbox-context.ts";
 import { addressed } from "../inbox-addressed.ts";
 import { deliveryOf } from "../inbox-json.ts";
@@ -27,6 +32,28 @@ const isAddressed = (d: Inbox.Delivery): boolean =>
     d.reason !== null &&
     (addressed(d.reason) || d.reason === "ci_activity"));
 
+/**
+ * Pass on what became of issues to the agent right above this retired one, as the agent's own credential
+ * last named it (1 call, or none). Those it couldn't take, for whoever stands in: all of them when the
+ * agent never called, or the one above has no Inbox.
+ */
+async function passUp(
+  context: Ctx.Context,
+  told: readonly Inbox.Delivery[],
+): Promise<readonly Inbox.Delivery[]> {
+  if (told.length === 0) return told;
+  const chain = ChainSql.select(context.sql);
+  const above = chain === undefined ? undefined : ChainSql.linksOf(chain)[0];
+  if (above === undefined) return told;
+  try {
+    await context.ports.heir.deliver(above, { deliveries: told });
+    return [];
+  } catch (error) {
+    if (!isFinal(error)) throw error;
+    return told;
+  }
+}
+
 /** A refusal a retry would meet again: the heir's Inbox is gone, or won't take it. */
 const isFinal = (error: unknown): boolean =>
   error instanceof HttpError &&
@@ -37,14 +64,22 @@ const isFinal = (error: unknown): boolean =>
 
 /**
  * Pass what's addressed to this retired agent to whoever stands in for it (2 calls, or none when
- * nothing is). Dropped when no one does. Throws when a call fails, for the sender to try again.
+ * nothing is), and what became of an issue to the agent above it (1 more: passUp). Dropped when no one does. Throws when a call fails, for the sender to try again.
  */
 async function forward(
   context: Ctx.Context,
   deliveries: readonly Inbox.Delivery[],
 ): Promise<void> {
   const { accountId } = context.entity;
-  const addressed = deliveries.filter(isAddressed);
+  const left = new Set(
+    await passUp(
+      context,
+      deliveries.filter((d) => d.stands !== undefined),
+    ),
+  );
+  const addressed = deliveries.filter((d) =>
+    d.stands === undefined ? isAddressed(d) : left.has(d),
+  );
   if (addressed.length === 0) return;
   const heir = await context.ports.heir.of(context.directory, accountId);
   if (heir === null) return;
@@ -54,6 +89,7 @@ async function forward(
       (d) =>
         d.rewrite === true ||
         d.quiet === true ||
+        d.stands !== undefined ||
         d.actor?.accountId !== heir.id,
     )
     .map((d): Inbox.Delivery => ({
