@@ -1549,7 +1549,31 @@ describe("issues: a comment's reach", () => {
       // Someone who can't write here, asked: once a question.
       says(bot, [PERSON], true);
       const reader = [says(person), says(person)];
-      return { ...first, answer, after, still, thanks, reader };
+      // Closing it answers, with no word written; and the agent's own act there puts the answer behind it.
+      says(bot, [OWNER], true);
+      const set = (who: Issues.Acting, state: "open" | "closed"): void => {
+        IssuesOps.editIssue(
+          access,
+          who,
+          { number: n, patch: { state }, mentions: [] },
+          (at += 1),
+        );
+      };
+      set(owner, "closed");
+      set(bot, "open");
+      const acted = says(owner);
+      // What decides a wake is the event: for someone who can't write here, only those who asked look now.
+      const heard = access.context.sql
+        .exec<{ type: string; actor: number; payload: string }>(
+          "SELECT type, actor_id AS actor, payload FROM repo_events WHERE actor_id = ? OR type = 'issues.closed' ORDER BY seq",
+          PERSON,
+        )
+        .toArray()
+        .map((e) => ({
+          type: e.type,
+          reach: (JSON.parse(e.payload) as { reach?: unknown }).reach,
+        }));
+      return { ...first, answer, after, still, thanks, reader, acted, heard };
     });
     expect(out).toEqual({
       other: [],
@@ -1559,6 +1583,16 @@ describe("issues: a comment's reach", () => {
       still: [AGENT_ID],
       thanks: [],
       reader: [[AGENT_ID], []],
+      acted: [],
+      heard: [
+        { type: "issues.comment_created", reach: { "*": "send" } },
+        {
+          type: "issues.comment_created",
+          reach: { "*": "send", [AGENT_ID]: "now" },
+        },
+        { type: "issues.comment_created", reach: { "*": "send" } },
+        { type: "issues.closed", reach: { [AGENT_ID]: "now" } },
+      ],
     });
   });
 });

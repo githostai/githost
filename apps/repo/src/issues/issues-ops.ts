@@ -1278,6 +1278,12 @@ function heardBy(
   mentions: readonly Repo.AccountId[],
 ): Heard {
   const writes = atLeast(acting, "write");
+  if (isAgentId(acting.actor.accountId))
+    IssuesSql.settleAnswered(
+      access.context.sql,
+      number,
+      acting.actor.accountId,
+    );
   const answers = IssuesSql.answerAskers(
     access.context.sql,
     number,

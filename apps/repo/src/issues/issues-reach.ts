@@ -24,8 +24,8 @@ const MAX_REACH = 5;
 const ID = /^[1-9][0-9]{0,15}$/;
 
 /**
- * Who a comment asks to look now: the agents it answers, the first MAX_REACH of them, then, where its
- * writer can write here (`writes`), the first MAX_REACH accounts it mentions, in mention order.
+ * Who a comment asks to look now: every agent it answers, since each asked for it, then, where its writer
+ * can write here (`writes`), the first MAX_REACH accounts it mentions, in mention order.
  */
 function judgeReach(
   mentions: readonly Repo.AccountId[],
@@ -33,7 +33,7 @@ function judgeReach(
   answers: readonly Repo.AccountId[] = [],
 ): Issues.ReachChoices {
   const out = new Map<Repo.AccountId, Issues.ReachChoice>();
-  for (const id of answers.slice(0, MAX_REACH)) out.set(id, "now");
+  for (const id of answers) out.set(id, "now");
   if (!writes) return out;
   for (const id of [...new Set(mentions)].slice(0, MAX_REACH))
     out.set(id, "now");

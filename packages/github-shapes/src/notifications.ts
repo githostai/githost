@@ -581,6 +581,14 @@ export const REASONS = {
     settle: "comment",
     told: true,
   },
+  // Whoever this agent said it can't go on without wrote back, naming no one (issues-reach.ts).
+  answered_you: {
+    github: false,
+    tier: "ready_for_you",
+    addressed: true,
+    settle: "comment",
+    told: false,
+  },
   // A build of the reader's own work failed.
   ci_activity: {
     github: true,

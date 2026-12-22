@@ -7028,19 +7028,28 @@ describe("who's asking", () => {
     await settle(sent);
     expect(fake.wakes.filter((m) => m.kind === "wake")).toEqual([]);
     // Nor is it kept as what was asked, to ride along when a writer's word on it wakes it.
-    const askedBy = (reach: "now" | "send"): Promise<unknown> =>
+    const askedBy = (
+      reach: "now" | "send",
+      reason: "mention" | "answered_you" | "comment" = "mention",
+    ): Promise<unknown> =>
       runInDurableObject(stubOf(sent), (d: InboxDomain) => {
         const context = d.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no context");
         return SlotsOps.addressedBy(
           context,
           delivery(1, { event: "o2", actor: owner, reach }),
-          "mention",
+          reason,
           null,
         );
       });
     expect(await askedBy("now")).toMatchObject({ by: A.person });
     expect(await askedBy("send")).toBe(null);
+    // Its person's answer to what it asked counts as their naming it does, and what they only say there
+    // doesn't (githost#746).
+    expect(await askedBy("now", "answered_you")).toMatchObject({
+      by: A.person,
+    });
+    expect(await askedBy("now", "comment")).toBe(null);
 
     // Before its agent ever called, so with no chain known: its own person's message still asks, by
     // the home the directory gave it, and no one else's does (githost#653's 2277).

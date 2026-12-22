@@ -2530,10 +2530,20 @@ function insertMentions(
     .map((r) => r.accountId);
 }
 
-/**
- * An agent wrote here: what it was answered is behind it, and its latest word to each account it mentions
- * says whether it can't go on until they answer.
- */
+/** An agent acted here: what it was answered is behind it, so its question no longer stands. */
+function settleAnswered(
+  sql: SqlStorage,
+  number: number,
+  asker: Repo.AccountId,
+): void {
+  sql.exec(
+    "DELETE FROM issue_asks WHERE number = ? AND asker_id = ? AND answered = 1",
+    number,
+    asker,
+  );
+}
+
+/** An agent's latest word here to each account it mentions says whether it can't go on until they answer. */
 function setAsked(
   sql: SqlStorage,
   number: number,
@@ -2541,17 +2551,19 @@ function setAsked(
   mentions: readonly Repo.AccountId[],
   asks: boolean,
 ): void {
+  if (mentions.length === 0) return;
   const ids = JSON.stringify(mentions);
-  sql.exec(
-    "DELETE FROM issue_asks WHERE number = ? AND asker_id = ? " +
-      "AND (answered = 1 OR account_id IN (SELECT value FROM json_each(?)))",
-    number,
-    asker,
-    ids,
-  );
   if (asks)
     sql.exec(
-      "INSERT INTO issue_asks (number, asker_id, account_id) SELECT ?, ?, value FROM json_each(?)",
+      "INSERT INTO issue_asks (number, asker_id, account_id) SELECT ?, ?, value FROM json_each(?) WHERE true " +
+        "ON CONFLICT DO UPDATE SET answered = 0",
+      number,
+      asker,
+      ids,
+    );
+  else
+    sql.exec(
+      "DELETE FROM issue_asks WHERE number = ? AND asker_id = ? AND account_id IN (SELECT value FROM json_each(?))",
       number,
       asker,
       ids,
@@ -2560,7 +2572,7 @@ function setAsked(
 
 /**
  * `account` wrote here: the agents that can't go on without its answer. Each hears what it writes next too,
- * until it writes here itself, or only this once (`once`).
+ * until it acts here itself, or only this once (`once`).
  */
 function answerAskers(
   sql: SqlStorage,
@@ -4781,6 +4793,7 @@ export {
   insertMentions,
   setAsked,
   answerAskers,
+  settleAnswered,
   insertComment,
   selectCommentRow,
   selectShownCommentRow,
