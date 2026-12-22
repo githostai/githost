@@ -12,6 +12,7 @@ import { matchRoute, requireAccepted } from "../route-guard.ts";
 import { STATES } from "./deployments.ts";
 import type * as Deployments from "./deployments.ts";
 import * as DeploymentsOps from "./deployments-ops.ts";
+import * as DeploymentsRulesOps from "./deployments-rules-ops.ts";
 import { DEPLOYMENTS_ROUTES } from "./deployments-routes.ts";
 
 /** How many a page answers when the caller doesn't say. */
@@ -60,7 +61,37 @@ function parseStatus(body: unknown): Deployments.StatusCreate {
 
 function parsePut(body: unknown): Deployments.EnvironmentPut {
   const b = Parse.record(body);
-  return { rules: Parse.optStrs(b["rules"], "rules") ?? [] };
+  const { refs, waitMinutes, preventSelfReview, reviewers } = b;
+  if (
+    typeof waitMinutes !== "number" ||
+    typeof preventSelfReview !== "boolean" ||
+    !Array.isArray(reviewers) ||
+    (refs !== null && refs !== "protected" && refs !== "patterns")
+  )
+    return Parse.contract(
+      "an environment is {waitMinutes, preventSelfReview, reviewers, refs}",
+    );
+  return {
+    waitMinutes,
+    preventSelfReview,
+    reviewers: reviewers.map((v: unknown): Deployments.Reviewer => {
+      const { kind, id } = Parse.record(v);
+      return (kind === "account" || kind === "team") &&
+        typeof id === "number" &&
+        Number.isSafeInteger(id)
+        ? { kind, id }
+        : Parse.contract("a reviewer is {kind: account or team, id}");
+    }),
+    refs,
+  };
+}
+
+function parseRef(body: unknown): Deployments.RefPolicyPut {
+  const b = Parse.record(body);
+  const { type } = b;
+  return type === "branch" || type === "tag"
+    ? { name: Parse.str(b["name"], "name"), type }
+    : Parse.contract("type is branch or tag");
 }
 
 /** A filter from the query string: undefined when absent. */
@@ -153,8 +184,37 @@ async function routeDeployments(
         ),
       );
     case "DELETE /environments/:name":
-      await DeploymentsOps.deleteEnvironment(access, name());
+      await DeploymentsRulesOps.remove(access, name(), now);
       return new Response(null, { status: 204 });
+    case "POST /environments/:name/refs":
+      return json(
+        await DeploymentsRulesOps.addRef(
+          access,
+          name(),
+          parseRef(await readBody(request)),
+          now,
+        ),
+        201,
+      );
+    case "PUT /environments/:name/refs/:id(\\d+)":
+      return json(
+        await DeploymentsRulesOps.renameRef(
+          access,
+          name(),
+          Parse.numberParam(params, "id"),
+          Parse.str(Parse.record(await readBody(request))["name"], "name"),
+          now,
+        ),
+      );
+    case "DELETE /environments/:name/refs/:id(\\d+)":
+      return json(
+        await DeploymentsRulesOps.removeRef(
+          access,
+          name(),
+          Parse.numberParam(params, "id"),
+          now,
+        ),
+      );
     default:
       throw new HttpError({
         status: 501,

@@ -45,6 +45,8 @@ export interface DeploymentRow {
 export interface EnvironmentRow {
   readonly name: string;
   readonly newest: DeploymentRow | null;
+  /** What's still there, where the newest didn't succeed; null elsewhere, or when nothing is. */
+  readonly standing: DeploymentRow | null;
 }
 
 const shownState = (d: Deployments.Val): ShownState =>
@@ -105,12 +107,19 @@ export async function readEnvironments(
   const newest = list.items.map((_e, i) => list.newest[i] ?? null);
   const who = await people(
     s,
-    newest.flatMap((d) => (d === null ? [] : [d.creator.accountId])),
+    [...newest, ...list.standing].flatMap((d) =>
+      d === null ? [] : [d.creator.accountId],
+    ),
   );
   return {
     items: list.items.map((e, i) => {
       const d = newest[i] ?? null;
-      return { name: e.name, newest: d === null ? null : rowOf(d, who) };
+      const stands = list.standing[i] ?? null;
+      return {
+        name: e.name,
+        newest: d === null ? null : rowOf(d, who),
+        standing: stands === null ? null : rowOf(stands, who),
+      };
     }),
     total: list.total,
   };

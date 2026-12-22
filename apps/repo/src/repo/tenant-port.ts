@@ -153,6 +153,15 @@ interface TenantPort {
     after: number,
   ): Promise<Reach.TeamsExpandAnswer>;
   /**
+   * The same, by the teams' ids, whoever asks: the reviewers an administrator chose for an environment
+   * (githost#579).
+   */
+  teamMembers(
+    orgId: Repo.AccountId,
+    ids: readonly number[],
+    after: number,
+  ): Promise<Reach.TeamsExpandAnswer>;
+  /**
    * `GET /reach/approvers`: the people who administer the repository, by id, at most 20, but for
    * `except`. ci tells them of a run held for approval. `ownerId`, its owner, for a deleted one, which the
    * Tenant no longer lists.
