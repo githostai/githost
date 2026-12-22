@@ -6455,9 +6455,9 @@ describe("the wake check", () => {
     ]);
     await press("PUT");
     expect(await stopped()).toBe(1);
-    // Let go on, it's still not running: a message waits until it's started.
+    // Let go on, nothing holds it any more, whether or not a session of it has started since.
     await press("DELETE");
-    expect(await stopped()).toBe(1);
+    expect(await stopped()).toBe(0);
     await started();
     expect(await stopped()).toBe(0);
   });

@@ -719,14 +719,6 @@ function waitsOf(
   if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
   if (marked) return { why: "stopped" };
   const cause = stopped?.cause;
-  // Its session was stopped and nothing holds the agent: a message from whom it answers to starts it
-  // again with its conversation, where it has one (goesOnAfter).
-  if (
-    cause === "stopped" &&
-    (resumable(context.sql, entity.accountId, { resume: true })?.endedBy ??
-      null) !== null
-  )
-    return { why: null };
   if (
     cause !== undefined &&
     !(isCause(cause) && causeRow(cause).messageWakes === true)
