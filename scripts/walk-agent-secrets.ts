@@ -1,6 +1,7 @@
 // The secrets a person gives an agent as they make it, for `node scripts/look.ts --walk scripts/walk-agent-secrets.ts`:
 // two secrets added in the browser, which seals them, one of them for every agent; New agent with the other
-// ticked; a refused form that keeps what was typed; and the secret's own page naming the new agent.
+// ticked; a refused form that keeps what was typed; and the secret's own page naming the new agent. Then who gets a
+// secret, as each level's list and form say it: agents, and people in their own codespaces.
 import type { Walk } from "./look.ts";
 
 export default async function walk({
@@ -73,4 +74,52 @@ export default async function walk({
   }
   await page.goto(`${base}/orgs/harbor/settings/agents?new=1`);
   await shot("new-agent-organization");
+
+  for (const [name, path, says] of [
+    ["yours", "/settings/codespaces", /your own codespaces have them/],
+    [
+      "yours-new",
+      "/settings/codespaces/secrets/new",
+      /your own codespaces on those repositories have it/,
+    ],
+    [
+      "yours-login",
+      "/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY",
+      /It isn't set in your own codespaces/,
+    ],
+    [
+      "organization",
+      "/orgs/harbor/settings/secrets/codespaces",
+      /so do people who can, in their own codespaces/,
+    ],
+    [
+      "organization-new",
+      "/orgs/harbor/settings/secrets/codespaces/new",
+      /everyone else who can write there/,
+    ],
+    [
+      "repository",
+      "/harbor/host/settings/secrets/codespaces",
+      /so do people who can, in their own codespaces/,
+    ],
+    [
+      "repository-new",
+      "/harbor/host/settings/secrets/codespaces/new",
+      /everyone else who can write there/,
+    ],
+  ] as const) {
+    await page.goto(`${base}${path}`);
+    const text = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    check(`${name} says who gets it`, says.test(text), text.slice(0, 1200));
+    for (const [width, colorScheme] of [
+      [1440, "light"],
+      [390, "dark"],
+      [1440, "dark"],
+      [390, "light"],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await shot(`${name}-${String(width)}-${colorScheme}`);
+    }
+  }
 }

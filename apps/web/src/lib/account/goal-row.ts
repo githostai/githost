@@ -35,7 +35,7 @@ export interface GoalActed {
   readonly typed?: string | undefined;
   /** The brief as it was written, with a change refused. */
   readonly typedBody?: string | undefined;
-  /** The answer that said no why. */
+  /** An answer: which one went, or which said no why. A goal set has none. */
   readonly verdict?: "done" | "not_yet" | undefined;
 }
 
@@ -93,7 +93,7 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
       }),
     () => ({ agent, called: "refused" }),
   );
-  return refused ?? { agent, called: "sent" };
+  return refused ?? { agent, called: "sent", verdict };
 }
 
 /** A goal's sentence as it's kept: one line, with its spaces evened. */
@@ -200,12 +200,23 @@ export async function goalAnswer(
   const paged = before === null ? {} : { before };
   if (form === null) {
     const answered = url.searchParams.get("answered");
-    return answered === null ? null : { agent: answered, called: "sent" };
+    const verdict = url.searchParams.get("verdict");
+    return answered === null
+      ? null
+      : {
+          agent: answered,
+          called: "sent",
+          verdict:
+            verdict === "done" || verdict === "not_yet" ? verdict : undefined,
+        };
   }
   const action = formText(form, "action");
   if (action !== "goal-call" && action !== "goal-set") return null;
   const c =
     action === "goal-call" ? await callGoal(s, form) : await setGoal(s, form);
   if (c.called !== "sent") return c;
-  return { redirect: `${back({ ...paged, answered: c.agent })}${at(c.agent)}` };
+  const gone = { ...paged, answered: c.agent };
+  return {
+    redirect: `${back(c.verdict === undefined ? gone : { ...gone, verdict: c.verdict })}${at(c.agent)}`,
+  };
 }

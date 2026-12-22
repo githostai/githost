@@ -46,6 +46,7 @@ describe("what a person's connection can call", () => {
         "list_tree",
         "log",
         "read_file",
+        "recheck_deliveries",
         "report_usage",
         "remove_status",
         "session",

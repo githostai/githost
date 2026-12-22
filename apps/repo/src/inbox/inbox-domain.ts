@@ -271,6 +271,25 @@ function askKindsParam(url: URL): ReadonlySet<Inbox.AskKind> | null {
   return new Set(known);
 }
 
+/** `?on=`: the issues and pull requests an /asked read is about, `<repoId>.<type>.<number>`, commas between. */
+function askedOnParam(url: URL): Inbox.AskedOn[] {
+  const on = (url.searchParams.get("on") ?? "")
+    .split(",")
+    .filter((v) => v !== "");
+  if (on.length > Inbox.MAX_ASKED)
+    return contract("on names at most " + String(Inbox.MAX_ASKED));
+  return on.map((v) => {
+    const m = /^(\d{1,15})\.(Issue|PullRequest)\.(\d{1,15})$/.exec(v);
+    return m === null
+      ? contract("on is <repoId>.<Issue|PullRequest>.<number>, commas between")
+      : {
+          repoId: Number(m[1]),
+          type: m[2] === "Issue" ? "Issue" : "PullRequest",
+          number: Number(m[3]),
+        };
+  });
+}
+
 /** `?name=` as an integer, or null when absent. */
 function optionalInt(url: URL, name: string): number | null {
   const v = url.searchParams.get(name);
@@ -361,6 +380,17 @@ async function sessionBarred(
 /** The session an agent's credential names; null for anyone else's, or an agent's with none. */
 function sessionOf(principal: ClaimsPrincipal | undefined): string | null {
   return principal?.kind === "agent" ? principal.session : null;
+}
+
+/** `POST /deliveries/again`'s lines, as `GET /deliveries/acknowledged` named them. */
+function linesParam(v: unknown): ReadonlySet<string> {
+  if (
+    !Array.isArray(v) ||
+    v.length > Inbox.LINES_MAX ||
+    !v.every((l) => typeof l === "string" && /^[0-9a-f]{8}$/.test(l))
+  )
+    return contract("lines must be those /deliveries/acknowledged named");
+  return new Set(v as string[]);
 }
 
 /** An offset cursor (a page's position), 0 when absent. */
@@ -835,12 +865,38 @@ class InboxDomain extends DurableObject<Env> {
               scope,
             ),
           );
+        if (key === "GET /asked")
+          return json(ReadyOps.asked(context.sql, askedOnParam(url), scope));
         if (key === "GET /deliveries/waiting")
           return json({
             delivery: SlotsOps.waiting(context, now, scope),
             ...withheldBy(scope),
           });
         const session = sessionOf(principal);
+        if (key === "GET /deliveries/acknowledged") {
+          const lines: Inbox.AcknowledgedAnswer = {
+            lines: SlotsOps.acknowledged(context, session),
+          };
+          return json(lines);
+        }
+        if (key === "POST /deliveries/again") {
+          const missing = linesParam((await readObject(request)).lines);
+          const barred = await sessionBarred(context, session);
+          if (barred !== undefined) throw endedSession(barred);
+          const again = context.storage.transactionSync(() =>
+            SlotsOps.giveAgain(context, session, missing, now),
+          );
+          console.log(
+            "inbox: lines a session's conversation lost are given again",
+            context.entity.accountId,
+            session,
+            again,
+            "of",
+            missing.size,
+          );
+          const answer: Inbox.AgainAnswer = { again };
+          return json(answer);
+        }
         if (key === "POST /deliveries/take") {
           const turn = url.searchParams.get("turn") === "1";
           // A window the agent has moved from takes nothing, and isn't listening (githost#315); nor does a

@@ -6,6 +6,7 @@
  *
  * @example <ListSheet caption="Open pull requests, most recently updated first"><SubNav slot="tabs" …/>{rows}</ListSheet>
  */
+import { filled } from "../../lib/slots";
 interface Props {
   caption: string;
   id?: string;
@@ -14,13 +15,14 @@ interface Props {
   picks?: boolean;
 }
 const { caption, id = "list-h", empty = false, picks = false } = Astro.props;
+const [pick, filters] = [await filled(Astro.slots, "pick"), await filled(Astro.slots, "filters")];
 ---
 <section class="lsheet" aria-labelledby={id}>
   <h2 id={id} class="sr-only">{caption}</h2>
   <div class="lsheet-head">
-    {Astro.slots.has("pick") && <div class="lsheet-pick"><slot name="pick" /></div>}
+    {pick !== "" && <div class="lsheet-pick" set:html={pick} />}
     <div class="lsheet-tabs"><slot name="tabs" /></div>
-    {Astro.slots.has("filters") && <div class="lsheet-filters"><slot name="filters" /></div>}
+    {filters !== "" && <div class="lsheet-filters" set:html={filters} />}
   </div>
   {empty ? <div class="lsheet-empty"><slot name="empty" /></div> : <ul class:list={["lsheet-rows", picks && "lsheet-picks"]}><slot /></ul>}
 </section>

@@ -12,6 +12,7 @@ import Icon from "../../../components/Icon.astro";
 import IdentityMark from "../../../components/IdentityMark.astro";
 import StatusText from "../../../components/StatusText.astro";
 import Time from "../../../components/Time.astro";
+import Via from "../../../components/Via.astro";
 import ProfileLayout from "../../../layouts/ProfileLayout.astro";
 import { headerOf, tabsUnder, waitsFor } from "../../../lib/account/agent-header";
 import { exchange } from "../../../lib/account/exchange";
@@ -44,7 +45,7 @@ const { login, short } = head;
 const note = flash(Astro.url);
 ---
 <ProfileLayout solo login={login} kind="Bot" title={`Your messages with ${short}`} tabs={tabsUnder(login, "overview")}>
-  <AgentHeader slot="header" {...head} tokens={null} reaches={false} level={2} />
+  <AgentHeader slot="header" {...head} tokens={null} level={2} />
   <div class="ex">
     <h1 class="ex-title" id="ex-h">Your messages with {short}</h1>
     {older !== null && <p class="ex-page"><a href={`${here}?${new URLSearchParams({ before: older })}`}>Older messages</a></p>}
@@ -57,7 +58,7 @@ const note = flash(Astro.url);
             <span class="ex-mark"><IdentityMark name={m.mine ? me.name : login} kind={m.mine && me.kind !== "agent" ? "User" : "Bot"} size={32} /></span>
             <article class:list={["ex-card", { "is-mine": m.mine }]} aria-label={m.mine ? `You to ${short}` : `${short} to you`}>
               <header class="ex-head">
-                <span><strong>{m.mine ? "You" : short}</strong>{m.via !== null && <span class="ex-via" title={`named by ${m.mine ? "your" : "its"} token`}> via {m.via}</span>}</span>
+                <span><strong>{m.mine ? "You" : short}</strong>{m.via !== null && <> <Via name={m.via} of={m.mine ? undefined : short} /></>}</span>
                 <span class="ex-when"><Time at={m.at} /></span>
               </header>
               <div class="ex-words"><StatusText text={m.text} /></div>
@@ -88,7 +89,7 @@ const note = flash(Astro.url);
   .ex-card { min-width: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
   .ex-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-parts); padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); border-bottom: 1px solid var(--border-muted); }
   .is-mine .ex-head { background: var(--bg-subtle); }
-  .ex-via, .ex-when { color: var(--fg-muted); }
+  .ex-when { color: var(--fg-muted); }
   .ex-when { font-size: var(--text-meta); white-space: nowrap; }
   .ex-words { padding: var(--pad-row); min-width: 0; overflow-wrap: anywhere; }
   .ex-heard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); margin: 0; padding: 0 var(--pad-inline) var(--space-parts); font-size: var(--text-meta); }

@@ -200,6 +200,7 @@ const RATELIMIT_FIXTURES = {
       caps: {
         core: 1000,
         graphql: null,
+        web: null,
         writesPerMinute: null,
         writesPerHour: null,
       },
@@ -209,6 +210,7 @@ const RATELIMIT_FIXTURES = {
       caps: {
         core: 1000,
         graphql: null,
+        web: null,
         writesPerMinute: null,
         writesPerHour: null,
       },
@@ -227,7 +229,28 @@ const RATELIMIT_FIXTURES = {
       caps: {
         core: null,
         graphql: null,
+        web: null,
         writesPerMinute: 10,
+        writesPerHour: null,
+      },
+    },
+    status: 403,
+    answer: { type: "forbidden", message: "Not allowed" },
+    match: ["type"],
+  } satisfies Fixture<Rate.CapsChange, Rate.View>,
+  anOwnerCanTSetTheLimitOnPages: {
+    name: "an owner can't set the limit on pages",
+    method: "PUT",
+    route: "/rate",
+    path: "/rate",
+    account: "agent",
+    caller: { kind: "seal", as: "person", token: "session" },
+    body: {
+      caps: {
+        core: null,
+        graphql: null,
+        web: 10,
+        writesPerMinute: null,
         writesPerHour: null,
       },
     },

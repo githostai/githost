@@ -1305,23 +1305,31 @@ export default {
       const names = (list: unknown, id: string | null) =>
         id === null ||
         (Array.isArray(list) && list.some((x) => String(x) === id));
+      const reviews = reviewEntries.filter(
+        (e) =>
+          names("requested" in e ? e.requested : [], requestedId) &&
+          names("mentions" in e ? e.mentions : [], mentionedId) &&
+          (authorId === null || String(e.authorId) === authorId) &&
+          names("assignees" in e ? e.assignees : [], assigneeId) &&
+          (kind === null || kind === "" || e.kind === kind) &&
+          (repoId === null || repoId === "" || String(e.repoId) === repoId) &&
+          words.every((w) => e.title.toLowerCase().includes(w)) &&
+          (state === "open"
+            ? e.state === "open"
+            : state === "closed"
+              ? e.state !== "open"
+              : true),
+      );
+      const ownIssues =
+        url.searchParams.get("filter") === "authored" && kind === "issue";
       return json({
-        reviews: reviewEntries.filter(
-          (e) =>
-            names("requested" in e ? e.requested : [], requestedId) &&
-            names("mentions" in e ? e.mentions : [], mentionedId) &&
-            (authorId === null || String(e.authorId) === authorId) &&
-            names("assignees" in e ? e.assignees : [], assigneeId) &&
-            (kind === null || kind === "" || e.kind === kind) &&
-            (repoId === null || repoId === "" || String(e.repoId) === repoId) &&
-            words.every((w) => e.title.toLowerCase().includes(w)) &&
-            (state === "open"
-              ? e.state === "open"
-              : state === "closed"
-                ? e.state !== "open"
-                : true),
-        ),
-        cursor: null,
+        reviews,
+        // The viewer's own (author:@me) stops before it has looked at everything, so it has a cursor, and is
+        // counted whole; a closed one has a cursor and no count (Older then stays).
+        cursor: ownIssues ? "more" : null,
+        ...(ownIssues && state === "open"
+          ? { total: { count: reviews.length, capped: false } }
+          : {}),
       });
     }
     // The merged feed: atlas's five events newest first, and a tail with nothing new since.
@@ -1403,10 +1411,16 @@ export default {
         ],
       });
     }
-    // What a page's statuses name: atlas's #3 is open and its #12 merged; anything else isn't there.
+    // What a page's statuses name: atlas's #3 is open and its #12 merged. What mentions atlas's issues from
+    // elsewhere: ada/notes's #3. Anything else isn't there.
     if (request.method === "POST" && url.pathname === "/reads/named") {
       const body = (await request.json()) as {
-        refs: { owner: string; name: string; number?: number }[];
+        refs: {
+          owner?: string;
+          name?: string;
+          repoId?: number;
+          number?: number;
+        }[];
       };
       const held = new Map([
         [3, { title: "Search is slow", isPull: false, state: "open" }],
@@ -1414,6 +1428,16 @@ export default {
       ]);
       return json({
         found: body.refs.flatMap((r, ref) => {
+          if (r.repoId === notesEntry.repoId && r.number === 3)
+            return [
+              {
+                ref,
+                repo: "ada/notes",
+                title: "Notes link to parse",
+                isPull: false,
+                state: "open",
+              },
+            ];
           const now =
             r.owner === "acceptance" && r.name === "atlas"
               ? held.get(r.number ?? 0)
@@ -2919,7 +2943,22 @@ export class RepoDomain {
                   prior: JSON.stringify("Rows with quotes break."),
                 },
               ]
-            : [],
+            : url.searchParams.get("thing") === "label/4"
+              ? [
+                  {
+                    version: 1,
+                    actor: 101,
+                    reason: "edit",
+                    at: Date.now() - 3600_000,
+                    bytes: 70,
+                    prior: JSON.stringify({
+                      name: "quoting",
+                      color: "d73a4a",
+                      description: "Quotes and escapes",
+                    }),
+                  },
+                ]
+              : [],
       });
     // Discarding the viewer's pending review: kept in its history, as pending/<id> (githost#416).
     if (
@@ -3279,13 +3318,35 @@ export class RepoDomain {
                   source: null,
                 },
               },
+              {
+                kind: "event",
+                event: {
+                  eventId: 96,
+                  issue: it.number,
+                  actor: { accountId: 101, ownerId: null },
+                  at: now - 2.3 * H,
+                  data: { event: "renamed", from: "Rows split", to: it.title },
+                  source: null,
+                },
+              },
+              {
+                kind: "event",
+                event: {
+                  eventId: 97,
+                  issue: it.number,
+                  actor: { accountId: 101, ownerId: null },
+                  at: now - 2.2 * H,
+                  data: { event: "restored", thing: "issue/5/body" },
+                  source: null,
+                },
+              },
             ]
           : []),
-        // Mentions from other repositories: ada/notes, which the reader reads, and one they can't
-        // (no such id in the readable read), which the page leaves out (cross-repo-titles).
+        // Mentions from other repositories: ada/notes, which the reader reads, and one they can't, or
+        // that's deleted (not in the named read), which the page leaves out.
         ...[
-          { eventId: 3, repoId: 10, number: 3, title: "Notes link to parse" },
-          { eventId: 4, repoId: 999, number: 9, title: "A hidden mention" },
+          { eventId: 3, repoId: 10, number: 3 },
+          { eventId: 4, repoId: 999, number: 9 },
         ].map((x) => ({
           kind: "event",
           event: {
@@ -3297,13 +3358,12 @@ export class RepoDomain {
               event: "cross-referenced",
               sourceRepoId: x.repoId,
               sourceNumber: x.number,
-              sourceTitle: x.title,
               sourceIsPull: false,
             },
             source: {
               repoId: x.repoId,
               number: x.number,
-              title: x.title,
+              title: null,
               isPull: false,
               author: null,
               state: null,
@@ -6119,6 +6179,27 @@ export class InboxDomain {
       });
     // What's ready for ada (GET /ready, lib/home/ready.ts): her laptop asks where its agents' transcripts go
     // (githost#481), and builder-1's pull request mentions her, in the Inbox's order of kinds.
+    // What her agents asked her in a comment, which she has read (GET /asked, lib/account/asked-in.ts).
+    if (request.method === "GET" && path === "/asked")
+      return json({
+        asked: (url.searchParams.get("on") ?? "")
+          .split(",")
+          .includes("7.Issue.3")
+          ? [
+              {
+                repoId: 7,
+                type: "Issue",
+                number: 3,
+                mentions: [
+                  {
+                    by: 2 ** 40 + 9,
+                    passages: ["@ada Which format should the export use?"],
+                  },
+                ],
+              },
+            ]
+          : [],
+      });
     if (request.method === "GET" && path === "/ready")
       return json({
         groups: [
@@ -6138,7 +6219,6 @@ export class InboxDomain {
                 },
                 reason: "transcript_ask",
                 mentions: [],
-                heard: [],
               },
             ],
             more: false,
@@ -6164,7 +6244,6 @@ export class InboxDomain {
                     passages: ["@ada I kept **one** format. Say if not."],
                   },
                 ],
-                heard: [],
               },
             ],
             more: false,

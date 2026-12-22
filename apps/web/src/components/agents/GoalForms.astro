@@ -65,7 +65,7 @@ const brief = !next && typeof g.body === "string";
 const when = session === "working" ? `${shown} reads this after the step it's on.` : session === "waiting" ? `${shown} is waiting for a place to run in, and reads this once it starts.` : session === "asleep" ? `${shown} wakes to read this.` : `${shown} starts on this when it's next started.`;
 const id = (part: string) => `goal-${part}-${String(agentId)}`;
 ---
-{called === "refused" && !changing && <p class="gf-note" role="status">That answer didn't go through: the goal may have changed, or it isn't yours to answer now.</p>}
+{called === "refused" && !changing && <p class="gf-note" role="status" tabindex="-1" data-focus-on-load>That answer didn't go through: the goal may have changed, or it isn't yours to answer now.</p>}
 {asks ? (
   <div class="gf-acts">
     {!mine && <p class="gf-other">{nameOf(g.setBy)} set it, and hasn't answered yet. You can answer for them.</p>}
@@ -84,7 +84,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
             <input type="hidden" name="verdict" value={verdict} />
             {g.version !== null && <input type="hidden" name="version" value={g.version} />}
             <label for={field}>{verdict === "done" ? `What shows it's done? ${shown} reads this, and the goal is met.` : `What's still missing? ${shown} reads this and goes on with its goal.`}</label>
-            <textarea id={field} name="reason" rows="2" required aria-describedby={missing ? `${field}-e` : undefined}></textarea>
+            <textarea id={field} name="reason" rows="2" required aria-describedby={missing ? `${field}-e` : undefined} data-focus-on-load={missing ? "" : undefined}></textarea>
             {missing && <p class="gf-note" id={`${field}-e`}>{verdict === "done" ? "Say what shows it, in a few words: it's kept with the goal." : "Say what's missing, so it knows what to do next."}</p>}
             <button class:list={["btn btn-sm", { "btn-primary": mine }]} type="submit">{verdict === "done" ? "Mark the goal met" : "Send it back"}</button>
           </form>
@@ -105,7 +105,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
       <input type="hidden" name="sentence_was" value={g.sentence} />
       {brief && <input type="hidden" name="body_was" value={g.body ?? ""} />}
       {called === "changed" && (
-        <div class="gf-now" role="status" data-conflict>
+        <div class="gf-now" role="status" data-conflict tabindex="-1" data-focus-on-load>
           <p class="gf-now-head"><strong>Not saved.</strong> {mine ? "You changed this goal in another tab or window" : `${nameOf(g.setBy)} changed this goal`} while you were editing it. Your words are still in the form; saving them now replaces it.</p>
           <p class="gf-quiet" id={id("now")}>As it is now</p>
           <div class="gf-now-text" role="region" tabindex="0" aria-labelledby={id("now")}>{g.sentence}</div>
@@ -119,7 +119,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
       )}
       {brief && <input type="hidden" name="brief" value="1" />}
       <label for={id("sentence")}>{next ? `What should ${shown} do next?` : `${shown}'s goal`}</label>
-      <textarea id={id("sentence")} name="sentence" rows="3" required maxlength={GOAL_SENTENCE_MAX} aria-describedby={`${id("when")}${changing && called !== null ? ` ${id("e")}` : ""}`}>{acted?.typed ?? (next ? "" : g.sentence)}</textarea>
+      <textarea id={id("sentence")} name="sentence" rows="3" required maxlength={GOAL_SENTENCE_MAX} aria-describedby={`${id("when")}${changing && called !== null ? ` ${id("e")}` : ""}`} data-focus-on-load={changing && acted !== null && called !== "changed" && called !== "sent" ? "" : undefined}>{acted?.typed ?? (next ? "" : g.sentence)}</textarea>
       {called === "no-sentence" && <p class="gf-note" id={id("e")}>Say what it's for, in a sentence.</p>}
       {called === "too-long" && <p class="gf-note" id={id("e")}>That's more than {GOAL_SENTENCE_MAX.toLocaleString("en-US")} characters: put the rest in its brief{brief ? ", below" : ", on its page"}.</p>}
       {called === "refused" && changing && <p class="gf-note" id={id("e")}>That didn't go through: it may not be yours to set now.</p>}

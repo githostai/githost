@@ -652,6 +652,8 @@ interface ContentExtras {
 interface JoinAnswer {
   readonly issue: Issues.Val;
   readonly extras: ContentExtras;
+  /** When the Repo read it: later than a delete the Project was told of, the Repo has it again. */
+  readonly readAt: number;
 }
 
 /** POST /items/batch: up to MAX_BATCH_ADD of one repository's issues and pull requests at once. */
