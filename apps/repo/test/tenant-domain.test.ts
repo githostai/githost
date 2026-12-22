@@ -4413,7 +4413,7 @@ describe("lists", () => {
         {
           accountId: A.person,
           role: "admin",
-          sources: [{ kind: "org", role: "admin" }],
+          sources: [{ kind: "org", owns: true, role: "admin" }],
           refs: null,
           paths: null,
           limitedBy: null,
@@ -4460,7 +4460,7 @@ describe("lists", () => {
           { kind: "org", role: "read" },
         ],
       ],
-      ["person", [{ kind: "org", role: "admin" }]],
+      ["person", [{ kind: "org", owns: true, role: "admin" }]],
       ["stranger", [{ kind: "direct", role: "read" }]],
     ] as const)
       expect(await people(who, "&affiliation=direct"), who).toMatchObject({
@@ -8723,6 +8723,22 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
         return of === undefined ? "not listed" : of.personRole;
       };
       expect(await roleTold("stranger")).toBeNull();
+      // Nor on a public one, which anybody may read: an agent works only where its person was given a role.
+      const seenBy = async (visibility: "public" | "private") => {
+        await runInDurableObject(
+          env.TenantDomain.getByName(home()),
+          (_: TenantDomain, state: DurableObjectState) => {
+            state.storage.sql.exec(
+              "UPDATE repos SET visibility = ? WHERE repo_id = ?",
+              visibility,
+              lab,
+            );
+          },
+        );
+        return await roleTold("stranger");
+      };
+      expect(await seenBy("public")).toBeNull();
+      expect(await seenBy("private")).toBeNull();
       // The person answers for it and sees the invitation, and isn't told what only an admin reads.
       expect(await roleTold("person")).toBeUndefined();
       const mine = await inviteId(A.person);
