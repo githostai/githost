@@ -720,6 +720,12 @@ async function rechain(
       now,
     );
     OwedOps.makerMoved(context);
+    // One above it was adopted by another person: whose Claude sign-in it may use changed with that.
+    SessionOps.endOthersLogin(
+      context,
+      { id: undefined, login: undefined },
+      now,
+    );
     if (from === body.to)
       BudgetMoneyOps.followChain(context, body.to, body.chain, now);
     else
@@ -898,6 +904,7 @@ async function adopt(
       AgentsOps.bumpVersion(context, now);
       SessionOps.restop(context);
     }
+    const loginOf = SessionOps.endOthersLogin(context, enderOf(access), now);
     if (was !== principal.id) {
       auditMove(context, was, principal.id);
       for (const notice of adoptedNotices(
@@ -905,6 +912,7 @@ async function adopt(
         AuditActs.actorOf(access).login ?? "Someone",
         tree.chain,
         chain,
+        loginOf,
         now,
       ))
         enqueueNotice(context, notice);
@@ -1867,6 +1875,8 @@ function adoptedNotices(
   by: string,
   was: readonly number[],
   chain: readonly number[],
+  /** Whose Claude sign-in it ran on under Remote Control, turned off with this (SessionOps.endOthersLogin). */
+  loginOf: number | undefined,
   now: number,
 ): TreeNotice[] {
   const told = new Set(
@@ -1877,9 +1887,13 @@ function adoptedNotices(
   return [...told].map((to) => ({
     to,
     event: "adopted:" + String(agent.accountId) + ":" + String(now),
-    title: chain.includes(to)
-      ? `${by} adopted ${agent.login}: it answers to them now, and you're still above it`
-      : `${by} adopted ${agent.login}: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read`,
+    title:
+      (chain.includes(to)
+        ? `${by} adopted ${agent.login}: it answers to them now, and you're still above it`
+        : `${by} adopted ${agent.login}: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read`) +
+      (to === loginOf
+        ? `. Remote Control is off for ${agent.login}, so ${agent.login} doesn't run on your Claude sign-in anymore`
+        : ""),
     at: now,
   }));
 }

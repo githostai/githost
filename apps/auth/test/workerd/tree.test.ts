@@ -1918,3 +1918,104 @@ describe("an organization's agent's rate caps", () => {
     expect(field(set.body, "caps", "core")).toBe(1000);
   });
 });
+
+// Last here: it leaves the stranger notices that a test above counts.
+describe("an adopted agent's Remote Control", () => {
+  it("runs on its old person's Claude sign-in no more once another adopts it, nor do those below it", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    for (const account of ["org", "stranger"] as const)
+      expect((await construct(account)).status).toBe(201);
+    await setMembers("org", ["person", "stranger"], []);
+    const make = async (name: string): Promise<number> => {
+      const made = await call(stubOf("org"), "stranger", "POST", "/agents", {
+        name,
+        displayName: null,
+        budget: null,
+        given: null,
+      });
+      const id = field(made.body, "agent", "accountId");
+      if (typeof id !== "number") throw new Error("no agent");
+      return id;
+    };
+    /** Remote Control on by the stranger, and a session of its own in `state`. */
+    const under = async (
+      id: number,
+      place: "githost" | "computer",
+      state: "running" | "asleep",
+    ) => {
+      await runInDurableObject(agentStub(id), (_i, s) => {
+        const { sql } = s.storage;
+        const now = Date.now();
+        SessionSql.setRemoteControl(sql, id, {
+          by: ACCOUNTS.stranger,
+          at: now,
+        });
+        SessionSql.insert(
+          sql,
+          {
+            accountId: id,
+            id: "s-1",
+            runner: "r1",
+            runnerOwnerId: ACCOUNTS.org,
+            startedBy: ACCOUNTS.stranger,
+            goal: null,
+            message: null,
+            renews: null,
+            resumes: null,
+            metered: false,
+            place,
+          },
+          now,
+        );
+        SessionSql.move(sql, { accountId: id, id: "s-1" }, state, now, {});
+      });
+    };
+    const now = async (id: number) =>
+      await runInDurableObject(agentStub(id), (_i, s) => [
+        SessionSql.selectRemoteControlBy(s.storage.sql, id),
+        SessionSql.selectOpen(s.storage.sql, id)?.state,
+      ]);
+    const adopt = async (id: number, as: "person" | "stranger") => {
+      const adopted = await call(agentStub(id), as, "PUT", "/creator", {
+        creatorId: ACCOUNTS[as],
+      });
+      expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
+    };
+    const running = await make("running");
+    await under(running, "githost", "running");
+    // Its person again: nothing of theirs changes hands.
+    await adopt(running, "stranger");
+    expect(await now(running)).toEqual([ACCOUNTS.stranger, "running"]);
+    await adopt(running, "person");
+    expect(await now(running)).toEqual([undefined, "stopping"]);
+    // Asleep, no sign-in is in use. On a computer, it's the one signed in there, not theirs saved here.
+    const asleep = await make("asleep");
+    await under(asleep, "githost", "asleep");
+    await adopt(asleep, "person");
+    expect(await now(asleep)).toEqual([undefined, "asleep"]);
+    const elsewhere = await make("elsewhere");
+    await under(elsewhere, "computer", "running");
+    await adopt(elsewhere, "person");
+    expect(await now(elsewhere)).toEqual([undefined, "running"]);
+
+    // One below an adopted one hears by its new chain (tree/rechain).
+    const below = await make("below");
+    await under(below, "githost", "running");
+    const moved = await agentStub(below).fetch("https://auth/tree/rechain", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await serviceSeal("auth", "tree", { for: ACCOUNTS.stranger })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        to: ACCOUNTS.person,
+        chain: [ACCOUNTS.person],
+      }),
+    });
+    await moved.body?.cancel();
+    expect(moved.status).toBeLessThan(300);
+    expect(await now(below)).toEqual([undefined, "stopping"]);
+  });
+});

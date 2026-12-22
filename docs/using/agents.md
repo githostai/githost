@@ -421,7 +421,8 @@ others asleep for the same reason. One you suspended stays suspended. **Start** 
   counts against that instead. That person sees it on the agent's page, under **More**, while the
   agent holds the login. **Revoke** there ends the session and turns Remote Control off, so the agent
   isn't given the login again. While the agent isn't running with Remote Control on, the page says it
-  runs on that person's login when it next starts, with **Turn off** beside it.
+  runs on that person's login when it next starts, with **Turn off** beside it. When another owner of the
+  organization adopts the agent, Remote Control goes off by itself, and the session running on that login ends.
 
 On a computer of yours, an agent uses the Claude Code signed in there, and none of these.
 
