@@ -57,6 +57,7 @@ import { Search } from "./Search.tsx";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { usePaced, type Looked } from "./usePaced.ts";
 import type { AgentRun } from "../MachineShell.tsx";
+import type { Reach } from "../TerminalView.tsx";
 
 const MachineShell = lazy(() => import("../MachineShell.tsx"));
 
@@ -112,8 +113,8 @@ interface Props {
   beside?: Beside | undefined;
   /** A commit can go out from here as this person: their own codespace, and never an agent's machine. */
   pushes?: boolean | undefined;
-  /** The machine is down, and how many times it has come back since: its terminals went with it each time. */
-  stopped: boolean;
+  /** Whether the machine can be reached, and how many times it has come back from a stop: its terminals went with it each time. */
+  reach: Reach;
   starts: number;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
@@ -197,7 +198,7 @@ export default function Workspace({
   now,
   beside,
   pushes = false,
-  stopped,
+  reach,
   starts,
   onTheirOwn,
   following = false,
@@ -1192,7 +1193,7 @@ export default function Workspace({
               whose={whose}
               path={t.path}
               login={login}
-              stopped={stopped}
+              stopped={reach !== "up"}
               shown={on === t.path}
               at={t.at}
               focus={t.focus}
@@ -1271,7 +1272,7 @@ export default function Workspace({
                 key={starts}
                 whose={whose}
                 short={short}
-                stopped={stopped}
+                reach={reach}
                 shown={terminalShows}
                 full={onlyTerminal}
                 run={run}

@@ -24,6 +24,7 @@ import {
 import { heldWords } from "@githost/lib/held-words";
 import {
   type AgentThere,
+  type Computer,
   folderOf,
   isOwn,
   limitedAtOf,
@@ -39,7 +40,7 @@ import {
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
-import { notLive, refusedMs } from "../lib/live-page";
+import { notLive, paceMs, refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
@@ -825,9 +826,15 @@ async function refusalBody(res: Response): Promise<{
   }
 }
 
-/** Whether the open machine is still up: asleep or stopped under the page, or on its way back. */
+/** Whether the open machine is still up: asleep or stopped under the page, out of reach, or on its way back. */
 type Up =
   | { readonly kind: "up" }
+  /** On a computer of its person's that isn't connected, since `since`: nothing here can wake it. */
+  | {
+      readonly kind: "offline";
+      readonly computer: Computer | undefined;
+      readonly since: number;
+    }
   | { readonly kind: "down"; readonly failed?: string | undefined }
   | { readonly kind: "starting"; readonly since: number };
 
@@ -877,8 +884,11 @@ function useStanding(
               refusalOf(res.status, b.type, b.message, b.body),
             );
       if (over) return;
-      // One that says the machine is down is an answer too.
-      if (res?.ok === true || (r !== undefined && isDown(whose, r)))
+      // One that says the machine is down or its computer offline is an answer too.
+      if (
+        res?.ok === true ||
+        (r !== undefined && (r.kind === "offline" || isDown(whose, r)))
+      )
         setMissed(0);
       else setMissed((n) => n + 1);
       if (res?.status === 429)
@@ -887,11 +897,18 @@ function useStanding(
         void res.body?.cancel();
         setAt(limitedAtOf(res.headers));
         if (up.kind !== "up") {
-          setStarts((n) => n + 1);
+          // Back from offline, its terminals may have gone on running: each joins its own again.
+          if (up.kind !== "offline") setStarts((n) => n + 1);
           setUp({ kind: "up" });
         }
       } else if (r !== undefined) {
         if (r.kind === "access-ended") onShut(r.kind);
+        else if (r.kind === "offline")
+          setUp((had) =>
+            had.kind === "offline"
+              ? had
+              : { kind: "offline", computer: r.computer, since: Date.now() },
+          );
         else if (isDown(whose, r))
           setUp((had) =>
             had.kind === "down" ||
@@ -908,7 +925,11 @@ function useStanding(
       },
       Math.max(
         until - Date.now(),
-        up.kind === "starting" ? 2_000 : limitLookMs(at, Date.now()),
+        up.kind === "starting"
+          ? 2_000
+          : up.kind === "offline"
+            ? paceMs(Date.now() - up.since)
+            : limitLookMs(at, Date.now()),
       ),
     );
     const seen = (): void => {
@@ -924,7 +945,7 @@ function useStanding(
       window.clearTimeout(t);
       document.removeEventListener("visibilitychange", seen);
     };
-  }, [whose, at, looked, until, up.kind, onShut]);
+  }, [whose, at, looked, until, up, onShut]);
   const start = useCallback(() => {
     setUp({ kind: "starting", since: Date.now() });
     void (async () => {
@@ -965,6 +986,29 @@ function useStanding(
   };
 }
 
+/** What an open page says while the computer it's on isn't connected: there's nothing to press here that brings it back. */
+function WentOffline({
+  computer,
+}: {
+  computer: Computer | undefined;
+}): ReactNode {
+  const name = computer?.name ?? "your computer";
+  return (
+    <div className="mc-note mc-down">
+      <p>
+        <b>{computer?.name ?? "Your computer"} is offline.</b> What you have
+        open stays as it is, and what you typed is kept. This page goes on by
+        itself once {name} is awake and githost-runner is running there.
+      </p>
+      {computer !== undefined && (
+        <a className="btn btn-sm" href={runnersPath(null, computer.id)}>
+          {computer.name} in Settings
+        </a>
+      )}
+    </div>
+  );
+}
+
 /** Who waits, and goes on waiting once it's started, when the line with their choices shows (HeldLine). */
 function whoWaits(held: readonly AgentThere[]): string {
   const [one] = held;
@@ -987,7 +1031,7 @@ function WentDown({
 }: {
   whose: Whose;
   short: string;
-  up: Exclude<Up, { kind: "up" }>;
+  up: Extract<Up, { kind: "down" | "starting" }>;
   /** Agents there whose work waits, since its person stopped it. Starting it here leaves them waiting. */
   held: readonly AgentThere[];
   onStart: () => void;
@@ -1120,13 +1164,17 @@ function Open({
         )}
         <span className="mc-state">
           <span
-            className={up.kind === "up" ? "mc-dot" : "mc-dot off"}
+            className={
+              up.kind === "up" && stale === undefined ? "mc-dot" : "mc-dot off"
+            }
             aria-hidden="true"
           />
           {up.kind === "up"
-            ? "running"
-            : up.kind === "starting"
-              ? "starting"
+            ? stale === undefined
+              ? "running"
+              : "last seen running"
+            : up.kind === "starting" || up.kind === "offline"
+              ? up.kind
               : limit?.stopped === true
                 ? "stopped"
                 : "not running"}
@@ -1167,15 +1215,17 @@ function Open({
           />
         )}
         {stale !== undefined && <p className="mc-note">{stale}</p>}
-        {up.kind !== "up" && limit?.stopped !== true && (
-          <WentDown
-            whose={whose}
-            short={codespaceName ?? short}
-            up={up}
-            held={held}
-            onStart={start}
-          />
-        )}
+        {up.kind === "offline" && <WentOffline computer={up.computer} />}
+        {(up.kind === "down" || up.kind === "starting") &&
+          limit?.stopped !== true && (
+            <WentDown
+              whose={whose}
+              short={codespaceName ?? short}
+              up={up}
+              held={held}
+              onStart={start}
+            />
+          )}
       </div>
       {isOwn(whose) && (
         <div role="status">
@@ -1215,7 +1265,9 @@ function Open({
           lately={lately}
           now={now}
           pushes={pushes === true}
-          stopped={up.kind !== "up"}
+          reach={
+            up.kind === "up" || up.kind === "offline" ? up.kind : "stopped"
+          }
           starts={starts}
         />
         {following.words}
