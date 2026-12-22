@@ -619,6 +619,20 @@ export const jobPath = (repo: string, id: string | number) =>
 export const checkPath = (repo: string, id: string | number) =>
   `${repoPath(repo)}/runs/${seg(String(id))}`;
 
+/** Where a queued merge's check leads: its job's page, else its reporter's own page, else its check run's. */
+export const groupCheckHref = (
+  repo: string,
+  c: {
+    readonly check_run_id: number | null;
+    readonly workflow: boolean;
+    readonly url: string | null;
+  },
+): string | null =>
+  c.workflow && c.check_run_id !== null
+    ? jobPath(repo, c.check_run_id)
+    : (c.url ??
+      (c.check_run_id !== null ? checkPath(repo, c.check_run_id) : null));
+
 /** What a check's name links to: what it needs of the check. */
 export interface CheckLinked {
   readonly id: number;
