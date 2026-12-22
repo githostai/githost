@@ -1275,6 +1275,26 @@ describe("issues: the page read", () => {
     expect(out.picked.items.map((l) => l.name)).toEqual(["debt"]);
   });
 
+  it("makes a label only where the name is free, and changes only one there is, when asked to", async () => {
+    await withCollab((access) => {
+      const save = (label: Issues.LabelSave) =>
+        IssuesOps.saveLabel(access, owner, label, T0);
+      save({ name: "bug", only: "new", color: "d73a4a" });
+      const named = (name: string) =>
+        IssuesSql.selectLabelByName(access.context.sql, 1001, name);
+      expect(() => save({ name: "Bug", only: "new", color: "ededed" })).toThrow(
+        "a label named bug exists",
+      );
+      expect(named("bug")?.color).toBe("d73a4a");
+      expect(() => save({ name: "docs", only: "existing" })).toThrow(
+        "label not found",
+      );
+      expect(named("docs")).toBeUndefined();
+      save({ name: "bug", only: "existing", newName: "defect" });
+      expect(named("defect")?.color).toBe("d73a4a");
+    });
+  });
+
   it("reads a page of labels in as many rows however many there are, in either order", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
