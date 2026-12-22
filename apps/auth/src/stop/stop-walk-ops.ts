@@ -101,7 +101,7 @@ async function requireOver(
 function causeOf(
   access: Account.ContextAccess,
   admin: boolean,
-  why?: string | undefined,
+  why?: string,
 ): Audit.Cause {
   const { caller, admitted } = access;
   const cause = Audit.causeOf(

@@ -33,7 +33,7 @@ const byAdmin = (
   actor: Audit.Actor,
   now: number,
   why: Audit.Why | null = null,
-  reason?: string | undefined,
+  reason?: string,
 ): SignInAct => ({
   act: crypto.randomUUID(),
   at: now,

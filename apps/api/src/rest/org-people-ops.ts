@@ -159,7 +159,7 @@ async function adminTenant(
   call: RestCall | AdminCall,
   caller: { readonly rid: string; readonly now: number },
   id: number,
-  reason?: string | undefined,
+  reason?: string,
 ): Promise<TenantAccess> {
   return {
     TenantDomain: call.env.TenantDomain,

@@ -93,7 +93,7 @@ import { mayDo, type MayDo, type RolesRead } from "./may-do";
 const accountAccess = async (
   s: Services,
   on: string | null,
-  reason?: string | undefined,
+  reason?: string,
 ) => ({
   AccountDomain: (await s.env()).AccountDomain,
   token: on ?? undefined,
@@ -105,7 +105,7 @@ const onAccount = <T>(
   s: Services,
   why: string,
   f: (a: Awaited<ReturnType<typeof accountAccess>>) => Promise<T>,
-  reason?: string | undefined,
+  reason?: string,
 ): Promise<T> =>
   s.withSeal(async (on) => {
     s.budget.spend(why);
@@ -1678,7 +1678,7 @@ interface FeedRead {
 export async function signOutEverywhere(
   s: Services,
   accountId: number,
-  reason?: string | undefined,
+  reason?: string,
 ): Promise<void> {
   await onAccount(
     s,

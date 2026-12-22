@@ -54,7 +54,7 @@ async function makeAgent(owner: Who, name: string, by: Who): Promise<number> {
     name,
     displayName: null,
     budget: null,
-    grant: null,
+    given: null,
   });
   return Number(field(made, "agent", "accountId"));
 }

@@ -18,7 +18,9 @@ function reasonOf(text: string): string | undefined {
       " ",
     )
     .trim();
-  return line === "" ? undefined : [...line].slice(0, MAX_REASON).join("");
+  return line === ""
+    ? undefined
+    : Array.from(line).slice(0, MAX_REASON).join("");
 }
 
 /** The header that carries `reason`; none where there's none. */

@@ -188,7 +188,7 @@ async function adminAccess(
   env: Bindings,
   caller: { readonly principal: { readonly id: number } },
   req: { readonly rid: string; readonly now: number },
-  reason?: string | undefined,
+  reason?: string,
 ): Promise<{
   readonly AuthService: Bindings["AuthService"];
   readonly token: string;
