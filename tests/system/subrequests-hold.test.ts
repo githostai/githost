@@ -1,8 +1,9 @@
 // How the count holds a request that ran beside an alarm (#74): within one Durable Object, workerd
 // parents an alarm's calls under a request the object took meanwhile, so a request's calls that
 // start during an alarm are shared. No serve: invocations as the trace would give them.
-import { deepStrictEqual } from "node:assert/strict";
+import { deepStrictEqual, ok } from "node:assert/strict";
 import { describe, it } from "node:test";
+import { GIT_OBJECT_ROUTES } from "../../apps/repo/src/git/git-table.ts";
 import * as MergeQueueOps from "../../apps/repo/src/merge-queue/queue-land.ts";
 import * as Repo from "../../apps/repo/src/routes.ts";
 import { type Invocation, holdCount } from "./subrequests.ts";
@@ -168,9 +169,13 @@ void describe("two requests one object serves at once", () => {
         undefined,
         trace,
       );
-    deepStrictEqual(overOf([start(4, "t1"), start(0, "t2")]), []);
-    const five = start(5, "t1");
-    deepStrictEqual(overOf([five, start(0, "t2")]), [five]);
+    const each = GIT_OBJECT_ROUTES.find(
+      (r) => r.path === "/git/receive/start",
+    )?.subrequests;
+    ok(each !== undefined);
+    deepStrictEqual(overOf([start(2 * each, "t1"), start(0, "t2")]), []);
+    const more = start(2 * each + 1, "t1");
+    deepStrictEqual(overOf([more, start(0, "t2")]), [more]);
   });
 
   void it("share nothing with one that ran before, or one with spans of its own", () => {

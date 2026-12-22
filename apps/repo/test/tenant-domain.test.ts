@@ -11758,6 +11758,14 @@ describe("the feed and reviews, as a reader sees them", () => {
       several: false,
     });
     expect(await ask([])).toMatchObject({ among: [], first: [HERE, THERE] });
+    // auth asks too, as a repository it has a role on is deleted (githost#628).
+    expect(
+      await ok(home, "GET", "/views/writes?among=", {
+        ...api,
+        iss: "auth",
+        purpose: "repo-stands",
+      }),
+    ).toMatchObject({ first: [HERE, THERE], several: false });
     // "All of" counts as several, however many there are.
     await at((sql) =>
       sql.exec(
@@ -15847,8 +15855,8 @@ describe("the feed and reviews, as a reader sees them", () => {
         (_i: TenantDomain, state: DurableObjectState) =>
           state.storage.sql
             .exec<{ path: string }>(
-              "SELECT w.path FROM wiki_text_fts f JOIN wiki_text w ON w.id = f.rowid " +
-                "WHERE wiki_text_fts MATCH ? ORDER BY w.path",
+              "SELECT w.path FROM wiki_words f JOIN wiki_text w ON w.id = f.rowid " +
+                "WHERE wiki_words MATCH ? ORDER BY w.path",
               q,
             )
             .toArray()

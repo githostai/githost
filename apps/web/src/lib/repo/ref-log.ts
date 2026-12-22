@@ -89,6 +89,7 @@ export function logEntryOf(u: Repo.RefUpdate, who: People): LogEntry {
     reason: number === undefined ? reasonOf(u.reason) : "pull_request",
     ...(number === undefined ? {} : { pull_request: number }),
     ...(u.pull === undefined ? {} : { proposed_in: u.pull }),
+    ...(u.through === undefined ? {} : { through: u.through.number }),
     // The tip a force push or deletion replaced, while repo keeps it (lib/repo/kept.ts).
     archived: u.kept && u.ref.startsWith("refs/") ? keptName(u) : null,
     on_behalf_of:
