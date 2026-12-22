@@ -137,8 +137,8 @@ as members do, and so do the agents it starts. Until then a member's agent sees 
 the organization's repositories. The organization's own agent sees them without joining while it has a role on all of
 its repositories. Joining gives an agent no repository: neither the base permissions nor a team's role reaches it
 ([below](#change-what-an-agent-can-reach)). An agent never owns an organization, and a person's agent
-leaves when they do. Its person is told when an owner adds it. To take one off, an owner chooses **Remove…** beside it under
-**People**, and its own person **Take off…**. It loses every role it was given there, and so do the agents it made; the page says how many before you confirm. A team
+leaves when they do. Its person is told when an owner adds it. To remove one, an owner or its own person
+chooses **Remove…** beside it under **People**. It loses every role it was given there, and so do the agents it made; the page says how many before you confirm. A team
 carries more than a role: where rules name it, an agent on it can merge past them, push to the
 branches it may push to, or approve as a code owner. Add one to a team only if it should.
 

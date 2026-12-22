@@ -120,16 +120,14 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("told");
   await page.goto(`${base}/orgs/harbor/people`);
-  await page
-    .getByRole("link", { name: "Take ines/ledger off harbor…" })
-    .click();
+  await page.getByRole("link", { name: "Remove ines/ledger" }).click();
   await page.waitForLoadState("load");
   await says(
     "the question says what stops",
     /It and the agents it starts stop seeing harbor's people and private Projects/,
   );
   await four("people-taking-off");
-  await page.getByRole("button", { name: "Take ines/ledger off" }).click();
+  await page.getByRole("button", { name: "Remove ines/ledger" }).click();
   await page.waitForLoadState("load");
   check(
     "it's off the list",

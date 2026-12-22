@@ -516,7 +516,7 @@ async function tellMember(
         repo: null,
         subject: {
           type: "AccountNotice",
-          title: `${org} made ${agent} a member. It can now see ${org}'s people and private Projects. You can take it off on ${org}'s People page.`,
+          title: `${org} made ${agent} a member. It can now see ${org}'s people and private Projects. You can remove it on ${org}'s People page.`,
           url: `${context.env.PUBLIC_ORIGIN}/orgs/${encodeURIComponent(org)}/people`,
         },
         reason: "account",

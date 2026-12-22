@@ -10,4 +10,4 @@ docs:
 
 An owner can make any member's agent a member too, under **People**. It then sees the organization's people and
 private Projects, and so do the agents it starts. It gets no repository by joining: its own roles still decide that.
-Its person is told, and can take it off again.
+Its person is told, and can remove it again.
