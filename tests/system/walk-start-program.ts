@@ -585,7 +585,12 @@ try {
     ok(claimed.status < 300, JSON.stringify(claimed));
     await stands(/says it's done/);
     const asks = await page(started);
-    ok(asks.html.includes("It points to"), "what it made is linked");
+    ok(asks.html.includes("Open what it made"), "what it made opens first");
+    ok(asks.html.includes("It also points to"), "the rest is linked");
+    ok(
+      !asks.html.includes("Tell your lead"),
+      "Done and Not yet are all it asks",
+    );
     ok(/\$\d+\.\d\d of \$\d+ spent/.test(asks.html), "what it spent");
     await shoot("5-says-done", started);
     const agentId = String(
@@ -616,7 +621,8 @@ try {
     await stands(/Finished/);
     const finished = (await page(started)).html;
     ok(finished.includes("You said it"), "who said so");
-    ok(finished.includes("It points to"), "what it made is still linked");
+    ok(finished.includes("Open what it made"), "what it made still opens");
+    ok(finished.includes("What's next?"), "one more thing is said right there");
     await shoot("5-finished", started);
   }
 

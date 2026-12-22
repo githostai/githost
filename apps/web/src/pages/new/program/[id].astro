@@ -82,6 +82,13 @@ const stands = now?.stands ?? null;
 const stopped = proposal.stopped;
 const moving = now === null ? stopped === null : !restsWithPerson(now.is, now.stands);
 const goal = now?.goal ?? null;
+// What it pointed to when it said it's done. A page it made is what they came back for, so it's the first thing to press.
+const evidence = stands === "says-done" || stands === "finished" ? (goal?.evidence ?? []) : [];
+const made = evidence.find((e) => e.ref.startsWith("https://"));
+const pointed = evidence.filter((e) => e !== made);
+const shownRef = (ref: string) => ref.replace(/^https:\/\//, "");
+// While it waits for Done or Not yet, those are what's asked: a message would wake it and leave this still asking.
+const telling = unsent !== null || !(stands === "says-done" && goal?.mayCall === true);
 const given = now?.spent?.of ?? plan.budget / 1_000_000;
 const limit = amountWords(given);
 const spent = now?.spent == null ? null : `${usd(now.spent.itself)} of ${limit} spent${now.spent.given > 0 ? `, and ${usd(now.spent.given)} given to the agents it started` : ""}`;
@@ -102,7 +109,7 @@ const asking =
   stands === "asks" ? "Your answer"
   : stands === "finished" ? "What's next?"
   : understood === undefined ? "Anything to add?"
-  : remarks.some((r) => r.by === "you") || stands === "says-done" ? "Anything else?"
+  : remarks.some((r) => r.by === "you") ? "Anything else?"
   : "Is any of it wrong?";
 const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
 // A name that's taken is changed here, beside the button that goes on, and comes filled with another: the same one
@@ -206,11 +213,14 @@ const progress =
               )}
               {now.question !== null && stands === "asks" && <p>{now.question} <a href={sessionPath(now.lead, now.session)}>Open its session</a></p>}
               {latest.map((r) => <Said remark={r} lead={lead} login={now.lead} />)}
-              {(stands === "says-done" || stands === "finished") && goal !== null && goal.evidence.length > 0 && (
-                <p class="fm-made">It points to {goal.evidence.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{e.ref.replace(/^https:\/\//, "")}</a></>)}</p>
+              {made !== undefined && (
+                <div class="fm-open"><Button href={made.href}>Open what it made</Button> <span class="fm-by">{shownRef(made.ref)}</span></div>
+              )}
+              {pointed.length > 0 && (
+                <p class="fm-made">{made === undefined ? "It points to" : "It also points to"} {pointed.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{shownRef(e.ref)}</a></>)}</p>
               )}
               {stands === "says-done" && goal !== null && goal.mayCall && (
-                <GoalForms goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
+                <GoalForms of="program" goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
               )}
             </div></section>
           )}
@@ -230,14 +240,14 @@ const progress =
     ))}
 
     {now !== null && now.is !== "unread" && (
-      <form method="post" action={here} class="set-sheet fm-tell"><div class="set-body">
+      <div data-live-part="tell" class="fm-tell">{telling && <form method="post" action={here} class="set-sheet"><div class="set-body">
         {unsent !== null && <p class="fm-why" id="fm-why" role="status">Your lead didn't get this: {unsent.why}</p>}
         <div class="field">
           <label for="fm-body"><span data-live-part="asking">{asking}</span></label>
           <textarea id="fm-body" name="body" rows="2" maxlength="10000" required data-keep={`tell:${id}`} aria-describedby={unsent === null ? undefined : "fm-why"}>{unsent?.text ?? ""}</textarea>
         </div>
         <div><Button type="submit" variant="primary">Tell your lead</Button></div>
-      </div></form>
+      </div></form>}</div>
     )}
     {now !== null && (
       <div data-live-part="earlier" class="fm-parts">
@@ -320,6 +330,8 @@ const progress =
   .fm-parts { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .fm .set-sheet { margin: 0; }
   .fm-stands { display: grid; gap: var(--space-pair); }
+  .fm-tell { display: contents; }
+  .fm-open { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); overflow-wrap: anywhere; min-width: 0; }
   .fm-made { overflow-wrap: anywhere; }
   .fm-by { color: var(--fg-muted); font-size: var(--text-sm); }
   .fm textarea { width: 100%; field-sizing: content; min-height: 3.5rem; }

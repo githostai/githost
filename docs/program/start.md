@@ -56,8 +56,8 @@ nothing is made twice.
 The page you land on says how your lead stands, with what it last said and what it has spent of your limit:
 
 - **Your lead needs your answer:** it can't go on without you. Answer there, or on the issue.
-- **Your lead says it's done:** open what it points to, then press **Done** or **Not yet**. Not yet sends it back with what
-  you say is missing.
+- **Your lead says it's done:** open what it made, then press **Done** or **Not yet**. Not yet sends it back with what you
+  say is missing. To add something, press Done, then say what's next.
 - **Your lead is waiting:** something else has to happen first, such as a check finishing. It goes on by itself.
 - **Your lead is resting:** nothing is under way. Tell it something and it goes on.
 - **Finished:** what it made is still linked. Tell it what's next, and it starts again.
