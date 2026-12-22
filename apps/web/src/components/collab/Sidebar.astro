@@ -41,6 +41,8 @@ interface Props {
   /** The owner's issue types that can be set (an organization's; none for a person's repository). */
   types?: { name: string; description: string | null }[];
   assignees: User[];
+  /** Come to assign somebody: that menu is open. */
+  assigning?: boolean;
   /** The agents assigned it that haven't said they're on it: each says beside its name whether it has read it. */
   asked?: readonly AskedOf[];
   can: Can;
@@ -50,7 +52,7 @@ interface Props {
    *  page gets a MenuFilter that searches the server, and opens when a filter is set. */
   menus?: Partial<Record<"labels" | "milestones" | "assignees", { total: Tally; q: string }>>;
 }
-const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, can, pull = false, place = "side", menus = {}, asked = [] } = Astro.props;
+const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, can, pull = false, place = "side", menus = {}, asked = [], assigning = false } = Astro.props;
 const top = place === "top";
 const id = (s: string) => (top ? `top-${s}` : s);
 // A menu filters on the server once it has more than one page, or while a filter is in force.
@@ -81,10 +83,10 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
   <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-assignees")}>
     <h2 id={id("side-assignees")} class="side-h">Assignees</h2>
     {issue.assignees.length === 0 ? <p class="muted small">No one assigned</p> : (
-      <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind />{asked.filter((x) => x.login === a.login).map((x) => <Assigned agent={x.login} at={x.event?.at} repo={repo} number={issue.number} pull={pull} />)}</li>)}</ul>
+      <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind />{asked.some((x) => x.login === a.login) || a.waits !== undefined ? <Assigned agent={a.login} at={asked.find((x) => x.login === a.login)?.event?.at} repo={repo} number={issue.number} pull={pull} cant={a.waits?.why} /> : null}</li>)}</ul>
     )}
     {can.ok && (people.length > 0 || fa) && (
-      <details class="side-edit" open={fa?.q ? true : undefined}>
+      <details class="side-edit" open={fa?.q || (assigning && !top) ? true : undefined}>
         <summary>Edit<span class="sr-only"> assignees</span></summary>
         {fa && <MenuFilter name="assignees_q" value={fa.q} label="Filter people" shown={assignees.length} total={fa.total} noun={["person", "people"]} hash={id("side-assignees")} />}
         <form method="post" class="stack-sm">

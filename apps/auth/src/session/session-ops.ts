@@ -5602,8 +5602,10 @@ async function requireMachineOpener(
  * The person stands for this check alone, never as a principal anything else is done or signed as.
  */
 async function requireMachineOpenerFor(
-  access: Account.ContextAccess,
+  access: ShellRelay.Asking,
   personId: number,
+  // As requireMachineOpener's.
+  named = true,
 ): Promise<ReturnType<typeof refreshAgent>> {
   const { context } = access;
   const entity = context.entity;
@@ -5620,8 +5622,21 @@ async function requireMachineOpenerFor(
     (await AccountOps.orgStandingOf(access, entity.ownerId, personId)).member;
   if (!owner && !inChain) throw notFound();
   const agent = refreshAgent(context);
-  await requireLoginPerson(access, agent, personId);
+  await requireLoginPerson(access, agent, personId, named);
   return agent;
+}
+
+/**
+ * As much of the machine rule as this object's own rows say, for `personId` whom it let in: still its owner or in its
+ * chain, and not on somebody else's Claude login. Whether they're still in its organization is asked elsewhere.
+ */
+function mayStillOpen(context: Account.Context, personId: number): boolean {
+  const { entity, sql } = context;
+  if (entity.type !== "Bot") return false;
+  if (personId !== entity.ownerId && !chainOf(context).includes(personId))
+    return false;
+  const loginOf = SessionSql.selectRemoteControlBy(sql, entity.accountId);
+  return loginOf === undefined || loginOf === personId;
 }
 
 /**
@@ -5629,7 +5644,7 @@ async function requireMachineOpenerFor(
  * Remote Control on, whose login it runs on, opens the machine. 403 for anyone else, with their name.
  */
 async function requireLoginPerson(
-  access: Account.ContextAccess,
+  access: Pick<Account.ContextAccess, "context">,
   agent: ReturnType<typeof refreshAgent>,
   personId: number,
   named = true,
@@ -5863,7 +5878,6 @@ async function openMachine(
     op,
     op === "commit" ? committedBy(access, principal, request) : request,
     now,
-    () => requireMachineOpener(access),
   );
 }
 
@@ -5872,8 +5886,8 @@ async function openMachine(
  * the Dev Tunnels relay gh dials (`clientRelayUri`), carried to githostd's door `tunnel`, which serves the
  * SSH inside it. web brings it on its own claim for no one: the tunnel's only credential is its `connect`
  * token (tunnel-token.ts, `x-githost-tunnel`), for this agent, and the person it names must pass the
- * machine rule now (requireMachineOpenerFor), and the token gh used still stand, and both again every few
- * minutes it stays open. That person stands for this machine alone, as the visitor recorded and the one the
+ * machine rule now (requireMachineOpenerFor), and the token gh used still stand, and both again every
+ * minute it stays open. That person stands for this machine alone, as the visitor recorded and the one the
  * container checks its secrets' person against; never as a principal anything else is done as. 404 for any token that isn't right.
  */
 async function openTunnel(
@@ -5905,7 +5919,6 @@ async function openTunnel(
     "tunnel",
     request,
     now,
-    () => requireMachineOpenerFor(access, opened.by),
     "tunnel-relay-client",
   );
 }
@@ -5982,7 +5995,7 @@ const refusedIt = (error: unknown): boolean =>
  * once it has ended; throws when it can't be asked.
  */
 async function standingId(
-  access: Account.ContextAccess,
+  access: Pick<Account.ContextAccess, "context" | "rid">,
   by: number,
   openedWith: Credential.OpenedWith,
 ): Promise<string | undefined> {
@@ -6020,20 +6033,30 @@ async function requireStanding(
 }
 
 /**
- * How often an open one asks again: five minutes, since each is a call to the person's Account, and up to
- * two more for the machine rule.
+ * Whether person `by` may stay in the agent's machine, on what they opened it with: whether that stands, their
+ * Account's to say (1), and the machine rule (whether they're still in its organization, 1). Asked every minute
+ * while it's open. What can't be asked throws.
  */
-const ASK_EVERY_MS = 5 * 60_000;
-/**
- * The longest one stays open: a week, 2,016 askings of 3 calls at most, within the 10,000 one invocation may
- * make. Opened again, it's asked for afresh.
- */
-const OPEN_MOST_MS = 7 * 24 * 60 * 60_000;
+async function stillLetIn(
+  access: ShellRelay.Asking,
+  by: number,
+  tokenId: string,
+): Promise<ShellRelay.Answer> {
+  if ((await standingId(access, by, { token: tokenId })) === undefined)
+    return ShellRelay.CREDENTIAL_ENDED;
+  try {
+    await requireMachineOpenerFor(access, by, false);
+    return null;
+  } catch (error) {
+    if (refusedIt(error)) return ShellRelay.NOT_YOURS;
+    throw error;
+  }
+}
 
 /**
  * One call into the agent's machine for person `by`, whom the gate let in: carried through its runner's
  * queue (1), recorded on the agent's stream once the machine has done it, and a shell's or tunnel's
- * WebSocket relayed here while `tokenId`, what they opened it with, stands and `gate` lets them in.
+ * WebSocket relayed here while `tokenId`, what they opened it with, stands and they may be there (stillLetIn).
  * `tokenId` null: a call that opens none. `protocol`: the subprotocol the 101 says.
  */
 async function carryMachine(
@@ -6044,7 +6067,6 @@ async function carryMachine(
   op: string,
   request: Request,
   now: number,
-  gate: () => Promise<unknown>,
   protocol?: string,
 ): Promise<Response> {
   const { context } = access;
@@ -6117,22 +6139,13 @@ async function carryMachine(
   // A shell is relayed here, so its end is seen and recorded where its start was (rule 4): the visit's
   // "to" doesn't rest on anything that ends with an isolate.
   return ShellRelay.relay(res.webSocket, {
-    // The gate again, as it stands now: a refusal (removed from the chain, Remote Control switched on, the
-    // agent retired) ends it. What can't be asked throws, and is asked again at the next one.
-    ask: async () => {
-      const standing = await standingId(access, by, { token: tokenId });
-      if (standing === undefined) return ShellRelay.CREDENTIAL_ENDED;
-      try {
-        await gate();
-        return null;
-      } catch (error) {
-        if (refusedIt(error)) return ShellRelay.NOT_YOURS;
-        throw error;
-      }
+    storage: context.storage,
+    // An adoption, a move up its tree or Remote Control turned on is written here, so it closes at once.
+    here: () => (mayStillOpen(context, by) ? null : ShellRelay.NOT_YOURS),
+    away: {
+      openedWith: String(by) + ":" + tokenId,
+      ask: (asking) => stillLetIn(asking, by, tokenId),
     },
-    every: ASK_EVERY_MS,
-    lasts: OPEN_MOST_MS,
-    askedWith: null,
     ended: () => {
       // Hearing of what goes on there is no visit, so its end isn't one's either.
       if (!hears(op)) record("closed", Date.now());
@@ -6361,7 +6374,6 @@ async function portsOpen(
       "ports",
       new Request("https://account.local/machine/ports"),
       Date.now(),
-      () => Promise.resolve(),
     );
   } catch (error) {
     if (
@@ -6680,6 +6692,7 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
           },
     halted: StopOps.markOf(context) !== undefined,
     held: sees ? heldOf(context, live, personAsking(access)) : null,
+    limitedUntil: sees ? (live?.waitsUntil ?? null) : null,
     exhausted:
       (await BudgetSpendOps.standing(context, access.rid)).spentAt !== null,
     manage: AccountOps.isPersonOwner(access) || chain.includes(viewer.id),

@@ -355,6 +355,26 @@ function parseThere(body: Body): Keys.There["notSet"] {
   return Inbound.keyNotSetOf(body.notSet) ?? contract("notSet: why, or null");
 }
 
+function parseNearer(body: Body): Keys.NearerBody {
+  const { keys } = body;
+  if (!Array.isArray(keys) || keys.length > Keys.MAX_HELD)
+    return contract("keys: at most " + String(Keys.MAX_HELD));
+  return {
+    keys: keys.map((given: unknown) => {
+      const number: unknown = Reflect.get(Object(given), "number");
+      const nearer: unknown = Reflect.get(Object(given), "nearer");
+      if (!isInt(number) || number < 1) return contract("number: a key's");
+      if (
+        nearer !== null &&
+        (typeof nearer !== "string" ||
+          KeyPlace.parseKeyId(nearer) === undefined)
+      )
+        return contract("nearer: a key's id, or null");
+      return { number, nearer };
+    }),
+  };
+}
+
 const readAsk = (body: Body): Pick<Keys.AskBody, "name" | "where" | "why"> => ({
   name: nameOf(body.name),
   where: whereOf(body.where),
@@ -494,6 +514,7 @@ export {
   readAsk,
   readDecline,
   readWorkRepo,
+  parseNearer,
   parseThere,
   parseMoved,
   parseOwner,

@@ -8,6 +8,7 @@ import migration0016 from "../../migrations/keys/0016-send-failed.sql";
 import migration0017 from "../../migrations/keys/0017-accounts.sql";
 import migration0018 from "../../migrations/keys/0018-asked.sql";
 import migration0019 from "../../migrations/keys/0019-asks.sql";
+import migration0020 from "../../migrations/keys/0020-nearer.sql";
 import * as Inbound from "@githost/lib/inbound";
 import type { Shape } from "@githost/lib/known-keys";
 import { MAX_ASKS_OVER } from "./keys.ts";
@@ -21,6 +22,7 @@ const migrations: readonly Migration[] = [
   { aspect: "keys", version: 17, name: "accounts", sql: migration0017 },
   { aspect: "keys", version: 18, name: "asked", sql: migration0018 },
   { aspect: "keys", version: 19, name: "asks", sql: migration0019 },
+  { aspect: "keys", version: 20, name: "nearer", sql: migration0020 },
 ];
 
 type KeyRow = {
@@ -712,6 +714,61 @@ function setThere(
       ref.agentId,
     )
     .toArray();
+}
+
+/** The nearer key each agent uses in place of `number`, by agent, of those whose last start said one. */
+const selectNearer = (
+  sql: SqlStorage,
+  number: number,
+): ReadonlyMap<number, string> =>
+  new Map(
+    sql
+      .exec<{ agentId: number; key: string }>(
+        "SELECT agent_id AS agentId, key FROM keys_nearer WHERE number = ?",
+        number,
+      )
+      .toArray()
+      .map((row) => [row.agentId, row.key]),
+  );
+
+/** The nearer key one agent uses in place of `number`; null: none that it said. */
+const selectNearerOf = (
+  sql: SqlStorage,
+  { number, agentId }: Keys.Ref & { readonly agentId: number },
+): string | null =>
+  sql
+    .exec<{ key: string }>(
+      "SELECT key FROM keys_nearer WHERE number = ? AND agent_id = ?",
+      number,
+      agentId,
+    )
+    .toArray()[0]?.key ?? null;
+
+/** Keep `nearer`, or that there's none, for an agent that was given `number`; nothing for any other. */
+function setNearer(
+  sql: SqlStorage,
+  { number, agentId }: Keys.Ref & { readonly agentId: number },
+  nearer: string | null,
+): void {
+  if (nearer === null)
+    sql
+      .exec(
+        "DELETE FROM keys_nearer WHERE number = ? AND agent_id = ? RETURNING number",
+        number,
+        agentId,
+      )
+      .toArray();
+  else
+    sql
+      .exec(
+        "INSERT INTO keys_nearer (number, agent_id, key) SELECT ?1, ?2, ?3 " +
+          "WHERE EXISTS (SELECT 1 FROM keys_users WHERE number = ?1 AND agent_id = ?2) " +
+          "ON CONFLICT DO UPDATE SET key = excluded.key RETURNING number",
+        number,
+        agentId,
+        nearer,
+      )
+      .toArray();
 }
 
 /**
@@ -1520,6 +1577,9 @@ export {
   selectAskOver,
   selectUntold,
   setThere,
+  selectNearer,
+  selectNearerOf,
+  setNearer,
   deleteSaved,
   setTold,
   closeAsks,
