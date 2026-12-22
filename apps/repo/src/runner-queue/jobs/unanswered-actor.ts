@@ -21,6 +21,25 @@ interface UnansweredMessage {
   readonly job: string;
 }
 
+/** Every end that waited while its codespace was locked has its bound from the unlock, by this one message. */
+interface OverdueMessage {
+  readonly type: "jobs/overdue";
+}
+
+type UnansweredActorMessage = UnansweredMessage | OverdueMessage;
+
+/** In the caller's transaction: its codespace was unlocked. */
+function queueOverdue(context: Ctx.Context, now: number): void {
+  QueueSql.enqueue<OverdueMessage>(
+    context.sql,
+    { type: "jobs/overdue" },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: now + JobsOps.STOP_BOUND_MS,
+    },
+  );
+}
+
 /** In the caller's transaction: a stop or retire was queued. */
 function queueBound(context: Ctx.Context, job: string, now: number): void {
   QueueSql.enqueue<UnansweredMessage>(
@@ -35,18 +54,27 @@ function queueBound(context: Ctx.Context, job: string, now: number): void {
 
 function receiveUnansweredMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
-  message: UnansweredMessage,
+  message: UnansweredActorMessage,
 ): Promise<void> {
   const { context } = access;
   const now = Date.now();
   context.storage.transactionSync(() => {
+    if (message.type === "jobs/overdue") {
+      if (JobsOps.settleWaited(context, now))
+        QueueSql.enqueue<OverdueMessage>(
+          context.sql,
+          { type: "jobs/overdue" },
+          { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+        );
+      return;
+    }
     const job = JobsSql.selectJob(context.sql, message.job);
     if (job !== undefined) JobsOps.settleOverdue(context, job, now);
   });
   return Promise.resolve();
 }
 
-const unansweredPolicies: Queue.Policies<UnansweredMessage> = {
+const unansweredPolicies: Queue.Policies<UnansweredActorMessage> = {
   "jobs/unanswered": {
     kind: "must-not-be-lost",
     why: "A stop nobody answers leaves its session `stopping`, and the agent can't start again: nothing else ends it.",
@@ -57,11 +85,19 @@ const unansweredPolicies: Queue.Policies<UnansweredMessage> = {
     // forgotten, and a fifth more.
     rows: { read: 143, written: 34 },
   },
+  "jobs/overdue": {
+    kind: "must-not-be-lost",
+    why: "A stop or retire that waited while its codespace was locked has no other bound left, and its session stays `stopping`.",
+    cost: 0,
+    // A page of 20 ends, each pruning as any answer does.
+    rows: { read: 2200, written: 440 },
+  },
 };
 
-export type { UnansweredMessage as Message };
+export type { UnansweredActorMessage as Message };
 export {
   unansweredPolicies as policies,
   queueBound,
+  queueOverdue,
   receiveUnansweredMessage as receive,
 };

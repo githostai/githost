@@ -62,14 +62,15 @@ pub fn join(
             })
             .unwrap_or_default();
         // The code isn't used up to find out whose it is: it may be for a project's folder.
+        let (run, leave) = (config::command(home, ""), config::command(home, "leave"));
         return Err(match project {
             Some(_) => format!(
-                "{this} is already{on}: run `githost-runner`. To join again, run `githost-runner leave` \
+                "{this} is already{on}: run {run}. To join again, run {leave} \
                  here first, which saves the agents' work"
             ),
             None => format!(
-                "{this} is already{on}: run `githost-runner`. To use another account everywhere instead, \
-                 run `githost-runner leave` first, which saves the agents' work. To have both, run join \
+                "{this} is already{on}: run {run}. To use another account everywhere instead, \
+                 run {leave} first, which saves the agents' work. To have both, run join \
                  in the folder of the project the other account is for"
             ),
         });
@@ -208,8 +209,9 @@ pub fn join(
     })?;
     println!(
         "\nThis computer is on {site}, for {account}, as {name}. githost-runner's settings and this \
-         computer's githost credential are in {}. `githost-runner leave` takes this computer off {site}.",
-        home.display()
+         computer's githost credential are in {}. {} takes this computer off {site}.",
+        home.display(),
+        config::command(home, "leave")
     );
     Ok(Some(cfg))
 }
@@ -217,17 +219,18 @@ pub fn join(
 /// What joining changes on this computer, said before it's asked. Claude Code's file is the person's own.
 fn changes(home: &Path, trusts: bool) -> String {
     let folder = trust::shown(home);
+    let leave = config::command(home, "leave");
     if !trusts {
         return format!(
             "Joining makes {folder}, for githost-runner's settings and the agents' folders. \
-             `githost-runner leave` removes githost-runner's settings from it, and leaves the agents' \
+             {leave} removes githost-runner's settings from it, and leaves the agents' \
              folders for you to delete."
         );
     }
     format!(
         "Joining changes two things on this computer. It makes {folder}, for githost-runner's settings \
          and the agents' folders. And in {}, Claude Code's own settings, it marks the agents' folders as \
-         trusted, which Claude Code needs before an agent can start there. `githost-runner leave` takes \
+         trusted, which Claude Code needs before an agent can start there. {leave} takes \
          both back, and leaves the agents' folders for you to delete.",
         trust::shown(&trust::state_file())
     )

@@ -269,6 +269,7 @@ const RUNNER_QUEUE_FIXTURES = {
       size: "standard-2",
       idleMinutes: 30,
       start: false,
+      locked: false,
       standing: { on: false, choice: 0 },
     },
     status: 200,
