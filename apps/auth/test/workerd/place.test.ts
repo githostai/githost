@@ -1332,18 +1332,18 @@ describe("a start", () => {
   it("in a codespace its person names says if it's asleep, and if Claude is signed in there as it last said (program#492)", async () => {
     await world();
     await harbor({ standingBy: true, up: false });
-    expect((await start("rharbor")).body).toMatchObject({
+    const { body } = await start("rharbor");
+    expect(body).toMatchObject({
       runner: "rharbor",
       waits: "offline",
       on: {
         kind: "codespace",
-        codespace: {
-          name: expect.stringMatching(/^harbor-/),
-          asleep: true,
-          signedIn: null,
-        },
+        codespace: { asleep: true, signedIn: null },
       },
     });
+    expect(
+      String(field(field(field(body, "on"), "codespace"), "name")),
+    ).toMatch(/^harbor-/);
   });
 
   it("in a codespace its person names that's up waits for room, or for nothing, and never as if it were off", async () => {
@@ -1354,8 +1354,14 @@ describe("a start", () => {
         state.storage.sql.exec(query);
       });
     };
-    await sql("UPDATE Codespace SET state = 'Available', signedIn = 1");
-    await sql("UPDATE Runner SET capacity = 0 WHERE id = 'rharbor'");
+    await sql(
+      "UPDATE Codespace SET state = 'Available', signedIn = 1, everSignedIn = 1",
+    );
+    await sql("UPDATE Runner SET capacity = 1 WHERE id = 'rharbor'");
+    // The agent's own child works there now.
+    await sql(
+      `INSERT INTO RunnerPlacement (accountId, agentId, runnerId, since) VALUES (${String(ACCOUNTS.person)}, ${String(CHILD)}, 'rharbor', 1)`,
+    );
     const codespace = { asleep: false, signedIn: true };
     expect((await start("rharbor")).body).toMatchObject({
       waits: "full",
