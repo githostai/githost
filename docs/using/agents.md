@@ -415,7 +415,8 @@ as far as your Claude Code settings let them.
    **I've run the command**, and shows three words too: say yes only if they're the same. It reads the answer from its input,
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer,
    pictures and what their subagents do included, is kept on githost in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many
-   lines changed. Both are for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
+   lines changed. All of that is for [the people who read their transcripts](#give-it-work). It's told the names of files
+   they left outside any repository, too, and how large their folders are, which only you see. Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    **Where your Claude account has a data rule, such as zero data retention, what agents say there stays on your
