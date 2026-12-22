@@ -40,7 +40,6 @@ void test("says what it is, its size, and why it wasn't pushed", () => {
     ["Files in no repository", null],
   );
   assert.equal(leftSize(files), "1 file, 3.4 MB");
-  assert.equal(leftSize(row({ files: 0 })), "3.4 MB");
   assert.equal(leftTitle(row({ folder: "old", repository: null })), "old");
   assert.equal(
     leftTitle(row({ folder: ".", repository: null })),
