@@ -1749,6 +1749,26 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
      conversation, since Claude Code ended before it was written down: if it may be what crashed \
      it, don't run it again. Check where things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
+const HELD: &str = "Your last turn ended on an error before you were done";
+
+/// What a session woken after its last turn failed on something that has since been put right, or may have, is
+/// told (githost#744). Resumed without a word, Claude Code waits: a turn that failed is over, to it, and what
+/// began the turn counts as heard. None for a failure that would only come again.
+fn held(cause: Cause) -> Option<String> {
+    let why = match cause {
+        Cause::Limit => "Claude's usage limit was reached",
+        Cause::ProviderAway => "Claude's API kept failing",
+        Cause::BudgetSpent => "your budget was spent",
+        Cause::NoKey => "there was no Claude key that you could use",
+        Cause::Credential => "Claude refused the key or sign-in you run on",
+        _ => return None,
+    };
+    Some(format!(
+        "{HELD}: {why}. You've been started again, in the same conversation. Carry on from where you \
+         stopped. If you had finished, end your turn."
+    ))
+}
+
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
 /// cut off. On a person's computer (githost-runner stopped, or the computer shut down) its files are
@@ -6186,11 +6206,14 @@ impl Runner {
                 self.cfg.container.is_some(),
                 self.own.is_some(),
             );
+        } else if let Some(words) = self.ended_without_answer(&s).and_then(|e| held(e.cause)) {
+            told = words;
         }
-        match self
-            .unheard(&s)
-            .filter(|w| !w.text.starts_with(CUT_OFF) && !w.text.starts_with(CRASHED))
-        {
+        match self.unheard(&s).filter(|w| {
+            ![CUT_OFF, CRASHED, HELD]
+                .iter()
+                .any(|own| w.text.starts_with(own))
+        }) {
             Some(w) => {
                 self.telling(&session, w.text.clone());
                 told += "\n\n";
@@ -7004,15 +7027,21 @@ impl Runner {
                 // Its last turn ended without an answer on something githost brings it back from (a
                 // limit that says when it resets, its budget): nothing it does gets through until
                 // then, and no hook of the harness's says so. Asleep once its file has settled,
-                // whatever the idle timeout, so githost hears why and wakes it when it lifts.
+                // whatever the idle timeout, so githost hears why and wakes it when it lifts. A refused
+                // key or sign-in too, where githost starts the machine: its person hears at once, and
+                // saving another wakes those asleep for want of one (githost#744). On a person's own
+                // computer, or with someone in the session, they may be signing in right there.
                 let held = s.state == "running"
                     && alive
                     && !beginning
                     && row.is_some_and(|r| r.status.as_deref() != Some("busy"))
                     && self.quiet_for(&s).0 >= HELD_SECS
-                    && self
-                        .ended_without_answer(&s)
-                        .is_some_and(|t| t.comes_back());
+                    && self.ended_without_answer(&s).is_some_and(|t| {
+                        t.comes_back()
+                            || (t.cause == Cause::Credential
+                                && self.cfg.container.is_some()
+                                && !self.has_company(&s))
+                    });
                 // Idle, as Row::may_sleep says. Claude Code would keep the finished process for an
                 // hour; stop it, keeping the conversation, and it's asleep.
                 let idle = if s.state == "running"

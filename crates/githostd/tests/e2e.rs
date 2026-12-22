@@ -2245,6 +2245,55 @@ fn an_agent_with_no_claude_secret_sleeps_and_says_so() {
         said["why"],
         "its last turn failed: There's no secret for its model that it can use."
     );
+    // Woken once it has one, it's told to carry on: resumed without a word, Claude Code would wait.
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "f2", "kind": "wake", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+    let told = roster_of(&r)[0]["next"].to_string();
+    assert!(
+        told.contains("no Claude key") && told.contains("Carry on from where you stopped"),
+        "{told}"
+    );
+    // Once it has answered, another wake has nothing of that to say.
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state"
+            && c.2["state"] == "asleep"
+            && c.2["cause"].is_null()
+    });
+    fake.push_job(json!({ "id": "f3", "kind": "wake", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f3", 60)["ok"], true);
+    let told = roster_of(&r)[0]["next"].to_string();
+    assert!(!told.contains("Carry on"), "{told}");
+}
+
+/// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
+/// timeout, so its person hears, and saving another key wakes it (githost#744).
+#[test]
+fn an_agent_whose_key_claude_refuses_sleeps_and_says_so() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let c = Contained::start_as(&fake, &home(), &[("GITHOSTD_IDLE_SECS", "3600")]);
+    let folder = c.folder("finn");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "stayAlive": true, "answer": { "isApiErrorMessage": true, "apiErrorStatus": 401,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "API Error: 401 invalid x-api-key" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "credential", "{said}");
 }
 
 /// `ivy`, whose session does as `silent` says (fake-claude.ts), started with a message and never put to
