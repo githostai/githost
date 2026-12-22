@@ -17,6 +17,7 @@ import migration0017 from "../../migrations/pulls/0017-review-counts.sql";
 import migration0018 from "../../migrations/pulls/0018-gone-heads.sql";
 import migration0019 from "../../migrations/pulls/0019-commits.sql";
 import migration0020 from "../../migrations/pulls/0020-maintainers-act.sql";
+import migration0021 from "../../migrations/pulls/0021-comment-acts.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
@@ -35,6 +36,7 @@ const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 18, name: "gone-heads", sql: migration0018 },
   { aspect: "pulls", version: 19, name: "commits", sql: migration0019 },
   { aspect: "pulls", version: 20, name: "maintainers-act", sql: migration0020 },
+  { aspect: "pulls", version: 21, name: "comment-acts", sql: migration0021 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -1950,6 +1952,8 @@ type ReviewCommentInsert = {
   readonly reviewId: number | null;
   readonly author: Repo.Actor;
   readonly authorRelation: Issues.AuthorRelation;
+  /** Who wrote it, as they stood: it names the session an agent wrote it in. */
+  readonly act: Acts.Def;
   readonly body: string;
   readonly path: string;
   readonly line: number;
@@ -1968,8 +1972,8 @@ function insertReviewComment(sql: SqlStorage, c: ReviewCommentInsert): void {
   sql
     .exec(
       "INSERT INTO review_comments (comment_id, number, review_id, author_id, author_owner_id, author_via, author_via_app, " +
-        "author_relation, body, path, line, side, start_line, start_side, commit_oid, original_commit_oid, original_line, " +
-        "original_start_line, diff_hunk, in_reply_to, root_id, created_at, reach) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+        "author_relation, act, body, path, line, side, start_line, start_side, commit_oid, original_commit_oid, original_line, " +
+        "original_start_line, diff_hunk, in_reply_to, root_id, created_at, reach) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
         // A reply joins its parent's thread (the parent's root, or the parent itself); a root is its own.
         "COALESCE((SELECT COALESCE(root_id, comment_id) FROM review_comments WHERE comment_id = ?), ?), ?, ?) " +
         "RETURNING comment_id",
@@ -1981,6 +1985,7 @@ function insertReviewComment(sql: SqlStorage, c: ReviewCommentInsert): void {
       c.author.via ?? null,
       c.author.viaApp ?? null,
       c.authorRelation,
+      ActsSql.put(sql, c.act),
       c.body,
       c.path,
       c.line,

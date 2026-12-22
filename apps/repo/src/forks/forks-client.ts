@@ -90,17 +90,23 @@ async function mergeUpstream(
 
 /**
  * What a write asked of a pull request's head repository answers. One the caller can't see says no more than
- * that they can't push there, in the same words whatever hides it.
+ * that they can't push there, in the same words whatever hides it, and as where they have no role to: the
+ * fork's own refusal says "this repository", which reads as the pull request's.
  */
 async function inHead<T>(asked: Promise<T>): Promise<T> {
   try {
     return await asked;
   } catch (e) {
-    if (e instanceof HttpError && e.status === 404)
+    if (
+      e instanceof HttpError &&
+      (e.status === 404 || (e.status === 403 && e.code === "role_required"))
+    )
       throw new HttpError({
         status: 403,
         type: "forbidden",
-        message: "you can't push to this pull request's head branch",
+        message:
+          "you can't push to this pull request's branch, in a fork (ask its author to make the change, or to allow maintainers' edits)",
+        code: "role_required",
       });
     throw e;
   }
