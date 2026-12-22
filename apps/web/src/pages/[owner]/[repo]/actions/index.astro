@@ -66,7 +66,7 @@ const at = (over: Partial<typeof filter> & { cursor?: string | undefined }) => a
 const wf = data.workflow;
 // Run workflow says so before there's a run to list: the page follows until it's there, and while any shown is moving.
 const since = pressedAt(Astro.url);
-const theirs = since === undefined ? undefined : runs.find((r) => r.event === "workflow_dispatch" && cameOf(ms(r.created_at), since));
+const theirs = since === undefined ? undefined : runs.find((r) => r.event === "workflow_dispatch" && cameOf(ms(r.created_at) ?? 0, since));
 const follows = (since !== undefined && theirs === undefined) || runs.some((r) => r.status !== "completed" && ciState(r.status, r.conclusion) !== "action_required");
 const now = theirs === undefined ? undefined : `${runTitle(theirs)}: ${ciWord(ciState(theirs.status, theirs.conclusion))}`;
 const note = flash(Astro.url);

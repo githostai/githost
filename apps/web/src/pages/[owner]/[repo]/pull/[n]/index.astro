@@ -440,7 +440,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         {me && <div class="gutter-item">
           <span class="gutter-mark"><IdentityMark name={me.name} kind={me.kind} size={32} /></span>
           <div class="stack">
-            <div class="your-review" data-live-part="review"><ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={pending === null ? null : { id: pending.review.id, comments: pending.comments.length }} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} /></div>
+            <div data-live-part="review"><ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={pending === null ? null : { id: pending.review.id, comments: pending.comments.length }} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} /></div>
             <Locked locked={pull.locked} reason={pull.active_lock_reason} gutter={false} />
             {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} can={can} here={{ kind: "pull", repo: name, number: pull.number }} gutter={false} />}
           </div>
@@ -523,8 +523,6 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
   </Follow>
 </Layout>
 <style>
-  /* No review to give: nothing stands above what follows. */
-  .your-review:not(:has(*)) + :global(*) { margin-top: 0; } /* global: the next piece is a component's own */
   .threads-cut p { margin: 0; }
   /* A reviewer's state, then its one act (withdraw, or ask again) as a quiet icon button. */
   .rv-state { display: inline-flex; align-items: center; gap: var(--space-pair); }

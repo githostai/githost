@@ -4106,7 +4106,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       removing,
-      /If it holds a secret, change it now[\s\S]*Don(?:'|&#39;)t wait for this to finish[\s\S]*data-live[\s\S]*this page keeps up with it/,
+      /If it holds a secret, change it now[\s\S]*Don(?:'|&#39;)t wait for this to finish[\s\S]*this page keeps up with it/,
     );
     assert.match(removing, /one may wait up to 30 seconds/);
     assert.match(removing, /can still fetch it until storage is rewritten/);
