@@ -16,6 +16,7 @@ import type * as Forks from "./forks.ts";
 import { MAX_READERS } from "./forks.ts";
 import { isLentPacks } from "../repo/repo-messages.ts";
 import * as ForksOps from "./forks-ops.ts";
+import * as ForksWithParent from "./forks-with-parent.ts";
 import * as ForksUpstream from "./forks-upstream.ts";
 import { FORKS_ROUTES } from "./forks-routes.ts";
 
@@ -79,6 +80,23 @@ function parseSynchronized(body: Record<string, unknown>): Forks.Synchronized {
   const told = Acts.parseTold(act);
   if (told === undefined) return Parse.contract("act must be a list of acts");
   return { head, ref, before, after, forced, act: told };
+}
+
+/** POST /forks/parent-told's body, or 400. */
+function parseParentTold(body: Record<string, unknown>): Forks.ParentTold {
+  const { parentId, ownerId, name, stands, seq, until } = body;
+  if (
+    !isId(parentId) ||
+    !isId(ownerId) ||
+    typeof name !== "string" ||
+    (stands !== "deleted" && stands !== "restored" && stands !== "purged") ||
+    !isId(seq) ||
+    !isId(until)
+  )
+    return Parse.contract(
+      "parent-told takes {parentId, ownerId, name, stands, seq, until}",
+    );
+  return { parentId, ownerId, name, stands, seq, until };
 }
 
 async function routeForks(
@@ -197,6 +215,16 @@ async function routeForks(
         ),
       );
     }
+    case "/forks/parent-told":
+      return json(
+        await ForksWithParent.hear(
+          access.context,
+          parseParentTold(await readObject(request)),
+          now,
+        ),
+      );
+    case "/forks/going":
+      return json(await ForksOps.going(access));
     case "/forks/synchronized": {
       return json(
         ForksOps.synchronized(

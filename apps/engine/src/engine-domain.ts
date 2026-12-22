@@ -60,6 +60,7 @@ import type {
   RewriteResult,
   JobRoots,
   RootsRead,
+  FreshCommit,
   Split,
   ScanResult,
   SearchSegment,
@@ -907,6 +908,19 @@ const PURPOSES: Readonly<Record<string, readonly Purpose[]>> = {
   search: ["code"],
   "logs-zip": ["log"],
 };
+
+const isListOfText = (x: unknown): boolean =>
+  Array.isArray(x) && x.every((s) => typeof s === "string");
+
+/** An adopt's `fresh` (FreshCommit), whose text the engine puts in a commit. */
+const isFreshCommit = (x: unknown): x is FreshCommit =>
+  isObject(x) &&
+  typeof Reflect.get(x, "name") === "string" &&
+  typeof Reflect.get(x, "email") === "string" &&
+  Number.isSafeInteger(Reflect.get(x, "time")) &&
+  typeof Reflect.get(x, "message") === "string" &&
+  (Reflect.get(x, "without") === undefined ||
+    isListOfText(Reflect.get(x, "without")));
 
 /** Whether `x` is a list of object ids. */
 const isOids = (x: unknown): x is string[] =>
@@ -1968,6 +1982,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const have = field("have");
     const ancestor = field("ancestor") ?? null;
     const maxBytes = field("maxBytes");
+    const fresh = field("fresh");
     if (
       v.claim.write !== repo ||
       typeof key !== "string" ||
@@ -1999,12 +2014,13 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       (maxBytes !== undefined &&
         (typeof maxBytes !== "number" ||
           !Number.isSafeInteger(maxBytes) ||
-          maxBytes < 0))
+          maxBytes < 0)) ||
+      (fresh !== undefined && !isFreshCommit(fresh))
     )
       throw new HttpError({
         status: 400,
         message:
-          "adopt takes {source, from, head, have, ancestor?, key, maxBytes?}",
+          "adopt takes {source, from, head, have, ancestor?, key, maxBytes?, fresh?: {name, email, time, message}}",
       });
     const egress = await this.egressFor(v, true);
     const headers = new Headers({
@@ -2024,6 +2040,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         ancestor,
         key,
         maxBytes,
+        fresh,
         egress_grants: Object.fromEntries(egress.grants),
       }),
     );

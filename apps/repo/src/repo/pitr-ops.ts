@@ -1,6 +1,7 @@
 // What a repository's own point-in-time recovery has to mind (@githost/lib/pitr): its storage goes back
 // alone, while the directory, its owner's Tenant and everyone it told stay as they are.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type { PitrBarrier } from "@githost/lib/pitr";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -113,6 +114,9 @@ async function startOver(
     // After the await: another may have started it over, or made it private.
     const current = RepoSql.select(sql);
     if (current === undefined || current.epoch > after) return;
+    const epoch = Math.max(now, after + 1, (ended.was?.epoch ?? 0) + 1);
+    // Before any entry is written: the owner's Tenant holds copies under the numbers it would take next.
+    AuditSql.numberPast(sql, epoch);
     const kept = narrower(current.visibility, visibility);
     keptNarrower = kept !== current.visibility;
     if (keptNarrower) RepoSql.update(sql, current, { visibility: kept }, now);
@@ -126,7 +130,7 @@ async function startOver(
       sql,
       {
         name: ended.name ?? current.name,
-        epoch: Math.max(now, after + 1, (ended.was?.epoch ?? 0) + 1),
+        epoch,
         version: Math.max(
           now,
           Number(current.version) + 2,

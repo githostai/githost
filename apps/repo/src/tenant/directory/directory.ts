@@ -49,6 +49,7 @@ interface RepoEntry {
   readonly archived?: boolean | undefined;
   readonly hasWiki?: boolean | undefined;
   readonly hasIssues?: boolean | undefined;
+  readonly isTemplate?: boolean | undefined;
   /**
    * The reader's role by the one rule: the lowest over the principal and each link of its chain,
    * before an agent's grant narrows what it may do. Null for a service reading every repository,
@@ -65,6 +66,8 @@ interface OwnedEntry extends RepoEntry {
   readonly hasWiki: boolean;
   /** Whether its issues are on. */
   readonly hasIssues: boolean;
+  /** Whether a repository can be started from it (templates/). */
+  readonly isTemplate: boolean;
 }
 
 /**
@@ -123,6 +126,8 @@ interface ListReposQuery {
   readonly privacy?: "public" | "private" | undefined;
   /** Only forks (true), or only those that aren't (false); undefined: either. */
   readonly fork?: boolean | undefined;
+  /** Only templates; absent: any repository. */
+  readonly template?: true | undefined;
 }
 
 interface ListReposAnswer {

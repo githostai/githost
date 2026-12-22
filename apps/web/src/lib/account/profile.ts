@@ -348,18 +348,31 @@ export const pausedSince = (
 
 /**
  * An account's live tokens, for its profile's Credentials card, where auth lists them to the
- * viewer (the account itself, an administrator); null otherwise. One call.
+ * viewer (the account itself, an administrator); null otherwise. `theirs`, the viewer is one of those:
+ * any refusal or failure is then "unread", for the card to say, since they come here to end what
+ * somebody else got hold of, and nothing on the page is worth losing that for. One call.
  */
 export async function accountTokens(
   s: Services,
   accountId: number,
-): Promise<ShownCredential[] | null> {
-  const list = await unlessRefused(
-    onAccount(s, "auth tokens", (a) =>
-      CredentialClient.listTokens(a, { accountId }),
-    ),
-  );
-  return list === null ? null : liveTokens(list, Date.now());
+  theirs: boolean,
+): Promise<ShownCredential[] | "unread" | null> {
+  const list = await onAccount(s, "auth tokens", (a) =>
+    CredentialClient.listTokens(a, { accountId }),
+  ).catch((e: unknown) => {
+    if (!(e instanceof HttpError)) throw e;
+    if (theirs) {
+      console.error(
+        `profile: account ${String(accountId)}'s tokens couldn't be read: ${String(e.status)} ${e.type}`,
+      );
+      return "unread" as const;
+    }
+    if (e.status === 403 || e.status === 404) return null;
+    throw e;
+  });
+  return list === null || list === "unread"
+    ? list
+    : liveTokens(list, Date.now());
 }
 
 // ---- An agent ----

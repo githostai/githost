@@ -12,6 +12,8 @@ import type * as Audit from "@githost/lib/audit";
 import type { HooksService } from "@githost/hooks/client";
 import type * as Inbound from "@githost/lib/inbound";
 import type * as ForksPort from "../forks/forks-port.ts";
+import type * as TemplatesPort from "../templates/templates-port.ts";
+import type * as Templates from "../templates/templates.ts";
 import type * as BeaconPort from "./beacon-port.ts";
 import type * as CrossRefsPort from "./cross-refs-port.ts";
 import type * as ProjectFactsPort from "./project-facts-port.ts";
@@ -158,6 +160,8 @@ interface RepoSettings {
    * refuses it. Off, it's let through and still revoked (secret scanning is always on).
    */
   readonly secretScanningPushProtection: boolean;
+  /** GitHub's `is_template`: whoever can read it can start a repository with its files (templates-ops.ts). */
+  readonly isTemplate: boolean;
 }
 
 /** What the caller may do here, computed by can() for the caller of the route. */
@@ -211,6 +215,11 @@ interface RepoView {
    * is its first parent's repoId. Absent for a repository that isn't a fork.
    */
   readonly sourceId?: number;
+  /**
+   * The template whose files are on their way here, or didn't arrive: only for whoever can write here,
+   * since the template may be one that others here can't read. Absent once the repository has a branch.
+   */
+  readonly starting?: Templates.Starting | undefined;
 }
 
 /** PATCH / takes any of these. */
@@ -368,6 +377,8 @@ interface RepoPorts {
   /** The CI jobs' containers, one each. */
   readonly jobs: JobsPort.Port;
   readonly forks: ForksPort.Port;
+  /** The template a repository starts from (templates-ops.ts). Absent in tests that start from none. */
+  readonly templates?: TemplatesPort.Port | undefined;
   /** The visibility beacon's purge (beacon.ts), for `repo/beacon-purge`. */
   readonly beacon: BeaconPort.Port;
   /** Cross-references to other repositories (issues-xref.ts): their ids, and telling them. */
@@ -417,6 +428,8 @@ interface RepoCreateBody {
   readonly homepage?: string | null | undefined;
   /** Settings that differ from the defaults. */
   readonly settings?: Partial<RepoSettings> | undefined;
+  /** Start it from a template's files, which arrive after it's made (templates-ops.ts). */
+  readonly template?: Templates.Ask | undefined;
   /** From a program's start alone (repo/program.ts): the press's act, which the audit entry joins. */
   readonly cause?: Audit.Cause | undefined;
 }

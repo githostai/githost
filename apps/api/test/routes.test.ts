@@ -119,21 +119,23 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path === "/transcripts/s-1/changes"
-            ? { status: 200, body: { at: 1 } }
-            : s.path.startsWith("/transcripts/")
-              ? { status: 200, body: { bytes: 1, final: false } }
-              : s.path === "/session/ends"
-                ? { status: 200, body: {} }
-                : s.path === "/codespaces/credential"
-                  ? // Its worst: refused, with who decided named (the directory, 1).
-                    {
-                      status: 200,
-                      body: { token: null, why: "not-allowed", by: 9 },
-                    }
-                  : s.path === "/codespaces/keep/k-1"
-                    ? { status: 204, body: null }
-                    : undefined,
+          : s.path.startsWith("/transcripts/s-1/pictures/")
+            ? { status: 200, body: { kept: true } }
+            : s.path === "/transcripts/s-1/changes"
+              ? { status: 200, body: { at: 1 } }
+              : s.path.startsWith("/transcripts/")
+                ? { status: 200, body: { bytes: 1, final: false } }
+                : s.path === "/session/ends"
+                  ? { status: 200, body: {} }
+                  : s.path === "/codespaces/credential"
+                    ? // Its worst: refused, with who decided named (the directory, 1).
+                      {
+                        status: 200,
+                        body: { token: null, why: "not-allowed", by: 9 },
+                      }
+                    : s.path === "/codespaces/keep/k-1"
+                      ? { status: 204, body: null }
+                      : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -238,6 +240,13 @@ const RUNNER_CALLS: readonly (readonly [
     "PUT",
     "/api/runner/sessions/:id/transcript",
     "/api/runner/sessions/s-1/transcript?offset=0",
+    "x",
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/transcript/pictures/:sha256",
+    "/api/runner/sessions/s-1/transcript/pictures/" + "a".repeat(64),
     "x",
     true,
   ],
@@ -635,6 +644,7 @@ const ACCOUNT_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/events", PIN_ + "/events?per_page=10", undefined],
   ["POST", R_ + "/forks", PIN_ + "/forks", { name: "pin-fork" }],
   ["GET", R_ + "/forks", PIN_ + "/forks?per_page=10", undefined],
+  ["POST", R_ + "/generate", PIN_ + "/generate", { name: "pin-too" }],
   [
     "POST",
     R_ + "/merge-upstream",
@@ -1935,6 +1945,10 @@ const REST_PATHS: readonly (readonly [string, string])[] = [
   ],
   ["/api/v3/repos/:owner/:repo", "/api/v3/repos/acceptance/pin"],
   ["/api/v3/repositories/:id", "/api/v3/repositories/501"],
+  ["/api/v3/licenses", "/api/v3/licenses?featured=true"],
+  ["/api/v3/licenses/:license", "/api/v3/licenses/mit"],
+  ["/api/v3/gitignore/templates", "/api/v3/gitignore/templates"],
+  ["/api/v3/gitignore/templates/:name", "/api/v3/gitignore/templates/Node"],
   ["/api/v3/meta", "/api/v3/meta"],
   ["/api/v3/rate_limit", "/api/v3/rate_limit"],
   // Five repositories, each one call: the bound's worst.
@@ -4652,6 +4666,13 @@ const CASES: readonly Case[] = [
       ],
       [
         "GET",
+        "/:session_id/transcript/pictures/:sha256",
+        "/" + SESSION + "/transcript/pictures/" + "a".repeat(64),
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/changes",
         "/" + SESSION + "/changes",
         undefined,
@@ -5622,6 +5643,7 @@ describe("each route's subrequest bound", () => {
         CALLER + Overlaps.BOUNDS.listOverlaps,
       // The repository by name, then RepoService's upload stream (images-ops.ts).
       "/api/v3/repos/:owner/:repo/images": CALLER + 2,
+      "/api/v3/repos/:owner/:repo/generate": CALLER + Repos.BOUNDS.generateRepo,
       // The repository by name, then its object.
       "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       // The repository by name, then its object (mod-secrets-ops.ts).
@@ -5656,6 +5678,10 @@ describe("each route's subrequest bound", () => {
       // By path, so the last method's: PUT's, past GET's getTopics.
       "/api/v3/repos/:owner/:repo/topics": CALLER + Repos.BOUNDS.replaceTopics,
       "/api/v3/repositories/:id": CALLER + Repos.BOUNDS.getRepoById,
+      "/api/v3/licenses": CALLER,
+      "/api/v3/licenses/:license": CALLER,
+      "/api/v3/gitignore/templates": CALLER,
+      "/api/v3/gitignore/templates/:name": CALLER,
       "/api/v3/meta": CALLER,
       "/api/v3/rate_limit": CALLER,
       "/api/v3/search/code": CALLER + Search.BOUNDS.searchCode,
@@ -6271,6 +6297,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
+      "PUT /api/runner/sessions/:id/transcript/pictures/:sha256": 3,
       "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [

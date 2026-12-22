@@ -68,6 +68,24 @@ void test("waiting for a place among its owner's agents, it says so, and that it
   assert.equal(out.state, "exhausted");
 });
 
+void test("past its account's limit for the month it waits, and nothing says it broke (githost#739)", () => {
+  const until = 1_800_000_000_000;
+  for (const cause of ["machine-minutes", "machine-limit"] as const) {
+    const s = asleep({
+      cause,
+      why: "its account's cloud machines reached their limit for the month",
+      until,
+      next: "wait",
+      detail: null,
+    });
+    assert.deepEqual(
+      [s.state, s.label, s.limited, s.until],
+      ["asleep", "Waiting", true, until],
+    );
+    assert.match(notHeard(s), /when it carries on/);
+  }
+});
+
 void test("asleep with nothing against it is done for now", () => {
   const s = asleep(null);
   assert.equal(s.state, "done");
@@ -122,8 +140,8 @@ void test("asleep on a computer that's off, it says so and what starts it again,
   };
   assert.equal(on(stopped, false).label, "Asleep: laptop is off");
   // The press beside it starts it elsewhere; there's nothing to move where nothing was under way.
-  assert.equal(on(stopped, false).stoppedThere, true);
-  assert.equal(off.stoppedThere, undefined);
+  assert.equal(on(stopped, false).stoppedOn, "laptop");
+  assert.equal(off.stoppedOn, undefined);
   // On, it's done for now; gone without a word is its own case (githost#237).
   assert.equal(on(null, true).state, "done");
   assert.equal(

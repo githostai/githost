@@ -1972,6 +1972,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       archived: false,
       hasWiki: true,
       hasIssues: true,
+      isTemplate: false,
       createdAt: 1,
       description: "The pin",
       topics: [],
@@ -3052,6 +3053,7 @@ const REPO_VIEW: Repo.View = {
     wikiId: null,
     settings: {
       hasIssues: true,
+      isTemplate: false,
       hasProjects: false,
       hasWiki: false,
       archived: false,
@@ -3106,6 +3108,7 @@ function editedRepo(asked: unknown): Repo.Val {
         : was.visibility,
     settings: {
       hasIssues: flag("hasIssues"),
+      isTemplate: flag("isTemplate"),
       hasProjects: flag("hasProjects"),
       hasWiki: flag("hasWiki"),
       archived: flag("archived"),
@@ -3709,6 +3712,7 @@ function checkRun(headOid: string, name: string): Ci.CheckVal {
     cause: null,
     waitsFor: null,
     ranOn: null,
+    environment: null,
     createdAt: 0,
     updatedAt: 0,
   };
@@ -3914,6 +3918,7 @@ function fakeCi(s: Sent): Answer | undefined {
         cause: null,
         waitsFor: null,
         ranOn: null,
+        environment: null,
         createdAt: 1000,
         updatedAt: 1000,
       } satisfies Ci.CheckVal,

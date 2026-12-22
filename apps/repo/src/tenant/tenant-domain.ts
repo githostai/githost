@@ -1262,6 +1262,9 @@ class TenantDomain extends DurableObject<Env> {
         const fork = url.searchParams.get("fork");
         if (fork !== null && fork !== "true" && fork !== "false")
           return contract("fork must be true or false");
+        const template = url.searchParams.get("template");
+        if (template !== null && template !== "true")
+          return contract("template must be true");
         return json(
           await DirectoryOps.listRepos(
             context,
@@ -1278,6 +1281,7 @@ class TenantDomain extends DurableObject<Env> {
               skip: skipParam(url),
               ...(privacy === null ? {} : { privacy }),
               ...(fork === null ? {} : { fork: fork === "true" }),
+              ...(template === null ? {} : { template: true }),
             },
             now,
           ),
@@ -1942,6 +1946,9 @@ class TenantDomain extends DurableObject<Env> {
             url.searchParams.has("except")
               ? requiredIntParam(url, "except")
               : null,
+            url.searchParams.has("owner")
+              ? requiredIntParam(url, "owner")
+              : undefined,
           ),
         );
       case "GET /reach/assignable":
@@ -2402,7 +2409,13 @@ class TenantDomain extends DurableObject<Env> {
             waitsForPlace:
               listed !== undefined &&
               waitsForPlace(listed.run.state, listed.machine?.state ?? null),
-            asks: ListingOps.asksHeardBy(listed?.asks ?? null, reader),
+            asks: Listing.asksHeardBy(
+              listed?.asks ?? null,
+              reader,
+              context.entity.kind === "Organization"
+                ? context.entity.tenantId
+                : null,
+            ),
           });
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);

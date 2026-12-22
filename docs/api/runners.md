@@ -23,7 +23,7 @@ own, with no computer of yours. It's the secret GitHub's API and `gh` set:
 gh secret set ANTHROPIC_API_KEY --user < key.txt
 ```
 
-On the web, it's **Settings › Codespaces**, and **Settings › Runners** links to the form, filled in.
+On the web, it's **Settings › Codespaces**, and **Settings › Computers** links to the form, filled in.
 
 - **Which secret:** `ANTHROPIC_API_KEY`, an Anthropic API key from
   [Claude Console](https://console.anthropic.com/settings/keys), billed to that Anthropic account; or
@@ -105,7 +105,7 @@ container, and no container may call Claude, on a key given before or the operat
 ## Add a computer
 
 A computer is added with a code: you, signed in to githost yourself, choose
-**Add a computer** under **Settings › Runners** (an organization's owners, in its settings), and
+**Add a computer** under **Settings › Computers** (an organization's owners, under **Runners** in its settings), and
 run the command it shows on the computer:
 
 ```sh
@@ -632,7 +632,7 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
   or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes` and `machine-limit` (its account is past its plan's minutes, or the most its machines may cost, for the month: githost starts it at `until`, or once the limit is raised), `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key, as it started, or its key or saved sign-in, as it worked in githost's own container: save a new one, and an asleep one goes on by itself, while one that never started is started again), `disk-full`,
-  `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began: wake it or send it a message), `sandbox-failed` (every command failed, since Claude Code's sandbox can't run on its computer: started again once that's put right), `no-model` (there's no model by the name it was started with, or none
+  `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began, or was woken six times over half an hour and never took what waits: wake it or send it a message), `sandbox-failed` (every command failed, since Claude Code's sandbox can't run on its computer: started again once that's put right), `no-model` (there's no model by the name it was started with, or none
   it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: choose one, then
   start it again or send it a message), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
@@ -708,6 +708,7 @@ against the caller's address, as an anonymous request does; past 60 a minute, th
 | `POST /api/runner/devcontainer` `{"path", "text"}`                                                                                       | `{"devcontainer"}`: a `devcontainer.json` as it is on the runner's machine, read as githost reads one at a start. One that can't be applied has `recovery: true` and says why in `notes`. githost keeps nothing of it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/runner/sessions/<id>/token`                                                                                                   | `{"token", "expires_at"}`: the session's token for the next hour, [below](#session-tokens).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `PUT /api/runner/sessions/<id>/transcript?offset=N[&final=1]` (raw bytes)                                                                | `{"bytes", "final"}`: an append to the session's transcript, [below](#transcripts).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `PUT /api/runner/sessions/<id>/transcript/pictures/<sha256>` (raw bytes)                                                                 | `{"ok"}`: a picture the session's agent looked at, sent before the line that names it, [below](#the-pictures-an-agent-looked-at).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `PUT /api/runner/sessions/<id>/changes` `{"clones"}`                                                                                     | `{"ok"}`: what the session's agent has changed and not pushed, [below](#what-an-agent-hasnt-pushed).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ### The socket
@@ -948,6 +949,24 @@ after that, and githost puts together a new one if there's more. A copy can stil
 said while you waited isn't in it, and one that somebody else asked for and never took can be up to 5 minutes
 old. `X-Githost-Transcript-Now` says where the transcript
 ends now. When that's past `-To`, read the rest with `…/transcript?offset=` and `-To`.
+
+### The pictures an agent looked at
+
+When an agent looks at a picture, such as a screenshot of its app, the transcript says which one it was, and
+the picture is kept beside it. In the tool's answer it's a part of its own:
+
+`{"type": "image", "picture": "<sha256>", "media_type", "bytes", "width"?, "height"?}`
+
+- `picture` is the SHA-256 of its bytes. `GET /api/v3/users/<agent>/sessions/<id>/transcript/pictures/<sha256>`
+  answers them, to whoever may read the transcript.
+- `width` and `height` are left out where they couldn't be read.
+- An agent keeps its last 200 pictures, whichever sessions they're from. Older ones answer 404, as does one
+  that couldn't be sent. Deleting a transcript deletes its pictures.
+- A part with no `picture` is one githost was never sent.
+
+Its runner sends each with `PUT /api/runner/sessions/<id>/transcript/pictures/<sha256>`, at most 4 MiB, before
+the line that names it. 413 past that, 415 for anything but a PNG, JPEG, GIF or WebP, and 409 where the
+session's transcript isn't kept. Those are final: the transcript goes on without the picture.
 
 ### What an agent hasn't pushed
 

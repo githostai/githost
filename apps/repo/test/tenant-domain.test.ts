@@ -6127,6 +6127,21 @@ describe("whom a run held for approval tells", () => {
       },
     );
 
+  it("a deleted one, which isn't listed here, by the owner it names", async () => {
+    const o = tenantName("org");
+    await give(A.stranger, "admin", null);
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state) => {
+        DirectorySql.unlistRepo(state.storage.sql, REPOS.orgRepo);
+      },
+    );
+    const repo = "repoId=" + String(REPOS.orgRepo);
+    expect(await approvers(o, repo + "&owner=" + String(A.org))).toEqual({
+      ids: [A.person, A.stranger],
+    });
+  });
+
   it("a person's repository: its owner", async () => {
     const repo = "repoId=" + String(REPOS.personRepo);
     expect(await approvers(tenantName("person"), repo)).toEqual({
@@ -8182,6 +8197,34 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       ["invitation", "Invitation to join octo-org"],
       ["invitation", "Invitation to join octo-org/vault"],
     ]);
+    // The newest one declined, its number is the next one's: invited again, they hear it again.
+    const [newest] = (
+      (await ok(org(), "GET", "/reach/invitations", as("stranger"))) as {
+        readonly invitations: readonly {
+          readonly inviteId: number;
+          readonly kind: string;
+        }[];
+      }
+    ).invitations.filter((i) => i.kind === "org");
+    await ok(
+      org(),
+      "DELETE",
+      "/reach/invitations/" + String(newest?.inviteId),
+      as("stranger"),
+    );
+    await ok(
+      org(),
+      "PUT",
+      "/reach/members/" + String(A.stranger),
+      as("person"),
+      { role: "member" },
+    );
+    for (let i = 0; i < 4; i += 1) await drainOrg();
+    expect(await held(A.stranger)).toEqual([
+      ["invitation", "Invitation to join octo-org"],
+      ["invitation", "Invitation to join octo-org"],
+      ["invitation", "Invitation to join octo-org/vault"],
+    ]);
     // The agent's goes to its person, named for the agent.
     expect(await held(A.person)).toEqual([
       ["invitation", "Invitation for your agent to join octo-org/vault"],
@@ -9647,6 +9690,35 @@ describe("the audit log, read (GET /audit)", () => {
       as("person"),
     )) as Audit.Page;
     expect(roles.entries).toEqual([]);
+  });
+
+  it("keeps the first entry under a number, and says so when another comes as the same one", async () => {
+    await keepMade();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // Sent again, as after an answer that was lost.
+      await keepMade();
+      expect(said).not.toHaveBeenCalled();
+      await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+        origin: "r901",
+        copies: [{ seq: 1, entry: made(901, 3_000), names: [] }],
+      });
+      expect(said).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("r901 sent another entry as its 1,"),
+      );
+    } finally {
+      said.mockRestore();
+    }
+    const kept = (await ok(
+      t(),
+      "GET",
+      "/audit?why=repository-made",
+      as("person"),
+    )) as Audit.Page;
+    expect(kept.entries.map((e) => [e.origin, e.entry.at])).toEqual([
+      ["r902", 2_000],
+      ["r901", 1_000],
+    ]);
   });
 
   it("pages by when each thing happened, whenever its entry got here, each once, and reads no more than the page", async () => {
@@ -17021,20 +17093,28 @@ describe("the feed and reviews, as a reader sees them", () => {
         as("member"),
       ),
     ).toEqual({ agents: [], refused: [A.orgAgent] });
-    // Whom it can't go on without, whoever they are; a start held on somebody's machine, only to them (#373).
-    const asking = async (on: string, repoId: number | null, thing: string) => {
+    // Whom it can't go on without, whoever they are; a start held on somebody's machine says so, and which
+    // and why only to them (#373); one held on the organization's own computer says it all (#763).
+    const asking = async (
+      on: string,
+      repoId: number | null,
+      thing: string,
+      account: number = A.member,
+    ) => {
       await runInDurableObject(
         env.TenantDomain.getByName(org),
         (_d: TenantDomain, state: DurableObjectState) => {
           state.storage.sql.exec(
-            "UPDATE agent_listing SET run_state = ?, run_asks = ?, run_asks_at = 5, run_asks_on = ?, run_asks_repo = ?, run_asks_thing = ? " +
+            "UPDATE agent_listing SET run_state = ?, run_asks = ?, run_asks_at = 5, run_asks_on = ?, run_asks_repo = ?, run_asks_thing = ?, run_asks_machine = ?, run_asks_machine_name = ? " +
               "WHERE account_id = ?",
             // An ask in words stands while it rests; a held one, while it starts.
-            on === "codespace" ? "starting" : "asleep",
-            A.member,
+            on === "mention" ? "asleep" : "starting",
+            account,
             on,
             repoId,
             thing,
+            on === "mention" ? null : "laptop",
+            on === "mention" ? null : "laptop",
             A.orgAgent,
           );
         },
@@ -17060,7 +17140,29 @@ describe("the feed and reviews, as a reader sees them", () => {
       ],
     });
     expect(await asking("codespace", null, "sign-in")).toMatchObject({
-      agents: [{ asks: null }],
+      agents: [
+        {
+          asks: {
+            account: A.member,
+            on: "codespace",
+            thing: null,
+            machine: null,
+            machineName: null,
+          },
+        },
+      ],
+    });
+    expect(await asking("computer", null, "offline", A.org)).toMatchObject({
+      agents: [
+        {
+          asks: {
+            account: A.org,
+            on: "computer",
+            thing: "offline",
+            machine: "laptop",
+          },
+        },
+      ],
     });
   });
 });

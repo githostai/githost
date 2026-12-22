@@ -1,0 +1,197 @@
+// A job's `environment:` (githost#579): the deployment that records it, and how it follows the job.
+import { describe, expect, it } from "vitest";
+import * as DeploymentsSql from "../src/deployments/deployments-sql.ts";
+import type * as Acts from "../src/acts/acts.ts";
+import type * as Repo from "../src/repo/repo.ts";
+import * as CiControlOps from "../src/ci/ci-control-ops.ts";
+import {
+  A,
+  B,
+  OWNER,
+  type World,
+  ZERO,
+  drive,
+  jobsNow,
+  ownerAnswer,
+  pushed,
+  runNow,
+  says,
+  withAccess,
+  world,
+} from "./fixtures/ci-world.ts";
+import { type FakeWorkflow, workflow } from "./fixtures/planner-fake.ts";
+
+const production = { name: "production", deployment: true };
+
+/** Every deployment, newest first, each with its statuses oldest first. */
+const deployments = (w: World) =>
+  withAccess(w, ({ context: { sql } }) =>
+    DeploymentsSql.listDeployments(sql, {
+      sha: undefined,
+      ref: undefined,
+      task: undefined,
+      environment: undefined,
+      before: undefined,
+      limit: 100,
+      skip: 0,
+    }).map((d) => ({
+      ...d,
+      said: DeploymentsSql.listStatuses(sql, d.deploymentId, undefined, 100, 0)
+        .map((s) => s.state)
+        .toReversed(),
+    })),
+  );
+
+const report = async (w: World, key: string, body: object) => {
+  const res = await says(w, (await jobsNow(w))[key]?.id ?? 0, body);
+  return res.status;
+};
+
+const running = (w: World, key: string) =>
+  report(w, key, { status: "in_progress", steps: [] });
+
+const ended = async (
+  w: World,
+  key: string,
+  conclusion: string,
+  more: object = {},
+) => {
+  const status = await report(w, key, {
+    status: "completed",
+    conclusion,
+    steps: [],
+    ...more,
+  });
+  await drive(w);
+  return status;
+};
+
+const deploying = async (jobs: FakeWorkflow["jobs"]) => {
+  const w = await world();
+  w.files = [workflow({ jobs: jobs ?? {} })];
+  await pushed(w, "refs/heads/main", ZERO, A);
+  await drive(w);
+  return w;
+};
+
+const cancel = (w: World) =>
+  runNow(w).then(({ runId }) =>
+    withAccess(w, (a) => CiControlOps.cancel(a, runId, Date.now(), null)),
+  );
+
+describe("a job's environment", () => {
+  it("is a deployment from the job's turn on, and follows it to where it went", async () => {
+    const w = await deploying({
+      build: {},
+      ship: { needs: ["build"], environment: production },
+    });
+    expect(await deployments(w), "before its turn").toEqual([]);
+    await ended(w, "build", "success");
+    const { id } = (await jobsNow(w))["ship"] ?? { id: 0 };
+    const { runId } = await runNow(w);
+    const page = `/actions/runs/${String(runId)}/job/${String(id)}`;
+    expect(await deployments(w)).toMatchObject([
+      {
+        sha: A,
+        ref: "main",
+        environment: "production",
+        production: true,
+        creator: { accountId: OWNER },
+        state: "queued",
+        logUrl: expect.stringMatching(page + "$") as unknown,
+      },
+    ]);
+    await running(w, "ship");
+    await running(w, "ship");
+    expect(
+      await report(w, "ship", {
+        status: "completed",
+        conclusion: "success",
+        environmentUrl: "javascript:alert(1)",
+      }),
+    ).toBe(400);
+    await ended(w, "ship", "success", {
+      environmentUrl: "https://app.example",
+    });
+    expect(await deployments(w)).toMatchObject([
+      {
+        state: "success",
+        environmentUrl: "https://app.example",
+        logUrl: expect.stringMatching(page + "$") as unknown,
+        said: ["queued", "in_progress", "success"],
+      },
+    ]);
+  });
+
+  it("takes the place of the one before when it succeeds, and only then", async () => {
+    const w = await deploying({ ship: { environment: production } });
+    await ended(w, "ship", "success");
+    await pushed(w, "refs/heads/main", A, B);
+    await drive(w);
+    await running(w, "ship");
+    await ended(w, "ship", "failure");
+    expect((await deployments(w)).map((d) => d.state)).toEqual([
+      "failure",
+      "success",
+    ]);
+    const { runId } = await runNow(w);
+    await withAccess(w, (a) =>
+      CiControlOps.rerun(a, ownerAnswer, runId, { kind: "failed" }, Date.now()),
+    );
+    await drive(w);
+    await ended(w, "ship", "success");
+    expect((await deployments(w)).map((d) => d.state)).toEqual([
+      "success",
+      "failure",
+      "inactive",
+    ]);
+  });
+
+  it("is an error when its job is cancelled, and nothing when its file asks for none", async () => {
+    const w = await deploying({
+      ship: { environment: production },
+      look: { environment: { name: "preview", deployment: false } },
+    });
+    await cancel(w);
+    await drive(w);
+    await ended(w, "ship", "cancelled");
+    expect(await deployments(w)).toMatchObject([
+      { environment: "production", state: "error" },
+    ]);
+    expect(
+      await withAccess(
+        w,
+        ({ context }) =>
+          DeploymentsSql.selectEnvironment(context.sql, "preview")?.name,
+      ),
+    ).toBe("preview");
+  });
+
+  it("records nothing for a run that isn't trusted with the repository's secrets", async () => {
+    const w = await deploying({ ship: { environment: production } });
+    await ended(w, "ship", "success");
+    // A token that may push and not change workflows, and a branch whose file differs from main's.
+    const pushes: Acts.Credential = {
+      kind: "token",
+      id: "t-1",
+      scopes: { contents: "write" },
+      refs: [],
+      paths: [],
+    };
+    const writer: Repo.Actor = { accountId: 78, ownerId: null };
+    await withAccess(w, ({ context }) => {
+      context.sql.exec(
+        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL) ON CONFLICT DO NOTHING",
+        A,
+      );
+    });
+    w.filesAt.set(B, [
+      workflow({ jobs: { mine: { environment: production } } }),
+    ]);
+    await pushed(w, "refs/heads/topic", ZERO, B, writer, pushes);
+    await drive(w);
+    expect((await runNow(w)).noSecrets).not.toBeNull();
+    await ended(w, "mine", "success");
+    expect((await deployments(w)).map((d) => d.state)).toEqual(["success"]);
+  });
+});

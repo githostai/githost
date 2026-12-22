@@ -147,6 +147,7 @@ async function shown(
         signedIn: c.signedIn,
         standingBy: c.standingBy,
         agents: c.agents,
+        working: c.working,
         held: c.held,
         accessEndedAt: accessEnded,
         locked: c.locked,

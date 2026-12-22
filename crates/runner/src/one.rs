@@ -265,6 +265,7 @@ fn report(
         annotations,
         annotations_dropped: 0,
         outputs: conclusion.map(|_| Map::new()),
+        environment_url: None,
         cause: None,
     };
     if let Err(e) = gw.job_status(&st) {

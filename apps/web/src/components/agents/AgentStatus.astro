@@ -16,6 +16,7 @@
  */
 import { causeWords } from "@githost/auth/cause-words";
 import { actOf, asksYou, heldAsk, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
 import StateLabel from "../StateLabel.astro";
@@ -90,7 +91,8 @@ const box = writable ? steer.open : null;
 // Waiting for the viewer, with what it asked (githost#653): that leads the row, and their own last words give way to it.
 const asksMe = asksYou(a, selfId);
 // A start held on the reader's own codespace or computer: what to do there, and where (githost/program#474).
-const held = asksMe ? heldAsk(a.asks) : null;
+// Or on anyone else's, or their organization's computer: what it waits for, and nobody's to answer here (githost#763).
+const held = heldAsk(a.asks, selfId);
 const asked = asksMe ? (a.withMe?.asked ?? null) : null;
 // Asked in a comment: where, when the viewer reads its repository.
 const askedRepo = asksMe && a.asks !== null && a.asks.repoId !== null ? (askedIn.names.get(a.asks.repoId) ?? null) : null;
@@ -98,7 +100,8 @@ const askedAt = askedRepo === null ? null : askedHref(askedRepo, a.asks?.thing ?
 const askedWords = asksMe ? askedIn.words.get(a.login.toLowerCase()) : undefined;
 const askedOn = askedAt === null ? null : `${askedRepo}#${(a.asks?.thing ?? "").split("/")[1] ?? ""}`;
 // Asked about by someone it isn't waiting for you on: the words alone; for you with nothing to answer yet, nothing.
-const asksOther = a.asks !== null && a.asks.id !== selfId;
+const asksOther = a.asks !== null && a.asks.id !== selfId && held === null;
+const heldOther = held !== null && !asksMe;
 const by = trouble?.kind === "chosen" ? trouble : null;
 ---
 <li class="said-row" id={`a-${shown}`} data-agent={a.login} data-live-key={a.login} data-at={said?.at}>
@@ -108,10 +111,11 @@ const by = trouble?.kind === "chosen" ? trouble : null;
       <a class="sr-name" href={accountPath(a.login, "agent")} title={a.login}>{shown}</a>
       {/* One asking the reader that never said anything is dated by its ask, below, not by when it was made (githost#681). */}
       {at !== null && !(asksMe && said === null) && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={at} format="words" /></span>}
-      {(whose !== null || a.working || a.waiting || asksMe || asksOther || a.retired || trouble?.kind === "unavailable") && (
+      {(whose !== null || a.working || a.waiting || asksMe || asksOther || heldOther || a.retired || trouble?.kind === "unavailable") && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
-          {a.working && <span class="sr-on">working</span>}
+          {a.working && <span class="sr-on">{a.starting ? "starting" : "working"}</span>}
+          {heldOther && <span>waiting to start</span>}
           {a.waiting && <span>waiting for a place</span>}
           {asksMe && <span class="sr-asks"><StateLabel kind="session" state="asking" size="sm" /></span>}
           {asksOther && <span class="sr-asks-other">waiting for an answer</span>}
@@ -126,7 +130,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     {a.withheld ? (
       <p class="sr-none">{a.elsewhere ? <>What it last said names another owner's repository. <a href={accountPath(a.login, "agent")}>Its page</a> shows it if you can read that.</> : <>You can't read what it last said.</>}</p>
     ) : said === null ? (
-      !asksMe && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : <>It hasn't said anything yet.</>}</p>
+      !asksMe && !heldOther && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : <>It hasn't said anything yet.</>}</p>
     ) : (
       <div class:list={["sr-words", { "sr-past": a.retired }]}>
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
@@ -145,7 +149,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           {trouble.kind === "unheard" ? (
             <p><strong>It's running, but what's sent to it isn't getting through</strong>{trouble.since !== null && Date.now() - trouble.since >= 60_000 && <>, since <Time at={trouble.since} format="words" /></>}.</p>
           ) : (
-            <p><strong>Stopped by itself: {causeWords(trouble.cause, trouble.until)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
+            <p><strong>{MONTHLY.has(trouble.cause) ? "Waiting" : "Stopped by itself"}: {causeWords(trouble.cause, trouble.until)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
           )}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
           {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}
@@ -157,11 +161,11 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}
-    {asksMe && (
+    {(asksMe || heldOther) && (
       <div class="sr-asked">
         <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(askedWords)}</q></> : "."}</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
         {writable && box === null && held === null && asked !== null && <a class="sr-act" href={steer.href}>Answer<span class="sr-only"> {shown}</span></a>}
-        {held !== null && <a class="sr-act" href={held.href}>Open {held.place}<span class="sr-only"> for {shown}</span></a>}
+        {held !== null && held.at !== null && <a class="sr-act" href={held.at.href}>Open {held.at.place}<span class="sr-only"> for {shown}</span></a>}
         {askedAt !== null && <a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a>}
       </div>
     )}
