@@ -48,7 +48,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
                       ? <p class="set-row-d key-fact"><b>Ended <time datetime={dateValue(h.until ?? now)}>{longDate(h.until ?? now)}</time>,</b> so it can't use it.</p>
                       : h.stopped && <p class="set-row-d key-fact">It's stopped, so it can't use it until it's started again.</p>}
                     <p class="set-row-d key-fact">{h.lastUsed === null
-                      ? (h.fromNextStart && !ended(h, now) ? "It can use it from its next start." : "Hasn't used it.")
+                      ? "Hasn't used it."
                       : <>Used it <Time at={h.lastUsed.at} />{h.lastUsed.repository !== null && <>, in <a href={repoPath(h.lastUsed.repository)}>{h.lastUsed.repository}</a></>}.</>}</p>
                     {h.instead.map((k) => <p class="set-row-d key-fact">{k.level === "repository" ? <>In {k.of} it uses <a href={k.href}>that repository's {held.name}</a>, not this one.</> : <>It uses <a href={k.href}>{k.of}'s {held.name}</a>, not this one.</>}</p>)}
                     <p class="set-row-d">{from(h)}{h.until !== null && !ended(h, now) && <> · Until <time datetime={dateValue(h.until)}>{longDate(h.until)}</time></>}</p>

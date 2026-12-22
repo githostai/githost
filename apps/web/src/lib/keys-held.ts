@@ -46,8 +46,6 @@ export interface KeyHolder {
   readonly until: number | null;
   /** Stopped or paused by somebody: it uses no key until it's started again. */
   readonly stopped: boolean;
-  /** It's at work now and began before it had this key: it can use it from its next start. */
-  readonly fromNextStart: boolean;
   /** When it last sent a request with it, and the repository it was working in (null: none). */
   readonly lastUsed: {
     readonly at: number;

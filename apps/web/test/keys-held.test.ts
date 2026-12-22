@@ -10,7 +10,6 @@ const agent = (agentId: number, until: number | null): KeyHolder => ({
   fromViewer: true,
   until,
   stopped: false,
-  fromNextStart: false,
   lastUsed: null,
   instead: [],
 });

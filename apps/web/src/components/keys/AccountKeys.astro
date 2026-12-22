@@ -3,6 +3,8 @@
  * The keys a person keeps for their agents, or an organization for its: each with who has it now, or that
  * nobody does, and what used it last and where.
  *
+ * The `claude` slot, above them, is what the agents themselves run on (ClaudeKept).
+ *
  * @example <AccountKeys here="/settings/keys" keys={keys} canSave whose="your" />
  */
 import { type AccountKeyRow, ended, whoHas } from "../../lib/keys-held";
@@ -39,7 +41,9 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
   {!canSave && <Flash>This githost isn't set up to keep keys. Whoever runs it can set that up.</Flash>}
   {did?.what === "removed" && <Flash variant="success" title="Removed." focus>{did.key ?? "The key"} is gone, and the next use of it fails.</Flash>}
   {did?.what === "gone" && <Flash title={did.key === undefined ? "That key isn't here anymore." : `Someone removed ${did.key}.`} focus />}
-  <section class="set-sec" aria-label="Saved keys">
+  <slot name="claude" />
+  <section class="set-sec" aria-labelledby="services-h">
+    <h2 id="services-h">Other services</h2>
     <div class="set-sheet">
       {rows.length === 0 ? <p class="set-empty">No keys yet. Save one for a service {whose} agents need, such as a package registry.</p> : (
         <ul class="set-rows">

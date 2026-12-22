@@ -1,0 +1,48 @@
+---
+/**
+ * What a person's or an organization's agents run on when they run on githost: a Claude plan, an API key, or
+ * neither. At the top of Settings › Keys, since agents use it and never see it, as they do a key. A plan is
+ * offered only to those who may keep one here (site administrators: lib's secret-names.ts).
+ *
+ * @example <ClaudeKept kept={[{ kind: "plan", setAt, who: "All your agents", href }]} add={[{ kind: "api-key", href }]} whose="your" />
+ */
+import Button from "../Button.astro";
+import Icon from "../Icon.astro";
+import Time from "../Time.astro";
+
+type Kind = "plan" | "api-key";
+interface Props {
+  /** What's kept, the one used first leading. */
+  kept: readonly { readonly kind: Kind; readonly setAt: number; readonly who: string; readonly href: string }[];
+  /** What the viewer can still add. */
+  add: readonly { readonly kind: Kind; readonly href: string }[];
+  /** "your", or "harbor's". */
+  whose: string;
+}
+const { kept, add, whose } = Astro.props;
+const Whose = whose.charAt(0).toUpperCase() + whose.slice(1);
+---
+<section class="set-sec" aria-labelledby="claude-h" id="claude">
+  <h2 id="claude-h">Claude</h2>
+  <p class="set-sub">What {whose} agents run on when they run on githost.</p>
+  <div class="set-sheet">
+    {kept.length === 0 ? <p class="set-empty">{Whose} agents can't run on githost until {add.some((a) => a.kind === "plan") ? "you add a Claude plan or an API key" : "you add an API key"}. They can still run on a computer or in a codespace where you've signed in to Claude.</p> : (
+      <ul class="set-rows" aria-labelledby="claude-h">
+        {kept.map((k, i) => (
+          <li class="set-row">
+            <div class="set-who">
+              <span class="set-icon" aria-hidden="true"><Icon name={k.kind === "plan" ? "person" : "key"} /></span>
+              <div class="set-row-main">
+                <p class="set-row-h">{k.kind === "plan" ? `${Whose} Claude plan` : "An API key, billed by use"}</p>
+                <p class="set-row-d key-fact">{k.who} · Set <Time at={k.setAt} /></p>
+                <p class="set-row-d">{k.kind === "plan" ? "What they use counts toward the plan's limits." : i > 0 ? "Used by agents the plan isn't for. Anthropic bills the account the key is from." : "Anthropic bills the account the key is from."}</p>
+              </div>
+            </div>
+            <div class="set-row-side"><Button size="sm" href={k.href} aria-label={k.kind === "plan" ? "Change the Claude plan" : "Change the API key"}>Change</Button></div>
+          </li>
+        ))}
+      </ul>
+    )}
+    {add.length > 0 && <div class="set-foot key-foot">{add.map((a) => <Button size="sm" href={a.href}>{a.kind === "plan" ? "Use a Claude plan" : "Use an API key"}</Button>)}</div>}
+  </div>
+</section>
