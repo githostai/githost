@@ -14,6 +14,7 @@ import migration0002 from "../../migrations/connector/0002-audit.sql";
 import migration0004 from "../../migrations/connector/0004-acts.sql";
 import migration0005 from "../../migrations/connector/0005-one-yes.sql";
 import migration0006 from "../../migrations/connector/0006-made-with.sql";
+import migration0007 from "../../migrations/connector/0007-line-kept.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 
@@ -25,6 +26,7 @@ const connectorMigrations: readonly Migration[] = [
   { aspect: "connector", version: 4, name: "acts", sql: migration0004 },
   { aspect: "connector", version: 5, name: "one-yes", sql: migration0005 },
   { aspect: "connector", version: 6, name: "made-with", sql: migration0006 },
+  { aspect: "connector", version: 7, name: "line-kept", sql: migration0007 },
 ];
 
 /** The apps connected before connecting one was recorded, those that haven't run out. */
@@ -203,8 +205,8 @@ function revokeGrant(sql: SqlStorage, id: string, now: number): boolean {
 }
 
 /**
- * End up to `limit` connections that `root`, a token revoked at `at`, approved, or any token that came
- * from it did (CredentialSql.MADE_WITH_BELOW); how many. Their own tokens are refused from here on, since
+ * End up to `limit` connections that `root`, a token or connection revoked at `at`, approved, or anything that
+ * came from it did (CredentialSql.MADE_WITH_BELOW); how many. Their own tokens are refused from here on, since
  * whatever takes one asks whether its connection stands, and connector/prune deletes them: a connection
  * can have hundreds, so they aren't written here.
  */
@@ -219,7 +221,7 @@ function revokeGrantsMadeWith(
     .exec(
       CredentialSql.MADE_WITH_BELOW +
         "UPDATE ConnectorGrant SET revokedAt = ?3 WHERE id IN (" +
-        "SELECT g.id FROM below b CROSS JOIN ConnectorGrant g INDEXED BY ConnectorGrantMadeWithId ON g.madeWithId = b.tokenId " +
+        "SELECT g.id FROM below b CROSS JOIN ConnectorGrant g INDEXED BY ConnectorGrantMadeWithId ON g.madeWithId = b.id " +
         "WHERE g.revokedAt IS NULL LIMIT ?4) RETURNING id",
       accountId,
       root,
@@ -387,19 +389,29 @@ function ensurePrune(sql: SqlStorage): void {
 
 /**
  * Up to `limit` connections that no longer stand: revoked, past their end, or idle since before
- * `idleSince`, as connector-ops' `stands` judges them. None of these comes back.
+ * `idleSince`, as connector-ops' `stands` judges them. None of these comes back. A revoked one whose
+ * revoke hasn't yet reached all it made isn't among them: the walk down (CredentialSql.MADE_WITH_BELOW)
+ * goes through its row, so what's below would be lost with it. The walk's last page queues the prune again.
  */
 function selectEnded(
   sql: SqlStorage,
+  accountId: number,
   now: number,
   idleSince: number,
   limit: number,
 ): readonly string[] {
   return sql
     .exec<{ id: string }>(
-      "SELECT id FROM ConnectorGrant WHERE NOT (" + STANDS + ") LIMIT ?",
+      "SELECT id FROM ConnectorGrant AS ended WHERE NOT (" +
+        STANDS +
+        ") AND NOT (revokedAt IS NOT NULL AND (" +
+        "EXISTS (SELECT 1 FROM Token t INDEXED BY TokenMadeWithId " +
+        "WHERE t.accountId = ? AND t.madeWithId = ended.id AND t.revokedAt IS NULL) OR " +
+        "EXISTS (SELECT 1 FROM ConnectorGrant g INDEXED BY ConnectorGrantMadeWithId " +
+        "WHERE g.madeWithId = ended.id AND g.revokedAt IS NULL))) LIMIT ?",
       now,
       idleSince,
+      accountId,
       limit,
     )
     .toArray()

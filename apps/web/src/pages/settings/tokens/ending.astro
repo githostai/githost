@@ -90,7 +90,7 @@ const tokensFor = (login: string) => `${settingsPath("tokens")}?${new URLSearchP
                 <span id={id}><Who name={a.login} kind="agent" link={false} /></span>
               </span>
               <span class="ending-facts" id={`${id}-facts`}>
-                {yours && a.until === null && a.refused === null && a.madeWith !== null && <span class="ending-warn">{a.madeWith === "revoked" ? "Made with a token you've since replaced or revoked." : "Made with a token that's no longer listed."} Tick it only if you know it.</span>}
+                {yours && a.until === null && a.refused === null && a.madeWith !== null && <span class="ending-warn">{a.madeWith === "revoked" ? "Made with a token or app you've since replaced or ended." : "Made with a token or app that's no longer listed."} Tick it only if you know it.</span>}
                 {yours && a.until === null && a.refused === null && a.madeWith === null && a.givenWith !== null && <span class="ending-warn">{GIVEN[a.givenWith]} Tick it only if you know it.</span>}
                 {yours && a.until === null && a.refused === null && a.madeWith === null && a.givenWith === null && a.usedAt === null && <span class="ending-warn">Never used. Tick it only if you know it.</span>}
                 {yours && a.refused !== null && <span class="ending-warn">It couldn't go on: {a.refused}. <a href={tokensFor(a.login)}>Its tokens</a></span>}

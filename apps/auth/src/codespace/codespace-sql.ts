@@ -16,6 +16,7 @@ import migration0010 from "../../migrations/codespace/0010-made-with.sql";
 import migration0011 from "../../migrations/codespace/0011-locked.sql";
 import migration0012 from "../../migrations/codespace/0012-let-go.sql";
 import migration0013 from "../../migrations/codespace/0013-crashes.sql";
+import migration0014 from "../../migrations/codespace/0014-connection-line-kept.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -47,6 +48,12 @@ const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 11, name: "locked", sql: migration0011 },
   { aspect: "codespace", version: 12, name: "let-go", sql: migration0012 },
   { aspect: "codespace", version: 13, name: "crashes", sql: migration0013 },
+  {
+    aspect: "codespace",
+    version: 14,
+    name: "connection-line-kept",
+    sql: migration0014,
+  },
 ];
 
 const COLUMNS =
@@ -514,7 +521,8 @@ function lock(
   const ids = sql
     .exec<{ readonly id: string }>(
       "UPDATE Codespace SET lockedAt = ?1, lockedWith = coalesce((SELECT name FROM Token " +
-        "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), '') " +
+        "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), " +
+        "(SELECT clientName FROM ConnectorGrant WHERE id = Codespace.madeWithId), '') " +
         "WHERE madeWithId IN (SELECT value FROM json_each(?3)) AND lockedAt IS NULL RETURNING id",
       now,
       accountId,

@@ -345,7 +345,7 @@ interface RunnerAllowedList {
   readonly allowed: readonly RunnerAllowed[];
 }
 
-/** A change to a computer's list, as it's recorded: who, through what (a token's id, or "session"), when. */
+/** A change to a computer's list, as it's recorded: who, through what (a token's or a connected app's connection's id, or "session"), when. */
 interface RunnerAllowedChange {
   readonly allowedId: number;
   readonly change: "added" | "removed";
