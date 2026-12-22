@@ -7493,20 +7493,17 @@ impl Runner {
                 st.ended.get(login).cloned(),
             )
         };
-        let Some(f) = folder.filter(|f| f.workdir.is_dir()) else {
-            return Err(if works {
-                (409, "not-retired", format!("{login} works here"))
-            } else {
-                (404, "no-folder", format!("{login} left no folder here"))
-            });
-        };
-        if works || !f.retired {
+        // Whether it's retired is githost's to know: the page offers no other's folder. Here it only can't be at work.
+        if works {
             return Err((
                 409,
-                "not-retired",
-                format!("{login} isn't retired here yet, and may come back to its folder"),
+                "busy",
+                format!("{login} still works here: try again in a moment"),
             ));
         }
+        let Some(f) = folder.filter(|f| f.workdir.is_dir()) else {
+            return Err((404, "no-folder", format!("{login} left no folder here")));
+        };
         if disk::changed_since(&f.workdir, looked) {
             return Err((
                 409,
@@ -12713,15 +12710,16 @@ mod tests {
                 .as_millis() as i64
         };
         let why = |login: &str, at: i64| r.clear(login, at).unwrap_err().1;
-        // Stopped, it may come back to it.
-        assert_eq!(why("ann/fay", looked()), "not-retired");
         assert_eq!(why("ann/nobody", looked()), "no-folder");
-        let retire: Job = serde_json::from_value(json!({
-            "id": "j", "kind": "retire", "agent": { "login": "ann/fay", "name": "fay", "email": "f@x.example" }
-        }))
-        .unwrap();
-        assert_eq!(r.retire(&retire).unwrap()["ok"], true);
-        assert!(folder.join("notes/a.txt").exists());
+        r.with_state(|st| {
+            let works = serde_json::from_value(json!({
+                "session": "s", "agent": { "login": "ann/fay" }, "native": { "id": "", "session_id": "n" },
+                "nonce": "n", "workdir": folder, "state": "running", "started": 0
+            }));
+            st.sessions.insert("s".into(), works.unwrap());
+        });
+        assert_eq!(why("ann/fay", looked()), "busy");
+        r.with_state(|st| st.sessions.clear());
 
         // Something in it changed after they looked, even where it kept an older date.
         let saw = looked();
