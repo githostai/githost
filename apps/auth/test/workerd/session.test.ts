@@ -1467,6 +1467,44 @@ describe("starting", () => {
     });
   });
 
+  it("doesn't put a session back for a late refusal, once its renewal was ended and another start has failed", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const second = text((await start({ fresh: true, goal: null })).body, "id");
+    await endIt();
+    await move(moveOf(second, 1, "ended", { why: "stopped" }));
+    const third = await started({
+      runner: "r1",
+      goal: null,
+      message: "Go on.",
+    });
+    await move(moveOf(third, 1, "ended", { why: "failed: no room here" }));
+    await move(moveOf(first, 2, "running", { why: Inbound.NOT_RENEWED }));
+    expect(await stateOf(first)).toBe("stopping");
+  });
+
+  it("a retire while a renewal is prepared retires the old session first, whose folder it is", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const renew = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/session",
+      startBody({ fresh: true, goal: null }),
+    );
+    expect(
+      (await call(AGENT, await seal("person"), "POST", "/retire", {})).status,
+    ).toBeLessThan(300);
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await jobs()).slice(1)).toMatchObject([
+      { spec: { kind: "retire", session: first } },
+      { spec: { kind: "retire", session: text(renew.body, "id") } },
+    ]);
+  });
+
   it("tells the runner of an end again when it didn't get the first word, with nobody asking again", async () => {
     await world();
     const id = await started({ runner: "r1" });

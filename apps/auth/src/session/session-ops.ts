@@ -1442,32 +1442,23 @@ interface SessionRenewed {
 
 /**
  * Undo a start: the session ended, a renewed one as it was, and a stop it lifted back as it stood.
- * An agent stopped, revoked or retired meanwhile has its renewed session stopped instead.
- * Synchronous: one transaction.
+ * An agent stopped, revoked or retired meanwhile has its renewed session stopped instead. A start that was itself asked
+ * to stop isn't undone: call it only for one still starting. Synchronous: one transaction.
  */
 function undo(
   context: Account.Context,
   ref: Session.Ref,
-  /** Why it ended; null: its start was refused before any job was queued, and it goes. */
-  why: string | null,
+  why: string,
   renewed: SessionRenewed | null,
   now: number,
 ): void {
   AuditActs.following(context, now, "start-undone", () => {
     const { endedBy, runner } = SessionSql.select(context.sql, ref) ?? {};
-    // Refused by its runner's queue, so no job was ever queued: the refusal goes back to whoever
-    // started it, and no session is left behind, nor its transcript's row. One undone later
-    // (undoStart) may have a job, and ends.
-    if (why === null) {
-      SessionSql.deleteUnstarted(context.sql, ref);
-      TranscriptOps.forgetUnstarted(context, ref.id);
-    } else {
-      SessionSql.move(context.sql, ref, "ended", now, {
-        why,
-        cause: Ending.causeOfEnd(why, null),
-      });
-      TranscriptOps.sessionEnded(context, ref.id, now);
-    }
+    SessionSql.move(context.sql, ref, "ended", now, {
+      why,
+      cause: Ending.causeOfEnd(why, null),
+    });
+    TranscriptOps.sessionEnded(context, ref.id, now);
     if (runner !== undefined) leaveAgain(context, runner, now);
     if (renewed !== null) {
       SessionSql.revert(context.sql, renewed.ref, renewed.state, renewed.since);
@@ -2842,6 +2833,11 @@ async function tellPrepare(
       throw refusalOf(error);
     }
     context.storage.transactionSync(() => SessionSql.deletePrepare(sql, ref));
+    // Ended while its job was on the way: a stop that got there first found nothing to stop.
+    if (open() === undefined) {
+      await queueStop(access, ready, undefined);
+      return;
+    }
     // Back on githost, its computer removed: whoever answers for it hears, once (githost#237).
     if (ready.overflowed === "removed" && context.entity.type === "Bot")
       OwedOps.owe(
@@ -4910,17 +4906,18 @@ function askToStop(
 ): void {
   const { sql } = context;
   SessionSql.move(sql, open, "stopping", now, { by: by.id });
-  queueTellStop(context, open.id, by.login, tellAt);
+  // Before its own: a retire's first job saves the folder and lets it go, and that's this one's work.
   let { renews } = open;
   while (renews !== null) {
     const before = SessionSql.select(sql, {
       accountId: open.accountId,
       id: renews,
     });
-    if (before?.state !== "stopping") return;
+    if (before?.state !== "stopping") break;
     queueTellStop(context, before.id, by.login, now);
     ({ renews } = before);
   }
+  queueTellStop(context, open.id, by.login, tellAt);
 }
 
 /**
@@ -8488,7 +8485,14 @@ async function sessionMoved(
       notRenewed &&
       session.state === "stopping" &&
       SessionSql.selectLive(context.sql, ref.accountId) === undefined &&
-      !SessionSql.isNewestStopped(context.sql, ref)
+      SessionSql.isRenewalStopped(context.sql, ref)
+    )
+      // Its runner may have been told of the renewal's stop alone, as when its person stops everything on a computer.
+      queueTellStop(context, ref.id, undefined, now);
+    else if (
+      notRenewed &&
+      session.state === "stopping" &&
+      SessionSql.selectLive(context.sql, ref.accountId) === undefined
     ) {
       const agent = refreshAgent(context);
       if (
