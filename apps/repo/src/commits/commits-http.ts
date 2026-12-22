@@ -99,8 +99,6 @@ function parseEdit(v: unknown, i: number): Commits.Edit {
 }
 
 /** POST /commits's body; `head` names the branch when the body leaves it out (HEAD's branch). */
-/** An agent's run id as auth makes them: 20 hex digits. */
-
 function parseCommit(body: unknown, head: () => string): Commits.Request {
   const b = Parse.record(body);
   const given = b["branch"];

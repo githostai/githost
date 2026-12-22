@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   IMAGE_TOOLS,
+  withRun,
   MAX_IMAGE_FILES_BYTES,
   namesImageFile,
   register,
@@ -203,6 +204,32 @@ void test("a file is read only once the call is allowed: before that, a comment 
       return Promise.resolve();
     });
   assert.deepEqual(passed, [CALL]);
+});
+
+void test("a comment with a picture keeps the run it names (githost#127)", async () => {
+  const g = githost({
+    content: [{ type: "text", text: '{"id":7}' }],
+    isError: false,
+    structuredContent: { id: 7 },
+  });
+  const run = "0123456789abcdef0123";
+  await sendWithImages(
+    { ...disk({ "/w/shot.png": PNG }), mcp: g.mcp },
+    withRun(CALL, run),
+  );
+  assert.deepEqual(g.calls, [
+    [
+      "githost",
+      "comment",
+      {
+        repo: "o/r",
+        number: 1,
+        markdown: "hi",
+        session: run,
+        images: [{ alt: "The page", content_base64: b64(PNG) }],
+      },
+    ],
+  ]);
 });
 
 void test("an allowed call goes to githost with the file's bytes and only the tool's own arguments", async () => {
