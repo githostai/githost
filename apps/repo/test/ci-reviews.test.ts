@@ -199,16 +199,18 @@ describe("an environment with a reviewer", () => {
     await drive(w);
     const { ship } = await jobsNow(w);
     expect(ship).toMatchObject({ status: "completed", conclusion: "failure" });
-    const said = await withAccess(
-      w,
-      ({ context }) =>
-        CiRunsSql.selectJob(context.sql, w.repoId, ship?.id ?? 0)?.output,
+    const said = await withAccess(w, ({ context }) =>
+      CiRunsSql.selectJob(context.sql, w.repoId, ship?.id ?? 0),
     );
     expect(said).toMatchObject({
-      title: "Rejected",
-      summary: expect.stringContaining(
-        "production: Not on a Friday",
-      ) as unknown,
+      output: {
+        title: "Rejected",
+        summary: expect.stringContaining(
+          "production: Not on a Friday",
+        ) as unknown,
+      },
+      // Its run's page reads who rejected it by this.
+      environment: { name: "production", deploymentId: null },
     });
     await says(w, (await jobsNow(w))["build"]?.id ?? 0, {
       status: "completed",

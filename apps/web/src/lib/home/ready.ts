@@ -13,6 +13,8 @@ import type { Services } from "../services/request";
 
 /** The asks Home shows: the rest are on Notifications. */
 export const READY_SHOWN = 6;
+/** The asks read for them: more than are shown, since several can be one line (`folded`). The calls are the same. */
+const READY_READ = 20;
 
 /** Each kind asked by name: what it says beside its title when nobody is known to have asked, and its one act. */
 const ASKED = {
@@ -93,7 +95,7 @@ export async function readReady(
     s.budget.spend("directory names of who mentioned them");
     return readyOf(
       await listReady(await s.rest(on), {
-        limit: READY_SHOWN,
+        limit: READY_READ,
         kinds: Object.keys(ASKED),
       }),
       viewer,
@@ -113,6 +115,30 @@ export function transcriptsWords(title: string): string {
     ? title.slice(TRANSCRIPTS_FROM.length)
     : "this computer";
   return `Agents' transcripts stay on ${name} until you choose whether they come to githost.`;
+}
+
+/**
+ * Several computers with one name ask the same thing in the same words, so they're one line, where the first of them
+ * stood: it says how many, and opens that first one. Answered, the line counts one fewer.
+ */
+function folded(lines: readonly ReadyLine[]): ReadyLine[] {
+  const alike = new Map<string, number>();
+  for (const l of lines)
+    if (l.kind === "transcripts")
+      alike.set(l.title, (alike.get(l.title) ?? 0) + 1);
+  const said = new Set<string>();
+  return lines.flatMap((l) => {
+    const n = l.kind === "transcripts" ? (alike.get(l.title) ?? 1) : 1;
+    if (n === 1) return [l];
+    if (said.has(l.title)) return [];
+    said.add(l.title);
+    return [
+      {
+        ...l,
+        words: `${String(n)} computers have this name. Agents' transcripts stay on each until you choose whether they come to githost.`,
+      },
+    ];
+  });
 }
 
 /** The answer's groups as Home's lines, in its order; `viewer` is the reader's login. */
@@ -147,9 +173,14 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
       };
     });
   });
+  const titled = lines.filter((l) => l.title !== "");
+  const shown = folded(titled).slice(0, READY_SHOWN);
   return {
-    lines: lines.filter((l) => l.title !== ""),
-    more: answer.more || answer.groups.some((g) => g.more),
+    lines: shown,
+    more:
+      answer.more ||
+      answer.groups.some((g) => g.more) ||
+      shown.length < titled.length,
     partial: lines.some((l) => l.title === ""),
   };
 }

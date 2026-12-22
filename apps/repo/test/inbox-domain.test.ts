@@ -178,6 +178,9 @@ interface Fake {
   recorded: { homeId: number; body: Timeline.RecordBody }[];
   /** What the Inbox told repositories their comments' mentions were heard. */
   mentionsHeard: { repoId: number; heard: readonly unknown[] }[];
+  /** Starts asked of auth (githost#813), and whether the next send fails. */
+  starts: unknown[];
+  startFails: boolean;
   /** Each session's state on its runner's queue, by session (githost#229); "fails" throws. */
   runnerStates: Map<string, string>;
   /** Runs while the runner's queue is asked, before it answers (githost#229's race). */
@@ -212,6 +215,8 @@ const freshFake = (): Fake => ({
   calls: [],
   recorded: [],
   mentionsHeard: [],
+  starts: [],
+  startFails: false,
   runnerStates: new Map(),
   whileAsked: undefined,
   recordFails: null,
@@ -282,6 +287,15 @@ const ports: Ctx.Ports = {
         { accountId },
         body,
       );
+    },
+  },
+  starts: {
+    async send(message) {
+      if (fake.startFails) {
+        fake.startFails = false;
+        throw new Error("the queue is down");
+      }
+      fake.starts.push(message);
     },
   },
   asker: {
@@ -1037,6 +1051,55 @@ describe("the Inbox's edge", () => {
       taken: small.taken.read,
       acked: small.acked.read,
     });
+  });
+
+  it("asks auth to start an agent that has never called its Inbox for each message to it, and none once it has (githost#813)", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+      )
+      .bind(A.agent, A.person)
+      .run();
+    const name = await fresh("agent");
+    fake.starts = [];
+    fake.startFails = true;
+    const write = async (from: Account): Promise<string> =>
+      (
+        (await ok(name, "POST", "/messages", as(from), {
+          text: "Look at the build.",
+          repoId: null,
+        })) as { messageId: string }
+      ).messageId;
+    const id = await write("person");
+    // The first send fails: it goes again, a minute on.
+    await settle(name, 0);
+    expect(fake.starts).toEqual([]);
+    await settle(name, 60_000);
+    expect(fake.starts).toEqual([
+      {
+        kind: "message-start",
+        key: "m" + id,
+        agentId: A.agent,
+        message: id,
+        by: { id: A.person, kind: "user", login: LOGINS.person },
+        byOwner: null,
+        at: expect.any(Number) as unknown,
+      },
+    ]);
+    // It has called: whatever it's doing, it's at work somewhere.
+    await chainOf(name, { owner: A.person, chain: [A.person], version: 1 });
+    await write("person");
+    await settle(name);
+    expect(fake.starts).toHaveLength(1);
+    // A person's Inbox starts nobody.
+    const person = await fresh("person");
+    await ok(person, "POST", "/messages", as("agent"), {
+      text: "Done.",
+      repoId: null,
+    });
+    await settle(person);
+    expect(fake.starts).toHaveLength(1);
   });
 
   it("costs an acknowledgment as much again for each mention it hears, and hears a line's newest 20", async () => {
@@ -8986,7 +9049,7 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
       state: "suspended",
       set: () => undefined,
       refused: { status: 403, type: "agent-stopped" },
-      why: "it was suspended by mona at 2026-12-17T06:30:00Z",
+      why: "it was stopped by mona",
     },
     {
       state: "grant-not-home",
@@ -9034,7 +9097,9 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
           await threadsOf("i" + String(A.person), "person")
         ).threads.find((t) => t.subject.type === "Message");
         expect(m?.text).toMatch(
-          /^\*Sent while githost refuses this agent's other acts: /,
+          s.state === "narrowed"
+            ? /^\*Sent on a fine-grained token, which can message only whoever answers for this agent\.\*/
+            : /^\*Sent while githost refuses this agent's other acts: /,
         );
         expect(m?.text).toContain(s.why);
         expect(m?.text).toContain("I'm stuck: can you lift it?");

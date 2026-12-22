@@ -291,6 +291,11 @@ interface RepoRefUpdate {
   readonly kept: boolean;
   /** Whether it replaced its old tip (a deletion or a forced update), kept still or not. */
   readonly replaced: boolean;
+  /**
+   * The pull request in the repository this was forked from that let its maker write here, where they
+   * had no role ("Allow edits by maintainers"); absent for everyone else.
+   */
+  readonly through?: { readonly repoId: number; readonly number: number };
   /** The newest pull request whose head is or was `new`; absent for none (GET /log newest first). */
   readonly pull?: number;
 }

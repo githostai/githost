@@ -6,6 +6,7 @@ import type * as Audit from "@githost/lib/audit";
 import type { PlanLimit } from "@githost/lib/http-error";
 import type * as Ingest from "../tenant/ingest/ingest.ts";
 import type * as IssueTypes from "../tenant/issue-types/issue-types.ts";
+import type * as AgentTime from "../tenant/agent-time/agent-time.ts";
 import type * as Listing from "../tenant/listing/listing.ts";
 import type * as Places from "../tenant/places/places.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
@@ -85,6 +86,12 @@ interface TenantPort {
    * Tenant records the 80% and 100% notices when the charge crosses them.
    */
   chargeCi(tenantId: Repo.AccountId, body: Usage.CiChargeBody): Promise<void>;
+  /** `POST /usage/agents/:agentId/ci`, at the agent's owner: CI a run it set going used, once by its key. */
+  addAgentCi(
+    ownerId: Repo.AccountId,
+    agentId: Repo.AccountId,
+    body: AgentTime.CiBody,
+  ): Promise<void>;
   /**
    * `GET /usage`: the payer's limits, counters and warnings. Repo's view reads it for an
    * administrator only, so the header can say the owner is near or past a plan's limit.
