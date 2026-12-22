@@ -1169,12 +1169,12 @@ function heldWords(
     );
   const need =
     held.reason === "sign-in"
-      ? (yours ? "You haven't" : who + " hasn't") +
-        " signed in to Claude in " +
+      ? // Nothing tells one that never was from one Claude has since refused (held-words.ts).
+        "Nobody is signed in to Claude in " +
         their +
-        " yet. It starts once " +
-        (yours ? "you have" : "they have") +
-        "." +
+        ", or that sign-in has stopped working. It starts once " +
+        (yours ? "you sign in" : who + " signs in") +
+        " there." +
         (yours && held.machine !== null && held.on === "codespace"
           ? " Its terminal is on its page: " +
             ctx.links +
