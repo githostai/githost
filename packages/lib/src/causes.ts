@@ -202,12 +202,23 @@ type HeldOnPerson = keyof typeof HELD_ON_PERSON;
 const isHeldOnPerson = (v: string): v is HeldOnPerson =>
   Object.hasOwn(HELD_ON_PERSON, v);
 
+/** Claude Code has a question open in the agent's session: what's sent waits behind it (githost#760). */
+const QUESTION_OPEN = "question-open";
+
 /**
  * Why a message to an agent waits, said to whoever wrote it (githost#200), after the agent's name:
  * "is out of budget: it reads this once it's funded". A cause where a message wakes it says nothing.
- * `on`: the codespace or computer it's held on, for one of HELD_ON_PERSON.
+ * `on`: the codespace or computer it's held on, for one of HELD_ON_PERSON; for QUESTION_OPEN, the kind of
+ * question, said only to who may answer it.
  */
 function waitWords(cause: string, on?: string): string | undefined {
+  if (cause === QUESTION_OPEN)
+    return on === undefined
+      ? "is waiting for its person to answer a question: it reads this after that"
+      : (on === "permission prompt"
+          ? "is asking for your permission"
+          : "has a question open for you") +
+          ": it reads this once you've answered";
   if (isHeldOnPerson(cause))
     return HELD_ON_PERSON[cause](
       on ?? (cause.startsWith("computer-") ? "a computer" : "a codespace"),
@@ -255,4 +266,12 @@ export type {
   CauseRow,
   HeldOnPerson,
 };
-export { CAUSES, GOAL_UNASKED, causeOfWire, causeRow, isCause, waitWords };
+export {
+  CAUSES,
+  GOAL_UNASKED,
+  QUESTION_OPEN,
+  causeOfWire,
+  causeRow,
+  isCause,
+  waitWords,
+};

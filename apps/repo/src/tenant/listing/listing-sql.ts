@@ -364,13 +364,16 @@ function fromRow(r: Row): Listing.Row {
       last: state === "none" ? r.runLast : null,
     },
     // Said between turns or asleep alone: a turn under way has moved past it. A start or a wake held on
-    // its person is said while it's starting or asleep.
+    // its person is said while it's starting or asleep. A question open in its session (githost#760) is
+    // said whatever its turn: that turn is what waits.
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
-      !(Listing.isHeldOn(r.runAsksOn)
-        ? state === "starting" || state === "asleep"
-        : restsAt(state, r))
+      !(r.runAsksOn === "session"
+        ? state === "running" || state === "asleep"
+        : Listing.isHeldOn(r.runAsksOn)
+          ? state === "starting" || state === "asleep"
+          : restsAt(state, r))
         ? null
         : {
             account: r.runAsks,

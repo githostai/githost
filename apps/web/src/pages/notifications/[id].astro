@@ -70,7 +70,7 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ done: `${from.login} has your reply: “${quote}”${waits === undefined ? "" : ` It ${waits}.`}` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError)) throw e;
-      failed = e.status >= 500 ? "Something went wrong here, and it may not have gone. What you wrote is still below." : e.status === 404 ? `${from.login} can't be reached any more: the account is gone or no longer yours.` : e.message;
+      failed = e.status >= 500 ? "Something went wrong here, and it may not have gone. What you wrote is still below." : e.status === 404 ? `${from.login} can't be reached anymore: the account is gone or no longer yours.` : e.message;
     }
   }
 }

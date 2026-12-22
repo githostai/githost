@@ -5438,7 +5438,7 @@ void describe("server rendering", () => {
         allowed: String(2 ** 40 + 1),
         login: "ada/builder-1",
       }),
-      "ada/builder-1 can't start agents on this computer any more.",
+      "ada/builder-1 can't start agents on this computer anymore.",
     );
     // Removing it says first what it would leave there: who has a session, and work that wasn't saved.
     const leaving = (await get("/settings/runners/r1?confirm=remove"))

@@ -128,7 +128,7 @@ export async function settleHeld(
     throw new HttpError({
       status: 404,
       type: "no-session",
-      message: "That agent isn't in this codespace any more",
+      message: "That agent isn't in this codespace anymore",
     });
   await s.withSeal(async (on) => {
     s.budget.spend(

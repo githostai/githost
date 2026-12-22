@@ -291,7 +291,7 @@ export async function refusalOf(
   const because = (status: number): Refusal => ({
     why:
       status === 404
-        ? "This page isn't here any more, or you can't see it now, so this wasn't saved."
+        ? "This page isn't here anymore, or you can't see it now, so this wasn't saved."
         : status === 403
           ? "Your access doesn't reach this now, so this wasn't saved."
           : status === 429

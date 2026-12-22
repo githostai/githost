@@ -3,7 +3,12 @@
 import { Listing } from "@githost/repo/tenant";
 import { conditionOf } from "../account/condition.ts";
 import type { AgentSaid } from "./agents.ts";
-import { isHeldStart, machineOf, type Spoke } from "../account/spoke-words.ts";
+import {
+  isHeldStart,
+  isQuestion,
+  machineOf,
+  type Spoke,
+} from "../account/spoke-words.ts";
 
 /**
  * What Home shows of an agent's words: their first paragraph, whole, so a long status isn't cut
@@ -42,6 +47,8 @@ export interface LedAgent extends AgentSaid {
   readonly goal: LedGoal | null;
   /** Since when it has said it can't go on without the viewer's answer (`send`'s asks); null where it hasn't. */
   readonly asksYou: number | null;
+  /** Its session is asleep. */
+  readonly asleep: boolean;
   /**
    * What it waits on the viewer for, as the Agents list reads it (spoke-words heldAsk, asked-in): a start
    * held on their machine, or where it asked them. Or a start held on anyone else's, which is nobody's to
@@ -132,7 +139,8 @@ export function ledOf(
         stopped: stoppedOf(a, viewer),
         working:
           Listing.isLiveRun(a.run.state) &&
-          (a.asks === null || !isHeldStart(a.asks)),
+          (a.asks === null || !(isHeldStart(a.asks) || isQuestion(a.asks))),
+        asleep: a.run.state === "asleep",
       };
     })
     // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them. Then

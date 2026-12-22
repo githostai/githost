@@ -37,7 +37,7 @@ function sessionAnswer(siteAdmin: boolean): Credential.Verified {
   return {
     ...f.answer,
     seal: "v2.seal",
-    viewer: { siteAdmin, signedIn: true, openedBy: null },
+    viewer: { siteAdmin, openedBy: null },
   };
 }
 
@@ -320,7 +320,7 @@ void test("over the account's own limit: a 429 with verify's Retry-After", async
   const opened = world(() =>
     Response.json({
       ...limited,
-      viewer: { siteAdmin: false, signedIn: true, openedBy: "t1" },
+      viewer: { siteAdmin: false, openedBy: "t1" },
     }),
   );
   const byToken = await identify(page(mint("s", 101)), opened.deps);
