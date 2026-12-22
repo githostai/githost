@@ -12,4 +12,4 @@ shot:
 ---
 
 When a commit or a pull request changes a picture, you see it before and after, side by side, or one above the other
-on a phone. Added and deleted pictures show too.
+on a phone. Added and deleted pictures show too. For an SVG, press **Show before and after** above the changed lines.

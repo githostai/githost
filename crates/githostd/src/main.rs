@@ -373,6 +373,19 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             say!("  - {l}");
         }
     }
+    // No agent ever worked here: `remove_dir` takes only an empty folder, and one the person set stays.
+    let none = if ours {
+        !root.exists() || std::fs::remove_dir(&root).is_ok()
+    } else {
+        std::fs::read_dir(&root).is_ok_and(|mut d| d.next().is_none())
+    };
+    if none {
+        say!(
+            "\nNo agent left anything here. githost-runner's log is still in {}, for you to delete.",
+            home.display()
+        );
+        return;
+    }
     say!(
         "\nThe agents' folders are still in {}, and githost-runner's log in {}. {} Delete them once you've \
          kept what you want.",
@@ -548,10 +561,17 @@ fn run(home: PathBuf, in_container: bool) {
         let site = cfg.host().trim_start_matches("https://").to_string();
         let r = r.clone();
         std::thread::spawn(move || {
-            while r.signing_in() {
-                std::thread::sleep(std::time::Duration::from_secs(1));
+            // Neither is a slow connection, and what it waits for has been said.
+            let waits = || r.signing_in() || r.wants_claude();
+            loop {
+                while waits() {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                }
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                if !waits() {
+                    break;
+                }
             }
-            std::thread::sleep(std::time::Duration::from_secs(15));
             if !said.load(Ordering::SeqCst) && !STOP.load(Ordering::Relaxed) {
                 say!("Still connecting to {site}. Your agents can work here once it says so.");
             }
@@ -710,8 +730,8 @@ fn join(
         return;
     }
     let host = host.unwrap_or_else(|| "https://githost.ai".into());
-    // Claude Code missing or too old doesn't stop the join: it's said at the end, as what's left
-    // before an agent can work here.
+    // Claude Code missing or too old doesn't stop the join: it's said before the question, and again by the
+    // githost-runner that goes on running, or at the end where none does.
     let env: Vec<_> = std::env::vars().collect();
     let claude = config::Config::load(home).unwrap_or_default().claude;
     let ready = githostd::claude_code::claude_ready(&claude, &env);
@@ -729,8 +749,15 @@ fn join(
         folder,
         theirs: theirs.as_ref(),
     });
-    let joined = githostd::join::join(home, &host, &code, trust, project.as_ref())
-        .unwrap_or_else(|e| die(e));
+    let joined = githostd::join::join(
+        home,
+        &host,
+        &code,
+        trust,
+        project.as_ref(),
+        ready.as_ref().err().map(String::as_str),
+    )
+    .unwrap_or_else(|e| die(e));
     let Some(cfg) = joined else {
         return;
     };
@@ -746,7 +773,7 @@ fn join(
         ));
     }
     let checked = ready.is_ok();
-    left.extend(ready.err());
+    left.extend(ready.err().filter(|_| !trust));
     say_whats_left(&left);
     // Going on running, below, opens Claude's sign-in itself.
     if checked && !trust && signed_out(&cfg) {
@@ -844,6 +871,9 @@ fn main() {
     #[cfg(not(unix))]
     let codespace = false;
     let typed = cli::read(&args, codespace).unwrap_or_else(|e| die(e));
+    if !codespace {
+        githostd::claude_code::look_where_its_installed();
+    }
     // A person's terminal: what githost-runner does goes to records.jsonl, not among their lines.
     githostd::util::echo_records(false);
     let here = githostd::util::here();

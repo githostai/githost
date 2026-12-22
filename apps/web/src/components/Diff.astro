@@ -11,7 +11,7 @@ import Time from "./Time.astro";
 import Who from "./Who.astro";
 import Path from "./Path.astro";
 import PictureDiff from "./PictureDiff.astro";
-import { picturesOf, type Sides } from "../lib/picture-diff";
+import { picturesOf, svgOf, type Sides } from "../lib/picture-diff";
 interface Props {
   files: DiffFile[];
   comments?: Comment[];
@@ -47,7 +47,10 @@ const left = (f: DiffFile): { say: string; lines: boolean; loads: boolean } =>
   : f.omitted === "budget" ? { say: "Diff not shown here", lines: true, loads: true }
   : f.omitted === "large" && f.lines != null ? { say: "Large diff not shown", lines: true, loads: true }
   : { say: "File too large to diff here.", lines: false, loads: false };
-const picturesIn = (f: DiffFile) => (sides === undefined || f.patch !== null ? undefined : picturesOf({ path: f.path, from: f.oldPath ?? undefined, status: f.status, omitted: f.omitted }, sides));
+const changed = (f: DiffFile) => ({ path: f.path, from: f.oldPath ?? undefined, status: f.status, omitted: f.omitted });
+const picturesIn = (f: DiffFile) => (sides === undefined || f.patch !== null ? undefined : picturesOf(changed(f), sides));
+/** An SVG with lines changed in it: drawn beside them when asked. */
+const svgIn = (f: DiffFile) => (sides === undefined || (f.lines ?? 0) === 0 ? undefined : svgOf(changed(f), sides));
 const fileNotes = (path: string) => comments.filter((c) => c.path === path && c.line === null);
 // A long path is cut in the middle: its directory gives way first, so the file name stays readable.
 const dirAndName = (path: string) => { const i = path.lastIndexOf("/") + 1; return [path.slice(0, i), path.slice(i)] as const; };
@@ -108,6 +111,7 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
         {folded[i] && load === undefined && <span class="fd-shut small muted">{plural(parsed[i]?.length ?? 0, "line")} folded</span>}
       </summary>
       {fileNotes(f.path).map((c) => <div class="panel-pad small"><Who name={c.author} kind={c.authorKind} /> <span class="muted"><Time at={c.at} /></span><p class="prose">{c.body}</p></div>)}
+      {[svgIn(f)].map((svg) => svg !== undefined && <PictureDiff path={f.path} pictures={svg} asked />)}
       <div class="body" {...(f.binary || f.patch === null || (folded[i] && load !== undefined) ? {} : { tabindex: "0", role: "region", "aria-label": `Diff of ${f.path}, scrollable` })}>
         {folded[i] && load !== undefined ? (
           <p class="panel-pad muted left-out">
