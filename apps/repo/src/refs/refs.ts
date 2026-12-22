@@ -192,6 +192,31 @@ type RefLogQuery =
       readonly work?: boolean | undefined;
     };
 
+/** GET /log's page newest first, of only what these keep (selectFilteredLog). */
+interface FilteredLogQuery {
+  readonly before: number | null;
+  readonly limit: number;
+  readonly skip: number;
+  readonly ref: string | undefined;
+  /** What this account did. */
+  readonly actorId: number | undefined;
+  /** Moves of this kind. */
+  readonly move: RefMove | undefined;
+  /** What happened at or after it. */
+  readonly since: Repo.Millis | undefined;
+}
+
+/** A ref update by what it did, as GitHub's repository activity names it. */
+const REF_MOVES = [
+  "branch_creation",
+  "branch_deletion",
+  "pr_merge",
+  "merge_queue_merge",
+  "force_push",
+  "push",
+] as const;
+type RefMove = (typeof REF_MOVES)[number];
+
 /** What replaced a kept tip: any update that wasn't a fast-forward, a deletion, or a restore. */
 /** One entry of the acceptance interface's log (GET /log?format=acceptance streams an array of them). */
 interface AcceptanceLogEntry {
@@ -351,6 +376,8 @@ export type {
   RefChanged as Changed,
   RefResult as Result,
   RefLogQuery as LogQuery,
+  RefMove as Move,
+  FilteredLogQuery,
   RefWrite as Write,
   RefListQuery as ListQuery,
   RefListPage as ListPage,
@@ -370,6 +397,7 @@ export type {
   RefDeleted as Deleted,
 };
 export {
+  REF_MOVES as MOVES,
   leadingNames,
   ENDED,
   ENDED_END,

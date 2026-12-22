@@ -51,6 +51,7 @@ async function readRepos(
           cursor: q.cursor,
           limit: q.limit,
           skip: skipOf(q),
+          ...DirectoryNarrow.reposParams(q),
         }),
     )
   ).json<Reads.ReposAnswer>();
