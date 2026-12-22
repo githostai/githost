@@ -25,8 +25,9 @@ import { MAX_TRACKING } from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Refs from "../refs/refs.ts";
 import { recorded } from "../repo/acting.ts";
-import { ZERO_OID } from "../refs/refs.ts";
+import { isEnded, ZERO_OID } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
+import * as SavedOps from "../refs/saved-ops.ts";
 import { allows, can, canAsCaller, canStill, subjectOf } from "../repo/can.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -53,12 +54,16 @@ const invalid = (field: string, message: string): never => {
   });
 };
 
-/** A page of heads and tags after `after`: ≤ MAX_REFS_PAGE names looked at, and the last of them. */
+/**
+ * A page of heads and tags after `after`: ≤ MAX_REFS_PAGE names looked at, and the last of them. Never
+ * saved work: it stays where it was saved, and a fork would show it as its own.
+ */
 function refsAfter(sql: SqlStorage, after: string): Forks.RefsPage {
   const rows = RefsSql.selectMany(sql, {
     prefix: "refs/",
     after,
     limit: Forks.MAX_REFS_PAGE,
+    hideSaved: true,
   });
   const refs = rows.filter(
     (r) => r.name.startsWith(HEADS) || r.name.startsWith(TAGS),
@@ -266,10 +271,16 @@ async function lend(
   // collaborator's fork, or a pull they opened, borrows nothing more from it. The caller, with the
   // claims it presented (its token, grant version and chain); a pull's author read later, as its
   // account stands, within what it opened the pull with.
+  let hidden = false;
   try {
-    if (loan.caller !== null)
-      await canAsCaller(access, loan.caller, "contents:read");
-    else await canStill(access, loan.reader, "contents:read");
+    const answer =
+      loan.caller !== null
+        ? await canAsCaller(access, loan.caller, "contents:read")
+        : await canStill(access, loan.reader, "contents:read");
+    hidden =
+      ref !== null &&
+      isEnded(HEADS + ref) &&
+      !SavedOps.shownTo(context, answer);
   } catch (e) {
     // An agent whose grant has expired since it opened the pull (401) is an author who can't read it, said of the pull: whoever asks isn't the one to sign in again.
     if (
@@ -297,7 +308,10 @@ async function lend(
   if (ref === null) return { keys };
   return {
     keys,
-    tip: RefsSql.select(context.sql, HEADS + ref)?.oid ?? null,
+    // Saved work this reader isn't shown is a branch that isn't here.
+    tip: hidden
+      ? null
+      : (RefsSql.select(context.sql, HEADS + ref)?.oid ?? null),
     packs,
   };
 }

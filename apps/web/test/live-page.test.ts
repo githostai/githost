@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import {
   LIVE_MS,
+  movedOn,
   notLive,
   paceMs,
   REFUSED_MS,
@@ -42,6 +43,17 @@ void test("what changed is written; nodes that can stay do, and what isn't a par
   assert.equal(one(d, "li").className, "ok");
   assert.equal(one(d, "ul").textContent, "build 4stest queued");
   assert.equal(one(d, "#note").textContent, "Canceling.");
+});
+
+void test("what somebody is about to act on says when it has become about something else", () => {
+  const box = (head: string): string =>
+    page(
+      `<form data-live-part="merge:${head}" data-live-gone="Pushed to."></form>`,
+    );
+  const d = doc(box("a1"));
+  assert.equal(movedOn(d, doc(box("a1"))), undefined);
+  assert.equal(movedOn(d, doc(box("b2"))), one(d, "form"));
+  assert.equal(movedOn(d, doc("<p>Sign in</p>")), undefined);
 });
 
 void test("what went is removed", () => {
