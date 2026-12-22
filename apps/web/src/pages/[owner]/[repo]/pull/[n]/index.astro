@@ -56,7 +56,7 @@ import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import Session from "../../../../../components/Session.astro";
 import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, ordinal, pullAction } from "../../../../../lib/collab-forms";
-import { agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, plural, short, repoParam } from "../../../../../lib/format";
+import { agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, issuePath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../../lib/already-found";
@@ -126,7 +126,17 @@ const timelineAfter = timelineCursor(Astro.url.searchParams.get(TIMELINE_AFTER))
 // and which other repositories its cross-references come from the viewer reads (1, only when
 // there are any). At most 19 here, the shell's 2 included; 21 with both menus narrowed.
 const data = await load(Astro, async () => {
-  const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, timelineAfter === undefined ? {} : { timelineAfter }));
+  const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, timelineAfter === undefined ? {} : { timelineAfter })).catch(async (e: unknown) => {
+    // An issue's number, as GitHub's own addresses allow: its page, which also says when it was deleted.
+    if (!(e instanceof HttpError && e.status === 404)) throw e;
+    const issue = await onRepo(s, "repo issue", (a) => IssuesClient.get(a, found.repoId, num)).catch((x: unknown) => {
+      if (x instanceof HttpError && x.status === 410) return null;
+      throw x;
+    });
+    if (issue?.isPull === true) throw e;
+    return null;
+  });
+  if (page === null) return issuePath(name, num);
   // Found: a read that fails from here on is an error to try again, never "Not found".
   return alreadyFound(me !== null, "This pull request's conversation", async () => {
     const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
@@ -198,6 +208,7 @@ const data = await load(Astro, async () => {
   });
 });
 if (data instanceof Response) return data;
+if (typeof data === "string") return Astro.redirect(data, 301);
 const { page, who } = data;
 const pull = withMergeBox(
   { ...withHeadOwner(pullOf(page.pull, who), page.pull, data.owners), ...(data.html.body === undefined ? {} : { body_html: data.html.body }), viewer: pullViewerOf(page.viewer, page.pull), provenance: provenanceOf(data.sessions, data.sessionsTotal, who), merge_queue_entry: pullQueueEntry(data.whole, who) },

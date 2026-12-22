@@ -340,11 +340,6 @@ function spendBelow(
   const { agentId, chain } = body;
   const on =
     passesOn(context) ?? (body.letGo ? undefined : nearer(context, body));
-  if ("entries" in body) {
-    if (on !== undefined) return { ...on, had: [] };
-    spendCalls(context, body.entries, chain, now);
-    return standingHere(context, agentId);
-  }
   const had = body.runs.map((run) => hadOf(context, agentId, run));
   if (on !== undefined)
     return {
@@ -448,30 +443,6 @@ function spentMore(
     );
   if (wasSpent === (books.exhaustedAt !== null)) BudgetToldOps.spent(context);
   else BudgetToldOps.moved(context);
-}
-
-/**
- * Calls an entry each, once by its id: what an Account on the last release still sends while a deploy goes
- * round. It goes with the release after.
- */
-function spendCalls(
-  context: Account.Context,
-  entries: readonly Ledger.Entry[],
-  chain: readonly number[],
-  now: number,
-): void {
-  context.storage.transactionSync(() => {
-    const wasSpent = LedgerSql.booksOf(context).exhaustedAt !== null;
-    const written = entries.filter((e) =>
-      LedgerSql.append(context, { ...e, at: countsAt(e.at, now) }),
-    );
-    LedgerSql.addOwn(
-      context.sql,
-      context.entity.accountId,
-      -sumOf(written.filter((e) => e.agentId === context.entity.accountId)),
-    );
-    spentMore(context, wasSpent, written, chain, now);
-  });
 }
 
 /** Whether these `spends`, in `books` already, are the first its agent spent on `e`'s goal or rule. */
