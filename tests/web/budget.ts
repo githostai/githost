@@ -78,7 +78,7 @@ export const CEILINGS: Record<string, number> = {
   "[org].astro": 10, // the login (4 with a base role) and a page of repositories (1), plus the shell's 2; to a member, the team: its members and their names (2) and its agents (1)
   "[owner]/[repo]/actions/index.astro": 9, // +1 one workflow's file, for Run workflow (writers); a run by hand +1
   "[owner]/[repo]/actions/jobs/[id].astro": 12, // +4 for a job that wrote a step summary: the summary, then its Markdown rendered as a comment's is (at most 3: link facts, accounts, the render)
-  "[owner]/[repo]/actions/runs/[id].astro": 9, // +1 the run's artifacts (one page)
+  "[owner]/[repo]/actions/runs/[id].astro": 14, // +1 the run's artifacts (one page); +5 for a run that deploys: its approvals, the reviewers' names and teams, and what would go out to two environments
   // A download passes through: the shell's 2, the repository's name, the stream.
   "[owner]/[repo]/actions/jobs/[id]/logs.ts": 4,
   "[owner]/[repo]/actions/jobs/[id]/summary.ts": 4,
@@ -161,6 +161,8 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/actions.astro": 9, // the branches page's calls, plus the secrets' names, a page of variables and the computers offered, and the variable being changed or a write
   "[owner]/[repo]/settings/branches/index.astro": 5,
   "[owner]/[repo]/settings/branches/[...pattern].astro": 9, // the branches page's calls, plus the rule (GET …/protection) and the default branch's latest check runs (job names): two fixed calls (collab-lead's design); a save, its one PUT of the rule
+  "[owner]/[repo]/settings/environments/index.astro": 8, // the shell's and the repository's, the environments, their reviewers and teams
+  "[owner]/[repo]/settings/environments/[...path].astro": 11, // the shell's and the repository's, the environment, its secrets, the organization's teams, who administers here, and the names of reviewers and teams; a save, at most 3
   "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
   "[owner]/[repo]/settings/keys/index.astro": 9, // the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
   "[owner]/[repo]/settings/keys/asks/[id].astro": 10, // the keys, workflow secrets, the asks and the names (keysList), plus the shell's; answering or declining one more
