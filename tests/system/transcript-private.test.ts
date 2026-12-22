@@ -614,7 +614,10 @@ void describe("an agent's transcript, read from outside its chain", () => {
         `${base}/api/runner/sessions/${of}/transcript?offset=0`,
         {
           method: "PUT",
-          headers: { Authorization: "Bearer " + String(asRunner.token) },
+          headers: {
+            Authorization: "Bearer " + String(asRunner.token),
+            ...stated(transcriptText()),
+          },
           body: transcriptText(),
         },
       );
