@@ -86,16 +86,13 @@ interface RoleAnswer {
   readonly refs: readonly GrantScope[];
   /** Folders and files narrowing writes; empty when no grant narrows them. */
   readonly paths: readonly GrantScope[];
-  /**
-   * The principal has a collaborator row of its own here, so it was told of this repository by name.
-   * Absent in an answer from code that predates the field: no.
-   */
-  readonly named?: boolean | undefined;
+  /** The principal has a collaborator row of its own here, so it was told of this repository by name. */
+  readonly named: boolean;
   /**
    * The principal or a link of its chain is blocked by whoever this Tenant answers for (githost#363): it may read
-   * what it could anyway, and write nothing. Absent in an answer from code that predates the field: no.
+   * what it could anyway, and write nothing.
    */
-  readonly blocked?: boolean | undefined;
+  readonly blocked: boolean;
   /**
    * Whom a required review counts the principal as, where that isn't itself: an agent an agent made,
    * holding no role here that somebody gave it, counts as the nearest agent above it that was given
@@ -120,9 +117,9 @@ interface RoleAnswer {
   /**
    * For an agent, its stop at its home while one stands (null: none, and null for a person). A
    * sealed caller carries its own; whatever acts for the agent without a seal (repo/can.ts canStill)
-   * is held to this one. Absent in an answer from code that predates the field: no stop.
+   * is held to this one.
    */
-  readonly stopped?: AgentStop | null | undefined;
+  readonly stopped: AgentStop | null;
   /** The principal's teams in the org that owns the repository (protection's team bypass); empty otherwise. */
   readonly teams: readonly number[];
 }
@@ -646,6 +643,11 @@ interface Person {
    */
   readonly limitedBy: LimitedBy | null;
   /**
+   * For an agent of this owner's: it has retired, and its last session is still ending and saving what it
+   * hadn't pushed, for which it keeps the role until then (githost#780). Absent otherwise, and on a trimmed page.
+   */
+  readonly saving?: true;
+  /**
    * For an organization's agent: the team it's in with the highest role here, where that's above
    * the agent's own. A team's role doesn't reach an agent, so the page can say why it has less.
    */
@@ -700,6 +702,11 @@ interface PeopleAnswer {
    * aren't shown (only direct grants and the owner), as main's people page and GitHub's list do.
    */
   readonly trimmed: boolean;
+  /**
+   * With `affiliation=direct`: where the reader's own role comes from, highest first, since the list leaves out
+   * whoever isn't added directly. Absent on the other lists, which have the reader's own row.
+   */
+  readonly you?: readonly Source[];
 }
 
 /** The refusals reach's writes make, as HttpError `type`s. */
@@ -945,6 +952,28 @@ interface ShutOutAnswer {
   readonly next: number | null;
 }
 
+/** `GET /reach/repos/:repoId/returning`: who gets access back when a deleted repository is restored. */
+interface ReturningAnswer {
+  /** Those with a role on it alone, people before agents. */
+  readonly accounts: readonly {
+    readonly accountId: number;
+    readonly role: Role;
+  }[];
+  readonly teams: readonly {
+    readonly slug: string;
+    readonly name: string;
+    readonly role: Role;
+  }[];
+  /** What every member of its organization has on each of its repositories; null for none, or a person's. */
+  readonly base: Role | null;
+  /** How many agents reach it by a role on all of the owner's repositories. */
+  readonly all: number;
+  /** How many invitations to it can still be accepted once it's back. */
+  readonly invited: number;
+  /** There's more of one of these than is said here. */
+  readonly more: boolean;
+}
+
 /** `GET /reach/repos/:repoId/teams`: the teams granted a repository, and their roles. */
 interface RepoTeamsAnswer {
   readonly teams: readonly (Team & { readonly role: Role })[];
@@ -1064,6 +1093,7 @@ export type {
   Team,
   GrantPut,
   GrantsAnswer,
+  ReturningAnswer,
   ShutOutAnswer,
   GrantChange,
   InvitationKind,

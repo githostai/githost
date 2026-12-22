@@ -1,8 +1,9 @@
 ---
 /**
  * A repository's forks, at GitHub's address: each fork the viewer may see, newest first, a page at
- * a time, and how to make one. A private fork of someone else's isn't listed or counted, so the
- * page says whose it shows.
+ * a time, and how to make one. A private repository's owner sees every private fork of it, and only that it's
+ * there: one they can't open has no link. To anybody else, a private fork of someone else's isn't listed or
+ * counted, so the page says whose it shows.
  *
  * Subrequests: the repository (2), then its forks (4, lib/repo/forks.ts).
  */
@@ -16,7 +17,7 @@ import Layout from "../../../layouts/Layout.astro";
 import { forksPath, repoParam, repoPath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
 import { keyAt, keyLinks } from "../../../lib/paging";
-import { forksKey, forksOf } from "../../../lib/repo/forks";
+import { forksKey, forksOf, opens } from "../../../lib/repo/forks";
 import { repoPage } from "../../../lib/repo/page";
 import { viewerCan } from "../../../lib/can";
 
@@ -27,11 +28,12 @@ const at = keyAt(Astro.url, forksKey);
 const page = await loadFound(Astro, "This repository's forks", () => forksOf(Astro.locals.services, name, at.after));
 if (page instanceof Response) return page;
 const links = keyLinks(Astro.url, at, page.next);
+const some = page.items.some((f) => !opens(f));
 const canPush = viewerCan(found.detail, "contents:write");
 ---
 <Layout title={`Forks · ${name}`} repo={{ name, tab: null, detail: found.detail, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PageHeader title="Forks">{page.items.length > 0 && <Fragment slot="description">Forks of {name} you can see, newest first.</Fragment>}</PageHeader>
+    <PageHeader title="Forks">{page.items.length > 0 && <Fragment slot="description">Forks of {name} you can see, newest first.{some && <> You see the private ones because you own {name}. Who can open each is up to its owner, and a fork made from one of these isn't listed.</>}</Fragment>}</PageHeader>
     <Pagination label="Forks pages" newest={at.trail.length > 0 ? forksPath(name) : undefined} newer={links.previous} older={links.next}>
       {page.items.length === 0 ? (
         at.after !== null ? <p class="muted">No more forks.</p> : (
@@ -42,7 +44,7 @@ const canPush = viewerCan(found.detail, "contents:write");
           {page.items.map((f) => (
             <li class="box-row">
               <Icon name="repo" class="fork-icon" />
-              <p class="box-row-main fork-name"><a href={repoPath(f.full_name)}>{f.full_name}</a> {f.private && <Label size="sm">Private</Label>}</p>
+              <p class="box-row-main fork-name">{opens(f) ? <a href={repoPath(f.full_name)}>{f.full_name}</a> : f.full_name} {f.private && <Label size="sm">Private</Label>}{!opens(f) && <span class="small muted"> You can't open it</span>}</p>
               {f.created_at !== null && <span class="small muted">forked <Time at={Date.parse(f.created_at)} /></span>}
             </li>
           ))}
@@ -55,5 +57,6 @@ const canPush = viewerCan(found.detail, "contents:write");
   .forks { margin: 0; padding: 0; list-style: none; }
   .forks > li { flex-wrap: wrap; align-items: baseline; }
   .forks :global(.fork-icon) { color: var(--fg-muted); align-self: center; } /* global: an icon this page draws (Icon's svg carries no scope) */
-  .fork-name { margin: 0; overflow-wrap: anywhere; }
+  /* A long name wraps beside its icon, and the time goes under it where both don't fit. */
+  .fork-name { flex: 1 1 14rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 </style>

@@ -129,6 +129,54 @@ async function standing(
 }
 
 /**
+ * What a fork takes of the packs `lender` lent it: the keys a grant borrows. A public fork's lender is
+ * public too (a loan is never more widely read than its lender), so its packs are listed here for good: no
+ * reader of the fork lacks them, and nothing's borrowed. Any other fork borrows them for this
+ * call's grants only, and the engine carries into the merge's own pack just what the lender's branch
+ * reaches and the fork lacks, as a pull's merge from a fork does (merge-path.ts): the fork's
+ * readers, who may not read the lender, can fetch none of its other objects (unmerged branches,
+ * anything pushed since). Past the engine class's object limit the carry is a 422 before any write.
+ * The ledger's borrow ≤1.
+ *
+ * `borrower` is this repository as the loan was asked for: 409 once its visibility is another, since the
+ * lender allowed it for those readers and no more.
+ */
+async function takePacks(
+  context: Repo.Context,
+  networkId: number,
+  borrower: Forks.Borrower,
+  lender: Forks.Lent,
+  now: number,
+): Promise<readonly string[]> {
+  const unchanged = (): void => {
+    if (context.entity.visibility !== borrower.visibility)
+      conflict("this repository's visibility changed meanwhile: try again");
+  };
+  unchanged();
+  if (borrower.visibility !== "public") return lender.keys;
+  const listed = new Set(PacksSql.select(context.sql).map((p) => p.key));
+  const packs = lender.packs ?? [];
+  const fresh = packs.filter((p) => !listed.has(p.key));
+  // Each listed and held here is a batch item: the route's `each`, ≤ MAX_LENT_PACKS.
+  countItems(fresh.length);
+  if (fresh.length === 0) return [];
+  const { repoId } = context.entity;
+  const keys = fresh.map((p) => p.key);
+  // Held from before the borrow until they're listed, so a deleted head's release, which gives
+  // back the same borrow, sees them needed (forks-adopt.ts).
+  context.storage.transactionSync(() =>
+    ForksSql.hold(context.sql, repoId, keys),
+  );
+  await context.ports.forks.borrow(networkId, repoId, keys);
+  unchanged();
+  context.storage.transactionSync(() => {
+    ForksOps.addPacks(context.sql, packs, now);
+    ForksSql.letGo(context.sql, repoId, keys);
+  });
+  return [];
+}
+
+/**
  * POST /forks/merge-upstream, in a fork: the caller may write `branch` (can(), 1). "none" when the
  * branch has the parent's tip already, "fast-forward" when it moved to it or was created there,
  * "merge" when the engine made a merge commit of the two. 409 on conflicts (nothing changes), or
@@ -160,9 +208,13 @@ async function mergeUpstream(
   const networkId = ForksSql.selectNetwork(context.sql);
   if (parentId === null || networkId === undefined)
     return invalid("repository", "this repository isn't a fork");
+  const borrower: Forks.Borrower = {
+    repoId: context.entity.repoId,
+    visibility: context.entity.visibility,
+  };
   const upstream = await context.ports.forks.upstream(
     parentId,
-    { repoId: context.entity.repoId, visibility: context.entity.visibility },
+    borrower,
     networkId,
     branch,
     reader,
@@ -187,34 +239,10 @@ async function mergeUpstream(
   ): Forks.MergedUpstream => ({ mergeType, branch, parentId });
   if (theirs === ours) return done("none");
 
-  // What the fork takes of its parent. A public fork's parent is public too
-  // (a loan is never more widely read than its lender), so its packs are listed here for good: no
-  // reader of the fork lacks them. Any other fork borrows them for this call's grants only, and the
-  // engine carries into the merge's own pack just what the parent's branch reaches and the fork
-  // lacks, as a pull's merge from a fork does (merge-path.ts): the fork's readers, who may not read
-  // the parent, can fetch none of its other objects (unmerged branches, anything pushed since).
-  // Past the engine class's object limit the carry is a 422 before any write.
-  const carry = context.entity.visibility !== "public";
-  const borrowed = carry ? upstream.keys : [];
-  const listed = new Set(PacksSql.select(context.sql).map((p) => p.key));
+  // Not public: what the parent's branch brings is carried into the merge's own pack (takePacks).
+  const carry = borrower.visibility !== "public";
+  const borrowed = await takePacks(context, networkId, borrower, upstream, now);
   const theirPacks = upstream.packs ?? [];
-  const fresh = carry ? [] : theirPacks.filter((p) => !listed.has(p.key));
-  // Each listed and held here is a batch item: the route's `each`, ≤ MAX_LENT_PACKS.
-  countItems(fresh.length);
-  if (fresh.length > 0) {
-    const { repoId } = context.entity;
-    const keys = fresh.map((p) => p.key);
-    // Held from before the borrow until they're listed, so a deleted head's release, which gives
-    // back the same borrow, sees them needed (forks-adopt.ts).
-    context.storage.transactionSync(() =>
-      ForksSql.hold(context.sql, repoId, keys),
-    );
-    await context.ports.forks.borrow(networkId, repoId, keys);
-    context.storage.transactionSync(() => {
-      ForksOps.addPacks(context.sql, theirPacks, now);
-      ForksSql.letGo(context.sql, repoId, keys);
-    });
-  }
 
   // A path-limited writer: the change's paths, checked as a push's would be (the parent's packs are
   // listed here, or borrowed for the grant). A new branch's change is what it brings beyond the
@@ -418,4 +446,4 @@ async function mergeUpstream(
   );
 }
 
-export { mergeUpstream, standing };
+export { mergeUpstream, standing, takePacks };

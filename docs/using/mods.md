@@ -149,7 +149,7 @@ an issue, `"issues.labeled"` that one.
 | `release`                            | A release: `created`, `published`, `edited`, `deleted`                                                                                                                                                                                                                  |
 | `workflow_run`, `workflow_job`       | A workflow's run, and each of its jobs: `requested` (a job: `queued`, `waiting`), `in_progress`, `completed`                                                                                                                                                            |
 | `check_suite`, `check_run`, `status` | A commit's checks: a suite's `requested` and `completed`, a check's `created`, `rerequested` and `completed`; a status has no actions                                                                                                                                   |
-| `repository`, `fork`                 | The repository: `edited`, `renamed`, `publicized`, `privatized`, `deleted`; someone forked it                                                                                                                                                                           |
+| `repository`, `fork`                 | The repository: `edited`, `renamed`, `publicized`, `privatized`, `deleted`, `restored`; someone forked it                                                                                                                                                               |
 | `label`, `milestone`                 | The repository's labels: `created`, `edited`, `deleted`; its milestones, `closed` and `opened` too                                                                                                                                                                      |
 | `branch_protection_rule`             | A rule on a branch or a pattern of them: `created`, `edited`, `deleted`                                                                                                                                                                                                 |
 | `member`                             | A collaborator: `added`, `edited` (another role), `removed`. A team's access and an organization's base role send nothing. Heard only with `from: "anyone"` and `contents: write`, and its runs are listed only for those who can write                                 |
@@ -631,7 +631,7 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **Its latest failure in the past week,** even after later runs went well, with what it was about. A mod runs each time
   its event happens, and often finds nothing to do, so a run that went well doesn't show the fault is gone. A changed
   `register.ts` clears it. So does a schedule's next good run, since that's the same work again.
-- **Why its start would be refused now,** if it would and you could start that agent by hand.
+- **Why it can't start its agent now,** if it can't and you could start that agent by hand. If its last run couldn't either, one line says both, with the reason that holds now.
 - **Whether it calls this repository's API** (its matcher's `fetch`). If any mod does, the top of the page says what
   such a mod can do here.
 - **Whether it calls addresses outside githost.** If any mod does, the top of the page says that mods here may send
@@ -796,6 +796,9 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
 - **Time:** 50 ms of CPU per push for all of a repository's hooks, and 5 seconds by the clock.
   Past either, the push is refused naming the hooks, or a reaction's run fails. _Running locally (`pnpm serve:system`),
   the CPU limit isn't enforced: a hook stuck in a loop hangs the push that runs it._
+- **Memory:** 128 MB, Cloudflare's own limit, shared by every push of the repository being judged at that moment.
+  Cloudflare may let a hook go past it for a moment. When it stops one, the pushes it was judging are refused, most
+  often saying the hooks ran out of memory. Other repositories' pushes go on as usual.
 - **What a hook sees:** at most 1,000 changed paths a push; with `content: true`, text of at most
   64 KiB per side and 1 MiB in all. A side that isn't text comes as `binary: true` with no text.
 - **Nothing is cut silently.** If a hook can't see all of what it matched (a file over 64 KiB, the

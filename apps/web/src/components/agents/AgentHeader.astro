@@ -95,7 +95,7 @@ interface Props {
   answerAt?: string | null | undefined;
   /** Its start waits on its computer, or gave up waiting (agent-header.ts heldOf). */
   held?: HeldShown | null | undefined;
-  /** The limit for the month it waits on (`state.limited`), as this viewer may know it; undefined: not known. */
+  /** The limit for the month it waits on (`state.limited`, or its held start's), as this viewer may know it; undefined: not known. */
   limit?: LimitSeen | undefined;
   /** Its goal says it's done and this viewer may call it, since `at` (null: not known when): it waits on them. */
   goalWaits?: { readonly at: number | null } | null | undefined;
@@ -110,7 +110,7 @@ interface Props {
 }
 const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
-const limitSaid = limit === undefined ? null : limitWords(limit, { as: "agent" });
+const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
@@ -160,7 +160,7 @@ const endedOnly = steer && !halted && answerAt !== null && heldHere === null && 
 // What it's doing while something waits for the viewer: a wake they just pressed shows here, since the badge can't say it.
 const meanwhile = state.state === "running" ? " It's still working meanwhile." : state.label === "Waking" ? " It's waking." : "";
 const needsNothing = !waitsOnGoal && heldHere === null && !reviewWaits && steer && !halted && state.state === "running" && state.unheard === undefined && wrote === null;
-// Done for now, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
+// Resting, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
 // its history nobody asked for (githost#470). What's sent to it starts it, and so does Wake, for whoever may steer it.
 // One out of budget waits to be funded, and nothing here starts one on a person's own machine.
 const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.limited !== true && live !== undefined && live.state === "asleep" && !closedThere(live);
@@ -230,13 +230,13 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {/* Waiting for the month to turn: whose limit, until when, and the way to raise it or who can (githost#739). */}
       {state.limited === true && stateKnown && (limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
         : <p class="ah-need">{state.why}.{state.until != null && <> It carries on by itself <Time at={state.until} />.</>}</p>)}
-      {heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
+      {heldHere?.limited === true && limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
+        : heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
       {!waitsOnGoal && state.question !== undefined && <p class="ah-need">{questionWords(state.question, person)}</p>}
+      {steer && !halted && heldHere?.elsewhere !== undefined && <p class="ah-need">You can start it on githost instead. It begins a new conversation there.</p>}
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
       {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
-      {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} />{steer && !halted && state.lost.movesAt === null && <> {goesAlong(state.lost.computer)}</>}</p>}
-      {/* Its person stopped that computer: what the press beside it takes along, before it's pressed. */}
-      {heldHere === null && steer && !halted && state.stoppedOn !== undefined && <p class="ah-need">You can start it elsewhere. {goesAlong(state.stoppedOn)}</p>}
+      {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} /></p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || atRest(state)) && (
@@ -296,6 +296,11 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
         </form>
       )}
+          {steer && !halted && heldHere?.elsewhere !== undefined && (
+        <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="on-githost">
+          <Button type="submit" name="action" value="on-githost" icon="play">Start it on githost instead</Button>
+        </form>
+      )}
           {mayRestore && <Button data-live-key="restore" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
@@ -343,6 +348,10 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       )}
     </div>
   </div>
+  {/* What the press that moves it takes along, before it's pressed: long, so across the page and under the press. */}
+  {heldHere === null && steer && !halted && (state.lost !== undefined && state.lost.movesAt === null
+    ? <p class="ah-takes">{goesAlong(state.lost.computer, "If you move it,")}</p>
+    : state.stoppedOn !== undefined && <p class="ah-takes">{goesAlong(state.stoppedOn, "If you start it elsewhere,")}</p>)}
 </header>
 <style>
   .ah { display: flex; flex-direction: column; gap: var(--gap-rows); }
@@ -356,6 +365,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-state { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); }
   .ah-state-link { text-decoration: none; }
   .ah-need { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
+  .ah-takes { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
   .ah-unheard { color: var(--fg-attention); }
   /* Who started it, for whom, where: a middle dot between the facts that never starts a line. Each
      fact is pulled left over its dot, and the line clips what's pulled past its edge, so the first

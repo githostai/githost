@@ -82,6 +82,7 @@ import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
 import * as Inbound from "@githost/lib/inbound";
 import { machineSetupOf } from "@githost/lib/machine-setup";
+import { agentFoldersOf } from "@githost/lib/agent-folders";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
 import { sessionAskingOf } from "@githost/lib/session-asking";
@@ -132,6 +133,8 @@ interface Verified {
   readonly seal: string;
   readonly runnerId: string;
   readonly ownerId: number;
+  /** The person who added it, whose folders it reports. */
+  readonly createdBy: number;
 }
 
 /** A refusal in the protocol's shape: `{"error"}` with its status, as main answered. */
@@ -417,17 +420,29 @@ async function secrets(call: ProtocolCall): Promise<Response> {
   }
 }
 
-/** An agent's secrets in a person's own codespace: the codespace's queue says whose session it is (verify 1, 1). */
+/** An agent's session in a person's own codespace: the codespace's queue says whose it is (verify 1, 1). */
+async function agentThere(
+  call: ProtocolCall,
+  codespace: string,
+  session: unknown,
+): Promise<SecretsOps.AgentThere> {
+  if (typeof session !== "string" || !/^[\w-]{1,200}$/.test(session))
+    throw refuse(400, "session: a session's id");
+  const agentId = await agentOf(call, await verify(call), session);
+  return { codespace, agentId, session };
+}
+
+/** An agent's secrets in a person's own codespace. */
 async function agentSecrets(
   call: ProtocolCall,
   of: Parameters<typeof SecretsOps.forAgent>[0],
   codespace: string,
   session: unknown,
 ): Promise<Response> {
-  if (typeof session !== "string" || !/^[\w-]{1,200}$/.test(session))
-    throw refuse(400, "session: a session's id");
-  const agentId = await agentOf(call, await verify(call), session);
-  const given = await SecretsOps.forAgent(of, { codespace, agentId, session });
+  const given = await SecretsOps.forAgent(
+    of,
+    await agentThere(call, codespace, session),
+  );
   if (given === undefined)
     throw refuse(
       409,
@@ -439,16 +454,20 @@ async function agentSecrets(
 }
 
 /**
- * POST /api/runner/secrets/use {secret}: the key door's ask for one use of a held-back codespace secret
- * (secrets-ops.ts useSecret), on the engine's claim for that container alone. Answered no-store: a box only the
+ * POST /api/runner/secrets/use {secret, session?}: the key door's ask for one use of a held-back codespace secret
+ * (secrets-ops.ts useSecret), on the engine's claim for that container alone. `session`: in a person's
+ * own codespace, the agent's session whose stand-in it is, as the engine kept it. Answered no-store: a box only the
  * engine opens, and a verdict that's true only now.
  */
 async function secretUse(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
   if (container === undefined) throw refuse(404, "Not Found");
-  const { secret } = await bodyOf(call.request);
+  const { secret, session } = await bodyOf(call.request);
   if (typeof secret !== "string")
     throw refuse(400, "secret: the stand-in's id, <scope>:<NAME>");
+  const codespace = codespaceOf(call);
+  if (codespace === null && session !== undefined)
+    throw refuse(400, "session: only in a person's own codespace");
   try {
     const response = answer(
       await SecretsOps.useSecret(
@@ -456,9 +475,15 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
           env: call.env,
           directory: call.directory,
           ...container,
-          codespace: codespaceOf(call),
+          codespace,
         },
-        { secret },
+        {
+          secret,
+          agent:
+            codespace === null || session === undefined
+              ? undefined
+              : await agentThere(call, codespace, session),
+        },
       ),
     );
     response.headers.set("Cache-Control", "no-store");
@@ -510,7 +535,12 @@ async function verify(call: ProtocolCall): Promise<Verified> {
               container.ref,
               codespace,
             );
-      return { seal: v.seal, runnerId: v.runner, ownerId: v.ownerId };
+      return {
+        seal: v.seal,
+        runnerId: v.runner,
+        ownerId: v.ownerId,
+        createdBy: v.createdBy,
+      };
     } catch (error) {
       if (isRefusedCredential(error)) throw await badCredential(call);
       throw error;
@@ -523,7 +553,12 @@ async function verify(call: ProtocolCall): Promise<Verified> {
         { AccountDomain: call.env.AccountDomain, token: credential },
         { accountId: parsed.accountId },
       );
-      return { seal: v.seal, runnerId: v.runner, ownerId: v.ownerId };
+      return {
+        seal: v.seal,
+        runnerId: v.runner,
+        ownerId: v.ownerId,
+        createdBy: v.createdBy,
+      };
     } catch (error) {
       if (!(error instanceof HttpError) || error.status !== 401) throw error;
     }
@@ -758,6 +793,8 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       b["unpushed"] === undefined
         ? undefined
         : (machineUnpushedOf(b["unpushed"]) ?? null),
+    // What agents' folders hold there: said after a look alone, so nothing said leaves what was.
+    agent_folders: agentFoldersOf(b["agent_folders"]),
     standing_by: chosenOf(b["standing_by"]),
     // How many it runs at once, from its own config file; its queue checks the range.
     capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,
@@ -1157,7 +1194,8 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
   const out = await RunnerQueueClient.report(
     queueAccess(call, who),
     { runnerId: who.runnerId },
-    body,
+    // Who may read what its folders hold is auth's word, never the computer's own.
+    { ...body, added_by: who.createdBy },
   );
   return answer({
     stop: out.stop,

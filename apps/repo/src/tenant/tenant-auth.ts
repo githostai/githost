@@ -4,6 +4,7 @@
 // members, a repository's admins by the one rule. Site administration isn't sealed: an admin's
 // action on repo's state arrives as auth's service claim for purpose `admin`.
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
+import { actorOfClaims } from "@githost/lib/audit";
 import type * as Directory from "./directory/directory.ts";
 import * as DirectorySql from "./directory/directory-sql.ts";
 import { isAgentId } from "@githost/directory/read";
@@ -53,6 +54,22 @@ function removedId(access: Tenant.ContextAccess): number | undefined {
     : undefined;
 }
 
+/** S(api, codespaces-start): the agent whose start api asks for. */
+function startingId(access: Tenant.ContextAccess): number {
+  const o = access.opened;
+  if (
+    o?.claims.kind === "service" &&
+    o.claims.purpose === "codespaces-start" &&
+    o.claims.acting.kind === "for"
+  )
+    return o.claims.acting.id;
+  throw new HttpError({
+    status: 401,
+    type: "unauthenticated",
+    message: "This route takes a claim for an agent",
+  });
+}
+
 /** Whether the claims are a principal's (a route that also takes service claims branches on it). */
 function isPrincipal(access: Tenant.ContextAccess): boolean {
   const c = access.opened?.claims;
@@ -92,6 +109,33 @@ function isSiteAdmin(access: Tenant.ContextAccess): boolean {
     (o.iss === "api" || o.iss === "web") &&
     o.claims.kind === "service" &&
     o.claims.purpose === "admin"
+  );
+}
+
+/**
+ * Whether a site administrator makes a change here that nothing else would let them make: not one of its owners,
+ * nor, for a change to `repoId`'s access, an administrator of that repository. What the audit log marks and the
+ * owners are told of (githost#766): an owner who also runs the site does an owner's work here, and nobody is told
+ * of that. A caller that names no repository is judged as the owner alone, so it tells too often and never too little.
+ */
+function onlyAsSiteAdmin(
+  access: Tenant.ContextAccess,
+  repoId: number | undefined,
+): boolean {
+  if (!isSiteAdmin(access)) return false;
+  const id = actorOfClaims(access.opened?.claims).by?.id;
+  if (id === undefined) return true;
+  const { entity, sql } = access.context;
+  if (
+    entity.kind === "User"
+      ? id === entity.tenantId
+      : ReachSql.selectMember(sql, id)?.role === "owner"
+  )
+    return false;
+  return (
+    repoId === undefined ||
+    ReachSql.chainRankOn(sql, repoId, [id], { public: false, direct: true }) <
+      ReachSql.rankOf("admin")
   );
 }
 
@@ -620,9 +664,11 @@ export {
   isGithost,
   isPrincipal,
   isSiteAdmin,
+  onlyAsSiteAdmin,
   notFound,
   principalOf,
   removedId,
+  startingId,
   readerOf,
   requireFullCredential,
   requireInside,

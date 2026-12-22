@@ -3,6 +3,7 @@
 // caller's seal and decides who may (its not-found covers a repository the caller can't read);
 // rest resolves the names and shapes GitHub's answers.
 
+import { sentBefore } from "./sent.ts";
 import {
   repoAndLogins,
   repoByName,
@@ -79,7 +80,7 @@ export const BOUNDS = {
   editPull: 5,
   requestReviewers: 6,
   mergePull: 2,
-  updateBranch: 2,
+  updateBranch: 3,
   createReview: 3,
   listReviews: 5,
   listReviewComments: 3,
@@ -724,7 +725,8 @@ export async function mergePull(
 /**
  * `PUT /repos/:owner/:repo/pulls/:number/update-branch {expected_head_sha?, update_method?}`: the
  * base's latest commits merged into the head branch, GitHub's 202 `{message, url}`. `update_method`
- * (`merge` or `rebase`) is ours; GitHub takes it only in GraphQL. It's done when this answers. 2 calls.
+ * (`merge` or `rebase`) is ours; GitHub takes it only in GraphQL. It's done when this answers. 2 calls, and
+ * 1 more to the fork a head is in.
  */
 export async function updateBranch(
   deps: Deps,
@@ -785,6 +787,8 @@ export async function createReview(
   name: string,
   number: number,
   b: Body,
+  /** The id of the box it came from (`Idempotency-Key`): sent again with it, nothing is made twice (githost#787). */
+  sentId?: string,
 ) {
   const raw = b["comments"];
   if (raw !== undefined && raw !== null && !Array.isArray(raw))
@@ -817,9 +821,12 @@ export async function createReview(
         : comments.map((c) => ({ ...c, ...told(c.body) })),
     ...told(body),
   };
-  const v = await submitReview(deps.collab, d.id, number, review);
+  const v = await submitReview(deps.collab, d.id, number, {
+    ...review,
+    sentId,
+  });
   const names = await namesOf(deps, [], saidIds(v));
-  return reviewShape(shapingOf(deps, d, names), v);
+  return { ...reviewShape(shapingOf(deps, d, names), v), ...sentBefore(v) };
 }
 
 /** The key of the page that holds only the caller's pending review, when the one before was full. */
@@ -932,11 +939,13 @@ export async function createReviewComment(
   name: string,
   number: number,
   b: Body,
+  /** The id of the box it came from (`Idempotency-Key`): sent again with it, nothing is made twice (githost#787). */
+  sentId?: string,
 ) {
   const reply = count(b, "in_reply_to");
   const comment =
     reply === undefined ? lineCommentOf(b, "comment") : replyOf(b, reply);
-  return await commentAs(deps, owner, name, number, comment);
+  return await commentAs(deps, owner, name, number, comment, sentId);
 }
 
 /** A reply: its body, and the comment it answers; Repo puts it on that comment's line. */
@@ -957,8 +966,17 @@ export async function createReply(
   number: number,
   commentId: number,
   b: Body,
+  /** The id of the box it came from (`Idempotency-Key`): sent again with it, nothing is made twice (githost#787). */
+  sentId?: string,
 ) {
-  return await commentAs(deps, owner, name, number, replyOf(b, commentId));
+  return await commentAs(
+    deps,
+    owner,
+    name,
+    number,
+    replyOf(b, commentId),
+    sentId,
+  );
 }
 
 async function commentAs(
@@ -967,6 +985,7 @@ async function commentAs(
   name: string,
   number: number,
   comment: WireLineComment,
+  sentId: string | undefined,
 ) {
   const { repo: d, mentionsIn } = await repoAndMentions(deps, owner, name, [
     comment.body,
@@ -974,9 +993,13 @@ async function commentAs(
   const m = await commentOnLine(deps.collab, d.id, number, {
     ...comment,
     ...mentionsIn(comment.body),
+    sentId,
   });
   const names = await namesOf(deps, [], saidIds(m));
-  return reviewCommentShape(shapingOf(deps, d, names), m);
+  return {
+    ...reviewCommentShape(shapingOf(deps, d, names), m),
+    ...sentBefore(m),
+  };
 }
 
 /** `GET /repos/:owner/:repo/pulls/:number/reviews/:id`: a submitted review, or the caller's own pending one. 3 calls. */

@@ -218,8 +218,10 @@ interface ForkParentToldAnswer {
   readonly goes: boolean;
 }
 
-/** GET /forks/going: the forks that go for good with a deleted repository. */
+/** GET /forks/going: the forks that go for good with a deleted repository, and who could read it. */
 interface ForkGoing {
+  /** The deleted repository's own, which a restore brings back. */
+  readonly visibility: Repo.Visibility;
   readonly count: number;
   /** It has more forks than were looked through. */
   readonly more: boolean;
@@ -236,9 +238,30 @@ interface ForkVal {
   readonly createdAt: number;
 }
 
+/** What a repository knows of its forks, and of pulls elsewhere from its branches: carried over a recovery. */
+interface ForkKnown {
+  /** Its network (fork_network); null: none. */
+  readonly network: number | null;
+  /** Its direct forks, newest first. */
+  readonly forks: readonly (ForkVal & {
+    readonly madeBy: Repo.AccountId | null;
+    readonly gone: boolean;
+  })[];
+  /** Its branches that head pulls elsewhere, each with a base; `tip` null: the branch is gone. */
+  readonly heads: readonly {
+    readonly ref: string;
+    readonly base: number;
+    readonly tip: Repo.Oid | null;
+  }[];
+  /** There were more than are carried. */
+  readonly cut: boolean;
+}
+
 /** GET /forks's page, newest first; `next` is the cursor for the page after it, or null. */
 interface ForkList {
   readonly forks: readonly ForkVal[];
+  /** The caller owns this private repository, so it's told of every fork of it, those it can't open too. */
+  readonly every: boolean;
   readonly next: string | null;
 }
 
@@ -261,6 +284,7 @@ interface ForkCreated {
 
 export type {
   ForkBorrower as Borrower,
+  ForkKnown as Known,
   ForkFate as Fate,
   ForkGoing as Going,
   ForkParentHeard as ParentHeard,

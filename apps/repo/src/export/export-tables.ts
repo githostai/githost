@@ -93,6 +93,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     merged_by_id: "account",
     merged_by_owner_id: "account",
   },
+  pull_commits: {},
   pull_revisions: { by_id: "account", by_owner_id: "account" },
   pull_reviewers: {
     reviewer_id: "account", // ? a team id where kind = 'team': IdKind has no "team"
@@ -371,6 +372,9 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   pack_live:
     "the reclaim scan's findings: the next scan records them again from the restored packs",
 
+  code_front:
+    "the front page's answers for the default branch: worked out again from git",
+
   // Search: derived.
   code_index: "code search manifest: its segments are rebuilt from git",
   commit_index: "commit search: rebuilt from git by the history walk",
@@ -407,6 +411,10 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "derived: kept by triggers on environments as the rows are restored",
   reaction_counts:
     "derived: kept by triggers on reactions as the rows are restored",
+
+  // Sends.
+  sends:
+    "what each send with an id made, so one sent again posts once: whoever would send again sends to the source, not to a repository made from it",
 
   // Pulls: marks and derived.
   pulls_sweep:

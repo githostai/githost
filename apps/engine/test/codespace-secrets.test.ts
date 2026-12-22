@@ -99,9 +99,44 @@ void describe("CodespaceSecrets.forAgent", () => {
   const withLeft = (secrets: unknown[], left: unknown[]): Response =>
     Response.json({ secrets, left, more: false, remoteControl: false });
 
+  /** A codespace whose key door takes none. */
+  const none = async () => ({});
+
+  void it("has a held-back one as the stand-in the codespace makes for it, and names one it can't", async () => {
+    const held = (name: string) => ({
+      name,
+      scope: "a101",
+      level: "user",
+      box: null,
+      standIn: {
+        secret: "a101:" + name,
+        where: { hosts: ["api.example.com"] },
+        shape: { prefix: "", length: 40, alphabet: "base62" },
+      },
+    });
+    const { githost } = githostWith(() =>
+      withLeft([held("API"), held("NO_ROOM"), held("NODE_OPTIONS")], []),
+    );
+    const asked: string[][] = [];
+    assert.deepEqual(
+      await CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS, async (h) => {
+        asked.push(h.map((k) => k.key));
+        return { API: "a-stand-in" };
+      }),
+      {
+        secrets: { API: "a-stand-in" },
+        left: [
+          { name: "NODE_OPTIONS", why: "unreadable" },
+          { name: "NO_ROOM", why: "held-back" },
+        ],
+      },
+    );
+    assert.deepEqual(asked, [["a101:API", "a101:NO_ROOM"]]);
+  });
+
   void it("opens an agent's own, asked for by its session, and names what it isn't given with why", async () => {
     const left = [
-      { name: "NPM_TOKEN", why: "held-back" },
+      { name: "NPM_TOKEN", why: "no-write" },
       { name: "ORG", why: "other-owner" },
     ];
     const one = await entry("DB_URL", "a101", "postgres://v", "user");
@@ -113,7 +148,7 @@ void describe("CodespaceSecrets.forAgent", () => {
       ),
     );
     assert.deepEqual(
-      await CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS),
+      await CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS, none),
       {
         secrets: { DB_URL: "postgres://v" },
         left: [
@@ -145,7 +180,7 @@ void describe("CodespaceSecrets.forAgent", () => {
     ] as const) {
       const { githost } = githostWith(answer);
       await assert.rejects(
-        CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS),
+        CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS, none),
         { status, type: "secrets-unread" },
       );
     }
@@ -155,7 +190,7 @@ void describe("CodespaceSecrets.forAgent", () => {
     const mine = await entry("MINE", "a101", "persons-own", "user");
     const { githost } = githostWith(() => answered([mine]));
     await assert.rejects(
-      CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS),
+      CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS, none),
       { status: 503, type: "secrets-unread" },
     );
   });
@@ -370,6 +405,43 @@ void describe("CodespaceSecrets.forStart", () => {
   });
 });
 
+void describe("what an agent is told it isn't given", () => {
+  const goal = { name: "DEPLOY_KEY", why: "goal", repo: "harbor/site" };
+
+  void it("goes to its own container even when it's given none, with what couldn't be opened", async () => {
+    const one = await entry("OLD", "a101", "v", "user");
+    const { githost } = githostWith(() =>
+      Response.json({
+        secrets: [{ ...one, scope: "a102" }],
+        left: [goal, 7],
+        more: false,
+        remoteControl: false,
+      }),
+    );
+    const got = await CodespaceSecrets.forStart(githost, OF, OPENS);
+    const env = CodespaceSecrets.leftEnv(got);
+    assert.deepEqual(JSON.parse(env.GITHOST_SECRETS_LEFT ?? ""), [
+      goal,
+      { name: "OLD", why: "unreadable" },
+    ]);
+    assert.deepEqual(got.env, {});
+  });
+
+  void it("adds nothing when there's none, and an api that says nothing of it is no failure", async () => {
+    const { githost } = githostWith(() => answered([]));
+    const got = await CodespaceSecrets.forStart(githost, OF, OPENS);
+    assert.deepEqual(CodespaceSecrets.leftEnv(got), {});
+  });
+
+  void it("stays small, however many there are", () => {
+    const env = CodespaceSecrets.leftEnv({
+      ...CodespaceSecrets.NONE,
+      left: Array.from({ length: 2000 }, () => goal),
+    });
+    assert.ok((env.GITHOST_SECRETS_LEFT ?? "").length <= 16_000);
+  });
+});
+
 void describe("a start with codespace secrets", () => {
   void it("names them in GITHOST_SECRET_ENV, never in GITHOST_PASS_ENV, and a saved key's stand-in keeps its name", async () => {
     const secrets = [
@@ -398,12 +470,13 @@ void describe("a start with codespace secrets", () => {
   });
 
   void it("are named as its person's in a codespace, stand-ins too, and never where an agent's are", () => {
-    const { env, trust } = CodespaceSecrets.ofPerson(
+    const env = CodespaceSecrets.ofPerson(
       {
         env: { MINE: "v", GITHOST_SECRET_ENV: "MINE" },
         secretNames: ["MINE"],
         userOf: 101,
         held: [],
+        left: [],
       },
       { env: { API: "stand-in", SSL_CERT_FILE: "/ca" }, hosts: new Map() },
     );
@@ -412,13 +485,12 @@ void describe("a start with codespace secrets", () => {
       API: "stand-in",
       GITHOST_PERSONS_SECRET_ENV: "API MINE",
     });
-    assert.deepEqual(trust, { SSL_CERT_FILE: "/ca" });
     assert.deepEqual(
       CodespaceSecrets.ofPerson(CodespaceSecrets.NONE, {
         env: {},
         hosts: new Map(),
       }),
-      { env: {}, trust: {} },
+      {},
     );
   });
 

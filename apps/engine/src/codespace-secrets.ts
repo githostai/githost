@@ -15,7 +15,8 @@
 //   starts the container without secrets: its programs then fail as they would without them, and nothing leaks.
 //
 // An agent working in a person's own codespace isn't what that machine was started for, so githostd asks for its
-// secrets as its session is launched there (forAgent, by agent-egress.ts), and keeps them for that session.
+// secrets as its session is launched there (forAgent, by agent-egress.ts), and keeps them for that session. A
+// held-back one is a stand-in there too, made for that session (held-there.ts).
 //
 // Subrequests: one, at a start.
 import { HttpError } from "@githost/lib/http-error";
@@ -61,9 +62,17 @@ interface StartSecrets {
   readonly userOf: number | null;
   /** The held-back ones, as the key door takes them: a stand-in each, toward its hosts only. */
   readonly held: readonly AgentKeys.HeldKey[];
+  /** What the agent is told it isn't given (leftEnv). */
+  readonly left: readonly Left[];
 }
 
-const NONE: StartSecrets = { env: {}, secretNames: [], userOf: null, held: [] };
+const NONE: StartSecrets = {
+  env: {},
+  secretNames: [],
+  userOf: null,
+  held: [],
+  left: [],
+};
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -134,12 +143,40 @@ const opened = async (e: Entry, opens: string): Promise<string | undefined> =>
     ? undefined
     : await openBox(opens, boxContext(e.scope, e.name), e.box);
 
+const unreadable = (names: readonly string[]): Left[] =>
+  names.map((name) => ({ name, why: "unreadable" }));
+
 /** What an agent's session in a person's own codespace is given, as githostd asks for it (agent-egress.ts). */
 interface AgentsSecrets {
+  /** Each value by its name; a held-back one's stand-in. */
   readonly secrets: Readonly<Record<string, string>>;
-  /** Chosen for it, and not given there: each with why, as api says it, or `unreadable` when it can't be opened or set. */
-  readonly left: readonly { readonly name: string; readonly why: string }[];
+  /**
+   * Chosen for it, and not given there: each with why, as api says it, `unreadable` when it can't be opened or set, or
+   * `held-back` when there's no stand-in for it.
+   */
+  readonly left: readonly Left[];
 }
+
+/** One it isn't given, and why; `repo`: where its goal would bring it. */
+interface Left {
+  readonly name: string;
+  readonly why: string;
+  readonly repo?: string;
+}
+
+/** api's `left`, read with care: anything else in it is left out. */
+const leftOf = (raw: readonly unknown[]): Left[] =>
+  raw.flatMap((l) =>
+    isRecord(l) && typeof l.name === "string" && typeof l.why === "string"
+      ? [
+          {
+            name: l.name,
+            why: l.why,
+            ...(typeof l.repo === "string" ? { repo: l.repo } : {}),
+          },
+        ]
+      : [],
+  );
 
 /**
  * The secrets of the agent whose session it is, in a person's own codespace. The codespace's githostd keeps them for
@@ -151,6 +188,10 @@ async function forAgent(
   of: AgentGithost.CodespaceOf,
   session: string,
   opens: string | undefined,
+  /** The codespace's own object makes the stand-ins: each by its secret's name, and none for one it can't. */
+  hold: (
+    held: readonly AgentKeys.HeldKey[],
+  ) => Promise<Readonly<Record<string, string>>>,
 ): Promise<AgentsSecrets> {
   if (opens === undefined || opens.trim() === "")
     return { secrets: {}, left: [] };
@@ -193,11 +234,15 @@ async function forAgent(
   }
   const secrets: Record<string, string> = {};
   const unopened: string[] = [];
+  const held: AgentKeys.HeldKey[] = [];
   for (const e of read.entries) {
+    const goesIn = !kept(e.name, read.remoteControl);
+    if (e.standIn !== null && goesIn && SCOPE.test(e.scope)) {
+      held.push(e.standIn);
+      continue;
+    }
     const value =
-      e.standIn !== null || kept(e.name, read.remoteControl)
-        ? undefined
-        : await opened(e, opens);
+      e.standIn === null && goesIn ? await opened(e, opens) : undefined;
     if (value === undefined) unopened.push(e.name);
     else secrets[e.name] = value;
   }
@@ -210,12 +255,17 @@ async function forAgent(
         ": " +
         unopened.join(" "),
     );
-  const left: { name: string; why: string }[] = [];
-  for (const l of notGiven)
-    if (isRecord(l) && typeof l.name === "string" && typeof l.why === "string")
-      left.push({ name: l.name, why: l.why });
-  for (const name of unopened) left.push({ name, why: "unreadable" });
-  return { secrets, left };
+  const standIns = held.length === 0 ? {} : await hold(held);
+  const unheld: Left[] = [];
+  for (const { name } of held) {
+    const standIn = standIns[name];
+    if (standIn === undefined) unheld.push({ name, why: "held-back" });
+    else secrets[name] = standIn;
+  }
+  return {
+    secrets,
+    left: [...leftOf(notGiven), ...unreadable(unopened), ...unheld],
+  };
 }
 
 /** The secrets of the start, opened. */
@@ -226,6 +276,7 @@ async function forStart(
 ): Promise<StartSecrets> {
   if (opens === undefined || opens.trim() === "") return NONE;
   let read: { entries: Entry[]; remoteControl: boolean };
+  let notGiven: Left[];
   try {
     const response = await AgentGithost.callAs(
       githost,
@@ -243,7 +294,11 @@ async function forStart(
         response.status >= 400 && response.status < 500,
       );
     }
-    read = entriesOf(await response.json());
+    const answer: unknown = await response.json();
+    read = entriesOf(answer);
+    // An api from before `left` says nothing of it.
+    notGiven =
+      isRecord(answer) && Array.isArray(answer.left) ? leftOf(answer.left) : [];
   } catch (error) {
     if (error instanceof ContainerLife.StartRefused) throw error;
     // Not answered, or not understood: asked again, it may be. The start never goes on without them,
@@ -290,7 +345,8 @@ async function forStart(
         left.join(" "),
     );
   const secretNames = Object.keys(env).sort();
-  return secretNames.length === 0 && held.length === 0
+  const told = [...notGiven, ...unreadable(left)];
+  return secretNames.length === 0 && held.length === 0 && told.length === 0
     ? NONE
     : {
         env:
@@ -300,7 +356,26 @@ async function forStart(
         secretNames,
         userOf,
         held,
+        left: told,
       };
+}
+
+/** Most of GITHOST_SECRETS_LEFT, so a start's environment stays small: past it, the rest go unsaid. */
+const MAX_LEFT_BYTES = 16_000;
+
+/** What githostd tells the agent it isn't given, as JSON (crates/githostd secrets.rs Left); nothing without any. */
+function leftEnv(secrets: StartSecrets): Readonly<Record<string, string>> {
+  const said: Left[] = [];
+  let bytes = 2;
+  for (const l of secrets.left) {
+    // Names are ASCII, and so are repositories'.
+    bytes += JSON.stringify(l).length + 1;
+    if (bytes > MAX_LEFT_BYTES) break;
+    said.push(l);
+  }
+  return said.length === 0
+    ? {}
+    : { GITHOST_SECRETS_LEFT: JSON.stringify(said) };
 }
 
 /**
@@ -325,17 +400,16 @@ function besides(
  * What a person's own codespace starts with: theirs, named in GITHOST_PERSONS_SECRET_ENV and never in
  * GITHOST_SECRET_ENV, whose secrets githostd gives an agent's session. A githostd from before that name, which a
  * codespace woken from an older disk can run, gives them to nobody. A stand-in is named there too, since
- * githostd passes GITHOST_PASS_ENV on to every agent's session. `trust` goes to all.
+ * githostd passes GITHOST_PASS_ENV on to every agent's session. What makes programs trust the key door goes to all,
+ * whether or not its person holds any back (agent-start.ts codespaceStart).
  */
 function ofPerson(
   secrets: StartSecrets,
   heldBack: AgentKeys.AgentKeys,
-): {
-  readonly env: Readonly<Record<string, string>>;
-  readonly trust: Readonly<Record<string, string>>;
-} {
-  const all = Object.entries(heldBack.env);
-  const standIns = all.filter(([name]) => !(name in AgentKeys.TRUST_ENV));
+): Readonly<Record<string, string>> {
+  const standIns = Object.entries(heldBack.env).filter(
+    ([name]) => !(name in AgentKeys.TRUST_ENV),
+  );
   const env: Record<string, string> = {};
   for (const name of secrets.secretNames) {
     const value = secrets.env[name];
@@ -343,15 +417,9 @@ function ofPerson(
   }
   for (const [name, standIn] of standIns) env[name] = standIn;
   const names = Object.keys(env).sort();
-  return {
-    env:
-      names.length === 0
-        ? {}
-        : { ...env, GITHOST_PERSONS_SECRET_ENV: names.join(" ") },
-    trust: Object.fromEntries(
-      all.filter(([name]) => name in AgentKeys.TRUST_ENV),
-    ),
-  };
+  return names.length === 0
+    ? {}
+    : { ...env, GITHOST_PERSONS_SECRET_ENV: names.join(" ") };
 }
 
 export type { AgentsSecrets, StartSecrets };
@@ -363,4 +431,5 @@ export {
   boxContext,
   forAgent,
   forStart,
+  leftEnv,
 };

@@ -61,8 +61,10 @@ import {
 import type { EnginePort } from "../src/packs/engine-port.ts";
 import { frame } from "../src/packs/packs-client.ts";
 import type { ReceiveHead } from "../src/packs/packs.ts";
+import { cloneDeclined } from "../src/packs/plan.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReceivesOps from "../src/packs/receives-ops.ts";
+import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
 import { ownRowsOf, rowsOf } from "./rows-of.ts";
@@ -219,6 +221,8 @@ async function repository(
                   },
                 ],
           countsAs: tenant.countsAs,
+          named: false,
+          blocked: false,
           cappedBy: null,
           version: null,
           ended: false,
@@ -5565,6 +5569,128 @@ describe("a stopped agent's push", () => {
           .map((e) => e.id),
       ),
     ).toEqual([SAVED]);
+  });
+
+  it("lists a public repository's save in a hidden pack, which stops no clone's stream and which no later push is told of or built on (githost#776)", async () => {
+    const r = await repository("public", [["refs/heads/main", "c".repeat(40)]]);
+    const seen: EngineReceiveHead[] = [];
+    const { engine } = fakeEngine((h) => {
+      seen.push(h);
+      return stored(h);
+    });
+    const listed = (): Promise<
+      { hidden: boolean; stray: readonly string[] | undefined }[]
+    > =>
+      sql(r.repoId, (q) =>
+        PacksSql.select(q).map(({ hidden, stray }) => ({ hidden, stray })),
+      );
+    const streamed = (): Promise<string | undefined> =>
+      sql(r.repoId, (q) => cloneDeclined(PacksSql.select(q)));
+    const send = async (
+      who: Principal,
+      refs: readonly (readonly [string, string])[],
+    ): Promise<unknown> =>
+      push(
+        await pushClaim(who),
+        r.name,
+        refs.map(([ref, oid]) => ({ ref, old: ZERO_OID, new: oid })),
+        engine,
+      );
+    await send(OWNER, [["refs/heads/one", "1".repeat(40)]]);
+    await send(stopped, [[SAVED, A]]);
+    expect(await listed()).toEqual([
+      { hidden: false, stray: undefined },
+      { hidden: true, stray: undefined },
+    ]);
+    expect(await streamed()).toBeUndefined();
+    // Git leaves out of a push what it's told is here, and the check doesn't look in the save's pack.
+    expect(
+      await sql(r.repoId, (q) =>
+        RefsSql.selectForPush(q, true).map((x) => x.name),
+      ),
+    ).toEqual(["refs/heads/main", "refs/heads/one"]);
+    await send(OWNER, [["refs/heads/two", "2".repeat(40)]]);
+    expect(seen.map((h) => h.scope.keys.length)).toEqual([0, 1, 1]);
+    expect(await streamed()).toBeUndefined();
+    // Pushed with a branch, the one pack holds both: read by id, but never streamed.
+    await send(helper, [
+      ["refs/heads/ended/helper/20261215T2316Z", B],
+      ["refs/heads/three", "3".repeat(40)],
+    ]);
+    expect((await listed()).at(-1)).toEqual({
+      hidden: false,
+      stray: [PacksSql.SAVED_MARK],
+    });
+    expect(await streamed()).toMatch(/1 packs are marked .*may-hold-saved/);
+    expect(
+      await sql(r.repoId, (q) => PacksSql.selectReadable(q).fresh.length),
+    ).toBe(4);
+    // Once a ref may reach into the save's pack, git sends none of what it holds: the check looks there too, last.
+    await sql(r.repoId, (q) => {
+      ReclaimOps.noteHidden(q, { kept: false, moved: true }, Date.now());
+    });
+    await send(OWNER, [["refs/heads/on-it", "4".repeat(40)]]);
+    const hidden = await sql(r.repoId, (q) =>
+      PacksSql.select(q).flatMap((p) => (p.hidden ? [p.key] : [])),
+    );
+    const keys = seen.at(-1)?.scope.keys ?? [];
+    expect(keys.length).toBe(4);
+    expect(keys.slice(-1)).toEqual(hidden);
+    // And what it may read by id is what it was.
+    expect(
+      await sql(r.repoId, (q) => PacksSql.selectReadable(q).fresh),
+    ).toEqual(expect.arrayContaining(hidden));
+  });
+
+  it("lists a private repository's save as any push, and marks what each reader's clone may lack or mayn't have as it's made public and private again (githost#776)", async () => {
+    const r = await repository("private", [
+      ["refs/heads/main", "c".repeat(40)],
+    ]);
+    r.tenant.role = "admin";
+    const { engine } = fakeEngine((h) => stored(h));
+    const save = async (ref: string, oid: string): Promise<void> => {
+      await push(
+        await pushClaim(stopped),
+        r.name,
+        [{ ref, old: ZERO_OID, new: oid }],
+        engine,
+      );
+    };
+    const listed = (): Promise<
+      { hidden: boolean; stray: readonly string[] | undefined }[]
+    > =>
+      sql(r.repoId, (q) =>
+        PacksSql.select(q).map(({ hidden, stray }) => ({ hidden, stray })),
+      );
+    const become = async (visibility: Repo.Visibility): Promise<void> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: OWNER,
+      });
+      const res = await domain(r.repoId).fetch("https://repo/", {
+        method: "PATCH",
+        headers: {
+          authorization: "Bearer " + seal,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ visibility }),
+      });
+      expect(res.status, await res.text()).toBe(200);
+    };
+    await save(SAVED, A);
+    expect(await listed()).toEqual([{ hidden: false, stray: undefined }]);
+    await become("public");
+    expect(await listed()).toEqual([
+      { hidden: false, stray: [PacksSql.SAVED_MARK] },
+    ]);
+    await save("refs/heads/ended/helper/20261215T2316Z", B);
+    expect((await listed()).at(-1)).toEqual({ hidden: true, stray: undefined });
+    await become("private");
+    expect((await listed()).at(-1)).toEqual({
+      hidden: true,
+      stray: [PacksSql.MOVED_TIP],
+    });
   });
 
   it("takes a codespace's keep to its own ended/ refs, a workflow edit with it, and that starts no run, push hook or webhook", async () => {

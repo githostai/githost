@@ -323,7 +323,9 @@ interface SessionView {
    * Of a retired agent's in its person's codespace: what became of what it hadn't pushed. `later`: it's saved as that
    * codespace next starts; one that was tried and couldn't be is asked for again a day on, and `kept` says what of.
    * `left`: it stays in the agent's folder there, as githost can't take it, and nobody asks again. `endedWhy` says
-   * each in words. Null for any other session, and until its codespace has answered.
+   * each in words. Null for any other session, and until its codespace has answered. On githost's own machine it's
+   * only ever `later`, for the hour at most that one which had ended already has to be saved (reclaimFolder), and
+   * readers aren't told it: `endedWhy` says it.
    */
   readonly retiredWork: Inbound.RetiredWork | null;
 }
@@ -495,9 +497,13 @@ type SessionShort = "offline" | "full" | CannotStart;
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
  * to finish, a sign-in to Claude, or its person: to let agents work there again, or, where they stopped the
- * codespace, to let this one go on.
+ * codespace, to let this one go on. Or for a limit for the month on their cloud machines, which keeps it asleep.
  */
-type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
+type SessionStartWaits =
+  | SessionShort
+  | InCodespaces.Waits
+  | "limit"
+  | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
@@ -518,6 +524,11 @@ interface SessionStarted extends SessionView {
   readonly waits?: SessionStartWaits;
   /** The place it went, to whoever started it just now; absent for a start asked again. */
   readonly on?: SessionOn;
+  /**
+   * It left a codespace its person had stopped, and what it hadn't pushed is still there: its name, null to
+   * anyone but that person (githost/program#474).
+   */
+  readonly filesIn?: { readonly name: string | null };
 }
 
 /** Where a start went, in what a person calls it (githost#583). */
@@ -528,7 +539,8 @@ interface SessionOn {
   /** While it waits: where else its starter could start it now. */
   readonly others: readonly {
     readonly name: string;
-    readonly kind: "computer" | "codespace";
+    /** `githost`: its own container, for one that waits where its conversation is, in a new one. */
+    readonly kind: "computer" | "codespace" | "githost";
   }[];
 }
 
@@ -676,6 +688,15 @@ interface SessionListHeld {
   } | null;
   /** Since when, in ms. */
   readonly since: number;
+}
+
+/** What holds a start, as its machine's `starting` answer says it to whoever opened the page. */
+interface SessionMachineHeld extends Pick<
+  SessionListHeld,
+  "on" | "reason" | "machine"
+> {
+  /** It waits on them: their codespace, or their computer. */
+  readonly mine: boolean;
 }
 
 /** A session asleep because its computer went offline (githost#237), as a list of its sessions says it. */
@@ -850,6 +871,8 @@ interface SessionHeardBody {
   readonly at: number;
   /** Nothing has listened for a while, as of `at`; absent: something took its deliveries then. */
   readonly gone?: true | undefined;
+  /** What took is the agent's live window: its session's own, so a session asleep there runs again. */
+  readonly window?: true | undefined;
   /** It was woken for what waits as often as its Inbox tries, and nothing had listened by `at`. */
   readonly gaveUp?: true | undefined;
 }
@@ -1136,6 +1159,8 @@ interface TranscriptPage {
   readonly text: string;
   /** The `from` for the next page; null: the end so far. */
   readonly next: number | null;
+  /** The `before` for the page that ends where this one starts; null: nothing earlier is kept. */
+  readonly before: number | null;
   readonly final: boolean;
   /**
    * The rest isn't here because githost's plugin, on the person's computer it ran on, is too old for
@@ -1598,7 +1623,7 @@ function viewOfSession(session: SessionVal): SessionView {
     guide: session.guide,
     cause: session.cause,
     place: session.place,
-    retiredWork: session.retiredWork,
+    retiredWork: session.place === "codespace" ? session.retiredWork : null,
   };
 }
 
@@ -1618,20 +1643,26 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
 
 /**
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
- * agent can start now (githost#639), or that they stopped their codespace and haven't let it go on.
+ * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
+ * their cloud machines that keeps it asleep (githost#163). Or it's
+ * full, which nobody is asked to do anything about.
  */
 type MachineAskReason =
   | "runner"
   | "sign-in"
+  | "limit"
   | "offline"
   | "stopped"
+  | "full"
   | CannotStart;
 
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
+  "limit",
   "offline",
   "stopped",
+  "full",
   ...CANNOT_START,
 ];
 
@@ -1681,10 +1712,11 @@ function machineAskOf(v: unknown): SessionMachineAsk | null {
   const name: unknown = Reflect.get(runner, "name");
   const displayName: unknown = Reflect.get(runner, "displayName");
   if (!isMachineName(name) || !isMachineName(displayName)) return null;
-  // Offline, and what stops agents from starting there, are a computer's; the rest are a codespace's.
+  // Offline, and what stops agents from starting there, are a computer's; the rest are a codespace's. Either is full.
   if (
+    reason !== "full" &&
     (on === "computer") !==
-    (reason === "offline" || cannotStartOf(reason) !== null)
+      (reason === "offline" || cannotStartOf(reason) !== null)
   )
     return null;
   return { account, on, reason, runner: { name, displayName }, at };
@@ -1740,9 +1772,28 @@ function isOverdue(session: SessionVal, now: number): boolean {
 }
 
 /**
+ * Is `session`, ended before its agent was retired, being saved on githost's own machine (SessionOps.reclaimFolder)?
+ * Its token may stand again for that, for LAST_HOUR_MS after the retire. In a codespace the person's own saves it.
+ */
+function savesAfterEnd(
+  agent: Account.Val,
+  session: SessionVal,
+  now: number,
+): boolean {
+  return (
+    agent.retiredAt !== null &&
+    agent.revokedAt === null &&
+    session.place === "githost" &&
+    session.retiredWork === "later" &&
+    now - agent.retiredAt < LAST_HOUR_MS
+  );
+}
+
+/**
  * May a token stand for `session` of `agent` at `now`? While the session isn't ended: stopping still
  * may, so its runner pushes the work home with it, but only until endsBy, so a runner that never
- * finishes a stop can't mint forever. A revoked agent's may not, and a retired agent's stopping session may for LAST_HOUR_MS after the retire.
+ * finishes a stop can't mint forever. A revoked agent's may not, and a retired agent's stopping session may for LAST_HOUR_MS after the retire,
+ * and so may one that ended with its work unsaved (savesAfterEnd).
  */
 function mayHoldToken(
   agent: Account.Val,
@@ -1750,7 +1801,7 @@ function mayHoldToken(
   now: number,
 ): boolean {
   if (agent.type !== "Bot" || session === undefined) return false;
-  if (session.state === "ended") return false;
+  if (session.state === "ended") return savesAfterEnd(agent, session, now);
   if (isOverdue(session, now)) return false;
   if (agent.retiredAt !== null)
     return session.state === "stopping" && now - agent.retiredAt < LAST_HOUR_MS;
@@ -1761,9 +1812,12 @@ function mayHoldToken(
  * Since when `session` is ending, or null while it isn't: a stopping session (stopped, or left on a
  * computer it was moved off) still holds its token until endsBy, but that token may only save its work
  * (credential-ops signPrincipal: a seal `stopped`, `ending`), as the agent goes on in its next session.
+ * So does one that has ended, whose token stands again only to save (savesAfterEnd).
  */
 function endingSince(session: SessionVal | undefined): number | null {
-  return session?.state === "stopping" ? session.since : null;
+  return session?.state === "stopping" || session?.state === "ended"
+    ? session.since
+    : null;
 }
 
 /**
@@ -1809,7 +1863,7 @@ const COMING_UP_MS = 60_000;
 
 /**
  * How long a running session is between turns before its home is told (session/resting), so lists say
- * it's done for now: the short gaps of a conversation tell nobody, and the turn after one told is told
+ * it's resting: the short gaps of a conversation tell nobody, and the turn after one told is told
  * at once. Its own page says it as the turn ends, from the session itself.
  */
 const RESTING_TOLD_MS = 45_000;
@@ -1935,6 +1989,7 @@ export type {
   SessionRest as Rest,
   SessionRestOn as RestOn,
   SessionListHeld as ListHeld,
+  SessionMachineHeld as MachineHeld,
   SessionMachineAsk as MachineAsk,
   SessionMachineAskBody as MachineAskBody,
   MachineAskReason,

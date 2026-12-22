@@ -39,6 +39,8 @@ export const RUN_SESSION = mint("s", BUILDER_ID);
 export const LIMITED_SESSION = mint("s", 104);
 /** A session met mid-deploy (a105's Account answers lib's changeover, 503 claims-invalid): updating. */
 export const CHANGEOVER_SESSION = mint("s", 105);
+/** A session whose Account (a106) doesn't answer. */
+export const SILENT_SESSION = mint("s", 106);
 /** ada's session too, but one her full-access token opened: it does all she can. */
 export const TOKEN_SESSION = mint("s", 101);
 /** ada's personal token: the stand-in opens SESSION for it at POST /sessions. */
@@ -443,6 +445,28 @@ function sessions(
           since: at - 300_000,
           wakeRefused: null,
           waitsUntil: null,
+        }),
+      },
+      budget: SESSION_FIXTURES.budgetView.answer,
+    },
+    // old-scribe's last, ended as ada retired it: one of its two pushes was refused (githost#780).
+    [`a${String(AGENT + 40)}`]: {
+      byId: {
+        s16: waiting("s16", {
+          state: "ended",
+          runner: "cs1",
+          endedAt: at - 300_000,
+          endedWhy: "retired",
+          kept: [
+            {
+              repo: "atlas",
+              repository: "acceptance/atlas",
+              ref: "ended/ada/old-scribe/main",
+              sha: null,
+              result: "failed",
+              notes: ["githost answered: repository not found"],
+            },
+          ],
         }),
       },
       budget: SESSION_FIXTURES.budgetView.answer,

@@ -32,6 +32,7 @@ import {
 import { waitsForPlace } from "@githost/lib/machine-state";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
+import { readReason } from "@githost/lib/reason";
 import { MAX_MERGED_SKIP, skipParam } from "@githost/lib/page-skip";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
@@ -41,6 +42,7 @@ import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "./audit-acts.ts";
 import * as AuditCopies from "./audit-copies.ts";
+import * as RestoresOps from "./stepped-in/restores-ops.ts";
 import * as AuditNames from "./audit-names.ts";
 import * as AuditRead from "./audit-read.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -144,6 +146,7 @@ import * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
 import * as OrgCodespacesListOps from "./org-codespaces/org-codespaces-list-ops.ts";
 import * as OrgCodespacesOps from "./org-codespaces/org-codespaces-ops.ts";
 import * as OrgCodespacesSql from "./org-codespaces/org-codespaces-sql.ts";
+import * as ReturningOps from "./reach/returning-ops.ts";
 import * as WaitingListOps from "./reach/waiting-list-ops.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as MachineTimeOps from "./machine-time/machine-time-ops.ts";
@@ -165,7 +168,7 @@ import * as TimelineSql from "./timeline/timeline-sql.ts";
 import * as Timeline from "./timeline/timeline.ts";
 import * as ViewsOps from "./views/views-ops.ts";
 import * as ViewsSql from "./views/views-sql.ts";
-import type * as Views from "./views/views.ts";
+import * as Views from "./views/views.ts";
 import * as WaitingOps from "./waiting/waiting-ops.ts";
 import * as WaitingSql from "./waiting/waiting-sql.ts";
 import type * as Usage from "./usage/usage.ts";
@@ -962,7 +965,11 @@ class TenantDomain extends DurableObject<Env> {
     // Re-read the entity after the await: another request may have changed it meanwhile.
     const context = this.initContext(directory);
     if (context === undefined) return notFound();
-    const access: Tenant.ContextAccess = { context, opened };
+    const access: Tenant.ContextAccess = {
+      context,
+      opened,
+      reason: readReason(request.headers),
+    };
     // A deleted organization is found by nobody (githost/githost#362): only githost's own objects
     // reach it, which its agents' stopping, its owners' standing and the purge are made of.
     if (context.entity.deletion !== undefined && !TenantAuth.isGithost(access))
@@ -988,7 +995,13 @@ class TenantDomain extends DurableObject<Env> {
       case "audit":
         if (request.method === "GET")
           return json(await AuditRead.list(access, url));
-        AuditCopies.keep(access, await readObject(request), Date.now());
+        if (key === "POST /audit/restores")
+          RestoresOps.asked(
+            access,
+            RestoresOps.parse(await readObject(request)),
+            Date.now(),
+          );
+        else AuditCopies.keep(access, await readObject(request), Date.now());
         return noContent();
       case "directory":
         return this.directory(access, key, url, params, request);
@@ -1779,6 +1792,10 @@ class TenantDomain extends DurableObject<Env> {
             deletedParam(url),
           ),
         );
+      case "GET /reach/repos/:repoId/returning":
+        return json(
+          await ReturningOps.returning(access, param(params, "repoId")),
+        );
       case "GET /reach/repos/:repoId/shut-out":
         return json(
           ReachOps.shutOutOf(
@@ -2088,6 +2105,22 @@ class TenantDomain extends DurableObject<Env> {
             after: url.searchParams.get("after"),
             limit: limitParam(url, PAGE),
           }),
+        );
+      }
+      case "GET /views/writes": {
+        const { searchParams } = new URL(request.url);
+        const among = (searchParams.get("among") ?? "")
+          .split(",")
+          .filter((id) => id !== "")
+          .map(Number);
+        if (
+          among.length > Views.WRITES_AMONG ||
+          !among.every((id) => Number.isSafeInteger(id) && id > 0)
+        )
+          contract("among is repositories' ids");
+        // The agent the claim is for, and no other.
+        return json(
+          ViewsOps.agentWrites(context, TenantAuth.startingId(access), among),
         );
       }
       case "GET /views/public":
@@ -2621,19 +2654,7 @@ class TenantDomain extends DurableObject<Env> {
                 );
               const rates = MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
               // Every running machine asks here every few minutes, so 80% and the limit are seen here.
-              const due = MachineTimeOps.noticeDue(sql, rates, now);
-              if (due !== null)
-                QueueSql.enqueue(
-                  sql,
-                  {
-                    type: "usage/notice",
-                    metric: "machine",
-                    ...due,
-                    plan: "",
-                    at: now,
-                  },
-                  { priority: Queue.PRIORITY_BACKGROUND },
-                );
+              MachineTimeActor.queueNotice(sql, rates, now);
               return {
                 ...r.answer,
                 limitedAt: MachineTimeOps.limitedAt(sql, rates, now),
@@ -2763,6 +2784,8 @@ class TenantDomain extends DurableObject<Env> {
             // Those it may let go on hear it now.
             MachineTimeActor.queueLifted(access.context, now);
             lapsed();
+            // Set at or below what's used, or near it, its people hear so now, whether or not a machine runs.
+            MachineTimeActor.queueNotice(sql, rates(), now);
             return whose === "site"
               ? MachineTimeOps.state(sql, rates(), now)
               : MachineTimeOps.most(sql, rates(), now);

@@ -25,6 +25,8 @@ export type Held =
       readonly mine?: boolean | undefined;
       readonly running?: number | undefined;
       readonly capacity?: number | undefined;
+      /** Its last conversation is there, which is why it waits rather than start elsewhere: said where it's full. */
+      readonly back?: boolean | undefined;
     }
   | {
       readonly on: "codespace";
@@ -36,6 +38,8 @@ export type Held =
       readonly full: boolean;
       /** They stopped it, and what this agent had under way waits until they let it go on. */
       readonly stopped?: boolean | undefined;
+      /** It's asleep, and a limit for the month on its person's cloud machines keeps it so: said before the rest. */
+      readonly limited?: boolean | undefined;
     };
 
 /** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
@@ -102,18 +106,23 @@ export function heldWords(h: Held): HeldWords {
   if (h.on === "computer" && h.waits === "offline" && h.mine === true)
     return {
       head: `Waiting for you to start ${n}`,
-      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. It starts by itself if ${n} connects within 15 minutes.`,
+      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. It starts by itself if ${n} connects within 15 minutes. After that, start it again.`,
     };
   if (h.on === "computer")
     return h.waits === "offline"
       ? {
           head: `Waiting for ${n}`,
-          line: `Waiting for ${n} to come back. It starts by itself if ${n} connects within 15 minutes.`,
+          line: `Waiting for ${n} to come back. It starts by itself if ${n} connects within 15 minutes. After that, start it again.`,
         }
       : {
           head: `Waiting for room on ${n}`,
-          line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
+          line: `Waiting for room on ${n}${h.back === true ? ", where its conversation is" : ""}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when another agent there finishes or goes to sleep.`,
         };
+  if (h.limited === true)
+    return {
+      head: `Waiting for ${n}`,
+      line: `Waiting for ${n}, which can't start: your cloud machines have reached this month's limit. It can start when the month turns, or once the limit is raised.`,
+    };
   if (h.stopped === true)
     return {
       head: `Waiting for you to let it go on in ${n}`,
@@ -138,7 +147,7 @@ export function heldWords(h: Held): HeldWords {
   if (h.full)
     return {
       head: `Waiting for room in ${n}`,
-      line: `Waiting for room in ${n}. It starts by itself when an agent there finishes.`,
+      line: `Waiting for room in ${n}. It starts by itself when another agent there finishes or goes to sleep.`,
     };
   return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
 }
@@ -147,16 +156,29 @@ export function heldWords(h: Held): HeldWords {
  * A start held on the agent's person: their codespace not ready for it, or their computer off or unable to start it. To that person
  * `name` is the machine's, with what to do; to anyone else it's null, and only that it waits on them is said, since
  * the machine and why are theirs. Their organization's computer is named to them all and is nobody's in particular
- * (`mine` false; githost#763).
+ * (`mine` false; githost#763). One that's full asks nothing of anybody, so everyone is told it's room it waits for.
  */
 export function heldOnWords(h: {
   readonly on: "codespace" | "computer";
-  readonly reason: "runner" | "sign-in" | "offline" | "stopped" | CannotStart;
+  readonly reason:
+    | "runner"
+    | "sign-in"
+    | "limit"
+    | "offline"
+    | "stopped"
+    | "full"
+    | CannotStart;
   readonly name: string | null;
   readonly person: string | null;
   readonly mine: boolean;
 }): HeldWords {
-  if (h.name === null || (!h.mine && h.on === "codespace"))
+  const unnamed = h.name === null || (!h.mine && h.on === "codespace");
+  if (unnamed && h.reason === "full")
+    return {
+      head: "Waiting for room",
+      line: "Waiting for room where it runs. It starts by itself when another agent there finishes or goes to sleep.",
+    };
+  if (h.name === null || unnamed)
     return {
       head: "Waiting",
       line: `Waiting for ${h.person ?? "its person"} before it can start. It starts by itself then.`,
@@ -165,7 +187,8 @@ export function heldOnWords(h: {
     ? heldWords({
         on: "computer",
         name: h.name,
-        waits: cannotStartOf(h.reason) ?? "offline",
+        waits:
+          h.reason === "full" ? "full" : (cannotStartOf(h.reason) ?? "offline"),
         mine: h.mine,
       })
     : heldWords({
@@ -174,10 +197,18 @@ export function heldOnWords(h: {
         waking: false,
         standingBy: h.reason !== "runner",
         signedIn: h.reason !== "sign-in",
-        full: false,
+        full: h.reason === "full",
         stopped: h.reason === "stopped",
+        limited: h.reason === "limit",
       });
 }
+
+/**
+ * An agent that left a codespace its person stopped, to start somewhere else: what stays behind. `name` is null to
+ * anyone but that person.
+ */
+export const leftFilesWords = (name: string | null): string =>
+  `It begins a new conversation there. Work it hadn't pushed is still in ${name ?? "the codespace it left"}.`;
 
 /** The choice of any of a person's own codespaces, as a form and a chat name it (githost/program#474). */
 export const IN_CODESPACES_LABEL = "In your codespaces";

@@ -53,7 +53,10 @@ import { MAX_BRANCHES } from "./templates.ts";
 
 const HEADS = "refs/heads/";
 
-/** The most bytes a repository's first pack may have: what the engine writes in one call. */
+/**
+ * The most bytes a repository's first pack may have: what the engine writes in one call. On githost.ai
+ * 300 MB of files that don't compress took 24 s and 984 MB took 71 s, about as long as someone waits.
+ */
 const MAX_COPY_BYTES = 1024 * 1024 * 1024;
 
 /** A copy is tried this many times, the wait doubling from the first: about 15 minutes in all, as someone waits on it. */
@@ -586,7 +589,7 @@ function land(
       now,
     );
   }
-  for (const c of commands)
+  for (const c of commands) {
     ProvenanceSql.recordCommits(
       sql,
       [c.new],
@@ -596,6 +599,9 @@ function land(
       "push",
       c.name,
     );
+    // Its files are the template's, whoever wrote those.
+    ProvenanceSql.markSquashed(sql, c.new);
+  }
   // One push, the default branch's: a run, a delivery and a line in the feed for each of the
   // others would be for work nobody did.
   if (main !== undefined)

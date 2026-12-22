@@ -2407,6 +2407,131 @@ jobs:
   );
 
   await check(
+    "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      const v3 = "/api/v3/repos/acceptance/atlas";
+      const issue = await api<{ number: number }>("POST", `${v3}/issues`, {
+        auth: `Bearer ${builder.token}`,
+        body: { title: "Opened is read", body: "@ada which one goes first?" },
+      });
+      interface Thread {
+        id: string;
+        unread: boolean;
+        subject: { title: string };
+      }
+      const thread = async (): Promise<Thread | undefined> =>
+        (
+          await api<Thread[]>("GET", "/api/v3/notifications?all=true", { auth })
+        ).find((t) => t.subject.title === "Opened is read");
+      const unread = async (what: string): Promise<Thread> => {
+        const t = await until(thread, (x) => x?.unread === true, what);
+        if (t === undefined) throw new Error(what);
+        return t;
+      };
+      await unread("ada's notification");
+      const path = `/acceptance/atlas/issues/${String(issue.number)}`;
+      const read = async (): Promise<Record<string, unknown>> => {
+        const { html } = await b.get(path);
+        const told = /<template data-opened="([^"]*)"/.exec(html)?.[1];
+        if (told === undefined)
+          throw new Error(`${path} has nothing to say it was opened`);
+        return JSON.parse(
+          told.replaceAll("&quot;", '"').replaceAll("&#34;", '"'),
+        ) as Record<string, unknown>;
+      };
+      const opened = async (body: unknown): Promise<Page> =>
+        b.send(
+          "/-/read/opened",
+          new TextEncoder().encode(JSON.stringify(body)),
+        );
+      const page = await read();
+      // Drawn, as a tab in the background is, and nobody has looked.
+      expect((await thread())?.unread === true, "drawing the page read it");
+      // A page read before the mention was written hasn't shown it.
+      const before = await opened({ ...page, at: Date.now() - 3_600_000 });
+      expect(
+        before.status === 200 && (await thread())?.unread === true,
+        `a page from before the mention read it: ${before.status}`,
+      );
+      const looked = await opened(page);
+      const left = JSON.parse(looked.html) as {
+        unread: unknown;
+        thread: unknown;
+      };
+      expect(
+        looked.status === 200 &&
+          typeof left.unread === "number" &&
+          typeof left.thread === "number",
+        `opened: ${looked.status} ${looked.html}`,
+      );
+      const t = await until(
+        thread,
+        (x) => x?.unread === false,
+        "read once looked at",
+      );
+      if (t === undefined) throw new Error("the notification is gone");
+      for (const body of [
+        {},
+        { ...page, type: "Commit" },
+        { ...page, at: "now" },
+      ])
+        expect(
+          (await opened(body)).status === 400,
+          `opened took ${JSON.stringify(body)}`,
+        );
+      const list = await b.get("/notifications?view=all");
+      expect(
+        /aria-label="Mark as unread: [^"]*Opened is read/.test(list.html),
+        "no Mark as unread beside a read one",
+      );
+      const v = await audit("/notifications?view=all", list.html);
+      expect(v.length === 0, v.join("\n    "));
+      const back = await b.post("/notifications?view=all", {
+        action: "unread",
+        id: t.id,
+        title: "Opened is read",
+      });
+      expect(back.status === 303, `mark as unread: ${back.status}`);
+      await unread("unread again");
+      // On the page itself: by the id it was answered with, and then the page, closing, leaves it unread.
+      const again = await opened(await read());
+      const { thread: id } = JSON.parse(again.html) as { thread: number };
+      expect(
+        String(id) === t.id,
+        `the page was told of ${String(id)}, not ${t.id}`,
+      );
+      const marked = async (body: unknown): Promise<number> =>
+        (
+          await b.send(
+            "/-/read/unread",
+            new TextEncoder().encode(JSON.stringify(body)),
+          )
+        ).status;
+      expect(
+        (await marked({ thread: id })) === 200,
+        "the page couldn't mark it",
+      );
+      await unread("unread again from its page");
+      await opened({ ...page, at: 1, leaving: true });
+      expect(
+        (await thread())?.unread === true,
+        "closing the page read it again",
+      );
+      expect(
+        (await marked({ thread: "1" })) === 400,
+        "a thread that's no number",
+      );
+      // Signed out, a public page has nobody to tell of.
+      const out = await browser().get(path);
+      expect(
+        out.status !== 200 || !out.html.includes("data-opened"),
+        "a page signed out says it was opened",
+      );
+    },
+  );
+
+  await check(
     "messages: an agent's message is folded under its sender, read whole on its page (which reads it), and answered there; axe-clean",
     async () => {
       const courier = await api<{ login: string; token: string }>(
@@ -3313,25 +3438,20 @@ jobs:
       for (const [ref, says] of [
         [
           `refs/pull/${pr.number}/head`,
-          `From pull request #${pr.number}, not part of `,
+          [`From pull request #${pr.number}`, " not part of "],
         ],
-        [head, `From commit ${head.slice(0, 7)}, maybe not part of `],
+        [head, [`From commit ${head.slice(0, 7)}`, " maybe not part of "]],
       ] as const)
         for (const view of ["blob", "open"]) {
           const at = `/acceptance/atlas/${view}?ref=${encodeURIComponent(ref)}&path=outside.html`;
           const r = await b.get(at);
           const line = (/class="rp-who"[^]*?<\/p>/.exec(r.html)?.[0] ?? "")
             .replace(/<[^>]*>/g, " ")
-            .replace(/\s+/g, " ")
-            // With nobody recorded as pushing it, the two are sentences of their own.
-            .replace(
-              / (Not|Maybe not) part/,
-              (w) => `, ${w.trim().toLowerCase()}`,
-            );
+            .replace(/\s+/g, " ");
           expect(
             r.status === 200 &&
-              line.includes(says) &&
-              line.includes("Not a githost page."),
+              says.every((x) => line.includes(x)) &&
+              line.includes("Not a githost page"),
             `${at}: ${r.status} ${line}`,
           );
         }
@@ -5005,7 +5125,10 @@ jobs:
           ask.html.includes("Sign una out everywhere"),
         "the sign-out confirmation doesn't post to /una",
       );
-      const cutOff = await b.post("/una", { action: "cut-off" });
+      const cutOff = await b.post("/una", {
+        action: "cut-off",
+        step_in_why: "Una asked for it",
+      });
       expect(
         cutOff.location?.startsWith("/una?") === true &&
           (
@@ -5998,9 +6121,9 @@ jobs:
       );
       const shown = await b.get(r.location!);
       expect(
-        shown.html.includes("Merged") &&
-          shown.html.includes("data-focus-on-load"),
-        "outcome not shown",
+        /<p class="mb-merged"[^>]*data-focus-on-load/.test(shown.html) &&
+          !shown.html.includes(as),
+        "the merged card isn't where the focus goes, or a notice says it again",
       );
     },
   );
@@ -10372,7 +10495,12 @@ jobs:
         `policy: ${saved.status} ${saved.location}`,
       );
       // A session ada's full-access token opened is ada: it makes a link, as one she signed in to does.
-      const ask = { action: "link", login: "ada", hours: "1" };
+      const ask = {
+        action: "link",
+        login: "ada",
+        hours: "1",
+        step_in_why: "Ada lost her phone",
+      };
       const t = browser();
       await t.post("/signin", { name: "ada", token: adaClaimed.token });
       const byToken = await t.post("/settings/instance/sign-in", ask);
@@ -10393,6 +10521,7 @@ jobs:
       const unlink = await b.post("/settings/instance/sign-in", {
         action: "unlink",
         login: "ada",
+        step_in_why: "Ada found her phone",
       });
       expect(
         (unlink.location ?? "").includes("done="),
@@ -17578,9 +17707,27 @@ jobs:
       });
       const n = String(pull.number);
       const at = `/ada/after-merge/pull/${n}`;
-      const file = await b.get(
-        `/ada/after-merge/blob/notes/notes.md?to_pull=${n}`,
+      // Edited on the pull request's branch: the page after the commit says which pull request it's in.
+      const editor = "/ada/after-merge/edit?ref=notes&path=notes.md";
+      const open = await b.get(editor);
+      const held = (k: string): string =>
+        new RegExp(`name="${k}" value="([^"]*)"`).exec(open.html)?.[1] ?? "";
+      const saved = await b.post(editor, {
+        base: held("base"),
+        eol: held("eol"),
+        name: "notes.md",
+        content: "More notes\r\n",
+        summary: "",
+        description: "",
+        target: "direct",
+      });
+      expect(
+        saved.status === 303 &&
+          said(saved, "done").startsWith("Committed ") &&
+          outcome(saved).get("to_pull") === n,
+        `the commit doesn't lead on to its pull request: ${saved.status} ${saved.location ?? ""}`,
       );
+      const file = await b.get(saved.location!);
       expect(
         file.status === 200 && file.html.includes(`href="${at}"`),
         `the file's page doesn't lead to its pull request: ${file.status}`,

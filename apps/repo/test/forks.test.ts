@@ -44,6 +44,7 @@ import { handleRepoService } from "../src/service.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { ALL_WRITE, withCollab } from "./fixtures/collab-world.ts";
+import { endPitr, goBack, type Moment, momentOf } from "./fixtures/recovery.ts";
 import { listPack } from "./fixtures/packs.ts";
 import { ownRowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
@@ -824,6 +825,8 @@ describe("forks", () => {
               { accountId: WRITER, login: "writer", patterns: ["README.md"] },
             ],
             countsAs: null,
+            named: false,
+            blocked: false,
             cappedBy: null,
             version: null,
             ended: false,
@@ -848,6 +851,8 @@ describe("forks", () => {
             refs: [],
             paths: [],
             countsAs: null,
+            named: false,
+            blocked: false,
             cappedBy: null,
             version: null,
             ended: false,
@@ -1649,6 +1654,8 @@ describe("forks", () => {
               refs: [],
               paths: [],
               countsAs: null,
+              named: false,
+              blocked: false,
               cappedBy: null,
               version: q.accountId === HELPER ? 3 : null,
               ended: false,
@@ -2302,6 +2309,150 @@ describe("forks", () => {
     expect(await count()).toBe(1);
   });
 
+  it("knows its forks and the pulls elsewhere from it again once it's recovered to before them, and tells where its branches stand (githost#779)", async () => {
+    const owner = 4306;
+    await addAccount(env.directory, { id: owner, login: "recoverer" });
+    const who = user(owner, "recoverer");
+    const claim = await createClaim(who);
+    const made = await service("/repos", claim, {
+      owner: { id: owner },
+      name: "went-back",
+      visibility: "public",
+    });
+    const parentId = (made.body as { repoId: number }).repoId;
+    await seed(parentId, 1, `r${String(parentId)}/w1.pack`);
+    const fork = async (name: string): Promise<number> =>
+      (
+        (
+          await service("/forks", claim, {
+            parent: { id: parentId },
+            owner: { id: owner },
+            name,
+          })
+        ).body as Forks.Created
+      ).repoId;
+    const state = (repoId: number) =>
+      runInDurableObject(
+        domain(repoId),
+        (_: RepoDomain, { storage: { sql } }: DurableObjectState) => ({
+          network: ForksSql.selectNetwork(sql),
+          count: ForksSql.selectForkCount(sql),
+          forks: ForksSql.selectForksHeld(sql, 10).map((f) => [
+            f.repoId,
+            f.gone,
+          ]),
+        }),
+      );
+    const end = async (repoId: number, name: string, moment: Moment) => {
+      const was = await goBack(domain(repoId), moment);
+      expect(
+        await endPitr(domain(repoId), {
+          at: Date.now(),
+          ownerId: owner,
+          name,
+          was,
+        }),
+      ).toMatchObject({ status: 200 });
+    };
+
+    // The parent, back to before it had a fork: one still there, one deleted since.
+    const beforeForks = await momentOf(domain(parentId), [
+      "fork_network",
+      "forks",
+      "fork_count",
+    ]);
+    const [forkId, goneId] = [await fork("kept"), await fork("deleted")];
+    await runInDurableObject(
+      domain(parentId),
+      (_: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+        ForksSql.markForkGone(sql, goneId, true),
+    );
+    const knew = await state(parentId);
+    expect(knew).toMatchObject({ network: parentId, count: 1 });
+    expect(knew.forks).toHaveLength(2);
+    await end(parentId, "went-back", beforeForks);
+    expect(await state(parentId)).toEqual(knew);
+
+    // The fork, back to before a push and the pull that was opened on it.
+    const [older, newer] = [oid(0xaaa1), oid(0xaaa2)];
+    const push = (old: string, to: string) =>
+      runInDurableObject(
+        domain(forkId),
+        (_: RepoDomain, { storage: { sql } }: DurableObjectState) => {
+          RefsSql.apply(
+            sql,
+            [{ name: "refs/heads/feature", old, new: to }],
+            { act: Acts.nobody, reason: "push", session: null },
+            Date.now(),
+            false,
+          );
+        },
+      );
+    await push(ZERO_OID, older);
+    await runInDurableObject(
+      domain(forkId),
+      (_: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+        addPack(sql, `r${String(forkId)}/w2.pack`),
+    );
+    const beforePush = await momentOf(domain(forkId), [
+      "refs",
+      "fork_outgoing",
+    ]);
+    await push(older, newer);
+    const opened = await domain(parentId).fetch("https://repo/pulls", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + (await seal(who)),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        title: "From the fork",
+        head: { ref: "feature", repoId: forkId, oid: newer },
+        base: { ref: "main", repoId: parentId },
+      }),
+    });
+    expect(opened.status).toBe(201);
+    const { number } = await opened.json<{ number: number }>();
+    await end(forkId, "kept", beforePush);
+    // Its queue's other messages need an engine: each of these runs alone.
+    const run = async <M extends Queue.Message>(
+      repoId: number,
+      type: M["type"],
+      step: (context: Repo.Context, message: M) => Promise<void>,
+    ): Promise<number> =>
+      runInDurableObject(domain(repoId), async (instance: RepoDomain) => {
+        instance.context = undefined;
+        const context = instance.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("no repository");
+        const messages = QueueSql.messages<M>(context.sql, type);
+        for (const m of messages) await step(context, m);
+        return messages.length;
+      });
+    expect(
+      await run(forkId, "forks/sync-outgoing", ForksOps.syncOutgoingStep),
+    ).toBe(1);
+    expect(
+      await run(parentId, "forks/follow", (c, m: ForksOps.FollowMessage) =>
+        ForksOps.followStep(c, m, Date.now()),
+      ),
+    ).toBe(1);
+    expect(
+      await runInDurableObject(
+        domain(parentId),
+        (_: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+          PullsSql.selectRow(sql, number)?.headOid,
+      ),
+    ).toBe(older);
+    // Its next push there goes to the pull too.
+    expect(
+      await runInDurableObject(
+        domain(forkId),
+        (_: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+          ForksSql.selectOutgoing(sql, "feature", 0, 10),
+      ),
+    ).toEqual([parentId]);
+  });
+
   it("counts a reader's own private forks for them, by owner or maker, and nobody else's", async () => {
     await addAccount(env.directory, { id: 4306, login: "counted" });
     const claim = await createClaim(user(4306, "counted"));
@@ -2346,6 +2497,120 @@ describe("forks", () => {
       },
     );
     expect(counts).toEqual({ everyone: 0, own: 2, other: 0 });
+  });
+
+  it("tells a private repository's owners of every private fork, and nobody else it lets in", async () => {
+    const OWNER = 4431;
+    const ORG_OWNER = 4432;
+    const ADMIN = 4433;
+    await addAccount(env.directory, { id: OWNER, login: "guarded" });
+    const make = async (
+      name: string,
+      visibility: "public" | "private",
+    ): Promise<number> => {
+      const made = await service(
+        "/repos",
+        await createClaim(user(OWNER, "guarded")),
+        { owner: { id: OWNER }, name, visibility },
+      );
+      const { repoId } = made.body as { repoId: number };
+      await runInDurableObject(
+        domain(repoId),
+        (instance: RepoDomain, { storage }: DurableObjectState) => {
+          instance.ports = {
+            ...instance.portsOf(reads(env.directory)),
+            tenant: {
+              ...tenant,
+              // Both administer it, and only one of them owns it.
+              role: async () => ({
+                role: "admin",
+                inside: true,
+                epoch: 1,
+                refs: [],
+                paths: [],
+                countsAs: null,
+                named: false,
+                blocked: false,
+                cappedBy: null,
+                teams: [],
+                version: null,
+                ended: false,
+                stopped: null,
+              }),
+              owns: async (_org, account) => account === ORG_OWNER,
+            },
+          };
+          for (const [id, owner, sees] of [
+            [990_101, 9_001, "private"],
+            [990_102, 9_002, "private"],
+            [990_103, ADMIN, "private"],
+            [990_104, 9_003, "private"],
+          ] as const)
+            ForksSql.insertFork(
+              storage.sql,
+              {
+                repoId: id,
+                ownerId: owner,
+                name: "f" + String(id),
+                visibility: sees,
+                createdAt: id,
+              },
+              owner,
+            );
+          // Deleted since: the count leaves it out, and the directory has no such name for the list.
+          ForksSql.markForkGone(storage.sql, 990_104, true);
+        },
+      );
+      return repoId;
+    };
+    const ask = async <T>(repoId: number, p: Principal, path: string) => {
+      const res = await domain(repoId).fetch("https://repo" + path, {
+        headers: { Authorization: "Bearer " + (await seal(p)) },
+      });
+      expect(res.status).toBe(200);
+      return res.json<T>();
+    };
+    const seen = async (repoId: number, p: Principal) => {
+      const list = await ask<Forks.List>(repoId, p, "/forks");
+      const { forksCount } = await ask<{ forksCount: number }>(repoId, p, "/");
+      return {
+        every: list.every,
+        forks: list.forks.map((f) => f.repoId),
+        forksCount,
+      };
+    };
+    const all = {
+      every: true,
+      forks: [990_104, 990_103, 990_102, 990_101],
+      forksCount: 3,
+    };
+    const guarded = await make("guarded", "private");
+    expect(await seen(guarded, user(OWNER, "guarded"))).toEqual(all);
+    expect(await seen(guarded, user(ORG_OWNER, "org-owner"))).toEqual(all);
+    // An administrator has their own, and nobody else's.
+    expect(await seen(guarded, user(ADMIN, "admin"))).toEqual({
+      every: false,
+      forks: [990_103],
+      forksCount: 1,
+    });
+    // The owner's fine-grained token isn't the owner, whatever it may do here.
+    const narrow: Principal = {
+      ...user(OWNER, "guarded"),
+      token: {
+        id: "t-here",
+        scopes: { contents: "read", administration: "write" },
+        repos: [guarded],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      },
+    };
+    const none = { every: false, forks: [], forksCount: 0 };
+    expect(await seen(guarded, narrow)).toEqual(none);
+    // A public repository's private forks are their owners' own business.
+    const open = await make("open-guarded", "public");
+    expect(await seen(open, user(OWNER, "guarded"))).toEqual(none);
   });
 
   it("adopts a deleted head's pulls: only what each head reaches, then gives its packs back", async () => {

@@ -49,6 +49,7 @@ import {
   reposByIds,
 } from "@githost/directory/read";
 import { causeRow, isCause } from "@githost/lib/causes";
+import { leftFilesWords } from "@githost/lib/held-words";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
@@ -614,6 +615,7 @@ const readableBy =
 async function makeAgent(
   ctx: ToolContext,
   making: Making,
+  runner: string | null,
 ): Promise<MadeReport> {
   const p = ctx.principal;
   const owner = p.kind === "agent" ? p.owner : p.id;
@@ -642,6 +644,8 @@ async function makeAgent(
               effort,
               mayStart: making.mayStart,
               secrets: making.secrets,
+              // Refused before it's made where its start would have nowhere to go.
+              start: { runner },
             },
           ),
         "agents",
@@ -1081,6 +1085,14 @@ function heldWords(
         : "computer"
       : held.on + " " + held.machine.displayName;
   const their = yours ? "your " + where : who + "'s " + where;
+  if (held.reason === "full")
+    return (
+      "It's waiting for room " +
+      (held.machine === null
+        ? "where it runs"
+        : (held.on === "codespace" ? "in " : "on ") + where) +
+      ". It starts by itself when another agent there finishes or goes to sleep."
+    );
   if (held.reason === "stopped")
     return (
       (yours ? "You" : who) +
@@ -1091,6 +1103,14 @@ function heldWords(
       " from the codespaces page, or " +
       (yours ? "write" : "writes") +
       " to it."
+    );
+  if (held.reason === "limit")
+    return (
+      "It hasn't started: " +
+      (held.machine === null ? "the codespace it goes to" : where) +
+      " can't start, since " +
+      (yours ? "your" : who + "'s") +
+      " cloud machines have reached a limit for the month. It can once that's raised or the month turns."
     );
   const need =
     held.reason === "sign-in"
@@ -1336,7 +1356,7 @@ const startAgent: Tool = {
       runner: {
         type: "string",
         description:
-          "A runner's id or a computer's name, or \"githost\" for a container of githost's, to choose it yourself; or \"codespaces\" for any of a person's own codespaces and nowhere else. Said by that person from their chat, \"codespaces\" is kept for its later starts too. Two of your person's computers with the name are refused, with both ids; one that isn't theirs is refused with those you may start on.",
+          "A runner's id, or a computer's or codespace's name, or \"githost\" for a container of githost's, to choose it yourself; or \"codespaces\" for any of a person's own codespaces and nowhere else. Said by that person from their chat, \"codespaces\" is kept for its later starts too. Two with the name are refused, with both ids; one that isn't theirs is refused with those you may start on, and nothing is made.",
       },
       role: ROLE,
       program: PROGRAM,
@@ -1401,7 +1421,8 @@ const startAgent: Tool = {
     if (typeof runsOn === "string") return badArguments(runsOn);
     const making = makingOf(a, ctx);
     if (typeof making === "string") return badArguments(making);
-    const newOne = making === null ? null : await makeAgent(ctx, making);
+    const newOne =
+      making === null ? null : await makeAgent(ctx, making, runner);
     const report = newOne ?? (await reportOf(ctx, a));
     if (!isReport(report)) return report;
     const made = newOne !== null;
@@ -1467,6 +1488,7 @@ const startAgent: Tool = {
         // Where it went: `on` has its name and what else could take it, which the session's `place` doesn't.
         ...(started.on === undefined ? {} : { on: started.on }),
         waits: started.waits ?? null,
+        ...(started.filesIn === undefined ? {} : { files_in: started.filesIn }),
         ...(kept === undefined ? {} : { kept }),
         resumes: started.resumes,
         pending: started.pending,
@@ -1484,6 +1506,12 @@ const startAgent: Tool = {
                 : started.waits,
             )
           : "Started " + report.login + " on runner " + started.runner + ".") +
+        (started.filesIn === undefined
+          ? ""
+          : " " + leftFilesWords(started.filesIn.name)) +
+        (started.on?.others.some((o) => o.kind === "githost") === true
+          ? ' To have it start on githost now instead, in a new conversation: `cancel_session`, then `start_agent` with `runner` "githost" and the same goal and message.'
+          : "") +
         without,
     );
   },
@@ -1556,6 +1584,8 @@ function waitsHow(waits: Session.StartWaits | undefined): string {
       return ", where Claude Code doesn't trust the agents' folder: the start waits until someone runs `githost-runner trust` there. `agent` says how it stands.";
     case "signing-in":
       return ", where a sign-in to Claude is open in the terminal: the start waits until it's finished. `agent` says how it stands.";
+    case "limit":
+      return ", its person's codespace, which is asleep and can't start: their cloud machines have reached a limit for the month. The start waits until that's raised or the month turns. `agent` says how it stands.";
     case "stopped":
       return ", its person's codespace, which they stopped: the start waits until they let it go on there. `agent` says how it stands.";
   }

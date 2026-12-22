@@ -89,6 +89,8 @@ class World {
   };
   /** Paths githost doesn't answer. */
   away = new Set<string>();
+  /** What githost answers an end, in place of taking it. */
+  endAnswer: number | null = null;
   /** The owner's account is closed: every call is refused. */
   closed = false;
   /** Anthropic refuses the key. */
@@ -196,6 +198,10 @@ class World {
                     { status: 401 },
                   )
                 : Response.json({ data: [] }),
+            );
+          if (this.endAnswer !== null && pathname === "/api/runner/ended")
+            return Promise.resolve(
+              new Response("no", { status: this.endAnswer }),
             );
           if (this.away.has(pathname))
             return Promise.resolve(new Response("away", { status: 500 }));
@@ -1105,5 +1111,98 @@ void describe("an agent's container", () => {
     for (let i = 0; i <= Life.SILENT_MS / Life.CHECK_MS; i++)
       await silent.tick();
     assert.deepEqual(silent.slept, ["save", "end"]);
+  });
+
+  void it("says when a deleted codespace's run ended, whose own word githost no longer takes, and says the same again", async () => {
+    const w = await ownUp();
+    const from = w.now;
+    w.closed = true;
+    w.now += 90_000;
+    const ran = { start: from, from, to: w.now };
+    assert.deepEqual(await w.life.end(), ran);
+    await settle();
+    assert.equal(w.running, false);
+    assert.deepEqual(w.reports, []);
+    w.now += 60_000;
+    assert.deepEqual(await w.restart().end(), ran);
+  });
+
+  void it("says it still when its checks were refused until it was given up on", async () => {
+    const w = await ownUp();
+    const from = w.now;
+    w.closed = true;
+    for (let i = 0; i < 10 && w.record?.up === true; i++) await w.tick();
+    assert.equal(w.record?.up, false);
+    const to = w.record.endedAt;
+    assert.ok(to !== undefined && to > from);
+    w.now += 60_000;
+    assert.deepEqual(await w.life.end(), { start: from, from, to });
+  });
+
+  void it("starts again once githost has refused its end for good, and waits while githost is only busy", async () => {
+    const w = await ownUp();
+    w.endAnswer = 400;
+    w.exit();
+    await settle();
+    // However often its person presses Start: a deploy's old and new code can refuse each other for minutes.
+    for (let i = 0; i < 5; i++)
+      assert.equal((await w.life.boot(OWN)).kind, "retry");
+    w.now += 10 * 60_000;
+    assert.equal((await w.life.boot(OWN)).kind, "up");
+    assert.equal(w.starts, 2);
+    const busy = await ownUp();
+    busy.endAnswer = 429;
+    busy.exit();
+    await settle();
+    for (let i = 0; i < 5; i++) {
+      busy.now += 10 * 60_000;
+      assert.equal((await busy.life.boot(OWN)).kind, "retry");
+    }
+    busy.endAnswer = null;
+    assert.equal((await busy.life.boot(OWN)).kind, "up");
+  });
+
+  void it("says it still when it was found gone, and its end given up on", async () => {
+    const w = await ownUp();
+    const from = w.now;
+    // The object restarted with its container already gone: nobody saw it end.
+    w.running = false;
+    w.endAnswer = 400;
+    w.restart();
+    w.now += 60_000;
+    await w.life.boot(OWN);
+    assert.equal(w.record?.up, true);
+    w.now += 10 * 60_000;
+    w.refusal = "no room";
+    const to = w.now;
+    await w.life.check();
+    assert.equal(w.record.up, false);
+    assert.deepEqual(await w.life.end(), {
+      start: from,
+      from,
+      to: w.record.endedAt ?? to,
+    });
+  });
+
+  void it("says no run when it's only its starts that githost refused", async () => {
+    const never = new World();
+    never.closed = true;
+    for (let i = 0; i < 4; i++) await never.life.boot(OWN);
+    assert.equal(await never.life.end(), undefined);
+    const before = await ownUp();
+    before.exit();
+    await settle();
+    before.closed = true;
+    for (let i = 0; i < 4; i++) await before.life.boot(OWN);
+    assert.equal(await before.life.end(), undefined);
+  });
+
+  void it("says nothing of a run githost has heard the end of", async () => {
+    const w = await ownUp();
+    w.exit();
+    await settle();
+    assert.equal(w.reports.length, 1);
+    assert.equal(await w.life.end(), undefined);
+    assert.equal(await new World().life.end(), undefined);
   });
 });

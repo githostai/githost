@@ -202,6 +202,7 @@ async function drain(
   if (!go) return;
   const ready = storage.transactionSync(() => {
     PushSql.dropStale(sql, now);
+    PushSql.holdViewed(sql, now);
     return PushSql.readyDevices(sql, now, PUSH_PER_TURN);
   });
   let sends = 0;
@@ -414,29 +415,36 @@ async function testDevice(
 
 // ---- presence ----
 
-/** `POST /viewing`'s body. */
-function viewingOf(body: Json): Inbox.ViewingBody {
-  if ((body.threadId !== null && !isInt(body.threadId)) || !isInt(body.until))
-    return contract("viewing takes {threadId (an id or null), until}");
-  return { threadId: body.threadId, until: body.until };
-}
-
-/** The principal looks at a thread until `until` (≤ 15 minutes on), or at nothing (threadId null). */
+/**
+ * The account looks at these subjects until `until`, at most VIEWING_MAX_MS on; not later than now, they've
+ * looked away, and what waited goes (quiet hours are the drain's to keep). In a transaction.
+ */
 function viewing(
   context: Ctx.Context,
-  v: Inbox.ViewingBody,
+  keys: readonly string[],
+  until: number,
   now: number,
 ): void {
-  if (v.threadId === null || v.until <= now) {
-    PushSql.clearViewing(context.sql);
+  if (until <= now) {
+    let waited = 0;
+    for (const key of keys) waited += PushSql.lookAway(context.sql, key, now);
+    if (waited > 0)
+      armMark(
+        context.sql,
+        PushSql.DRAIN_MARK,
+        now,
+        SETTLED_BIT,
+        drainMessage(SETTLED_BIT),
+      );
     return;
   }
-  PushSql.markViewing(
-    context.sql,
-    v.threadId,
-    Math.min(v.until, now + VIEWING_MAX_MS),
-    now,
-  );
+  for (const key of keys)
+    PushSql.markViewing(
+      context.sql,
+      key,
+      Math.min(until, now + VIEWING_MAX_MS),
+      now,
+    );
 }
 
 export type { DrainMessage };
@@ -451,5 +459,4 @@ export {
   rewritePushes as rewrite,
   testDevice,
   viewing,
-  viewingOf,
 };

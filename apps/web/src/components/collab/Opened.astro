@@ -1,0 +1,100 @@
+---
+/**
+ * Tells the viewer's Inbox they opened this issue or pull request, once it's in view (lib/in-view.ts): its
+ * notification is read, and for five minutes nothing about it is pushed to their devices. It says when the page
+ * was read, so what came after that stays unread (pages/-/read/opened.ts). The bell's dot goes out with the last one. Then
+ * it offers Mark as unread, under Notifications in the sidebar (SideSubscribe.astro).
+ *
+ * @example <Opened repoId={found.repoId} type="Issue" number={num} at={readAt} />
+ */
+interface Props {
+  repoId: number;
+  type: "Issue" | "PullRequest";
+  number: number;
+  /** When the page began reading what it shows, ms: taken before its first read. */
+  at: number;
+}
+const { repoId, type, number, at } = Astro.props;
+---
+{Astro.locals.me !== null && <template data-opened={JSON.stringify({ repoId, type, number, at })}></template>}
+
+<script>
+  import { onceInView } from "../../lib/in-view";
+
+  interface Left {
+    readonly unread: number | null;
+    readonly thread: number | null;
+  }
+  const opened = document.querySelector<HTMLTemplateElement>("template[data-opened]")?.dataset["opened"];
+  const post = (path: string, body: object): Promise<Response> =>
+    fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      keepalive: true,
+    });
+
+  /** The bell's dot and what it says, taken off with the last unread one, and put back by Mark as unread. */
+  const bell = document.querySelector("a.notif");
+  const dot = bell?.querySelector(".notif-dot") ?? undefined;
+  const says = bell?.getAttribute("aria-label") ?? "Notifications";
+  const bellOut = (): void => {
+    dot?.remove();
+    bell?.setAttribute("aria-label", "Notifications");
+  };
+  const bellBack = (): void => {
+    if (bell === null) return;
+    const one = document.createElement("span");
+    one.className = "notif-dot";
+    one.setAttribute("aria-hidden", "true");
+    if (bell.querySelector(".notif-dot") === null) bell.append(dot ?? one);
+    bell.setAttribute("aria-label", dot === undefined ? "Notifications, 1 unread" : says);
+  };
+
+  if (opened !== undefined) {
+    const page = JSON.parse(opened) as { readonly at: number };
+    // Set once somebody marks it unread: they've chosen, so the page, closing, says no more than that it has.
+    let kept = false;
+    const again = document.querySelector<HTMLElement>("[data-unread-again]");
+    const said = document.querySelector<HTMLElement>("[data-unread-said]");
+    const offer = (thread: number): void => {
+      const button = again?.querySelector<HTMLButtonElement>("[data-mark-unread]");
+      if (again === null || said === null || button === null || button === undefined) return;
+      again.hidden = false;
+      button.addEventListener("click", () => {
+        if (kept) return;
+        kept = true;
+        void post("/-/read/unread", { thread })
+          .then((r) => {
+            if (!r.ok) throw new Error(String(r.status));
+            said.textContent = "Unread again in your notifications.";
+            said.focus();
+            again.hidden = true;
+            bellBack();
+          })
+          .catch(() => {
+            kept = false;
+            said.textContent = "It couldn't be marked as unread. Try again.";
+          });
+      });
+    };
+    onceInView(document, () => {
+      addEventListener(
+        "pagehide",
+        () => {
+          // Read as far as the page showed, or, once it's marked unread, as far as nothing at all.
+          void post("/-/read/opened", { ...page, at: kept ? 1 : page.at, leaving: true }).catch(() => undefined);
+        },
+        { once: true },
+      );
+      void post("/-/read/opened", { ...page, leaving: false })
+        .then(async (r) => {
+          if (!r.ok) return;
+          const left = (await r.json()) as Left;
+          if (left.unread === 0) bellOut();
+          if (left.thread !== null) offer(left.thread);
+        })
+        .catch(() => undefined);
+    });
+  }
+</script>

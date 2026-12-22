@@ -875,12 +875,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/agents",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 12 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
+    subrequests: 13 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
     summary:
-      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then what it's given fits inside the token), or one an agent of this owner makes (its own Account checks its models and effort, the chain and the budget, POST /tree/making, 1; its home gives it at most what its maker has, and all of it where nothing's named), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the token it's made on at its creator's Account when that isn't the owner (1: when it ends, 401 once it has), the child record there (1); D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); and the repositories named in `given` {role, repos}, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing. A half-made agent is finished only by the same request (422 otherwise). `firstToken: false` makes no token.",
+      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then what it's given fits inside the token), or one an agent of this owner makes (its own Account checks its models and effort, the chain and the budget, POST /tree/making, 1; its home gives it at most what its maker has, and all of it where nothing's named), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the token it's made on at its creator's Account when that isn't the owner (1: when it ends, 401 once it has), the child record there (1); D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); and the repositories named in `given` {role, repos}, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing. A half-made agent is finished only by the same request (422 otherwise). `firstToken: false` makes no token. `start: {runner}`, for one started next: 422 in the start's own words where it would have nowhere to go, making nothing (the owner's keys object, 1, when that could be githost's container).",
     // A person's own on their token, which is read twice, taking a new block of ids, which one in 1,024 does: 31 R,
-    // 16 W with the request's own 10 R (org-agents.test.ts), and a few to spare.
-    rows: { read: 25, written: 19 },
+    // 16 W with the request's own 10 R (org-agents.test.ts), and a few to spare. One that's to start reads what
+    // POST /runners/pick does: its maker's chain up to the owner, and who's on the owner's computers.
+    rows: { read: 55, written: 19 },
   },
   {
     aspect: "agents",
@@ -2895,12 +2896,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "audit",
     method: "POST",
     path: "/audit/sign-ins",
-    // Each change's entry with its email's name, its copy, and the look for one that's here already.
-    rows: { read: 15, written: 5, each: { read: 25, written: 20, most: 100 } },
+    // Each change's entry with its email's name, its copy, and the look for one that's here already. A method
+    // removed also ends the browsers signed in with it, by TokenSignedIn, 3 rows read and 1 written each: room for
+    // 100, as many as their list shows (sign-in-changes.test.ts measures 11).
+    rows: {
+      read: 315,
+      written: 105,
+      each: { read: 25, written: 20, most: 100 },
+    },
     accepts: [service(["auth"], "sign-in-changes")],
     subrequests: 0,
     summary:
-      "{changes: [≤100 {act, what, made, ...}]}: ways to sign in this person added or removed, and an administrator's sign-in links made, revoked or used, from auth's sweep, each recorded in their audit log once, as it was made. 204.",
+      "{changes: [≤100 {act, what, made, ...}]}: ways to sign in this person added or removed, and an administrator's sign-in links made, revoked or used, from auth's sweep, or at once as they unlink one, each recorded in their audit log once, as it was made. A way removed signs out the browsers signed in with it. 204.",
   },
   {
     aspect: "credential",
@@ -3386,9 +3393,10 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/service/signin/identities/:provider/:subject",
     accepts: [service(["web"], "identities")],
-    subrequests: 1,
+    // The person's identities, the unlink, the changes to tell, their Account, and what it took.
+    subrequests: 5,
     summary:
-      "Unlink an identity, unless it's the last way in (409): the person themselves (signed in, their full-access token, or a browser it opened) (403 for a fine-grained token).",
+      "Unlink an identity, unless it's the last way in (409), and sign out the browsers signed in with it: the person themselves (signed in, their full-access token, or a browser it opened) (403 for a fine-grained token).",
   },
   {
     aspect: "agents",

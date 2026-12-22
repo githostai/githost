@@ -28,6 +28,7 @@ impl Ssh {
             ("TERM", "xterm-256color"),
             ("PS1", "ready> "),
             ("GITHOST_SSH_BY", by),
+            ("GITHOST_SSH_HOME", home.to_str().unwrap()),
         ]
         .iter()
         .chain(more)
@@ -36,8 +37,7 @@ impl Ssh {
         env.push(("BASH_SILENCE_DEPRECATION_WARNING".into(), "1".into()));
         // As ssh-env.sh runs it.
         let login = format!(
-            "ended=$({BIN} ssh-shell --home {} 3>&1 >/dev/tty 2>/dev/null); exit ${{ended:-{BY_ITSELF}}}",
-            home.display()
+            "ended=$({BIN} ssh-shell 3>&1 >/dev/tty 2>/dev/null); exit ${{ended:-{BY_ITSELF}}}"
         );
         let args = ["-c".to_string(), login];
         let pty = Pty::spawn("/bin/bash", &args, home, &env, 90, 30).unwrap();

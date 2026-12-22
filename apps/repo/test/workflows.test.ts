@@ -302,6 +302,8 @@ async function inWorld<T>(
                 refs: [],
                 paths: [],
                 countsAs: null,
+                named: false,
+                blocked: false,
                 cappedBy: null,
                 version: 0,
                 ended: false,
@@ -1347,7 +1349,13 @@ const HAPPENINGS: readonly (readonly [
     ["releases.published", "release", { was: { prerelease: false } }],
     ["releases.published", "release", { was: { prerelease: true } }],
     ["releases.edited", "release", { unpublished: true }],
-    ...each("repo", "repo", ["created", "deleted", "transferred", "edited"]),
+    ...each("repo", "repo", [
+      "created",
+      "deleted",
+      "restored",
+      "transferred",
+      "edited",
+    ]),
     ["repo.edited", "repo", { renamedFrom: "old" }],
     [
       "repo.edited",
@@ -3205,7 +3213,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
         kind: "user",
       });
       expect(lines).toEqual([
-        "register.ts's hook fix won't start octo/fixer now: octo/fixer is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
+        "register.ts's hook fix won't start octo/fixer now: octo/fixer is stopped, and a mod can't start it until someone starts it again",
         "register.ts's hook haunt won't start octo/ghost now: there's no agent of that name that you can start, and a mod can only start agents that the person who put it in place can",
       ]);
       // One home, both agents of it at once; the one there's no such agent of isn't asked about.
@@ -3396,7 +3404,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
         state: {
           now: {
             "said:fix":
-              "as #7 put register.ts in place\nwon't start octo/fixer now: octo/fixer is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
+              "as #7 put register.ts in place\nwon't start octo/fixer now: octo/fixer is stopped, and a mod can't start it until someone starts it again",
             "said:haunt": expect.stringContaining(
               "there's no agent of that name that you can start",
             ) as unknown,

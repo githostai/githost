@@ -280,7 +280,7 @@ class GraphqlData {
   private readonly commentPages = new Memo<
     Named<Repo.Page<Issues.CommentVal>>
   >();
-  private readonly closings = new Memo<Issues.Closing>();
+  private readonly closings = new Memo<Named<Issues.Closing>>();
   private readonly families = new Memo<Issues.Family>();
   private readonly reactorReads = new Map<string, GraphqlReactorsRead>();
   private reactorsSent = 0;
@@ -311,6 +311,7 @@ class GraphqlData {
   private readonly labelPages = new Memo<Repo.Page<Issues.LabelVal>>();
   private readonly refPages = new Memo<Refs.ListPage>();
   private readonly assignablePages = new Memo<Repo.Page<Account>>();
+  private readonly labelReads = new Memo<Issues.LabelVal | null>();
   private readonly labelPicks = new Memo<Issues.Picker<Issues.LabelVal>>();
   private readonly milestonePages = new Memo<Repo.Page<Issues.MilestoneVal>>();
   private readonly ruleReads = new Memo<readonly Protection.Val[]>();
@@ -654,6 +655,18 @@ class GraphqlData {
     );
   }
 
+  /** `label` source: the repository's label of that name; null for none (1). */
+  label(r: GraphqlRepo, name: string): Promise<Issues.LabelVal | null> {
+    return this.labelReads.once("label " + r.dir.id + " " + name, async () => {
+      try {
+        return await IssuesClient.getLabel(this.deps.collab, r.dir.id, name);
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return null;
+        throw error;
+      }
+    });
+  }
+
   /** `labelList` source, searched: the first `limit` labels whose name holds `q`, by name, and how many do (1). */
   labelSearch(
     r: GraphqlRepo,
@@ -776,17 +789,23 @@ class GraphqlData {
     );
   }
 
-  /** `issueClosing` source: what a pull request closes, or the pull requests that close an issue (1). */
-  closing(r: GraphqlRepo, number: number): Promise<Issues.Closing> {
+  /** `issueClosing` source: what a pull request closes, or the pull requests that close an issue (1), and who opened those (1). */
+  closing(r: GraphqlRepo, number: number): Promise<Named<Issues.Closing>> {
     return this.closings.once(
       "closing " + r.dir.id + " " + number,
-      async () =>
-        await IssuesClient.getClosing(
+      async () => {
+        const c = await IssuesClient.getClosing(
           this.deps.collab,
           r.dir.id,
           number,
           r.dir.owner + "/" + r.dir.name,
-        ),
+        );
+        return await this.named(
+          c,
+          [],
+          c.pulls.flatMap((p) => actorIds(p.author)),
+        );
+      },
     );
   }
 
@@ -1809,6 +1828,21 @@ class GraphqlData {
     return await failing(this.named(v, [], issueIds(v)));
   }
 
+  /** `saveLabel`: the Repo's PUT /labels/:name (1), of a new label or of one there is. */
+  async saveLabel(
+    r: GraphqlRepo,
+    save: Issues.LabelSave,
+  ): Promise<Issues.LabelVal> {
+    return await failing(
+      IssuesClient.saveLabel(this.deps.collab, r.dir.id, save),
+    );
+  }
+
+  /** `deleteLabel`: the Repo's DELETE /labels/:name (1). */
+  async deleteLabel(r: GraphqlRepo, name: string): Promise<void> {
+    await failing(IssuesClient.deleteLabel(this.deps.collab, r.dir.id, name));
+  }
+
   /** `addLabelsToLabelable`: the Repo's POST /issues/:n/labels (1) and its names (1). */
   async addLabels(
     r: GraphqlRepo,
@@ -2031,7 +2065,7 @@ class GraphqlData {
     );
   }
 
-  /** `updatePullRequestBranch`: the Repo's PUT /pulls/:n/update-branch (1). */
+  /** `updatePullRequestBranch`: the Repo's PUT /pulls/:n/update-branch (1), and a fork's POST /forks/update-branch (1). */
   async updateBranch(
     r: GraphqlRepo,
     number: number,

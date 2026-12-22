@@ -4,6 +4,7 @@ import { Listing } from "@githost/repo/tenant";
 import { conditionOf } from "../account/condition.ts";
 import type { AgentSaid } from "./agents.ts";
 import {
+  isForRoom,
   isHeldStart,
   isQuestion,
   machineOf,
@@ -47,6 +48,8 @@ export interface LedAgent extends AgentSaid {
   readonly goal: LedGoal | null;
   /** Since when it has said it can't go on without the viewer's answer (`send`'s asks); null where it hasn't. */
   readonly asksYou: number | null;
+  /** Since when it has said its goal is done, where the viewer may answer Done or Not yet and hasn't: it waits for that too. */
+  readonly saysDone: number | null;
   /** Its session is asleep. */
   readonly asleep: boolean;
   /**
@@ -69,6 +72,11 @@ export interface LedAgent extends AgentSaid {
     readonly until: number | null;
   } | null;
 }
+
+/** Since when it has waited for the viewer: for their answer, or their Done or Not yet. Null where it doesn't, or was stopped. */
+export const waitsSince = (
+  a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped">,
+): number | null => (a.stopped !== null ? null : (a.asksYou ?? a.saysDone));
 
 /** What its session is on isn't one: its words name that issue already. */
 function goalOf({ held: h }: Listing.Listed): LedGoal | null {
@@ -119,7 +127,15 @@ export function ledOf(
         saidAt: a.saidAt,
         goal: goalOf(a),
         asksYou:
-          viewerId !== null && a.asks?.account === viewerId ? a.asks.at : null,
+          viewerId !== null &&
+          a.asks?.account === viewerId &&
+          !isForRoom(a.asks)
+            ? a.asks.at
+            : null,
+        saysDone:
+          a.held?.state === "says_done" && a.mayCall
+            ? (a.held.claim?.at ?? a.held.setAt)
+            : null,
         ask:
           a.asks !== null &&
           (a.asks.account === viewerId || isHeldStart(a.asks))
@@ -147,8 +163,8 @@ export function ledOf(
     // those at work, then the rest: agents here seldom say what they're on, so when they last spoke alone
     // would put one stopped days ago before those working now (githost#157).
     .sort((a, b) =>
-      a.asksYou !== null || b.asksYou !== null
-        ? (a.asksYou ?? Infinity) - (b.asksYou ?? Infinity)
+      waitsSince(a) !== null || waitsSince(b) !== null
+        ? (waitsSince(a) ?? Infinity) - (waitsSince(b) ?? Infinity)
         : a.working !== b.working
           ? Number(b.working) - Number(a.working)
           : a.saidAt === b.saidAt

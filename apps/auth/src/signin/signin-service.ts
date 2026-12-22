@@ -23,6 +23,7 @@ import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
 import { randomToken, sha256b64url } from "./seal.ts";
 import * as SignInActs from "./signin-acts.ts";
+import { deliverChangesOf } from "./signin-changes.ts";
 import * as SignInD1 from "./signin-d1.ts";
 import { tokenLine, tokenOf } from "./signin-line.ts";
 import * as SignInOps from "./signin-ops.ts";
@@ -36,6 +37,8 @@ interface SignInAccess {
   readonly env: Env;
   readonly caller: Caller;
   readonly rid: string;
+  /** Why a site administrator asks, in their words, where they said. */
+  readonly reason: string | undefined;
   readonly directory: Reads;
   readonly signin: Reads;
 }
@@ -75,7 +78,8 @@ const adminAct = (
   access: SignInAccess,
   now: number,
   why: Audit.Why | null = null,
-): SignInActs.SignInAct => SignInActs.byAdmin(actorOf(access), now, why);
+): SignInActs.SignInAct =>
+  SignInActs.byAdmin(actorOf(access), now, why, access.reason);
 
 /** The person the claim acts for, when they're a site administrator; 403 otherwise (1 subrequest). */
 async function requireSiteAdmin(access: SignInAccess): Promise<number> {
@@ -313,7 +317,8 @@ async function getIdentitiesOf(
 
 /**
  * DELETE /service/signin/identities/:provider/:subject: unlink one, never the last way in, by the
- * person themselves (actsAsPerson): signed in, or on their full-access token.
+ * person themselves (actsAsPerson): signed in, or on their full-access token. Their Account hears at
+ * once, and signs out the browsers signed in with it (audit/audit-sign-ins.ts).
  */
 async function deleteIdentity(
   access: SignInAccess,
@@ -324,6 +329,7 @@ async function deleteIdentity(
     access.caller,
     "Unlinking a sign-in method takes you.",
   );
+  const now = Date.now();
   try {
     await SignInOps.unlink(
       access.signin,
@@ -331,7 +337,7 @@ async function deleteIdentity(
       { provider, subject },
       enabledIssuers(access.env),
       tokenOf(actorOf(access)),
-      Date.now(),
+      now,
     );
   } catch (error) {
     if (isUpgrading(error)) throw error;
@@ -343,6 +349,7 @@ async function deleteIdentity(
       });
     throw error;
   }
+  await deliverChangesOf(access.env, access.signin, accountId, now);
   return new Response(null, { status: 204 });
 }
 

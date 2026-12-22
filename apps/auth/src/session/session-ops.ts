@@ -31,7 +31,6 @@ import {
   type HeldOnPerson,
 } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
-import { cannotStartOf } from "@githost/lib/cannot-start";
 import {
   CLAUDE_CODE_SMALL_MODEL,
   DEFAULT_RUNS_ON,
@@ -63,6 +62,7 @@ import * as GoalSql from "../goal/goal-sql.ts";
 import * as GoalToldOps from "../goal/goal-told-ops.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
+import { reasonOf } from "@githost/lib/reason";
 import * as QueueSql from "@githost/lib/queue-sql";
 import {
   remoteControlLinkOf,
@@ -87,7 +87,6 @@ import type * as Agents from "../agents/agents.ts";
 import * as AgentsClient from "../agents/agents-client.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
-import * as SecretNames from "@githost/lib/secret-names";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as Budget from "../budget/budget.ts";
@@ -103,8 +102,8 @@ import * as OpenedWithOps from "../credential/opened-with-ops.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
 import * as CodespaceClient from "../codespace/codespace-client.ts";
 import type * as Codespace from "../codespace/codespace.ts";
+import * as PickRefused from "../runner/pick-refused.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
-import type * as Place from "../place/place.ts";
 import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
 import * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
@@ -373,7 +372,10 @@ function parseHeardBody(body: unknown): Session.HeardBody {
   if (body.gaveUp !== undefined && body.gaveUp !== true)
     throw invalid("gaveUp: true or absent");
   if (body.gaveUp === true) return { at: body.at, gaveUp: true };
-  return body.gone === true ? { at: body.at, gone: true } : { at: body.at };
+  if (body.gone === true) return { at: body.at, gone: true };
+  if (body.window !== undefined && body.window !== true)
+    throw invalid("window: true or absent");
+  return body.window === true ? { at: body.at, window: true } : { at: body.at };
 }
 
 /** PUT /session/listed's body: what the runner's placement needs, and nothing else. */
@@ -449,7 +451,7 @@ async function requireMayRun(
   if (AccountOps.isPersonOwner(access)) return principal;
   if (await AccountOps.isChainMember(access, chainOf(context)))
     return principal;
-  if (await AccountOps.isSiteAdmin(access)) return principal;
+  if (await AccountOps.letInAsAdmin(access)) return principal;
   throw notFound();
 }
 
@@ -746,7 +748,12 @@ function waitsOf(
         };
   }
   return {
-    why: HELD_WHY[held.reason],
+    why:
+      held.reason !== "full"
+        ? HELD_WHY[held.reason]
+        : held.on === "computer"
+          ? "computer-full"
+          : "codespace-full",
     on: { machine: held.runner.displayName, personId: held.account },
   };
 }
@@ -758,9 +765,12 @@ interface Waits {
 }
 
 /** A hold on a person as what's said to whoever writes to the agent names it (waitWords). */
-const HELD_WHY: Readonly<Record<Session.MachineAskReason, HeldOnPerson>> = {
+const HELD_WHY: Readonly<
+  Record<Exclude<Session.MachineAskReason, "full">, HeldOnPerson>
+> = {
   stopped: "codespace-stopped",
   "sign-in": "codespace-sign-in",
+  limit: "codespace-limit",
   runner: "codespace-runner",
   offline: "computer-offline",
   "claude-missing": "computer-claude-missing",
@@ -1314,7 +1324,7 @@ function activityMoved(
 
 /**
  * The check after a turn's end (session/resting): if the session is still between turns and has been
- * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's done for now. The session's own
+ * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's resting. The session's own
  * page said so already. Between turns for less, the check waits again until that's lasted; in a turn,
  * or past it in its state, it's nothing.
  */
@@ -2052,6 +2062,8 @@ async function startAs(
   let resumes: Session.Val | undefined;
   // Asleep on a computer that's offline and hasn't come back: it starts elsewhere, if it may.
   let movesFrom: Session.Val | undefined;
+  // Asleep in a codespace, and the start names where it goes: it leaves if its person stopped that one.
+  let inCodespace: Session.Val | undefined;
   if (body.fresh) {
     // Any live session, one still starting too: one whose runner never answered is renewed, not
     // left stuck (a plain start over it is busy). Its queue ends its start in the fresh job's place.
@@ -2101,10 +2113,19 @@ async function startAs(
         return { ...(await wakeHeld(access, live, by, was)), waits: "offline" };
       }
       movesFrom = live;
-    } else if (live !== undefined) throw busy();
+    } else if (
+      live !== undefined &&
+      live.state === "asleep" &&
+      live.place === "codespace" &&
+      body.runner !== null
+    )
+      // It leaves a codespace its person stopped, as it leaves a computer that's gone: the pick refuses any other.
+      inCodespace = live;
+    else if (live !== undefined) throw busy();
     // A last session whose computer was removed under it goes on with its role and goal elsewhere.
     resumes =
       movesFrom ??
+      inCodespace ??
       resumable(sql, accountId, body) ??
       leftBehind(sql, accountId, body);
   } else resumes = resumable(sql, accountId, body);
@@ -2117,11 +2138,13 @@ async function startAs(
     overflowed,
     waits,
     on,
+    stoppedIn,
   } = await pickRunner(access, agent, by, {
     runner: body.runner ?? renewed?.runner ?? null,
     renews: renewed !== undefined,
     resumes: resumes?.runner ?? null,
     asked: was.asked,
+    leaves: inCodespace !== undefined,
   });
   if (renewed !== undefined && runner !== renewed.runner)
     throw new HttpError({
@@ -2129,6 +2152,20 @@ async function startAs(
       type: "wrong-runner",
       message: "A renewed session stays on its runner",
     });
+  if (inCodespace !== undefined) {
+    if (stoppedIn === undefined) throw busy();
+    if (runner === inCodespace.runner) {
+      // The one it's in: it goes on there where this is its person's word that it may, or waits for that. Something
+      // new to do can't go with it, as for any live session.
+      if (body.goal !== null || body.message !== null) throw busy();
+      return {
+        ...(await wakeHeld(access, inCodespace, by, was)),
+        on,
+        ...(waits === undefined ? {} : { waits }),
+      };
+    }
+    movesFrom = inCodespace;
+  }
   if (movesFrom !== undefined) requireElsewhere(context, movesFrom, runner);
   // Its last session, whose role and goal it goes on with. Its conversation is on the machine it ran on,
   // so a start anywhere else begins a new one.
@@ -2225,9 +2262,11 @@ async function startAs(
   // of the one it was stopped in (githost#742).
   const without = resumes === undefined ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
+  // A start that was to go on from it and never ran leaves what it was given to do for this one.
   const toldBefore =
-    body.goal === null && body.message === null
-      ? (without?.message ?? null)
+    body.goal === null && body.message === null && without !== undefined
+      ? (SessionSql.selectNeverWentOn(sql, accountId, without)?.message ??
+        without.message)
       : null;
   const from =
     without === undefined
@@ -2408,6 +2447,10 @@ async function startAs(
     again: false,
     on,
     ...(waits === undefined ? {} : { waits }),
+    // Which codespace that is, is its person's alone to hear.
+    ...(lost === undefined || stoppedIn === undefined
+      ? {}
+      : { filesIn: { name: by.id === agent.ownerId ? stoppedIn : null } }),
   };
 }
 
@@ -2749,10 +2792,10 @@ function lastRan(access: Pick<Account.ContextAccess, "context">): {
     ran:
       last === undefined
         ? null
-        : Runner.sentRan(
-            last.runner,
-            last.place === null ? null : last.place === "githost",
-          ),
+        : {
+            runner: last.runner,
+            onGithost: last.place === null ? null : last.place === "githost",
+          },
   };
 }
 
@@ -3361,7 +3404,7 @@ async function modStart(
   if (mark !== undefined)
     throw refusedByMod(
       entity.login +
-        " is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
+        " is stopped, and a mod can't start it until someone starts it again",
     );
   const budget = await BudgetSpendOps.standing(context, access.rid, 2);
   if (budget.state.budget === null)
@@ -3669,13 +3712,19 @@ function lostOf(
   };
 }
 
-/** Why a session left on a computer that was offline ended: the agent went on somewhere else (leaveLost). */
-const MOVED_OFF = "moved: its computer was offline";
+/**
+ * Why a session left on a computer that was offline, or in a codespace its person stopped, ended: the agent
+ * went on somewhere else (leaveLost).
+ */
+const whyMoved = (from: Session.Val): string =>
+  from.place === "codespace"
+    ? "moved: its codespace was stopped"
+    : "moved: its computer was offline";
 
 /**
- * The end to record for `session`, which `end` says was stopped: left on a computer that was offline
- * (leaveLost), it moved, and nobody stopped it; or its repository's deletion ended it (githost#628). Any other end
- * stands as said.
+ * The end to record for `session`, which `end` says was stopped: left on a computer that was offline, or in
+ * a codespace its person stopped (leaveLost), it moved, and nobody stopped it; or its repository's deletion
+ * ended it (githost#628). Any other end stands as said.
  */
 function stoppedEnd(
   context: Account.Context,
@@ -3683,7 +3732,8 @@ function stoppedEnd(
   end: { readonly why: string | null; readonly cause: Cause | null },
 ): { readonly why: string | null; readonly cause: Cause | null } {
   if (end.cause !== "stopped") return end;
-  if (session.stopsBy !== null) return { why: MOVED_OFF, cause: "moved" };
+  if (session.stopsBy !== null)
+    return { why: whyMoved(session), cause: "moved" };
   return RepoStandsSql.waitsForRepo(context.sql, session.id)
     ? { why: "stopped: its repository was deleted", cause: "repo-deleted" }
     : end;
@@ -3722,7 +3772,8 @@ function requireElsewhere(
  * that's gone is stopping, and session/stop tells its computer, whose queue holds the stop until it's back:
  * githostd pushes what it hadn't pushed then, while its token still works. A day on, a computer that hasn't
  * come back won't, and the session ends here with its token (tellStop), rather than keep a credential
- * alive for a machine that's gone.
+ * alive for a machine that's gone. A codespace its person stopped isn't started for it: its queue ends the
+ * session there at once, with the wake it held, and what it hadn't pushed stays on that codespace's disk.
  */
 function leaveLost(
   context: Account.Context,
@@ -3765,8 +3816,9 @@ const busy = (): HttpError =>
  * of the owner's computers that `by` may start agents on; 422, with what to do about it, when there's
  * none, or the one named won't take `by`. An agent that runs on a computer or else on githost goes there
  * when the computer is off or full, as the computer's own queue says (2 calls more), or can't start any agent
- * now. Then one whose conversation is there waits for it instead, and so does any while somebody is signing in
- * to Claude there: both are usually put right in minutes (githost#639).
+ * now. One whose conversation is there waits for it unless it's off, since anywhere else it would begin a new one.
+ * So does any while somebody is signing in to Claude there, which is usually over in minutes (githost#639).
+ * For a codespace asleep, whether a limit keeps it so is asked of its owner's Tenant (1 call more).
  */
 async function pickRunner(
   access: Account.ContextAccess,
@@ -3777,6 +3829,8 @@ async function pickRunner(
     readonly renews: boolean;
     readonly resumes: string | null;
     readonly asked: boolean;
+    /** It's to leave the codespace its session is asleep in, which only one its person stopped lets it. */
+    readonly leaves?: boolean;
   },
 ): Promise<{
   readonly id: string;
@@ -3786,6 +3840,8 @@ async function pickRunner(
   /** Why it can't run there yet. */
   readonly waits?: Session.StartWaits;
   readonly on: Session.On;
+  /** The codespace its conversation is in, where its person had stopped it (Runner.Pick). */
+  readonly stoppedIn: string | undefined;
 }> {
   const { runner } = ask;
   const { context } = access;
@@ -3807,103 +3863,17 @@ async function pickRunner(
       ran: lastRan(access).ran,
     },
   );
-  if (!picked.picked && picked.why === "not-there")
-    throw new HttpError({
-      status: 422,
-      type: "not-there",
-      message:
-        picked.chosen && picked.place !== null
-          ? `${agent.login} runs ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
-            "can't start it anywhere else. Leave the runner out, and it starts there"
-          : `Nobody has chosen ${runner === Runner.CODESPACES_RUNNER ? "codespaces" : "githost"} for ${agent.login}. Ask whoever it answers to to choose it on its page` +
-            (picked.place === null
-              ? ""
-              : ", or leave the runner out, and it starts on its owner's computers"),
-    });
-  if (!picked.picked && picked.why === "no-computer")
-    throw new HttpError({
-      status: 422,
-      type: "no-computer",
-      message:
-        (picked.chosen
-          ? `${agent.login} runs on a computer that isn't there now`
-          : "The computer it ran on was removed") + ". Choose where it runs",
-    });
-  if (!picked.picked && picked.why === "renews-outside")
-    throw new HttpError({
-      status: 422,
-      type: "not-there",
-      message: `${agent.login} runs in its person's codespaces now, and a renewed session stays where it is. Stop it, then start it, and it starts in one`,
-    });
-  if (!picked.picked && picked.why === "no-codespace")
-    throw new HttpError({
-      status: 422,
-      type: "no-codespace",
-      message:
-        picked.name === null
-          ? `There's no codespace where agents may work for ${agent.login} to start in. Its person can make one, or let agents work in one they have`
-          : `Agents may work in none of your codespaces now. Press Let agents work here on ${picked.name}'s page, and start ${agent.login} again`,
-    });
-  if (!picked.picked && picked.why === "not-allowed") {
-    // Said so it can be passed on in a sentence: whose computer, who adds, and whom.
-    const { name, owner } = picked;
-    const adder = owner ?? "whoever registered it";
-    throw new HttpError({
-      status: 422,
-      type: "not-allowed",
-      message:
-        `${name} is ${owner === null ? "a computer whose" : owner + "'s computer, whose"} list doesn't have ` +
-        `${by.login} on it. Ask ${adder} to add ${by.login} on ${name}'s page`,
-    });
+  if (!picked.picked) {
+    if (picked.why === "live") throw busy();
+    throw PickRefused.refused(picked, agent.login, by.login, runner);
   }
-  if (!picked.picked && picked.why === "no-container")
-    throw new HttpError({
-      status: 422,
-      type: "no-container",
-      message:
-        picked.because === "off"
-          ? "This githost doesn't run agents in its own containers. Start it on a computer instead"
-          : picked.because === "not-chosen"
-            ? SecretNames.notForAgent(picked.secret)
-            : "There's no Claude credential for this agent to run on in githost's containers: " +
-              (picked.ownerType === "Organization"
-                ? "an owner of " + picked.owner
-                : picked.owner) +
-              " can set ANTHROPIC_API_KEY as a Codespaces secret of " +
-              picked.owner,
-    });
-  if (!picked.picked && picked.why === "ambiguous")
-    throw new HttpError({
-      status: 422,
-      type: "ambiguous-runner",
-      message: `More than one of this agent's owner's computers is named ${picked.name}: name one by its id (${picked.ids.join(", ")})`,
-    });
-  if (!picked.picked && runner !== null)
-    throw new HttpError({
-      status: 422,
-      type: "no-runner",
-      message:
-        "There's no runner of this agent's owner by that id or name" +
-        (picked.why !== "unknown"
-          ? ""
-          : picked.runners.length === 0
-            ? `, and none ${by.login} may start agents on`
-            : `. Those ${by.login} may start agents on: ` +
-              picked.runners.map((r) => `${r.name} (${r.id})`).join(", ")),
-    });
-  if (!picked.picked)
-    throw new HttpError({
-      status: 422,
-      type: "no-runner",
-      message:
-        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on: Add a computer, in Settings",
-    });
-  const { id, container } = picked;
+  const { id, container, stoppedIn } = picked;
+  const at = { id, container, stoppedIn };
   // On another computer than its conversation's, which is offline, or back on githost, its computer
   // removed: said on the session as a start on githost for want of a computer is (githost#237).
   const moved = picked.moved === undefined ? {} : { overflowed: picked.moved };
   const onGithost: Session.On = { kind: "githost", name: null, others: [] };
-  if (container !== null) return { id, container, on: onGithost, ...moved };
+  if (container !== null) return { ...at, on: onGithost, ...moved };
   // A codespace's name is its person's alone to hear (program#474).
   const codespace = picked.kind === "codespace";
   const on: Session.On = {
@@ -3916,47 +3886,49 @@ async function pickRunner(
   };
   if (picked.overflows === true) {
     const short = await shortOf(access, id);
-    if (short === undefined) return { id, container, on, ...moved };
-    if (
-      short === "signing-in" ||
-      (cannotStartOf(short) !== null && ask.resumes === id)
-    )
-      return { id, container, waits: short, on };
+    if (short === undefined) return { ...at, on, ...moved };
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
       { agentId: agent.accountId, by: by.id, runner: Runner.CONTAINER_RUNNER },
     );
-    // Its credential gone meanwhile: it waits for the computer.
-    return there.picked
-      ? {
-          id: there.id,
-          container: there.container,
-          overflowed: short,
-          on: onGithost,
-        }
-      : { id, container, waits: short, on };
+    // No credential kept for it: it waits for the computer.
+    if (!there.picked) return { ...at, waits: short, on };
+    // Its conversation is there, and moving would cost it that: it waits, and a start that names githost goes now.
+    if (short === "signing-in" || (short !== "offline" && ask.resumes === id))
+      return {
+        ...at,
+        waits: short,
+        on: {
+          ...on,
+          others: [...on.others, { name: "githost", kind: "githost" }],
+        },
+      };
+    return {
+      id: there.id,
+      container: there.container,
+      stoppedIn,
+      overflowed: short,
+      on: onGithost,
+    };
   }
+  // Asleep, a limit for the month keeps it so, and what its person would do there waits for that (githost#163).
+  if (
+    picked.asleep === true &&
+    picked.waits !== "stopped" &&
+    (await MachineLimitOps.isReached(context, agent.ownerId, access.rid))
+  )
+    return { ...at, waits: "limit", on, ...moved };
   // In its person's codespaces, what it waits for there; one asleep is waking for it, not off.
   if (picked.waits !== undefined)
-    return { id, container, waits: picked.waits, on, ...moved };
-  if (picked.wakes !== undefined) return { id, container, on, ...moved };
-  if (!picked.online) return { id, container, waits: "offline", on };
+    return { ...at, waits: picked.waits, on, ...moved };
+  if (picked.wakes !== undefined) return { ...at, on, ...moved };
+  if (!picked.online) return { ...at, waits: "offline", on };
   if (picked.cannotStart !== null)
-    return { id, container, waits: picked.cannotStart, on };
+    return { ...at, waits: picked.cannotStart, on };
   return picked.live >= picked.capacity
-    ? { id, container, waits: "full", on }
-    : { id, container, on, ...moved };
-}
-
-/** Where a person chose an agent runs, after "runs". */
-function placeWords(place: Place.Place, computer: string | null): string {
-  const on = "on " + (computer ?? "its owner's computers");
-  if (place === "githost") return "on githost";
-  if (place === "codespaces") return "in its person's codespaces";
-  return place === "computer"
-    ? on
-    : `${on}, or on githost when that's off, full or can't start agents`;
+    ? { ...at, waits: "full", on }
+    : { ...at, on, ...moved };
 }
 
 /** Why a computer can't take a start now, as its own queue says (1 call); undefined when it can. */
@@ -4006,6 +3978,7 @@ async function stopAgent(
   const open = SessionSql.selectOpen(context.sql, agent.accountId);
   // Past the hour (its tokens are done), it's ended here, as when the runner has nothing to stop.
   const overdue = open !== undefined && Session.isOverdue(open, now);
+  access.admitted.reason ??= reasonOf(params.why);
   const changed = AuditActs.byCaller(access, now, () => {
     const stopped = StopOps.putStop(context, by, params.why, now);
     const stopping = open !== undefined && open.state !== "stopping";
@@ -4056,6 +4029,28 @@ const savesThere = (context: Account.Context, session: Session.Val): boolean =>
   context.entity.retiredAt !== null &&
   context.entity.revokedAt === null &&
   session.place === "codespace";
+
+const UNSAVED_WHY =
+  "retired; its machine didn't say it saved what it hadn't pushed";
+
+const SAVING_WHY = "retired; what it hadn't pushed is being saved";
+
+/** Whether something `last` had may never have been pushed: it ran, and its end named nothing it saved, or a failure. */
+const leftUnsaved = (last: Session.Val): boolean =>
+  last.state === "ended" &&
+  last.nativeId !== null &&
+  (last.kept === null || last.kept.some((k) => k.result === "failed"));
+
+/** In the caller's transaction: a retired agent's work on githost's own machine is saved, or won't be (reclaimFolder). */
+function endSaving(
+  context: Account.Context,
+  session: Session.Ref,
+  why: string,
+  now: number,
+): void {
+  SessionSql.clearRetiredWork(context.sql, session, why);
+  endSeals(context, now);
+}
 
 const OVERDUE_WHY =
   "stopped; its runner didn't finish stopping within the hour";
@@ -4395,7 +4390,7 @@ async function tellStop(
         Date.now(),
         retired ? "retired" : agent.revokedAt !== null ? "revoked" : "stopped",
       );
-      if (retired) reclaimFolder(context, { login: message.by });
+      if (retired) reclaimFolder(context, { login: message.by }, Date.now());
     });
     return;
   }
@@ -4466,29 +4461,41 @@ async function tellStop(
 /**
  * Retired with no session open (stopEnded found none): the runner of its newest session on one still
  * holds its folder, so that runner is told from the agent's queue (session/retire). Call it in the retire's
- * transaction.
+ * transaction. True when that session ended on githost's own machine with its work unsaved, as a stop while it slept
+ * leaves it (repo's jobs-ops.ts enqueue): its token then stands again for an hour to save it, and the agent stands
+ * stopped (githost#780). In a codespace the work waits for its next start instead.
  */
 function reclaimFolder(
   context: Account.Context,
   by: { readonly login: string | undefined },
-): void {
+  now: number,
+): boolean {
   const last = SessionSql.selectNewestOnRunner(
     context.sql,
     context.entity.accountId,
   );
-  if (last === undefined) return;
-  // Its last end left some of it only there.
-  if (
-    savesThere(context, last) &&
-    last.state === "ended" &&
-    last.kept?.some((k) => k.result === "failed") === true
-  )
+  if (last === undefined) return false;
+  const unsaved = context.entity.revokedAt === null && leftUnsaved(last);
+  const saving = unsaved && last.place === "githost";
+  if (unsaved && savesThere(context, last))
     SessionSql.setRetiredWork(context.sql, last, "later", SAVES_LATER_WHY);
+  if (saving) {
+    SessionSql.setRetiredWork(context.sql, last, "later", SAVING_WHY);
+    QueueSql.enqueue(
+      context.sql,
+      { type: "session/retire", session: last.id, over: true },
+      {
+        priority: Queue.PRIORITY_FOREGROUND,
+        scheduled: now + Session.LAST_HOUR_MS,
+      },
+    );
+  }
   QueueSql.enqueue(
     context.sql,
     { type: "session/retire", session: last.id, by: by.login },
     { priority: Queue.PRIORITY_FOREGROUND },
   );
+  return saving;
 }
 
 /**
@@ -4502,6 +4509,7 @@ async function tellRetire(
   message: {
     readonly session: string;
     readonly by?: string | undefined;
+    readonly over?: boolean | undefined;
     readonly attempt?: number | undefined;
   },
 ): Promise<void> {
@@ -4511,6 +4519,14 @@ async function tellRetire(
     id: message.session,
   });
   if (session === undefined || agent.retiredAt === null) return;
+  const saving = session.place === "githost" && session.retiredWork === "later";
+  if (message.over === true) {
+    if (saving)
+      context.storage.transactionSync(() => {
+        endSaving(context, session, UNSAVED_WHY, Date.now());
+      });
+    return;
+  }
   let done: boolean;
   try {
     const queue = await runnerQueueAccess(
@@ -4535,7 +4551,11 @@ async function tellRetire(
   } catch (error) {
     done = isFinalRefusal(error);
     // Its codespace is gone, and what was only there with it. Refused for anything else, the work is there still.
-    if (done && session.retiredWork === "later")
+    if (done && saving)
+      context.storage.transactionSync(() => {
+        endSaving(context, session, UNSAVED_WHY, Date.now());
+      });
+    else if (done && session.retiredWork === "later")
       context.storage.transactionSync(() => {
         if (error instanceof HttpError && error.type === "revoked")
           SessionSql.setRetiredWork(
@@ -5267,22 +5287,30 @@ async function theirCodespace(
 }
 
 /**
- * The 409 `starting` for a machine that's starting, with `codespace` when it waits in a codespace of
- * `by`'s own (theirCodespace, 1). A response rather than a thrown error, since a thrown one's body carries
- * only its type and message to the page.
+ * The 409 `starting` for a machine that's starting, with `held` when something holds the start, as `by` may read
+ * it (heldOf). A response rather than a thrown error, since a thrown one's body carries only its type and message
+ * to the page.
  */
-async function startingIn(
-  access: Account.ContextAccess,
+function startingFor(
+  context: Account.Context,
   by: number,
-  agent: ReturnType<typeof refreshAgent>,
   live: Session.Val,
-): Promise<Response> {
-  const held = await theirCodespace(access, by, agent, live);
+): Response {
+  const held = heldOf(context, live, by);
   return Response.json(
     {
       type: "starting",
       message: "It's starting, and its machine opens once it runs",
-      ...(held === undefined ? {} : { codespace: held }),
+      ...(held === null
+        ? {}
+        : {
+            held: {
+              on: held.on,
+              reason: held.reason,
+              mine: held.person === by,
+              machine: held.machine,
+            } satisfies Session.MachineHeld,
+          }),
     },
     { status: 409 },
   );
@@ -5366,8 +5394,7 @@ async function carryMachine(
   // Running, or asleep with its machine woken for a visit (wakeMachine): the container answers which.
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   // Starting, or held until it may stand by: not asleep, so a page mustn't offer to wake it.
-  if (live?.state === "starting")
-    return await startingIn(access, by, agent, live);
+  if (live?.state === "starting") return startingFor(context, by, live);
   // No session at all, or one ending: there's no machine to wake, and a page that offered Wake would wake
   // nothing (program#474, 1452). Its machine comes with a session.
   if (
@@ -5409,7 +5436,6 @@ async function carryMachine(
           codespace: {
             name: theirs.name,
             displayName: theirs.displayName,
-            held: null,
           },
         },
         { status: 409 },
@@ -5996,7 +6022,7 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
             machine: Machine.onMachine(live.runner),
           },
     halted: StopOps.markOf(context) !== undefined,
-    held: sees ? heldOf(access, live) : null,
+    held: sees ? heldOf(context, live, personAsking(access)) : null,
     exhausted:
       (await BudgetSpendOps.standing(context, access.rid)).spentAt !== null,
     manage: AccountOps.isPersonOwner(access) || chain.includes(viewer.id),
@@ -6071,28 +6097,34 @@ async function listSessions(
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
     yourLogin: nextOnTheirLogin(access),
-    held: heldOf(access, open),
+    held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
     next,
   };
 }
 
+/** The person asking, by account id; undefined for an agent, or nobody. */
+const personAsking = (access: Account.ContextAccess): number | undefined => {
+  const principal = AccountOps.principalOf(access);
+  return principal?.kind === "user" ? principal.id : undefined;
+};
+
 /**
- * What its starting or asleep session waits on its person for (program#474), as a reader of its sessions may see
- * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R). Its
- * organization's computer is nobody's in particular, so it's named to them all (githost#763; 1 R more).
+ * What its starting or asleep session waits on its person for (program#474), as `viewer`, who may read its
+ * sessions or open its machine, may see it: which codespace or computer only to that person, whose machine
+ * it is to anyone else (1 R). Its organization's computer is nobody's in particular, so it's named to them
+ * all (githost#763; 1 R more).
  */
 function heldOf(
-  access: Account.ContextAccess,
+  context: Account.Context,
   open: Session.Val | undefined,
+  viewer: number | undefined,
 ): Session.ListHeld | null {
-  const { context } = access;
   const agent = context.entity;
   if (agent.type !== "Bot") return null;
   const ask = heldAskOf(context, open);
   if (ask === null) return null;
-  const principal = AccountOps.principalOf(access);
-  const theirs = principal?.kind === "user" && principal.id === ask.account;
+  const theirs = viewer === ask.account;
   // Its owner's, and its owner isn't the person it answers to: an organization's.
   const shared =
     ask.on === "computer" &&
@@ -6201,6 +6233,7 @@ async function sessionToken(
   if (Session.mayHoldToken(agent, row, now))
     return await CredentialOps.mintSessionToken(context, { session, now });
   return row.retiredWork === "later" &&
+    row.place === "codespace" &&
     agent.retiredAt !== null &&
     agent.revokedAt === null
     ? await saveToken(access, agent, row)
@@ -7721,6 +7754,12 @@ function noteSaved(
     SessionSql.setKept(sql, session, body.kept);
   const work = Inbound.retiredWorkOf(body.work);
   if (work === undefined) return;
+  // On githost's own machine: whatever came of it, that was its try (reclaimFolder).
+  if (session.place === "githost") {
+    if (session.retiredWork === "later")
+      endSaving(context, session, body.why ?? "retired", now);
+    return;
+  }
   const waited = session.retiredWork === "later";
   if (work === "later") {
     if (!savesThere(context, session)) return;
@@ -8196,6 +8235,7 @@ async function goOnAfterStop(
     context,
     caller: { kind: "anonymous" },
     rid,
+    admitted: { onlyAsAdmin: false, reason: undefined },
   };
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };
@@ -8426,7 +8466,7 @@ async function covered(
 /**
  * POST /session/heard with `gaveUp`: its Inbox woke it for what waits as often as it tries, and nothing
  * took it (githost#280). Asleep again after each, it was never up long enough to be marked unheard
- * (lookUnheard), so its page would say it's done for now, and nobody would know. It's asleep as one that
+ * (lookUnheard), so its page would say it's resting, and nobody would know. It's asleep as one that
  * never answered (causes.ts `unanswered`), and whoever made it hears (1). Not where its sleep has a reason of
  * its own, which was said already, nor while a wake for it is still on its way.
  * `at`: when its Inbox gave up.
@@ -8475,7 +8515,8 @@ const NEVER_TOOK =
  * POST /session/heard (the wake consumer, a took): something takes its deliveries again. The take's
  * time is kept, so a wake from before it, delivered after it, marks nothing; its live session is no
  * longer unheard. A session on a person's own machine has no runner to say whether it's there, so
- * this does: gone, it's asleep; taking again, it's running.
+ * this does: gone, it's asleep; its own window taking again, it's running. Something else of the agent's that
+ * takes, such as a window whose session hasn't begun, says nothing of that one.
  */
 function sessionHeard(
   access: Account.ContextAccess,
@@ -8502,7 +8543,8 @@ function sessionHeard(
     }
     SessionSql.noteHeard(context.sql, accountId, body.at);
     if (live === undefined) return;
-    const back = asleepOnMachine(live) && live.since <= body.at;
+    const back =
+      body.window === true && asleepOnMachine(live) && live.since <= body.at;
     // Its machine back from a nap records nothing, as a runner's plain wake doesn't: the timeline is
     // for what someone did, and "resumed" is a person picking the conversation up (beginOnMachine).
     if (back) SessionSql.move(context.sql, live, "running", Date.now(), {});
@@ -8901,7 +8943,7 @@ const isFinalRefusal = (error: unknown): boolean =>
 /**
  * The session/listed message, at the agent: tell its owner its compact state and the computer its live
  * session is on (computerOf), as they stand when this runs (1), for the owner's RunnerPlacement alone: its
- * state for the owner's lists is the home Tenant's (account/run, account/spend, account/grant). Must
+ * state for the owner's lists is the home Tenant's (account/run, account/spend, account/standing). Must
  * not be lost: the listed mark stays set until the owner has the generation
  * this told, so a push that fails stays pending. The mark clears only when the PUT landed (or was
  * refused for good, as a 404 for an owner that doesn't list it) and the generation is still the one

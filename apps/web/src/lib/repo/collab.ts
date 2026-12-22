@@ -6,6 +6,7 @@
 // Every call here is one subrequest, spent on the page's budget as it's made, and carries the
 // viewer's seal through services.withSeal.
 
+import { agentWaits, type AgentWaits } from "@githost/lib/causes";
 import {
   MAX_LOOKUP,
   accountsByIdsQuery,
@@ -140,7 +141,11 @@ export async function peopleStanding(
         owner: x.owner,
         ownerType: x.owner_type,
         placeholder: x.placeholder === 1,
-        stopped: x.stopped === 1,
+        waits: agentWaits({
+          retired: x.retired_at !== null,
+          revoked: x.revoked === 1,
+          stopped: x.stopped === 1,
+        }),
       });
       if (x.revoked === 1) revoked.add(x.id);
     } else {
@@ -160,8 +165,8 @@ interface NamedAgent {
   readonly ownerType: "User" | "Organization";
   /** An imported identity (the directory's placeholder): its bylines read "imported". */
   readonly placeholder: boolean;
-  /** Someone stopped it: it reads nothing until it's started again. */
-  readonly stopped?: boolean | undefined;
+  /** Why it reads nothing now: it's stopped, retired or revoked. */
+  readonly waits?: AgentWaits | undefined;
 }
 /** Who a page's ids name, as userOf reads them. */
 export interface Names {
@@ -183,7 +188,7 @@ export function userOf(named: Names, id: number): User {
       type: "Bot",
       agent_owner: { login: g.owner, type: g.ownerType },
       ...(g.placeholder ? { imported: true as const } : {}),
-      ...(g.stopped === true ? { stopped: true as const } : {}),
+      ...(g.waits === undefined ? {} : { waits: g.waits }),
     };
   // A CI job's token or githost's own checks: names with no row in the directory.
   const bot = builtinBot(id);
@@ -729,7 +734,7 @@ export function commentOf(
               agent: agent.login,
               at: m.heard === null ? null : iso(m.heard.at),
               session: m.heard?.session ?? null,
-              ...(agent.stopped === true ? { stopped: true as const } : {}),
+              ...(agent.waits === undefined ? {} : { waits: agent.waits }),
             };
           }),
         }),
@@ -1277,20 +1282,21 @@ export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
       ...(review.hint === null ? {} : { hint: review.hint }),
     };
   // Applying a suggestion commits onto the head branch (repo's POST /pulls/:n/suggestions, which
-  // asks the viewer may push it): offered on an open pull whose head is here, to its author and
-  // to writers.
+  // asks the viewer may push it): offered on an open pull to its author, and to writers when its head
+  // is here. One in a fork is the fork's to allow.
   const open = p.issue.state === "open" && p.merged === null;
   const headHere = p.head.repoId === p.repoId;
   const writer =
     v.role === "write" || v.role === "maintain" || v.role === "admin";
   const author = v.account !== null && v.account === p.issue.author.accountId;
-  out.can_apply_suggestion = open && headHere && (writer || author);
+  out.can_apply_suggestion =
+    open && p.head.goneAt === null && (author || (headHere && writer));
   if (!out.can_apply_suggestion)
     reasons.can_apply_suggestion = {
       reason: !open
         ? "Suggestions apply only to an open pull request."
         : !headHere
-          ? "This pull request's branch is in another repository: apply the change there."
+          ? "This pull request's branch is in a fork, so its author applies suggestions."
           : "Only the author and people with write access can apply suggestions.",
     };
   // Resolving a thread is the Repo's to allow its author and writers (pulls-ops resolveThread).

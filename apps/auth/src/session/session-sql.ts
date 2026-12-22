@@ -1128,6 +1128,20 @@ function setRetiredWork(
   );
 }
 
+/** Nothing is asked of the retired agent's work any more: why is how it came out. */
+function clearRetiredWork(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  why: string,
+): void {
+  sql.exec(
+    "UPDATE Session SET retiredWork = NULL, endedWhy = ? WHERE accountId = ? AND id = ? AND state = 'ended'",
+    why,
+    ref.accountId,
+    ref.id,
+  );
+}
+
 /** What became of its work, as its runner said it after it had ended. */
 function setKept(
   sql: SqlStorage,
@@ -2302,6 +2316,7 @@ export {
   advanceMoveSeq,
   setKept,
   setRetiredWork,
+  clearRetiredWork,
   clearGuide,
   clearListed,
   clearWoken,

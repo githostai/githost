@@ -15,6 +15,8 @@ import * as DeletedIssuesOps from "../deleted-issues/deleted-issues-ops.ts";
 import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import type * as DeletedIssues from "../deleted-issues/deleted-issues.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
+import * as AccessSetOps from "../reach/access-set-ops.ts";
+import * as AccessSetSql from "../reach/access-set-sql.ts";
 import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as ReachInvitedOps from "../reach/reach-invited-ops.ts";
@@ -132,21 +134,25 @@ function tellDeletion(context: Tenant.Context, after: number): void {
 }
 
 /**
- * An agent homed here retired: each organization it's a member of is told, in the caller's
- * transaction, so none of them lists it any more. Only its home hears of a retirement itself.
+ * An agent here retired, for good: every other Tenant it has a place at is told, a member's or a role on one
+ * repository alike, in the caller's transaction.
  */
 function retired(
   context: Tenant.Context,
   accountId: number,
   now: number,
 ): void {
-  for (const org of ViewsSql.selectMemberSources(context.sql, accountId)) {
-    ViewsSql.append(context.sql, org, { kind: "retired", accountId });
-    scheduleDelivery(context, org, now, 0);
+  for (const at of AccessSetSql.tenantsOf(context.sql, accountId)) {
+    if (at === context.entity.tenantId) continue;
+    ViewsSql.append(context.sql, at, { kind: "retired", accountId });
+    scheduleDelivery(context, at, now, 0);
   }
 }
 
-/** A member agent's home says it retired: it leaves the members and teams here. */
+/**
+ * An agent's home says it retired: it leaves the members and teams here, and its rows on this owner's
+ * repositories follow in a step of their own, so a batch of these stays small.
+ */
 function leftByRetiring(
   context: Tenant.Context,
   accountId: number,
@@ -154,6 +160,7 @@ function leftByRetiring(
 ): void {
   if (!isAgentId(accountId) || homeOf(context, accountId) !== from) return;
   const now = Date.now();
+  AccessSetOps.retiredElsewhere(context, accountId, now);
   // As its home's own leaving is (ingest's account/retired): in an act, which reach's triggers ask of
   // every write to members.
   const left = AuditActs.following(context, now, "retired", () =>
@@ -1081,6 +1088,46 @@ function agentRepos(
 }
 
 /**
+ * `GET /views/writes`: where an agent homed here may write, as far as this home knows (Views.Writes). Its own rows
+ * here, "all of" among them, and its grants elsewhere: "all of" is only ever its own home's (ReachOps.putAgentAll), so
+ * none is missing. Its person's cap isn't read, as each repository is asked. Elsewhere, an agent an agent made works on
+ * the grants of the one above it that a person made, as in agentRepos. No calls.
+ */
+function agentWrites(
+  context: Tenant.Context,
+  accountId: number,
+  among: readonly number[],
+): Views.Writes {
+  const { sql } = context;
+  const write = ReachSql.rankOf("write");
+  const grantedId = MadeOps.of(context, accountId)?.anchorId ?? accountId;
+  const writes = (ids: readonly number[]): number[] => [
+    ...ReachSql.rankedRepos(sql, accountId, [], null, ids, 0, null, ids.length)
+      .filter((r) => r.rank >= write)
+      .map((r) => r.repoId),
+    ...ViewsSql.selectGrants(sql, grantedId, 0, null, ids.length, false, ids)
+      .filter((g) => ReachSql.rankOf(g.role) >= write)
+      .map((g) => g.repoId),
+  ];
+  const every = ReachSql.heldAll(sql, accountId) >= write;
+  const own = ViewsSql.selectOwnRows(
+    sql,
+    accountId,
+    grantedId,
+    Views.WRITES_LOOKED,
+  );
+  const all = [...new Set(writes(own))].sort((a, b) => a - b);
+  return {
+    among: among.length === 0 ? [] : writes(among),
+    first: all.slice(0, Views.WRITES_NAMED),
+    several:
+      every ||
+      all.length > Views.WRITES_NAMED ||
+      own.length === Views.WRITES_LOOKED,
+  };
+}
+
+/**
  * `GET /views/public`: where an agent's public work is, the repository it acted in last first. Chosen among
  * the public ones alone, so what it does in private, or takes back, changes nothing here. No calls.
  */
@@ -1116,6 +1163,7 @@ export {
   grantChanged,
   invited,
   parseItem,
+  agentWrites,
   publicWorked,
   receive,
   received,

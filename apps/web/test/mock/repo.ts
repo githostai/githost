@@ -392,6 +392,18 @@ function code(action: string, p: Record<string, unknown>): Response {
         totalFiles: pullDiff.length,
       });
     case "history":
+      // The page that runs is ada's agent's own work: pushed and written by it.
+      if (path === "tally.html")
+        return answered({
+          commits: commits.slice(0, 1).map((c) => ({
+            ...c,
+            pushedBy: { ...c.pushedBy, agent: "ada/builder-1" },
+            provenance: provenance("ada/builder-1"),
+            came: { kind: "own" },
+          })),
+          next: null,
+          scanned: 3,
+        });
       return answered({ commits: commits.slice(0, 1), next: null, scanned: 3 });
     case "commit": {
       const c = commits.find((x) => x.oid === p.oid);
@@ -1486,6 +1498,13 @@ export default {
         : legacyCode(action, body.params);
     if (body.repo.owner !== "acceptance" || body.repo.name !== "atlas")
       return json({ refused: "not-found", message: "repository not found" });
+    // The test's switch for atlas's code (`__fail` on the object "code"): an answer this many ms late, or a
+    // status under 600 (githost#796).
+    const told = FAILING.get(`code POST /code/${action}`);
+    if (told !== undefined && told >= 600)
+      await new Promise((r) => setTimeout(r, told));
+    else if (told !== undefined)
+      return json({ type: "unavailable", message: "Failing, as asked" }, told);
     if (action === "archive") return archive(body.params);
     return action === "blob" ? blob(body.params) : code(action, body.params);
   },
@@ -2515,9 +2534,11 @@ export class RepoDomain {
   /** Which repository this object is: `r7` is atlas, `r8` empty-repo (no refs, no collab), `r9`
    * hopper's private diary, which refuses the viewer as a stranger's private repository does. */
   readonly atlas: boolean;
-  readonly empty: boolean;
+  empty: boolean;
   readonly hidden: boolean;
   readonly notes: boolean;
+  /** `r15` is acceptance/tides, `r16` hopper's private letters: they don't answer, until told to (`__answer`). */
+  silent: boolean;
   /** `r13` is legacy, its history pushed in one go. */
   readonly legacy: boolean;
   /** `r11` is ada's deleted old-notes, `r12` the org's deleted retired. */
@@ -2527,11 +2548,19 @@ export class RepoDomain {
     this.empty = ctx.id.name === "r8";
     this.hidden = ctx.id.name === "r9";
     this.notes = ctx.id.name === "r10";
+    this.silent = ctx.id.name === "r15" || ctx.id.name === "r16";
     this.legacy = ctx.id.name === "r13";
     this.deleted =
       ctx.id.name === "r11" || ctx.id.name === "r12" ? ctx.id.name : null;
   }
   async fetch(request: Request): Promise<Response> {
+    // The test's switch: it answers again, as an empty repository.
+    if (new URL(request.url).pathname === "/__answer") {
+      this.silent = false;
+      this.empty = true;
+      return new Response(null, { status: 204 });
+    }
+    if (this.silent) return new Promise((r) => setTimeout(r, 60_000));
     if (this.hidden)
       return json({ type: "not-found", message: "Not Found" }, 404);
     if (this.empty) return emptyRepo(request);
@@ -2540,6 +2569,16 @@ export class RepoDomain {
     // A deleted repository answers only its restore and its purge: old-notes comes back, or goes
     // for good; retired's delete is still settling, and as an org's it's refused to an administrator
     // who isn't an owner.
+    if (
+      this.deleted !== null &&
+      new URL(request.url).pathname === "/forks/going"
+    )
+      return json({
+        count: 0,
+        more: false,
+        first: [],
+        visibility: this.deleted === "r11" ? "public" : "private",
+      });
     if (this.deleted !== null && new URL(request.url).pathname === "/purge")
       return request.method !== "POST"
         ? json({ type: "not-found", message: "Not Found" }, 404)
@@ -4423,6 +4462,30 @@ const SPOKEN: readonly Listing.Listed[] = [
       machineName: null,
     },
   }),
+  // Asleep since Claude refused the key it runs on: a new one wakes it (githost#470).
+  teamRow(2 ** 40 + 41, "tide-reader", 0, {
+    saidAt: now - 96 * H,
+    run: {
+      state: "asleep",
+      since: now - 4 * H,
+      session: "s6",
+      resting: null,
+      cause: "key-refused",
+      last: null,
+    },
+    incident: {
+      cause: "key-refused",
+      about: `account:${String(2 ** 40 + 41)}`,
+      since: now - 4 * H,
+      until: null,
+    },
+    status: {
+      id: 9,
+      text: "Reading the tide tables.",
+      issue: null,
+      at: now - 96 * H,
+    },
+  }),
 ];
 
 /**
@@ -4984,6 +5047,15 @@ const TENANTS: Record<
             refs: null,
             paths: null,
           },
+          // old-scribe, retired: its last session is still saving its work.
+          {
+            accountId: 1_099_511_627_816,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            refs: null,
+            paths: null,
+            saving: true,
+          },
           {
             accountId: SCOUT,
             role: "write",
@@ -5032,7 +5104,22 @@ const TENANTS: Record<
         next: null,
         trimmed: false,
       };
-      if (url.pathname === "/reach/people") return json(answer);
+      // Where the reader's own role comes from, on the direct list alone: ada's an owner, and builder-1
+      // stands in for somebody a team lets in.
+      if (url.pathname === "/reach/people")
+        return json(
+          url.searchParams.get("affiliation") === "direct"
+            ? {
+                ...answer,
+                you: agent
+                  ? [
+                      { kind: "team", team: "core", role: "write" },
+                      { kind: "org", role: "read" },
+                    ]
+                  : [{ kind: "org", role: "admin" }],
+              }
+            : answer,
+        );
       // Members' groups: highest role first, people (ids under 2^40) before agents, all on one page.
       const asked = url.searchParams.get("role");
       const roles =
@@ -5062,6 +5149,16 @@ const TENANTS: Record<
     if (method === "GET" && url.pathname === "/audit")
       return json(auditPage(now));
     // The teams granted atlas: core, to write.
+    // Who gets access back with its deleted retired: Core, and every member.
+    if (method === "GET" && url.pathname === "/reach/repos/12/returning")
+      return json({
+        accounts: [],
+        teams: [{ slug: "core", name: "Core", role: "maintain" }],
+        base: "read",
+        all: 0,
+        invited: 0,
+        more: false,
+      });
     if (method === "GET" && url.pathname === "/reach/repos/7/teams")
       return json({
         teams: [
@@ -5301,6 +5398,22 @@ const TENANTS: Record<
   t101: (method, url, _body, agent) => {
     const blocked = blocksOf(method, url);
     if (blocked !== undefined) return blocked;
+    // Who gets access back with her deleted old-notes.
+    if (method === "GET" && url.pathname === "/reach/repos/11/returning")
+      return json({
+        accounts: [
+          { accountId: 102, role: "write" },
+          { accountId: SCOUT, role: "write" },
+          { accountId: 103, role: "read" },
+          // One the directory doesn't name.
+          { accountId: 99_999, role: "read" },
+        ],
+        teams: [],
+        base: null,
+        all: 2,
+        invited: 1,
+        more: false,
+      });
     // Her month's machine time, at Cloudflare's own prices (repo machine-time-ops.ts).
     if (
       method === "GET" &&
@@ -5356,6 +5469,7 @@ const TENANTS: Record<
             agents: 1,
             login: "ada",
             agent: "ledger-bot",
+            asleep: true,
           },
           {
             cause: "budget",
@@ -5365,6 +5479,7 @@ const TENANTS: Record<
             agents: 1,
             login: "ada/builder-1",
             agent: "scout",
+            asleep: true,
           },
         ],
         total: { incidents: 2, agents: 2 },
@@ -5558,6 +5673,20 @@ const TENANTS: Record<
         made: [],
       });
     }
+    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 40)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
+      });
     // ledger-bot's: ada asked, and it answered with what it needs from her.
     if (
       method === "GET" &&
@@ -5924,7 +6053,8 @@ export class TenantDomain {
   }
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    // The test's switch: {method, path, status}, a status of null putting the read back.
+    // The test's switch: {method, path, status}, a status of null putting the read back, and 0 leaving it
+    // unanswered; method ANY with path * is every read.
     if (url.pathname === "/__fail" && request.method === "PUT") {
       const b: unknown = await request.json();
       const { method, path, status } = b as {
@@ -5937,9 +6067,11 @@ export class TenantDomain {
       else FAILING.set(key, status);
       return new Response(null, { status: 204 });
     }
-    const failing = FAILING.get(
-      `${this.name} ${request.method} ${url.pathname}`,
-    );
+    const failing =
+      FAILING.get(`${this.name} ${request.method} ${url.pathname}`) ??
+      FAILING.get(`${this.name} ANY *`);
+    // 0: it doesn't answer (githost#787).
+    if (failing === 0) return new Promise((r) => setTimeout(r, 60_000));
     if (failing !== undefined)
       return json(
         {
@@ -5953,6 +6085,19 @@ export class TenantDomain {
         },
         failing,
       );
+    // Whom the reader is to an owner, and what of theirs they read: ada, everything of the org's and nothing
+    // of hopper's; a stranger, nothing.
+    if (request.method === "POST" && url.pathname === "/projects/standing") {
+      const { repos } = (await request.json()) as { repos: number[] };
+      const reads =
+        request.headers.get("authorization") !== null && this.name !== "t103";
+      return json({
+        standing: reads ? "member" : "outside",
+        readable: reads ? repos : [],
+        unasked: [],
+        cap: null,
+      });
+    }
     if (
       request.method === "GET" &&
       url.pathname === "/agents/home" &&
@@ -6268,6 +6413,7 @@ export class InboxDomain {
                 reason: "transcript_ask",
                 by: null,
                 mentions: [],
+                read: false,
               },
             ],
             more: false,
@@ -6288,6 +6434,7 @@ export class InboxDomain {
                 },
                 reason: "mention",
                 by: BUILDER,
+                read: true,
                 mentions: [
                   {
                     by: BUILDER,
@@ -6710,6 +6857,7 @@ function ownAuditPage(
     projects: [],
     repository: null,
     signIn: null,
+    reason: null,
     ...more,
     entry: {
       v: 1,
@@ -6952,6 +7100,7 @@ function auditPage(now: number): Audit.Page {
     seq,
     origin: null,
     signIn: null,
+    reason: null,
     names: [
       { id: 101, name: "ada" },
       { id: 103, name: "hopper" },

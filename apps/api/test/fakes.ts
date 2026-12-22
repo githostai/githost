@@ -21,6 +21,7 @@ import { CREDENTIAL_FIXTURES } from "@githost/auth/fixtures/credential";
 import { SESSION_FIXTURES } from "@githost/auth/fixtures/session";
 import type * as Credential from "@githost/auth/credential";
 import type { PitrAnswer } from "@githost/lib/pitr";
+import { REASON_HEADER } from "@githost/lib/reason";
 import { limitsOf, type Limiter } from "@githost/lib/limits";
 import type * as Pitr from "@githost/repo/pitr";
 import type * as Rate from "@githost/lib/ratelimit";
@@ -111,6 +112,8 @@ interface Sent {
   readonly method: string;
   readonly path: string;
   readonly authorization: string | null;
+  /** Why a site administrator does it, where the call says (githost#766). */
+  readonly reason?: string;
   readonly body: unknown;
 }
 
@@ -129,6 +132,9 @@ interface FakeInit {
   readonly headers?: unknown;
   readonly body?: unknown;
 }
+
+const reasonSent = (value: string | null): Pick<Sent, "reason"> =>
+  value === null ? {} : { reason: decodeURIComponent(value) };
 
 function headerOf(headers: unknown, name: string): string | null {
   if (typeof headers !== "object" || headers === null) return null;
@@ -174,6 +180,7 @@ function fakeStub(
         method: init?.method ?? "GET",
         path: url.pathname + url.search,
         authorization: headerOf(init?.headers, "Authorization"),
+        ...reasonSent(headerOf(init?.headers, REASON_HEADER)),
         body: text === null ? null : JSON.parse(text),
       };
       sent.push(s);
@@ -1010,6 +1017,8 @@ function fakeRepoPitr(s: Sent): Answer | undefined {
             : 0,
           version: 4,
           counters: { issue_numbers: 9 },
+          forks: { network: null, forks: [], heads: [], cut: false },
+          projects: { projects: [], autoAdds: [], cut: false },
         },
       } satisfies Pitr.Set,
     };
@@ -2393,8 +2402,17 @@ function fakeOrgPeople(s: Sent): Answer | undefined {
 async function fakeTenant(
   s: Sent,
   failures: { left: number },
-  granted: readonly number[] = [],
+  granted: readonly number[],
+  restoreNotes: { left: number },
 ): Promise<Answer> {
+  if (s.method === "POST" && s.path === "/audit/restores") {
+    if (restoreNotes.left === 0) return { status: 204, body: null };
+    restoreNotes.left -= 1;
+    return {
+      status: 503,
+      body: { type: "unavailable", message: "the Tenant is overloaded" },
+    };
+  }
   // What the owner's agents spent (Home, read 2): $3 today, $1 the day before; scout leads.
   if (s.method === "GET" && s.path.startsWith("/agents/spend?at="))
     return {
@@ -2427,6 +2445,7 @@ async function fakeTenant(
             since: Date.UTC(2026, 11, 17, 9),
             until: null,
             agents: 40,
+            asleep: null,
             login: "mona/scout",
           },
           {
@@ -2435,6 +2454,7 @@ async function fakeTenant(
             since: Date.UTC(2026, 11, 17, 10),
             until: Date.UTC(2026, 11, 17, 14),
             agents: 1,
+            asleep: true,
             login: null,
           },
         ],
@@ -3384,6 +3404,7 @@ async function fakeRepo(
             createdAt: 1_796_135_000_000,
           },
         ],
+        every: false,
         next: null,
       } satisfies Forks.List,
     };
@@ -3516,6 +3537,15 @@ async function fakeRepo(
     const paths = Array.isArray(edits)
       ? edits.map((e: unknown) => String(field(e, "path")))
       : [];
+    if (field(s.body, "branch") === "nowhere")
+      return {
+        status: 404,
+        body: {
+          type: "no-branch",
+          message:
+            "no branch nowhere: start it with from (a branch or commit to start at)",
+        },
+      };
     if (paths.includes("gone.md"))
       return {
         status: 409,
@@ -4849,6 +4879,24 @@ function fakeIssues(s: Sent): Answer | undefined {
         at: 1_700_000_000_000,
       } satisfies Issues.ReactionVal,
     };
+  // The one label there is is `bug`; `only` holds a save to a new one, or to one there is.
+  if (
+    s.method === "PUT" &&
+    s.path.startsWith("/labels/") &&
+    field(s.body, "only") === (s.path === "/labels/bug" ? "new" : "existing")
+  )
+    return s.path === "/labels/bug"
+      ? {
+          status: 422,
+          body: {
+            type: "validation",
+            message: "a label named bug exists",
+            errors: [
+              { resource: "Label", field: "name", code: "already_exists" },
+            ],
+          },
+        }
+      : { status: 404, body: { message: "label not found" } };
   if (s.method === "PUT" && s.path.startsWith("/labels/"))
     return {
       status: 200,
@@ -5355,6 +5403,8 @@ interface FakeOptions {
   readonly hidden?: boolean | undefined;
   /** How many grant calls the Tenant fails (503) before it answers. */
   readonly grantFailures?: number | undefined;
+  /** How many restores the Tenant fails to write down (503) before it does. */
+  readonly restoreNoteFailures?: number | undefined;
   /** Whether the credential was revoked since its seal was cached: POST /rate/charge answers 401. */
   readonly revoked?: boolean | undefined;
   /** What an Account's POST /rate/charge says: refused, by which limit, or not (null, the default). */
@@ -5644,6 +5694,7 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
   const known = Object.values(accounts);
   const log = options.log ?? [];
   const grantFailures = { left: options.grantFailures ?? 0 };
+  const restoreNotes = { left: options.restoreNoteFailures ?? 0 };
   // The acceptance org's members who made theirs public (fakeOrgReach): none to start.
   const shown = new Set<number>();
   return {
@@ -5743,7 +5794,8 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
                           (await fakeTenant(
                             s,
                             grantFailures,
-                            options.granted,
+                            options.granted ?? [],
+                            restoreNotes,
                           )))),
           ),
       },

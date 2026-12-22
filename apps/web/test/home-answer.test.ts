@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   answerOf,
+  troubleOf,
   troublesOf,
   usualOf,
   type Incident,
@@ -33,6 +34,7 @@ const incident = (
   since: "2026-12-18T06:00:00Z",
   until: by_itself ? "2026-12-18T22:00:00Z" : null,
   next: { act: by_itself ? "wait" : "restart", by_itself },
+  asleep: true,
   agents_count: n,
   agent: null,
   agents_url: "",
@@ -332,5 +334,77 @@ void test("failing branches are one clause beside what stopped agents, and a lat
   assert.equal(
     a.lead,
     "2 main branches are failing, 2 agents can't use their Claude login, and one is out of budget.",
+  );
+});
+
+void test("a refused key says what's true of the agents it stopped, and where a new one is saved", () => {
+  const said = (n: number, asleep: boolean | null, viewer: string) => {
+    const i = {
+      ...incident("key-refused", n),
+      asleep,
+      agent: n === 1 ? { login: "harbor/scout" } : null,
+    };
+    const [t] = troublesOf(stops([i]), viewer);
+    return [t?.title, t?.detail, t?.act];
+  };
+  const org = { kind: "key", org: "harbor" };
+  // Refused as it worked: it's asleep, and a new one wakes it (githost#470).
+  assert.deepEqual(said(1, true, "mara"), [
+    "Claude refused the key or sign-in of scout",
+    "Save a new one, and it goes on by itself.",
+    org,
+  ]);
+  assert.deepEqual(said(1, false, "mara"), [
+    "Claude refused the key or sign-in of scout",
+    "Save a new one, then start it again.",
+    org,
+  ]);
+  assert.deepEqual(said(3, true, "harbor"), [
+    "Claude refused the key or sign-in of 3 agents",
+    "Save a new one, and they go on by themselves.",
+    { kind: "key", org: null },
+  ]);
+  assert.equal(
+    said(2, null, "mara")[1],
+    "Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.",
+  );
+});
+
+void test("one that waits for the reader leads, and none is said to be free of it (githost#388)", () => {
+  const says = (names: string[], others: boolean, wrong: Incident[] = []) => {
+    const a = answerOf({
+      stops: stops(wrong),
+      spend: null,
+      troubles: troublesOf(stops(wrong), "ada"),
+      anyAgents: true,
+      waiting: { names, others },
+    });
+    return [a.lead, a.rest];
+  };
+  assert.deepEqual(says(["scout"], true), [
+    "scout is waiting for you.",
+    "None of the others is stuck.",
+  ]);
+  assert.deepEqual(says(["scout"], false), ["scout is waiting for you.", ""]);
+  assert.deepEqual(says(["scout", "lead"], false), [
+    "2 of your agents are waiting for you.",
+    "",
+  ]);
+  // What went wrong still comes first.
+  assert.equal(
+    says(["scout"], true, [incident("budget", 2)])[1],
+    "scout is waiting for you.",
+  );
+});
+
+void test("the one agent a cause stopped is named, whatever the cause (githost#470)", () => {
+  const one = {
+    ...incident("limit", 1),
+    agent: { login: "ada/scout" },
+  } as Incident;
+  assert.equal(troubleOf(one, "ada").title, "scout is out of Claude usage");
+  assert.equal(
+    troubleOf(incident("limit", 2), "ada").title,
+    "2 agents are out of Claude usage",
   );
 });

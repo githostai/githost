@@ -7,6 +7,7 @@
 import { NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
 import AgentStatus from "./AgentStatus.astro";
 import Icon from "../Icon.astro";
+import Follow from "../Follow.astro";
 import Pagination from "../Pagination.astro";
 import { causeOfMany, causeWords } from "@githost/auth/cause-words";
 import type { GoalActed } from "../../lib/account/goal-row";
@@ -69,23 +70,25 @@ interface Top {
   readonly cause: string;
   readonly agent: string | null;
   readonly agents: number;
+  /** Whether they're asleep or ended; undefined where some are each. */
+  readonly asleep: boolean | undefined;
 }
 // The stops are counted by what would put them right (whoever funds a budget, say), so one owner's
 // agents stopped by one cause can come as several: they're one line here. What a stop is about isn't
 // the agent that stopped, so the agent named is one on this page that says so.
 const tops = new Map<string, Top>();
-const add = (owner: string, cause: string, agents: number) => {
+const add = (owner: string, cause: string, agents: number, asleep: boolean | undefined) => {
   const key = `${owner.toLowerCase()} ${cause}`;
   const was = tops.get(key);
-  tops.set(key, { owner, cause: cause, agent: null, agents: (was?.agents ?? 0) + agents });
+  tops.set(key, { owner, cause: cause, agent: null, agents: (was?.agents ?? 0) + agents, asleep: was === undefined || was.asleep === asleep ? asleep : undefined });
 };
 if (stopped !== null) {
-  for (const x of stopped.stops) if (only === null || x.owner.toLowerCase() === only.toLowerCase()) add(x.owner, x.cause, x.agents);
+  for (const x of stopped.stops) if (only === null || x.owner.toLowerCase() === only.toLowerCase()) add(x.owner, x.cause, x.agents, x.asleep ?? undefined);
   // One out of budget with no stop counted for it yet joins here, from the newest page.
   const pageBroke = before === undefined ? rows.filter((r) => faultOf(r) === "budget") : [];
   for (const r of pageBroke) {
     const owner = ownerOf(r.login);
-    if (!tops.has(`${owner.toLowerCase()} budget`)) add(owner, "budget", pageBroke.filter((b) => ownerOf(b.login) === owner).length);
+    if (!tops.has(`${owner.toLowerCase()} budget`)) add(owner, "budget", pageBroke.filter((b) => ownerOf(b.login) === owner).length, undefined);
   }
 }
 const stops: Top[] = [...tops.values()]
@@ -120,6 +123,8 @@ const dayName = (at: number) => {
 // Each is said once, there, and not again under its day.
 // A goal it says is met, which they may answer, waits on them too (githost#681).
 const asking = before === undefined && selfId !== null ? rows.filter((r) => waitsOnYou(r, selfId) !== null).sort((x, y) => (waitsOnYou(x, selfId) ?? 0) - (waitsOnYou(y, selfId) ?? 0)) : [];
+/** One waits for the reader's word, or has it and hasn't gone on yet: the newest page keeps up while it's looked at (githost#746). */
+const following = before === undefined && called === null && rows.some((r) => r.trouble === null && ((selfId !== null && waitsOnYou(r, selfId) !== null) || r.wroteBack !== null));
 const days = byDay(rows.filter((r) => !asking.includes(r)), dayName);
 
 const unread = (page?.leftOut ?? []).filter((l) => l.reason === "unread").map((l) => l.owner);
@@ -134,7 +139,7 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
       {stops.slice(0, STOPS).map((x) => (
         <li>
           {/* The cause leads, so two lines read as two causes, not one group with two reasons (githost#681). */}
-          {upperFirst(x.agents > 1 ? causeOfMany(x.cause) : causeWords(x.cause))}:{" "}
+          {upperFirst(x.agents > 1 ? causeOfMany(x.cause, x.asleep) : causeWords(x.cause, undefined, x.asleep))}:{" "}
           {x.agent !== null ? <a href={agentHref(x.agent)}>{agentNamed(x.agent, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me).shown}</a> : <a href={stoppedHref(x.owner)}>{x.agents === 1 ? "an agent" : `${String(x.agents)} agents`}</a>}
           {x.agent !== null && x.agents > 1 && <> and <a href={stoppedHref(x.owner)}>{x.agents - 1} more</a></>}.
         </li>
@@ -149,6 +154,7 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
     {past.length > 0 && <>{and(past)}'s agents aren't in this list: {past.length === 1 ? "open it" : "open each"} above.</>}
   </p>
 )}
+<Follow on={following}>
 <Pagination label="Older statuses" newest={before !== undefined ? here({}) : undefined} older={page?.next != null ? here({ before: page.next }) : undefined}>
   {page === null ? (
     <div class="ags-failed" role="status">
@@ -162,8 +168,9 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
     <slot name="empty" />
   ) : (
     <>
+    <div class="ags-live" data-live-part="agents">
     {asking.length > 0 && (
-      <section aria-labelledby="day-asking">
+      <section aria-labelledby="day-asking" data-live-key="asking">
         <h2 id="day-asking" class="ags-day">Waiting for you</h2>
         <ol class="said-list">
           {asking.map((a) => <AgentStatus agent={a} viewer={self} selfId={selfId} askedIn={askedIn} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
@@ -171,16 +178,18 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
       </section>
     )}
     {days.map((d, i) => (
-      <section aria-labelledby={`day-${String(i)}`}>
+      <section aria-labelledby={`day-${String(i)}`} data-live-key={`day ${d.name ?? ""}`}>
         <h2 id={`day-${String(i)}`} class:list={["ags-day", { "sr-only": d.name === null && days.length === 1 }]}>{d.name ?? (days.length === 1 ? "Agents" : "Others")}</h2>
         <ol class="said-list">
           {d.rows.map((a) => <AgentStatus agent={a} viewer={self} selfId={selfId} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
         </ol>
       </section>
     ))}
+    </div>
     </>
   )}
 </Pagination>
+</Follow>
 <script>
   import { steerInPlace } from "../../lib/steer-in-place";
   steerInPlace();
@@ -190,6 +199,7 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
   .ags-stops > :global(.octicon) { flex: none; margin-top: 4px; color: var(--fg-danger); } /* spacing: sets it on the line beside it by eye */
   .ags-stops ul { list-style: none; margin: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
   .ags-stops a { font-weight: var(--fw-semibold); }
+  .ags-live { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
   .ags-day { margin: 0 0 var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
   /* A head over the sheet starts where its rows do: past its border, at its inset. On a phone the sheet meets the screen's edges, and the page's own padding is that inset. */
   @media (min-width: 40.0625rem) { .ags-day { padding-inline-start: var(--head-inset); } }

@@ -60,7 +60,8 @@ import {
   loginOf,
   mentionLogins,
   retiredIn,
-  stoppedIn,
+  waitsIn,
+  waitsOf,
   pageOf,
   positive,
   repoName,
@@ -260,14 +261,14 @@ function mentionedView(
     const login = loginOf(named, m.accountId);
     if (login === null) return [];
     const own = m.accountId === viewer.id;
+    const agent = named.agents.get(m.accountId);
+    const waits = agent === undefined ? undefined : waitsOf(agent);
     if (!all && !own && !login.toLowerCase().startsWith(mine)) return [];
     return [
       {
         login,
         heard_at: m.heard === null ? null : iso(m.heard.at),
-        ...(m.heard === null && named.agents.get(m.accountId)?.stopped === true
-          ? { stopped: true }
-          : {}),
+        ...(m.heard === null && waits !== undefined ? { waits } : {}),
         ...(m.heard === null || m.heard.session === null
           ? {}
           : { heard_in: m.heard.session }),
@@ -794,6 +795,8 @@ const issue: Tool = {
     const names = await resolve(ctx, r.owner, r.name, []);
     if (isResult(names)) return names;
     const repoId = names.repo.id;
+    // What's written between this read and the mark below hasn't been given: it stays unread.
+    const asOf = Date.now();
     const page = await ctx.call("repo", (token) =>
       IssuesClient.page(collab(ctx, token), repoId, number, {
         timelineFrom: from,
@@ -891,6 +894,7 @@ const issue: Tool = {
                   number,
                 },
               ],
+              asOf,
             },
           ),
         INBOX_PURPOSE,
@@ -1127,7 +1131,7 @@ const openIssue: Tool = {
     );
     const url = pageOf(ctx, names, opened.number, false);
     const gone = retiredIn(names, body, full);
-    const waiting = stoppedIn(names, body, full);
+    const waiting = waitsIn(names, body, full);
     // Its parent, once it's open: a refusal is said beside the issue, which stands.
     let parentRefused: string | undefined;
     if (parent !== undefined)
@@ -1700,7 +1704,7 @@ const comment: Tool = {
       }),
     );
     const gone = retiredIn(names, body, full);
-    const waiting = stoppedIn(names, body, full);
+    const waiting = waitsIn(names, body, full);
     return toolResult(
       false,
       {

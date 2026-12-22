@@ -16,6 +16,7 @@ import type {
   TreeCommits,
 } from "./api";
 import { alreadyFound } from "./already-found";
+import { readmeOrLate, type Late } from "./repo/front";
 import { ApiError } from "./api-error";
 import type { ListPage, Pull } from "./collab";
 import { refName } from "./format";
@@ -24,6 +25,7 @@ import { onRepo, people, pullIds, pullOf, type People } from "./repo/collab";
 import { forkOf, type ForkOf } from "./repo/forks";
 import type { FoundRepo } from "./repo/page";
 import { readRefs, type RefsCapped } from "./repo/read";
+import { throughOther, type PersonSource } from "./people";
 import { logEntryOf, logIds, readLog } from "./repo/ref-log";
 import type { Services } from "./services/request";
 
@@ -38,6 +40,8 @@ export interface Added {
   grants: Grant[];
   /** There are more than these. */
   more: boolean;
+  /** What lets the viewer in, when it isn't being added directly or owning it: a team, or being a member. */
+  through: PersonSource | undefined;
 }
 
 /** The side column's reads, as repo answers them, before the directory names their people. */
@@ -152,7 +156,11 @@ function addedOf(a: Tenant.Reach.PeopleAnswer, who: People): Added {
       x.at === y.at ? x.grant.name.localeCompare(y.grant.name) : x.at - y.at,
     )
     .map((x) => x.grant);
-  return { grants, more: a.next !== null };
+  return {
+    grants,
+    more: a.next !== null,
+    through: throughOther(a.you ?? []),
+  };
 }
 
 /** The side column as the pages draw it (RepoSide, RecentPushes, RepoPulls). */
@@ -196,7 +204,8 @@ export interface CodeHomeData {
   latestList: Commit[] | null;
   /** Each entry's last commit (null: not read, and the list shows sizes instead). */
   entryCommits: TreeCommits | null;
-  readme: Readme | null;
+  /** LATE when it took longer than the page waits: an island brings it (components/repo/LateFront.astro). */
+  readme: Readme | null | Late;
   /** What it was forked from and how the branch shown stands; null when it isn't a fork. */
   fork: ForkOf | null;
 }
@@ -227,23 +236,27 @@ export async function codeHomeData(
         return null;
       throw e;
     });
-  const data = await load(Astro, () =>
-    Promise.all([
+  const data = await load(Astro, () => {
+    const readme = empty ? null : code.readme(name, { ref: asked });
+    return Promise.all([
       // The repository is found: its side column failing is an error to try again, never "Not found".
       alreadyFound(Astro.locals.me !== null, "This repository's branches", () =>
         sideReads(s, found),
       ),
       empty ? null : orEmpty(code.tree(name, { ref: asked })),
       empty ? null : orEmpty(code.commits(name, { ref: asked, limit: 1 })),
-      // A ref without a README has none to show: null (code.readme says so).
-      empty ? null : code.readme(name, { ref: asked }),
+      // A ref without a README has none to show: null (code.readme says so). An island answers nobody
+      // signed out, so a stranger's page waits for it.
+      readme === null || Astro.locals.me === null
+        ? readme
+        : readmeOrLate(readme),
       // Each entry's last commit, one bounded engine walk; the list does without it if it fails.
       empty ? null : code.treeCommits(name, { ref: asked }).catch(() => null),
       alreadyFound(Astro.locals.me !== null, "Where this fork stands", () =>
         forkOf(s, found, branch === "" ? null : refName(branch)),
       ),
-    ]),
-  );
+    ]);
+  });
   if (data instanceof Response) return data;
   const [side, tree, latestList, readme, entryCommits, fork] = data;
   const who = await people(s, sideIds(side));

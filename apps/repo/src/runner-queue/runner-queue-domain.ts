@@ -20,6 +20,7 @@
 // - await the owner check (a Tenant read): after it, initContext re-reads the row.
 // - await the alarm's drain: one message at a time; requests interleave at its send.
 // - Every write runs in one transactionSync.
+import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { DurableObject } from "cloudflare:workers";
 import type {
   AlarmInvocationInfo,
@@ -28,10 +29,12 @@ import type {
 import { ALARM_BUDGETS } from "../routes.ts";
 import type { Env } from "../cloudflare.ts";
 import {
+  actsAsPerson,
   getAuthClaims,
   importIssuerKeys,
   type OpenedClaims,
 } from "@githost/lib/claims";
+import type { AgentFolders } from "@githost/lib/agent-folders";
 import { largerSize } from "@githost/lib/codespace-machines";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
@@ -42,7 +45,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type { WebSocket } from "@cloudflare/workers-types";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isService, matchRoute, requireAccepted } from "../route-guard.ts";
-import { readObject } from "../tenant/tenant-parse.ts";
+import { readObject, readOptionalObject } from "../tenant/tenant-parse.ts";
 import * as BootActor from "./boot/boot-actor.ts";
 import * as Minutes from "./boot/minutes.ts";
 import * as CutOps from "./boot/cut-ops.ts";
@@ -144,6 +147,7 @@ async function receive(
       return ToldActor.receive(access, message);
     case "said/tell":
       return SaidActor.receive(access, message);
+    case "held/limit":
     case "held/send":
     case "held/sweep":
       return HeldActor.receive(access, message);
@@ -174,8 +178,8 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
 function noteAfter(context: Ctx.Context, read = false): void {
   try {
     context.storage.transactionSync(() => {
-      HeldOps.note(context, Date.now());
       // A read takes no place, so it isn't made to count what something else wrote: the next write does.
+      HeldOps.note(context, Date.now(), read);
       if (!read) SaidActor.note(context, Date.now());
     });
   } catch (error) {
@@ -304,7 +308,15 @@ class RunnerQueueDomain extends DurableObject<Env> {
       startedAt: Date.now(),
       activeStream: undefined,
       ports: this.ports,
-      held: { reason: undefined, untold: false, runnerAt: 0 },
+      held: {
+        reason: undefined,
+        full: undefined,
+        untold: false,
+        limited: undefined,
+        limit: "look",
+        lifts: 0,
+        runnerAt: 0,
+      },
     };
     return this.context;
   }
@@ -339,6 +351,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
     if (body !== undefined && dispatch !== (workflow !== undefined))
       return notFound();
     if (enqueued !== undefined) this.constructContainer(opened, enqueued);
+    // Why a codespace is deleted is auth's to say, as it took the row: nobody else's word removes a disk.
+    const why =
+      key === "POST /revoke" && opened?.iss === "auth" && isService(opened)
+        ? deletedWhyOf(
+            Reflect.get(await readOptionalObject(request), "deleted"),
+          )
+        : undefined;
     if (key === "PUT /codespace")
       return await this.codespace(opened, await readObject(request));
     const first = this.initContext();
@@ -376,7 +395,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
     if (kind === "runner") context.held.runnerAt = now;
     switch (key) {
       case "GET /":
-        return json(this.view(context));
+        return json({
+          ...this.view(context),
+          agentFolders: this.foldersFor(opened, context),
+        } satisfies RunnerQueue.ViewAnswer);
       case "POST /revoke": {
         // auth's seal, from its actor queue after it revoked the runner's row: for this owner only.
         if (isService(opened) && !this.actsForOwner(opened, context.entity))
@@ -390,10 +412,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
         this.doors.closeAll();
         storage.transactionSync(() => {
           RemovedOps.endAll(context, now);
-          // Its person deleted it: its container ends and its disk goes, now.
+          RunnerSql.deleteFolders(context.sql);
+          // It's deleted: its container ends and its disk goes, now.
           if (context.entity.kind === "codespace") {
             unwant(context);
-            ForgetActor.queueForget(context, true, now);
+            ForgetActor.queueForget(context, true, now, why);
           }
         });
         return noContent();
@@ -433,7 +456,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (enqueued.spec.kind === "open") {
           const { ownerId, runnerId } = context.entity;
           const refused = await context.ports.admitMinutes(ownerId, runnerId);
-          if (refused !== null) throw refused;
+          if (refused !== null) {
+            storage.transactionSync(() => HeldOps.limited(context));
+            throw refused;
+          }
         }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
@@ -642,6 +668,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
             report.disk_total,
             now,
           );
+        // A codespace's go to its person's Account instead (machine-ops.ts foldersMoved).
+        if (
+          context.entity.kind === "local" &&
+          report.agent_folders !== undefined &&
+          report.added_by !== undefined
+        )
+          RunnerSql.setFolders(
+            context.sql,
+            report.added_by,
+            report.agent_folders,
+          );
         const stopping = WorkflowsOps.toStop(context, report);
         const standing = StandingBy.standing(context);
         return json({
@@ -736,9 +773,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
               now,
             );
           else await MachineOps.noteGone(context, failed === true, now);
-          CodespaceOps.isOff(context, now);
           await BootActor.givePlaceBack(context);
-          // Last: its start asks for a place of its own, and is told after its end.
+          // Last, both: its next start asks for a place of its own, and is told after its end.
+          CodespaceOps.isOff(context, now);
           if (again) CodespaceOps.again(context);
         }
         return noContent();
@@ -840,8 +877,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     });
     const context = this.initContext();
     if (context === undefined) return notFound();
-    if (def.locked !== undefined)
-      CodespaceOps.setLocked(context, def.locked, Date.now());
+    CodespaceOps.setLocked(context, def.locked, Date.now());
     // Before the start, which their month's limit can refuse: what they chose stands all the same.
     const standing = CodespaceOps.press(
       context,
@@ -1051,6 +1087,20 @@ class RunnerQueueDomain extends DurableObject<Env> {
         type: "revoked",
         message: "This runner was removed",
       });
+  }
+
+  /**
+   * What the agents' folders hold, for the person who added the computer and nobody else: it names their files. An
+   * organization's other owners see the computer, and a narrowed token of that person's reads it, without them.
+   */
+  foldersFor(
+    opened: OpenedClaims | undefined,
+    context: Ctx.Context,
+  ): AgentFolders | undefined {
+    const c = opened?.claims;
+    return c?.kind === "user" && actsAsPerson(c)
+      ? RunnerSql.selectFoldersFor(context.sql, c.id)
+      : undefined;
   }
 
   view(context: Ctx.Context): RunnerQueue.ViewAnswer {

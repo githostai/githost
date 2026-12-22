@@ -15,6 +15,7 @@
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
 import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
+import { type AgentFolders, agentFoldersOf } from "./agent-folders.ts";
 import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
@@ -161,6 +162,8 @@ interface InboundTookMessage {
   readonly agentId: number;
   /** The take's time on the Inbox's clock. A wake from before it marks nothing. */
   readonly at: number;
+  /** It was the agent's live window that took: its session's own. Absent: something that names none. */
+  readonly window?: true | undefined;
 }
 
 /** Nothing has listened for the agent's deliveries for a while (the Inbox's GONE_AFTER_MS). */
@@ -365,13 +368,10 @@ interface InboundRunnerCodespaceMessage {
   readonly setup: MachineSetup | null;
   /** The work there that no remote has, as it came to rest; null: it's up, or nobody has looked. Absent: not said. */
   readonly unpushed?: MachineUnpushed | null | undefined;
+  /** The folders agents have there, as last said (agent-folders.ts). Absent: never said. */
+  readonly folders?: AgentFolders | undefined;
   /** It just stopped with nobody asking: said once. */
   readonly crash?: MachineCrash | undefined;
-  /**
-   * Always null, and read by nobody: repo deploys before auth, and an auth from before program#474 dropped it
-   * refuses a message without it. Goes once githost.ai runs an auth that doesn't ask.
-   */
-  readonly sandbox: null;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
   readonly standing: { readonly on: boolean; readonly choice: number };
   readonly at: number;
@@ -504,8 +504,18 @@ interface InboundRunnerHeldAsk {
   /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  /** Of a codespace the first two and `stopped`; of a computer the rest. */
-  readonly reason: "runner" | "sign-in" | "offline" | "stopped" | CannotStart;
+  /**
+   * Of a codespace the first three and `stopped`; of a computer the rest; of either, `full`, which asks nothing of
+   * them. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
+   */
+  readonly reason:
+    | "runner"
+    | "sign-in"
+    | "limit"
+    | "offline"
+    | "stopped"
+    | "full"
+    | CannotStart;
   /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when this start has been held on them. */
@@ -667,12 +677,9 @@ const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
 /** Is `v` a message auth's `githost-wake` consumer accepts? Fields it doesn't name are let by. */
 function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
-  if (
-    v["kind"] === "took" ||
-    v["kind"] === "gone" ||
-    v["kind"] === "gave-up" ||
-    v["kind"] === "cover"
-  )
+  if (v["kind"] === "took")
+    return v["window"] === undefined || v["window"] === true;
+  if (v["kind"] === "gone" || v["kind"] === "gave-up" || v["kind"] === "cover")
     return true;
   return (
     v["kind"] === "wake" &&
@@ -951,6 +958,8 @@ function isRunnerCodespaceMessage(
     (v["unpushed"] === undefined ||
       v["unpushed"] === null ||
       machineUnpushedOf(v["unpushed"]) !== undefined) &&
+    (v["folders"] === undefined ||
+      agentFoldersOf(v["folders"]) !== undefined) &&
     (v["crash"] === undefined || machineCrashOf(v["crash"]) !== undefined) &&
     isRecord(v["standing"]) &&
     typeof v["standing"]["on"] === "boolean" &&
@@ -1090,9 +1099,15 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
     typeof runner["name"] === "string" &&
     typeof runner["displayName"] === "string" &&
     ((ask["on"] === "computer" &&
-      (reason === "offline" || cannotStartOf(reason) !== null)) ||
+      (reason === "offline" ||
+        reason === "full" ||
+        cannotStartOf(reason) !== null)) ||
       (ask["on"] === "codespace" &&
-        (reason === "runner" || reason === "sign-in" || reason === "stopped")))
+        (reason === "runner" ||
+          reason === "sign-in" ||
+          reason === "limit" ||
+          reason === "stopped" ||
+          reason === "full")))
   );
 }
 

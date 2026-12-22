@@ -19,9 +19,12 @@ import migration0013 from "../../migrations/codespace/0013-crashes.sql";
 import migration0014 from "../../migrations/codespace/0014-connection-line-kept.sql";
 import migration0015 from "../../migrations/codespace/0015-signed-out.sql";
 import migration0016 from "../../migrations/codespace/0016-save.sql";
+import migration0017 from "../../migrations/codespace/0017-folders.sql";
+import migration0018 from "../../migrations/codespace/0018-unused.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
+import { type AgentFolders, agentFoldersOf } from "@githost/lib/agent-folders";
 import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { Maker } from "../audit/audit-acts.ts";
 import * as Codespace from "./codespace.ts";
@@ -63,11 +66,13 @@ const migrations: readonly Migration[] = [
     sql: migration0015,
   },
   { aspect: "codespace", version: 16, name: "save", sql: migration0016 },
+  { aspect: "codespace", version: 17, name: "folders", sql: migration0017 },
+  { aspect: "codespace", version: 18, name: "unused", sql: migration0018 },
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
-// by RunnerPlacement's index. Codespace's own `agents` column was never written, and nothing reads it. Those
-// running are its runner's last word, and any placed since (as Runner's own room is counted); null until it has said.
+// by RunnerPlacement's index. Those running are its runner's last word, and any placed since (as Runner's own room is
+// counted); null until it has said.
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
@@ -390,6 +395,17 @@ function setSetup(sql: SqlStorage, id: string, setup: MachineSetup): void {
   );
 }
 
+/** The same as they pressed it, before its queue has it: the number is its queue's to give. */
+function pressStandingBy(sql: SqlStorage, id: string, on: boolean): void {
+  const standing = on ? 1 : 0;
+  sql.exec(
+    "UPDATE Codespace SET standingBy = ? WHERE id = ? AND standingBy <> ?",
+    standing,
+    id,
+    standing,
+  );
+}
+
 /**
  * Its person chose whether their agents may work there, as its queue took it: `choice` is that choice's
  * number, and one no newer than the one kept changes nothing.
@@ -446,6 +462,7 @@ function setHeld(
   );
 }
 
+/** What its machine last found unpushed there; null as it comes up, when only the branch it was on is kept. */
 function setUnpushed(
   sql: SqlStorage,
   id: string,
@@ -454,13 +471,32 @@ function setUnpushed(
   const git = unpushed === null ? null : gitOf(unpushed);
   sql.exec(
     "UPDATE Codespace SET seq = seq + (gitAhead IS NOT ?1 OR gitUncommitted IS NOT ?2), gitAhead = ?1, " +
-      "gitUncommitted = ?2, gitRef = ?3, gitBehind = ?4, gitAt = ?5, unpushed = ?6 WHERE id = ?7 AND unpushed IS NOT ?6",
+      "gitUncommitted = ?2, gitRef = CASE WHEN ?6 IS NULL THEN gitRef ELSE ?3 END, gitBehind = ?4, gitAt = ?5, unpushed = ?6 WHERE id = ?7 AND unpushed IS NOT ?6",
     git?.ahead ?? null,
     git === null ? null : git.uncommitted ? 1 : 0,
     git?.ref ?? null,
     git?.behind ?? null,
     git?.at ?? null,
     unpushed === null ? null : JSON.stringify(unpushed),
+    id,
+  );
+}
+
+/** The folders agents have in it, as last said: read for one alone, never a list (1 R). */
+function selectFolders(sql: SqlStorage, id: string): AgentFolders | undefined {
+  const kept = sql
+    .exec<{ readonly folders: string | null }>(
+      "SELECT folders FROM Codespace WHERE id = ?",
+      id,
+    )
+    .toArray()[0]?.folders;
+  return kept == null ? undefined : agentFoldersOf(JSON.parse(kept));
+}
+
+function setFolders(sql: SqlStorage, id: string, folders: AgentFolders): void {
+  sql.exec(
+    "UPDATE Codespace SET folders = ?1 WHERE id = ?2 AND folders IS NOT ?1",
+    JSON.stringify(folders),
     id,
   );
 }
@@ -705,6 +741,15 @@ function selectStopped(sql: SqlStorage): ReadonlySet<string> {
       .map((row) => row.id),
   );
 }
+
+/** The name its person gave it; undefined for none here. */
+const selectNamed = (sql: SqlStorage, id: string): string | undefined =>
+  sql
+    .exec<{ name: string }>(
+      "SELECT displayName AS name FROM Codespace WHERE id = ?",
+      id,
+    )
+    .toArray()[0]?.name;
 
 function selectAsk(sql: SqlStorage, id: string): Codespace.Ask | undefined {
   const row = sql
@@ -1033,6 +1078,7 @@ export {
   insert,
   insertToken,
   isWanted,
+  pressStandingBy,
   list,
   listExpired,
   migrations,
@@ -1045,6 +1091,7 @@ export {
   removeTold,
   select,
   selectAsk,
+  selectNamed,
   selectStopped,
   selectById,
   selectMade,
@@ -1056,6 +1103,8 @@ export {
   setExpiry,
   setHeld,
   setUnpushed,
+  selectFolders,
+  setFolders,
   setSettings,
   setSetup,
   setSignedIn,

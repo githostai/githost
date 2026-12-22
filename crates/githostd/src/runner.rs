@@ -11,8 +11,8 @@ use crate::memory::Memory;
 use crate::said::{Kept, Rules, Said, Under};
 use crate::socket::Reach;
 use crate::util::Real;
-use crate::util::{now, record, stamp};
-use crate::{disk, ended, left_here, sweep};
+use crate::util::{now, now_ms, record, stamp};
+use crate::{agent_folders, disk, ended, left_here, sweep};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -1005,6 +1005,10 @@ pub struct Runner {
     looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
     /// The work here that no remote has, as a codespace at rest found it (`rest`); none while it's up.
     unpushed: Mutex<Option<serde_json::Value>>,
+    /// The agents' folders as last looked at (agent_folders.rs), by login, and whether a report is owed them.
+    folders: Mutex<(BTreeMap<String, agent_folders::Folder>, bool)>,
+    /// Held while they're looked at.
+    folders_looking: Mutex<()>,
     /// In a person's codespace, the agents their Stop holds, as githost last said, and its page there.
     held: Mutex<Vec<String>>,
     #[cfg(any(unix, test))]
@@ -1324,6 +1328,24 @@ pub fn env_kept(pass_env: &[String]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The machine image's own ENV, `NAME=value` with a NUL after each, written as it's built (Dockerfile). A
+/// person's computer has none.
+const IMAGE_ENV: &str = "/opt/githost/image-env";
+
+/// Of what an image's build had in its environment (`said`), what a shell or a session here needs too, such as
+/// where its Rust or Java is: not what every shell sets for itself, what githostd or Claude Code is told, nor
+/// anything in `kept`.
+fn image_env(said: &str, kept: &[(String, String)], pass_env: &[String]) -> Vec<(String, String)> {
+    const ANY_SHELLS: &[&str] = &["HOSTNAME", "PWD", "OLDPWD", "SHLVL", "TERM", "_"];
+    said.split('\0')
+        .filter_map(|l| l.split_once('='))
+        .filter(|(k, _)| crate::secrets::valid(k) && !ANY_SHELLS.contains(k))
+        .filter(|(k, _)| *k != "PATH" && crate::devcontainer::may_set(k, pass_env))
+        .filter(|(k, _)| !kept.iter().any(|(n, _)| n == k))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
 /// Secrets Claude Code itself would sign in with: never in its process or its settings (under
 /// Remote Control they stop it starting; otherwise githost's door signs it in, and a key in its
 /// environment stops a background session for an approval nobody gives). The agent's commands get
@@ -1495,14 +1517,19 @@ impl crate::machine_door::Machine for OnDoor {
         let r = &self.0;
         r.cfg.codespace().then(|| {
             let cleared = r.clear(agent, looked);
-            // The folder's row goes with the next report, so that's now.
-            if cleared.is_ok() {
-                let r = r.clone();
+            // The page reads what's here from the last report, so it hears of this before the answer: the folder gone,
+            // or what's in it now. An answer never waits on githost for long.
+            if matches!(&cleared, Ok(_) | Err((_, "changed" | "no-folder", _))) {
+                let (r, login) = (r.clone(), agent.to_string());
+                let (said, heard) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
+                    r.look_again(&login);
                     if let Err(e) = r.report() {
                         record(&r.home, json!({ "warning": format!("report: {e}") }));
                     }
+                    let _ = said.send(());
                 });
+                let _ = heard.recv_timeout(CLEAR_SAID);
             }
             cleared
         })
@@ -1558,6 +1585,9 @@ const REMOTE_URL_WAIT: Duration = Duration::from_secs(10);
 
 /// How often the lease is renewed; it lasts five minutes.
 const LEASE_RENEW: Duration = Duration::from_secs(60);
+
+/// How long deleting a folder waits for githost to hear of it (`clear`).
+const CLEAR_SAID: Duration = Duration::from_secs(10);
 
 /// How soon the lease is asked again while the file's token has expired unrefreshed.
 const LEASE_RETRY: Duration = Duration::from_secs(10);
@@ -1923,6 +1953,12 @@ const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in t
      computer, with your files as they were. Commands that were running are gone, and so is anything \
      you'd started in the background. What you had already pushed or posted did happen. Check where \
      things stand before you repeat anything, then carry on. If you had finished, end your turn.";
+
+/// What a session is told, once, that was between turns when its codespace's machine died: nothing of it was cut
+/// off, but the disk it wakes on may be older than what it did last.
+const WENT_BACK: &str = "The codespace you work in stopped without warning since your last turn, and its disk came \
+     back as it was last saved, which can be up to half an hour before that. If you changed files or made \
+     commits shortly before it stopped and didn't push them, check that they're still there.";
 
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
@@ -2363,6 +2399,8 @@ impl Runner {
             save_now: AtomicBool::new(false),
             looked: Mutex::default(),
             unpushed: Mutex::default(),
+            folders: Mutex::default(),
+            folders_looking: Mutex::default(),
             held: Mutex::default(),
             #[cfg(any(unix, test))]
             page: Mutex::default(),
@@ -3002,7 +3040,7 @@ impl Runner {
     /// isn't given there.
     fn agents_secrets(&self, s: &Session) -> Res<Vec<crate::secrets::Left>> {
         if !self.cfg.codespace() {
-            return Ok(Vec::new());
+            return Ok(crate::secrets::left());
         }
         let answer = self.api.agents_secrets(&s.session)?;
         let given = answer.secrets.into_iter().collect();
@@ -3196,6 +3234,8 @@ impl Runner {
     /// from wherever the runner was started.
     pub fn base_env(&self) -> Vec<(String, String)> {
         let mut env = env_kept(&self.cfg.pass_env);
+        let said = std::fs::read_to_string(IMAGE_ENV).unwrap_or_default();
+        env.extend(image_env(&said, &env, &self.cfg.pass_env));
         // The agent's secrets (`secrets`) are process environment only, so Claude Code, the daemon it
         // starts (whose environment its sessions' shells have) and the machine door's shell have
         // them. Never in a settings file (`files`).
@@ -3979,9 +4019,13 @@ impl Runner {
             return Err(e);
         }
         // githost keeps it for as long as this sleeps: what's here that a delete would lose.
-        if self.cfg.codespace() {
-            *self.unpushed.lock().unwrap() = Some(self.unpushed_here());
-        }
+        // Both looks at once, so its sleep waits for one look's time.
+        std::thread::scope(|both| {
+            both.spawn(|| self.look_at_folders());
+            if self.cfg.codespace() {
+                *self.unpushed.lock().unwrap() = Some(self.unpushed_here());
+            }
+        });
         let _ = self.report();
         // SAFETY: takes nothing and can't fail.
         #[cfg(unix)]
@@ -4913,8 +4957,10 @@ impl Runner {
         };
         p += &format!(
             "\nAn app you leave running, detached or not, stops when you go to sleep, about {} minutes after the turn that \
-             started it ends. Say so to anybody you tell about it, and stop one that nobody needs.",
-            crate::harness::WAITING_SECS / 60
+             started it ends. Say so to anybody you tell about it, and stop one that nobody needs. A build or a \
+             test run left in the background keeps you up for {} hours at most.",
+            crate::harness::WAITING_SECS / 60,
+            crate::harness::COMMAND_SECS / 3600
         );
         p += &to_show(
             self.cfg.transcripts,
@@ -5222,6 +5268,14 @@ impl Runner {
                 .or_insert_with(now);
         }
         up
+    }
+
+    /// Whether the session, with a command still running after its turn, stays up until that ends: a build or a test
+    /// run, which its agent expects to be woken by (`COMMAND_SECS`). One that has something listening is an app left
+    /// up to be looked at, whose time `stays_up` has just counted.
+    fn waits_for_a_command(&self, s: &Session, quiet: i64) -> bool {
+        quiet < crate::harness::COMMAND_SECS
+            && self.session(&s.session).is_some_and(|x| x.apps.is_empty())
     }
 
     fn app_left_up(&self, s: &Session, quiet: i64) -> bool {
@@ -6727,9 +6781,11 @@ impl Runner {
             s.transcript_file = s.native.session_id.clone();
         }
         let mut told = String::new();
-        if s.crashed && !s.cut {
+        let crashed = s.crashed && !s.cut;
+        let cut = !crashed && (s.cut || job.cut.as_deref().is_some_and(|how| how != GOAL_UNASKED));
+        if crashed {
             told = CRASHED.to_string();
-        } else if s.cut || job.cut.as_deref().is_some_and(|how| how != GOAL_UNASKED) {
+        } else if cut {
             told = cut_off(
                 job.cut.as_deref(),
                 self.cfg.container.is_some(),
@@ -6739,8 +6795,12 @@ impl Runner {
         } else if let Some(words) = self.ended_without_answer(&s).and_then(|e| held(e.cause)) {
             told = words;
         }
+        // `cut_off` says it itself.
+        if s.went_back && !cut {
+            told = format!("{told}\n\n{WENT_BACK}").trim_start().to_string();
+        }
         match self.unheard(&s).filter(|w| {
-            ![CUT_OFF, CRASHED, SIGNED_IN, HELD]
+            ![CUT_OFF, CRASHED, SIGNED_IN, HELD, WENT_BACK]
                 .iter()
                 .any(|t| w.text.starts_with(t))
         }) {
@@ -6780,6 +6840,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.crashed = false;
+                x.went_back = false;
                 x.agent = s.agent.clone();
                 x.native = native.clone();
                 x.state = "running".into();
@@ -6984,7 +7045,7 @@ impl Runner {
             }
         });
         // Its session ended here before this job, and not all its work was saved then.
-        if !f.kept && self.cfg.codespace() && v["kept"].is_null() {
+        if !f.kept && (self.cfg.codespace() || !self.cfg.persons()) && v["kept"].is_null() {
             let Some((after, kept, work)) = self.save_again(job, &f) else {
                 return Ok(json!({ "unanswered": LEFT_TO_NEXT }));
             };
@@ -6993,6 +7054,10 @@ impl Runner {
             v["work"] = json!(work);
         } else if f.kept {
             v["work"] = json!("saved");
+            // Ended here first, as its container came up for this: the answer still names where its work is.
+            if v["kept"].is_null() && !f.saved.is_empty() {
+                v["kept"] = json!(f.saved);
+            }
         }
         if !f.kept {
             v["ok"] = json!(false);
@@ -7173,9 +7238,7 @@ impl Runner {
 
     /// The work here that no remote has (left_here.rs), looked at now. A look that isn't done in its time says so.
     pub fn unpushed_here(&self) -> serde_json::Value {
-        let at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as i64);
+        let at = now_ms();
         let folders = self.work_folders();
         let host = self.cfg.host().to_string();
         let own = self.own.as_ref().and_then(|o| o.repository());
@@ -7186,6 +7249,134 @@ impl Runner {
         });
         told.recv_timeout(left_here::LOOK + Duration::from_secs(2))
             .unwrap_or_else(|_| left_here::not_looked(at))
+    }
+
+    /// The agents' folders here, as this runner has them now: each with when its agent's last session ended (ms;
+    /// none while one hasn't), and whether it's retired.
+    fn folders_now(&self) -> BTreeMap<String, (PathBuf, Option<i64>, bool)> {
+        if !self.cfg.persons() {
+            return BTreeMap::new();
+        }
+        let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let ended = st.ended.iter();
+        let mut all: BTreeMap<_, _> = ended
+            .map(|(l, f)| (l.clone(), (f.workdir.clone(), Some(f.at * 1000), f.retired)))
+            .collect();
+        all.extend(
+            st.sessions
+                .values()
+                .map(|s| (s.agent.login.clone(), (s.workdir.clone(), None, false))),
+        );
+        drop(st);
+        all.retain(|_, (path, ..)| path.is_dir());
+        all
+    }
+
+    /// Look at the agents' folders as a codespace goes to sleep, all of them in the time one look has: its sleep
+    /// waits for this, and not for a look under way beside the tick.
+    fn look_at_folders(&self) {
+        let until = Instant::now() + left_here::LOOK;
+        for (agent, folder) in self.folders_now() {
+            self.look_at_folder(agent, folder, until, Some(until));
+        }
+    }
+
+    /// Look at one agent's folder now, or find it gone, for the report to tell.
+    fn look_again(&self, login: &str) {
+        let until = Instant::now() + left_here::LOOK;
+        if let Some(folder) = self.folders_now().remove(login) {
+            self.look_at_folder(login.to_string(), folder, until, Some(until));
+        } else {
+            let mut folders = self.folders.lock().unwrap();
+            folders.0.remove(login);
+            folders.1 = true;
+        }
+    }
+
+    /// Look at one, for the next report to tell (agent_folders.rs), until `until`, and size it until `sized`.
+    fn look_at_folder(
+        &self,
+        agent: String,
+        (path, last_used_at, retired): (PathBuf, Option<i64>, bool),
+        until: Instant,
+        sized: Option<Instant>,
+    ) {
+        let looked_at = now_ms();
+        let saved = self.with_state(|st| st.ended.get(&agent).map(|f| f.saved.clone()));
+        // One its agent has a session in may be changing, so nobody looks.
+        let found = last_used_at.map(|_| {
+            let saved = saved.unwrap_or_default();
+            agent_folders::look(&path, self.cfg.host(), &saved, looked_at, until)
+        });
+        let (bytes, whole) = disk::size_until(&path, sized);
+        let mut folders = self.folders.lock().unwrap();
+        let had = folders.0.get(&agent);
+        // Two looks can cross: the one that began later is kept.
+        if had.is_some_and(|f| f.looked_at > looked_at) {
+            return;
+        }
+        let f = agent_folders::Folder {
+            agent: agent.clone(),
+            bytes: had.filter(|_| !whole).map_or(bytes, |f| f.bytes),
+            path,
+            last_used_at,
+            retired,
+            looked_at,
+            found,
+        };
+        folders.0.insert(agent, f);
+        folders.1 = true;
+    }
+
+    /// Look at the folders whose agents began, ended or were retired since they were looked at, beside the tick: a
+    /// large one takes a while. So as githostd starts, all of them are.
+    fn look_at_changed_folders(self: &Arc<Self>) {
+        let now = self.folders_now();
+        let mut folders = self.folders.lock().unwrap();
+        let had = folders.0.len();
+        folders.0.retain(|login, _| now.contains_key(login));
+        folders.1 |= folders.0.len() < had;
+        let changed: Vec<_> = now
+            .into_iter()
+            .filter(|(login, (_, last_used_at, retired))| {
+                folders.0.get(login).map(|f| (f.last_used_at, f.retired))
+                    != Some((*last_used_at, *retired))
+            })
+            .collect();
+        drop(folders);
+        if changed.is_empty() || self.folders_looking.try_lock().is_err() {
+            return;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            // One at a time. Another tick's thread may have got here first.
+            let Ok(_one) = me.folders_looking.try_lock() else {
+                return;
+            };
+            for (agent, folder) in changed {
+                // Its sleep looks at all of them.
+                if me.resting.load(Ordering::SeqCst) {
+                    return;
+                }
+                // Each has its own time: it isn't looked at again until its agent begins, ends or is retired.
+                me.look_at_folder(agent, folder, Instant::now() + left_here::LOOK, None);
+            }
+        });
+    }
+
+    /// The report of the agents' folders, where one is owed; it's owed no more.
+    fn folders_owed(&self) -> Option<serde_json::Value> {
+        let mut folders = self.folders.lock().unwrap();
+        if !std::mem::take(&mut folders.1) {
+            return None;
+        }
+        Some(agent_folders::report(folders.0.values().cloned().collect()))
+    }
+
+    /// What an ended agent's folder takes, as last looked at: it's measured again only when it's looked at.
+    fn folder_bytes(&self, login: &str, folder: &Path) -> u64 {
+        let seen = self.folders.lock().unwrap().0.get(login).map(|f| f.bytes);
+        seen.unwrap_or_else(|| disk::size(folder))
     }
 
     /// What `keep_codespace` keeps, one answer for each clone.
@@ -7340,7 +7531,7 @@ impl Runner {
             .collect()
     }
 
-    /// A retired agent's folder in a codespace whose last try didn't save all its work: tried again, with what
+    /// A retired agent's folder on a machine githost runs, whose last try didn't save all its work: tried again, with what
     /// githost gives for it now. What was saved then isn't pushed again, and the answer names it still. `None`: cut
     /// off by the codespace's stop, so it's left to the next start.
     fn save_again(
@@ -7361,7 +7552,14 @@ impl Runner {
                 &job.agent,
                 &folder.workdir,
                 &t,
-                &format!("Saved from the codespace {login} worked in, once it was retired."),
+                &format!(
+                    "Saved from the {} {login} worked in, once it was retired.",
+                    if self.cfg.codespace() {
+                        "codespace"
+                    } else {
+                        "machine"
+                    }
+                ),
                 false,
                 &done,
             ),
@@ -7678,15 +7876,15 @@ impl Runner {
             let Some(s) = self.session(&s.session) else {
                 continue;
             };
-            // In a turn, as the harness says (busy), or unknown when it couldn't be listed: no
-            // transcript upload until the turn ends.
-            let in_turn = rows.as_ref().is_none_or(|rows| {
+            // Busy, as the harness says, or unknown when it couldn't be listed.
+            let busy = rows.as_ref().is_none_or(|rows| {
                 rows.iter().any(|r| {
                     (r.session_id.as_deref() == Some(&s.native.session_id)
                         || (!s.native.id.is_empty() && r.id.as_deref() == Some(&s.native.id)))
                         && r.status.as_deref() == Some("busy")
                 })
             });
+            let in_turn = turn_goes_on(busy, self.transcript_path(&s).as_deref());
             if let Some(rows) = &rows {
                 let row = rows.iter().find(|r| {
                     r.session_id.as_deref() == Some(&s.native.session_id)
@@ -7769,7 +7967,8 @@ impl Runner {
                 let held = s.state == "running"
                     && alive
                     && !beginning
-                    && row.is_some_and(|r| r.status.as_deref() != Some("busy"))
+                    && row.is_some()
+                    && !in_turn
                     && self.quiet_for(&s).0 >= HELD_SECS
                     && self.ended_without_answer(&s).is_some_and(|t| {
                         t.comes_back()
@@ -7812,7 +8011,12 @@ impl Runner {
                             } else {
                                 crate::harness::WAITING_SECS
                             };
-                            r.may_sleep(quiet, after, asked) && !self.stays_up(&s, quiet)
+                            // Out of a turn, busy is a command left running. What it has listening is timed from
+                            // the start, so githost hears the session stayed up for that.
+                            let left = busy && !in_turn && quiet >= after;
+                            let may = r.may_sleep(quiet, after, asked, in_turn);
+                            let up = (left || may) && self.stays_up(&s, quiet);
+                            may && !up && !(left && self.waits_for_a_command(&s, quiet))
                         })
                         .unwrap_or(false)
                 {
@@ -7990,6 +8194,7 @@ impl Runner {
             }
         }
         self.reclaim(false);
+        self.look_at_changed_folders();
         self.report_if_changed();
     }
 
@@ -8069,6 +8274,7 @@ impl Runner {
             last.as_ref() != Some(&said)
                 || !self.warnings.lock().unwrap().is_empty()
                 || !self.unresumable.lock().unwrap().is_empty()
+                || self.folders.lock().unwrap().1
         };
         if keepalive || changed {
             let _ = self.report();
@@ -8236,7 +8442,7 @@ impl Runner {
             .collect();
         folders.extend(
             ended.iter().filter(|(_, f)| f.workdir.exists()).map(
-                |(l, f)| json!({ "agent": l, "bytes": disk::size(&f.workdir), "ended": true }),
+                |(l, f)| json!({ "agent": l, "bytes": self.folder_bytes(l, &f.workdir), "ended": true }),
             ),
         );
         let noted: Vec<String> = std::mem::take(&mut *self.warnings.lock().unwrap());
@@ -8266,6 +8472,11 @@ impl Runner {
         // Null while it's up: what it had when it last slept may not be so any more.
         if self.cfg.codespace() {
             body["unpushed"] = json!(*self.unpushed.lock().unwrap());
+        }
+        // Only what a look found since the last report: left out, githost keeps what it has.
+        let told = self.folders_owed();
+        if let Some(folders) = &told {
+            body["agent_folders"] = folders.clone();
         }
         let stands;
         match self.api.report(&body) {
@@ -8315,6 +8526,7 @@ impl Runner {
                 // Nothing of it was heard: said again at the next tick, not the next keepalive, or
                 // githost would take this machine for gone.
                 *self.last_sent.lock().unwrap() = None;
+                self.folders.lock().unwrap().1 |= told.is_some();
                 self.unresumable.lock().unwrap().extend(gone);
                 self.warnings.lock().unwrap().splice(0..0, noted);
                 record(&self.home, json!({ "warning": format!("report: {e}") }));
@@ -8392,9 +8604,9 @@ impl Runner {
     }
 
     /// Send githost what it hasn't got of the transcript, by offset, in pieces of at most 4 MiB
-    /// that end where a line does, when a turn has ended (docs/contributing/runners.md): the harness
-    /// says the session isn't in a turn (`in_turn` false) and the file has stopped growing since the
-    /// last tick, so the turn's last records are in. During a long turn, only while someone watches
+    /// that end where a line does, when a turn has ended (docs/contributing/runners.md): the session
+    /// isn't in a turn (`turn_goes_on`) and the file has stopped growing since the last tick, so the
+    /// turn's last records are in. During a long turn, only while someone watches
     /// (`LIVE_TAIL_SECS`). Sleep and end send at once, whole. A quiet
     /// session sends nothing. Until it's sent, the conversation file on this machine's disk is the
     /// turn's write-ahead copy, and githost's offset (409) is how a later upload catches up.
@@ -9237,7 +9449,8 @@ impl Runner {
                         crate::trust::shown(folder)
                     ));
                 }
-                let loose = ended::loose(folder);
+                let until = Instant::now() + ended::Reach::FAR.time;
+                let loose = ended::loose(folder, until);
                 if !loose.none() {
                     only_here.push(format!(
                         "{login}, in {}: {}",
@@ -9315,10 +9528,9 @@ impl Runner {
         let root = self.root().real().unwrap_or_else(|_| self.root());
         if !crate::trust::trusted(&crate::trust::state_file(), &root) {
             let w = format!(
-                "{NOT_TRUSTED} {} yet, so `claude --bg` will refuse to start sessions there: run `githost-runner trust`",
-                root.display()
+                "{NOT_TRUSTED} the folder agents work in, so none can start. Run `githost-runner trust`"
             );
-            record(&self.home, json!({ "warning": w }));
+            record(&self.home, json!({ "warning": w, "folder": root }));
             self.conditions.lock().unwrap().push(homeless(&w));
         }
         self.workflows.prepare();
@@ -9878,6 +10090,7 @@ fn left_there(from: &crate::api::MovedFrom, login: &str) -> String {
 
 /// How an agent shows somebody what it made. Asked "show me the app", one took a picture, looked at it,
 /// and then had nowhere it knew of to put it, after downloading a browser its machine already had (#764).
+/// Another made a page and told its person to download it, or to put it on somebody else's hosting (#773).
 /// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
 fn to_show(kept: bool, chrome: bool) -> String {
     let mut p = String::new();
@@ -9889,6 +10102,9 @@ fn to_show(kept: bool, chrome: bool) -> String {
         p += "\nThis machine has Chrome, so there's no browser to download: connect to it over DevTools \
               at $GITHOST_BROWSER (Playwright's `connectOverCDP`, Puppeteer's `connect`).";
     }
+    p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
+          its link on githost opens it running, on a phone too. Link it on its branch, not at a commit. It \
+          can load nothing from elsewhere; `localStorage` works, kept in each reader's own browser.";
     p
 }
 
@@ -9966,12 +10182,39 @@ impl Drop for TakenJob {
     }
 }
 
+/// Whether a session Claude Code lists as busy is in a turn, by its conversation. It's listed so for as long as a
+/// command it runs in the background goes on, such as an app left up for its person to look at, and what it said as
+/// its turn ended can't wait for that. Between two things said in one turn this can say no, and what's done as a
+/// turn ends is then done once more.
+fn turn_goes_on(busy: bool, conversation: Option<&Path>) -> bool {
+    busy && conversation.is_none_or(crate::harness::mid_turn)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// A keep off a person's codespace (a laptop, an agent's machine) is refused before anything is read
     /// or pushed: githostd is the last to know what kind of machine it's on.
+    #[test]
+    fn a_shell_has_what_its_image_says_its_tools_need() {
+        let said = "HOSTNAME=build\0PATH=/usr/local/cargo/bin:/bin\0RUSTUP_HOME=/usr/local/rustup\0\
+                    HOME=/root\0SHLVL=0\0NVM_DIR=/usr/local/share/nvm\0LANG=C\0EMPTY=\0\
+                    CLAUDE_CONFIG_DIR=/x\0ANTHROPIC_API_KEY=x\0GITHOST_URL=x\0NPM_TOKEN=x\0TZ=Etc/UTC\0a b=c\0";
+        let kept = [("TZ".to_string(), "Asia/Tokyo".to_string())];
+        let got = image_env(said, &kept, &["NPM_TOKEN".into()]);
+        let got: Vec<_> = got.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(
+            got,
+            [
+                ("RUSTUP_HOME", "/usr/local/rustup"),
+                ("NVM_DIR", "/usr/local/share/nvm"),
+                ("EMPTY", ""),
+            ]
+        );
+        assert!(image_env("", &kept, &[]).is_empty());
+    }
+
     #[test]
     fn a_keep_off_a_codespace_pushes_nothing() {
         let d = crate::util::TestDir::new("keep-off-codespace");
@@ -11771,6 +12014,12 @@ mod tests {
         h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().apps[0].since -= 1800);
         looked(&h);
         assert!(!h.r.stays_up(&h.session(), 3600));
+        assert!(!h.r.waits_for_a_command(&h.session(), 3600));
+        // A command with nothing listening is a build or a test run: up until it ends, and not for good.
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().apps.clear());
+        let most = crate::harness::COMMAND_SECS;
+        assert!(h.r.waits_for_a_command(&h.session(), most - 1));
+        assert!(!h.r.waits_for_a_command(&h.session(), most));
     }
 
     #[test]
@@ -11893,9 +12142,21 @@ mod tests {
         std::fs::rename(home.join("old"), folder.join("notes/b.txt")).unwrap();
         assert_eq!(why("ann/fay", saw), "changed");
         assert!(folder.join("notes/a.txt").exists());
+        // githost hears what's in it now, so they can say yes to that.
+        r.look_again("ann/fay");
+        let told = r.folders_owed().unwrap();
+        assert_eq!(told["folders"][0]["agent"], "ann/fay", "{told}");
+        // Perhaps in the same millisecond as they looked: what it lists says which look this is.
+        assert!(
+            told["folders"][0]["looked_at"].as_i64() >= Some(saw),
+            "{told}"
+        );
+        assert!(told.to_string().contains("notes/b.txt"), "{told}");
 
         r.clear("ann/fay", looked()).unwrap();
         assert!(!folder.exists());
+        r.look_again("ann/fay");
+        assert_eq!(r.folders_owed().unwrap()["folders"], json!([]));
         assert_eq!(why("ann/fay", looked()), "no-folder");
         let _ = std::fs::remove_dir_all(&home);
     }
@@ -12451,6 +12712,30 @@ mod tests {
             assert_eq!(got, format!("{before}{two}{three}"), "{name}");
             server.unblock();
         }
+    }
+
+    #[test]
+    fn a_turn_is_over_once_its_answer_is_in_whatever_it_left_running() {
+        let started = json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t",
+            "name": "Bash", "input": { "command": "npm run dev", "run_in_background": true } }] } });
+        let answer = json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "It's up." }] } });
+        let h = holding(
+            "left-running",
+            "http://127.0.0.1:1",
+            json!({}),
+            &said_line("go"),
+        );
+        assert!(turn_goes_on(true, Some(&h.file)));
+        h.write(&format!("{started}\n"));
+        assert!(turn_goes_on(true, Some(&h.file)));
+        h.write(&format!("{answer}\n{KEPT_LINE}"));
+        assert!(!turn_goes_on(true, Some(&h.file)));
+        // Told something more, it's in a turn again.
+        h.write(&said_line("and on a phone?"));
+        assert!(turn_goes_on(true, Some(&h.file)));
+        assert!(!turn_goes_on(false, Some(&h.file)));
+        // Where its conversation can't be found, Claude Code's word is all there is.
+        assert!(turn_goes_on(true, None));
     }
 
     #[test]

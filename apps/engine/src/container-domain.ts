@@ -35,6 +35,9 @@
 //   kept()         ContainerEgress, by RPC: githost has kept a closed codespace's work (program#474), so it goes
 //                  to sleep now, as its person's stop would put it
 //
+//   hold(session, held)  ContainerEgress, by RPC: a stand-in for each held-back secret of an agent whose session is
+//                  launched in this codespace, their hosts on its key door (held-there.ts)
+//
 //   makeTools()    ContainerDomain, by RPC, to the one named for it: githost's own programs read out of this
 //                  deploy's machine image, for codespaces woken from an older disk (machine-tools.ts)
 //
@@ -81,6 +84,7 @@ import type { ContainerStartupOptions } from "@cloudflare/workers-types";
 import { StartOnce } from "./container-start.ts";
 import * as ContainerLife from "./container-life.ts";
 import * as ForgottenDisks from "./forgotten-disks.ts";
+import * as HeldThere from "./held-there.ts";
 import * as MachineDoor from "./machine-door.ts";
 import * as MachineTools from "./machine-tools.ts";
 import { SavedDisk, type SavedAt } from "./saved-disk.ts";
@@ -93,6 +97,7 @@ import {
 } from "./agent-container-stand-in.ts";
 import { pipeShell } from "./machine-shell.ts";
 import { SpendOutbox, checkThenDrain } from "./spend-outbox.ts";
+import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { meterRows } from "@githost/lib/row-meter";
 
 /** repo's seal on a boot, acting for the agent (routes.ts CONTAINER_ROUTES). */
@@ -104,6 +109,8 @@ const MACHINE = { iss: ["repo"], purpose: "container.machine" } as const;
 const DOOR_KEY = "door-key";
 /** Set once the agent is retired: "due" until its folder is gone, then "done". */
 const FORGOTTEN = "forgotten";
+/** Why a codespace is being forgotten, as auth said when it was deleted: its disks are listed with it. */
+const FORGOTTEN_WHY = "forgotten-why";
 /** Objects deleted at a time: R2's most for one list and one delete. */
 const FORGET_PAGE = 1000;
 /** Between ending the container and the first page, so its last write has landed. */
@@ -132,6 +139,8 @@ const IDLE_MINUTES = 30;
  * every start and deleted when it holds none: a machine call by anyone else is refused.
  */
 export const SECRETS_OF = "secrets-of";
+/** What a codespace's key door has since its start (held-there.ts). */
+const HELD_THERE = "held-there";
 
 const isId = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0;
@@ -220,7 +229,15 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       container,
       kv,
       now: () => Date.now(),
-      list: (ids) => ForgottenDisks.add(env.folders, ids),
+      list: (disks) =>
+        ForgottenDisks.add(
+          env.folders,
+          {
+            codespace: ctx.id.name,
+            owner: kv.get<ContainerLife.Record>(RECORD)?.of.ownerId,
+          },
+          disks,
+        ),
       listSoon: () => {
         ctx.waitUntil(this.alarmBy(Date.now()));
       },
@@ -348,8 +365,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       kind: "codespace",
       of,
     });
-    await this.openKeyDoor(container, { kind: "codespace", of }, heldBack);
-    const { env, trust } = CodespaceSecrets.ofPerson(secrets, heldBack);
+    const holds = this.env.KEYS_PRIVATE_KEYS !== undefined;
+    if (holds) await this.openThere(container, of, heldBack);
+    const env = CodespaceSecrets.ofPerson(secrets, heldBack);
     // First, as the disk is asked for only as the container starts.
     const tools =
       this.disk?.newest() === undefined
@@ -371,7 +389,73 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       this.newDoor(),
       kv.get<AgentImage>(MISSING),
       env,
-      trust,
+      holds ? AgentKeys.TRUST_ENV : {},
+    );
+  }
+
+  /**
+   * A codespace's key door as it starts: its person's hosts, and always one, whose calls it refuses, since
+   * Cloudflare makes the certificate programs are to trust only for a container that starts with an HTTPS host
+   * registered, and an agent's held-back secret can come later (hold).
+   */
+  private async openThere(
+    container: ContainerOf,
+    of: AgentGithost.CodespaceOf,
+    heldBack: AgentKeys.AgentKeys,
+  ): Promise<void> {
+    const caller = { kind: "codespace", of } as const;
+    this.ctx.storage.kv.put(HELD_THERE, HeldThere.atStart(heldBack));
+    await this.openKeyDoor(container, caller, {
+      env: {},
+      hosts: new Map([[GATEWAY_HOST, []], ...heldBack.hosts]),
+    });
+  }
+
+  /**
+   * A stand-in, by name, for each held-back secret of an agent whose session is launched in this codespace. None for
+   * one that can't have it: its hosts are githost's own or don't fit, or this codespace started without a key door.
+   */
+  async hold(
+    session: string,
+    held: readonly AgentKeys.HeldKey[],
+  ): Promise<Readonly<Record<string, string>>> {
+    const { container, env } = this;
+    const { kv } = this.ctx.storage;
+    const of = kv.get<ContainerLife.Record>(RECORD)?.of;
+    if (of === undefined || "agentId" in of)
+      throw new Error("ContainerDomain: no codespace to hold a secret for");
+    const now = (): HeldThere.HeldThere | undefined =>
+      kv.get<HeldThere.HeldThere>(HELD_THERE);
+    const before = now();
+    if (
+      container?.running !== true ||
+      before === undefined ||
+      env.KEYS_PRIVATE_KEYS === undefined
+    )
+      return {};
+    const caller = { kind: "codespace", of } as const;
+    const keys = await AgentKeys.keysFor(
+      env.KEYS_PRIVATE_KEYS,
+      caller,
+      HeldThere.fitting(before, session, held),
+      AgentKeys.githostHosts(env),
+    );
+    // Read again, as another session may have been launched meanwhile. Each door is given what's kept as it's
+    // registered, so of two launches at once the later has both's.
+    kv.put(HELD_THERE, HeldThere.launched(now() ?? before, session, keys));
+    for (const host of keys.hosts.keys())
+      await container.interceptOutboundHttps(
+        host,
+        AgentKeys.keyDoor(this.ctx.exports, {
+          caller,
+          host,
+          standIns: HeldThere.standInsFor(now() ?? before, host),
+        }),
+      );
+    return Object.fromEntries(
+      Object.entries(keys.env).filter(
+        ([name]) => !(name in AgentKeys.TRUST_ENV),
+      ),
     );
   }
 
@@ -513,7 +597,10 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       claude,
       keys.env,
       this.nextSize(),
-      CodespaceSecrets.besides(secrets, keys.env),
+      {
+        ...CodespaceSecrets.besides(secrets, keys.env),
+        ...CodespaceSecrets.leftEnv(secrets),
+      },
       this.newDoor(),
     );
   }
@@ -645,7 +732,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       return;
     }
     // Only once it's stopped: from here nothing starts it, and its id goes on the list to remove.
-    this.disk?.forget();
+    this.disk?.forget(deletedWhyOf(ctx.storage.kv.get(FORGOTTEN_WHY)));
     const name =
       ctx.id.name ??
       ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of.runnerId;
@@ -679,20 +766,23 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     return new Response(null, { status: 204 });
   }
 
+  /** Its container ends now, and its folder goes after: 202 {ran}, the end of its run githost hasn't heard of. */
   private async forget(request: Request): Promise<Response> {
     const { of, body } = await this.sealed(request, FORGET);
     if (!("agentId" in of) && Reflect.get(Object(body), "deleted") !== true)
       throw new HttpError({
         status: 409,
         type: "not-deleted",
-        message: "A codespace is forgotten only once its person deleted it",
+        message: "A codespace is forgotten only once it's deleted",
       });
     const { kv } = this.ctx.storage;
     if (kv.get(FORGOTTEN) === undefined) {
       kv.put(FORGOTTEN, "due");
+      const why = deletedWhyOf(Reflect.get(Object(body), "why"));
+      if (why !== undefined) kv.put(FORGOTTEN_WHY, why);
       await this.ctx.storage.setAlarm(Date.now());
     }
-    return new Response(null, { status: 202 });
+    return Response.json({ ran: await this.life?.end() }, { status: 202 });
   }
 
   /**
@@ -1039,6 +1129,6 @@ const sameMachine = (
     : !("agentId" in b) && a.codespace === b.codespace);
 
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
-meterRows(ContainerDomain, ["owe", "saveDisk", "kept", "makeTools"]);
+meterRows(ContainerDomain, ["owe", "saveDisk", "kept", "hold", "makeTools"]);
 
 export { ContainerDomain, STAND_IN_EGRESS, githostOf };

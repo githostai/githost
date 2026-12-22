@@ -552,14 +552,15 @@ describe("the owner's listing row", () => {
       accountId: number,
       seq: number,
       stopped: Ingest.AgentStopped | null,
+      live = true,
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
       at: seq,
       accountId,
-      state: stopped === null ? "running" : "asleep",
+      state: !live ? "none" : stopped === null ? "running" : "asleep",
       since: seq,
-      session: "s" + String(accountId),
+      session: live ? "s" + String(accountId) : null,
       resting: null,
       cause: null,
       last: null,
@@ -632,6 +633,7 @@ describe("the owner's listing row", () => {
           login: "mona/bot-0",
           // Named only where it stopped one.
           agent: null,
+          asleep: true,
         },
         {
           cause: "limit",
@@ -641,10 +643,47 @@ describe("the owner's listing row", () => {
           agents: 1,
           login: null,
           agent: "bot-3",
+          asleep: true,
         },
       ],
       total: { incidents: 2, agents: 4 },
     });
+    // One of them ended, for someone to start again, while the others are asleep: some of each. Counted
+    // from its rows as a deploy's migration does, it says the same.
+    const ended = runOf(
+      AGENT + 1,
+      3,
+      { cause: "budget", about: budget, since: 101, until: null },
+      false,
+    );
+    await deliver(AGENT + 1, [ended]);
+    const some = {
+      incidents: [{ cause: "budget", agents: 3, asleep: null }, {}],
+    };
+    expect(await read()).toMatchObject(some);
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      async (_domain, state) => {
+        const { sql } = state.storage;
+        const counts = () =>
+          sql
+            .exec(
+              "SELECT cause, agents, asleep FROM agent_incident ORDER BY cause",
+            )
+            .toArray();
+        const was = counts();
+        expect(was).toEqual([
+          { cause: "budget", agents: 3, asleep: 2 },
+          { cause: "limit", agents: 1, asleep: 1 },
+        ]);
+        sql.exec("ALTER TABLE agent_incident DROP COLUMN asleep");
+        sql.exec(
+          "DELETE FROM _migrations WHERE aspect = 'listing-incident' AND version = 2",
+        );
+        applyAspectMigrations(state.storage, ListingSql.migrations);
+        expect(counts()).toEqual(was);
+      },
+    );
     // Which agents: one incident's, a page at a time.
     const page = await ok(
       "GET",
@@ -680,8 +719,8 @@ describe("the owner's listing row", () => {
       top: undefined,
     });
     await deliver(AGENT + 1, [
-      { type: "account/revoked", seq: 3, at: 3, accountId: AGENT + 1 },
-      runOf(AGENT + 1, 4, {
+      { type: "account/revoked", seq: 4, at: 4, accountId: AGENT + 1 },
+      runOf(AGENT + 1, 5, {
         cause: "budget",
         about: budget,
         since: 101,
@@ -1858,6 +1897,31 @@ describe("the owner's listing row", () => {
     const after = (await ask()).led.agents.map((a) => a.accountId);
     expect(after[0]).toBe(id(7));
     expect(after).not.toContain(id(3));
+    // One that says its goal is done waits for the person's word however long ago it said so, and comes first (githost#388).
+    const goal = (seq: number, state: "says_done" | "done") =>
+      deliver(id(6), [
+        {
+          type: "account/goal",
+          seq,
+          at: seq,
+          accountId: id(6),
+          state,
+          sentence: "Keep main green",
+          setBy: A.person,
+          setAt: 3,
+          claim: state === "done" ? null : { at: seq, evidence: [] },
+          lastCall: null,
+          version: 1,
+        },
+      ]);
+    await goal(3, "says_done");
+    const waits = (await ask()).led;
+    expect(waits.agents[0]?.accountId).toBe(id(6));
+    expect(waits.quiet).toBe(0);
+    await goal(4, "done");
+    const answered = (await ask()).led;
+    expect(answered.agents.map((a) => a.accountId)).not.toContain(id(6));
+    expect(answered.quiet).toBe(1);
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), ask);
     const most = declared(TENANT_ROUTES, "GET", "/agents/said");
@@ -2701,10 +2765,15 @@ describe("the owner's listing row", () => {
         machineName: null,
       },
     });
+    // For room there: that much is told, since it asks nothing of anybody (githost#763). Still not where.
+    await deliver(AGENT, [held(4, "starting", "full", A.person + 1)]);
+    expect(await listed()).toMatchObject({
+      asks: { thing: "full", machine: null, machineName: null },
+    });
     // Running, nothing holds it: a held ask is said while it's starting alone.
-    await deliver(AGENT, [held(4, "running", "sign-in")]);
+    await deliver(AGENT, [held(5, "running", "sign-in")]);
     expect((await row())?.asks).toBeNull();
-    await deliver(AGENT, [held(5, "starting", null)]);
+    await deliver(AGENT, [held(6, "starting", null)]);
     expect((await row())?.asks).toBeNull();
   });
 

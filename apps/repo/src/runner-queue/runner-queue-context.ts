@@ -1,5 +1,6 @@
 // The RunnerQueue Domain's state for one invocation (backend-types), and its ports: what it reaches
 // outside its own storage. Kept apart from the contract (runner-queue.ts), which callers import.
+import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import type * as MachineTime from "../tenant/machine-time/machine-time.ts";
 import type * as Places from "../tenant/places/places.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
@@ -37,8 +38,10 @@ type RunnerQueueBoot = RunnerQueueMachineUser & {
   readonly image?: AgentImage | undefined;
   /** A codespace's boot: its person pressed start and waits for it, so a stop they asked for before is off. */
   readonly pressed?: true | undefined;
-  /** A codespace's forget: its person deleted it. The engine forgets none without. */
+  /** A codespace's forget: it's deleted. The engine forgets none without. */
   readonly deleted?: true | undefined;
+  /** Why it was, as auth said: its disk isn't removed without. */
+  readonly why?: DeletedWhy | undefined;
 };
 
 /**
@@ -55,6 +58,11 @@ type RunnerQueueBooted =
       readonly cause?: Cause | undefined;
     };
 
+/** Its container has ended for good. `ran`: the end of its run, when nobody has said it yet. */
+interface RunnerQueueForgotten {
+  readonly ran: RunnerQueue.Ran | undefined;
+}
+
 /**
  * What the queue reaches outside itself, each one subrequest. The Worker wires them from env
  * (runner-queue-ports.ts); a test sets fakes before the first call.
@@ -62,8 +70,8 @@ type RunnerQueueBooted =
 interface RunnerQueuePorts {
   /** Have this runner's container up. It answers, and never throws. */
   boot(runner: RunnerQueueBoot): Promise<RunnerQueueBooted>;
-  /** End its container for good and delete its saved folder; whether the engine took it. Never throws. */
-  forget(runner: RunnerQueueBoot): Promise<boolean>;
+  /** End its container for good and delete its saved folder; undefined: the engine didn't take it. Never throws. */
+  forget(runner: RunnerQueueBoot): Promise<RunnerQueueForgotten | undefined>;
   /** Have a codespace that's up go by its new idle limit; whether the engine took it. Never throws. */
   idle(runner: RunnerQueueBoot): Promise<boolean>;
   /**
@@ -177,8 +185,19 @@ interface RunnerQueueContext {
 interface RunnerQueueHeld {
   /** What holds its starts, as held_state has it; undefined until first read. Only held/ writes it. */
   reason: HeldSql.RunnerReason | null | undefined;
+  /** Whether a start waited for room when last looked, and SQLite's total_changes then. */
+  full: { readonly waits: boolean; readonly changes: number } | undefined;
   /** A start was held or released since the send was last queued. */
   untold: boolean;
+  /** Whether a limit for the month keeps a codespace asleep, as held_state has it; undefined until first read. */
+  limited: boolean | null | undefined;
+  /**
+   * Whether its Tenant is asked that: `look` where a start may be held and nobody has asked, `asking` while the
+   * question is queued, which what's to be told of the starts waits for.
+   */
+  limit: "look" | "asking" | "none";
+  /** How many times the limit was lifted since this object started: an answer asked for before one is out of date. */
+  lifts: number;
   /** When the runner last called its queue itself, ms: it's in touch then, whatever its socket. */
   runnerAt: number;
 }
@@ -191,6 +210,7 @@ interface RunnerQueueContextAccess {
 export type {
   RunnerQueueBoot as Boot,
   RunnerQueueBooted as Booted,
+  RunnerQueueForgotten as Forgotten,
   RunnerQueueContext as Context,
   RunnerQueueHeld as Held,
   RunnerQueueContextAccess as ContextAccess,

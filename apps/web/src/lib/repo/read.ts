@@ -174,6 +174,8 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
       d.id,
     );
   });
+  // Should a later read go unanswered, the page may say so by name (lib/unanswered-reader.ts).
+  s.readRepo = d.owner + "/" + d.name;
   if (d.redirected) return { moved: true, fullName: d.owner + "/" + d.name };
   const p = view.permission;
   const full = d.owner + "/" + d.name;

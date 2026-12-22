@@ -241,7 +241,10 @@ function enqueue(
       if (job !== undefined && ends) settleOverdue(context, job, now);
       // A message can ask for the wake before its Account hears the turn was cut off. Without the
       // reason, the agent is told that a codespace's files went back when they didn't.
-      if (spec.cut !== undefined) JobsSql.sayCut(sql, waiting, spec.cut);
+      if (spec.cut !== undefined) {
+        JobsSql.sayCut(sql, waiting, spec.cut);
+        HeldOps.cutWaits(context);
+      }
       return { jobId: waiting };
     }
     const untaken = ends ? JobsSql.selectUntaken(sql, spec.session) : undefined;
@@ -279,11 +282,12 @@ function enqueue(
   JobsSql.insertJob(sql, { id, agentId: body.agentId, spec }, now);
   HeldOps.enqueued(
     context,
-    { id, agentId: body.agentId, kind: spec.kind },
+    { id, agentId: body.agentId, kind: spec.kind, cut: spec.cut },
     now,
   );
   // A container's session asleep, with nothing under way for it: nothing runs, and its home is as last
-  // saved, so it's stopped now. Booting a container to stop it could only fail where its home no
+  // saved, so it's stopped now. What it hadn't pushed is there still, for its next start or its retire to
+  // push (auth's reclaimFolder). Booting a container to stop it could only fail where its home no
   // longer fits its disk (keys-lead's). This rests on `asleep` meaning saved: githostd tells githost a
   // session is asleep only after its save (runner.rs tell_asleep). Anything that ever set a container's
   // session asleep before saving would lose that work here.
@@ -837,14 +841,15 @@ function finish(
             ? "retired; its codespace was deleted"
             : "retired; its folder was kept: " +
               (result.error ?? "the runner couldn't keep its work"),
-        work: !codespace
+        work: !RunnerQueue.isCloud(context.entity.kind)
           ? undefined
           : gone
             ? ("gone" as const)
             : (result.work ?? (result.ok ? "saved" : "later")),
       };
       const after = move(context, j.session, "ended", now, said);
-      if (after === undefined && codespace)
+      // A computer's keeps its folder for its person, and its agent waits for no word of it.
+      if (after === undefined && RunnerQueue.isCloud(context.entity.kind))
         SessionsOps.tellRetired(context, j.session, said, now);
       moved.push(after);
       if (result.ok) SessionsSql.removeFolder(sql, j.agentLogin);

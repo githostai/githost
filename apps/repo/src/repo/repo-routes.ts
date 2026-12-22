@@ -120,10 +120,10 @@ const REPO_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/",
     accepts: [anonymous, principal, job, mod, COLLAB],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "The repository and the caller's permission, whether they're inside, whether they watch it, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index), how many watch it (one row), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
-    rows: { read: 113, written: 0 },
+      "The repository and the caller's permission, whether they're inside, whether they watch it, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index; or every private one for a private repository's owner, among its newest 100, which may ask the organization's Tenant who owns it), how many watch it (one row), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
+    rows: { read: 214, written: 0 },
   },
   {
     aspect: "repo",
@@ -180,8 +180,9 @@ const REPO_ROUTES: readonly Route[] = [
     summary:
       "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo, was}, `was` what it is now, for /pitr/ended; 422 when the storage refuses the moment (no history, past 30 days) or it changed hands since; 503 pitr-waiting for a time asked while the audit log's last entries are on their way to its owner's Tenant, for at most 5 minutes. Served whatever the repository's state.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
-    // Its counters are read whole, a row for each table that numbers its own: about 45.
-    rows: { read: 70, written: 5 },
+    // Its counters are read whole, a row for each table that numbers its own: about 45. Then at most 100 each of
+    // its forks, its branches heading pulls elsewhere (the branch too) and its Projects: 531, measured.
+    rows: { read: 700, written: 5 },
   },
   {
     aspect: "repo",
@@ -202,10 +203,11 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "{at, ownerId, name, was}: after /pitr/restart, on the recovered repository: it takes the name the directory has, is read by no more people than `was` (from POST /pitr) or its owner's Tenant (1) has it, and starts its streams over, telling its owner's lists all of itself again, with nothing it numbers next under a number it had given. 200 {keptNarrower}; again for the same recovery, it changes nothing. 422 changed-hands where it had another owner then, 404 where it wasn't there: undo the recovery.",
+      "{at, ownerId, name, was}: after /pitr/restart, on the recovered repository: it takes the name the directory has, is read by no more people than `was` (from POST /pitr) or its owner's Tenant (1) has it, and starts its streams over, telling its owner's lists all of itself again, and its forks, the repositories with pulls from it and its Projects (as `was` names them) how it stands, with nothing it numbers next under a number it had given. 200 {keptNarrower}; again for the same recovery, it changes nothing. 422 changed-hands where it had another owner then, 404 where it wasn't there: undo the recovery.",
     // Each counter is raised by its name, which nothing indexes: at most about 45 tables by 45 rows, and
-    // the schema's own to find them. It doesn't grow with the repository.
-    rows: { read: 2800, written: 100 },
+    // the schema's own to find them. Then each fork, branch and Project `was` names, at most 100 of each: 1,950
+    // read and 1,262 written with them all, measured. It doesn't grow with the repository.
+    rows: { read: 3400, written: 1400 },
   },
   {
     aspect: "repo",

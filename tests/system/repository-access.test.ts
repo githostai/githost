@@ -1367,6 +1367,7 @@ const AREAS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^\/(issues|labels|milestones|agents|agent-statuses)\b/, ["issues"]],
   [/^\/(check-runs|check-suites|statuses)\b/, ["checks"]],
   [/^\/commits\/:ref\/(check|status|rollup)/, ["contents", "checks"]],
+  [/^\/environments\/:environment_name\/secrets/, ["secrets"]],
   [/^\/environments/, ["deployments", "administration"]],
   [/^\/deployments/, ["deployments"]],
   [/^\/(rulesets|archived-refs|branches)/, ["contents", "administration"]],

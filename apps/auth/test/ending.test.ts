@@ -199,6 +199,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "moved, since its computer was offline",
     "none",
   ],
+  [
+    "moved: its codespace was stopped",
+    "moved",
+    "moved, since its codespace was stopped",
+    "none",
+  ],
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 
@@ -496,31 +502,6 @@ void describe("ending: a failure in a notice, in plain words", () => {
         "hasn't answered since it was last started, though githost tried again. Wake it, or send it a message",
       act: "start",
     });
-  });
-  void it("says its commands all failed in Claude Code's sandbox, on the session and in the notice", () => {
-    const sentence =
-      "Every command it ran failed: its sandbox can't run on this computer.";
-    for (const cause of [null, "sandbox-failed"] as const) {
-      const e = endingOf(
-        asleep({
-          wakeRefused: "its last turn failed: " + sentence,
-          cause,
-        }),
-      );
-      assert.equal(e?.cause, "sandbox-failed");
-      assert.equal(
-        e.why,
-        "every command failed, since Claude Code's sandbox can't run on its computer",
-      );
-      assert.equal(e.next, "restart");
-    }
-    const told = toldOf(refused(sentence));
-    assert.equal(told.act, "start");
-    // The guide first: githost's own computers cost the person money.
-    assert.match(
-      told.words ?? "",
-      /^stopped: every command failed, .* The guide says .*; or start it on githost's own$/,
-    );
   });
   void it("names the model there isn't, on the session and in the notice", () => {
     const sentence = "There's no model named claude-opus-55 that it can use.";

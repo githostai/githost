@@ -158,6 +158,15 @@ async function markInboxThreadRead(
   await callInbox(access, ref, "POST", "/threads/" + seg(threadId) + "/read");
 }
 
+/** `POST /threads/:threadId/unread` (the owner): kept for later. */
+async function markInboxThreadUnread(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  threadId: number,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/threads/" + seg(threadId) + "/unread");
+}
+
 /** `POST /threads/:threadId/done` (the owner). */
 async function markInboxThreadDone(
   access: Inbox.DomainAccess,
@@ -167,13 +176,24 @@ async function markInboxThreadDone(
   await callInbox(access, ref, "POST", "/threads/" + seg(threadId) + "/done");
 }
 
-/** `POST /subjects/read` (the owner). */
+/** `POST /subjects/read`: the caller read these subjects. */
 async function markInboxSubjectsRead(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   body: Inbox.SubjectsReadBody,
 ): Promise<void> {
   await callInbox(access, ref, "POST", "/subjects/read", body);
+}
+
+/** The same from a page they have open, whose bell says what's left unread, and which can put it back. */
+async function lookedAtInboxSubjects(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.SubjectsReadBody,
+): Promise<Inbox.SubjectsReadAnswer> {
+  return (
+    await callInbox(access, ref, "POST", "/subjects/read", body)
+  ).json<Inbox.SubjectsReadAnswer>();
 }
 
 // slots and wake
@@ -643,15 +663,6 @@ async function testInboxDevice(
   ).json<Inbox.DeviceTestAnswer>();
 }
 
-/** `POST /viewing` (the owner). */
-async function inboxViewing(
-  access: Inbox.DomainAccess,
-  ref: Inbox.Ref,
-  body: Inbox.ViewingBody,
-): Promise<void> {
-  await callInbox(access, ref, "POST", "/viewing", body);
-}
-
 /**
  * `GET /stats?hours=` (the owner, or a site administrator on api's `notification-stats` seal):
  * the last `hours` hours that counted anything; a week when not given.
@@ -797,7 +808,6 @@ export {
   inboxLetIn as letIn,
   inboxWakeLost as wakeLost,
   inboxStats as stats,
-  inboxViewing as viewing,
   listInboxDevices as devices,
   listInboxMutes as mutes,
   listInboxOpenWork as openWork,
@@ -806,9 +816,11 @@ export {
   listInboxWatches as watches,
   waitingOnInboxWatch as waitingOnWatch,
   markInboxRead as markRead,
+  lookedAtInboxSubjects as lookedAtSubjects,
   markInboxSubjectsRead as markSubjectsRead,
   markInboxThreadDone as markThreadDone,
   markInboxThreadRead as markThreadRead,
+  markInboxThreadUnread as markThreadUnread,
   patchInboxDevice as patchDevice,
   putInboxDevice as putDevice,
   putInboxMute as putMute,

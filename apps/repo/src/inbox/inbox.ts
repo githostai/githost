@@ -401,6 +401,8 @@ interface Thread {
    * gave it, or it was withdrawn or closed. Absent on every other thread.
    */
   readonly waits?: true | undefined;
+  /** What it still asks of them, read or not (slots/asks.ts); absent where it asks nothing. */
+  readonly asks?: AskKind | undefined;
 }
 
 interface ThreadsQuery {
@@ -441,6 +443,15 @@ interface CountAnswer extends Withheld {
   readonly unread: number;
 }
 
+/** What `POST /subjects/read` leaves, and for one subject the line it read. */
+interface SubjectsReadAnswer extends CountAnswer {
+  /**
+   * The one subject's thread, now read, so its reader can mark it unread again; null for none, one
+   * marked done, one still unread (`asOf`), or several subjects named.
+   */
+  readonly thread: number | null;
+}
+
 /** Mark read: everything up to `lastReadAt`, optionally in one repository. */
 interface ReadBody {
   readonly lastReadAt: number;
@@ -453,6 +464,13 @@ interface SubjectsReadBody {
     readonly type: SubjectType;
     readonly number: number;
   }[];
+  /**
+   * When what they looked at was read from the repository: a subject something has happened on since stays
+   * unread, whole. Absent: as of now.
+   */
+  readonly asOf?: number | undefined;
+  /** They're looking at them until then (15 minutes on at most): a push about one waits. */
+  readonly viewingUntil?: number | undefined;
 }
 
 /**
@@ -707,11 +725,6 @@ interface VisitAnswer {
   readonly since: number | null;
 }
 
-interface ViewingBody {
-  readonly threadId: number | null;
-  readonly until: number;
-}
-
 /** One hour's counters (push-sql.ts Counter says each); `hour` is the hour's start. */
 interface StatsHour {
   readonly hour: number;
@@ -746,12 +759,19 @@ type WakeMessage =
     }
   | {
       /**
-       * It listens again after a wake or a gone; or nothing has listened for a while; or it was woken as
-       * often as it's tried, and nothing has listened since.
+       * Nothing has listened for a while; or it was woken as often as it's tried, and nothing has listened
+       * since. `took`: it listens again after a wake or a gone.
        */
-      readonly kind: "took" | "gone" | "gave-up";
+      readonly kind: "gone" | "gave-up";
       readonly agentId: number;
       readonly at: number;
+    }
+  | {
+      readonly kind: "took";
+      readonly agentId: number;
+      readonly at: number;
+      /** It's the agent's live window, named by its generation: its session's own. */
+      readonly window?: true | undefined;
     }
   /** Lines only others asked for wait: let in if a budget covers the agent. */
   | { readonly kind: "cover"; readonly agentId: number; readonly at: number };
@@ -969,10 +989,12 @@ interface ReadyAsk {
   /** Whose act asked it: who asked for the review, invited them, asked for changes. Null where it isn't known. */
   readonly by: number | null;
   /**
-   * What was written there that @mentions someone, unheard by the owner, newest first: who wrote it and
-   * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
+   * What was written there that @mentions someone, unheard by the owner or a question they haven't answered,
+   * newest first: who wrote it and the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
    */
   readonly mentions: readonly ReadyMention[];
+  /** Read already, and still waiting on them. */
+  readonly read: boolean;
 }
 
 interface ReadyMention {
@@ -1080,6 +1102,7 @@ export type {
   ThreadsQuery,
   ThreadsAnswer,
   CountAnswer,
+  SubjectsReadAnswer,
   ReadBody,
   SubjectsReadBody,
   Taken,
@@ -1105,7 +1128,6 @@ export type {
   DevicePut,
   DeviceTestAnswer,
   Device,
-  ViewingBody,
   StatsHour,
   WakeMessage,
 };

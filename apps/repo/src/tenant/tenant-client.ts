@@ -14,7 +14,9 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
+import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
@@ -56,6 +58,7 @@ async function callTenant(
     method,
     headers: {
       ...formatAuthorization(access.token),
+      ...reasonHeader(access.reason),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -221,6 +224,20 @@ async function keepTenantAudit(
   body: Audit.CopiesBody,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/audit/copies", body);
+}
+
+/** `POST /audit/restores` (S(api, admin)): a repository or account is about to be put back as it was (restores-ops.ts). */
+async function noteTenantRestore(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  { act, on, to }: Restores.Restore,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/audit/restores", {
+    act,
+    kind: on.kind,
+    id: on.id,
+    to,
+  });
 }
 
 /** `GET /audit`: a page of the audit log, newest first (an owner, or api's `admin`). */
@@ -1305,6 +1322,22 @@ async function newestTenantStatus(
       "/statuses/newest" + query({ accountId: agentId }),
     )
   ).json<Status.Newest>();
+}
+
+/** `GET /views/writes` (api `codespaces-start`, for the agent), at its home: where it may write, to be asked. */
+async function tenantAgentWrites(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  among: readonly number[],
+): Promise<Views.Writes> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/views/writes" + query({ among: among.join(",") }),
+    )
+  ).json<Views.Writes>();
 }
 
 /** `GET /views/public` (web, for anyone), at the agent's home: the public repositories it last acted in. */
@@ -2452,6 +2485,22 @@ async function listWaiting(
   ).json<WaitingList.WaitingPage>();
 }
 
+/** `GET /reach/repos/:repoId/returning` (its owner): who gets access back when a deleted repository is restored. */
+async function tenantReturning(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<Reach.ReturningAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/repos/" + seg(repoId) + "/returning",
+    )
+  ).json<Reach.ReturningAnswer>();
+}
+
 const makersOf = (repoId: number): string =>
   "/reach/repos/" + seg(repoId) + "/makers";
 
@@ -2482,6 +2531,7 @@ export {
   deleteBlock,
   listWaiting as invitationsWaiting,
   listMakers as makers,
+  tenantReturning as returning,
   getStanding as standing,
   postStanding as standingWith,
   createProject,
@@ -2548,6 +2598,7 @@ export {
   putBaseByAdmin,
   putMemberByAdmin,
   nameTenantOwner as nameOwner,
+  noteTenantRestore as noteRestore,
   tellTenantOwners as tellOwners,
   putTenantBase as putBase,
   putTenantMember as putMember,
@@ -2591,6 +2642,7 @@ export {
   tenantPeopleByRole as peopleByRole,
   tenantUsers as users,
   tenantAgentRepos as agentRepos,
+  tenantAgentWrites as agentWrites,
   tenantStopLeft as stopLeft,
   tenantRecordMessages as recordMessages,
   tenantAgentTimeline as agentTimeline,

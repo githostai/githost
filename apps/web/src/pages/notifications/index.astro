@@ -21,6 +21,7 @@ import Layout from "../../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbox from "../../lib/inbox/read";
 import { myOrgs } from "../../lib/account/orgs";
+import { isUnanswered } from "../../lib/unanswered";
 import CouldntRead from "../../components/CouldntRead.astro";
 import { asksWhenArchived, readyOrder, readyTier, threadKind } from "../../lib/ready-list";
 import { READY_WORDS } from "../../lib/ready";
@@ -58,6 +59,9 @@ if (Astro.request.method === "POST") {
     if (action === "read" && id !== "") {
       await Inbox.markRead(s, id);
       done = `Marked “${title}” read.`;
+    } else if (action === "unread" && id !== "") {
+      await Inbox.markUnread(s, id);
+      done = `Marked “${title}” unread.`;
     } else if (action === "done" && id !== "") {
       // A folded line's threads, a few at a time (NoticeRow's DONE_AT_ONCE): a fixed number of calls.
       const ids = id.split(",").slice(0, 6);
@@ -103,11 +107,16 @@ const data = await loadFound(Astro, "Your notifications", () =>
         cursor === undefined && view !== "ready" && view !== "participating"
           ? await Inbox.waitingOnYou(s, new Set([Astro.locals.me?.name ?? "", ...orgs.map((o) => o.org)].map((x) => x.toLowerCase())))
           : { items: [], full: false },
-    })),
+      unread: false,
+    })).catch((e: unknown) => {
+      // Their own part of githost is silent (lib/unanswered.ts): the notifications are the Inbox's, and still show.
+      if (!isUnanswered(e)) throw e;
+      return { orgs: [], waiting: { items: [], full: false }, unread: true };
+    }),
   ]),
 );
 if (data instanceof Response) return data;
-const [listed, { items: recentAll }, readyRead, { orgs: myOrgList, waiting: waitingRead }] = data;
+const [listed, { items: recentAll }, readyRead, { orgs: myOrgList, waiting: waitingRead, unread: waitingUnread }] = data;
 const me = Astro.locals.me ?? null;
 type RepoThread = Inbox.Thread & { repository: NonNullable<Inbox.Thread["repository"]> };
 const inRepo = (t: Inbox.Thread): t is RepoThread => t.repository !== null;
@@ -289,6 +298,7 @@ const self = here();
       <Button href="/notifications/new" icon="pencil">New message</Button>
     </div>
   </PageHeader>
+  {waitingUnread && <CouldntRead what="what your agents have waiting on you" />}
   {note && <div class="note"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash></div>}
   <div class="nt">
     <div class="nt-nav">

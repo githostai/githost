@@ -10,6 +10,7 @@
 import Button from "../components/Button.astro";
 import CouldntRead from "../components/CouldntRead.astro";
 import Flash from "../components/Flash.astro";
+import Follow from "../components/Follow.astro";
 import Steps from "../components/Steps.astro";
 import Step from "../components/Step.astro";
 import { AGENT_IS } from "../lib/start";
@@ -24,6 +25,7 @@ import Troubles from "../components/home/Troubles.astro";
 import { answerOf, troublesOf } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
+import { waitsSince } from "../lib/home/led";
 import { mineAnswer } from "../lib/home/mine-words";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
@@ -37,7 +39,7 @@ const note = flash(Astro.url);
 // lib/home/read.ts: the open pull requests across every repository the viewer reads, held to
 // lib/ready-list.ts's rule; what the agents they answer for said last, what stopped them and what they
 // spent; the top of the order; and the people and repositories these name.
-const home = await readHome(services, Astro.locals.me?.name ?? null, Astro.locals.me?.admin === true, backOf(Astro.url.searchParams.get("since")));
+const home = await readHome(services, Astro.locals.me?.name ?? null, Astro.locals.me?.admin === true, backOf(Astro.url.searchParams.get("since")), Astro.request.headers.get("sec-fetch-dest") !== "empty");
 
 // Ready for you: what someone asked of them by name, from their Inbox (lib/home/ready.ts, githost#386).
 // A few; the rest are on Notifications, one press away, never counted. With nothing waiting the section
@@ -74,6 +76,12 @@ const agentRows: AgentRow[] = home.agents.flatMap((a) => {
 const active = agentRows.flatMap((r) => (r.said !== null && since(r.said.at) ? [{ ...r, said: r.said }] : [])).sort((a, b) => b.said.at - a.said.at);
 // The ones they lead directly: the list itself. Everyone else's words are on /agents.
 const led = home.led.agents;
+/**
+ * Any of them waits for the reader's word, or has it and hasn't gone on yet: Home keeps up while it's looked at, so
+ * that somebody who answers and comes back here isn't asked again (githost#746).
+ */
+const waitsOnThem = led.filter((a) => waitsSince(a) !== null);
+const follows = waitsOnThem.length > 0 || led.some((a) => a.stopped === null && a.wroteBack !== null);
 /** Home read the agents who spoke last; whether others have spoken since, past the last one read. */
 const othersToo = home.readBackTo !== null && home.readBackTo > 0 && since(home.readBackTo);
 const anyAgents = agentRows.length > 0;
@@ -131,18 +139,24 @@ const failing = home.failing === UNREAD ? [] : home.failing;
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: ready.length, readyUnread: home.readyUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && totals?.stops.left_out.length === 0
   ? mineSays === null ? null : { lead: mineSays, rest: "" }
-  : home.totals === null ? null : answerOf({ stops: totals?.stops ?? null, spend: totals?.spend ?? null, troubles, failing, anyAgents });
+  : home.totals === null ? null : answerOf({ stops: totals?.stops ?? null, spend: totals?.spend ?? null, troubles, failing, anyAgents, waiting: {
+    names: waitsOnThem.flatMap((a) => { const u = home.who(a.agentId); return u.type === "Bot" ? [agentShown(u.login, u.agent_owner?.login ?? ownerOfLogin(u.login))] : []; }),
+    others: agentRows.length > waitsOnThem.length || led.length > waitsOnThem.length,
+  } });
 /** What one agent last said, for the entry about it: what it was on when it stopped. */
 const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, statusWords(r.said.text)] as const])));
 /** Owners past the last one Home reads: their agents are on their own pages, so this says which. */
 const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the-last").map((l) => l.owner);
 ---
 <Layout title="Home" section="home">
+  <Follow on={follows}>
   <div class="hm">
   <header class="hm-head">
+    <div class="hm-live" data-live-part="answer">
     {firstRun || answer === null ? <h1>Home</h1> : (
       <h1 class="hm-answer">{answer.lead}{answer.rest !== "" && <>{" "}<span class="hm-rest">{answer.rest}</span></>}</h1>
     )}
+    </div>
     {!firstRun && mine === null && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (
       <p class="hm-lede">
         {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : latest !== undefined || home.agentsUnread ? "." : <>, no agent said what it's on.</>}</>}
@@ -195,7 +209,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
           <CouldntRead what="the order your work is in" />
         </section>
       ) : goalsFirst ? (
-        <section aria-labelledby="agents-h" class="hm-sec">
+        <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">
           <div class="sec-head"><h2 id="agents-h">What your agents are working toward</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what="some of your agents" />}
           <LedAgents agents={led} goals me={me} who={home.who} askedIn={home.led.askedIn} asked={home.led.asked} />
@@ -251,6 +265,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
         </section>
       ); })}
 
+      <div class="hm-live" data-live-part="ready">
       {(home.readyUnread || home.readyMore || ready.length > 0) && (
       <section aria-labelledby="ready-h" class="hm-sec">
         <div class="sec-head"><h2 id="ready-h">Ready for you</h2>{home.readyMore && <a class="see-all" href="/notifications#g-ready">Everything ready for you</a>}</div>
@@ -258,9 +273,9 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
         {ready.length > 0 ? (
           <ul class="sheet hm-ready">
             {ready.map((it) => (
-              <li class="item-row hm-ask">
+              <li class:list={["item-row hm-ask", { "hm-read": it.read }]} data-live-key={`${it.kind} ${it.href}`}>
                 <div class="item-main">
-                  <a class="item-title" href={it.href}>{it.title}</a>
+                  <a class="item-title" href={it.href}>{it.title}{it.read && <span class="sr-only"> (read)</span>}</a>
                   {it.quote !== null && <blockquote class="hm-quote">{it.quote.author !== null && <><a href={accountPath(it.quote.author, it.quote.author.includes("/") ? "agent" : "user")}>{agentShown(it.quote.author, ownerOfLogin(it.quote.author))}</a>: </>}{statusWords(it.quote.quote)}</blockquote>}
                   <p class="meta-line facts-line"><span>{it.words}</span>{it.repo !== null && <span><a href={repoPath(it.repo)}>{it.repo}</a></span>}</p>
                 </div>
@@ -271,6 +286,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
         ) : null}
       </section>
       )}
+      </div>
 
       {mine === UNREAD ? <CouldntRead what="your pull requests and repositories" /> : mine !== null && (
         <>
@@ -325,7 +341,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
       {mine === null && totals !== null && <Spend spend={totals.spend} />}
 
       {mine === null && !goalsFirst && (
-        <section aria-labelledby="agents-h" class="hm-sec">
+        <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">
           <div class="sec-head"><h2 id="agents-h">What your agents say</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what={led.length === 0 ? "your agents" : "some of your agents"} />}
           {led.length > 0 ? (
@@ -345,6 +361,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
     </>
   )}
   </div>
+  </Follow>
 </Layout>
 <style>
   /* The answer first, at the size of one; what's gone wrong across the page under it; then the work
@@ -355,6 +372,8 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-head h1 { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
   .hm-answer { max-width: 26em; text-wrap: pretty; overflow-wrap: anywhere; }
   .hm-rest { color: var(--fg-subtle); }
+  /* Always there, so what became ready since can be put in it; it takes no room of its own. */
+  .hm-live { display: contents; }
   .hm-cols, .hm-col { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }
   @media (min-width: 64rem) {
     .hm-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
@@ -381,6 +400,9 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   /* Theirs to move: in ink, where the rest is muted. */
   .hm-yours { color: var(--fg-default); font-weight: var(--fw-medium); }
   /* What an agent said to them: its own words, under what they're about. */
+  /* Read, and still waiting on them: quieter, as a read row in the Inbox is. */
+  .hm-read .item-title { font-weight: var(--fw-normal); color: var(--fg-muted); }
+  .hm-read .hm-quote { color: var(--fg-muted); }
   .hm-quote { margin: var(--space-line) 0 0; padding: 0; border: 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
   .hm-in { font-weight: var(--fw-normal); color: var(--fg-muted); }

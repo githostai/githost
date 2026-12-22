@@ -85,25 +85,32 @@ import { needsYou, spokeOfListed } from "./spoke";
 import { workingIn } from "./stopped-together";
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import type { Spoke } from "./spoke-words";
+import { leftWorkOf, type LeftWork } from "./left-work";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import { mayDo, type MayDo, type RolesRead } from "./may-do";
 
-const accountAccess = async (s: Services, on: string | null) => ({
+const accountAccess = async (
+  s: Services,
+  on: string | null,
+  reason?: string,
+) => ({
   AccountDomain: (await s.env()).AccountDomain,
   token: on ?? undefined,
+  reason,
 });
 
-/** An Account's read, on the viewer's seal. */
+/** An Account's read, on the viewer's seal. `reason`: why a site administrator makes a change there. */
 const onAccount = <T>(
   s: Services,
   why: string,
   f: (a: Awaited<ReturnType<typeof accountAccess>>) => Promise<T>,
+  reason?: string,
 ): Promise<T> =>
   s.withSeal(async (on) => {
     s.budget.spend(why);
-    return f(await accountAccess(s, on));
+    return f(await accountAccess(s, on, reason));
   });
 
 /** `p`, or null where auth or a Tenant refuses the viewer (403) or hides it from them (404). */
@@ -457,6 +464,8 @@ export interface AgentRetired {
   readonly returned: number | null;
   /** Who it went back to: its creator, when that's an agent; null when a person made it, and it simply isn't spent. */
   readonly to: string | null;
+  /** What became of what it hadn't pushed, for whoever reads its sessions; null while its last one ends, or with none. */
+  readonly work: LeftWork | null;
 }
 
 /** How long what an agent is for may be (auth's Account.MAX_BIO). */
@@ -784,6 +793,8 @@ export interface AgentHalt {
   } | null;
   /** Where its runner pushed what its session hadn't, when that session ended at the stop. */
   readonly saved: readonly { readonly repo: string; readonly ref: string }[];
+  /** What became of all it hadn't pushed, from the same session; null until it ended. */
+  readonly work: LeftWork | null;
   /** The agents it started whose sessions still run, by login (HALT_NAMED at most). */
   readonly working: readonly string[];
   /** The session that ended at the stop, which Start it again resumes, with its goal. */
@@ -1247,6 +1258,8 @@ async function profileOf(
             d.endedWhy?.startsWith("stopped") === true &&
             (d.endedAt ?? 0) >= halted.at,
         );
+  // A retired agent's newest session, once it has ended.
+  const lastEnded = sessions[0]?.state === "ended" ? sessions[0] : undefined;
   const keptRefs = (ended?.kept ?? []).flatMap((k) =>
     k.result === null && k.ref !== null ? [{ repo: k.repo, ref: k.ref }] : [],
   );
@@ -1417,6 +1430,7 @@ async function profileOf(
               tree.creatorId === null || !loginOf(tree.creatorId).includes("/")
                 ? null
                 : loginOf(tree.creatorId),
+            work: lastEnded === undefined ? null : leftWorkOf(lastEnded),
           },
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(goalView?.rest ?? null, loginOf, (id) => {
@@ -1458,6 +1472,7 @@ async function profileOf(
                       })),
                   },
             saved: keptRefs.filter((k) => reads(k.repo)),
+            work: ended === undefined ? null : leftWorkOf(ended),
             working: made
               .filter(
                 (m) => !["none", "stopping", "ended"].includes(m.run.state),
@@ -1672,9 +1687,13 @@ interface FeedRead {
 export async function signOutEverywhere(
   s: Services,
   accountId: number,
+  reason?: string,
 ): Promise<void> {
-  await onAccount(s, "auth end credentials", (x) =>
-    CredentialClient.endCredentials(x, { accountId }),
+  await onAccount(
+    s,
+    "auth end credentials",
+    (x) => CredentialClient.endCredentials(x, { accountId }),
+    reason,
   );
 }
 
@@ -1683,7 +1702,11 @@ export async function signOutEverywhere(
  * tokens, web sessions and connected apps and stops their codespaces; their agents elsewhere keep working. auth's refusal throws
  * (HttpError). Bounds, in subrequests: 2 (the directory's login, then their Account).
  */
-export async function personCutOff(s: Services, login: string): Promise<void> {
+export async function personCutOff(
+  s: Services,
+  login: string,
+  reason: string | undefined,
+): Promise<void> {
   s.budget.spend("directory account by login");
   const a = await accountByLogin(await s.directory(), login);
   if (a === undefined || a.type !== "User")
@@ -1692,7 +1715,7 @@ export async function personCutOff(s: Services, login: string): Promise<void> {
       type: "not-found",
       message: "no such person",
     });
-  await signOutEverywhere(s, a.id);
+  await signOutEverywhere(s, a.id, reason);
 }
 
 /** What the agent's page asks of it, each one call at its Account. */
@@ -1749,7 +1772,7 @@ export type AgentAct =
   /** Say what it's for, in a line anyone can read; empty says nothing. */
   | { readonly kind: "bio"; readonly bio: string }
   | { readonly kind: "wake" }
-  | { readonly kind: "revoke" }
+  | { readonly kind: "revoke"; readonly reason: string | undefined }
   /** For good: its work goes back to its owner, the agents it made to its creator; why, when given. */
   | { readonly kind: "retire"; readonly reason: string | null };
 
@@ -1765,6 +1788,8 @@ export interface Acted {
   readonly place: Session.View["place"];
   readonly overflowed: Session.Overflow | null;
   readonly waits: Session.StartWaits | null;
+  /** A start's: the codespace it left, stopped, with what it hadn't pushed; null where it left none. */
+  readonly filesIn: { readonly name: string | null } | null;
   /** The computer or codespace it went to; null where auth doesn't say. */
   readonly on: Session.On | null;
 }
@@ -1917,6 +1942,7 @@ export async function agentAct(
     place: null,
     overflowed: null,
     waits: null,
+    filesIn: null,
     on: null,
   };
   switch (act.kind) {
@@ -1975,6 +2001,7 @@ export async function agentAct(
         place: started.place,
         overflowed: started.overflowed ?? null,
         waits: started.waits ?? null,
+        filesIn: started.filesIn ?? null,
         on: started.on ?? null,
       };
     }
@@ -2023,8 +2050,11 @@ export async function agentAct(
       );
       return none;
     case "revoke":
-      await onAccount(s, "auth revoke agent", (a) =>
-        AgentsClient.revokeAccount(a, ref),
+      await onAccount(
+        s,
+        "auth revoke agent",
+        (a) => AgentsClient.revokeAccount(a, ref),
+        act.reason,
       );
       return none;
     case "retire":
@@ -2045,10 +2075,14 @@ export async function agentAct(
 export async function agentRestore(
   s: Services,
   login: string,
+  reason: string | undefined,
 ): Promise<Agents.Restored> {
   const agent = await agentNamed(s, login);
-  return onAccount(s, "auth restore agent", (a) =>
-    AgentsClient.restoreAgent(a, { accountId: agent.id }),
+  return onAccount(
+    s,
+    "auth restore agent",
+    (a) => AgentsClient.restoreAgent(a, { accountId: agent.id }),
+    reason,
   );
 }
 

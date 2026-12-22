@@ -76,7 +76,9 @@ import {
   fakeWorld,
   keyUseSeal,
   update,
+  type Answer,
   type FakeWorld,
+  type Sent,
 } from "./fakes.ts";
 import { ADMIN_AUTH, ORIGIN, call, lastStatus } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
@@ -317,6 +319,52 @@ const hooksRoute = (path: string): boolean =>
   /\/(repos\/:owner\/:repo|orgs\/:org)\/hooks/.test(path);
 
 /** Webhooks and their deliveries, each called by a person. */
+/**
+ * An agent that may not write in its goal's repository, and may in thirteen others: five its home names, and eight its
+ * person chose a secret for (githost#755).
+ */
+const SEVERAL = {
+  repos: [701, 702, 703, 704, 705].map((id) => ({
+    id,
+    owner_id: 1,
+    name: "r" + String(id),
+  })),
+  repo: (s: Sent): Answer | undefined =>
+    s.path === "/codespaces/may-write"
+      ? {
+          status: 200,
+          body: { may: !s.name.endsWith("501"), private: false },
+        }
+      : undefined,
+  tenant: (s: Sent): Answer | undefined =>
+    s.path.startsWith("/views/writes")
+      ? {
+          status: 200,
+          body: {
+            among: [801, 802, 803, 804, 805, 806, 807, 808],
+            first: [701, 702, 703, 704, 705],
+            several: true,
+          },
+        }
+      : undefined,
+  chosen: (s: Sent): Answer | undefined =>
+    s.path === "/codespaces/chosen"
+      ? {
+          status: 200,
+          body: {
+            secrets: [
+              {
+                name: "MINE",
+                byName: true,
+                repoIds: [801, 802, 803, 804, 805, 806, 807, 808],
+                more: false,
+              },
+            ],
+          },
+        }
+      : undefined,
+};
+
 const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/hooks", PIN_ + "/hooks", undefined],
   [
@@ -4275,7 +4323,7 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets",
-    name: "an agent's in a person's codespace, the most a start asks: the runner's word, whose session it is, auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
+    name: "an agent's in a person's codespace, the most a start asks: whose session it is, its goal's repository, which refuses, then its person's secrets, its home, thirteen repositories, and the names in five and their owners'",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
@@ -4308,12 +4356,12 @@ const CASES: readonly Case[] = [
                   ? { status: 200, body: { given: true } }
                   : undefined,
         runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
-        repo: (s) =>
-          s.path === "/codespaces/may-write"
-            ? { status: 200, body: { may: true, private: false } }
-            : undefined,
+        repo: SEVERAL.repo,
+        repos: SEVERAL.repos,
+        tenant: SEVERAL.tenant,
         keys: (s) =>
-          s.path === "/codespaces/start"
+          SEVERAL.chosen(s) ??
+          (s.path === "/codespaces/start"
             ? {
                 status: 200,
                 body: {
@@ -4328,7 +4376,7 @@ const CASES: readonly Case[] = [
                   ],
                 },
               }
-            : undefined,
+            : undefined),
       });
       await call(w, "POST", "/api/runner/secrets", {
         auth: claim,
@@ -4344,39 +4392,53 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets/use",
-    name: "a held-back secret's use at the key door: auth, the directory, the repository's Repo, and the one level's keys object",
+    name: "a held-back secret's use at the key door by an agent's session in a person's codespace: verify, its queue, auth, its goal's repository, which refuses, then as many as a start asks, and the one level's keys object",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
       const w = fakeWorld({
         account: (s) =>
-          s.path === "/runner/start-secrets" && s.authorization === claim
-            ? {
-                status: 200,
-                body: {
-                  agentId: 2 ** 40 + 77,
-                  ownerId: 9,
-                  personId: 101,
-                  chain: [101],
-                  repo: "acceptance/pin",
-                  remoteControl: false,
-                  remoteControlBy: null,
-                },
-              }
-            : undefined,
-        repo: (s) =>
-          s.path === "/codespaces/may-write"
-            ? { status: 200, body: { may: true } }
-            : undefined,
+          s.authorization !== claim
+            ? undefined
+            : s.path === "/codespaces/machine"
+              ? {
+                  status: 200,
+                  body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+                }
+              : s.path === "/codespaces/agent-secrets"
+                ? {
+                    status: 200,
+                    body: {
+                      start: {
+                        agentId: 7,
+                        ownerId: 101,
+                        personId: 101,
+                        chain: [101],
+                        repo: "acceptance/pin",
+                        remoteControl: false,
+                        remoteControlBy: null,
+                        repoOwnerId: 1,
+                      },
+                    },
+                  }
+                : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
+        repo: SEVERAL.repo,
+        repos: SEVERAL.repos,
+        tenant: SEVERAL.tenant,
         keys: (s) =>
-          s.path === "/codespaces/use"
+          SEVERAL.chosen(s) ??
+          (s.path === "/codespaces/use"
             ? { status: 200, body: { may: false, message: "no" } }
-            : undefined,
+            : undefined),
       });
       await call(w, "POST", "/api/runner/secrets/use", {
         auth: claim,
-        headers: { "x-githost-owner": "9" },
-        body: { secret: "a101:CLOUDFLARE_API_TOKEN" },
+        headers: {
+          "x-githost-owner": "101",
+          "x-githost-codespace": "runner-c",
+        },
+        body: { secret: "a101:CLOUDFLARE_API_TOKEN", session: "s-1" },
       });
       return w;
     },
@@ -6245,7 +6307,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, api's most; then a pull request with its body rendered", () => {
+  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, a start's secrets 32, api's most; then a pull request with its body rendered", () => {
     expect(
       Object.fromEntries(
         API_ROUTES.filter((r) => !r.path.startsWith("/api/v3/")).map((r) => [
@@ -6308,7 +6370,7 @@ describe("each route's subrequest bound", () => {
         4 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
       // The caller's, auth's site-admin, the directory, the Tenant.
       "PUT /api/admin/accounts/:name": 5 + FOUND_RETRIES,
-      "POST /api/admin/pitr": 11 + FOUND_RETRIES,
+      "POST /api/admin/pitr": 14 + FOUND_RETRIES,
       "GET /api/admin/instance": 4 + FOUND_RETRIES,
       "POST /api/admin/signin/links": 3 + FOUND_RETRIES,
       "DELETE /api/admin/signin/links/:login": 3 + FOUND_RETRIES,
@@ -6347,8 +6409,8 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
-      "POST /api/runner/secrets": 9,
-      "POST /api/runner/secrets/use": 4,
+      "POST /api/runner/secrets": 32,
+      "POST /api/runner/secrets/use": 22,
       "PUT /api/runner/claude-login": 3,
       "POST /api/runner/claude-login/lease": 3,
       "DELETE /api/runner": 3,
@@ -6427,6 +6489,7 @@ describe("each route's subrequest bound", () => {
     expect(CALLER_CALLS + Pulls.BOUNDS.getPull).toBeLessThan(
       GRAPHQL_SUBREQUESTS,
     );
-    expect(apiMaxSubrequests()).toBe(GRAPHQL_SUBREQUESTS);
+    // An agent's start with no goal, which asks where it may write (githost#755).
+    expect(apiMaxSubrequests()).toBe(32);
   });
 });

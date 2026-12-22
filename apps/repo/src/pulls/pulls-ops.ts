@@ -34,8 +34,10 @@ import type * as Repo from "../repo/repo.ts";
 import * as Pulls from "./pulls.ts";
 import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
+import * as PullsCommits from "./pulls-commits.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import { isEnded } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Reach from "../tenant/reach/reach.ts";
@@ -160,6 +162,8 @@ interface WaitingFacts {
  * on a merger (its approvers); otherwise turn-taking: whoever spoke last waits on the other side.
  * The author speaks by pushing or commenting, others by commenting or reviewing; an author's reply
  * hands it back even after a change request, and so does asking for a review again, with no words.
+ * An approval asks nothing of the author, so one that doesn't count (a reader's) hands nothing over,
+ * and until the next push, or a review comment of theirs, its giver has no review left to give.
  */
 function waitingOn(
   access: Repo.ContextAccess,
@@ -187,7 +191,25 @@ function waitingOn(
     };
   }
   if (conflicted) return { kind: "author", accounts: [author] };
-  const spoken = PullsSql.selectSpoken(sql, number);
+  const said = PullsSql.selectSpoken(sql, number);
+  const pushed = PullsSql.selectLastPushAt(
+    sql,
+    number,
+    Number.MAX_SAFE_INTEGER,
+  );
+  const approves = (s: PullsSql.Spoke): boolean =>
+    s.approved && s.at > pushed && s.authorId !== author;
+  const spoken = said.filter((s) => !approves(s));
+  // Whoever wrote a review comment since they approved has something to look at again.
+  const approved = new Set(
+    said
+      .filter(
+        (s) =>
+          approves(s) &&
+          !spoken.some((x) => x.authorId === s.authorId && x.at > s.at),
+      )
+      .map((s) => s.authorId),
+  );
   const lastOther = (before: number): number =>
     Math.max(
       lastSpoke(spoken, author, true, before),
@@ -215,10 +237,12 @@ function waitingOn(
   const since = other > 0 ? lastAuthor(other) : 0;
   const accounts = new Set<number>([
     ...PullsSql.selectReviewers(sql, number).accounts,
-    ...spoken
-      .filter((s) => s.authorId !== author && s.at > since && s.at <= other)
-      .map((s) => s.authorId),
-    ...IssuesSql.selectCommenters(sql, number, author, since, other),
+    ...[
+      ...spoken
+        .filter((s) => s.authorId !== author && s.at > since && s.at <= other)
+        .map((s) => s.authorId),
+      ...IssuesSql.selectCommenters(sql, number, author, since, other),
+    ].filter((id) => !approved.has(id)),
   ]);
   return { kind: "reviewers", accounts: [...accounts].sort((a, b) => a - b) };
 }
@@ -590,6 +614,12 @@ function insertOpened(
       : { kind: "reviewers", accounts: [] },
   });
   PullsSql.insertRevision(sql, number, 1, head.oid, base.oid, acting.act, now);
+  // Its head is shown to everybody now (refs/pull/<n>/head), and saved work may be in a hidden pack.
+  if (
+    isEnded("refs/heads/" + head.ref) &&
+    head.repoId === context.entity.repoId
+  )
+    ReclaimOps.noteHidden(sql, { kept: false, moved: true }, now);
   IssuesOps.emit(
     access,
     acting,
@@ -1244,6 +1274,7 @@ function recordMerged(
     merged.at,
   );
   refreshWaiting(access, number);
+  PullsCommits.want(access.context.sql);
 }
 
 // ---- reviewers ----

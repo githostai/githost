@@ -4,10 +4,11 @@
 // not. An agent that asked its person something and rests isn't told from one that's finished yet
 // (githost#653) unless it said it can't go on without an answer, so with nothing listed the answer says what it can't see.
 import { causeOfMany, causeWords } from "@githost/auth/cause-words";
+import { causeRow, isCause } from "@githost/lib/causes";
 import * as InboxClient from "@githost/repo/inbox";
 import { readable } from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
-import type { Listing } from "@githost/repo/tenant";
+import { Listing } from "@githost/repo/tenant";
 import { namesOf } from "@githost/rest/names";
 import {
   readyThrough,
@@ -144,14 +145,30 @@ function stuckOf(ctx: ToolContext, owner: string, page: Listing.Page): Stuck[] {
       const agents = s.rows.map((a) => owner + "/" + a.login);
       const many = agents.length > 1;
       const known = s.rows[0]?.incident?.cause === s.why;
+      // Asleep for want of what they call Claude with, they go on by themselves once they have it.
+      const asleep = s.rows.every((a) => a.run.state === "asleep")
+        ? true
+        : s.rows.some((a) => a.run.state === "asleep")
+          ? undefined
+          : false;
+      const goesOn =
+        asleep === true && isCause(s.why) && causeRow(s.why).onceGiven === true;
       return {
         agents,
-        why: known ? (many ? causeOfMany : causeWords)(s.why) : s.why,
-        needs: many
-          ? s.needs
-              .replace("start it", "start them")
-              .replace("It goes on by itself", "They go on by themselves")
-          : s.needs,
+        why: !known
+          ? s.why
+          : many
+            ? causeOfMany(s.why, asleep)
+            : causeWords(s.why, undefined, asleep),
+        needs: goesOn
+          ? many
+            ? "Once that's put right, they go on by themselves."
+            : "Once that's put right, it goes on by itself."
+          : many
+            ? s.needs
+                .replace("start it", "start them")
+                .replace("It goes on by itself", "They go on by themselves")
+            : s.needs,
         since: iso(s.at),
         page: ctx.links + "/agents" + (many ? "" : "/" + (agents[0] ?? "")),
       };
@@ -183,8 +200,8 @@ interface AsksYou {
   /** Where it asked: `message`, or `mention` on an issue or pull request (which `asks` also lists). */
   readonly on: string | null;
   /**
-   * A start held on the caller's codespace or computer (`on` codespace or computer): why (sandbox, runner,
-   * sign-in or offline) and on which machine, by the name it shows. Absent otherwise.
+   * A start held on the caller's codespace or computer (`on` codespace or computer): why (runner, sign-in,
+   * limit, offline and the rest of auth's MachineAskReason) and on which machine, by the name it shows. Absent otherwise.
    */
   readonly held?:
     | { readonly reason: string; readonly machine: string }
@@ -202,7 +219,7 @@ function asksYouOf(
   return page.agents
     .flatMap((a) =>
       a.asks === null ||
-      a.asks.account !== ctx.principal.id ||
+      !Listing.asksOf(a.asks, ctx.principal.id) ||
       a.retiredAt !== null ||
       stuck.has(owner + "/" + a.login)
         ? []
@@ -241,17 +258,23 @@ const HELD_WORDS: Readonly<Record<string, string>> = {
 
 const asksYouLine = (w: AsksYou, name: Naming): string =>
   w.held !== undefined
-    ? name(w.agent) +
-      (w.held.reason === "stopped" ? " can't go on" : " can't start") +
-      " until you " +
-      (HELD_WORDS[w.held.reason] ?? "look at") +
-      " " +
-      w.held.machine +
-      (w.since === null
-        ? ""
-        : ". It was held " + agoWords(Date.parse(w.since))) +
-      ". It starts by itself then. " +
-      w.page
+    ? w.held.reason === "limit"
+      ? name(w.agent) +
+        " can't start: " +
+        w.held.machine +
+        " is asleep, and your cloud machines have reached a limit for the month. It can start once that's raised, in Settings, or the month turns. " +
+        w.page
+      : name(w.agent) +
+        (w.held.reason === "stopped" ? " can't go on" : " can't start") +
+        " until you " +
+        (HELD_WORDS[w.held.reason] ?? "look at") +
+        " " +
+        w.held.machine +
+        (w.since === null
+          ? ""
+          : ". It was held " + agoWords(Date.parse(w.since))) +
+        ". It starts by itself then. " +
+        w.page
     : name(w.agent) +
       " can't go on without your answer" +
       (w.since === null ? "" : ". It asked " + agoWords(Date.parse(w.since))) +

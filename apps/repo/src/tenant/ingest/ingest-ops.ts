@@ -22,7 +22,7 @@ import { ZERO_OID } from "../../refs/refs.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
 import * as OrgHooksActor from "../org-hooks/org-hooks-actor.ts";
 import * as MadeOps from "../reach/made-ops.ts";
-import { standingOf, standingOfGrant } from "../reach/agent-standing.ts";
+import { standingOf } from "../reach/agent-standing.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as AccessSetOps from "../reach/access-set-ops.ts";
 import * as AccessSetSql from "../reach/access-set-sql.ts";
@@ -107,33 +107,6 @@ function parseStream(v: unknown): StreamRef | null {
   if (v.epoch === undefined) return { kind: v.kind, id: v.id };
   if (!isInt(v.epoch) || v.epoch < 0) return null;
   return { kind: v.kind, id: v.id, epoch: v.epoch };
-}
-
-function parseLimits(v: unknown): Usage.Limits | null {
-  if (!isObject(v) || !isStr(v.plan)) return null;
-  if (v.unlimited === true) return { unlimited: true, plan: v.plan };
-  if (
-    v.unlimited !== false ||
-    typeof v.grace !== "number" ||
-    !isInt(v.storageBytes) ||
-    !isInt(v.repoCount) ||
-    !isInt(v.ciSeconds) ||
-    !isStr(v.label) ||
-    !isStr(v.account) ||
-    !isStr(v.page)
-  )
-    return null;
-  return {
-    unlimited: false,
-    plan: v.plan,
-    label: v.label,
-    account: v.account,
-    page: v.page,
-    grace: v.grace,
-    storageBytes: v.storageBytes,
-    repoCount: v.repoCount,
-    ciSeconds: v.ciSeconds,
-  };
 }
 
 function parseReview(v: unknown): Reviews.Entry | null {
@@ -373,6 +346,35 @@ const MAX_TOLD = 8;
 const isTold = (v: unknown): v is Ingest.RepoHooksEvent["events"][number] =>
   isObject(v) && isStr(v.event) && (v.action === null || isStr(v.action));
 
+/**
+ * Once an agent is both retired and ended here, its place among members and teams goes, its roles, and what lists
+ * it as its maker's (docs/contributing/access.md). Retired with a session open, it only stands here stopped until
+ * that's over, and the push that saves what it hadn't pushed needs the role it had (can.ts checkStopped,
+ * githost#780). One revoked alone keeps them, for a restore. Said again, it changes nothing.
+ */
+function retiredLeaves(
+  context: Tenant.Context,
+  accountId: number,
+  at: number,
+): void {
+  const { sql } = context;
+  if (
+    ReachSql.selectStanding(sql, accountId)?.state !== "ended" ||
+    DirectorySql.selectRetiredAt(sql, accountId) === null
+  )
+    return;
+  if (
+    AuditActs.following(context, at, "retired", () =>
+      ReachSql.removeMember(sql, accountId, "now"),
+    ) !== undefined
+  )
+    ReachAskersOps.changed(context);
+  MadeOps.gone(context, accountId);
+  AccessSetOps.retired(context, accountId, at);
+  // And every other organization's that counts it as a member.
+  ViewsOps.retired(context, accountId, Date.now());
+}
+
 /** One event, or null when it isn't one this version knows how to apply. */
 function parseEvent(v: unknown): StreamEvent | null {
   if (!isObject(v) || !isInt(v.seq) || !isInt(v.at) || !isStr(v.type))
@@ -591,22 +593,15 @@ function parseEvent(v: unknown): StreamEvent | null {
           }
         : null;
     }
-    case "account/plan": {
-      const limits = parseLimits(v.limits);
-      return isInt(v.accountId) && limits !== null
+    case "account/plan":
+      return isInt(v.accountId) && (v.assigned === null || isStr(v.assigned))
         ? {
             ...base,
             type: v.type,
             accountId: v.accountId,
-            // A fact from before it said which plan was given names only the one in force.
-            assigned:
-              v.assigned === null || isStr(v.assigned)
-                ? v.assigned
-                : limits.plan,
-            limits,
+            assigned: v.assigned,
           }
         : null;
-    }
     case "account/deletion": {
       const d = v.deletion;
       if (!isInt(v.accountId)) return null;
@@ -652,17 +647,13 @@ function parseEvent(v: unknown): StreamEvent | null {
         : null;
     }
     case "account/standing":
-    // Until auth's half of githost#734 has deployed too (githost#369).
-    case "account/grant":
       return isInt(v.accountId) && isInt(v.version) && v.version >= 0
         ? {
             ...base,
-            type: "account/standing",
+            type: v.type,
             accountId: v.accountId,
             version: v.version,
-            ...(v.type === "account/grant"
-              ? standingOfGrant(v)
-              : standingOf(v)),
+            ...standingOf(v),
           }
         : null;
     case "repo/created":
@@ -1161,27 +1152,17 @@ function applyEvent(
       return true;
     case "account/retired":
       ListingSql.remove(sql, e.accountId);
-      // For good: the lists of agents at work leave it out, and so do the organization's members and
-      // teams.
+      // For good: the lists of agents at work leave it out. Its place among members and teams and its
+      // roles go once it has ended (retiredLeaves).
       DirectorySql.retireAccount(sql, e.accountId, e.at);
       // What it last said stays in its team's list, marked retired.
       RetiredSql.place(sql, e.accountId);
-      if (
-        AuditActs.following(context, e.at, "retired", () =>
-          ReachSql.removeMember(sql, e.accountId, "now"),
-        ) !== undefined
-      )
-        ReachAskersOps.changed(context);
       // It stays retired: no key reaches it again, so it holds nobody above it to the rule on replacing
       // tokens. A revoked agent can be restored, and keeps its rows.
       ReachSql.deleteAgentKeys(sql, e.accountId);
-      // A repository's collaborators stop listing it as its maker's.
-      MadeOps.gone(context, e.accountId);
-      // Its own rows here go with it (docs/contributing/access.md).
-      AccessSetOps.retired(context, e.accountId, e.at);
       ReachOps.retired(context, e.accountId, Date.now());
-      // And every other organization's that counts it as a member.
-      ViewsOps.retired(context, e.accountId, Date.now());
+      // Revoked before: it's over already.
+      retiredLeaves(context, e.accountId, e.at);
       return true;
     case "account/chain": {
       const was = AccessSetSql.selectLineage(sql, e.accountId);
@@ -1242,6 +1223,7 @@ function applyEvent(
       const revokedAt = e.state === "ended" ? e.at : null;
       DirectorySql.setRevoked(sql, e.accountId, revokedAt);
       ListingSql.setRevoked(sql, e.accountId, revokedAt);
+      retiredLeaves(context, e.accountId, e.at);
       return true;
     }
     case "repo/created": {
@@ -1498,9 +1480,7 @@ const AUTHORITY: Readonly<
  * stalls. If a type is added to parseEvent and not here, its malformed instances stall rather than
  * being refused — the safe direction, not a silent ack-past.
  */
-const KNOWN_TYPES: ReadonlySet<string> = new Set<
-  StreamEvent["type"] | "account/session"
->([
+const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "account/created",
   "account/renamed",
   "account/profile",
@@ -1512,9 +1492,6 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<
   "account/retired",
   "account/deleted",
   "account/deletion",
-  // No longer sent (githost#373): one an Account recorded before is refused, so nothing behind it,
-  // which could be a revoke, waits on it. This goes once no Account holds one.
-  "account/session",
   "account/run",
   "account/spend",
   "account/model",
@@ -1544,9 +1521,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<
 
 /** The event type in a raw body, if it carries one as a string. */
 function rawEventType(raw: unknown): string | undefined {
-  const type = isObject(raw) && isStr(raw.type) ? raw.type : undefined;
-  // Its name until githost#734 (parseEvent).
-  return type === "account/grant" ? "account/standing" : type;
+  return isObject(raw) && isStr(raw.type) ? raw.type : undefined;
 }
 
 /** How AUTHORITY ranks a raw type (undefined: not an authority type, or no type). */

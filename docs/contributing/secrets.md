@@ -49,7 +49,7 @@ Each rule in `apps/engine/src/door.ts` answers a way that a key gets out, and it
 
 ### What the machine has to trust
 
-The engine has to read HTTPS, so a machine that holds keys adds a certificate to the system's list before anything else runs (`crates/githostd/trust-intercept.sh`). Variables such as `NODE_EXTRA_CA_CERTS` point programs with a list of their own at the system's (`agent-keys.ts`). A machine with no key has none of this, and starts as it always did.
+The engine has to read HTTPS, so a machine that holds keys adds a certificate to the system's list before anything else runs (`crates/githostd/trust-intercept.sh`). Variables such as `NODE_EXTRA_CA_CERTS` point programs with a list of their own at the system's (`agent-keys.ts`). A machine with no key has none of this, and starts as it always did. A codespace always has it, because an agent with a held-back secret can come after its start, and Cloudflare makes the certificate only for a machine that starts with a host to answer for.
 
 It's been run with 18 command-line programs, npm, pip, gh, curl and wrangler among them. A program that pins a certificate refuses the engine's.
 
@@ -61,6 +61,7 @@ It swaps only a whole credential in a header: a bearer token, a basic sign-in's 
 
 - **A saved key stops at the next request.** Every request asks, and nobody keeps the answer.
 - **A person's secret taken from an agent goes from those it passed it on to.** An agent gives what it makes only the secrets it uses itself, checked in the transaction that gives them (`selectAgent`). Each giving keeps who gave it, so taking one back follows it down, and an agent the person gave it to as well keeps it (`takeFrom`).
+- **A start's secrets don't hang on its goal** (`apps/api/src/runner/secrets-reach.ts`, githost#755). A person's own goes to an agent chosen for it that may write in any of its repositories. A repository's goes with the goal's, or with the only one the agent may write in. The agent's home says where to ask, and each repository decides, so a list a moment behind never gives one away. At most 8 repositories are asked for a person's secrets and 5 for the rest, and what's left out is named to the agent (`GITHOST_SECRETS_LEFT`, or `left` in a codespace).
 - **A held-back secret stops within 10 seconds,** because the engine keeps each answer that long (`CACHE_MS` in `secret-use.ts`). Each call is still checked against the hosts and calls that answer named. Asking on every call would read the database at every model call an agent makes.
 - **Stopping an agent stops its keys, and starting it again brings them back.** Retiring it ends its uses for good. The agents below a stopped one carry on, but one whose maker's access has ended can't use a key.
 - **When the person who gave a key leaves, the uses they gave go on,** for agents that answer to somebody else. Quietly breaking an agent's work is worse than a use that someone can still see and take back. The agents that the person headed in that organization are stopped, so their keys stop too.
@@ -85,6 +86,7 @@ githost looks for its own tokens in everything a write would store, whether it's
 **Refusing the write and ending the token are two decisions. Keep them apart.** Refusing keeps the token out of githost, but it has already left the place it was meant to stay, so it's ended either way. The person who pushed can let the commit in, through GitHub's push protection routes, and an administrator can turn push protection off. Neither keeps the token alive.
 
 - **What's reported is a hash and a place, never the text** (`crates/engine/src/leaked.rs`). Auth keeps tokens by the same hash, so it's enough to end one. Never print, store or return the text, in an error or anywhere else.
+- **The scan reads each object's bytes as they're stored, and decodes nothing,** since every byte pushed goes through it. So a token in an archive, or in base64 or UTF-16, isn't found, and [the guide](../using/access.md) says so.
 - **If ending it can't be queued, a push that was let through is refused after all.** Otherwise a working token would sit in a readable commit with nothing left to remember it.
 - **A write that holds more than `MAX_LEAKS` is refused whatever was allowed,** because a token that isn't named can't be ended.
 - **In a transcript, every token is written over before it's stored** (`apps/auth/src/transcript/transcript-leaks.ts`). The agent's own, and those of the people it answers to, go on working, since whoever reads the transcript already answers for the agent. Anyone else's is ended, and its holder is told. A line cut across two appends, as only one over 4 MiB is, is stored as spaces, so no part of a token ever is; one split there isn't found, and so isn't ended.

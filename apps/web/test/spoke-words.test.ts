@@ -86,10 +86,6 @@ void test("what stopped several agents is said of them all", () => {
     causeOfMany("unanswered"),
     "didn't answer after their last start",
   );
-  assert.equal(
-    causeOfMany("sandbox-failed"),
-    "every command failed, since Claude Code's sandbox can't run on their computer",
-  );
   assert.equal(causeOfMany("creator-left"), "the person they worked for left");
 });
 
@@ -170,7 +166,7 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   );
   assert.equal(
     whenRead({ ...a, asleep: true }, "mara"),
-    "It's done for now. This brings it back.",
+    "It's resting. This brings it back.",
   );
   // Asleep because it asked someone (githost#653): never "done".
   assert.equal(
@@ -198,7 +194,10 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   );
   assert.match(
     whenRead(
-      { ...a, trouble: { kind: "fault", cause: "budget", ...at } },
+      {
+        ...a,
+        trouble: { kind: "fault", cause: "budget", asleep: true, ...at },
+      },
       "mara",
     ),
     /once it's funded/,
@@ -240,7 +239,13 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     whenRead(
       {
         ...a,
-        trouble: { kind: "fault", cause: "limit", since: null, until: 9 },
+        trouble: {
+          kind: "fault",
+          cause: "limit",
+          since: null,
+          until: 9,
+          asleep: true,
+        },
       },
       "mara",
     ),
@@ -345,6 +350,13 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     heldAsk(held("computer", "signing-in"), 8)?.head,
     "Waiting for garden",
   );
+  // A limit keeps it asleep, so that's said and not what it would need of them once it's up (githost#163).
+  assert.deepEqual(heldAsk(held("codespace", "limit"), 7), {
+    head: "Waiting for garden",
+    line: "Waiting for garden, which can't start: your cloud machines have reached this month's limit. It can start when the month turns, or once the limit is raised.",
+    at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
+  });
+  assert.equal(heldAsk(held("codespace", "limit"), 8)?.head, "Waiting");
   assert.equal(
     heldAsk(held("codespace", "runner"), 7)?.head,
     "Waiting for you to run githost-runner in garden",
@@ -357,7 +369,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   assert.equal(heldAsk(held("codespace", "sandbox"), 7)?.at, null);
   assert.deepEqual(heldAsk(held("computer", "offline"), 7), {
     head: "Waiting for you to start garden",
-    line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes.",
+    line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes. After that, start it again.",
     at: { href: "/settings/runners", place: "garden" },
   });
   // Words it said aren't a held start.
@@ -388,7 +400,7 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
   });
   assert.deepEqual(heldAsk(held("computer", "offline", "laptop"), 8), {
     head: "Waiting for laptop",
-    line: "Waiting for laptop to come back. It starts by itself if laptop connects within 15 minutes.",
+    line: "Waiting for laptop to come back. It starts by itself if laptop connects within 15 minutes. After that, start it again.",
     at: null,
   });
   assert.deepEqual(heldAsk(held("computer", null, null), 8, "mara"), {
@@ -396,6 +408,26 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
     line: "Waiting for mara before it can start. It starts by itself then.",
     at: null,
   });
+  // For room: named to the person whose machine it is, said to anyone, and nobody's to answer.
+  assert.deepEqual(heldAsk(held("computer", "full", "laptop"), 7), {
+    head: "Waiting for room on laptop",
+    line: "Waiting for room on laptop. It starts by itself when another agent there finishes or goes to sleep.",
+    at: null,
+  });
+  assert.deepEqual(heldAsk(held("codespace", "full", null), 8, "mara"), {
+    head: "Waiting for room",
+    line: "Waiting for room where it runs. It starts by itself when another agent there finishes or goes to sleep.",
+    at: null,
+  });
+  const waits = {
+    ...spoke(1, "harbor/maps", 1, "On it."),
+    asks: held("computer", "full", "laptop"),
+  };
+  assert.equal(asksYou(waits, 7), false);
+  assert.equal(
+    asksYou({ ...waits, asks: held("computer", "offline", "laptop") }, 7),
+    true,
+  );
   // Told the codespace anyway, it still says only that it waits on its person.
   assert.doesNotMatch(
     heldAsk(held("codespace", "sign-in", "garden"), 8)?.line ?? "",
@@ -425,6 +457,29 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
   assert.equal(
     waitsOnYou({ ...goal("says_done", true), retired: true }, 7),
     null,
+  );
+});
+
+void test("a refused key says what brings the agent back, and claims neither where that isn't known (githost#470)", () => {
+  assert.equal(
+    causeWords("key-refused", undefined, true),
+    "Claude refused its key or sign-in: save a new one, and it goes on by itself",
+  );
+  assert.equal(
+    causeWords("key-refused", undefined, false),
+    "Claude refused its key: save a new one, then start it again",
+  );
+  assert.equal(
+    causeWords("key-refused"),
+    "Claude refused its key or sign-in: save a new one",
+  );
+  assert.equal(
+    causeOfMany("key-refused", true),
+    "Claude refused their key or sign-in: save a new one, and they go on by themselves",
+  );
+  assert.equal(
+    causeOfMany("key-refused", false),
+    "Claude refused their key: save a new one, then start them again",
   );
 });
 

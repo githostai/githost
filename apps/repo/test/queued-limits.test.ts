@@ -243,6 +243,62 @@ it("pulls/sweep: a full page of review comments, with as many reactions as one s
   holds("pulls/sweep", cost, PullsActor.policies["pulls/sweep"]);
 });
 
+it("pulls/commits: a full page of a pull's commits, its merge not in the log, or the tip of many branches since", async () => {
+  for (const [n, logged] of [
+    [0, false],
+    [100, false],
+    [100, true],
+  ] as const) {
+    const cost = await withCollab(async (access) => {
+      const { sql } = access.context;
+      const [number] = openIssues(access, 1);
+      if (number === undefined) throw new Error("no issue");
+      for (const i of [number, number + 1])
+        sql.exec(
+          "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, act, merged_at, merged_oid) VALUES (?, 'w', ?, 1001, 'main', ?, 1, 1, ?)",
+          i,
+          A,
+          "b".repeat(40),
+          "c".repeat(40),
+        );
+      sql.exec(
+        numbers(1, 200) +
+          (logged
+            ? "INSERT INTO ref_log (ref, old, new, act, at) SELECT iif(i = 1, 'refs/heads/main', 'refs/heads/b' || i), 'x', ?, 1, 2 FROM n"
+            : "INSERT INTO ref_log (ref, old, new, act, at) SELECT 'refs/heads/main', 'x' || i, 'y' || i || substr(?, 1, 0), 1, 2 FROM n"),
+        "c".repeat(40),
+      );
+      const commits = Array.from({ length: n }, (_, i): CodeEngineCommit => ({
+        oid: i.toString(16).padStart(40, "0"),
+        tree: A,
+        parents: [],
+        author: { name: "O", email: "o@example.com", at: T0 },
+        committer: { name: "O", email: "o@example.com", at: T0 },
+        message: "Work",
+      }));
+      return await costOf(access, (context) =>
+        PullsActor.receive(
+          {
+            context: {
+              ...context,
+              ports: {
+                ...context.ports,
+                engine: {
+                  ...noEngine,
+                  code: () =>
+                    Promise.resolve({ ok: true, value: commits } as never),
+                },
+              },
+            },
+          },
+          { type: "pulls/commits", walk: null },
+        ),
+      );
+    });
+    holds("pulls/commits", cost, PullsActor.policies["pulls/commits"], n);
+  }
+});
+
 it("issues/pull-closes: by the issues its commits name", async () => {
   for (const n of [0, 5, 50]) {
     const cost = await withCollab(async (access) => {

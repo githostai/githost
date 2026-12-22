@@ -867,6 +867,45 @@ describe("pulls: reviews", () => {
     ]);
   });
 
+  it("an approval that doesn't count hands the author nothing to address, and its giver nothing more to review until the next push (githost#388)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const waits = (n: number) => {
+        PullsOps.refreshWaiting(access, n);
+        return PullsSql.select(sql, 1001, n)?.waitingOn;
+      };
+      const says = (n: number, event: "APPROVE" | "COMMENT", at: number) => {
+        PullsOps.submitReview(access, reader, n, { event, body: "Hm" }, at);
+        return waits(n);
+      };
+      const reply = (n: number, at: number) => {
+        IssuesOps.commentOn(
+          access,
+          agent,
+          { number: n, body: "Done.", mentions: [] },
+          PullsOps.turnAt(access, n, at),
+        );
+        return waits(n);
+      };
+      const n = open(access).number;
+      return {
+        approved: says(n, "APPROVE", T0 + 5),
+        thanked: reply(n, T0 + 6),
+        commented: says(n, "COMMENT", T0 + 7),
+        answered: reply(n, T0 + 8),
+        approvedAgain: says(n, "APPROVE", T0 + 9),
+      };
+    });
+    const nobodyNamed = { kind: "reviewers", accounts: [] };
+    expect(out).toEqual({
+      approved: nobodyNamed,
+      thanked: nobodyNamed,
+      commented: { kind: "author", accounts: [AGENT] },
+      answered: { kind: "reviewers", accounts: [OTHER] },
+      approvedAgain: nobodyNamed,
+    });
+  });
+
   it("orders turns in the same millisecond: a reply stamped with the review's clock still hands the turn back", async () => {
     const out = await withCollab((access) => {
       const n = open(access).number;
