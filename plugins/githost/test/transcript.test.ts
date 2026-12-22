@@ -2057,9 +2057,9 @@ void describe("the plugin's log", () => {
   void test("doesn't say githost twice: Claude Code puts the plugin's name in front", () => {
     assert.equal(
       logged(
-        "githost: transcript kept on this machine until you choose on githost (Ready for you)",
+        "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
       ),
-      "transcript kept on this machine until you choose on githost (Ready for you)",
+      "transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
     );
     assert.equal(logged("githost delivery x: y"), "githost delivery x: y");
   });
