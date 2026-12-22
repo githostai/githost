@@ -149,7 +149,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           {trouble.kind === "unheard" ? (
             <p><strong>It's running, but what's sent to it isn't getting through</strong>{trouble.since !== null && Date.now() - trouble.since >= 60_000 && <>, since <Time at={trouble.since} format="words" /></>}.</p>
           ) : (
-            <p><strong>{MONTHLY.has(trouble.cause) ? "Waiting" : "Stopped by itself"}: {causeWords(trouble.cause, trouble.until)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
+            <p><strong>{MONTHLY.has(trouble.cause) ? "Waiting" : "Stopped by itself"}: {causeWords(trouble.cause, trouble.until, trouble.asleep)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
           )}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
           {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}

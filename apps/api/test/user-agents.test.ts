@@ -157,6 +157,7 @@ describe("GET /api/v3/user/home/stops", () => {
           since: "2026-12-17T09:00:00Z",
           until: null,
           next: { act: "fund", by_itself: false },
+          asleep: null,
           agents_count: 40,
         },
         {
@@ -164,6 +165,7 @@ describe("GET /api/v3/user/home/stops", () => {
           about: { type: "machine", login: null, id: "r1" },
           until: "2026-12-17T14:00:00Z",
           next: { act: "wait", by_itself: true },
+          asleep: true,
           agents_count: 1,
         },
       ],

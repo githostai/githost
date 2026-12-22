@@ -2427,6 +2427,7 @@ async function fakeTenant(
             since: Date.UTC(2026, 11, 17, 9),
             until: null,
             agents: 40,
+            asleep: null,
             login: "mona/scout",
           },
           {
@@ -2435,6 +2436,7 @@ async function fakeTenant(
             since: Date.UTC(2026, 11, 17, 10),
             until: Date.UTC(2026, 11, 17, 14),
             agents: 1,
+            asleep: true,
             login: null,
           },
         ],
