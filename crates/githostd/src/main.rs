@@ -857,6 +857,9 @@ fn main() {
     #[cfg(not(unix))]
     let codespace = false;
     let typed = cli::read(&args, codespace).unwrap_or_else(|e| die(e));
+    if !codespace {
+        githostd::claude_code::look_where_its_installed();
+    }
     // A person's terminal: what githost-runner does goes to records.jsonl, not among their lines.
     githostd::util::echo_records(false);
     let here = githostd::util::here();

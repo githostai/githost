@@ -10089,8 +10089,7 @@ impl Runner {
             crate::warn!("githost-runner: {w}");
             if self.on_own_computer() {
                 crate::warn!(
-                    "githost-runner looks again by itself, and says it's standing by once that's done. If it \
-                     hasn't after a minute, stop it with Ctrl-C and run it in a new terminal."
+                    "githost-runner looks again by itself, and says it's standing by once that's done."
                 );
             }
             record(&self.home, json!({ "warning": w }));

@@ -454,7 +454,8 @@ as far as your Claude Code settings let them.
    `githost-runner` whenever you want agents to work on the computer, however you like to run it: in a terminal, in
    tmux, or under a service of your own. Once githost has heard from it, it says "Standing by for your agents", with the
    account they come from and what this computer is called there; until then it says it's still
-   connecting. Without a Claude Code that agents can use there, it says that instead, and stands by once there is one. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
+   connecting. Without a Claude Code that agents can use there, it says that instead, and stands by once there is one,
+   on your PATH or where Claude Code's own installer puts it (`~/.local/bin`). How many work at once is `capacity` in its `config.json`, whose place it prints: a new
    number counts from the next agent that starts, and stops none. While it runs, it prints a line as each agent starts, stops or goes to
    sleep there, with who started it and what for, and `githost-runner status` lists them. Stop it (Ctrl-C, or however
    it ends) and the agents at work there stop with it: each goes to sleep with its conversation and folder kept, and

@@ -496,17 +496,21 @@ fn without_claude_code_it_says_so_first_and_stands_by_once_its_there() {
         return;
     }
     let (g, c) = (Githost::start(Page::Adds), Computer::new("no-claude"));
-    // By a path of its own, since the machine this runs on may have a Claude Code.
-    let claude = c.0.join("bin/claude-later");
-    std::fs::create_dir_all(c.home()).unwrap();
-    let config = json!({ "claude": claude }).to_string();
-    std::fs::write(c.home().join("config.json"), config).unwrap();
-    let (from, to) = (c.0.join("bin/claude"), claude.clone());
+    // Then installed where Claude Code's own installer puts it, which isn't on this terminal's PATH.
+    let (ready, bin) = (c.0.join("claude-ready"), c.0.join(".local/bin"));
+    std::fs::rename(c.0.join("bin/claude"), &ready).unwrap();
     let installs = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(8));
-        std::fs::rename(from, to).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::rename(ready, bin.join("claude")).unwrap();
     });
-    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
+    let mut join = c.join(&g.url, "7QK2-M4XD-9TWH");
+    // Not the whole of this machine's, which may have a Claude Code.
+    join.env(
+        "PATH",
+        format!("{}:/usr/bin:/bin", c.0.join("bin").display()),
+    );
+    let (ok, said) = at_a_terminal(join, "y");
     installs.join().unwrap();
     assert!(ok, "{said}");
     let missing = "Claude Code isn't installed on this computer";
