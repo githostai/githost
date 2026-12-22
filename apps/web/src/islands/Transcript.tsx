@@ -632,6 +632,24 @@ function Note({ r }: { r: Extract<Row, { kind: "note" }> }) {
   );
 }
 
+/** Where its machine came back on an older save: the agent goes on from there, not from what's just above. */
+function WentBack({
+  r,
+  agent,
+}: {
+  r: Extract<Row, { kind: "back" }>;
+  agent: string;
+}) {
+  const named = useNamed();
+  return (
+    <li id={`L${r.n}`} className="tx-note">
+      The machine stopped unexpectedly here. {named(agent)} went on from{" "}
+      {r.to === null ? "an earlier moment" : <When at={r.to} />}, so it may not
+      remember what came after that.
+    </li>
+  );
+}
+
 /** What fills a tool's row: its answer, wherever it came. */
 function answered(rows: Row[], answers: readonly Answer[]): Row[] {
   if (answers.length === 0) return rows;
@@ -1004,6 +1022,8 @@ export default function Transcript(p: Props) {
         delivery: r,
       });
     else if (r.kind === "note") add(<Note key={key} r={r} />);
+    else if (r.kind === "back")
+      add(<WentBack key={key} r={r} agent={p.agent} />);
     else add(<Message key={key} r={r} agent={p.agent} />);
     for (const a of followed)
       add(<ActView key={a.key} a={a} agent={p.agent} />);
