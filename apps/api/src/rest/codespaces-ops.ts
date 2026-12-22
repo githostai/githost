@@ -11,10 +11,13 @@
 //   DELETE /api/v3/user/codespaces/:name                  one of their own deleted, 202; an agent's machine goes with its agent
 //   GET  /api/v3/user/codespaces/:name/machines           {total_count, machines}
 //   GET  /api/v3/repos/:owner/:repo/codespaces/machines   the same, for a repository the caller reads
+//   GET  /api/v3/repos/:owner/:repo/codespaces/devcontainers  ?ref=: {total_count, devcontainers}, what one there can be set up by
+//   GET  /api/v3/repositories/:id/codespaces/machines, …/devcontainers   the same two by the repository's id, as gh asks
 // Thin routes: the agent's Account decides who may. Subrequests: the caller (CALLER_CALLS), then rest's
 // (its BOUNDS).
 import * as Codespaces from "@githost/rest/codespaces";
 import * as OwnCodespaces from "@githost/rest/own-codespaces";
+import { repoNamed } from "@githost/rest/names";
 import { HttpError } from "@githost/lib/http-error";
 import {
   READ_METER,
@@ -201,14 +204,39 @@ async function getMachines(call: RestCall, name: string): Promise<Response> {
   );
 }
 
-/** @route GET /api/v3/repos/:owner/:repo/codespaces/machines */
-async function getRepoMachines(
+/** A repository as a path names it: by `owner/name`, or by its id, as gh asks before it makes a codespace. */
+type AskedOf =
+  | { readonly owner: string; readonly name: string }
+  | { readonly id: number };
+
+/**
+ * @route GET /api/v3/repos/:owner/:repo/codespaces/machines
+ * @route GET /api/v3/repositories/:id/codespaces/machines
+ */
+async function getRepoMachines(call: RestCall, of: AskedOf): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  const { owner, name } = "id" in of ? await repoNamed(deps, of.id) : of;
+  return json(await Codespaces.repoMachines(deps, owner, name));
+}
+
+/**
+ * @route GET /api/v3/repos/:owner/:repo/codespaces/devcontainers
+ * @route GET /api/v3/repositories/:id/codespaces/devcontainers
+ */
+async function getDevcontainers(
   call: RestCall,
-  owner: string,
-  repo: string,
+  of: AskedOf,
 ): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  const { owner, name } = "id" in of ? await repoNamed(deps, of.id) : of;
+  const ref = call.url.searchParams.get("ref");
   return json(
-    await Codespaces.repoMachines(await depsOf(call, READ_METER), owner, repo),
+    await Codespaces.repoDevcontainers(
+      deps,
+      owner,
+      name,
+      ref === "" ? null : ref,
+    ),
   );
 }
 
@@ -247,7 +275,26 @@ async function routeUserCodespaces(
   return undefined;
 }
 
-/** `/repos/:owner/:repo/codespaces` and `…/machines`; undefined for any other path under it. */
+/**
+ * What `gh codespace create` asks of a repository first: the machine types (`machines`) and the setups there
+ * (`devcontainers`). Undefined for any other path under its `codespaces`.
+ */
+async function routeBeforeMaking(
+  call: RestCall,
+  method: string,
+  of: AskedOf,
+  tail: readonly string[],
+): Promise<Response | undefined> {
+  const [, what, ...more] = tail;
+  if (more.length > 0 || (what !== "machines" && what !== "devcontainers"))
+    return undefined;
+  if (method !== "GET") throw notAllowed();
+  return what === "machines"
+    ? await getRepoMachines(call, of)
+    : await getDevcontainers(call, of);
+}
+
+/** `/repos/:owner/:repo/codespaces` and what's under it; undefined for any path this doesn't serve. */
 async function routeRepoCodespaces(
   call: RestCall,
   method: string,
@@ -256,15 +303,24 @@ async function routeRepoCodespaces(
   tail: readonly string[],
 ): Promise<Response | undefined> {
   if (tail[0] !== "codespaces") return undefined;
-  if (tail.length === 1 && method === "POST")
-    return await postRepoCodespace(call, owner, repo);
-  if (tail.length === 1 || (tail.length === 2 && tail[1] === "machines")) {
-    if (method !== "GET") throw notAllowed();
-    return tail.length === 1
-      ? await getRepoCodespaces(call, owner, repo)
-      : await getRepoMachines(call, owner, repo);
-  }
-  return undefined;
+  if (tail.length > 1)
+    return await routeBeforeMaking(call, method, { owner, name: repo }, tail);
+  if (method === "POST") return await postRepoCodespace(call, owner, repo);
+  if (method !== "GET") throw notAllowed();
+  return await getRepoCodespaces(call, owner, repo);
 }
 
-export { routeRepoCodespaces, routeUserCodespaces };
+/** `/repositories/:id/codespaces/…`; undefined for any path this doesn't serve. */
+async function routeRepositoryCodespaces(
+  call: RestCall,
+  method: string,
+  id: string,
+  tail: readonly string[],
+): Promise<Response | undefined> {
+  const n = Number(id);
+  if (tail[0] !== "codespaces" || !/^[1-9]\d*$/.test(id)) return undefined;
+  if (!Number.isSafeInteger(n)) return undefined;
+  return await routeBeforeMaking(call, method, { id: n }, tail);
+}
+
+export { routeRepoCodespaces, routeRepositoryCodespaces, routeUserCodespaces };

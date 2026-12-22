@@ -1,10 +1,10 @@
-// The Inbox's mentions aspect (program#379): when an agent heard each comment that mentioned it, told
-// to the comment's repository, which keeps it on the comment (issues' mention_heard) for whoever
-// wrote it to see. A mention's line keeps its comment's event (pend) until the agent's session
+// The Inbox's mentions aspect (program#379): when an agent heard each comment that mentioned it, and each
+// assignment to it (githost#756), told to the repository it happened in, which keeps it (issues'
+// mention_heard) for whoever wrote or assigned it to see. A mention's line keeps its comment's event (pend) until the agent's session
 // acknowledges the delivery that carried the line (hear); then mentions/send tells the repository,
 // one repository a turn, as the timeline aspect tells an agent's home it heard a note.
 //
-// Bounds: a line keeps the events of the comments that mentioned the agent since its last
+// Bounds: a line keeps the events that mentioned or assigned the agent since its last
 // acknowledgment; mentions/send makes one call a turn (POST /mentions/heard, at most
 // MAX_MENTIONS_HEARD), and queues its successor while rows are left.
 import { countItems } from "@githost/lib/row-meter-part";
@@ -62,12 +62,13 @@ function eventOf(
 }
 
 /**
- * A line delivered to slot `key`: when it's a mention of this agent, its comment's event waits for
- * the slot's next acknowledgment. Call inside the delivery's transaction.
+ * A line delivered to slot `key`: when it mentions this agent or assigns it something, its event waits
+ * for the slot's next acknowledgment. An unassignment comes with the same reason, and the repository
+ * keeps nothing for it. Call inside the delivery's transaction.
  */
 function pend(context: Ctx.Context, key: string, d: Inbox.Delivery): void {
   if (
-    d.reason !== "mention" ||
+    (d.reason !== "mention" && d.reason !== "assign") ||
     !isAgentId(context.entity.accountId) ||
     context.entity.retiredAt !== null
   )

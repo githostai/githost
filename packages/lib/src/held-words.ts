@@ -99,6 +99,35 @@ export function heldWords(h: Held): HeldWords {
   return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
 }
 
+/**
+ * A start held on the agent's person: their codespace not ready for it, or their computer off. To that person
+ * `name` is the machine's, with what to do; to anyone else it's null, and only that it waits on them is said, since
+ * the machine and why are theirs.
+ */
+export function heldOnWords(h: {
+  readonly on: "codespace" | "computer";
+  readonly reason: "runner" | "sign-in" | "offline" | "stopped";
+  readonly name: string | null;
+  readonly person: string | null;
+}): HeldWords {
+  if (h.name === null)
+    return {
+      head: "Waiting",
+      line: `Waiting for ${h.person ?? "its person"} before it can start. It starts by itself then.`,
+    };
+  return h.on === "computer"
+    ? heldWords({ on: "computer", name: h.name, waits: "offline", mine: true })
+    : heldWords({
+        on: "codespace",
+        name: h.name,
+        waking: false,
+        standingBy: h.reason !== "runner",
+        signedIn: h.reason !== "sign-in",
+        full: false,
+        stopped: h.reason === "stopped",
+      });
+}
+
 /** The choice of any of a person's own codespaces, as a form and a chat name it (githost/program#474). */
 export const IN_CODESPACES_LABEL = "In your codespaces";
 
