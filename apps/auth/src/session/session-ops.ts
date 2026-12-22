@@ -3065,11 +3065,11 @@ async function failPrepare(
 
 /**
  * POST /session/mod: a repository's mod asked to start this agent (`$.start`, githost-mod-start), and
- * what it was answered: the session started, or why not, in a sentence the hook's run shows. Asked
- * again with the same key, it answers as it did the first time and starts nothing.
+ * what it was answered: the session started, why not, in a sentence the hook's run shows, or both when
+ * it has a session already, whose agent the repository then tells (githost#568). Asked again with the
+ * same key, it answers as it did the first time and starts nothing.
  *
- * A refusal of the agent's own (who answers for the mod, its budget, its stop, a live session) is an
- * answer. Anything else (a repository or a runner's queue that didn't answer) is thrown, so the
+ * A refusal of the agent's own (who answers for the mod, its budget, its stop) is an answer. Anything else (a repository or a runner's queue that didn't answer) is thrown, so the
  * message is tried again.
  */
 async function startByMod(
@@ -3082,8 +3082,12 @@ async function startByMod(
   if (had !== undefined) return had;
   let answer: Session.ModStart;
   try {
-    const started = await modStart(access, m, now);
-    answer = { key: m.key, session: started.id, why: null };
+    const { session, at } = await modStart(access, m, now);
+    answer = {
+      key: m.key,
+      session,
+      why: at === "work" ? entity.login + " is already at work" : null,
+    };
   } catch (error) {
     if (
       !(error instanceof HttpError) ||
@@ -3380,12 +3384,16 @@ function assignWhy(error: HttpError, login: string): string {
  * makes its hooks theirs, whoever wrote it. A mod lifts no stop, and starts only an agent with a
  * budget and something left of it. The session hears the hook's words under a line saying what started it, and keeps
  * that (`cause`).
+ *
+ * An agent that has a session keeps it, its goal too, and is at `work`: the repository tells it the
+ * hook's words, as an assignment is heard (startByAssign says why one in a window isn't taken over).
+ * One held asleep, for want of a budget or a key or by crashes, is woken as any start wakes it.
  */
 async function modStart(
   access: Account.ContextAccess,
   m: Inbound.ModStartMessage,
   now: number,
-): Promise<Session.View> {
+): Promise<{ readonly session: string; readonly at: "start" | "work" }> {
   const { context } = access;
   const { entity } = context;
   const [lander] = await StopOps.standingsOf(access, [m.lander]);
@@ -3412,6 +3420,14 @@ async function modStart(
     throw refusedByMod(
       entity.login + " has no budget, and a mod starts only an agent with one",
     );
+  const live = SessionSql.selectLive(context.sql, entity.accountId);
+  if (
+    live !== undefined &&
+    !Session.waitsOnBudget(live) &&
+    !Session.waitsOnKey(live) &&
+    !Session.keptCrashing(live)
+  )
+    return { session: live.id, at: "work" };
   const cause: Session.ModCause = {
     kind: "mod",
     repo: { repoId: m.repo.repoId, name: m.repo.name },
@@ -3433,16 +3449,28 @@ async function modStart(
     fresh: false,
     resume: false,
   };
-  return await startAs(
-    access,
-    lander,
-    body,
-    // A mod lands it, not the person just now.
-    { budget, limit, asked: false },
-    cause,
-    now,
-    undefined,
-  );
+  try {
+    const { id } = await startAs(
+      access,
+      lander,
+      body,
+      // A mod lands it, not the person just now.
+      { budget, limit, asked: false },
+      cause,
+      now,
+      undefined,
+    );
+    // Woken where it was held, it goes on with what it had, and hears none of `body`.
+    return { session: id, at: id === live?.id ? "work" : "start" };
+  } catch (error) {
+    // Something else started it meanwhile.
+    const other =
+      error instanceof HttpError && error.type === "busy"
+        ? SessionSql.selectLive(context.sql, entity.accountId)
+        : undefined;
+    if (other === undefined) throw error;
+    return { session: other.id, at: "work" };
+  }
 }
 
 /**
@@ -3529,10 +3557,6 @@ const refusedByMod = (message: string): HttpError =>
  * whoever asked, and some begin with a capital or tell them to stop or renew it.
  */
 function modWhy(error: HttpError, login: string): string {
-  if (error.type === "busy")
-    return (
-      login + " is already running, and a mod starts only an agent that isn't"
-    );
   if (error.type === "revoked") return login + " is retired or revoked";
   const m = error.message;
   return m.charAt(0).toLowerCase() + m.slice(1);
