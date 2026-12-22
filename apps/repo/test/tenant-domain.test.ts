@@ -9625,7 +9625,10 @@ describe("the audit log, read (GET /audit)", () => {
     const rows = await runInDurableObject(
       env.TenantDomain.getByName(t()),
       (_d: unknown, { storage: { sql } }: DurableObjectState) => {
-        const read = (limit: number, what?: string): number => {
+        const read = (
+          limit: number,
+          more: { readonly before?: number; readonly what?: string } = {},
+        ): number => {
           const cursors: ReturnType<SqlStorage["exec"]>[] = [];
           const exec = sql.exec.bind(sql);
           Object.defineProperty(sql, "exec", {
@@ -9637,20 +9640,34 @@ describe("the audit log, read (GET /audit)", () => {
             },
           });
           AuditSql.selectPage(sql, {
-            before: undefined,
+            before: more.before,
             limit,
-            what,
+            what: more.what,
             why: undefined,
           });
           Reflect.deleteProperty(sql, "exec");
           return cursors.reduce((n, c) => n + c.rowsRead, 0);
         };
-        return { one: read(1), three: read(3), none: read(100, "nothing") };
+        // The second of the four that share a moment.
+        const within = sql
+          .exec<{ seq: number }>(
+            "SELECT seq FROM audit_log WHERE json_extract(entry, '$.on.id') = 1003",
+          )
+          .one().seq;
+        return {
+          one: read(1),
+          three: read(3),
+          within: read(1, { before: within }),
+          all: sql.exec("SELECT 1 FROM audit_log").toArray().length,
+          none: read(100, { what: "nothing" }),
+        };
       },
     );
     console.log("audit page, rows of the log: " + JSON.stringify(rows));
     expect(rows.one).toBeLessThanOrEqual(4);
     expect(rows.three).toBeLessThanOrEqual(8);
+    expect(rows.within).toBeLessThanOrEqual(4);
+    expect(rows.none).toBeLessThanOrEqual(rows.all + 1);
 
     const none = await call(t(), "GET", "/audit?before=999999", as("person"));
     expect(none.status).toBe(400);

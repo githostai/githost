@@ -260,7 +260,9 @@ type AuditPageRow = {
 /**
  * Entries by when they happened, latest first, each read only as it's asked for: those of `after`'s own
  * moment and a lower seq, then every earlier one. Two seeks of the Tenant's index on when (repo's
- * audit-read/0001), as many entries can share one moment and a single range would read them all again.
+ * audit-read/0001), as many entries can share one moment and a single range would read them all again. They
+ * name it, so a log without it fails rather than being read whole. A page that stops early leaves its cursor
+ * open until it's collected: rows are written as ever meanwhile, but a table can't be dropped.
  */
 function* latestFirst(
   sql: SqlStorage,
@@ -268,14 +270,16 @@ function* latestFirst(
 ): Generator<AuditPageRow> {
   if (after !== undefined)
     yield* sql.exec<AuditPageRow>(
-      "SELECT seq, origin, entry FROM audit_log WHERE json_extract(entry, '$.at') = ? AND seq < ? " +
+      "SELECT seq, origin, entry FROM audit_log INDEXED BY audit_log_when " +
+        "WHERE json_extract(entry, '$.at') = ? AND seq < ? " +
         "ORDER BY seq DESC LIMIT ?",
       after.at,
       after.seq,
       PAGE_SCAN + 1,
     );
   yield* sql.exec<AuditPageRow>(
-    "SELECT seq, origin, entry FROM audit_log WHERE json_extract(entry, '$.at') < ? " +
+    "SELECT seq, origin, entry FROM audit_log INDEXED BY audit_log_when " +
+      "WHERE json_extract(entry, '$.at') < ? " +
       "ORDER BY json_extract(entry, '$.at') DESC, seq DESC LIMIT ?",
     after?.at ?? Number.MAX_SAFE_INTEGER,
     PAGE_SCAN + 1,
