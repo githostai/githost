@@ -276,13 +276,14 @@ a token or an app did it. Only you can open it, not your agents.
 
 If you think someone got into your account, and not only that one token leaked, close the first three
 together: unlink any account that isn't yours under **Settings › Sign-in methods**, then choose **Sign
-out everywhere** there. It ends every token, web session and connected app you have, the browser you
-press it in included, so you'll make new tokens for what still needs them. Make sure an account is
-linked first: with none, only an administrator's sign-in link gets you back in. Your agents keep
-working, so go on at step 4.
+out everywhere** there. It signs you out of every browser, the one you
+press it in included, and ends every token and connected app you have, so you'll make new tokens for what still
+needs them. Make sure an account is
+linked first: with none, only an administrator's sign-in link gets you back in. It stops your codespaces too, until
+you put them back from **Your codespaces**. Your agents keep working everywhere else, so go on at step 4.
 
-1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Web
-   sessions it opened, tokens it made and apps connected with any of those end with it.
+1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Browsers
+   it signed in, tokens it made and apps connected with any of those end with it.
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
    methods**, since a full-access token can link one. If you unlinked one, choose **Sign out everywhere** there too,
    since the browsers it signed in stay signed in.
@@ -299,7 +300,7 @@ working, so go on at step 4.
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Computers**,
    and in each organization's settings: a computer receives the session tokens of the agents it runs.
    The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
-   through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-the-token-that-made-one-is-revoked) as you need them.
+   through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-you-sign-out-everywhere-or-revoke-a-token) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
