@@ -561,6 +561,8 @@ const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
 const whereNext = markedIn(whereShown, place);
+/** The computer or codespace its session is on, by name. */
+const liveOn = live === undefined ? undefined : (codespaces.find((c) => c.id === live.runner)?.displayName ?? runners.find((r) => r.id === live.runner && r.kind === "local")?.name);
 /** Its session is somewhere it no longer runs: said until it's stopped, or ends (program#474). */
 const stays = place === null || place.holds === null || live === undefined || live.queued || closedThere(live) ? null : stillThere(place.holds, { runner: live.runner, asleep: live.state === "asleep" }, runners, codespaces);
 const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget.headroom ?? 0) : null;
@@ -1158,7 +1160,7 @@ const haltRunner = live === undefined ? null : (() => {
                 {place.next === "no-computer" && <p class="where-now">{noComputerWords(place)} It starts nowhere until you choose.</p>}
                 {place.holds === null && whereNext !== null && <p class="where-now">Nobody has chosen. As things are, its next start is {placeWords(choiceOf(whereNext)!, runners, codespaces, whose)}.</p>}
                 <WhereFields choices={whereShown} chosen={whereNext} headed />
-                <p class="hint">It holds from its next start{live ? ": the session it has now stays where it is, asleep or not, until you stop it and start it again" : ""}. The agents it starts run there too.</p>
+                <p class="hint">It holds from its next start.{live !== undefined && ` The session it has now ${liveOn === undefined ? "stays where it is" : `is on ${liveOn}, and stays there`}, asleep or not, until you stop it and start it again.`} The agents it starts run there too.</p>
               </>
             ) : (
               <p>There's nowhere to choose yet. <a href={startOwner?.org === true ? `/orgs/${encodeURIComponent(startOwner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer"}>Add a computer</a>{startClaude?.containers === true && startOwner !== null && <>, or <a href={claudeKeyPath(startOwner)}>set a Claude API key</a> to run it on githost</>}.</p>

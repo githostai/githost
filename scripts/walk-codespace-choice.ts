@@ -219,6 +219,22 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await page.getByRole("button", { name: "Stop tern", exact: true }).click();
   await page.waitForLoadState("load");
+  // Her laptop stops it, its work saved: until then its page doesn't offer to start it again.
+  const stopping = Reflect.get(
+    Object(await runner("/jobs/take", { wait: 0 })),
+    "job",
+  ) as unknown;
+  check("her laptop is asked to stop it", stopping !== null, stopping);
+  await runner(`/jobs/${String(Reflect.get(Object(stopping), "id"))}/ack`, {
+    ok: true,
+  });
+  await runner("/report", {
+    sessions: [],
+    folders: [],
+    disk_free: 100_000_000_000,
+    budgets: true,
+  });
+  await page.goto(`${base}/agents/mara/tern`);
   await page
     .getByRole("button", { name: /^Start (?:it|tern) again/ })
     .first()
