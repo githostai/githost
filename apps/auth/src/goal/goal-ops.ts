@@ -698,13 +698,18 @@ function requireSelf(access: Account.ContextAccess): void {
 
 /**
  * POST /goal/turn: a turn of the agent's ended. Its goal as it stands, for the plugin to decide on (0
- * rows written), and a nudge counted (1). A goal it's idle on stays so: a turn that only answered a
- * message isn't work taken up again (`rest` says what is).
+ * rows written), and a nudge counted (1). A goal it's idle on stays so after a turn that only answered a
+ * message; one as long as TAKEN_UP_MS took it up again, as work of its own to wait on does (`rest`), so the
+ * agent is asked once more to go on, and whoever set the goal hears if it stops (githost#834).
  *
  * A window says its generation, and is told here when the agent's live session isn't its own. The Inbox
  * can't always tell it: a session started or stopped from githost has no generation to be newer by.
  */
-function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
+function turn(
+  access: Account.ContextAccess,
+  body: Goal.TurnBody,
+  now: number,
+): Goal.Turn {
   requireSelf(access);
   const { context } = access;
   const { sql } = context;
@@ -724,12 +729,43 @@ function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
     if (goal === undefined || goal.state === "done" || goal.state === "cleared")
       return { goal: null, moved: false, remoteControlLive };
     const { sentence, issue, version } = goal;
+    const takenUp =
+      goal.state === "idle" &&
+      body.nudged === null &&
+      workedSince(live, goal.stateAt, now) >= TAKEN_UP_MS;
+    if (takenUp) {
+      GoalSql.setState(sql, accountId, "working", now);
+      GoalToldOps.changed(context, now);
+    }
     return {
-      goal: { sentence, issue, version, state: goal.state },
+      goal: {
+        sentence,
+        issue,
+        version,
+        state: takenUp ? "working" : goal.state,
+      },
       moved: false,
       remoteControlLive,
     };
   });
+}
+
+/** How long one turn is before an idle goal counts as taken up again in it: a quick answer is shorter. */
+const TAKEN_UP_MS = 10 * 60_000;
+
+/**
+ * How long the turn that ends now has worked since `since`; 0 between turns. From when the goal went idle where
+ * that's later: an agent asked to go on does so within the same turn, and that was one spell of work.
+ */
+function workedSince(
+  live: Session.Val | undefined,
+  since: number,
+  now: number,
+): number {
+  const doing = live?.doing ?? null;
+  return doing === null || doing.activity !== "working"
+    ? 0
+    : now - Math.max(doing.activitySince, since);
 }
 
 /**

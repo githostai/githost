@@ -893,6 +893,50 @@ describe("an agent's goal", () => {
     });
   });
 
+  it("is taken up again by one turn of ten minutes since it went idle, and by nothing shorter (githost#834)", async () => {
+    await start(null);
+    await set();
+    await moveTo("running");
+    const minute = 60_000;
+    /** The goal idle for `idle` minutes, and the session's activity as it has been for `for`. */
+    const been = (
+      idle: number,
+      activity: "working" | "idle",
+      since: number,
+    ): Promise<void> =>
+      inAgent((c) => {
+        const now = Date.now();
+        GoalSql.setState(c.sql, AGENT, "idle", now - idle * minute);
+        c.sql.exec(
+          "UPDATE Session SET activity = ?, activitySince = ?, activityAt = ?",
+          activity,
+          now - since * minute,
+          now,
+        );
+      });
+    const ends = async (
+      nudged: Goal.TurnBody["nudged"] = null,
+    ): Promise<unknown> => {
+      expect((await turn(nudged)).status).toBe(200);
+      return await goalState();
+    };
+    await been(60, "working", 9);
+    expect(await ends()).toBe("idle");
+    // A long turn whose end was already answered with "go on": the same spell of work.
+    await been(1, "working", 30);
+    expect(await ends()).toBe("idle");
+    // Between turns, time passes and nothing is worked on.
+    await been(60, "idle", 30);
+    expect(await ends()).toBe("idle");
+    await been(60, "working", 30);
+    expect(await ends({ usedTool: true })).toBe("idle");
+    await been(60, "working", 11);
+    expect((await turn(null)).body).toMatchObject({
+      goal: { state: "working", version: 1 },
+    });
+    expect(await goalState()).toBe("working");
+  });
+
   it("says when the agent hears it: at its start with no session, now running, waking from asleep (githost#583)", async () => {
     expect((await set()).body).toMatchObject({ hears: "at-start" });
     await start(null);
@@ -1243,6 +1287,16 @@ describe("an agent's goal", () => {
       look: await rowsOf(() => rest(asked)),
       relook: await rowsOf(() => rest({ ...asked, lookAt: asked.lookAt + 1 })),
       idle: await rowsOf(() => rest({ version: 2, as: "idle" })),
+      takenUp: await rowsOf(async () => {
+        await inAgent((c) => {
+          GoalSql.setState(c.sql, AGENT, "idle", 1);
+          c.sql.exec(
+            "UPDATE Session SET activity = 'working', activitySince = 1, activityAt = 1",
+          );
+        });
+        cursors = [];
+        return await turn(null);
+      }),
     };
     // The look itself, asleep: its line and its wake queued, within goal/look's own declaration.
     await set();
@@ -1285,6 +1339,8 @@ describe("an agent's goal", () => {
       // Its state, its rest (the one before it read, as above), the look taken back, its home told, and the
       // word to whoever set the goal.
       idle: [17, 8],
+      // Its state, and its home told.
+      takenUp: [11, 2],
     });
   });
 
