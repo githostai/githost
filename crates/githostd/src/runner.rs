@@ -1694,11 +1694,25 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
      conversation, since Claude Code ended before it was written down: if it may be what crashed \
      it, don't run it again. Check where things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
+/// How githost says a codespace's sign-in ended under a session (repo's cut-ops.ts SIGNED_OUT).
+const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
+
+/// What a session is told once somebody has signed in again: only its sign-in ended, and its computer is
+/// the same one. The codespace may have slept meanwhile, so nothing it ran is still running.
+const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in the middle of your last \
+     turn, and somebody has signed in again since. You're in the same conversation, on the same \
+     computer, with your files as they were. Commands that were running are gone, and so is anything \
+     you'd started in the background. What you had already pushed or posted did happen. Check where \
+     things stand before you repeat anything, then carry on. If you had finished, end your turn.";
+
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
 /// cut off. On a person's computer (githost-runner stopped, or the computer shut down) its files are
 /// as they were; in a container, its home folder is as last saved.
 fn cut_off(how: Option<&str>, in_container: bool) -> String {
+    if how == Some(SIGNED_OUT) {
+        return SIGNED_IN.to_string();
+    }
     if !in_container {
         return format!(
             "{CUT_OFF} while this session was running{}. You're in the same conversation, on the same \
@@ -6098,10 +6112,11 @@ impl Runner {
         } else if s.cut || job.cut.is_some() {
             told = cut_off(job.cut.as_deref(), self.cfg.container.is_some());
         }
-        match self
-            .unheard(&s)
-            .filter(|w| !w.text.starts_with(CUT_OFF) && !w.text.starts_with(CRASHED))
-        {
+        match self.unheard(&s).filter(|w| {
+            ![CUT_OFF, CRASHED, SIGNED_IN]
+                .iter()
+                .any(|t| w.text.starts_with(t))
+        }) {
             Some(w) => {
                 self.telling(&session, w.text.clone());
                 told += "\n\n";
@@ -11864,6 +11879,14 @@ mod tests {
         r.stop_by_signal();
         assert_eq!(*manifests.lock().unwrap(), 1);
         assert!(r.stopping.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn one_whose_sign_in_ended_isnt_told_its_machine_stopped() {
+        let told = cut_off(Some(SIGNED_OUT), true);
+        assert!(told.starts_with("Claude stopped taking the sign-in"));
+        assert!(!told.contains("new one") && !told.contains("packages"));
+        assert!(cut_off(Some("its machine stopped"), true).starts_with(CUT_OFF));
     }
 
     #[test]

@@ -112,7 +112,7 @@ const MACHINE_STOPPED = "its machine stopped in the middle of its turn";
 /** How Claude Code crashed under it. auth reads these words for the cause (ending.ts). */
 const CRASHED = "Claude Code crashed in the middle of its turn";
 
-/** How a codespace's sign-in ran out under it. */
+/** How a codespace's sign-in ran out under it. githostd reads these words for what to tell the session (runner.rs). */
 const SIGNED_OUT = "nobody was signed in to Claude there any more";
 
 /** Each cut's words, as auth and the woken session read them. */
