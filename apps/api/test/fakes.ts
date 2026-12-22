@@ -3404,6 +3404,7 @@ async function fakeRepo(
             createdAt: 1_796_135_000_000,
           },
         ],
+        every: false,
         next: null,
       } satisfies Forks.List,
     };
@@ -3536,6 +3537,15 @@ async function fakeRepo(
     const paths = Array.isArray(edits)
       ? edits.map((e: unknown) => String(field(e, "path")))
       : [];
+    if (field(s.body, "branch") === "nowhere")
+      return {
+        status: 404,
+        body: {
+          type: "no-branch",
+          message:
+            "no branch nowhere: start it with from (a branch or commit to start at)",
+        },
+      };
     if (paths.includes("gone.md"))
       return {
         status: 409,

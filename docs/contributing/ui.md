@@ -213,7 +213,8 @@ through `lib/services/timed.ts`) and then says what isn't answering, and opens b
   Notifications do this.
 - **Never say that something isn't answering to somebody who may not know it's there.** A private repository's address
   reads "Not found" on any other day, so it does then too, unless the directory or its owner's Tenant says this reader may
-  read it (`lib/unanswered-reader.ts`).
+  read it (`lib/unanswered-reader.ts`). When the Tenant is silent too, somebody signed in reads that the page isn't answering,
+  with no name.
 
 - **A part that can be slow on its own** needn't hold up the page. A README is nearly always a few tenths of a second, and now
   and then several seconds, so the Overview and Code give it one (`lib/repo/front.ts`), then go out saying it's being read, and an

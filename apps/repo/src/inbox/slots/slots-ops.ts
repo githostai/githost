@@ -729,6 +729,8 @@ function rewriteKey(
  * Facets that are so and are no news (`quiet`): held as seen, so nothing settles or rings for them, and
  * what's ready follows (1 row read and 1 written, and slots_ask's entry where the ask comes or goes).
  * Nothing on a subject this Inbox has no slot for, and an older one arriving late changes nothing.
+ * A line that was only a question (its `ask`: an invitation, a budget asked for) is read once that's
+ * answered or runs out: there's nothing left in it for anyone (githost#388).
  */
 function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   const sql = context.sql;
@@ -753,6 +755,7 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   if (!moved) return;
   answered(seen, now);
   SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), t);
+  if (now["ask"]?.[0] === "0") ThreadsSql.withdraw(sql, key);
 }
 
 /** Whether a facet keeps what another issue's words said of this one (`referenced:<source>`). */
