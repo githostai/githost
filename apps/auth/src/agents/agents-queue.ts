@@ -2,8 +2,8 @@
 // tells Account when a member leaves an organization or an owner becomes a member (lib's Inbound; repo
 // never calls auth). Per
 // message the organization's Account starts its walk (POST /agents/member-left or /agents/owner-demoted, 1 call), which
-// ends the tokens the member made for its agents on its own queue. Acked, retried and dead-lettered
-// as session-queue.ts's consumers are.
+// ends the tokens the member made for its agents on its own queue. A lost message would leave them working, so a
+// failed one is tried for days (session-queue.ts's Kept).
 import type { MessageBatch } from "@cloudflare/workers-types";
 import * as Inbound from "@githost/lib/inbound";
 import type { Env } from "../cloudflare.ts";
@@ -32,6 +32,17 @@ async function memberLeftOne(
   );
 }
 
+/** What a message is, by its ids. */
+const names = (
+  m:
+    | Inbound.MemberLeftMessage
+    | Inbound.OwnerDemotedMessage
+    | Inbound.CodespaceLookMessage,
+): string =>
+  m.kind === "codespace-look"
+    ? `who may use a codespace not asked yet: account ${String(m.accountId)}, codespace ${m.codespaceId}`
+    : `${m.kind} not told yet: organization ${String(m.orgId)}, member ${String(m.memberId)}`;
+
 /** Any of the queue's messages, by its kind. */
 async function handleOne(
   env: Env,
@@ -49,7 +60,7 @@ async function consumeMemberLeft(
   env: Env,
   batch: MessageBatch<unknown>,
 ): Promise<void> {
-  await consume(env, batch, Inbound.isMemberLeftMessage, handleOne);
+  await consume(env, batch, Inbound.isMemberLeftMessage, handleOne, { names });
 }
 
 export { consumeMemberLeft, memberLeftOne };

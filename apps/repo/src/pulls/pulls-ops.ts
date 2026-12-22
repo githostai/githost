@@ -1588,10 +1588,16 @@ function writeComments(
 ): void {
   const { sql } = access.context;
   const { headOid: head, baseOid } = mustPullRow(access, number);
-  const base =
-    commitOid === head
-      ? baseOid
-      : (PullsSql.selectBaseAt(sql, number, commitOid) ?? baseOid);
+  // A draft may be on a later commit than its review was begun on; there are few, and each is read once.
+  const bases = new Map([[head, baseOid]]);
+  const baseOf = (on: Repo.Oid): Repo.Oid => {
+    const base =
+      bases.get(on) ?? PullsSql.selectBaseAt(sql, number, on) ?? baseOid;
+    bases.set(on, base);
+    return base;
+  };
+  const commitOf = (c: Pulls.ReviewCommentCreate): Repo.Oid =>
+    c.inReplyTo === undefined ? (c.commitOid ?? commitOid) : commitOid;
   for (const [i, c] of comments.entries()) {
     let under: PullsSql.ReviewCommentRow | null = null;
     let inReplyTo = c.inReplyTo ?? null;
@@ -1641,8 +1647,8 @@ function writeComments(
       side: at.side ?? "RIGHT",
       startLine: at.startLine ?? null,
       startSide: at.startSide ?? null,
-      commitOid,
-      baseOid: base,
+      commitOid: commitOf(c),
+      baseOid: baseOf(commitOf(c)),
       diffHunk: at.diffHunk ?? "",
       inReplyTo,
       under,
@@ -1669,8 +1675,9 @@ function writeComments(
   }
   // Written against an earlier head, as a draft submitted after a push is: looked at now, since no push
   // may follow to do it. A reply is where its thread is.
-  const roots = comments.filter((c) => c.inReplyTo === undefined);
-  if (commitOid === head) return;
+  const roots = comments.filter(
+    (c) => c.inReplyTo === undefined && commitOf(c) !== head,
+  );
   if (roots.some((c) => c.line === null)) PullsFiles.want(sql, number);
   if (roots.some((c) => c.line !== null)) PullsLines.want(sql, number);
 }
@@ -1766,6 +1773,26 @@ function mustBeUnlocked(
 }
 
 /**
+ * The commit a review of pull `number` is on: `commitOid`, or its head without one. It's one of the pull's
+ * heads, now or earlier: somebody may have pushed while it was being written.
+ */
+function reviewOn(
+  access: Repo.ContextAccess,
+  number: number,
+  commitOid: Repo.Oid | undefined,
+): Repo.Oid {
+  const { headOid } = mustPullRow(access, number);
+  if (commitOid === undefined || commitOid === headOid) return headOid;
+  if (PullsSql.selectRevisionOf(access.context.sql, number, commitOid) === null)
+    invalid(
+      "a review is on one of the pull request's heads, now or earlier: " +
+        commitOid +
+        " hasn't been one",
+    );
+  return commitOid;
+}
+
+/**
  * POST /pulls/:n/reviews. With an event, the review is submitted with its comments; without, it
  * becomes the reviewer's pending review (one per person per pull). An author can't approve or
  * request changes on their own pull; REQUEST_CHANGES and COMMENT need a body or comments.
@@ -1803,7 +1830,7 @@ function submitReview(
       !mayJudge(acting, row.baseRef)
     )
       forbidden(OUTSIDE_VERDICT);
-    const commitOid = create.commitOid ?? row.headOid;
+    const commitOid = reviewOn(access, number, create.commitOid);
     if (
       comments.some(
         (c) =>
@@ -1945,15 +1972,46 @@ function pendingReview(
     number,
     acting.actor.accountId,
   );
-  return p === undefined
-    ? undefined
-    : {
-        review: pendingVal(access, acting, number, p.reviewId),
-        comments: PullsSql.selectPendingComments(
-          access.context.sql,
-          p.reviewId,
-        ),
-      };
+  if (p === undefined) return undefined;
+  const { headOid } = mustPullRow(access, number);
+  return {
+    review: pendingVal(access, acting, number, p.reviewId),
+    comments: PullsSql.selectPendingComments(
+      access.context.sql,
+      p.reviewId,
+    ).map((c) => ({
+      ...c,
+      at:
+        c.line !== null && c.commitOid === headOid
+          ? { line: c.line, startLine: c.startLine ?? null }
+          : null,
+    })),
+  };
+}
+
+/**
+ * The commit that draft comments added together are on: the one they name, else the pending review's. It's
+ * that review's own, or the head, where somebody has pushed since the review was begun.
+ */
+function draftsOn(
+  access: Repo.ContextAccess,
+  number: number,
+  review: { readonly commitOid: Repo.Oid },
+  comments: readonly Pulls.ReviewCommentCreate[],
+): Repo.Oid {
+  const named = new Set(
+    comments.flatMap((c) =>
+      c.inReplyTo === undefined ? [c.commitOid ?? review.commitOid] : [],
+    ),
+  );
+  if (named.size > 1)
+    invalid("comments added together are on one commit: add them in turn");
+  const [on = review.commitOid] = named;
+  if (on !== review.commitOid && on !== mustPullRow(access, number).headOid)
+    conflict(
+      "the head has moved since this diff was read: reload it and comment on the new head",
+    );
+  return reviewOn(access, number, on);
 }
 
 /** POST /pulls/:n/reviews/:id/comments while pending: add a draft comment. Its author only. */
@@ -1998,15 +2056,7 @@ function addPendingComments(
           String(reviewId) +
           " isn't your pending review on this pull request",
       );
-    for (const comment of comments)
-      if (
-        comment.inReplyTo === undefined &&
-        comment.commitOid !== undefined &&
-        comment.commitOid !== p.commitOid
-      )
-        invalid(
-          "a review's comments are on its own commit: leave commitOid out, or give the review's",
-        );
+    draftsOn(access, number, p, comments);
     if (
       PullsSql.selectPendingCommentIds(context.sql, p.reviewId).length +
         comments.length >
@@ -3000,7 +3050,8 @@ function restoreVersion(
         if (
           typeof path !== "string" ||
           typeof text !== "string" ||
-          typeof line !== "number"
+          // A whole file's has none.
+          (typeof line !== "number" && line !== null)
         )
           continue;
         const sideValue = fieldOf(c, "side");
@@ -3008,6 +3059,7 @@ function restoreVersion(
         const startSide = fieldOf(c, "startSide");
         const diffHunk = fieldOf(c, "diffHunk");
         const inReplyTo = fieldOf(c, "inReplyTo");
+        const on = fieldOf(c, "commitOid");
         PullsSql.insertPendingComment(
           sql,
           reviewId,
@@ -3025,6 +3077,7 @@ function restoreVersion(
                   : undefined,
             diffHunk: typeof diffHunk === "string" ? diffHunk : undefined,
             inReplyTo: typeof inReplyTo === "number" ? inReplyTo : undefined,
+            commitOid: typeof on === "string" ? on : undefined,
           },
           commitOid,
           now,
@@ -3364,6 +3417,8 @@ export {
   pendingReview,
   addPendingComment,
   addPendingComments,
+  draftsOn,
+  reviewOn,
   changePendingComment,
   submitPending,
   discardPending,

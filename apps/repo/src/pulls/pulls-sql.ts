@@ -2681,7 +2681,7 @@ function updatePendingBody(
 function selectPendingComments(
   sql: SqlStorage,
   reviewId: number,
-): Pulls.PendingCommentVal[] {
+): Pulls.DraftComment[] {
   return sql
     .exec<PendingCommentRow>(
       "SELECT comment_id AS commentId, review_id AS reviewId, body, path, line, side, start_line AS startLine, " +
@@ -2700,6 +2700,7 @@ function selectPendingComments(
       startSide: sideOrNull(r.startSide) ?? undefined,
       diffHunk: r.diffHunk,
       inReplyTo: r.inReplyTo ?? undefined,
+      commitOid: r.commitOid,
     }));
 }
 
@@ -2812,6 +2813,7 @@ function deletePendingComment(
   );
 }
 
+/** A draft comment, on the commit it names, or on `commitOid`, its review's. A reply names none of its own. */
 function insertPendingComment(
   sql: SqlStorage,
   reviewId: number,
@@ -2832,7 +2834,7 @@ function insertPendingComment(
       c.side ?? "RIGHT",
       c.startLine ?? null,
       c.startSide ?? null,
-      commitOid,
+      c.inReplyTo === undefined ? (c.commitOid ?? commitOid) : commitOid,
       c.inReplyTo ?? null,
       c.diffHunk ?? "",
       now,

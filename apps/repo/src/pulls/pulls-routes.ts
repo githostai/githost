@@ -179,8 +179,10 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls/:number(\\d+)/reviews/pending",
     accepts: [principal, COLLAB],
-    subrequests: 1,
-    summary: "The caller's own pending review and its draft comments, or 404.",
+    // One more than its own for a fork head's loan, and one for the engine, both only with `placed_at`.
+    subrequests: 3,
+    summary:
+      "The caller's own pending review and its draft comments, or 404. With `placed_at` (the head a page draws), each line draft written on an earlier commit says where its lines are there (`at`; null where they changed).",
     rows: { read: 10, written: 0 },
   },
   {

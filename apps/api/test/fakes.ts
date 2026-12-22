@@ -4508,6 +4508,7 @@ function fakePulls(s: Sent): Answer | undefined {
         side: "RIGHT",
         diffHunk: "",
         commitOid: "e".repeat(40),
+        at: { line: 1, startLine: null },
       },
     ],
   };
