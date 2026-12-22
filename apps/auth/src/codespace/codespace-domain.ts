@@ -191,7 +191,13 @@ function parseMake(fields: Fields): Codespace.Make {
     throw invalid("ref, devcontainerPath and setup: only with a repository");
   return {
     displayName: displayName(fields),
-    count: whole(fields, "count", 1, Codespace.MAX_AT_ONCE),
+    count: whole(
+      fields,
+      "count",
+      1,
+      fields["numbered"] === false ? 1 : Codespace.MAX_AT_ONCE,
+    ),
+    ...(fields["numbered"] === false ? { numbered: false } : {}),
     repoId,
     ref,
     devcontainerPath,

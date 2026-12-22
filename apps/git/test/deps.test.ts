@@ -13,10 +13,13 @@ import type * as Claims from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import type * as Rate from "@githost/lib/ratelimit";
 import { CREDENTIAL_FIXTURES } from "@githost/auth/fixtures/credential";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { gitDeps } from "../src/deps.ts";
 import type { GitEnv } from "../src/env.ts";
+import { refsForInfo } from "../src/protocol.ts";
+import { failedResponse } from "../src/serve.ts";
 import type { PacksClient } from "@githost/repo/packs";
+import { packsClient } from "@githost/repo/packs-client";
 
 interface Pair {
   readonly ring: string;
@@ -491,4 +494,35 @@ describe("auth's contract fixtures for git", () => {
         f.status === 200 ? { seal, exp } : { refused: "credential" },
       );
     });
+});
+
+describe("a repository that doesn't answer (githost#787)", () => {
+  it("is said to git in words, half a minute after it asked for the refs", async () => {
+    vi.useFakeTimers();
+    try {
+      const silent: GitEnv = {
+        ...env(fakeAuth([], 200, null)),
+        RepoService: {
+          fetch: () => new Promise(() => undefined),
+          connect() {
+            throw new Error("no sockets");
+          },
+        },
+      };
+      const { repo } = gitDeps(silent, packsClient);
+      const refs = packsClient
+        .refs(
+          { RepoService: repo, claim: "c" },
+          refsForInfo({ owner: "ada", name: "engine" }, "upload-pack", true),
+        )
+        .then(() => undefined, failedResponse);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const said = await refs;
+      expect(said?.status).toBe(503);
+      expect(said?.headers.get("retry-after")).not.toBeNull();
+      expect(await said?.text()).toContain("isn't answering just now");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

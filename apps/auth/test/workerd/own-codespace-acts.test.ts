@@ -270,6 +270,21 @@ describe("making codespaces", () => {
     }
   });
 
+  it("calls one exactly what its person typed, twice if they type it twice", async () => {
+    await world();
+    for (let i = 0; i < 2; i++) {
+      const c = await makeOne({
+        ...ON_REPO,
+        displayName: "low tide",
+        numbered: false,
+      });
+      expect(c.displayName).toBe("low tide");
+      expect(c.name).toMatch(/^low-tide-/);
+    }
+    const two = { ...ON_REPO, numbered: false, count: 2 };
+    expect((await send("POST", "/codespaces", two)).status).toBe(422);
+  });
+
   it("runs the image its devcontainer.json names at the chosen ref, as GitHub's do", async () => {
     await world();
     const path = ".devcontainer/devcontainer.json";
@@ -1873,6 +1888,7 @@ describe("deleting one", () => {
     await settle();
     await longAgo();
     await machineSays(c.id, { state: "Shutdown", at: Date.now() });
+    await set(tenant(ACCOUNTS.org), { mayUse: false });
     await sql((s) => {
       s.exec(
         "UPDATE Codespace SET accessEndedAt = 5, expiresAt = 1 WHERE id = ?",

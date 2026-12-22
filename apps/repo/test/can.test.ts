@@ -1019,6 +1019,37 @@ describe("can: a stopped agent", () => {
       ),
     ).toMatchObject({ ok: true });
   });
+  it("reads nothing public either, with a token that leaves the repository out or lacks the permission", async () => {
+    const limited = (
+      token: Partial<NonNullable<ClaimsPrincipal["token"]>>,
+      claims: ClaimsPrincipal = stopped,
+    ) =>
+      decide({
+        claims: {
+          ...claims,
+          token: {
+            id: "t",
+            scopes: { contents: "read" },
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+            ...token,
+          },
+        },
+        action: "contents:read",
+        reach,
+      });
+    const no = refused(403, "agent-stopped");
+    for (const token of [
+      { repos: [999] },
+      { scopes: { issues: "read" } },
+    ] as const) {
+      expect(await limited(token)).toEqual(no);
+      expect(await limited(token, agent())).toMatchObject({ ok: true });
+    }
+  });
   it("does nothing else, whatever its role: no push, proposal, comment, review or merge", async () => {
     for (const ref of [
       "refs/heads/topic",
