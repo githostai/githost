@@ -1337,6 +1337,7 @@ function Open({
                 ? up.kind
                 : "stopped"
           }
+          held={held.map((a) => a.login)}
           asking={following.asking}
           onSession={setAtSession}
           starts={starts}
