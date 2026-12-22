@@ -16,6 +16,7 @@ import type { Abilities } from "../../lib/collab";
 import type { BudgetedFile } from "../../lib/diff-budget";
 import { WHITESPACE_ONLY } from "../../lib/diff-view";
 import { indentStyle, parsePatch, splitRows, tokenLookup, type DiffLine, type Tokens } from "../../lib/diff";
+import { marksOf } from "../../lib/diff-marks";
 import Hl from "../Hl.astro";
 import type { Thread } from "../../lib/threads";
 import Icon from "../Icon.astro";
@@ -58,11 +59,15 @@ interface Props {
   sides: Sides;
   /** Old beside new (DiffOptions' Split). */
   split?: boolean;
+  /** Whitespace changes are hidden (DiffOptions). */
+  hidden?: boolean;
 }
-const { file: f, index, threads, here, can, head, author, open, annotations = [], pending = null, change, owners, load, moreOf, reach, sides, split = false } = Astro.props;
+const { file: f, index, threads, here, can, head, author, open, annotations = [], pending = null, change, owners, load, moreOf, reach, sides, split = false, hidden = false } = Astro.props;
 const lines = f.patch ? parsePatch(f.patch) : [];
 // Highlighting (the Files tab asks for hl=1): per line, plain text when absent or not matching.
 const tok = tokenLookup(lines, f.hl);
+// What changed within each edited line.
+const marks = marksOf(lines, { spaces: !hidden });
 const at = (side: "LEFT" | "RIGHT", line: number | null) => (line === null ? [] : threads.filter((t) => !t.outdated && !t.file && t.side === side && t.line === line));
 const placed = new Set<number>();
 for (const l of lines) if (l.t !== "hunk" && l.t !== "meta") for (const t of [...at("RIGHT", l.new), ...at("LEFT", l.old)]) placed.add(t.id);
@@ -173,17 +178,17 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
                   <tr class:list={["pair", { same: r.same }]}>
                     <td class:list={["ln", kind(r.left)]} id={r.left?.t === "del" ? `f${index}-LEFT${r.left.old}` : undefined}>{r.left === null ? "" : r.left.t === "del" ? numLink(r.left, "LEFT") : r.left.old}</td>
                     <td class:list={["mk", kind(r.left)]} />
-                    <td class:list={["code", kind(r.left)]} style={r.left === null ? undefined : indentStyle(r.left.text)}>{r.left !== null && <Hl tokens={tok.at(r.left.i)} text={r.left.text} />}</td>
+                    <td class:list={["code", kind(r.left)]} style={r.left === null ? undefined : indentStyle(r.left.text)}>{r.left !== null && <Hl tokens={tok.at(r.left.i)} text={r.left.text} marks={marks.get(r.left.i)} />}</td>
                     <td class:list={["ln", "r", kind(r.right)]} id={r.right === null ? undefined : `f${index}-RIGHT${r.right.new}`}>{r.right === null ? "" : numLink(r.right, "RIGHT")}</td>
                     <td class:list={["mk", "r", kind(r.right)]} />
-                    <td class:list={["code", "r", kind(r.right)]} style={r.right === null ? undefined : indentStyle(r.right.text)}>{r.right !== null && <Hl tokens={tok.at(r.right.i)} text={r.right.text} />}</td>
+                    <td class:list={["code", "r", kind(r.right)]} style={r.right === null ? undefined : indentStyle(r.right.text)}>{r.right !== null && <Hl tokens={tok.at(r.right.i)} text={r.right.text} marks={marks.get(r.right.i)} />}</td>
                   </tr>
                 ) : (
                   <tr class={l.t} id={`f${index}-${side}${num}`}>
                     <td class="ln">{side === "LEFT" ? numLink(l, "LEFT") : (l.old ?? "")}</td>
                     <td class="ln">{side === "RIGHT" ? numLink(l, "RIGHT") : (l.new ?? "")}</td>
                     <td class="mk">{l.t === "add" ? <><span aria-hidden="true">+</span><span class="sr-only">added</span></> : l.t === "del" ? <><span aria-hidden="true">−</span><span class="sr-only">removed</span></> : ""}</td>
-                    <td style={indentStyle(l.text)}><Hl tokens={tok.at(l.i)} text={l.text} /></td>
+                    <td style={indentStyle(l.text)}><Hl tokens={tok.at(l.i)} text={l.text} marks={marks.get(l.i)} /></td>
                   </tr>
                 )}
                 {split ? (

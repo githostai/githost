@@ -29,4 +29,4 @@ const commit = await code
   });
 if (typeof commit === "number") return nothing(commit);
 ---
-<Diff files={commit.files} split={q.get("diff") === "split"} summary={false} />
+<Diff files={commit.files} split={q.get("diff") === "split"} hidden={q.get("w") === "1"} summary={false} />
