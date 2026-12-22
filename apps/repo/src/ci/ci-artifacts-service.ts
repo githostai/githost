@@ -19,6 +19,7 @@
 //        R2's get
 //   PUT  /ci/:repoId/running/:jobId/summary   (≤ MAX_SUMMARY)            2: the Repo's
 //        check and note, R2's put
+import { completeUpload } from "@githost/lib/r2-complete";
 import type { R2UploadedPart } from "@cloudflare/workers-types";
 import { reposByIds, type Reads } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -408,9 +409,11 @@ async function routeArtifactsService(
     at.artifactId,
     uploadId,
   );
-  const upload = env.packs.resumeMultipartUpload(up.key, up.uploadId);
   if (at.kind === "abort") {
-    await upload.abort().catch(() => undefined);
+    await env.packs
+      .resumeMultipartUpload(up.key, up.uploadId)
+      .abort()
+      .catch(() => undefined);
     await CiClient.abortArtifact(
       access,
       at.repoId,
@@ -420,7 +423,7 @@ async function routeArtifactsService(
     );
     return new Response(null, { status: 204 });
   }
-  const obj = await upload.complete(parts);
+  const obj = await completeUpload(env.packs, up, parts);
   return json(
     await CiClient.completeArtifact(
       access,

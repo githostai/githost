@@ -150,11 +150,12 @@ type WorkflowArch = (typeof WORKFLOW_ARCH)[number];
 const MAX_WORKFLOW_REPOS = 50;
 
 /**
- * What a githostd that never said whether it takes workflow jobs is taken to say: an older one, which
- * can't. Its page and its queue's refusal say this, so "never said" has one form, a refusal.
+ * What a computer that hasn't said whether it takes workflow jobs is taken to say: one that has just joined,
+ * or whose githostd is too old to say. Its page and its queue's refusal say this, so "hasn't said" has one
+ * form, a refusal.
  */
 const WORKFLOWS_UNSAID =
-  "The githost-runner on this computer is too old to run workflow jobs: update it, and it will say whether it can";
+  "This computer hasn't said whether it can run workflow jobs. If it doesn't soon, update githost-runner on it";
 
 /** A report's `platform` (githost#463): the computer's system and processor. */
 interface ReportPlatform {
@@ -707,10 +708,7 @@ interface Report {
    * it does, it takes none (WORKFLOWS_UNSAID).
    */
   readonly workflows?: ReportWorkflows | undefined;
-  /**
-   * A container's machine, as its githostd says: said with every report, and told on only when it
-   * changes. Absent from a githostd older than it: it reports, so it's up.
-   */
+  /** A container's machine, as its githostd says: said with every report, and told on only when it changes. */
   readonly machine?:
     | {
         readonly state: "Starting" | "Available" | "ShuttingDown";

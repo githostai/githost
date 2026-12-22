@@ -85,9 +85,8 @@ function parseSignedInAs(body: unknown): Credential.SignedInAs {
   };
 }
 
-/** What a way to sign in was added from, by id; one from an auth that didn't say names nothing (upgrading). */
+/** What a way to sign in was added from, by id. 422 when it isn't ids. */
 function lineOf(value: unknown): readonly string[] {
-  if (value === undefined) return [];
   if (
     !Array.isArray(value) ||
     value.length > CredentialSql.LINE_MAX ||
@@ -103,7 +102,7 @@ function parseMethodAsked(
   { method }: Credential.SignedInAs,
 ): Credential.MethodAsked | null {
   if (method === null || !AccountOps.isRecord(body)) return null;
-  const others = body["others"] ?? [];
+  const others = body["others"];
   if (!Array.isArray(others) || others.length > MAX_OTHERS)
     throw invalid("others: the lines of the other ways to sign in");
   return {

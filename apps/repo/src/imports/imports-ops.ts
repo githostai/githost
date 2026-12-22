@@ -17,6 +17,7 @@
 //
 // Interleaving: start, finish and commit await can() and R2; the import's row is read again after
 // each await that matters (finish takes it after completing, so an expiry meanwhile is seen).
+import { completeUpload } from "@githost/lib/r2-complete";
 import type { R2MultipartUpload } from "@cloudflare/workers-types";
 import { requireService } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -272,9 +273,11 @@ async function finish(
   if (size === null) {
     try {
       size = (
-        await context.env.packs
-          .resumeMultipartUpload(row.objectKey, row.uploadId)
-          .complete([...req.parts])
+        await completeUpload(
+          context.env.packs,
+          { key: row.objectKey, uploadId: row.uploadId },
+          req.parts,
+        )
       ).size;
     } catch (error) {
       throw new HttpError({

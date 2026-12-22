@@ -83,9 +83,9 @@ const IMPORTS_OBJECT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/imports/:id/finish",
     accepts: API,
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "Write (can()'s reach), R2's complete, the Tenant's reservation; the receive opened and the push granted.",
+      "Write (can()'s reach), R2's complete (and a look for it after a refusal), the Tenant's reservation; the receive opened and the push granted.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 20, written: 10 },
   },
