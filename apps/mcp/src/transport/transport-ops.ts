@@ -85,9 +85,23 @@ function unauthorized(
   return r;
 }
 
-/** A 429: shed, or auth's meter refused. */
+/** How long a refused caller waits, in words: seconds under two minutes, else minutes, rounded up. */
+const waitWords = (seconds: number): string =>
+  seconds < 120
+    ? String(seconds) + (seconds === 1 ? " second" : " seconds")
+    : String(Math.ceil(seconds / 60)) + " minutes";
+
+/**
+ * A 429: shed, or auth's meter refused. The model reads the message and never the header, so it says
+ * how long: told only "later", Claude tried again within the minute, twice (githost#583).
+ */
 function limited(id: RpcId | null, retryAfter: number): Response {
-  const r = rpcError(429, id, -32029, "rate limited: try again later");
+  const r = rpcError(
+    429,
+    id,
+    -32029,
+    `rate limited: nothing was done, and githost takes requests like this again in ${waitWords(retryAfter)}. Trying sooner is refused too, so say how long it is, and try once then`,
+  );
   r.headers.set("retry-after", String(retryAfter));
   return r;
 }

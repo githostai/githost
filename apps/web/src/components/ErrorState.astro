@@ -9,15 +9,17 @@
  */
 import Icon from "./Icon.astro";
 import type { IconName } from "./icons";
+import { filled } from "../lib/slots";
 interface Props { status: number; title: string; icon: IconName }
 const { status, title, icon } = Astro.props;
+const actions = await filled(Astro.slots, "actions");
 ---
 <section class="err" aria-labelledby="err-h">
   <span class="err-icon"><Icon name={icon} size={24} /></span>
   <p class="err-status">{status}</p>
   <h1 id="err-h" class="err-h">{title}</h1>
   <div class="err-body"><slot /></div>
-  {Astro.slots.has("actions") && <div class="err-actions"><slot name="actions" /></div>}
+  {actions !== "" && <div class="err-actions" set:html={actions} />}
 </section>
 <style>
   .err {

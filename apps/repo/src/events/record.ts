@@ -7,6 +7,7 @@ import { isAgentId } from "@githost/directory/read";
 import * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as CiDispatchOps from "../ci/ci-dispatch-ops.ts";
+import * as InboxJson from "../inbox/inbox-json.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as CiDefaultOps from "../ci/ci-default-ops.ts";
@@ -29,7 +30,8 @@ import type * as Events from "./events.ts";
  * but its run is whoever's act started it, a stranger's comment that runs a workflow among them. A
  * mod's act wakes only whom its event names, which `$.comment` does, within its hook's hour
  * (pushhooks-effects.ts): what a mod does by calling the API names no one, so it wakes no one. Local reads only:
- * the act and its causes, at most MAX_CAUSES.
+ * the act and its causes, at most MAX_CAUSES. An agent that asked its author, and can't go on until they
+ * answer, hears it now whoever they are: it chose whom to wait for (githost#746).
  */
 function heardAs(
   context: ReplicationOps.Recording,
@@ -44,9 +46,19 @@ function heardAs(
     (a) => a.hook === null && Acts.standingOf(a) === "stranger",
   );
   if (!stranger && act.hook === null) return event;
+  const { answers } = event.payload;
   return {
     ...event,
-    payload: { ...event.payload, reach: { [IssuesReach.EVERYONE]: "send" } },
+    payload: {
+      ...event.payload,
+      reach: IssuesReach.waitingReach(
+        IssuesReach.judgeReach(
+          [],
+          false,
+          InboxJson.isIdList(answers) ? answers : [],
+        ),
+      ),
+    },
   };
 }
 

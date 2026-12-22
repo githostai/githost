@@ -13,6 +13,7 @@ import {
 } from "@githost/directory/project-reads";
 import { reads } from "@githost/directory/d1";
 import type * as Audit from "@githost/lib/audit";
+import type * as Issues from "../src/issues/issues.ts";
 import * as Projects from "../src/projects/projects.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
 import { handleRepoService } from "../src/service.ts";
@@ -21,6 +22,7 @@ import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
 import { anonymous, principal } from "@githost/lib/route-table";
+import * as ProjectsOps from "../src/projects/projects-ops.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -3467,6 +3469,175 @@ describe("its items follow their issues", () => {
         .toArray(),
     );
 
+  it("takes a change told while the issue is being added, by one add, a batch or a draft converted, and answers 404 when the add fails (githost#753)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Being added");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const at = { repoId: repo.id, owner: "p4801", repo: repo.name };
+    const issues: Issues.Val[] = [];
+    for (const title of ["One", "Batch", "Draft", "Fails"]) {
+      const { number } = await ok(
+        call<{ number: number }>(R, owner, "POST", "/issues", {
+          title,
+          body: "",
+        }),
+      );
+      issues.push(
+        await ok(
+          call<Issues.Val>(R, owner, "GET", "/issues/" + String(number)),
+        ),
+      );
+    }
+    const [one, batch, drafted, fails] = issues;
+    if (
+      one === undefined ||
+      batch === undefined ||
+      drafted === undefined ||
+      fails === undefined
+    )
+      return expect.fail("issues");
+    const { item: draft } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+        title: "Draft",
+        body: "",
+        assignees: [],
+      }),
+    );
+    const extras: Projects.ContentExtras = {
+      parentTitle: null,
+      draft: false,
+      linkedPulls: [],
+      reviewers: [],
+    };
+    const joined = (issue: Issues.Val): Projects.JoinAnswer => ({
+      issue,
+      extras,
+      readAt: Date.now(),
+    });
+
+    /** `add`, stopped as it reads people's names; the issue's new title told then; the add let go on. */
+    const between = (
+      issue: Issues.Val,
+      add: (ctx: ProjectsOps.ProjectContext) => Promise<unknown>,
+      failing = false,
+    ) =>
+      runInDurableObject(P, async (o: ProjectDomain, state) => {
+        const reading = Promise.withResolvers<void>();
+        const go = Promise.withResolvers<void>();
+        const ports: Partial<ProjectsOps.ProjectPorts> = {
+          standing: () =>
+            Promise.resolve({
+              standing: "owner",
+              readable: [repo.id],
+              unasked: [],
+              teams: [],
+              cap: null,
+            }),
+          open: () => Promise.resolve({ number: issue.number }),
+          join: () => Promise.resolve(joined(issue)),
+          joinMany: (_repoId, b) =>
+            Promise.resolve({
+              joined: b.items.map((i) => ({
+                ...joined(issue),
+                itemId: i.itemId,
+              })),
+              unreadable: [],
+            }),
+          people: async () => {
+            reading.resolve();
+            await go.promise;
+            if (failing) throw new Error("the directory is away");
+            return [{ id: OWNER, login: "p4801", type: "User" }];
+          },
+          indexCounts: () => Promise.resolve(),
+        };
+        const ctx = {
+          sql: o.sql,
+          storage: state.storage,
+          ports: ports as ProjectsOps.ProjectPorts,
+          caller: { id: OWNER, login: "p4801", type: "User" },
+          now: Date.now(),
+          zone: undefined,
+        } as ProjectsOps.ProjectContext;
+        const adding = add(ctx).then(
+          () => "added",
+          () => "failed",
+        );
+        await reading.promise;
+        const telling = ProjectsOps.contentChanged(ctx, {
+          repoId: repo.id,
+          repo: repo.name,
+          ownerId: OWNER,
+          issue: {
+            ...issue,
+            title: "Renamed",
+            updatedAt: issue.updatedAt + 1,
+          },
+          extras,
+          readAt: Date.now(),
+        }).then(
+          (a) => a.itemId,
+          (e: unknown) => Reflect.get(Object(e), "status") as unknown,
+        );
+        go.resolve();
+        const outcome = await adding;
+        const told = await telling;
+        const itemId = ProjectsSql.itemOfContent(o.sql, repo.id, issue.number);
+        const content =
+          itemId === undefined
+            ? undefined
+            : ProjectsSql.selectItem(o.sql, itemId)?.content;
+        return {
+          outcome,
+          told,
+          itemId,
+          title:
+            content === undefined
+              ? undefined
+              : Projects.contentFacts(content)?.title,
+        };
+      });
+
+    const ways = [
+      await between(one, (ctx) =>
+        ProjectsOps.addItem(ctx, { ...at, number: one.number }),
+      ),
+      await between(batch, (ctx) =>
+        ProjectsOps.addItems(ctx, {
+          ...at,
+          numbers: [batch.number],
+          values: [],
+          named: [],
+        }),
+      ),
+      await between(drafted, (ctx) =>
+        ProjectsOps.convertDraft(ctx, draft.itemId, at),
+      ),
+    ];
+    for (const w of ways) {
+      expect(w.itemId).toBeTypeOf("number");
+      expect(w).toEqual({
+        outcome: "added",
+        told: w.itemId,
+        itemId: w.itemId,
+        title: "Renamed",
+      });
+    }
+    expect(
+      await between(
+        fails,
+        (ctx) => ProjectsOps.addItem(ctx, { ...at, number: fails.number }),
+        true,
+      ),
+    ).toEqual({
+      outcome: "failed",
+      told: 404,
+      itemId: undefined,
+      title: undefined,
+    });
+  });
+
   it("costs what its routes declare to be told an issue closed, which sets its Status, and nothing written when told the same again", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Told");
@@ -4448,8 +4619,9 @@ describe("its items follow their issues", () => {
     // it can be.
     const late = await issue("Late");
     const gone = { repoId: repo.id, number: late, purged: false };
+    const soon = Date.now() + 3_600_000;
     await ok(
-      call(P, repoSeal, "PUT", "/items/deleted", { ...gone, deletedAt: 2 }),
+      call(P, repoSeal, "PUT", "/items/deleted", { ...gone, deletedAt: soon }),
     );
     const adding = {
       repoId: repo.id,
@@ -4461,7 +4633,7 @@ describe("its items follow their issues", () => {
     const retold = {
       ...stale,
       issue: { ...stale.issue, number: late },
-      readAt: 3,
+      readAt: soon + 1,
     };
     expect(
       (await call(P, repoSeal, "PUT", "/items/facts", retold)).status,
@@ -4478,6 +4650,137 @@ describe("its items follow their issues", () => {
     expect((await members(repo.id)).filter((m) => m.number === secret)).toEqual(
       [],
     );
+  });
+
+  it("adds an issue its repository has again, brought back to an earlier time, or another one under a deleted one's number (githost#551)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Brought back");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const numbers = [];
+    for (const title of ["Alone", "In a batch", "Another's number"])
+      numbers.push(
+        (
+          await ok(
+            call<{ number: number }>(R, owner, "POST", "/issues", {
+              title,
+              body: "",
+            }),
+          )
+        ).number,
+      );
+    const [alone = 0, batched = 0, reused = 0] = numbers;
+    const at = { repoId: repo.id, owner: "p4801", repo: repo.name };
+    const add = async (number: number) =>
+      (
+        await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/items", {
+            ...at,
+            number,
+          }),
+        )
+      ).item;
+    await ok(
+      call(P, owner, "POST", "/fields", { name: "Notes", dataType: "TEXT" }),
+    );
+    const notes =
+      (await ok(call<Projects.Framed>(P, owner, "GET", "/fields"))).fields.find(
+        (f) => f.name === "Notes",
+      )?.fieldId ?? expect.fail("Notes");
+    const items = async () =>
+      (
+        await ok(call<Projects.FramedItems>(P, owner, "GET", "/items"))
+      ).page.rows.map((i) => ({
+        itemId: i.itemId,
+        number: Projects.contentFacts(i.content)?.number,
+        notes: i.values.filter((v) => v.fieldId === notes).length,
+      }));
+    for (const n of numbers)
+      await ok(
+        call(P, owner, "PATCH", "/items/" + String((await add(n)).itemId), {
+          values: [{ fieldId: notes, value: { text: "kept words" } }],
+        }),
+      );
+    const before = await items();
+    // The Project heard of three deletes its repository no longer knows of, and nobody tells it so.
+    const repoSeal = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+    });
+    for (const number of numbers)
+      await ok(
+        call(P, repoSeal, "PUT", "/items/deleted", {
+          repoId: repo.id,
+          number,
+          deletedAt: Date.now() - 1000,
+          purged: false,
+        }),
+      );
+    expect(await items()).toEqual([]);
+    // The one it kept under the third's number was opened at another time: another issue.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE deleted_items SET kept = json_set(kept, '$.item.facts', json_set(json_extract(kept, '$.item.facts'), '$.createdAt', 1) || '') WHERE number = ?",
+        reused,
+      );
+    });
+
+    // Joined by an add that then failed, the new one changes: it's no item here, and the old one's isn't
+    // its own.
+    const changed = await call(P, repoSeal, "PUT", "/items/facts", {
+      repoId: repo.id,
+      repo: repo.name,
+      ownerId: OWNER,
+      issue: await ok(call(R, owner, "GET", "/issues/" + String(reused))),
+      extras: {
+        parentTitle: null,
+        draft: false,
+        linkedPulls: [],
+        reviewers: [],
+      },
+      readAt: Date.now(),
+    });
+    expect(changed.status).toBe(404);
+    expect(await items()).toEqual([]);
+    await add(alone);
+    const batch = await ok(
+      call<Projects.FramedItemsAdded>(P, owner, "POST", "/items/batch", {
+        ...at,
+        numbers: [batched],
+        values: [],
+        named: [{ field: "Status", value: "Todo" }],
+      }),
+    );
+    expect(batch.already).toEqual([batched]);
+    const fresh = await add(reused);
+    const after = await items();
+    // The repository names each as the item it is here, at the Status that one has.
+    const known = await runInDurableObject(R, (_o, state: DurableObjectState) =>
+      state.storage.sql
+        .exec(
+          "SELECT number, item_id AS itemId, status_name AS status FROM project_items ORDER BY number",
+        )
+        .toArray(),
+    );
+    expect(known).toEqual(
+      after
+        .toSorted((a, b) => (a.number ?? 0) - (b.number ?? 0))
+        .map((i) => ({ number: i.number, itemId: i.itemId, status: null })),
+    );
+    expect(after.filter((i) => i.number !== reused)).toEqual(
+      before.filter((i) => i.number !== reused),
+    );
+    expect(after.filter((i) => i.number === reused)).toEqual([
+      { itemId: fresh.itemId, number: reused, notes: 0 },
+    ]);
+    expect(before.map((i) => i.itemId)).not.toContain(fresh.itemId);
+    // The Project's count of open items in the directory's words: all three.
+    expect(
+      (
+        await ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup"))
+      ).points.at(-1)?.open,
+    ).toBe(3);
   });
 
   it("records the membership at the add, and a change reaches the item through the Repo's queue, closed → Done", async () => {

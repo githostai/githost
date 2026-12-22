@@ -19,6 +19,14 @@ import {
 } from "./supervisor-tools.ts";
 import { badArguments, object, str, toolResult, type Tool } from "./tool.ts";
 
+/** What a goal set just now does, for an agent as it stands. */
+const HEARS: Readonly<Record<Goal.Hears, string>> = {
+  now: "It's running, and hears it now.",
+  waking: "It was asleep, and is waking to it.",
+  "at-start":
+    "It isn't running, so nothing has begun: it takes the goal up at its next start. To have it work on this now, start it with `start_agent`.",
+};
+
 const VERSION = {
   type: "integer",
   minimum: 1,
@@ -81,10 +89,14 @@ const setGoal: Tool = {
     );
     return toolResult(
       false,
-      { agent: report.login, goal: goalOut(view) },
+      {
+        agent: report.login,
+        goal: goalOut(view),
+        ...(goal === null ? {} : { hears: view.hears }),
+      },
       goal === null
         ? "Cleared: " + report.login + " has no goal now."
-        : "Goal set. Running, it hears it now; asleep, it's waking to it; with no session, it has it at its next start.",
+        : "Goal set. " + HEARS[view.hears],
     );
   },
 };

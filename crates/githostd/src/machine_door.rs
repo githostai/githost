@@ -73,7 +73,8 @@
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
-//!   `{ports: [{port, program, since}]}`, `since` when the program started.
+//!   `{ports: [{port, program, since}]}`, `since` when the program started. On a person's own computer,
+//!   only what the agent's session has listening, `since` null, and `computer`, what it's called.
 //! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
 //!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
 //!   WebSocket's too, but with nothing of githost's in its head, and its final head saying
@@ -182,6 +183,12 @@ pub trait Machine: Send + Sync {
     /// A shell's environment: one that works as the agent's `session`, or the machine's own. Err when
     /// that session's can't be had, since any other would be someone else's.
     fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String>;
+    /// On a person's own computer: what it's called, and what marks the processes of `session` there
+    /// (sweep.rs). None in a machine of githost's.
+    fn computer(&self, session: Option<&str>) -> Option<Computer> {
+        let _ = session;
+        None
+    }
     /// Where what people typed and haven't saved is kept (unsaved.rs), outside `folder`.
     fn keeps(&self) -> Option<PathBuf> {
         None
@@ -223,6 +230,13 @@ pub trait Machine: Send + Sync {
         let _ = session;
         Err("no agent runs here".into())
     }
+}
+
+/// A person's own computer, as `Machine::computer` says it.
+pub struct Computer {
+    pub name: String,
+    /// The session's nonce; empty where it has none now.
+    pub nonce: String,
 }
 
 /// An agent's session at work here, as a page follows it (follow.rs).
@@ -435,6 +449,24 @@ impl Door {
 
     /// The environment a shell from the door gets (`Machine::env`).
     #[cfg(unix)]
+    /// What listens that a person is shown, and what the computer is called where it's a person's own: there,
+    /// only what the agent's session has running.
+    #[cfg(unix)]
+    pub(crate) fn ports(
+        &self,
+        session: Option<&str>,
+    ) -> (Vec<crate::ports::Listening>, Option<String>) {
+        let Some(c) = self.machine.computer(session) else {
+            return (crate::ports::list(), None);
+        };
+        let theirs = self
+            .machine
+            .folder(session)
+            .map(|f| crate::ports::of_session(&c.nonce, &f))
+            .unwrap_or_default();
+        (theirs, Some(c.name))
+    }
+
     pub(crate) fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
         let mut env = self.machine.env(session)?;
         env.retain(|(k, _)| k != KEY_ENV);
@@ -706,7 +738,12 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     }
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
-        return w.write_all(&json_answer(&crate::ports::json()));
+        let (ports, computer) = door.ports(whose(&h));
+        let mut said = crate::ports::json(ports);
+        if let Some(name) = computer {
+            said["computer"] = serde_json::json!(name);
+        }
+        return w.write_all(&json_answer(&said));
     }
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/shell") {

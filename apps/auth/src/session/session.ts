@@ -318,9 +318,9 @@ function waitsOnBudget(
 }
 
 /**
- * Whether a live session is asleep only for want of a Claude secret it can use: githost's own door
- * refused its turn (githostd's cause.rs, NoKey), or a message's wake since. Starting it again once there's one wakes it where it
- * stopped, as a message does.
+ * Whether a live session is asleep only for what it calls Claude with: there's no secret it can use (githost's
+ * own door refused its turn: githostd's cause.rs, NoKey), Claude refused its key as its container started, or
+ * Claude turned away the sign-in it had (Credential); or a message's wake since. Starting it again once that's put right wakes it where it stopped, as a message does.
  */
 function waitsOnKey(
   session: Pick<SessionVal, "state" | "wakeRefused" | "stopCause">,
@@ -328,7 +328,9 @@ function waitsOnKey(
   return (
     session.state === "asleep" &&
     session.wakeRefused !== null &&
-    session.stopCause === "no-key"
+    (session.stopCause === "no-key" ||
+      session.stopCause === "key-refused" ||
+      session.stopCause === "credential")
   );
 }
 
@@ -1527,13 +1529,17 @@ const COMPACT_STATES: readonly SessionCompact["state"][] = [
 const isCompactState = (value: unknown): value is SessionCompact["state"] =>
   COMPACT_STATES.some((s) => s === value);
 
-/** Why a start is held on its person: githost-runner, a sign-in, or their computer offline. */
-type MachineAskReason = "runner" | "sign-in" | "offline";
+/**
+ * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline, or that they
+ * stopped their codespace and haven't let it go on.
+ */
+type MachineAskReason = "runner" | "sign-in" | "offline" | "stopped";
 
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
   "offline",
+  "stopped",
 ];
 
 /** The longest machine name or display name an ask keeps, as the listing takes it. */
@@ -1541,8 +1547,8 @@ const MAX_MACHINE_NAME = 200;
 
 /**
  * A start held on its person, as its codespace's or computer's queue says (githost/program#474): it waits
- * on them, on their machine, for `reason`. It stands for the agent's ask while its live session is starting,
- * since a session that can't start can't ask anything itself.
+ * on them, on their machine, for `reason`. It stands for the agent's ask while its live session is starting
+ * or asleep, since a session that can't run can't ask anything itself.
  */
 interface SessionMachineAsk {
   /** The person, by account id. */
