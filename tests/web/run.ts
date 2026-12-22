@@ -6002,7 +6002,7 @@ jobs:
         // A reader may approve or ask for changes; the form says it won't count toward merging.
         expect(
           !/value="(APPROVE|REQUEST_CHANGES|approve|reject)"/.test(pr.html) ||
-            /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(pr.html),
+            /You think it(?:'|&#39;|&#x27;)s ready as it is/.test(pr.html),
           `${path}: a reader's verdict doesn't say it won't count`,
         );
       }
@@ -6780,7 +6780,7 @@ jobs:
       const r = await c.get(`/acceptance/atlas/pull/${r2.number}`);
       expect(r.status === 200, `status ${r.status}`);
       expect(
-        /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(r.html),
+        /You think it(?:'|&#39;|&#x27;)s ready as it is/.test(r.html),
         "a reader's verdict doesn't say it won't count",
       );
       const p = await c.post(`/acceptance/atlas/pull/${r2.number}`, {

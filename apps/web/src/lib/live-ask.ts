@@ -43,6 +43,32 @@ const holdPlace = (held: Element | null): (() => void) => {
   };
 };
 
+/**
+ * Shows `too`, a line about what moved on. Its link (`data-live-from`, an address that ends where the newest goes) leads
+ * to what came since, where the page knows what that is (`data-live-now`) and it isn't what's shown.
+ */
+const sayToo = (
+  too: HTMLElement,
+  gone: Element,
+  read: Document | null,
+): void => {
+  const now = read
+    ?.querySelector("[data-live-now]")
+    ?.getAttribute("data-live-now");
+  if (typeof now === "string" && now !== gone.getAttribute("data-live-now"))
+    for (const a of too.querySelectorAll<HTMLAnchorElement>(
+      "a[data-live-from]",
+    )) {
+      a.href = (a.dataset["liveFrom"] ?? "") + encodeURIComponent(now);
+      a.hidden = false;
+    }
+  for (const b of too.querySelectorAll<HTMLButtonElement>("[data-live-reload]"))
+    b.addEventListener("click", () => {
+      location.reload();
+    });
+  too.hidden = false;
+};
+
 /** Keep `[data-live-page][data-live]` current, saying its `data-state` in `[data-live-say]` as it changes. */
 export function keepAsking(saying: (state: string) => string): void {
   const page = document.querySelector<HTMLElement>(
@@ -112,7 +138,7 @@ export function keepAsking(saying: (state: string) => string): void {
         for (const too of page.querySelectorAll<HTMLElement>(
           "[data-live-gone-too]",
         ))
-          too.hidden = false;
+          sayToo(too, gone, read);
         for (const b of gone.querySelectorAll<HTMLButtonElement>(
           "button[type=submit]",
         )) {
