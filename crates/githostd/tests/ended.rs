@@ -614,7 +614,7 @@ fn a_far_search_finds_deep_and_nested_clones_and_says_when_it_stopped() {
 
 /// What an agent's folder has that no end saves: files outside every clone, wherever they are.
 #[test]
-fn files_in_no_repository_are_counted_and_the_nearest_named() {
+fn files_in_no_repository_are_counted_and_the_newest_named() {
     let wd = tmp("loose");
     git(&wd, &["init", "-q", "work"]);
     std::fs::create_dir_all(wd.join(".xdg/state")).unwrap();
@@ -622,15 +622,24 @@ fn files_in_no_repository_are_counted_and_the_nearest_named() {
     for f in ["work/in-a-clone.txt", ".xdg/state/tool", ".DS_Store"] {
         std::fs::write(wd.join(f), "x").unwrap();
     }
-    let none = ended::loose(&wd);
+    let until = Instant::now() + Duration::from_secs(30);
+    let none = ended::loose(&wd, until);
     assert!(none.none(), "{none:?}");
     for f in ["a/deep/1.txt", "z.txt", "a/2.txt", "a/3.txt"] {
         std::fs::write(wd.join(f), "x").unwrap();
     }
-    let all = ended::loose(&wd);
+    for (n, f) in ["z.txt", "a/2.txt", "a/deep/1.txt", "a/3.txt"]
+        .iter()
+        .enumerate()
+    {
+        let when = std::time::UNIX_EPOCH + Duration::from_secs(n as u64 + 1);
+        let file = std::fs::File::options().write(true).open(wd.join(f));
+        file.unwrap().set_modified(when).unwrap();
+    }
+    let all = ended::loose(&wd, until);
     assert_eq!(
         all.said(),
-        "4 files in no repository: z.txt, a/2.txt, a/3.txt and 1 more"
+        "4 files in no repository: a/3.txt, a/deep/1.txt, a/2.txt and 1 more"
     );
     let _ = std::fs::remove_dir_all(&wd);
 }

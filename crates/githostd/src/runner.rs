@@ -11,8 +11,8 @@ use crate::memory::Memory;
 use crate::said::{Kept, Rules, Said, Under};
 use crate::socket::Reach;
 use crate::util::Real;
-use crate::util::{now, record, stamp};
-use crate::{disk, ended, left_here, sweep};
+use crate::util::{now, now_ms, record, stamp};
+use crate::{agent_folders, disk, ended, left_here, sweep};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -1003,6 +1003,10 @@ pub struct Runner {
     looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
     /// The work here that no remote has, as a codespace at rest found it (`rest`); none while it's up.
     unpushed: Mutex<Option<serde_json::Value>>,
+    /// The agents' folders as last looked at (agent_folders.rs), by login, and whether a report is owed them.
+    folders: Mutex<(BTreeMap<String, agent_folders::Folder>, bool)>,
+    /// Held while they're looked at.
+    folders_looking: Mutex<()>,
     /// In a person's codespace, the agents their Stop holds, as githost last said, and its page there.
     held: Mutex<Vec<String>>,
     #[cfg(any(unix, test))]
@@ -2348,6 +2352,8 @@ impl Runner {
             save_now: AtomicBool::new(false),
             looked: Mutex::default(),
             unpushed: Mutex::default(),
+            folders: Mutex::default(),
+            folders_looking: Mutex::default(),
             held: Mutex::default(),
             #[cfg(any(unix, test))]
             page: Mutex::default(),
@@ -3958,6 +3964,7 @@ impl Runner {
         if self.cfg.codespace() {
             *self.unpushed.lock().unwrap() = Some(self.unpushed_here());
         }
+        self.look_at_folders(None);
         let _ = self.report();
         // SAFETY: takes nothing and can't fail.
         #[cfg(unix)]
@@ -7090,9 +7097,7 @@ impl Runner {
 
     /// The work here that no remote has (left_here.rs), looked at now. A look that isn't done in its time says so.
     pub fn unpushed_here(&self) -> serde_json::Value {
-        let at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as i64);
+        let at = now_ms();
         let folders = self.work_folders();
         let host = self.cfg.host().to_string();
         let own = self.own.as_ref().and_then(|o| o.repository());
@@ -7103,6 +7108,97 @@ impl Runner {
         });
         told.recv_timeout(left_here::LOOK + Duration::from_secs(2))
             .unwrap_or_else(|_| left_here::not_looked(at))
+    }
+
+    /// The agents' folders here, as this runner has them now: each with when its agent's last session ended (ms;
+    /// none while one hasn't), and whether it's retired.
+    fn folders_now(&self) -> BTreeMap<String, (PathBuf, Option<i64>, bool)> {
+        if !self.cfg.persons() {
+            return BTreeMap::new();
+        }
+        let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let ended = st.ended.iter();
+        let mut all: BTreeMap<_, _> = ended
+            .map(|(l, f)| (l.clone(), (f.workdir.clone(), Some(f.at * 1000), f.retired)))
+            .collect();
+        all.extend(
+            st.sessions
+                .values()
+                .map(|s| (s.agent.login.clone(), (s.workdir.clone(), None, false))),
+        );
+        drop(st);
+        all.retain(|_, (path, ..)| path.is_dir());
+        all
+    }
+
+    /// Look at the agents' folders now, for the next report to tell (agent_folders.rs): `only` those, or all.
+    /// They share the time one look has, so a codespace on its way to sleep isn't held up for each.
+    pub fn look_at_folders(&self, only: Option<&BTreeSet<String>>) {
+        let _one = self
+            .folders_looking
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let until = Instant::now() + left_here::LOOK;
+        for (agent, (path, last_used_at, retired)) in self.folders_now() {
+            if only.is_some_and(|o| !o.contains(&agent)) {
+                continue;
+            }
+            let looked_at = now_ms();
+            // One its agent has a session in may be changing, so nobody looks.
+            let found =
+                last_used_at.map(|_| agent_folders::look(&path, self.cfg.host(), looked_at, until));
+            let f = agent_folders::Folder {
+                agent: agent.clone(),
+                bytes: disk::size(&path),
+                path,
+                last_used_at,
+                retired,
+                looked_at,
+                found,
+            };
+            self.folders.lock().unwrap().0.insert(agent, f);
+        }
+        self.folders.lock().unwrap().1 = true;
+    }
+
+    /// Look at the folders whose agents began, ended or were retired since they were looked at, beside the tick: a
+    /// large one takes a while. So as githostd starts, all of them are.
+    fn look_at_changed_folders(self: &Arc<Self>) {
+        let now = self.folders_now();
+        let mut folders = self.folders.lock().unwrap();
+        let had = folders.0.len();
+        folders.0.retain(|login, _| now.contains_key(login));
+        folders.1 |= folders.0.len() < had;
+        let changed: BTreeSet<String> = now
+            .into_iter()
+            .filter(|(login, (_, last_used_at, retired))| {
+                folders.0.get(login).map(|f| (f.last_used_at, f.retired))
+                    != Some((*last_used_at, *retired))
+            })
+            .map(|(login, _)| login)
+            .collect();
+        drop(folders);
+        let looking = self.folders_looking.try_lock().is_err();
+        if changed.is_empty() || looking {
+            return;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || me.look_at_folders(Some(&changed)));
+    }
+
+    /// The report of the agents' folders, where one is owed; it's owed no more.
+    fn folders_owed(&self) -> Option<serde_json::Value> {
+        let mut folders = self.folders.lock().unwrap();
+        if !std::mem::take(&mut folders.1) {
+            return None;
+        }
+        Some(agent_folders::report(folders.0.values().cloned().collect()))
+    }
+
+    /// What an ended agent's folder takes, as last looked at: it's measured again only when it's looked at.
+    fn folder_bytes(&self, login: &str, folder: &Path) -> u64 {
+        let seen = self.folders.lock().unwrap().0.get(login).map(|f| f.bytes);
+        seen.unwrap_or_else(|| disk::size(folder))
     }
 
     /// What `keep_codespace` keeps, one answer for each clone.
@@ -7810,6 +7906,7 @@ impl Runner {
             }
         }
         self.reclaim(false);
+        self.look_at_changed_folders();
         self.report_if_changed();
     }
 
@@ -7888,6 +7985,7 @@ impl Runner {
             last.as_ref() != Some(&said)
                 || !self.warnings.lock().unwrap().is_empty()
                 || !self.unresumable.lock().unwrap().is_empty()
+                || self.folders.lock().unwrap().1
         };
         if keepalive || changed {
             let _ = self.report();
@@ -8035,7 +8133,7 @@ impl Runner {
             .collect();
         folders.extend(
             ended.iter().filter(|(_, f)| f.workdir.exists()).map(
-                |(l, f)| json!({ "agent": l, "bytes": disk::size(&f.workdir), "ended": true }),
+                |(l, f)| json!({ "agent": l, "bytes": self.folder_bytes(l, &f.workdir), "ended": true }),
             ),
         );
         let noted: Vec<String> = std::mem::take(&mut *self.warnings.lock().unwrap());
@@ -8065,6 +8163,11 @@ impl Runner {
         // Null while it's up: what it had when it last slept may not be so any more.
         if self.cfg.codespace() {
             body["unpushed"] = json!(*self.unpushed.lock().unwrap());
+        }
+        // Only what a look found since the last report: left out, githost keeps what it has.
+        let told = self.folders_owed();
+        if let Some(folders) = &told {
+            body["agent_folders"] = folders.clone();
         }
         let stands;
         match self.api.report(&body) {
@@ -8114,6 +8217,7 @@ impl Runner {
                 // Nothing of it was heard: said again at the next tick, not the next keepalive, or
                 // githost would take this machine for gone.
                 *self.last_sent.lock().unwrap() = None;
+                self.folders.lock().unwrap().1 |= told.is_some();
                 self.unresumable.lock().unwrap().extend(gone);
                 self.warnings.lock().unwrap().splice(0..0, noted);
                 record(&self.home, json!({ "warning": format!("report: {e}") }));
@@ -9028,7 +9132,8 @@ impl Runner {
                     .collect()
             });
             for (login, folder) in folders.iter().filter(|(_, f)| f.is_dir()) {
-                let loose = ended::loose(folder);
+                let until = Instant::now() + ended::Reach::FAR.time;
+                let loose = ended::loose(folder, until);
                 if !loose.none() {
                     only_here.push(format!(
                         "{login}: {}, in {}",
