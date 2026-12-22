@@ -36,6 +36,7 @@ import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import { isEnded } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Reach from "../tenant/reach/reach.ts";
 
@@ -303,6 +304,16 @@ function authorsMove(
     : null;
 }
 
+/** Whose review made `move` the author's: the newest that stands for it (decide's own read). */
+const movedBy = (
+  sql: SqlStorage,
+  row: PullsSql.PullRow,
+  move: Pulls.AuthorsMove,
+): Repo.AccountId | null =>
+  PullsSql.selectStanding(sql, row.number, row.revision).findLast(
+    (r) => r.state === (move === "changes" ? "CHANGES_REQUESTED" : "APPROVED"),
+  )?.authorId ?? null;
+
 /**
  * `row`'s waiting-on as it now stands, for the caller to store, when that isn't what it holds.
  * Everyone asked to review hears whether it's the author's move when that changes, and one just
@@ -322,12 +333,17 @@ function nextWaiting(
       PullsChecks.failingRequired(context.sql, row).length > 0,
   });
   const yours = authorsMove(access, row, waits);
-  const next: Pulls.StoredWaitingOn =
-    yours === null ? waits : { ...waits, yours };
-  if (yours !== PullsSql.authorsMoveOf(row.waitingOn)) {
+  const by = yours === null ? null : movedBy(context.sql, row, yours);
+  const next: Pulls.StoredWaitingOn = {
+    ...waits,
+    ...(yours === null ? {} : { yours }),
+    ...(by === null ? {} : { yoursBy: by }),
+  };
+  const before = PullsSql.authorsMoveOf(row.waitingOn);
+  if (yours !== before.move || by !== before.by) {
     const now = Date.now();
     ReplicationOps.batched(context, now, (outbox) => {
-      NotifyRecord.recordYours(context, number, yours, outbox, now);
+      NotifyRecord.recordYours(context, number, yours, by, outbox, now);
     });
   }
   const onAuthor = next.kind === "author";
@@ -614,6 +630,9 @@ function openProposal(
   const title = IssuesOps.checkTitle(proposal.title);
   const body = IssuesOps.checkBody(proposal.body);
   const here = context.entity.repoId;
+  // Saved work can't be merged into, and its difference would show it: for everyone, as no branch.
+  if (isEnded("refs/heads/" + proposal.base))
+    invalid("base branch " + proposal.base + " doesn't exist");
   return context.storage.transactionSync(() => {
     const base = tipOf(
       context.sql,

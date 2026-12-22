@@ -31,6 +31,32 @@ its owner's account, or its organization's, and is their admin.
 
 Its address is `https://<host>/<owner>/<name>`, and git's is the same with `.git`.
 
+### With files already in it
+
+A new repository is empty unless you ask for more. On **New repository**, open **Start with a README, a
+license, a .gitignore or a template**:
+
+- **A README, a .gitignore and a license** go in together, as its first commit. The README has the repository's
+  name and description, and a license that names its holder names the repository's owner.
+- **A template** is another repository whose files yours starts with. They're copied as one new commit, without
+  the template's history. **Copy every branch** brings the others too, each as one commit, for a template
+  with up to 250 branches.
+
+The easiest way to a template is its own page: choose **Use this template** beside its name.
+
+The new repository is yours at once, and its page shows the files when they arrive. If they can't be copied, the page says
+why, with **Try again** and **Start empty**. If somebody pushes first, their push stands and nothing is copied over
+it. Only people who can write to the new repository see which template it's starting from.
+
+A copy is a repository of its own: later changes to the template don't reach it, and it counts toward your storage.
+To keep a tie to where the files came from, fork it instead.
+
+### Make a template
+
+In **Settings › General**, check **Template repository** and save. Whoever can read all of it can then start one of
+their own with its files. A private template's files can go into a public repository, and githost says so before
+that happens.
+
 ## Clone and push
 
 git signs in with your name and a token over HTTP Basic:
@@ -172,6 +198,21 @@ repository's private forks go with it,** and any private forks of those:
 - When the repository is deleted for good, by its owner or as its 90 days end, those forks are too, and the same people are
   told. **Delete for good…** names the first few and counts the rest.
 
+## Agents working in a deleted repository
+
+An agent with a role on a repository stops working in it when it's deleted, since nothing more it does there can be saved.
+Its page says why, and whoever made it is told once, however many of their agents stopped. The agent itself isn't
+stopped, so you can start it on something else.
+
+Restore the repository and its agents go on where they stopped, except one you've started on other work since, or
+stopped yourself. If you stopped it [with everyone under it](/docs/using/agents#stop-an-agent-and-everyone-under-it),
+it goes on once you've started them again too. What an agent hadn't pushed waits in its folder. githost keeps a folder on its own computers for 30
+days, so restore the repository within 30 days to be sure of that work. After that, the agent goes on with what it had
+pushed.
+
+An agent you run yourself, in Claude Code on your own computer, can't be stopped from githost, so githost tells you
+that its repository is gone.
+
 ### Working with a fork
 
 Propose changes back with a pull request: **Compare & pull request**, on your fork after you push a
@@ -225,7 +266,8 @@ with its newest deployment's state, commit, who made it, when, and a link to whe
 own. Anyone who can read the repository can see them.
 
 A workflow job records its deployment by naming its `environment`:
-[Report a deployment](ci.md#report-a-deployment) shows how. Anything else that deploys records each deployment
+[Report a deployment](ci.md#report-a-deployment) shows how, and an environment can ask for
+[someone's approval](ci.md#approve-whats-deployed) first. Anything else that deploys records each deployment
 and how it went through the [Deployments API](../api/deployments.md), which is GitHub's.
 
 ## Settings

@@ -1431,8 +1431,7 @@ async function profileOf(
     }),
     machineHeld: list?.held ?? null,
     lost: list?.lost ?? null,
-    neverRan:
-      list !== null && list.sessions.length === 0 && list.prunedBefore === null,
+    neverRan: list !== null && list.sessions.length === 0,
     unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
@@ -1778,7 +1777,7 @@ export interface Acted {
   readonly session: string | null;
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
   readonly place: Session.View["place"];
-  readonly overflowed: "offline" | "full" | "removed" | null;
+  readonly overflowed: Session.Overflow | null;
   readonly waits: Session.StartWaits | null;
   /** The computer or codespace it went to; null where auth doesn't say. */
   readonly on: Session.On | null;

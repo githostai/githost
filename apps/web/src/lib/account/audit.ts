@@ -271,7 +271,11 @@ const MODS_FIELD: Readonly<Record<string, string>> = {
 };
 /** Where a secret goes, as a sentence says it (`for`). */
 const secretFor = (st: Audit.State | null): string =>
-  st?.["for"] === "actions" ? "Actions secret" : "Codespaces secret";
+  typeof st?.["environment"] === "string"
+    ? `${st["environment"]} secret`
+    : st?.["for"] === "actions"
+      ? "Actions secret"
+      : "Codespaces secret";
 /** Which repositories or agents get a secret, in words. */
 const SECRET_REACH: Readonly<Record<string, string>> = {
   all: "all repositories",
@@ -550,7 +554,11 @@ function changesOf(
             (k !== "from" || after[k] !== null)),
       )
       // A rule's branches are in its sentence.
-      .filter((k) => what !== "rule" || (k !== "pattern" && k !== "refs"))
+      .filter(
+        (k) =>
+          what !== "rule" ||
+          (k !== "pattern" && k !== "refs" && k !== "environment"),
+      )
       .map((k) => ({
         name:
           what === "funds" && k === "from" && lowered(before, after)
@@ -681,6 +689,14 @@ function sentenceOf(
           ? `${by} deleted ${r.on}`
           : `${by} changed ${r.on}`;
     case "rule": {
+      // An environment's: who approves what deploys there, and the rest it asks of a job.
+      const environment = (after ?? before)?.["environment"];
+      if (typeof environment === "string")
+        return made
+          ? `${by} added the environment ${environment} to ${r.on}`
+          : gone
+            ? `${by} deleted the environment ${environment} from ${r.on}`
+            : `${by} changed what the environment ${environment} asks for on ${r.on}`;
       const p = (after ?? before)?.["pattern"] ?? (after ?? before)?.["refs"];
       const on = typeof p === "string" ? ` for ${branch(p)}` : "";
       return `${by} ${made ? "added" : gone ? "removed" : "changed"} a branch rule on ${r.on}${on}`;

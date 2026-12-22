@@ -14,7 +14,8 @@ import StateLabel from "../../../../components/StateLabel.astro";
 import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import Layout from "../../../../layouts/Layout.astro";
-import { commitPath, deploymentsPath, environmentPath, plural, repoParam } from "../../../../lib/format";
+import { viewerCan } from "../../../../lib/can";
+import { commitPath, deploymentsPath, environmentPath, plural, repoParam, repoSettingsPath } from "../../../../lib/format";
 import { loadFound } from "../../../../lib/page";
 import { readEnvironments, servedAt } from "../../../../lib/repo/deployments";
 import { repoPage } from "../../../../lib/repo/page";
@@ -39,7 +40,7 @@ const [broken] = failed;
     </>
   ) : (
     <>
-    <PageHeader title="Deployments" named><Fragment slot="description">{plural(total, "environment")} · {broken !== undefined && (failed.length === 1 ? <><a href={environmentPath(name, broken.name)}>{broken.name} failed</a> · </> : <>{failed.length} failed · </>)}<a href={`${deploymentsPath(name)}/activity_log`}>All deployments</a></Fragment></PageHeader>
+    <PageHeader title="Deployments" named><Fragment slot="description">{plural(total, "environment")} · {broken !== undefined && (failed.length === 1 ? <><a href={environmentPath(name, broken.name)}>{broken.name} failed</a> · </> : <>{failed.length} failed · </>)}<a href={`${deploymentsPath(name)}/activity_log`}>All deployments</a>{viewerCan(found.detail, "members:admin") && <> · <a href={repoSettingsPath(name, "environments")}>Who approves them</a></>}</Fragment></PageHeader>
     <DataTable caption="Environments, each with its newest deployment" captionHidden tallLinks>
       <thead><tr><th scope="col">Environment</th><th scope="col">State</th><th scope="col">Commit</th><th scope="col">Deployed</th><th scope="col"><span class="sr-only">Links</span></th></tr></thead>
       <tbody>
@@ -53,6 +54,7 @@ const [broken] = failed;
                 <td data-label="State" class="small">
                   <StateLabel kind="deployment" state={e.newest.state} size="sm" />
                   {e.newest.statusDescription !== "" && <span class="muted status-text">{e.newest.statusDescription}</span>}
+                  {e.standing !== null && <span class="muted stands"><Oid oid={e.standing.sha} href={commitPath(name, e.standing.sha)} /> is still there, from <Time at={e.standing.createdAt} /></span>}
                 </td>
                 <td data-label="Commit" class="small nowrap"><Oid oid={e.newest.sha} href={commitPath(name, e.newest.sha)} /> {e.newest.ref !== "" && <span class="ref"><span class="ref-t">{e.newest.ref}</span></span>}</td>
                 <td data-label="Deployed" class="small nowrap"><Who name={e.newest.creator.login} kind={e.newest.creator.kind} size={16} /> <Time at={e.newest.createdAt} /></td>
@@ -71,5 +73,6 @@ const [broken] = failed;
   )}
 </Layout>
 <style>
+  .stands { display: block; margin-top: var(--space-pair); }
   .status-text { margin-inline-start: var(--space-inline); overflow-wrap: anywhere; }
 </style>

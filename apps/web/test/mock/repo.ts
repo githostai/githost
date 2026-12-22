@@ -6259,6 +6259,7 @@ export class InboxDomain {
                   url: "https://githost.test/settings/runners/computers/laptop-0001",
                 },
                 reason: "transcript_ask",
+                by: null,
                 mentions: [],
               },
             ],
@@ -6279,6 +6280,7 @@ export class InboxDomain {
                   url: "/repos/7/pulls/4",
                 },
                 reason: "mention",
+                by: BUILDER,
                 mentions: [
                   {
                     by: BUILDER,
@@ -6588,6 +6590,7 @@ export class RunnerQueueDomain {
         diskFree: 120e9,
         conditions: [],
         claudeSignedIn: null,
+        cannotStart: null,
         // The laptop's githost-runner was upgraded but not started again, and its Claude Code is old; the
         // rack hasn't said what it runs.
         runnerVersion: this.name === "rr1" ? "0.1.0" : null,

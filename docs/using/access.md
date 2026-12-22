@@ -332,8 +332,8 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
 8. **If you administer the instance,** look for administrators you don't recognize on the
    **Agents** page, where each is labeled, and check who may join, and who was invited, under
    **Settings › Instance sign-in**. A full-access token can also make a sign-in link, which signs
-   whoever opens it in as the person it's for, for up to a week: if you think one was made, end it with
-   `DELETE /api/admin/signin/links/<login>`.
+   whoever opens it in as the person it's for. One nobody has used stops working once you revoke the token it was
+   made with, or sign out everywhere.
 
 A fine-grained token can't do most of this. It reaches only its repositories and permissions, so
 after revoking it, check step 7 for those repositories, and step 6 if it had `administration`. One

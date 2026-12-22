@@ -832,7 +832,12 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       at: expect.any(Number) as unknown,
       ownerId: expect.any(Number) as unknown,
       name: "pin",
-      was: { visibility: "private", epoch: 0, version: 4 },
+      was: {
+        visibility: "private",
+        epoch: 0,
+        version: 4,
+        counters: { issue_numbers: 9 },
+      },
     });
     expect(w.sent[4]?.body).toEqual({
       act: expect.any(String) as unknown,

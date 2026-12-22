@@ -19,6 +19,7 @@ import {
   removeHook,
   type HooksOf,
 } from "./webhooks";
+import { pressed } from "../press";
 import { deliveryParam } from "./webhooks-words";
 
 type Ctx = Pick<AstroGlobal, "request" | "redirect" | "response">;
@@ -34,9 +35,10 @@ export async function actOnHook(
 ): Promise<Response> {
   const form = await ctx.request.formData();
   const act = form.get("action");
-  const back = (did: string) =>
+  const press = pressed();
+  const back = (did: string, sent?: { since: string }) =>
     ctx.redirect(
-      `${of.list}/${String(webhookId)}?${new URLSearchParams({ did }).toString()}`,
+      `${of.list}/${String(webhookId)}?${new URLSearchParams({ did, ...sent }).toString()}`,
       303,
     );
   try {
@@ -46,13 +48,13 @@ export async function actOnHook(
     }
     if (act === "ping") {
       await pingOne(of, webhookId);
-      return back("pinged");
+      return back("pinged", press);
     }
     const which = form.get("delivery");
     const again = deliveryParam(typeof which === "string" ? which : null);
     if (act !== "redeliver" || again === undefined) return back("unknown");
     await redeliverOne(of, webhookId, again);
-    return back("redelivered");
+    return back("redelivered", press);
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     if (e.status === 403) return back("in-person");
@@ -86,13 +88,14 @@ export async function hookFormPost(
   const read = readHookForm(await ctx.request.formData(), hook !== undefined);
   ctx.response.status = 422;
   if ("problems" in read) return read;
+  const press = pressed();
   try {
     const saved =
       hook === undefined
         ? await addHook(of, read.write)
         : await changeHook(of, hook.webhookId, read.write);
     return ctx.redirect(
-      `${of.list}/${String(saved.webhookId)}?did=${hook === undefined ? "added" : "changed"}`,
+      `${of.list}/${String(saved.webhookId)}?${new URLSearchParams(hook === undefined ? { did: "added", ...press } : { did: "changed" }).toString()}`,
       303,
     );
   } catch (e) {

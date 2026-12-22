@@ -1,6 +1,7 @@
 // The git aspect's read of the refs aspect's table: the advertisement. It reads; refs-sql.ts writes.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Ref } from "../packs/packs.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 
 type AdvertisedRow = {
   readonly name: string;
@@ -50,7 +51,8 @@ function pullsNamed(prefixes: readonly string[]): readonly number[] | "any" {
  * repository's own packs. A push is told of the refs alone (RefsSql.selectForPush). With `prefixes`, only refs under one of them (ls-refs' ref-prefix), each a
  * range of the names' index, and only the pull requests they can name (pullsNamed), so a narrow fetch reads only the refs it names. ref-prefix only ever
  * narrows what a client must be told, so past MAX_PREFIXES the advertisement is whole. `peel`: an
- * annotated tag's target too.
+ * annotated tag's target too. `hideSaved`: saved work left out, for a reader it isn't shown to
+ * (refs/saved-ops.ts).
  */
 function selectAdvertised(
   sql: SqlStorage,
@@ -58,6 +60,7 @@ function selectAdvertised(
   prefixes: readonly string[] | undefined,
   peel: boolean,
   forks = false,
+  hideSaved = false,
 ): Ref[] {
   const narrow =
     prefixes !== undefined &&
@@ -92,7 +95,7 @@ function selectAdvertised(
         within;
   const rows = sql
     .exec<AdvertisedRow>(
-      "SELECT name, oid, peeled FROM refs WHERE name NOT LIKE 'refs/reviews/%'" +
+      `SELECT name, oid, peeled FROM ${RefsSql.listed(hideSaved)} WHERE name NOT LIKE 'refs/reviews/%'` +
         within +
         pulls +
         " ORDER BY name",

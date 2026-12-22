@@ -22,6 +22,7 @@ import {
   type MachineUnpushed,
 } from "@githost/lib/machine-unpushed";
 import type { OrgCodespaces } from "@githost/repo/tenant";
+import type { AgentFolders } from "@githost/lib/agent-folders";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import type * as Runner from "../runner/runner.ts";
 
@@ -173,10 +174,11 @@ const TOKEN_MS = 60 * 60_000;
 /** How many of them one codespace keeps, live or not: githostd asks for another only as one ends. */
 const TOKENS_KEPT = 5;
 /**
- * What it may do in the codespace's repository, as far as its person may: what a day's work there takes,
- * workflow files included. Not what makes a credential that would outlast it or changes who may do what
- * (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't that repository's
- * (Projects). GitHub's leaves those out too.
+ * What it may do in each repository its person can reach, as far as they may there: what a day's work takes,
+ * workflow files included. Not what makes a repository or a credential that would outlast it, or invites people
+ * or changes their roles (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't a
+ * repository's (Projects). GitHub's leaves those out too. An agent of their own they may give a role where they
+ * write, as any credential of theirs that writes there may (repo's cannotBring).
  */
 const TOKEN_MAY: Readonly<Record<string, "read" | "write">> = {
   metadata: "read",
@@ -313,6 +315,8 @@ interface CodespaceVal extends CodespaceSettings {
    * other repositories. Null: it's up, or nobody has looked.
    */
   readonly unpushed: MachineUnpushed | null;
+  /** The folders agents have there, those that ended included, as last reported. Its person's alone, and absent where nobody has. */
+  readonly folders?: AgentFolders | undefined;
   /** Whom its person's Stop holds there, until they let them go on; null: nobody. */
   readonly held: Inbound.CodespaceHeldBy | null;
   /** The times it stopped with nobody asking that its person hasn't put away, oldest first. */
@@ -405,6 +409,13 @@ function shutBy(
   return c.locked === null ? undefined : "locked";
 }
 
+/** POST /codespaces/save: what saves a retired agent's work, the one ref it creates, and when it ends. */
+interface CodespaceSaveCredential {
+  readonly token: string;
+  readonly expiresAt: number;
+  readonly ref: string;
+}
+
 /** What an organization's owner is told of one they stopped. */
 interface CodespaceStopped {
   readonly state: MachineState;
@@ -422,9 +433,9 @@ type CodespaceActed = { readonly name: string } & (
 );
 
 /**
- * POST /codespaces/credential: its terminal's, with whose it is and when it ends; or why there's none: it was
- * made with no repository; its person can't read that repository any more; or codespaces aren't allowed on
- * it, `by` the organization that decided so where one did.
+ * POST /codespaces/credential: its terminal's, with whose it is and when it ends; or why there's none: its
+ * person can't read its repository any more, or codespaces aren't allowed on it, `by` the organization that
+ * decided so where one did.
  */
 type CodespaceCredential =
   | {
@@ -434,7 +445,7 @@ type CodespaceCredential =
     }
   | {
       readonly token: null;
-      readonly why: "no-repository" | "no-access";
+      readonly why: "no-access";
     }
   | {
       readonly token: null;
@@ -759,6 +770,7 @@ export type {
   CodespaceOn as On,
   CodespaceOpened as Opened,
   CodespaceKeepAnswer as KeepAnswer,
+  CodespaceSaveCredential as SaveCredential,
   CodespaceKeepClone as KeepClone,
   CodespaceKeepWhere as KeepWhere,
   CodespaceSave as Save,

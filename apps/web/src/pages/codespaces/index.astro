@@ -126,7 +126,7 @@ const asking = (what: string, name: string): string => {
 /** What stopping does to any agent at work there, and what sets it going again. Those there may be asleep. */
 const theirs = ask === "stop"
   ? `An agent at work there stops now, and its conversation is kept. It goes on from where it was when you let it, or ask it for something. Until then it waits, even if you open its codespace.`
-  : "An agent at work there stops now, and its conversation is kept. It can carry on when you let agents work here again.";
+  : "An agent at work there stops now, and its conversation is kept. It goes on from where it was when you let agents work here again.";
 /** Stopped with agents cut off there, who may work there still: the press on the row lets them go on (LetGo), and a plain Start leaves them waiting. */
 const goes = (c: OwnCodespace): boolean => c.accessEnded === null && c.locked === null && (c.state === "Shutdown" || c.state === "Available") && c.standingBy && c.held.count > 0;
 const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" : ""}`;

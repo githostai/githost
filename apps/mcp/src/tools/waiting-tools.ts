@@ -234,6 +234,9 @@ const HELD_WORDS: Readonly<Record<string, string>> = {
   runner: "run githost-runner in",
   offline: "start",
   stopped: "start",
+  "claude-missing": "install or update Claude Code on",
+  "not-trusted": "run `githost-runner trust` on",
+  "signing-in": "finish signing in to Claude on",
 };
 
 const asksYouLine = (w: AsksYou, name: Naming): string =>
@@ -319,7 +322,9 @@ const askLine = (kind: string, repo: string | null, a: ReadyItem): string =>
   (a.subject.title === "" ? "" : ": " + a.subject.title) +
   (repo === null ? "" : " (" + repo + ")") +
   (a.mention === null
-    ? ""
+    ? a.by === null
+      ? ""
+      : ", by " + a.by
     : "\n  " + (a.mention.author ?? "Someone") + ": " + a.mention.quote) +
   "\n  " +
   a.subject.html_url;
@@ -391,6 +396,7 @@ const waitingForMe: Tool = {
         repo: g.repository?.full_name ?? null,
         page: ask.subject.html_url,
         since: ask.ready_since,
+        by: ask.by,
         mention: ask.mention,
       })),
     );

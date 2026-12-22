@@ -15,15 +15,15 @@
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
 //   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
-//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
+//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, cannot_start?, platform?: {os, arch},
 //        workflows?: {refused: string | null}} → {stop, unknown}
 //        a codespace's: {unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //        and held [login, …]: the agents its person's Stop holds there, until they let them go on
 //   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
 //        as githost reads one (lib's devcontainer.ts)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
-//   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for its one
-//        repository; or {token: null, why: no-repository | no-access | not-allowed, by: login or null}; 503 when it can't be asked
+//   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for every
+//        repository they can reach; or {token: null, why: no-access | not-allowed, by: login or null}; 503 when it can't be asked
 //   POST /api/runner/keep/:id {clones: [{path, repository?|url?, own?, kept: {ref, sha}} | {…, nothing} | {…, failed} | {…, unkept}], failed?}
 //        a codespace's answer to its keep, once its person's access ended → 204 (program#474)
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
@@ -66,6 +66,7 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import { cannotStartOf } from "@githost/lib/cannot-start";
 import { ciTake } from "./ci-take.ts";
 import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
@@ -79,6 +80,7 @@ import * as RunnerClient from "@githost/auth/runner-client";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
+import * as Inbound from "@githost/lib/inbound";
 import { machineSetupOf } from "@githost/lib/machine-setup";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
@@ -654,6 +656,7 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
     swept,
     reclaimed,
     saved: typeof b["saved"] === "boolean" ? b["saved"] : undefined,
+    work: Inbound.retiredWorkOf(b["work"]),
     // Cut, not dropped: a long reason still says the save failed.
     save_failed:
       typeof b["save_failed"] === "string"
@@ -747,6 +750,8 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       typeof b["claude_signed_in"] === "boolean"
         ? b["claude_signed_in"]
         : undefined,
+    // What stops every agent from starting there: a word that isn't one is no word, never refused.
+    cannot_start: cannotStartOf(b["cannot_start"]) ?? undefined,
     setup: machineSetupOf(b["setup"]),
     // What was never pushed there, as it goes to sleep; null while it's up, or where it can't be read.
     unpushed:
@@ -1093,7 +1098,12 @@ async function state(
             // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
             b["cause"] === "credential")
             ? b["cause"]
-            : undefined,
+            : to === "asleep" &&
+                b["goal_unasked"] === true &&
+                b["cause"] === undefined &&
+                b["why"] === undefined
+              ? "goal-unasked"
+              : undefined,
         after_turn:
           to === "asleep" &&
           b["cause"] === "harness-failed" &&
@@ -1269,7 +1279,10 @@ async function agentOf(
   }
 }
 
-/** POST /api/runner/sessions/:id/token: an hour-long token for a session on this runner. */
+/**
+ * POST /api/runner/sessions/:id/token: an hour-long token for a session on this runner; or, for a retired agent's
+ * that has ended with work still to save in a codespace, what creates `ref` alone, half an hour.
+ */
 async function token(
   call: ProtocolCall,
   who: Verified,
@@ -1286,7 +1299,11 @@ async function token(
       ? refuse(409, "the session has ended")
       : refuse(404, "no such session on this runner");
   // Unix seconds, as githostd reads it.
-  return answer({ token: t.token, expires_at: Math.floor(t.expiresAt / 1000) });
+  return answer({
+    token: t.token,
+    expires_at: Math.floor(t.expiresAt / 1000),
+    ...(t.ref === undefined ? {} : { ref: t.ref }),
+  });
 }
 
 /**

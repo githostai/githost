@@ -27,7 +27,7 @@ import NotPushed from "../../../../components/agents/NotPushed.astro";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import WokenFrom from "../../../../components/agents/WokenFrom.astro";
 import { ranWords } from "../../../../lib/runs-on";
-import { didntStartWords, heldWords, neverTaken } from "@githost/lib/held-words";
+import { didntStartWords, heldWords, isComputerWaits, neverTaken } from "@githost/lib/held-words";
 import { placeInCodespace } from "../../../../lib/machine-view";
 import { overflowWords } from "../../../../lib/where";
 import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
@@ -100,7 +100,7 @@ const linkIsDown = linkDown(s);
 const heldAsked = Astro.url.searchParams.get("held");
 const on = read.runners.find((r) => r.id === s.runner);
 const held =
-  (heldAsked === "offline" || heldAsked === "full") && s.state !== "ended" && read.codespace === undefined
+  isComputerWaits(heldAsked) && s.state !== "ended" && read.codespace === undefined
     ? heldWords({ on: "computer", name: runner ?? "its computer", waits: heldAsked, mine: on !== undefined && on.owner === me?.name, running: on?.sessions.length, capacity: on?.capacity })
     : null;
 const isLive = s.state !== "ended";

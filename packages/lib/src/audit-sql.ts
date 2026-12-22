@@ -533,25 +533,6 @@ function selectWaitingSince(sql: SqlStorage): number | undefined {
     .toArray()[0]?.at;
 }
 
-/**
- * Number the entries written from here on above `past`, for an object whose storage went back to an
- * earlier moment: its numbers went back too, and a Tenant that holds a number already takes the next
- * entry under it for the one it has. In the caller's transaction, before it writes any.
- */
-function numberAuditPast(sql: SqlStorage, past: number): void {
-  // As an integer: a number is bound as a real.
-  sql.exec(
-    "UPDATE sqlite_sequence SET seq = max(seq, CAST(? AS INTEGER)) WHERE name = 'audit_log'",
-    past,
-  );
-  // An object that never wrote an entry has no row yet.
-  sql.exec(
-    "INSERT INTO sqlite_sequence (name, seq) SELECT 'audit_log', CAST(? AS INTEGER) " +
-      "WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'audit_log')",
-    past,
-  );
-}
-
 /** Whether this object has, or had and removed, a name for `id`. */
 function selectAuditNamed(
   sql: SqlStorage,
@@ -678,7 +659,6 @@ export {
   ackAuditOut as ackOut,
   auditDrained as drained,
   selectWaitingSince as waitingSince,
-  numberAuditPast as numberPast,
   insertAuditCopies as insertCopies,
   selectAuditName as nameAt,
 };
