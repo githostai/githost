@@ -158,8 +158,8 @@ whether it has a session or not.
 - **Stop…** is for an agent that should do nothing more until you say so. Nothing wakes it, and it can
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then, and whoever writes to it or mentions it is told so. It asks why, and its page says who stopped it, when and why, and what that did:
-  whether its computer has answered, what it had set to merge, the CI runs it started, where its
-  unpushed work was saved. A stopped agent can't read on githost either: with its session's token it can
+  whether its computer has answered, what it had set to merge, the CI runs it started, where what
+  it hadn't pushed from its repositories was saved. A stopped agent can't read on githost either: with its session's token it can
   only save its work to a new `ended/` branch, and ask to be started again. Its saved keys don't work while
   it's stopped. **Start it again** gives them back, so it lists them first: untick one to take it away.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
@@ -336,8 +336,8 @@ A start that resumes a stopped session goes on with its conversation on the mach
 computer goes offline with the agent on it, it [waits 15 minutes for the computer](#set-up-a-computer-to-run-agents) before it starts
 anywhere else. In another place it begins a new conversation,
 with the same goal and role, and the agent is told
-where to read the last one. What it hadn't pushed when it was stopped is on a branch named `ended/<agent>/<time>` in each
-repository. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
+where to read the last one. What it hadn't pushed from its repositories when it was stopped is on a branch named `ended/<agent>/<time>` in each
+one. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
@@ -448,7 +448,7 @@ as far as your Claude Code settings let them.
    agents wait for that computer however long it takes, unless you press **Start it elsewhere** on one's page. An agent that moves
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
    its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
-   back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
+   back within a day, and what it hadn't pushed from its repositories is pushed then. With nowhere else to go, it waits for its computer, and
    a start says so.
 
    **You're told when a computer goes offline with agents on it,** without its `githost-runner` being stopped. Stopping
