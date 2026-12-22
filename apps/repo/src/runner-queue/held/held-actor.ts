@@ -21,6 +21,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import { standing } from "../codespace/standing-by.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as HeldOps from "./held-ops.ts";
 import * as HeldSql from "./held-sql.ts";
@@ -78,13 +79,19 @@ function moveOf(
 }
 
 /**
- * A codespace's person's Account is told whom their Stop holds there, for its row in their list: all of it
+ * A codespace's person's Account is told whom their Stop holds there, or stopping agents there cut off, for its row in their list: all of it
  * each time, the newest standing. Queued again if it can't be sent.
  */
 async function tellPerson(context: Ctx.Context): Promise<void> {
   const { ownerId, runnerId, kind } = context.entity;
   if (kind !== "codespace") return;
-  const held = JobsSql.selectHeldStarts(context.sql);
+  const held = [
+    ...JobsSql.selectHeldStarts(context.sql),
+    // "Stop agents here" cut these off: they go on once agents may work there again.
+    ...(standing(context)?.on === false
+      ? JobsSql.selectCutWakes(context.sql)
+      : []),
+  ];
   const now = Date.now();
   try {
     await context.ports.sendMachine({

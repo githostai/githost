@@ -258,6 +258,8 @@ function enqueued(
     readonly id: string;
     readonly agentId: number;
     readonly kind: RunnerQueue.JobKind;
+    /** A wake's, where a turn was cut off: how. */
+    readonly cut?: string | undefined;
   },
   now: number,
 ): void {
@@ -267,9 +269,15 @@ function enqueued(
   if (reason === null || HeldSql.hold(context.sql, [job], reason, now) === 0)
     return;
   context.held.untold = true;
+  if (job.cut !== undefined) cutWaits(context);
   // It may have been reached since: an answer that it wasn't is only for the starts there were.
   if (limitedOf(context) === false) setLimited(context, null);
   lookAgain(context);
+}
+
+/** A codespace's person's list says whom stopping agents there cut off (held-actor.ts), so it's told of one more. */
+function cutWaits(context: Ctx.Context): void {
+  if (context.entity.kind === "codespace") queueSweep(context);
 }
 
 /** In the caller's transaction: a job taken or ended leaves the queue, and a held one is released. */
@@ -283,6 +291,7 @@ function left(context: Ctx.Context, job: string): void {
 export {
   IN_TOUCH_MS,
   answered,
+  cutWaits,
   enqueued,
   left,
   lifted,

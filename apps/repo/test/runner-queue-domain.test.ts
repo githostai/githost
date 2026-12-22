@@ -5384,6 +5384,37 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ session: "a-1" });
   });
 
+  it("says whom stopping its agents cut off mid-turn, until they may go on, and no other start that waits there", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ standing: { on: true, choice: 0 } });
+    await enqueue("a-1", 901);
+    await later(0);
+    const id = String(Reflect.get(Object(await takeOne()), "id"));
+    await ok(CS, "POST", `/jobs/${id}/ack`, seal, { ok: true });
+    await putOk({ press: false });
+    // Its githostd stopped the agent in its turn, and its Account asks for it to go on.
+    await report({ sessions: [], folders: [] });
+    const wake = (cut?: string) =>
+      ok(CS, "POST", "/jobs", session("session"), {
+        ...job("a-1", 901),
+        spec: { ...job("a-1", 901).spec, kind: "wake", cut },
+      });
+    await enqueue("b-1", 902);
+    // A message woke it first, saying nothing of the cut.
+    await wake();
+    await later(0);
+    expect(f.holds.at(-1)).toMatchObject({ held: { count: 0 } });
+    await wake("its codespace's agents were stopped");
+    await later(0);
+    expect(f.holds.at(-1)).toMatchObject({
+      held: { count: 1, names: [job("a-1", 901).spec.agent.login] },
+    });
+    await putOk({ press: true });
+    await later(0);
+    expect(f.holds.at(-1)).toMatchObject({ held: { count: 0, names: [] } });
+  });
+
   it("keeps what it held when its container couldn't come, and a held start can be stopped", async () => {
     const f = await fresh(CS);
     await putOk();
