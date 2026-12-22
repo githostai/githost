@@ -102,6 +102,7 @@ const WAITS_ON: Readonly<Record<Waits, readonly Session.MachineHeld["on"][]>> =
   {
     runner: ["codespace"],
     "sign-in": ["codespace"],
+    setup: ["codespace"],
     limit: ["codespace"],
     stopped: ["codespace"],
     offline: ["computer"],

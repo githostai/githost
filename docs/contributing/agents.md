@@ -199,7 +199,7 @@ the ask with `thing` and the machine null (`Listing.asksHeardBy`), so a list say
 organization's computer is named to them all. REST says it as `waiting_for: {on, reason, machine: {name,
 display_name}}`, and the lists in `heldOnWords`' words, as the agent's page does: "Waiting for laptop to come back."
 An agent whose start is held never reads "working". A start held on a machine alone
-(full, or waking) needs nothing from anyone and isn't an ask.
+(full, waking, or still being set up) needs nothing from anyone and isn't an ask.
 
 **A codespace asleep at a limit says the limit first** (#163), since nobody can sign in or type `githost-runner` in one
 that can't start. A start held there for its person asks for no machine, so nothing else would find out: the queue asks
