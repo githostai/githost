@@ -112,7 +112,7 @@ interface PlanRun {
   readonly github: Json;
   readonly inputs: Json;
   readonly jobs: readonly PlanJob[];
-  /** The paths of the reusable workflows its jobs call. */
+  /** The reusable workflows its jobs call: the commit's own by path, another repository's by its whole `uses`. */
   readonly calls?: readonly string[] | undefined;
 }
 
@@ -146,10 +146,32 @@ interface PlanStep {
   readonly vars: { readonly [name: string]: string };
   readonly cancelled: boolean;
   readonly jobs: readonly PlanJobNow[];
-  /** The reusable workflows it calls, of those `start` named, as its commit has them. */
-  readonly calls?:
-    | readonly { readonly path: string; readonly content: string }[]
-    | undefined;
+  /** The reusable workflows it calls, of those `start` named: its commit's, or as they were read elsewhere. */
+  readonly calls?: readonly PlanCallFile[] | undefined;
+}
+
+/** A called workflow's file, by the name `start` gave it, or why it couldn't be had. */
+type PlanCallFile =
+  | { readonly path: string; readonly content: string }
+  | { readonly path: string; readonly why: string };
+
+/** POST /plan/called: the workflows a run calls in repositories on github.com, each by its whole `uses`. */
+interface PlanCallsAsked {
+  readonly uses: readonly string[];
+}
+
+/** One of them at the commit its ref names now; `why`, when it can't be had, is for the run to say. */
+type PlanCalledFile =
+  | {
+      readonly uses: string;
+      readonly commit: string;
+      readonly content: string;
+      readonly why?: undefined;
+    }
+  | { readonly uses: string; readonly why: string };
+
+interface PlanCalled {
+  readonly files: readonly PlanCalledFile[];
 }
 
 /** A Container size a job's `runs-on` may name (crates/workflow runs_on.rs SIZES). */
@@ -204,6 +226,10 @@ export type {
   JsonObject,
   PlanEvent as Event,
   PlanCall as Call,
+  PlanCallFile as CallFile,
+  PlanCalled as Called,
+  PlanCalledFile as CalledFile,
+  PlanCallsAsked as CallsAsked,
   PlanGroup as Group,
   PlanInstance as Instance,
   PlanComputer as Computer,

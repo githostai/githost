@@ -124,6 +124,7 @@ export function runOf(r: Ci.RunVal, who: People): CiRun {
     approved_by: approver === null ? null : { login: approver.login },
     approved_at: r.approved === null ? null : iso(r.approved.at),
     no_secrets: r.noSecrets,
+    called: r.called,
     rerun_closed: rerunClosedOf(r),
     // A finished run's re-run, not yet with a runner: queued, or refused (over CI minutes).
     rerun_waiting:
