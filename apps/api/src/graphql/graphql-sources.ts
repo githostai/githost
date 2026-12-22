@@ -241,8 +241,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   // union: false replaces the requested set: read it, withdraw what goes, request what's new.
   S(
     "requestReviewsByLogin",
-    5,
-    "the directory's accounts the logins name, Repo GET /pulls/:n, DELETE and POST /pulls/:n/requested_reviewers, names",
+    6,
+    "the directory's accounts the logins name, the org's Tenant for its teams, Repo GET /pulls/:n, DELETE and POST /pulls/:n/requested_reviewers, names",
   ),
   S(
     "replaceActorsForAssignable",
