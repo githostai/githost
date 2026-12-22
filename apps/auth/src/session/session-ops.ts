@@ -862,7 +862,7 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
  */
 function computerOf(session: Session.Val | undefined): string | null {
   return session === undefined ||
-    session.place === "codespace" ||
+    session.place === "githost" ||
     Machine.onMachine(session.runner)
     ? null
     : session.runner;
@@ -2290,7 +2290,7 @@ async function startAs(
         resumes: resumes?.id ?? null,
         overflowed,
         cause,
-        place: container === null ? "computer" : "codespace",
+        place: on.kind,
         limit: was.limit,
         startKey: key,
         // On a person's own sign-in, its calls don't pass githost's door.
@@ -2689,7 +2689,13 @@ function lastRan(access: Pick<Account.ContextAccess, "context">): {
   const { sql, entity } = access.context;
   const last = SessionSql.selectLastRan(sql, entity.accountId);
   return {
-    ran: last === undefined ? null : { runner: last.runner, place: last.place },
+    ran:
+      last === undefined
+        ? null
+        : Runner.sentRan(
+            last.runner,
+            last.place === null ? null : last.place === "githost",
+          ),
   };
 }
 
@@ -5773,7 +5779,7 @@ function viewFor(
   const { sql, entity } = access.context;
   // Its place in githost's container: one started since on a computer waits for none.
   const queued =
-    session.place === "codespace" &&
+    session.place === "githost" &&
     waitsForPlace(
       session.state,
       SessionSql.selectMachine(sql, entity.accountId).state,

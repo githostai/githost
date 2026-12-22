@@ -2,6 +2,7 @@
 // githost's plugin with no runner, and the person's answer for what leaves it (requirements §7).
 // The session such an agent runs is the session aspect's (a Session whose runner is
 // `machine:<id>`); this aspect keeps which machine, and whether its transcript may come up.
+import type { Place } from "../session/ending.ts";
 
 /** What the person said about a machine's transcripts: up to githost, kept on it, or not yet asked. */
 type MachineAnswer = "githost" | "machine" | "unasked";
@@ -45,8 +46,8 @@ interface MachineBeginBody {
 
 /** What holds an agent whose window it left: where, in what state, and since when (githost#725). */
 interface MachineHeld {
-  /** A codespace, or a person's own computer; null where githost doesn't say. */
-  readonly place: "codespace" | "computer" | null;
+  /** Null where githost doesn't say. */
+  readonly place: Place | null;
   readonly state: string;
   readonly since: number;
 }

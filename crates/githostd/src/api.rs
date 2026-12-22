@@ -640,6 +640,36 @@ impl Client {
         }
     }
 
+    /// A picture a session's agent looked at, sent before the line that names it (githost#764). `Err(None)`
+    /// where githost wasn't reached; otherwise what it said, after a second try where that could go better.
+    pub fn picture(
+        &self,
+        session: &str,
+        p: &crate::pictures::Picture,
+    ) -> Result<(), Option<String>> {
+        let url = format!(
+            "{}/api/runner/sessions/{session}/transcript/pictures/{}",
+            self.host, p.sha256
+        );
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let r = self
+                .http
+                .put(&url)
+                .header("Authorization", format!("Bearer {}", self.token))
+                .header("Content-Type", "application/octet-stream")
+                .send(&p.bytes[..])
+                .map_err(|_| None)?;
+            match r.status().as_u16() {
+                200..=299 => return Ok(()),
+                // 422: it arrived changed.
+                422 | 429 | 500.. if tries < 2 => {}
+                s => return Err(Some(format!("picture: githost answered {s}"))),
+            }
+        }
+    }
+
     /// What a session's agent has changed and not pushed, in place of what githost had. `Err(true)` where trying
     /// again could go better: githost wasn't reached, or couldn't answer.
     pub fn changes(&self, session: &str, report: &serde_json::Value) -> Result<(), (bool, String)> {
