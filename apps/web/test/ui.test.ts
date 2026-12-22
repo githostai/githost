@@ -1033,6 +1033,8 @@ void describe("server rendering", () => {
       /id="said-l2"[\s\S]*?<strong>What I need from you:<\/strong>/,
     );
     assert.doesNotMatch(ledger, /Waiting for an answer from/);
+    // Never an empty reason: it would stand where the words for why an agent isn't working go (#470).
+    assert.doesNotMatch(ledger, /<p class="on-why"[^>]*>\s*<\/p>/);
     // What may have stopped it is beside what it asks. Its answer is the way on: a wake without one, by hand or as the
     // page opens, would only spend.
     assert.match(

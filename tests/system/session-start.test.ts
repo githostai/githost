@@ -307,13 +307,13 @@ void describe("a session's start on serve:system", () => {
       strictEqual(refused.status, 202, JSON.stringify(refused.body));
       let seen: unknown = refused.body;
       for (let i = 0; i < 100; i++) {
-        const failed = field(seen, "failed");
-        if (failed !== null && failed !== undefined) break;
+        const ending = field(seen, "ending");
+        if (ending !== null && ending !== undefined) break;
         await new Promise((r) => setTimeout(r, 200));
         seen = await session(path, String(field(refused.body, "id")));
       }
-      const failed = field(seen, "failed");
-      ok(failed !== null && failed !== undefined, JSON.stringify(seen));
+      const ending = field(seen, "ending");
+      ok(ending !== null && ending !== undefined, JSON.stringify(seen));
       ok(JSON.stringify(seen).includes(says), JSON.stringify(seen));
     }
   });

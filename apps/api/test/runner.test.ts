@@ -823,6 +823,7 @@ describe("what a person's codespace is opened on", () => {
   const git = { name: "Mara", email: "7+mara@noreply.githost.example" };
   const said = {
     name: "harbor",
+    page: "https://githost.example/codespaces/harbor-1x",
     login: "mara",
     git,
     refused: null,
