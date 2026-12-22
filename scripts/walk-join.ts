@@ -206,7 +206,7 @@ export default async function walk(w: Walk): Promise<void> {
       why: "claude-missing",
       word: /Status Needs Claude Code/i,
       says: [
-        "no agent starts on this computer, as Claude Code isn't here (`claude`: No such file or directory (os error 2)): install it and sign in, as https://code.claude.com/docs/en/setup says",
+        "Claude Code isn't installed on this computer, so no agent can start. Install it and sign in: https://code.claude.com/docs/en/setup",
       ],
       then: /starts on githost if you keep a Claude credential there/,
     },
@@ -220,7 +220,7 @@ export default async function walk(w: Walk): Promise<void> {
       why: "not-trusted",
       word: /Status Folder not trusted/i,
       says: [
-        "Claude Code doesn't trust ~/.githost-runner/agents yet, so `claude --bg` will refuse to start sessions there: run `githost-runner trust`",
+        "Claude Code doesn't trust the folder agents work in, so none can start. Run `githost-runner trust`",
       ],
       then: /starts on githost if you keep a Claude credential there/,
     },
