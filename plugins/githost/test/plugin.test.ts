@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { after, describe, mock, test } from "node:test";
 import {
   Courier,
+  RUN_TOOLS,
   typedHere,
   withRun,
   type Budget,
@@ -1378,7 +1379,14 @@ void describe("delivery, against githost's wire", () => {
     );
   });
 
-  void test("a branch change names the run of the window it came from, and only one this window began (githost#315)", () => {
+  void test("a branch change and an agent's words name the run of the window they came from, and only one this window began (githost#315, #127)", () => {
+    assert.deepEqual(RUN_TOOLS, [
+      "mcp__githost__commit_files",
+      "mcp__githost__comment",
+      "mcp__githost__open_issue",
+      "mcp__githost__open_pull_request",
+      "mcp__githost__review_pull_request",
+    ]);
     const input = { repo: "o/r", message: "m", edits: [] };
     const run = "0123456789abcdef0123";
     assert.deepEqual(withRun(input, run), { ...input, session: run });

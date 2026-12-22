@@ -444,7 +444,7 @@ async function reads(ctx: ToolContext, repoId: number): Promise<boolean> {
 const isResult = (x: Resolved | ToolResult): x is ToolResult => "content" in x;
 
 function collab(ctx: ToolContext, token: string): CollabAccess {
-  return { RepoDomain: ctx.bindings.RepoDomain, token };
+  return { RepoDomain: ctx.bindings.RepoDomain, token, run: ctx.run };
 }
 
 /**
