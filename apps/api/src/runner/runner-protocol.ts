@@ -133,6 +133,8 @@ interface Verified {
   readonly seal: string;
   readonly runnerId: string;
   readonly ownerId: number;
+  /** The person who added it, whose folders it reports. */
+  readonly createdBy: number;
 }
 
 /** A refusal in the protocol's shape: `{"error"}` with its status, as main answered. */
@@ -533,7 +535,12 @@ async function verify(call: ProtocolCall): Promise<Verified> {
               container.ref,
               codespace,
             );
-      return { seal: v.seal, runnerId: v.runner, ownerId: v.ownerId };
+      return {
+        seal: v.seal,
+        runnerId: v.runner,
+        ownerId: v.ownerId,
+        createdBy: v.createdBy,
+      };
     } catch (error) {
       if (isRefusedCredential(error)) throw await badCredential(call);
       throw error;
@@ -546,7 +553,12 @@ async function verify(call: ProtocolCall): Promise<Verified> {
         { AccountDomain: call.env.AccountDomain, token: credential },
         { accountId: parsed.accountId },
       );
-      return { seal: v.seal, runnerId: v.runner, ownerId: v.ownerId };
+      return {
+        seal: v.seal,
+        runnerId: v.runner,
+        ownerId: v.ownerId,
+        createdBy: v.createdBy,
+      };
     } catch (error) {
       if (!(error instanceof HttpError) || error.status !== 401) throw error;
     }
@@ -1184,7 +1196,8 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
   const out = await RunnerQueueClient.report(
     queueAccess(call, who),
     { runnerId: who.runnerId },
-    body,
+    // Who may read what its folders hold is auth's word, never the computer's own.
+    { ...body, added_by: who.createdBy },
   );
   return answer({
     stop: out.stop,
