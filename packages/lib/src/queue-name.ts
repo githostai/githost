@@ -2,7 +2,7 @@
 // `githost-<x>`; an instance's is `<prefix>-<x>` (scripts/selfhost-system.ts --prefix), and a batch
 // carries the deployed name. A consumer that matched its own spelling alone would take nothing on a
 // prefixed instance, and local development, which has no prefix, can't show it (githost.ai,
-// 2026-12-15). Pure.
+// 2026-12-15). And how long a message its consumer can't read waits. Pure.
 
 const OURS = "githost-";
 
@@ -17,3 +17,9 @@ export function queueNamed<N extends string>(
     return queue.endsWith(`-${rest}`);
   });
 }
+
+/**
+ * Seconds before a message its consumer can't read is tried again. In a deploy one Worker goes up some seconds before
+ * another, so what it sends that's new waits for the version that knows it, well within any queue's retries.
+ */
+export const UNREAD_AGAIN_S = 10;
