@@ -2832,6 +2832,16 @@ mod tests {
         let html = v["html"].as_str().unwrap();
         assert!(html.contains("<h1") && html.contains("href=\"/b/docs/b.md\"") && html.contains("src=\"/r/docs/img.png\""), "{html}");
         assert!(html.contains("language-mermaid"), "{html}");
+        // The marks a kept front page has for its links come through as they are, path and fragment in
+        // place: apps/repo/src/code/code-front.ts reads them back.
+        let marked = r.commit("README.md", "[b](docs/b.md#x) [d](docs/) [w](a%20&b.md) ![i](img.png)\n", "links");
+        let g2 = r.open();
+        let marks = json!({"blob": "front-0a-b:{path}:", "tree": "front-0a-t:{path}:", "raw": "front-0a-r:{path}:"});
+        let Out::Json(200, v) = readme(&g2, &json!({"commit": marked.to_string(), "path": "", "file": true, "links": marks})).unwrap() else { panic!() };
+        let html = v["html"].as_str().unwrap();
+        for want in ["href=\"front-0a-b:docs/b.md:#user-content-x\"", "href=\"front-0a-t:docs:\"", "href=\"front-0a-b:a%20%26b.md:\"", "src=\"front-0a-r:img.png:\""] {
+            assert!(html.contains(want), "{want} in {html}");
+        }
         // Not Markdown: 422. Without `file`, a file path is still "no such directory".
         assert_eq!(ask("docs/notes.txt", true).0, 422);
         assert_eq!(ask("docs/Guide.MD", false).0, 404);
