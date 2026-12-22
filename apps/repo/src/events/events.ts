@@ -3,6 +3,7 @@
 // webhook payloads are built from these by @githost/github-shapes, never here.
 import type * as Acts from "../acts/acts.ts";
 import type * as Notify from "../notify/notify.ts";
+import type * as CrossRefsPort from "../repo/cross-refs-port.ts";
 import type * as Repo from "../repo/repo.ts";
 
 /** A JSON value as an event's payload holds it. */
@@ -234,10 +235,11 @@ interface EventDef {
    */
   readonly teamMentions?: Notify.TeamMentions | undefined;
   /**
-   * The sentence that names the subject, on issues.cross_referenced: for the notifications made as the
-   * event is recorded. Not kept in the log, which keeps no one's words (words.ts).
+   * On issues.cross_referenced, the title of what named the subject and the sentence that did: for the
+   * notifications made as the event is recorded. Not kept in the log, which keeps no one's words
+   * (words.ts).
    */
-  readonly sentence?: string | undefined;
+  readonly said?: CrossRefsPort.Said | undefined;
 }
 
 /** Whose act an event was, for what it sets off: a workflow, a register.ts's hooks. */
