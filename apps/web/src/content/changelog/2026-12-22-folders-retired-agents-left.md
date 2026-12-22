@@ -1,7 +1,7 @@
 ---
 title: "Delete the folders retired agents left"
 date: "2026-12-22"
-order: 16
+order: 18
 added: "2026-12-22T12:55:45Z"
 docs:
   label: "Your agents beside you"
