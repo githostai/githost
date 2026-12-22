@@ -1359,7 +1359,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary: "Delete one and its deliveries (an owner in person). 204.",
-    rows: { read: KEEP_DELIVERIES + 60, written: KEEP_DELIVERIES + 30 },
+    rows: { read: 2 * KEEP_DELIVERIES + 60, written: 2 * KEEP_DELIVERIES + 30 },
   },
   {
     aspect: "org-hooks",
@@ -1377,7 +1377,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "A page of its deliveries, newest first (an owner): ?limit and ?cursor. Repo.Page of Webhooks.DeliverySummary, each with its repository.",
+      "A page of its deliveries, newest first (an owner): ?limit, ?cursor and ?status (success or failure). Repo.Page of Webhooks.DeliverySummary, each with its repository.",
     rows: { read: 120, written: 0 },
   },
   {
@@ -1418,7 +1418,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "For the delivery consumer: record what a delivery saw (Webhooks.DeliveryResult). 201 with its id, or 204 when the hook has gone.",
-    rows: { read: 52, written: 7 },
+    rows: { read: 80, written: 7 },
   },
   // blocks (GitHub's /user/blocks and /orgs/{org}/blocks, githost#363): the account itself, or the org's owners
   {

@@ -637,7 +637,7 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **Whether it calls addresses outside githost.** If any mod does, the top of the page says that mods here may send
   what they see to any public https address.
 - **A run still waiting or running,** with when it was set off.
-- **A run that stopped partway,** however old, since githost won't run it again and someone may need to finish its work.
+- **A run that stopped partway,** however old, and on what, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
 
 If you can write in the repository, the page also lists [the secrets its mods may send](#send-a-secret), each with
