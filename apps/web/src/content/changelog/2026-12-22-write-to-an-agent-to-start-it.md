@@ -1,7 +1,7 @@
 ---
 title: "Write to an agent to start it"
 date: "2026-12-22"
-order: 1
+order: 3
 added: "2026-12-22T15:44:37Z"
 docs:
   label: "Give it work"
