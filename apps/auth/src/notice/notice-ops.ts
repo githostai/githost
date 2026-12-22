@@ -200,8 +200,8 @@ function inDays(at: number, now: number): string {
 }
 
 /**
- * At a repository's owner: a codespace on one of its repositories, whose person's access ended, couldn't
- * have its unpushed work saved there (codespace-keep-ops.ts). Its people are told as it first couldn't,
+ * At a repository's owner: a codespace on one of its repositories, whose person's access ended, had its unpushed
+ * work saved there, told once with a link to the branch; or couldn't (codespace-keep-ops.ts). Its people are told as it first couldn't,
  * soon before the codespace goes, and as it goes, once each for that save; an organization's owners can
  * act while it's there: let the save through, or give the person access back. Its link is the owners'
  * list of codespaces, or for a person's own repository, their profile.
@@ -218,6 +218,34 @@ function codespaceSave(
     "'s access to a repository of " +
     entity.login +
     " ended, and the work they hadn't pushed from a codespace on it ";
+  if (n.kind === "saved") {
+    // Its codespace names the repository, so it's taken only as one of this account's.
+    const [owner, name] = n.repository?.split("/") ?? [];
+    const at =
+      name !== undefined && owner?.toLowerCase() === entity.login.toLowerCase()
+        ? "/" +
+          encodeURIComponent(entity.login) +
+          "/" +
+          encodeURIComponent(name)
+        : undefined;
+    record(
+      context,
+      "codespace-save:" + n.ref + ":saved",
+      n.login +
+        "'s access to " +
+        (at === undefined || name === undefined
+          ? "a repository of " + entity.login
+          : entity.login + "/" + name) +
+        " ended, and the work they hadn't pushed from their codespace on it was saved there, at " +
+        branch +
+        ".",
+      at === undefined
+        ? ownersPage(entity)
+        : at + "/tree/" + branch.split("/").map(encodeURIComponent).join("/"),
+      now,
+    );
+    return;
+  }
   record(
     context,
     "codespace-save:" + n.ref + ":" + n.kind,
@@ -235,12 +263,16 @@ function codespaceSave(
           ". Letting the push through, or giving " +
           n.login +
           " access again, keeps it.",
-    entity.type === "Organization"
-      ? "/orgs/" + encodeURIComponent(entity.login) + "/settings/codespaces"
-      : "/" + encodeURIComponent(entity.login),
+    ownersPage(entity),
     now,
   );
 }
+
+/** Where an organization's owners see codespaces on its repositories; for a person, their profile. */
+const ownersPage = (entity: Account.Context["entity"]): string =>
+  entity.type === "Organization"
+    ? "/orgs/" + encodeURIComponent(entity.login) + "/settings/codespaces"
+    : "/" + encodeURIComponent(entity.login);
 
 /**
  * Who hears what's said to the account, a page at a time: a person, themself; an agent (a credential of

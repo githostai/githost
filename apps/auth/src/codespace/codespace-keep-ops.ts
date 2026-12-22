@@ -6,7 +6,7 @@
 // nothing to keep. Kept, the codespace goes ENDED_KEPT_MS after access ended; not kept, its disk is held KEPT_MS
 // from then, the longest any saved disk lasts, and no longer (codespace-sql.ts setExpiry). Its person and its
 // repository's owners are told as it first couldn't be kept (a refusal, or no answer by its credential's end),
-// two days before it goes (codespace-act-ops.ts expire), and as it goes; its person once more as it's kept.
+// two days before it goes (codespace-act-ops.ts expire), and as it goes; and each of them as it's kept.
 // Access back before then, it's theirs as it was, and nothing is kept.
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
@@ -179,6 +179,34 @@ function tellOwners(
   );
 }
 
+/** In the caller's transaction: its repository's owner is told what was kept there, if anything was (a message, 1 call). */
+function tellSaved(
+  context: Account.Context,
+  c: Codespace.Val,
+  clones: readonly Clone[],
+  now: number,
+): void {
+  const { entity } = context;
+  if (c.on === null || c.on.ownerId === entity.accountId) return;
+  // Its own repository's alone: what was kept in another isn't theirs to hear of.
+  for (const one of clones)
+    if ("kept" in one && "own" in one) {
+      CodespaceActor.queueSaveNotice(
+        context.sql,
+        c.on.ownerId,
+        {
+          kind: "saved",
+          login: entity.login,
+          ref: one.kept.ref,
+          at: now,
+          repository: one.repository,
+        },
+        now,
+      );
+      return;
+    }
+}
+
 /** POST /notices/codespace-save at owner `ownerId` (1 call). Throws as it fails. */
 async function tellOwner(
   context: Account.Context,
@@ -213,10 +241,6 @@ const invalid = (message: string): HttpError =>
 const isField = (v: unknown): v is string =>
   typeof v === "string" && v !== "" && v.length <= MAX_FIELD;
 
-const isRepository = (v: unknown): v is string =>
-  typeof v === "string" &&
-  /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(v);
-
 const nameOf = Codespace.keepCloneName;
 
 /** "a", "a and b", "a, b and c". */
@@ -250,14 +274,17 @@ function clonesOf(clones: unknown, ref: string): readonly Clone[] {
     const unkept: unknown = Reflect.get(one, "unkept");
     const repository: unknown = Reflect.get(one, "repository");
     const url: unknown = Reflect.get(one, "url");
-    if (repository !== undefined && !isRepository(repository))
+    if (repository !== undefined && !Codespace.isRepository(repository))
       throw invalid("repository is owner/name");
     if (url !== undefined && (!isField(url) || repository !== undefined))
       throw invalid("url is a remote's, without a repository");
     const own: unknown = Reflect.get(one, "own");
-    if (own !== undefined && (own !== true || !isRepository(repository)))
+    if (
+      own !== undefined &&
+      (own !== true || !Codespace.isRepository(repository))
+    )
       throw invalid("own is true, beside its repository");
-    const where: Codespace.KeepWhere = isRepository(repository)
+    const where: Codespace.KeepWhere = Codespace.isRepository(repository)
       ? own === true
         ? { repository, own }
         : { repository }
@@ -348,6 +375,7 @@ function answer(
     CodespaceSql.setSavedAs(sql, keep.codespaceId, savedAs);
     CodespaceSql.setExpiry(sql, keep.codespaceId);
     if (c === undefined) return;
+    tellSaved(context, c, clones, now);
     NoticeOps.record(
       context,
       "codespace-kept:" + id,
