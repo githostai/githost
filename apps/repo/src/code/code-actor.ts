@@ -49,8 +49,9 @@ const codePolicies: Queue.Policies<CodeMessage> = {
     kind: "may-be-dropped",
     why: "The front page's answers for the default branch's latest commit, so opening the repository needs no engine. Queued to wait until the branch is quiet. Lost or failed, it isn't tried again, which would keep an engine awake for nobody: the next read asks the engine and fills it. One engine call for each of the page's 4 reads.",
     cost: 4,
-    // Its 4 rows read and written, the branch, and the packs the grant names.
-    rows: { read: 40 + LISTED_MOST, written: 8 },
+    // Its 4 rows read, the branch, and the packs the grant names. Written: the 4 rows, each with its key's
+    // index entry the first time (8), and this message off the queue.
+    rows: { read: 40 + LISTED_MOST, written: 9 },
   },
 };
 
