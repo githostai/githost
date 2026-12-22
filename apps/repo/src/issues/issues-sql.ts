@@ -2855,23 +2855,19 @@ function selectRepoComments(
   skip = 0,
   since = 0,
 ): Repo.Page<Issues.CommentVal> {
-  const page = CommentOrder.commentPage(order, after);
+  const page = CommentOrder.commentPage(order, after, since);
   const rows = sql
     .exec<CommentRow>(
       "SELECT " +
         COMMENT_COLUMNS +
         " FROM issue_comments WHERE deleted_at IS NULL AND " +
         page.where +
-        " AND " +
-        CommentOrder.CHANGED +
-        " >= ?" +
         // A deleted issue's comments wait for its purge unread (githost#551): issues_hidden is small, and
         // its primary key answers the NOT IN.
         " AND number NOT IN (SELECT number FROM issues_hidden) ORDER BY " +
         page.order +
         " LIMIT ? OFFSET ?",
       ...page.args,
-      since,
       limit + 1,
       skip,
     )

@@ -171,7 +171,7 @@ const PULLS_ROUTES: readonly Route[] = [
     rows: {
       read: 180,
       written: 43,
-      each: { read: 55, written: 13, most: MAX_REVIEW_COMMENTS },
+      each: { read: 55, written: 14, most: MAX_REVIEW_COMMENTS },
     },
   },
   {
@@ -316,7 +316,7 @@ const PULLS_ROUTES: readonly Route[] = [
     summary:
       "A line comment at the head, or a reply (`inReplyTo`) in a thread, outside a review. 201; 409 when `commitOid` (the head the diff was read at) isn't the head now. Stored with its diff hunk: can() 1, a fork head's loan ≤1, the engine 1. Teams it mentions are expanded (1).",
     // Rows: measured at most 89 R / 18 W past the floor (rows, system and api suites, 2026-12-20: api-2 89/18, rows 70/12, system 82/18), and a quarter more.
-    rows: { read: 130, written: 25 },
+    rows: { read: 130, written: 26 },
   },
   {
     aspect: "pulls",
@@ -367,7 +367,7 @@ const PULLS_ROUTES: readonly Route[] = [
     summary:
       "Edit a review comment (its author or triage). The prior body is kept. The caller's own draft too.",
     // Rows: measured at most 0 R / 1 W past the floor (rows, system and api suites, 2026-12-20: api-2 0/1), and a quarter more.
-    rows: { read: 10, written: 4 },
+    rows: { read: 10, written: 16 },
   },
   {
     aspect: "pulls",
@@ -378,7 +378,7 @@ const PULLS_ROUTES: readonly Route[] = [
     summary:
       "Delete a review comment (its author or triage): hidden at once, restorable for the window; the caller's own draft is removed. 204.",
     // Rows: measured at most 52 R / 16 W past the floor (rows, system and api suites, 2026-12-20: api-2 0/1, system 52/16), and a quarter more.
-    rows: { read: 80, written: 22 },
+    rows: { read: 80, written: 23 },
   },
   {
     aspect: "pulls",

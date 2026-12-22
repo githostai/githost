@@ -2152,12 +2152,13 @@ function selectReviewComments(
   return selectCommentPage(
     sql,
     repoId,
-    "number = ? AND COALESCE(updated_at, created_at) >= ?",
-    [number, since],
+    "number = ?",
+    [number],
     order,
     after,
     limit,
     skip,
+    since,
   );
 }
 
@@ -2173,9 +2174,11 @@ function selectCommentPage(
   order: CommentOrder.CommentOrder,
   after: CommentOrder.CommentPlace | null,
   limit: number,
-  skip = 0,
+  skip: number,
+  /** Only those changed at or after it. */
+  since: number,
 ): Repo.Page<Pulls.ReviewCommentVal> {
-  const asked = CommentOrder.commentPage(order, after);
+  const asked = CommentOrder.commentPage(order, after, since);
   const rows = sql
     .exec<ReviewCommentRow>(
       "SELECT " +
@@ -2223,6 +2226,7 @@ function selectReviewCommentsOf(
     after === 0 ? null : { at: 0, commentId: after },
     limit,
     skip,
+    0,
   );
 }
 
@@ -2240,12 +2244,13 @@ function selectRepoReviewComments(
   return selectCommentPage(
     sql,
     repoId,
-    "COALESCE(updated_at, created_at) >= ?",
-    [since],
+    "TRUE",
+    [],
     order,
     after,
     limit,
     skip,
+    since,
   );
 }
 

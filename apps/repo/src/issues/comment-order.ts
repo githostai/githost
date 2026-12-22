@@ -32,24 +32,41 @@ interface CommentPage {
 /** When a comment last changed, as the `…_changed` indexes have it: written the same way, or none is used. */
 const CHANGED = "COALESCE(updated_at, created_at)";
 
+/**
+ * The page of a list in `order` after the comment at `after`, of those changed at or after `since` (0 for
+ * all). In the changed order the time is bound on both sides besides the pair: SQLite takes a plain bound
+ * for its place in the index before the pair's, so with `since` alone a later page would start from the
+ * list's end and pass over every comment before it.
+ */
 function commentPage(
   order: CommentOrder,
   after: CommentPlace | null,
+  since: number,
 ): CommentPage {
   const desc = order.direction === "desc";
   const past = desc ? "<" : ">";
   const way = desc ? " DESC" : "";
   if (order.sort === "created")
     return {
-      where: "comment_id " + past + " ?",
-      args: [after?.commentId ?? (desc ? Number.MAX_SAFE_INTEGER : 0)],
+      where: "comment_id " + past + " ? AND " + CHANGED + " >= ?",
+      args: [after?.commentId ?? (desc ? Number.MAX_SAFE_INTEGER : 0), since],
       order: "comment_id" + way,
     };
+  const at = after?.at ?? (desc ? Number.MAX_SAFE_INTEGER : 0);
   return {
-    where: "(" + CHANGED + ", comment_id) " + past + " (?, ?)",
+    where:
+      "(" +
+      CHANGED +
+      ", comment_id) " +
+      past +
+      " (?, ?) AND " +
+      CHANGED +
+      " >= ?" +
+      (desc ? " AND " + CHANGED + " <= ?" : ""),
     args: [
-      after?.at ?? (desc ? Number.MAX_SAFE_INTEGER : 0),
+      at,
       after?.commentId ?? 0,
+      ...(desc ? [since, at] : [Math.max(since, at)]),
     ],
     order: CHANGED + way + ", comment_id" + way,
   };
@@ -98,4 +115,4 @@ function commentOrderOf(url: URL): {
 }
 
 export type { CommentOrder, CommentPage, CommentPlace };
-export { CHANGED, OLDEST_FIRST, commentOrderOf, commentPage, cursorAfter };
+export { OLDEST_FIRST, commentOrderOf, commentPage, cursorAfter };

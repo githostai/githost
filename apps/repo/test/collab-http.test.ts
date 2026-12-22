@@ -5274,7 +5274,7 @@ describe("the order of comment lists (githost#840)", () => {
     }
   });
 
-  it("reads the few that changed last, and not every comment, for the newest of them", async () => {
+  it("reads a page's own comments by when they changed, however deep the page is", async () => {
     const { stub } = await repo("public", fakes(new Map([[MEMBER, "write"]])));
     await call(stub, OWNER, "POST", "/issues", { title: "Long" });
     await call(stub, MEMBER, "POST", "/issues/1/comments", { body: "first" });
@@ -5293,15 +5293,23 @@ describe("the order of comment lists (githost#840)", () => {
           `SELECT i, ${columns} FROM n, (SELECT * FROM issue_comments LIMIT 1)`,
       );
     });
-    const used = await rowsOf(stub, () =>
-      call(
-        stub,
-        MEMBER,
-        "GET",
-        "/issues/comments?sort=updated&direction=desc&limit=5",
-      ),
-    );
-    expect(used.read).toBeLessThan(100);
+    for (const [direction, cursor] of [
+      ["desc", ""],
+      ["desc", "&cursor=1000.1001"],
+      ["asc", "&cursor=2000.2001"],
+      ["asc", "&cursor=2000.2001&since=10"],
+    ] as const) {
+      const used = await rowsOf(stub, async () => {
+        const { body } = await call(
+          stub,
+          MEMBER,
+          "GET",
+          `/issues/comments?sort=updated&direction=${direction}&limit=5${cursor}`,
+        );
+        expect((body as { items: unknown[] }).items).toHaveLength(5);
+      });
+      expect(used.read, direction + cursor).toBeLessThan(100);
+    }
   });
 });
 

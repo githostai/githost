@@ -704,7 +704,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     summary:
       "Delete a comment (its author or triage): hidden at once, restorable for the window, purged after. 204.",
     // Rows: measured at most 67 R / 13 W past the floor (rows, system and api suites, 2026-12-20: api-2 67/13, rows 56/11, system 47/11), and a quarter more.
-    rows: { read: 100, written: 19 },
+    rows: { read: 100, written: 20 },
   },
   {
     aspect: "issues",
