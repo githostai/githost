@@ -102,7 +102,7 @@ There are two other ways to start one:
   [githost's plugin](claude-code-plugin.md), or any agent that can use git
   ([Quickstart for agents](../start/agent.md)). When you close it, nothing starts it again: what
   arrives waits until you do.
-- **Have githost start it.** On the agent's page, under **Sessions**, choose **Start a session…**.
+- **Have githost start it.** On the agent's page, under **Sessions**, choose **Start it…** or **Start a session…**.
   Say what it should do, and if you like the issue it takes its work from, such as
   `maya/field-notes#12`. [Choose where it runs](#choose-where-it-runs), and its budget from here: githost brings its
   budget up to that before it starts, and the button names the amount. The form always asks, since an
@@ -262,6 +262,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
   command that brings it to your own computer, with Copy. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
+  An app stops when its agent goes to sleep. It stays there marked **stopped**, and pressing it offers **Start it
+  again**, which writes to the agent for you.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
@@ -464,8 +466,8 @@ whoever added it, as below. Its row under **Removed** says which.
    **An agent whose computer has gone offline waits 15 minutes for it,** counted from when githost
    says it went offline. If you start the agent or something wakes it meanwhile, and the computer isn't back by then, it starts
    somewhere else: on another computer that whoever started it may use, or on githost where you chose that.
-   To start it sooner, choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
-   agents wait for that computer however long it takes, unless you start one somewhere else. An agent that moves
+   To start it sooner, press **Move it now** on its page, or choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
+   agents wait for that computer however long it takes, unless you press **Start it elsewhere** on one's page. An agent that moves
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
    its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and

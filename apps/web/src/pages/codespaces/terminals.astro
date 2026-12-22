@@ -28,6 +28,7 @@ import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, type OwnCodespace } from "../../lib/account/codespaces";
 import { formText } from "../../lib/form";
 import { codespacesPath, newCodespacePath, plural, terminalsPath } from "../../lib/format";
+import { NOBODY_HELD } from "../../lib/held-agents";
 import { flash } from "../../lib/page";
 import { machineUrl } from "../../lib/machine-view";
 import { keyAt, keyLinks } from "../../lib/paging";
@@ -65,7 +66,7 @@ if (Astro.request.method === "POST") {
   try {
     const done = await actOnOwn(services, ACT[act].act, names, ACT[act].letGo);
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
-    return back({ done: SAID[act](formText(form, "said", "The codespace"), done) });
+    return back({ done: SAID[act](formText(form, "said", "The codespace"), done), ...(ACT[act].letGo && first !== "" ? { let: first } : {}) });
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return back({ failed: `${e.message}.` });
@@ -75,6 +76,9 @@ const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
 const page = await ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) });
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
+/** The one whose stopped agents a press here just let go on. Its queue takes a few seconds to hear, and the message above is out of sight on a phone, so its row answers the press. */
+const letIn = note?.kind === "ok" ? Astro.url.searchParams.get("let") : null;
+const wentOn = (c: OwnCodespace) => c.name === letIn && c.state === "Available";
 /** Waiting for a sign-in first, then the ones with a terminal to show, then asleep, then failed; by name within each, so working down the page keeps its place. */
 const RANK: Record<OwnCodespace["standing"], number> = {
   sign_in: 0,
@@ -93,6 +97,7 @@ const byName = new Intl.Collator("en", { numeric: true });
 /** One whose access to its repository ended, or that's locked, doesn't open, so it isn't here; the list says why. */
 const shown = page.rows
   .filter((c) => c.accessEnded === null && c.locked === null)
+  .map((c) => (wentOn(c) ? { ...c, held: NOBODY_HELD } : c))
   .toSorted((a, b) => RANK[a.standing] - RANK[b.standing] || byName.compare(a.displayName, b.displayName));
 /** Whether there's a terminal to join, or one on its way. */
 const live = (c: OwnCodespace) => c.state === "Available" || c.state === "Starting" || c.state === "Queued";
@@ -177,7 +182,7 @@ const moving = shown.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown
               {tiles.map((c) => (
                 <li class="sheet padded tt-tile" id={c.name}>
                   <div class="tt-head">
-                    <CodespaceAbout c={c} />
+                    <CodespaceAbout c={c} wentOn={wentOn(c)} />
                     <CodespaceActs c={c} here={here} />
                   </div>
                   <div class="tt-term">
@@ -201,7 +206,7 @@ const moving = shown.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown
               <ul class="sheet-rows">
                 {q.rows.map((c) => (
                   <li class="tt-q-row" id={c.name}>
-                    <CodespaceAbout c={c} said />
+                    <CodespaceAbout c={c} said wentOn={wentOn(c)} />
                     <CodespaceActs c={c} here={here} />
                   </li>
                 ))}

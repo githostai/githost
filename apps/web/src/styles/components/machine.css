@@ -1015,6 +1015,11 @@ tr.ch-del {
     border-radius: var(--radius-control);
     flex: none;
   }
+  .mc-keys button:disabled {
+    color: var(--fg-muted);
+    border-color: var(--border-muted);
+    background: none;
+  }
 }
 
 /* 390 wide: one thing at a time. Files, Changes or Terminal from the strip; a file open fills the view, with a way back. */

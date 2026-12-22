@@ -1408,6 +1408,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "POST",
+    path: "/codespaces/agent-secrets",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 3,
+    rows: { read: 50, written: 14 },
+    summary:
+      "{codespace, agentId, session}: what the Codespaces secrets of one agent's session in one of this person's own codespaces are chosen by, as /runner/start-secrets answers for its own container, with who owns the codespace's repository. The person's access is asked first, as /codespaces/start-secrets does (2), then the agent whether that's its live session there (GET /session/start-of, 1). null once they may not be in it, or for any other agent or session. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
     path: "/codespaces/org-secrets",
     accepts: [service(["engine"], "codespace-machine")],
     subrequests: 0,
@@ -2037,7 +2047,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "start-secrets")],
     subrequests: 0,
     summary:
-      "For its owner's POST /runner/start-secrets alone: the person the agent answers to, its open session's goal repository and Remote Control (Session.StartOf). 404 when revoked, retired, stopped or with no session open.",
+      "For its owner's POST /runner/start-secrets and /codespaces/agent-secrets alone: the person the agent answers to, its open session's goal repository and Remote Control (Session.StartOf). With ?session=&runner=, only while that's its live session, on that runner of its owner's. 404 when revoked, retired, stopped or with no session open.",
     rows: { read: 10, written: 0 },
   },
   {
