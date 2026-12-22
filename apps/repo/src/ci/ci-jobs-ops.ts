@@ -233,7 +233,7 @@ function unchanged(job: Ci.CheckVal, report: Ci.JobReport): boolean {
  */
 function rollup(
   jobs: readonly CiRunsSql.JobState[],
-  waits: boolean,
+  waits = false,
 ): CiRunsSql.JobState {
   if (jobs.length > 0 && jobs.every((j) => j.status === "completed")) {
     const cs = new Set(jobs.map((j) => j.conclusion));

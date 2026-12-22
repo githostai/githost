@@ -255,9 +255,15 @@ function listEnvironments(
   const { total } = sql
     .exec<{ total: number }>("SELECT n AS total FROM environment_count")
     .one();
-  // One index walk an environment, at most a page's.
+  // One index walk an environment, at most a page's; two where the newest didn't succeed.
   const newest = items.map((e) => newestIn(sql, e.name) ?? null);
-  return { items, newest, total };
+  const stands = items.map((e, i) => {
+    const d = newest[i] ?? null;
+    return d === null || d.state === "success"
+      ? null
+      : (standing(sql, e.name) ?? null);
+  });
+  return { items, newest, standing: stands, total };
 }
 
 // ---- Deployments ----

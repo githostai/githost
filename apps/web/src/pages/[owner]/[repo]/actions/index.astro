@@ -48,7 +48,7 @@ const wfCursor = q.get("wf_cursor") ?? undefined;
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
-const STATUSES: readonly NonNullable<RunsAsk["status"]>[] = ["in_progress", "queued", "success", "failure", "cancelled"];
+const STATUSES: readonly NonNullable<RunsAsk["status"]>[] = ["in_progress", "waiting", "queued", "success", "failure", "cancelled"];
 const status = STATUSES.find((v) => v === filter.status);
 const data = await loadFound(Astro, "This repository's workflow runs", () =>
   runsPage(Astro.locals.services, found.repoId, { workflow: filter.workflow, status, branch: filter.branch !== "" ? filter.branch : undefined, actor: filter.actor !== "" ? filter.actor : undefined, cursor, limit: PER_PAGE }, wfCursor),
@@ -89,6 +89,7 @@ if (Astro.request.method === "POST" && wf !== undefined && inputs !== null) {
 const statuses = [
   { v: "", label: "All" },
   { v: "in_progress", label: "In progress" },
+  { v: "waiting", label: "Waiting" },
   { v: "queued", label: "Queued" },
   { v: "success", label: "Success" },
   { v: "failure", label: "Failure" },

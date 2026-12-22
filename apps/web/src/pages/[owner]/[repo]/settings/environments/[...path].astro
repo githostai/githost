@@ -1,0 +1,326 @@
+---
+// One environment's settings (githost#579), at /OWNER/REPO/settings/environments/NAME: who approves what
+// deploys there, how long it waits, which branches and tags may, its secrets, and who can change all of
+// this. Its secrets are the same pages the repository's have (lib/secrets/secrets-page.ts), at
+// …/NAME/secrets[/new|/SECRET]. A name's slashes stay encoded in the address, so it's read from there.
+// Each form changes its own part of the rules as they're stored now.
+// Calls: the repository (repoPage), then environmentView's 6, or a save's (lib/repo/environments.ts).
+import BackLink from "../../../../../components/BackLink.astro";
+import Button from "../../../../../components/Button.astro";
+import Confirm from "../../../../../components/Confirm.astro";
+import Flash from "../../../../../components/Flash.astro";
+import Icon from "../../../../../components/Icon.astro";
+import PageHeader from "../../../../../components/PageHeader.astro";
+import SecretsView from "../../../../../components/secrets/SecretsView.astro";
+import Who from "../../../../../components/Who.astro";
+import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
+import { HttpError } from "@githost/lib/http-error";
+import { viewerCan } from "../../../../../lib/can";
+import { oneOfThem, onlySide, waitFor } from "../../../../../lib/environment-words";
+import { environmentPath, environmentSettingsPath, repoParam, repoSettingsPath } from "../../../../../lib/format";
+import { flash, load } from "../../../../../lib/page";
+import { addRef, deleteEnvironment, environmentView, removeRef, saveRules, type RulesEdit } from "../../../../../lib/repo/environments";
+import { repoPage } from "../../../../../lib/repo/page";
+import type { Place } from "../../../../../lib/secrets/secrets";
+import { modeOf, secretsPage } from "../../../../../lib/secrets/secrets-page";
+
+const found = await repoPage(Astro, repoParam(Astro.params));
+if (found instanceof Response) return found;
+const repo = found.detail;
+const name = repo.name;
+if (!viewerCan(repo, "members:admin")) return Astro.rewrite("/404");
+const { services } = Astro.locals;
+
+const [, rest = ""] = Astro.url.pathname.split("/settings/environments/");
+const [encoded = "", area, ...more] = rest.replace(/\/$/, "").split("/");
+let environment: string;
+try {
+  environment = decodeURIComponent(encoded);
+} catch {
+  return Astro.rewrite("/404");
+}
+if (environment === "" || (area !== undefined && area !== "secrets")) return Astro.rewrite("/404");
+const here = environmentSettingsPath(name, environment);
+
+const place: Place = { level: { kind: "repository", id: found.repoId, name, environment }, kind: "actions", mayChange: true };
+const mode = area === undefined ? undefined : modeOf(false, more.join("/"));
+if (area !== undefined && mode === undefined) return Astro.rewrite("/404");
+const secrets = mode === undefined ? undefined : await secretsPage(Astro, place, mode);
+if (secrets instanceof Response) return secrets;
+
+const UNITS = { minutes: 1, hours: 60, days: 1440 } as const;
+let failed: string | undefined;
+if (mode === undefined && Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const text = (k: string): string => String(form.get(k) ?? "").trim();
+  const action = text("action");
+  const done = (words: string) => Astro.redirect(`${here}?${new URLSearchParams({ done: words })}`, 303);
+  const save = async (edit: RulesEdit, words: string) => {
+    await saveRules(services, found, environment, edit);
+    return done(words);
+  };
+  try {
+    if (action === "add-account") {
+      const login = text("login").replace(/^@/, "");
+      if (login !== "") return await save({ kind: "add-account", login }, `${login} can approve what deploys to ${environment}.`);
+      failed = "Name a person or an agent.";
+    } else if (action === "add-team") {
+      const slug = text("team");
+      return await save({ kind: "add-team", slug }, `Anyone in ${slug} can approve what deploys to ${environment}.`);
+    } else if (action === "remove") {
+      const kind = text("kind") === "team" ? "team" : "account";
+      return await save({ kind: "remove", reviewer: { kind, id: Number(text("id")) } }, `${text("who")} no longer approves what deploys to ${environment}.`);
+    } else if (action === "self") {
+      const on = form.get("self") === "on";
+      return await save({ kind: "self", preventSelfReview: on }, on ? "Whoever starts a run can't approve it." : "Whoever starts a run can approve it, if they're a reviewer.");
+    } else if (action === "wait") {
+      const unit = text("unit");
+      const minutes = Number(text("wait") === "" ? "0" : text("wait")) * (unit === "days" || unit === "hours" ? UNITS[unit] : 1);
+      return await save({ kind: "wait", waitMinutes: minutes }, minutes === 0 ? "Jobs don't wait." : `Each job waits ${waitFor(minutes)}.`);
+    } else if (action === "refs") {
+      const which = text("refs");
+      const refs = which === "protected" || which === "patterns" ? which : null;
+      return await save({ kind: "refs", refs }, refs === null ? "Any branch or tag can deploy." : refs === "protected" ? "Only protected branches can deploy." : "Only the branches and tags named below can deploy.");
+    } else if (action === "add-ref") {
+      const policy = { name: text("pattern"), type: text("type") === "tag" ? ("tag" as const) : ("branch" as const) };
+      await addRef(services, found.repoId, environment, policy);
+      return done(`${policy.name} can deploy to ${environment}.`);
+    } else if (action === "remove-ref") {
+      await removeRef(services, found.repoId, environment, Number(text("id")));
+      return done(`${text("who")} can't deploy to ${environment} any more.`);
+    } else if (action === "delete") {
+      await deleteEnvironment(services, found.repoId, environment);
+      return Astro.redirect(`${repoSettingsPath(name, "environments")}?${new URLSearchParams({ done: `${environment} is deleted, with its rules and secrets.` })}`, 303);
+    } else failed = "Unknown action.";
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    if (e.status === 404 && action !== "remove-ref") return Astro.rewrite("/404");
+    failed = `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.`;
+    Astro.response.status = e.status;
+  }
+}
+const view = secrets === undefined ? await load(Astro, () => environmentView(services, found, environment)) : undefined;
+if (view instanceof Response) return view;
+if (secrets === undefined && view === undefined) return Astro.rewrite("/404");
+const note = flash(Astro.url);
+const confirming = Astro.url.searchParams.get("confirm") === "delete";
+const rules = view?.rules;
+const reviewers = rules?.reviewers ?? [];
+const side = rules?.preventSelfReview === true ? onlySide(reviewers.map((r) => (r.kind === "account" ? r.user.login : null))) : undefined;
+const wait = rules?.waitMinutes ?? 0;
+const unit = wait > 0 && wait % 1440 === 0 ? "days" : wait > 0 && wait % 60 === 0 ? "hours" : "minutes";
+const refs = rules?.refs ?? null;
+const policies = refs === null || refs === "protected" ? null : refs.policies;
+const agents = view?.admins.filter((a) => a.type === "Bot") ?? [];
+const teams = view?.teams ?? [];
+---
+<SettingsLayout title={environment} repo={{ name, detail: repo, openPulls: found.openPulls }} current="environments">
+  {secrets !== undefined && <SecretsView place={place} view={secrets} />}
+  {view !== undefined && rules !== undefined && (
+    <>
+    <BackLink href={repoSettingsPath(name, "environments")} to="Environments" />
+    <PageHeader title={view.name} description="What a workflow job meets before it deploys here. A change applies at once, to jobs already waiting too, and anyone who approved one is asked again.">
+      <Button slot="actions" href={environmentPath(name, view.name)}>Its deployments</Button>
+    </PageHeader>
+    <div class="stack-lg">
+      {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+      {failed !== undefined && <Flash variant="danger" title="Couldn't save." focus>{failed}</Flash>}
+
+      <section class="set-sec" aria-labelledby="rev-h">
+        <div class="set-head">
+          <h2 id="rev-h">Who approves</h2>
+          <p class="set-count">{reviewers.length === 0 ? "Nobody has to" : reviewers.length === 1 ? "1 reviewer" : `Any one of ${reviewers.length}`}</p>
+        </div>
+        <div class="set-sheet">
+          {reviewers.length === 0 ? (
+            <p class="set-empty"><Icon name="shield-lock" /> Jobs deploy here without anyone's approval.</p>
+          ) : (
+            <ul class="set-rows" aria-labelledby="rev-h">
+              {reviewers.map((r) => {
+                const label = r.kind === "account" ? r.user.login : r.name;
+                return (
+                  <li class="set-row env-row">
+                    {r.kind === "account" ? <Who name={r.user.login} kind={r.user.type} showKind size={20} /> : <span class="env-team"><Icon name="people" /> {r.name}</span>}
+                    <form method="post" action={here}>
+                      <input type="hidden" name="kind" value={r.kind} />
+                      <input type="hidden" name="id" value={r.id} />
+                      <input type="hidden" name="who" value={label} />
+                      <Button size="sm" type="submit" name="action" value="remove"><span>Remove<span class="sr-only"> {label}</span></span></Button>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {reviewers.length < 6 && (
+            <form method="post" action={here} class="set-add">
+              <div class="field env-field">
+                <label for="env-login">Add a person or an agent</label>
+                <div class="env-line">
+                  <input id="env-login" name="login" type="text" class="mono" required autocomplete="off" spellcheck="false" list="env-logins" aria-describedby="env-login-hint" />
+                  <Button type="submit" name="action" value="add-account">Add</Button>
+                </div>
+                <datalist id="env-logins">{view.admins.map((a) => <option value={a.login} />)}</datalist>
+                <span class="hint" id="env-login-hint">Anyone with a role here, up to six. One approval lets a job go. An agent, named as <code>owner/name</code>, approves only as itself, and never a run that it or an agent above or below it started.</span>
+              </div>
+            </form>
+          )}
+          {reviewers.length < 6 && teams.length > 0 && (
+            <form method="post" action={here} class="set-add">
+              <div class="field env-field">
+                <label for="env-team">Add a team</label>
+                <div class="env-line">
+                  <select id="env-team" name="team" aria-describedby="env-team-hint">{teams.map((t) => <option value={t.slug}>{t.name}</option>)}</select>
+                  <Button type="submit" name="action" value="add-team">Add</Button>
+                </div>
+                <span class="hint" id="env-team-hint">Any person in it who has a role here. An agent isn't counted as its person's team.</span>
+              </div>
+            </form>
+          )}
+          <form method="post" action={here}>
+            <div class="set-body stack">
+              <label class="env-check"><input type="checkbox" name="self" checked={rules.preventSelfReview} aria-describedby="env-self-hint" /> Whoever starts a run can't approve it</label>
+              <span class="hint" id="env-self-hint">Nor can their agents, or for a run an agent started, its person and their other agents.</span>
+              {side !== undefined && (
+                <Flash variant="attention" title={`Nobody could approve what ${side} starts.`}>Everyone who approves here is {side}{reviewers.length > 1 && " or an agent of theirs"}, and so can't approve a run that {side} or one of their agents started. Add someone else, or turn this off.</Flash>
+              )}
+            </div>
+            <div class="set-foot"><Button type="submit" name="action" value="self">Save</Button></div>
+          </form>
+        </div>
+      </section>
+
+      <section class="set-sec" aria-labelledby="refs-h">
+        <div class="set-head">
+          <h2 id="refs-h">Which branches and tags</h2>
+          <p class="set-count">{refs === null ? "Any" : refs === "protected" ? "Protected branches" : policies?.length === 0 ? "None yet" : `Only ${oneOfThem((policies ?? []).slice(0, 3).map((p) => p.name))}${(policies?.length ?? 0) > 3 ? " …" : ""}`}</p>
+        </div>
+        <div class="set-sheet">
+          <form method="post" action={here}>
+            <div class="set-body stack">
+              <div class="field">
+                <label for="env-refs">What can deploy here</label>
+                <select id="env-refs" name="refs" aria-describedby="env-refs-hint">
+                  <option value="any" selected={refs === null}>Any branch or tag</option>
+                  <option value="protected" selected={refs === "protected"}>Branches that a branch rule protects</option>
+                  <option value="patterns" selected={policies !== null}>Only the branches and tags I name</option>
+                </select>
+                <span class="hint" id="env-refs-hint">A job of a run for anything else fails, saying so. A pull request's own run is for neither a branch nor a tag. {refs === "protected" && repo.protected.length === 0 && "No branch is protected yet, so nothing can deploy here."}</span>
+              </div>
+            </div>
+            <div class="set-foot"><Button type="submit" name="action" value="refs">Save</Button></div>
+          </form>
+          {policies !== null && policies.length > 0 && (
+            <ul class="set-rows" aria-label="Branches and tags that can deploy here">
+              {policies.map((p) => (
+                <li class="set-row env-row">
+                  <span><span class="mono env-ref">{p.name}</span>{p.type === "tag" && <span class="muted small"> tag</span>}</span>
+                  <form method="post" action={here}>
+                    <input type="hidden" name="id" value={p.id} />
+                    <input type="hidden" name="who" value={p.name} />
+                    <Button size="sm" type="submit" name="action" value="remove-ref"><span>Remove<span class="sr-only"> {p.name}</span></span></Button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+          {policies !== null && (
+            <form method="post" action={here} class="set-add">
+              <div class="field env-field">
+                <label for="env-pattern">Add a branch or tag</label>
+                <div class="env-line">
+                  <input id="env-pattern" name="pattern" type="text" class="mono" required autocomplete="off" spellcheck="false" placeholder="release/*" aria-describedby="env-pattern-hint" />
+                  <select name="type" class="env-kind" aria-label="Branch or tag"><option value="branch">Branch</option><option value="tag">Tag</option></select>
+                  <Button type="submit" name="action" value="add-ref">Add</Button>
+                </div>
+                <span class="hint" id="env-pattern-hint">A name, or a pattern such as <code>release/*</code>.</span>
+              </div>
+            </form>
+          )}
+        </div>
+      </section>
+
+      <section class="set-sec" aria-labelledby="wait-h">
+        <div class="set-head">
+          <h2 id="wait-h">Wait</h2>
+          <p class="set-count">{wait === 0 ? "None" : waitFor(wait)}</p>
+        </div>
+        <div class="set-sheet">
+          <form method="post" action={here}>
+            <div class="set-body">
+              <div class="field">
+                <label for="env-wait">How long each job waits</label>
+                <div class="env-line env-wait">
+                  <input id="env-wait" name="wait" type="number" inputmode="numeric" min="0" max="43200" step="1" value={wait / UNITS[unit]} aria-describedby="env-wait-hint" />
+                  <select name="unit" class="env-kind" aria-label="Unit">{(Object.keys(UNITS) as (keyof typeof UNITS)[]).map((u) => <option value={u} selected={u === unit}>{u}</option>)}</select>
+                </div>
+                <span class="hint" id="env-wait-hint">From when it's ready to go, and up to 30 days: time to cancel it. Approval doesn't shorten it.</span>
+              </div>
+            </div>
+            <div class="set-foot"><Button type="submit" name="action" value="wait">Save</Button></div>
+          </form>
+        </div>
+      </section>
+
+      <section class="set-sec" aria-labelledby="sec-h">
+        <div class="set-head">
+          <h2 id="sec-h">Secrets</h2>
+          <p class="set-count">{view.secrets.length === 0 ? "None" : view.secrets.length === 1 ? "1 secret" : `${view.secrets.length} secrets`}</p>
+        </div>
+        <div class="set-sheet">
+          <div class="set-row env-row">
+            <p class="env-names">{view.secrets.length === 0 ? "Only a job that deploys here gets its secrets, once these rules let it go. One named as the repository's takes its place." : <span class="mono">{view.secrets.join(", ")}</span>}</p>
+            <Button size="sm" href={`${here}/secrets`}>{view.secrets.length === 0 ? "Add secrets" : "Change secrets"}</Button>
+          </div>
+        </div>
+      </section>
+
+      <section class="set-sec" aria-labelledby="who-h">
+        <div class="set-head"><h2 id="who-h">Who can change this</h2></div>
+        <div class="set-sheet">
+          <div class="set-body stack">
+            <p class="env-who">{view.admins.map((a) => <Who name={a.login} kind={a.type} showKind />)}{view.moreAdmins && <span class="muted">and more</span>}</p>
+            <p class="hint">Everyone with the Admin role here. {agents.length > 0 ? `${agents.length === 1 ? "One of them is an agent, which" : `${agents.length} of them are agents, which`} could take a rule off as you could. ` : ""}<a href={repoSettingsPath(name, "access")}>Change who has it</a>. Each change is in the audit log.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="set-sec" aria-labelledby="del-h">
+        <div class="set-head"><h2 id="del-h">Delete</h2></div>
+        <div class="set-sheet">
+          {confirming ? (
+            <Confirm id="delete" title={`Delete ${view.name}?`} action={here} name="action" value="delete" confirm={`Delete ${view.name}`} cancel={here}>
+              Its rules and secrets go, and jobs waiting to deploy there fail. Its past deployments stay. A job that names {view.name} later makes it again, asking for nothing.
+            </Confirm>
+          ) : (
+            <div class="set-row env-row">
+              <p class="env-names">Its rules and secrets go with it. Its past deployments stay.</p>
+              <Button size="sm" icon="trash" href={`${here}?confirm=delete#delete`}>Delete {view.name}</Button>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+    </>
+  )}
+</SettingsLayout>
+<style>
+  .env-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-inline) var(--space-parts);
+  }
+  .env-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .env-team { display: inline-flex; align-items: center; gap: var(--space-inline); font-weight: var(--fw-medium); }
+  .env-ref { font-weight: var(--fw-medium); }
+  .env-field { flex: 1 1 100%; }
+  /* The button beside the field it acts on; the hint under both. */
+  .env-line { display: flex; align-items: center; gap: var(--space-inline); }
+  .env-line > input, .env-line > select { flex: 1 1 auto; min-width: 0; }
+  .env-line > .env-kind { flex: 0 0 auto; width: auto; }
+  .env-wait > input { flex: 0 1 8rem; }
+  .env-check { display: flex; gap: var(--space-inline); align-items: baseline; }
+  .env-names { margin: 0; }
+  .env-who { display: flex; flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); margin: 0; }
+</style>

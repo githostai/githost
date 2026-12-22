@@ -190,6 +190,8 @@ interface EnvironmentList {
   readonly items: readonly EnvironmentVal[];
   /** Each item's newest deployment, in the same order; null for one with none. */
   readonly newest: readonly (DeploymentVal | null)[];
+  /** What still stands at each, in the same order, where the newest didn't succeed; null elsewhere, or for nothing. */
+  readonly standing: readonly (DeploymentVal | null)[];
   readonly total: number;
 }
 

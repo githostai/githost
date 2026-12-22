@@ -495,7 +495,9 @@ export function whereSet(p: Place, theirs = "theirs"): string {
     ? `${kind} secret of ${theirs}`
     : l.kind === "organization"
       ? `${kind} secret of ${l.login}`
-      : `${kind} secret of ${l.name}`;
+      : l.environment !== undefined
+        ? `a secret of ${l.name}'s ${l.environment} environment`
+        : `${kind} secret of ${l.name}`;
 }
 
 /**
