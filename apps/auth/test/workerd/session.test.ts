@@ -6686,16 +6686,18 @@ describe("the wake check", () => {
     const id = await started();
     await move(moveOf(id, 1, "running"));
     await move(moveOf(id, 2, "asleep"));
-    const gaveUp = async (): Promise<void> => {
+    const said = async (body: object): Promise<void> => {
       const answer = await call(
         AGENT,
         await serviceSeal("auth", "inbox/wake", { for: AGENT }),
         "POST",
         "/session/heard",
-        { at: Date.now(), gaveUp: true },
+        body,
       );
       expect(answer.status, JSON.stringify(answer.body)).toBe(204);
     };
+    const gaveUp = (at = Date.now()): Promise<void> =>
+      said({ at, gaveUp: true });
     const live = (): Promise<Session.Val | undefined> =>
       inAccount(AGENT, (c) => SessionSql.selectLive(c.sql, AGENT));
     const told = async (): Promise<unknown[]> =>
@@ -6717,6 +6719,17 @@ describe("the wake check", () => {
       stopCause: "unanswered",
     });
     await gaveUp();
+    expect(await told()).toHaveLength(1);
+    // Woken again, it takes what waits as its Inbox gives up: that word comes late, and isn't so.
+    await wakeCheck({ at: Date.now() });
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 5, "running"));
+    const late = Date.now();
+    await said({ at: late + 1 });
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 6, "asleep"));
+    await gaveUp(late);
+    expect((await live())?.wakeRefused).toBeNull();
     expect(await told()).toHaveLength(1);
   });
 

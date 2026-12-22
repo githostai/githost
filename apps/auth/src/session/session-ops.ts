@@ -8031,9 +8031,11 @@ async function covered(
  * (lookUnheard), so its page would say it's done for now, and nobody would know. It's asleep as one that
  * never answered (causes.ts `unanswered`), and whoever made it hears (1). Not where its sleep has a reason of
  * its own, which was said already, nor while a wake for it is still on its way.
+ * `at`: when its Inbox gave up.
  */
 async function neverTook(
   access: Account.ContextAccess,
+  at: number,
   now: number,
 ): Promise<void> {
   const { context } = access;
@@ -8043,6 +8045,7 @@ async function neverTook(
   const cause = "unanswered";
   const marked = context.storage.transactionSync(() => {
     const live = SessionSql.selectLive(context.sql, agent.accountId);
+    const state = SessionSql.selectState(context.sql, agent.accountId);
     if (
       live?.state !== "asleep" ||
       Machine.onMachine(live.runner) ||
@@ -8050,10 +8053,12 @@ async function neverTook(
       live.waitsUntil !== null ||
       live.wokenAt === null ||
       live.wokenAt >= live.since ||
+      // The word came late: it was woken again since, or took what waited.
+      live.wokenAt >= at ||
+      (state?.heardAt ?? 0) >= live.wokenAt ||
       StopOps.markOf(context) !== undefined ||
       heldAskOf(context, live) !== null ||
-      (SessionSql.selectState(context.sql, agent.accountId)?.heldAt ?? null) !==
-        null
+      (state?.heldAt ?? null) !== null
     )
       return false;
     SessionSql.setWakeRefused(context.sql, live, NEVER_TOOK, cause);
