@@ -9,7 +9,7 @@ import { reposByIds } from "@githost/directory/read";
 import * as ReadsClient from "@githost/repo/reads";
 import type { Kind } from "../api";
 import { shownOwner, type User, type WaitingOn } from "../collab";
-import { people, type People } from "../repo/collab";
+import { people, waitingOf, type People } from "../repo/collab";
 import type { Services } from "../services/request";
 
 /** One listed issue or pull request: repo's entry, with the viewer's role. */
@@ -124,7 +124,8 @@ export function reviewRows(
         entry,
         repo: r,
         author: namedOf(who(entry.authorId)),
-        waitingOn: waitingOf(entry, who),
+        waitingOn:
+          entry.pull === null ? null : waitingOf(entry.pull.waitingOn, who),
       },
     ];
   });
@@ -155,14 +156,6 @@ export async function reviewsPage(
     omitted,
     incomplete,
     ...counted,
-  };
-}
-
-function waitingOf(entry: Listed, who: People): WaitingOn {
-  if (entry.pull === null) return null;
-  return {
-    kind: entry.pull.waitingOn.kind,
-    logins: entry.pull.waitingOn.accounts.map((id) => namedOf(who(id)).name),
   };
 }
 

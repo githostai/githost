@@ -247,7 +247,11 @@ export function issueIds(i: Issues.Val): number[] {
   return [i.author.accountId, ...i.assignees];
 }
 
-function waitingOf(w: Pulls.Stored["waitingOn"], who: People): WaitingOn {
+/** Whose move a pull request is, by login, with the agents among them that can't act. */
+export function waitingOf(
+  w: Pulls.Stored["waitingOn"],
+  who: People,
+): WaitingOn {
   const on = w.accounts.map(who);
   const cant = on.flatMap((u) =>
     u.waits === undefined ? [] : [{ login: u.login, why: u.waits.why }],

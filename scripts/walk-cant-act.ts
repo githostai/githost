@@ -92,6 +92,7 @@ export default async function walk(w: Walk): Promise<void> {
   const heron = await agent("heron");
   const tern = await agent("tern");
   const scout = await agent("scout");
+  const plover = await agent("plover");
   const draft = await opens(gull, "Draft the slip rota", true);
   const reviewed = await opens(heron, "Paint the north slip", false);
   await send(
@@ -106,7 +107,7 @@ export default async function walk(w: Walk): Promise<void> {
     "POST",
     `/repos/${REPO}/pulls/${String(waiting)}/requested_reviewers`,
     scout.token,
-    { reviewers: [gull.login] },
+    { reviewers: [plover.login] },
   );
   // Asked for her review, she only comments: the author's answer and her review are both to come.
   const owed = await opens(scout, "Sweep the slips", false);
@@ -133,7 +134,8 @@ export default async function walk(w: Walk): Promise<void> {
     `/users/${encodeURIComponent(gull.login)}/retire`,
     seed.token,
   );
-  await send("POST", `/agents/${heron.login}/revoke`, seed.token);
+  for (const a of [heron, plover])
+    await send("POST", `/agents/${a.login}/revoke`, seed.token);
   await send(
     "PUT",
     `/users/${encodeURIComponent(tern.login)}/suspended`,
@@ -175,7 +177,7 @@ export default async function walk(w: Walk): Promise<void> {
   const COMMENTS =
     "heron was revoked, so somebody else has to address the review comments";
   const STOPPED = "tern is stopped. Started again, tern can finish this draft";
-  const REVIEW = "gull was retired, so somebody else has to review this";
+  const REVIEW = "plover was revoked, so somebody else has to review this";
   const at = (n: number): string => `/${REPO}/pull/${String(n)}`;
   await says("draft", at(draft), [DRAFT], ["still working on it"]);
   await says("reviewed", at(reviewed), [COMMENTS], ["is addressing"]);
@@ -183,8 +185,8 @@ export default async function walk(w: Walk): Promise<void> {
   await says(
     "reviewer",
     at(waiting),
-    [REVIEW, "It was retired, so somebody else has to review this."],
-    ["Ready for gull"],
+    [REVIEW, "It was revoked, so somebody else has to review this."],
+    ["Ready for plover"],
   );
   await says("owed", at(owed), [
     "Your review is requested. scout is addressing review comments.",
