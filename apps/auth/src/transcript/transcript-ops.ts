@@ -307,6 +307,31 @@ function firstTimeIn(bytes: ArrayBuffer): number | undefined {
   return Number.isNaN(at) ? undefined : at;
 }
 
+/** When the newest line kept of a session's transcript was written; undefined where that isn't known. */
+const lastSaidAt = (
+  context: Account.Context,
+  session: string,
+): number | undefined =>
+  TranscriptSql.selectLastSaid(context.sql, {
+    accountId: context.entity.accountId,
+    session,
+  });
+
+/** How much of an append's end is read for when its newest line was written. */
+const LAST_SAID_BYTES = 64 * 1024;
+
+/** When the newest line of these bytes with a time was written, by the clock where it was. */
+function lastTimeIn(bytes: ArrayBuffer): number | undefined {
+  const end = new TextDecoder().decode(
+    new Uint8Array(bytes).subarray(-LAST_SAID_BYTES),
+  );
+  const last = [
+    ...end.matchAll(/"timestamp":\s*"(\d{4}-\d\d-\d\dT[^"]{1,20})"/g),
+  ].at(-1)?.[1];
+  const at = Date.parse(last ?? "");
+  return Number.isNaN(at) ? undefined : at;
+}
+
 /**
  * POST /transcripts/:session?start=&final=: append a part (its bytes the body; none for a bare
  * close). Checked, put in R2 (1), then recorded under the check again.
@@ -331,6 +356,7 @@ async function appendTranscript(
   if (!("ok" in first)) return first;
   const ref = { accountId: context.entity.accountId, session };
   const objectKey = Transcript.partKey(ref, start, crypto.randomUUID());
+  const saidAt = length > 0 ? lastTimeIn(bytes) : undefined;
   // Only the conversation in it is stored, its credentials written over (transcript-leaks.ts).
   const scanned =
     length > 0
@@ -372,6 +398,7 @@ async function appendTranscript(
       final,
       now,
       scanned?.tail,
+      saidAt === undefined ? undefined : Math.min(saidAt, now),
     );
     if (dropped > 0) scheduleGone(context);
     const oldest = start === 0 ? firstTimeIn(bytes) : undefined;
@@ -1138,6 +1165,7 @@ export {
   putChanges,
   readChanges,
   appendTranscript,
+  lastSaidAt,
   deletionOf,
   goesOn,
   deleteTranscript,

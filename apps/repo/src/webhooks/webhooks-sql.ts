@@ -1,4 +1,4 @@
-// The webhooks tables: hooks, at most MAX_HOOKS, and their delivery log, newest first, at most
+// The webhooks tables, on a repository's object or its organization's (webhooks-keep.ts): hooks, at most MAX_HOOKS, and their delivery log, newest first, at most
 // KEEP_DELIVERIES per hook and none older than DELIVERY_KEEP_MS (pruned as each delivery is
 // recorded, and never shown once past it). Every statement reads or writes a bounded set of rows.
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -6,6 +6,7 @@ import type * as Audit from "@githost/lib/audit";
 import type { Migration } from "@githost/lib/migrate";
 import migration0003 from "../../migrations/webhooks/0003-tables.sql";
 import migration0004 from "../../migrations/webhooks/0004-logged.sql";
+import migration0005 from "../../migrations/webhooks/0005-repo.sql";
 import type * as Repo from "../repo/repo.ts";
 import type * as Webhooks from "./webhooks.ts";
 import {
@@ -21,6 +22,7 @@ import {
 const webhooksMigrations: readonly Migration[] = [
   { aspect: "webhooks", version: 3, name: "tables", sql: migration0003 },
   { aspect: "webhooks", version: 4, name: "logged", sql: migration0004 },
+  { aspect: "webhooks", version: 5, name: "repo", sql: migration0005 },
 ];
 
 /**
@@ -66,10 +68,9 @@ function strings(text: string): string[] {
 const lastStatusOf = (s: string): Webhooks.LastResponse["status"] =>
   s === "active" || s === "failed" ? s : "unused";
 
-function fromWebhookRow(repoId: number, r: WebhookRow): StoredHook {
+function fromWebhookRow(r: WebhookRow): StoredHook {
   return {
     val: {
-      repoId,
       webhookId: r.webhookId,
       name: "web",
       active: r.active !== 0,
@@ -94,19 +95,18 @@ function fromWebhookRow(repoId: number, r: WebhookRow): StoredHook {
 }
 
 /** Every hook, oldest first: at most MAX_HOOKS. */
-function listHooks(sql: SqlStorage, repoId: number): StoredHook[] {
+function listHooks(sql: SqlStorage): StoredHook[] {
   return sql
     .exec<WebhookRow>(
       "SELECT " + HOOK_COLUMNS + " FROM webhooks ORDER BY webhook_id LIMIT ?",
       MAX_HOOKS,
     )
     .toArray()
-    .map((r) => fromWebhookRow(repoId, r));
+    .map(fromWebhookRow);
 }
 
 function selectHook(
   sql: SqlStorage,
-  repoId: number,
   webhookId: number,
 ): StoredHook | undefined {
   const r = sql
@@ -115,7 +115,7 @@ function selectHook(
       webhookId,
     )
     .toArray()[0];
-  return r === undefined ? undefined : fromWebhookRow(repoId, r);
+  return r === undefined ? undefined : fromWebhookRow(r);
 }
 
 function countHooks(sql: SqlStorage): number {
@@ -199,6 +199,7 @@ const audited = (h: Webhooks.Val | undefined): Audit.State | null =>
       };
 
 type DeliveryRow = {
+  readonly repoId: number | null;
   readonly deliveryId: number;
   readonly webhookId: number;
   readonly guid: string;
@@ -214,15 +215,12 @@ type DeliveryRow = {
 };
 
 const SUMMARY_COLUMNS =
-  "delivery_id AS deliveryId, webhook_id AS webhookId, guid, event, action, event_seq AS eventSeq, " +
+  "repo_id AS repoId, delivery_id AS deliveryId, webhook_id AS webhookId, guid, event, action, event_seq AS eventSeq, " +
   "redelivery, status_code AS statusCode, status, duration_ms AS durationMs, delivered_at AS deliveredAt, attempt";
 
-function fromDeliveryRow(
-  repoId: number,
-  r: DeliveryRow,
-): Webhooks.DeliverySummary {
+function fromDeliveryRow(r: DeliveryRow): Webhooks.DeliverySummary {
   return {
-    repoId,
+    repoId: r.repoId,
     deliveryId: r.deliveryId,
     webhookId: r.webhookId,
     guid: r.guid,
@@ -241,7 +239,6 @@ function fromDeliveryRow(
 /** A hook's deliveries newest first, before delivery `before` (null: the newest), within the window. */
 function listDeliveries(
   sql: SqlStorage,
-  repoId: number,
   webhookId: number,
   before: number | null,
   limit: number,
@@ -259,7 +256,7 @@ function listDeliveries(
       limit,
     )
     .toArray()
-    .map((r) => fromDeliveryRow(repoId, r));
+    .map(fromDeliveryRow);
 }
 
 function half(text: string): Webhooks.DeliveryHalf {
@@ -283,7 +280,6 @@ function half(text: string): Webhooks.DeliveryHalf {
 /** One delivery with its request and response (`redeliverable` is the ops' to decide), within the window. */
 function selectDelivery(
   sql: SqlStorage,
-  repoId: number,
   webhookId: number,
   deliveryId: number,
   now: Repo.Millis,
@@ -301,7 +297,7 @@ function selectDelivery(
   return r === undefined
     ? undefined
     : {
-        ...fromDeliveryRow(repoId, r),
+        ...fromDeliveryRow(r),
         request: half(r.request),
         response: half(r.response),
       };
@@ -334,10 +330,11 @@ function insertDelivery(
   const m = r.message;
   const id = sql
     .exec<{ id: number }>(
-      "INSERT INTO webhook_deliveries (webhook_id, guid, event, action, event_seq, redelivery, status_code, status, " +
-        "duration_ms, delivered_at, attempt, request, response) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO webhook_deliveries (webhook_id, repo_id, guid, event, action, event_seq, redelivery, status_code, status, " +
+        "duration_ms, delivered_at, attempt, request, response) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "RETURNING delivery_id AS id",
       m.webhookId,
+      m.tenantId === undefined ? null : m.repoId,
       m.guid,
       m.event,
       m.action,

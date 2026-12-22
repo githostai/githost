@@ -1,14 +1,20 @@
-// Repository webhooks (GitHub's /repos/:owner/:repo/hooks): held by the Repo object, which decides
-// who may (hooks:admin, Not Found to anyone else) and checks every field a hook stores: its URL
+// Webhooks, a repository's (GitHub's /repos/:owner/:repo/hooks) and an organization's (/orgs/:org/hooks), by
+// the same functions: `Whose` says which, `ofRepo` or `ofOrg`. The Repo or the Tenant that keeps them decides
+// who may (hooks:admin, Not Found to anyone else; the organization's owners) and checks every field a hook stores: its URL
 // (public http(s) only), its secret, its events, at most 20 hooks. rest reads GitHub's body (a
 // hook's `name` must be "web"; `config.url` is required to create one; a secret may come as a
 // number or a boolean, as GitHub takes it) into Repo's Write, and shapes Repo's answers.
 //
-// Each function: the directory's row (1), then one Repo call (1).
+// Each function: the directory's row (1), then one call to the hooks' keeper (1).
 
-import { repoByName, type DirectoryRepo } from "@githost/directory/read";
-import type { Shaping } from "@githost/github-shapes/people";
-import { deliveryShape, hookShape } from "@githost/github-shapes/webhooks";
+import { accountByLogin, repoByName } from "@githost/directory/read";
+import {
+  deliveryShape,
+  hookShape,
+  orgHooks,
+  repoHooks,
+  type HooksAt,
+} from "@githost/github-shapes/webhooks";
 import * as Client from "@githost/repo/webhooks-client";
 import type * as Webhooks from "@githost/repo/webhooks";
 import { flag, invalid, record, texts, type Body } from "./body.ts";
@@ -22,7 +28,7 @@ import {
   type PageQuery,
 } from "./page.ts";
 
-/** Each function's subrequests at most: the directory's row and one Repo call. */
+/** Each function's subrequests at most: the directory's row and one call to the hooks' keeper. */
 export const BOUNDS = {
   listHooks: 2,
   createHook: 2,
@@ -39,41 +45,52 @@ export const BOUNDS = {
 
 export type { Body } from "./body.ts";
 
-async function found(
+/** Whose hooks a request is about: found by name (1), it says how they're shaped and whom to ask. */
+export type Whose = (
   deps: Deps,
-  owner: string,
-  name: string,
-): Promise<DirectoryRepo> {
-  const d = await repoByName(deps.directory, owner, name);
-  if (d === undefined) throw notFound();
-  return d;
-}
+) => Promise<{ readonly at: HooksAt; readonly keeper: Client.Keeper }>;
+
+/** Repository `owner/name`'s own. */
+export const ofRepo =
+  (owner: string, name: string): Whose =>
+  async (deps) => {
+    const d = await repoByName(deps.directory, owner, name);
+    if (d === undefined) throw notFound();
+    return {
+      at: repoHooks({
+        origin: deps.origin,
+        repo: { id: d.id, owner: d.owner, name: d.name },
+      }),
+      keeper: Client.ofRepo(deps.collab, d.id),
+    };
+  };
+
+/** The organization `org`'s, which hear every repository it owns. */
+export const ofOrg =
+  (org: string): Whose =>
+  async (deps) => {
+    const a = await accountByLogin(deps.directory, org);
+    if (a?.type !== "Organization") throw notFound();
+    return {
+      at: orgHooks(deps.origin, a.login),
+      keeper: Client.ofOrg(deps.tenant, { tenantId: a.id }),
+    };
+  };
 
 /**
  * A body read for a write, after the caller is known to be allowed it, as GitHub answers: 401 signed out,
  * 404 to a reader without hooks:admin, and only then 422 for what's wrong in the body. A body that reads
- * goes on to the write, whose own call decides; one that doesn't asks Repo for the hooks (the same
- * hooks:admin) and answers with its refusal if it has one, so still one Repo call.
+ * goes on to the write, whose own call decides; one that doesn't asks the keeper for the hooks and
+ * answers with its refusal if it has one, so still one call to it.
  */
-async function bodyOf<T>(
-  deps: Deps,
-  d: DirectoryRepo,
-  read: () => T,
-): Promise<T> {
+async function bodyOf<T>(keeper: Client.Keeper, read: () => T): Promise<T> {
   try {
     return read();
   } catch (e) {
-    await Client.listHooks(deps.collab, d.id);
+    await Client.listHooks(keeper);
     throw e;
   }
 }
-
-const shaping = (deps: Deps, d: DirectoryRepo): Shaping => ({
-  origin: deps.origin,
-  repo: { id: d.id, owner: d.owner, name: d.name },
-  // A hook's and a delivery's shapes name nobody.
-  people: (id) => ({ id, login: "ghost", type: "User" }),
-});
 
 /** A path's hook or delivery id: a positive integer, else Not Found. */
 export function idOf(raw: string): number {
@@ -134,125 +151,91 @@ function writeOf(b: Body, creating: boolean): Webhooks.Write {
   };
 }
 
-/** `GET /repos/:owner/:repo/hooks`. */
-export async function listHooks(deps: Deps, owner: string, name: string) {
-  const d = await found(deps, owner, name);
-  const hooks = await Client.listHooks(deps.collab, d.id);
-  return hooks.map((h) => hookShape(shaping(deps, d), h));
+/** `GET …/hooks`. */
+export async function listHooks(deps: Deps, whose: Whose) {
+  const { at, keeper } = await whose(deps);
+  const hooks = await Client.listHooks(keeper);
+  return hooks.map((h) => hookShape(at, h));
 }
 
-/** `POST /repos/:owner/:repo/hooks {name?, config, events?, active?}`: 201; an active hook is pinged. */
-export async function createHook(
-  deps: Deps,
-  owner: string,
-  name: string,
-  b: Body,
-) {
-  const d = await found(deps, owner, name);
-  const write = await bodyOf(deps, d, () => writeOf(b, true));
-  return hookShape(
-    shaping(deps, d),
-    await Client.createHook(deps.collab, d.id, write),
-  );
+/** `POST …/hooks {name?, config, events?, active?}`: 201; an active hook is pinged. */
+export async function createHook(deps: Deps, whose: Whose, b: Body) {
+  const { at, keeper } = await whose(deps);
+  const write = await bodyOf(keeper, () => writeOf(b, true));
+  return hookShape(at, await Client.createHook(keeper, write));
 }
 
-/** `GET /repos/:owner/:repo/hooks/:hook_id`. */
-export async function getHook(
-  deps: Deps,
-  owner: string,
-  name: string,
-  hookId: number,
-) {
-  const d = await found(deps, owner, name);
-  return hookShape(
-    shaping(deps, d),
-    await Client.getHook(deps.collab, d.id, hookId),
-  );
+/** `GET …/hooks/:hook_id`. */
+export async function getHook(deps: Deps, whose: Whose, hookId: number) {
+  const { at, keeper } = await whose(deps);
+  return hookShape(at, await Client.getHook(keeper, hookId));
 }
 
-/** `PATCH /repos/:owner/:repo/hooks/:hook_id {config?, events?, add_events?, remove_events?, active?}`. */
+/** `PATCH …/hooks/:hook_id {config?, events?, add_events?, remove_events?, active?}`. */
 export async function updateHook(
   deps: Deps,
-  owner: string,
-  name: string,
+  whose: Whose,
   hookId: number,
   b: Body,
 ) {
-  const d = await found(deps, owner, name);
-  const write = await bodyOf(deps, d, () => writeOf(b, false));
-  return hookShape(
-    shaping(deps, d),
-    await Client.updateHook(deps.collab, d.id, hookId, write),
-  );
+  const { at, keeper } = await whose(deps);
+  const write = await bodyOf(keeper, () => writeOf(b, false));
+  return hookShape(at, await Client.updateHook(keeper, hookId, write));
 }
 
-/** `DELETE /repos/:owner/:repo/hooks/:hook_id`. */
+/** `DELETE …/hooks/:hook_id`. */
 export async function deleteHook(
   deps: Deps,
-  owner: string,
-  name: string,
+  whose: Whose,
   hookId: number,
 ): Promise<void> {
-  const d = await found(deps, owner, name);
-  await Client.deleteHook(deps.collab, d.id, hookId);
+  const { keeper } = await whose(deps);
+  await Client.deleteHook(keeper, hookId);
 }
 
-/** `GET /repos/:owner/:repo/hooks/:hook_id/config`: the secret masked. */
-export async function getHookConfig(
-  deps: Deps,
-  owner: string,
-  name: string,
-  hookId: number,
-) {
-  return (await getHook(deps, owner, name, hookId)).config;
+/** `GET …/hooks/:hook_id/config`: the secret masked. */
+export async function getHookConfig(deps: Deps, whose: Whose, hookId: number) {
+  return (await getHook(deps, whose, hookId)).config;
 }
 
-/** `PATCH /repos/:owner/:repo/hooks/:hook_id/config {url?, content_type?, secret?, insecure_ssl?}`. */
+/** `PATCH …/hooks/:hook_id/config {url?, content_type?, secret?, insecure_ssl?}`. */
 export async function updateHookConfig(
   deps: Deps,
-  owner: string,
-  name: string,
+  whose: Whose,
   hookId: number,
   b: Body,
 ) {
-  const d = await found(deps, owner, name);
-  const write = await bodyOf(deps, d, () => configOf(b));
-  return hookShape(
-    shaping(deps, d),
-    await Client.updateHook(deps.collab, d.id, hookId, write),
-  ).config;
+  const { at, keeper } = await whose(deps);
+  const write = await bodyOf(keeper, () => configOf(b));
+  return hookShape(at, await Client.updateHook(keeper, hookId, write)).config;
 }
 
-/** `POST /repos/:owner/:repo/hooks/:hook_id/pings`: 204. */
+/** `POST …/hooks/:hook_id/pings`: 204. */
 export async function pingHook(
   deps: Deps,
-  owner: string,
-  name: string,
+  whose: Whose,
   hookId: number,
 ): Promise<void> {
-  const d = await found(deps, owner, name);
-  await Client.pingHook(deps.collab, d.id, hookId);
+  const { keeper } = await whose(deps);
+  await Client.pingHook(keeper, hookId);
 }
 
-/** `GET /repos/:owner/:repo/hooks/:hook_id/deliveries`: newest first, keyset-paged by id. */
+/** `GET …/hooks/:hook_id/deliveries`: newest first, keyset-paged by id. */
 export async function listDeliveries(
   deps: Deps,
-  owner: string,
-  name: string,
+  whose: Whose,
   hookId: number,
   q: PageQuery,
 ): Promise<Page<ReturnType<typeof deliveryShape>>> {
   const limit = limitOf(q);
   const after = idKeyOf(q);
-  const d = await found(deps, owner, name);
-  const page = await Client.listDeliveries(deps.collab, d.id, hookId, {
+  const { at, keeper } = await whose(deps);
+  const page = await Client.listDeliveries(keeper, hookId, {
     limit,
     cursor: after === 0 ? null : String(after),
   });
   return {
-    items: page.items.map((x) =>
-      deliveryShape(shaping(deps, d), deliveryFacts(x), false),
-    ),
+    items: page.items.map((x) => deliveryShape(at, deliveryFacts(x), false)),
     next: page.next === null ? null : cursorOf("id", page.next),
   };
 }
@@ -264,33 +247,31 @@ const deliveryFacts = (x: Webhooks.DeliverySummary) => ({
   response: { headers: {}, payload: null, cut: null },
 });
 
-/** `GET /repos/:owner/:repo/hooks/:hook_id/deliveries/:delivery_id`: with its request and response. */
+/** `GET …/hooks/:hook_id/deliveries/:delivery_id`: with its request and response. */
 export async function getDelivery(
   deps: Deps,
-  owner: string,
-  name: string,
+  whose: Whose,
   hookId: number,
   deliveryId: number,
 ) {
-  const d = await found(deps, owner, name);
+  const { at, keeper } = await whose(deps);
   return deliveryShape(
-    shaping(deps, d),
-    await Client.getDelivery(deps.collab, d.id, hookId, deliveryId),
+    at,
+    await Client.getDelivery(keeper, hookId, deliveryId),
     true,
   );
 }
 
 /**
- * `POST /repos/:owner/:repo/hooks/:hook_id/deliveries/:delivery_id/attempts`: 202. 422 when its
+ * `POST …/hooks/:hook_id/deliveries/:delivery_id/attempts`: 202. 422 when its
  * body was cut and its event has gone.
  */
 export async function redeliver(
   deps: Deps,
-  owner: string,
-  name: string,
+  whose: Whose,
   hookId: number,
   deliveryId: number,
 ): Promise<void> {
-  const d = await found(deps, owner, name);
-  await Client.redeliver(deps.collab, d.id, hookId, deliveryId);
+  const { keeper } = await whose(deps);
+  await Client.redeliver(keeper, hookId, deliveryId);
 }

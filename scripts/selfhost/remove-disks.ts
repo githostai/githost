@@ -278,6 +278,9 @@ async function main(): Promise<void> {
 export function report({ gone, going, held }: Removed): string[] {
   return [
     `${gone.length} removed, ${going.length} still being removed, ${held.length} left.`,
+    // By name: once it's removed it's off the list, and this is all that says which it was.
+    ...gone.map((id) => `removed ${id}`),
+    ...going.map((id) => `still being removed ${id}`),
     ...held.flatMap(({ id, why, on }) => [
       `left ${id}: ${why}`,
       ...on.map(
