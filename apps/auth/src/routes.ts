@@ -2226,7 +2226,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/repo-stands",
     accepts: [service(["auth"], "runner-queue/moved")],
-    // The repository its goal names, from the directory (1), and its maker or its person told (1).
+    // The repository its goal names, from the directory, or where else it may write, from its home (1), and its
+    // maker or its person told (1).
     subrequests: 2,
     rows: { read: 60, written: 18 },
     summary:
@@ -2546,15 +2547,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "transcript",
     method: "PUT",
     path: "/transcripts/:session/subagents/:call",
-    accepts: [runner],
+    accepts: [runner, principal, service(FRONTS, "session")],
     // The put, and up to MAX_REVOKE_NOW (4) other accounts' credentials found in it ended, as an append's are,
-    // with the agent's version delivered once (1).
-    subrequests: 6,
+    // with the agent's version delivered once (1); before it, for a machine's session, its person still in
+    // the organization (1) and their answer (1).
+    subrequests: 8,
     // It counts the session's MAX_SUBAGENTS before the put and after, from the code. Its row and its
     // transcript's, and the object it replaces let go: 6 written (transcript-subagents.test.ts).
     rows: { read: 430, written: 12 },
     summary:
-      "`?state=finished|cut-off`: what the subagent that call started did, its conversation's JSON lines the body, at most 4 MiB, from the session's runner: put in R2 (1) in place of what was there. Redacted, and filtered to the conversation, as a transcript's part is. Refused as the transcript's other parts are, and `full` past a session's 200.",
+      "`?state=finished|cut-off`: what the subagent that call started did, its conversation's JSON lines the body, at most 4 MiB, from the session's runner, or the agent itself for its own session on a person's machine, naming the `yes` it's sent under, while that yes covers subagents: put in R2 (1) in place of what was there. Redacted, and filtered to the conversation, as a transcript's part is. Refused as the transcript's other parts are, and `full` past a session's 200.",
   },
   {
     aspect: "transcript",

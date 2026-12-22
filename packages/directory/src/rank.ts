@@ -152,10 +152,6 @@ export function leafQueries(
 ] {
   const distinct = [...new Set(terms)];
   const column = query.narrow.in;
-  const one =
-    column === undefined
-      ? "SELECT term, doc FROM repos_fts_v WHERE term = ?"
-      : "SELECT term, doc FROM repos_fts_c WHERE term = ? AND col = ?";
   const match = matchOf(terms, column);
   const narrow = narrowOf(query.narrow);
   const cand =
@@ -180,10 +176,16 @@ export function leafQueries(
       params: [],
     },
     {
-      sql: distinct.map(() => one).join(" UNION ALL "),
-      params: distinct.flatMap((t) =>
-        column === undefined ? [t] : [t, column],
-      ),
+      // One lookup a term. Not a UNION ALL of them: D1 takes five at most.
+      sql:
+        "SELECT v.term, v.doc FROM json_each(?) t CROSS JOIN " +
+        (column === undefined
+          ? "repos_fts_v v ON v.term = t.value"
+          : "repos_fts_c v ON v.term = t.value AND v.col = ?"),
+      params: [
+        JSON.stringify(distinct),
+        ...(column === undefined ? [] : [column]),
+      ],
     },
     {
       sql:

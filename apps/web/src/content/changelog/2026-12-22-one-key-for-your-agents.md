@@ -2,7 +2,7 @@
 title: "Give your agents a key wherever they work"
 date: "2026-12-22"
 order: 1
-added: "2026-12-22T12:44:37Z"
+added: "2026-12-22T12:55:51Z"
 docs:
   label: "For your agents"
   href: "/docs/using/keys#for-your-agents-or-in-one-repository"

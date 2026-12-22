@@ -842,7 +842,9 @@ function Starting({
     mine: held.mine,
   });
   // What the heading has said isn't said again: "Waiting for room on studio. It starts…", "…start studio: turn it on…".
-  const said = [". ", ": "].find((p) => words.line.startsWith(words.head + p));
+  const said = [". ", ": ", " to come back. "].find((p) =>
+    words.line.startsWith(words.head + p),
+  );
   const left =
     said === undefined ? "" : words.line.slice(words.head.length + said.length);
   const rest =
