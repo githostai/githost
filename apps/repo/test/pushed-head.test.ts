@@ -277,11 +277,11 @@ describe("a push to a pull's head", () => {
       const engine = linesEngine(
         (c) =>
           c.path !== "a.txt"
-            ? { start: c.start, line: c.line }
+            ? { start: c.start ?? null, line: c.line }
             : c.line === 3
               ? null
               : {
-                  start: c.start === null ? null : c.start + 2,
+                  start: typeof c.start === "number" ? c.start + 2 : null,
                   line: c.line + 2,
                 },
         asked,
@@ -364,7 +364,7 @@ describe("a push to a pull's head", () => {
         await receive(
           access,
           m,
-          linesEngine((c) => ({ start: c.start, line: c.line }), asked),
+          linesEngine((c) => ({ start: c.start ?? null, line: c.line }), asked),
         );
       const back = [right, left, across].map((id) => placed(access, id));
       // Deleted: the pull keeps its head and nothing is queued.
