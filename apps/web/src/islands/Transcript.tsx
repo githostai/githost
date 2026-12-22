@@ -1028,10 +1028,19 @@ function leftOff(id: string): number | null {
   }
 }
 
+/** Places kept in this browser, at most: the newest. */
+const PLACES = 200;
+
 /** Keep, in this browser, that the reader has got to what was said at `at`. */
 function keepPlace(id: string, at: number): void {
   try {
     localStorage.setItem(`githost:left:${id}`, `${at} ${Date.now()}`);
+    const savedAt = (key: string) =>
+      Number(localStorage.getItem(key)?.split(" ")[1] ?? 0);
+    const kept = Object.keys(localStorage)
+      .filter((key) => key.startsWith("githost:left:"))
+      .sort((a, b) => savedAt(b) - savedAt(a));
+    for (const key of kept.slice(PLACES)) localStorage.removeItem(key);
   } catch {
     // Private browsing: nothing is kept, and it opens as it would for anybody.
   }
@@ -1530,7 +1539,7 @@ export default function Transcript(p: Props) {
       ·{" "}
     </>
   );
-  // Not where they had got to the end, and nothing has been said since.
+  // There's something past the place they left. Whoever had read to the end is offered nothing until more is said.
   const ahead =
     next.current !== null ||
     stoppedAt !== null ||
