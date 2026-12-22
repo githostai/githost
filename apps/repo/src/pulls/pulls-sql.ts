@@ -18,6 +18,7 @@ import migration0018 from "../../migrations/pulls/0018-gone-heads.sql";
 import migration0019 from "../../migrations/pulls/0019-commits.sql";
 import migration0020 from "../../migrations/pulls/0020-maintainers-act.sql";
 import migration0021 from "../../migrations/pulls/0021-comment-acts.sql";
+import migration0022 from "../../migrations/pulls/0022-maintainer-can-modify.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
@@ -37,6 +38,12 @@ const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 19, name: "commits", sql: migration0019 },
   { aspect: "pulls", version: 20, name: "maintainers-act", sql: migration0020 },
   { aspect: "pulls", version: 21, name: "comment-acts", sql: migration0021 },
+  {
+    aspect: "pulls",
+    version: 22,
+    name: "maintainer-can-modify",
+    sql: migration0022,
+  },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
