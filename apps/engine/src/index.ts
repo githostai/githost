@@ -118,8 +118,15 @@ export class ContainerEgress extends WorkerEntrypoint<
             this.env.ContainerDomain.getByName(of.runnerId).saveDisk(),
           sleep: () => this.env.ContainerDomain.getByName(of.runnerId).kept(),
           elsewhere: AgentKeys.answeredElsewhere(this.env, this.env.CLAUDE_API),
-          hold: (session, held) =>
-            this.env.ContainerDomain.getByName(of.runnerId).hold(session, held),
+          hold: (session, held, plain, repoId) =>
+            this.env.ContainerDomain.getByName(of.runnerId).hold(
+              session,
+              held,
+              plain,
+              repoId,
+            ),
+          give: (session, key) =>
+            this.env.ContainerDomain.getByName(of.runnerId).give(session, key),
         });
       return await agentEgress(req, {
         of,
@@ -132,6 +139,8 @@ export class ContainerEgress extends WorkerEntrypoint<
         owe: async (used) => {
           await this.env.ContainerDomain.getByName(of.runnerId).owe(of, used);
         },
+        give: (session, key) =>
+          this.env.ContainerDomain.getByName(of.runnerId).give(session, key),
       });
     } catch (e) {
       return toHttpErrorResponse(e);
