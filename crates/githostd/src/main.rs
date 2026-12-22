@@ -540,7 +540,7 @@ fn run(home: PathBuf, in_container: bool) {
         // which sessions go on asking at, for the new one to bind.
         #[cfg(windows)]
         githostd::helper::close();
-        switch(&exe);
+        switch(&exe, r.installed());
     }
     // Taken off githost, it has said how to add this computer again: running it wouldn't.
     if !in_container && !r.was_removed() {
@@ -556,10 +556,12 @@ fn run(home: PathBuf, in_container: bool) {
 /// Windows can't run another program as the same process, so there this one starts it, with the same
 /// console, and waits for it, ending as it ends. Whatever runs it sees one program running throughout.
 /// A stop reaches both (the console's Ctrl-C goes to every process on it).
-fn switch(exe: &std::path::Path) -> ! {
+fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
     println!(
-        "githost-runner: another version is installed at {}; going on with it",
-        exe.display()
+        "{} Upgraded from {} to {}, and going on.",
+        githostd::util::clock(),
+        githostd::util::version(),
+        to.as_deref().unwrap_or("the version installed now"),
     );
     let mut c = std::process::Command::new(exe);
     c.args(std::env::args_os().skip(1));
@@ -623,6 +625,8 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                 std::process::exit(2);
             }
         }
+        #[cfg(unix)]
+        "held" => githostd::standing_by::say_held(&config::home(None, true)),
         #[cfg(unix)]
         "first-shell" => {
             let (Some(home), Some(shell)) = (home, shell) else {

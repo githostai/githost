@@ -205,6 +205,7 @@ export async function namesOf(
         login: r.owner + "/" + r.name,
         type: "Bot",
         owner: { login: r.owner, type: r.owner_type },
+        ...(r.stopped === 1 ? { stopped: true as const } : {}),
       });
       if (r.retired_at !== null) retired.add(r.id);
       if (typeof r.owner_deleted_at === "number") ownerDeleted.add(r.id);

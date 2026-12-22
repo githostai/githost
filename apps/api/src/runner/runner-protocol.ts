@@ -18,6 +18,7 @@
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
 //        workflows?: {refused: string | null}} → {stop, unknown}
 //        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        and held [login, …]: the agents its person's Stop holds there, until they let them go on
 //   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
 //        as githost reads one (lib's devcontainer.ts)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
@@ -772,6 +773,7 @@ async function codespace(call: ProtocolCall, who: Verified): Promise<Response> {
   return answer({
     codespace: {
       name: opened.name,
+      page: opened.page,
       login: opened.login,
       git: opened.git,
       repository:
@@ -1111,6 +1113,7 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
       ? {}
       : { stop_workflows: out.stop_workflows }),
     ...(out.standing_by === undefined ? {} : { standing_by: out.standing_by }),
+    ...(out.held === undefined ? {} : { held: out.held }),
   });
 }
 

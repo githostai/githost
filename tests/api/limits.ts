@@ -571,6 +571,7 @@ async function main() {
           {
             core: 100,
             graphql: null,
+            pages: null,
             writes_per_minute: 1,
             writes_per_hour: null,
           },

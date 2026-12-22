@@ -534,7 +534,12 @@ export async function listCommits(
   owner: string,
   name: string,
   q: CommitsQuery,
-): Promise<{ readonly items: unknown[]; readonly next: string | null }> {
+  /** Whether each commit's provenance names its accounts (1 call); without it, they're left unnamed. */
+  chains = true,
+): Promise<{
+  readonly items: ReturnType<typeof commitShape>[];
+  readonly next: string | null;
+}> {
   const { commits, next } = await walk(deps, owner, name, q);
   const [people, named] = await Promise.all([
     commitPeople(
@@ -544,10 +549,12 @@ export async function listCommits(
     ),
     namedByIds(
       deps.directory,
-      [...new Set(commits.flatMap((c) => chainIds(c.provenance)))].slice(
-        0,
-        MAX_LOOKUP,
-      ),
+      chains
+        ? [...new Set(commits.flatMap((c) => chainIds(c.provenance)))].slice(
+            0,
+            MAX_LOOKUP,
+          )
+        : [],
     ),
   ]);
   const links = linksOf(deps.origin, owner, name);

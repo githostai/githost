@@ -14,7 +14,7 @@ import ItemFields from "../../../../../../../../components/projects/ItemFields.a
 import Layout from "../../../../../../../../layouts/Layout.astro";
 import { after, failure } from "../../../../../../../../lib/collab-forms";
 import { issuePath, repoParam, repoPath } from "../../../../../../../../lib/format";
-import { itemFields, listed, postedOf, saveItemFields } from "../../../../../../../../lib/projects/item-fields";
+import { itemFields, listed, postedOf, saveItemFields, type Unsaved } from "../../../../../../../../lib/projects/item-fields";
 import { projectHref } from "../../../../../../../../lib/projects/project-lists";
 import { repoPage } from "../../../../../../../../lib/repo/page";
 
@@ -33,20 +33,24 @@ const here = `${issuePath(name, num)}/projects/${String(projectId)}/fields`;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(`${here}?item=${String(itemId)}`)}`, 303);
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
-const at = await itemFields(s, found.repoId, num, projectId, itemId);
+let at = await itemFields(s, found.repoId, num, projectId, itemId);
 if (at === undefined) return Astro.rewrite("/404");
 
 // Back to the issue or pull request it came from, on this repository only.
 const itemPaths = [`${repoPath(name)}/issues/${String(num)}`, `${repoPath(name)}/pull/${String(num)}`];
 const back = itemPaths.includes(get("back")) ? get("back") : issuePath(name, num);
 let refused: string | null = null;
+let unsaved: Unsaved | undefined;
 
 if (form !== undefined) {
   const { posted, was } = postedOf(form);
+  unsaved = { posted, was };
   try {
     const done = await saveItemFields(s, at, posted, was);
-    if ("bad" in done) refused = `Nothing was saved: ${done.bad}`;
-    else {
+    if ("bad" in done) {
+      refused = `Nothing was saved: ${done.bad}`;
+      at = done.now ?? at;
+    } else {
       const said = done.changed.length === 0 ? `Nothing changed in ${at.project.title}.` : `Set ${listed(done.changed)} in ${at.project.title}.`;
       return Astro.redirect(`${after(back, { done: said })}#side-projects`, 303);
     }
@@ -63,7 +67,7 @@ const pull = back.endsWith(`/pull/${String(num)}`);
       <Fragment slot="description">What <a href={back}>#{num}</a> holds in <a href={projectHref(at.project)}>{at.project.title}</a>. Saving sets it there for everyone, as you.</Fragment>
     </PageHeader>
     {refused !== null && <Flash variant="danger" title="Not saved." focus>{refused}</Flash>}
-    <ItemFields at={at} action={here} hidden={[["back", back], ["item", String(itemId)]]} />
+    <ItemFields at={at} action={here} hidden={[["back", back], ["item", String(itemId)]]} unsaved={unsaved} />
     <p><a href={back}>Back to #{num}</a></p>
   </div>
 </Layout>

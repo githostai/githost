@@ -1,45 +1,21 @@
 ---
 // Adding a webhook (githost#722), as GitHub's Add webhook. A refusal shows the form again with what was typed,
 // never the secret, and the Repo's reason beside its field. Added and on, it's pinged, and its page opens.
-import { HttpError } from "@githost/lib/http-error";
-import PageHeader from "../../../../../components/PageHeader.astro";
-import HookForm from "../../../../../components/hooks/HookForm.astro";
+import HookNew from "../../../../../components/hooks/HookNew.astro";
 import HooksFrame from "../../../../../components/hooks/HooksFrame.astro";
 import { viewerCan } from "../../../../../lib/can";
-import { repoParam, repoSettingsPath } from "../../../../../lib/format";
-import { hookRefusal, NEW_HOOK, readHookForm, type HookProblems } from "../../../../../lib/hooks-form";
+import { repoParam } from "../../../../../lib/format";
 import { repoPage } from "../../../../../lib/repo/page";
-import { addHook } from "../../../../../lib/repo/webhooks";
+import { repoHooks } from "../../../../../lib/repo/webhooks";
+import { hookFormPost } from "../../../../../lib/repo/webhooks-post";
 
-const { services } = Astro.locals;
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
-const name = found.detail.name;
-const shut = !viewerCan(found.detail, "hooks:admin");
-if (shut) Astro.response.status = 403;
-const list = repoSettingsPath(name, "hooks");
-const here = `${list}/new`;
-
-let typed = NEW_HOOK;
-let problems: HookProblems = {};
-if (Astro.request.method === "POST" && !shut) {
-  const read = readHookForm(await Astro.request.formData(), false);
-  typed = read.typed;
-  if ("problems" in read) problems = read.problems;
-  else {
-    try {
-      const hook = await addHook(services, found, read.write);
-      return Astro.redirect(`${list}/${String(hook.webhookId)}?did=added`, 303);
-    } catch (e) {
-      if (!(e instanceof HttpError) || e.status >= 500) throw e;
-      // The Repo answers someone it won't let manage hooks as if there were none.
-      problems = e.status === 404 ? { form: `This sign-in can't manage ${name}'s webhooks.` } : hookRefusal(e.message);
-    }
-  }
-  Astro.response.status = 422;
-}
+const of = repoHooks(Astro.locals.services, found);
+const form = viewerCan(found.detail, "hooks:admin") ? await hookFormPost(Astro, of, undefined) : undefined;
+if (form instanceof Response) return form;
+if (form === undefined) Astro.response.status = 403;
 ---
-<HooksFrame title="Add webhook" found={found} shut={shut}>
-  <PageHeader title="Add webhook" description={`githost will send a POST to this address for each event in ${name} you choose, with its details, as GitHub does.`} />
-  <HookForm action={here} typed={typed} problems={problems} hasSecret={false} changing={false} submit="Add webhook" cancel={list} />
+<HooksFrame title="Add webhook" found={found} shut={form === undefined}>
+  {form !== undefined && <HookNew of={of} {...form} />}
 </HooksFrame>

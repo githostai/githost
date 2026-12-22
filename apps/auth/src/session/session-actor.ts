@@ -64,6 +64,14 @@ interface SessionWaitsMessage {
   readonly attempt?: number | undefined;
 }
 
+/** Copy whether someone has stopped the agent into the directory (githost#200). `attempt`: failures before it. */
+interface SessionStopMarkMessage {
+  readonly type: "session/stop-mark";
+  readonly stopped: boolean;
+  readonly at: number;
+  readonly attempt?: number | undefined;
+}
+
 /** Wake a session that slept on its owner's Claude limit, now that it's reset; `attempt`: failures before it. */
 interface SessionWaitedMessage {
   readonly type: "session/waited";
@@ -170,6 +178,7 @@ type SessionMessage =
   | SessionLineMessage
   | SessionAsleepMessage
   | SessionWaitsMessage
+  | SessionStopMarkMessage
   | SessionStopMessage
   | SessionWaitedMessage
   | SessionMoveMessage
@@ -245,6 +254,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/waits": {
     kind: "must-not-be-lost",
     why: "Queued when why a message to the agent would wait changes (recompact, githost#200): only this tells its Inbox, which says it to whoever writes to the agent. Lost, writers are told a stale reason until the next change. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox keeps the newest by `at`, so a late repeat changes nothing.",
+    cost: 1,
+    // The message itself, or its successor queued.
+    rows: { read: 5, written: 5 },
+  },
+  "session/stop-mark": {
+    kind: "must-not-be-lost",
+    why: "Queued when someone stops the agent or starts it again (recompact, githost#200): only this copies it into the directory, which a comment that mentions the agent reads to say it won't be read yet. Lost, commenters are told a stale reason until the next stop or start. The receiver never throws: a write that may pass later queues its own successor with backoff. The directory keeps the newest by `at`, so a late repeat changes nothing.",
     cost: 1,
     // The message itself, or its successor queued.
     rows: { read: 5, written: 5 },
@@ -328,6 +344,8 @@ async function receiveSessionMessage(
       return await SessionOps.tellAsleep(access.context, message);
     case "session/waits":
       return await SessionOps.tellWaits(access.context, message);
+    case "session/stop-mark":
+      return await SessionOps.markStopped(access.context, message);
     case "session/stop":
       return await SessionOps.tellStop(access.context, message);
     case "session/waited":
@@ -354,6 +372,7 @@ export type {
   SessionLineMessage as LineMessage,
   SessionAsleepMessage as AsleepMessage,
   SessionWaitsMessage as WaitsMessage,
+  SessionStopMarkMessage as StopMarkMessage,
   SessionStopMessage as StopMessage,
   SessionUnheardMessage as UnheardMessage,
   SessionLinkMessage as LinkMessage,
