@@ -17913,6 +17913,18 @@ jobs:
   await check(
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
     async () => {
+      // Notifications was asked for early, before the checks since gave ada agents and pull requests
+      // that wait on her. Each adds a read the page makes once, however many wait, so it's asked again
+      // here: what it costs past this is growth.
+      const waits = "/notifications?view=all";
+      if (
+        pageChecks === undefined ||
+        forPages.includes("notifications/index.astro")
+      )
+        expect(
+          (await b.get(waits)).status === 200,
+          "Notifications, before there's more to show",
+        );
       // The worst case: more repositories than a page lists, many issues, a long pull request
       // timeline that notifies ada, a branch with a long history, then every URL again.
       for (let i = 0; i < 105; i++)

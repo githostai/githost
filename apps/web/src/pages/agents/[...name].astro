@@ -756,7 +756,7 @@ const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id ==
 const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login);
 // An app it has running, with the way to see it (program#474).
 const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live === undefined ? null : (runners.find((r) => r.id === live.runner && r.kind === "local")?.name ?? null), opens: codespace });
-const app = appSaid === null ? null : { line: appSaid.line, href: appSaid.opens ? itsMachine : null };
+const app = appSaid === null ? null : { line: appSaid.line, act: appSaid.act === null ? null : { text: appSaid.act, href: itsMachine } };
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
 // that status in gray under them; the stream after it leaves out what the card shows.
 const on = a === null || a.stream === null ? null : (() => {
