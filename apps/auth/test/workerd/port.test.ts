@@ -336,6 +336,8 @@ async function ownCodespace(
         retentionMinutes: 60,
         standingBy: false,
         key: null,
+        madeWith: "signed-in",
+        madeWithId: null,
       },
       Date.now(),
     );

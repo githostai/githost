@@ -205,7 +205,7 @@ export default function MachineShell({
         hidden={onRun && run !== undefined}
       >
         {inSession
-          ? `This is ${short} at work. What you type is its next turn, and closing this leaves it running.`
+          ? `This is ${short}'s own session. What you type is its next message, and closing this doesn't stop it.`
           : isOwn(whose)
             ? "Commands here run in your codespace. They go on when you close this page."
             : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
