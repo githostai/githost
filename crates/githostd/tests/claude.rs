@@ -890,6 +890,8 @@ const CLAUDES: &[&str] = &[
     ".local/state/claude",
     "Library/Caches/claude-cli-nodejs",
     "Applications/Claude Code URL Handler.app",
+    // The Linux desktop's own cache, which any program that asks for one of its settings makes.
+    ".cache/dconf",
 ];
 
 /// A person's computer, with Claude Code as its own installer puts it there, and its updater on: their

@@ -14,6 +14,7 @@ export {
 } from "@githost/auth/proposal-defaults";
 export {
   AGENTS_FILE,
+  filesIn,
   LEAD_ROLE,
   ROLE_FILES,
   titleFrom,

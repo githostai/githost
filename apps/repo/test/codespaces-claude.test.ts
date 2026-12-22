@@ -151,7 +151,10 @@ describe("the runtime credential", () => {
       await call(p.name, token, "POST", "/claude/kept", { agentId: AGENT });
     expect((await kept(await claim(p.id))).body).toEqual({ kept: false });
     await p.set("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-made-up");
-    expect((await kept(await claim(p.id))).body).toEqual({ kept: true });
+    expect((await kept(await claim(p.id))).body).toEqual({
+      kept: true,
+      name: "CLAUDE_CODE_OAUTH_TOKEN",
+    });
     // Another account's claim, or api's, isn't for it; nor is auth's for anything that answers a box.
     expect([401, 403]).toContain((await kept(await claim(fresh()))).status);
     expect([401, 403]).toContain((await kept(await api())).status);
