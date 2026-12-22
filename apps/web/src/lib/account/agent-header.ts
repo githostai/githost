@@ -3,6 +3,7 @@
 import { agentPath, ownCodespacePath, sessionsPath } from "../format.ts";
 import { PROFILE_TABS } from "../nav.ts";
 import * as Ending from "@githost/auth/ending";
+import { onMachine } from "@githost/auth/machine";
 import type * as Session from "@githost/auth/session";
 import type { AgentSession, Budget, Runner } from "../sessions";
 import {
@@ -134,6 +135,8 @@ function waking(
   sentAt: number | null,
 ): AgentState | null {
   if (live === undefined || live.state !== "asleep") return null;
+  // On a person's own machine with no runner, nothing githost does wakes it: what's sent waits there.
+  if (onMachine(live.runner)) return null;
   // A message sent to it since it fell asleep wakes it, whether or not the wake is recorded yet: right
   // after you've written to it, it never reads as done for now.
   const wokenAt =

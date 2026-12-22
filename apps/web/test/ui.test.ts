@@ -715,6 +715,7 @@ void describe("server rendering", () => {
       })
     ).text();
     assert.match(page, /Quotes and escapes/);
+    assert.match(page, /before version 2 was restored/);
     assert.match(page, />\s*quoting\s*</);
     assert.doesNotMatch(page, /(?:"|&quot;|&#34;)color(?:"|&quot;|&#34;):/);
   });
