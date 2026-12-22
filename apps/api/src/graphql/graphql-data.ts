@@ -103,8 +103,11 @@ interface GraphqlReactorsRead {
   readonly answer: Promise<Named<Issues.Reactors>>;
 }
 
-/** A link's issue; null for one the caller can't open, or `unread` past what one request reads. */
-type GraphqlLinkRead = GraphqlLinked | "unread" | null;
+/**
+ * A link's issue; null for one the caller can't open, `unread` past what one request reads, or `silent` where
+ * its repository didn't answer.
+ */
+type GraphqlLinkRead = GraphqlLinked | "unread" | "silent" | null;
 
 /** A link to read: an issue elsewhere, and for a parent the sub-issue its end must list. */
 interface GraphqlLink {
@@ -891,11 +894,12 @@ class GraphqlData {
       readonly read: () => Promise<void>;
     }[] = [];
     /** One whose repository doesn't answer isn't read, and the rest of the request is as it was (githost#787). */
+    const silent = new Set<string>();
     const unread =
       (keys: readonly string[]) =>
       (error: unknown): void => {
         if (!isUnanswered(error)) throw error;
-        for (const key of keys) asked.delete(key);
+        for (const key of keys) silent.add(key);
       };
     const numbers = new Map<number, number[]>();
     for (const { to, parentOf } of links)
@@ -976,6 +980,7 @@ class GraphqlData {
       const scope = this.reached.get(l.to.repoId);
       const issue = found.get(keyOf(l));
       if (scope !== undefined && issue !== undefined) return { scope, issue };
+      if (scope !== undefined && silent.has(keyOf(l))) return "silent";
       // Not read: past the request's calls or repositories, and not in one it already couldn't open.
       const hidden = this.othersAsked.has(l.to.repoId) && scope === undefined;
       return asked.has(keyOf(l)) || hidden ? null : "unread";

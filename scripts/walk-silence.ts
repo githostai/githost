@@ -130,6 +130,39 @@ export default async function walk(w: Walk): Promise<void> {
     "GraphQL names it to a reader",
     view.text.includes(`${SILENT} isn't answering`),
   );
+  // gh itself (docs/api/gh.md, "Local"): what it prints, and how it ends.
+  const gh = (...args: string[]): Promise<string> =>
+    new Promise((done) => {
+      execFile(
+        "gh",
+        args,
+        {
+          timeout: 90_000,
+          env: {
+            ...process.env,
+            GH_HOST: "github.localhost",
+            GH_TOKEN: token,
+            GH_ENTERPRISE_TOKEN: token,
+            HTTP_PROXY: base,
+            HTTPS_PROXY: base,
+            NO_PROXY: "",
+            GH_TELEMETRY: "false",
+            GH_NO_UPDATE_NOTIFIER: "1",
+            GH_PROMPT_DISABLED: "1",
+          },
+        },
+        (error, out, stderr) =>
+          done((error === null ? "ok: " : "failed: ") + out + stderr),
+      );
+    });
+  const number = String(issue.number);
+  const ghView = await gh("issue", "view", number, "--repo", SILENT);
+  console.log(`SAID gh issue view: ${ghView}`);
+  check(
+    "gh names it to a reader",
+    ghView.includes(`${SILENT} isn't answering`),
+    ghView,
+  );
   const cloned = await new Promise<string>((done) => {
     execFile(
       "git",
@@ -224,6 +257,16 @@ export default async function walk(w: Walk): Promise<void> {
   console.log(
     `SAID by GraphQL it's there ${String(await there("By gh"))} time(s)`,
   );
+  silence(repo);
+  const said = gh("issue", "comment", number, "-R", SILENT, "-b", "From gh");
+  await new Promise((r) => setTimeout(r, 45_000));
+  silence();
+  console.log(`SAID gh issue comment: ${await said}`);
+  const once = await gh(
+    ...["issue", "comment", number, "-R", SILENT, "-b", "From gh"],
+  );
+  console.log(`SAID gh issue comment, again: ${once}`);
+  check("by gh, sent again, it's there once", (await there("From gh")) === 1);
   const back = say("a reader, once it answers", await ask(at, { token }));
   check("it answers again", back.status === 200);
   await page.goto(`${base}/${SILENT}`);
