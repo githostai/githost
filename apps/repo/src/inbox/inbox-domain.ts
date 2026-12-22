@@ -1351,8 +1351,17 @@ class InboxDomain extends DurableObject<Env> {
           if (viewingUntil !== undefined)
             PushOps.viewing(context, held, viewingUntil, now);
         });
-        const answer: Inbox.CountAnswer = {
+        const [key] = held;
+        const line =
+          key === undefined || keys.length > 1
+            ? undefined
+            : ThreadsSql.selectByKey(sql, key);
+        const answer: Inbox.SubjectsReadAnswer = {
           unread: ThreadsSql.countUnread(sql, access.scope),
+          thread:
+            line === undefined || line.unread !== 0 || line.done !== 0
+              ? null
+              : line.threadId,
           ...withheldBy(access.scope),
         };
         return json(answer);

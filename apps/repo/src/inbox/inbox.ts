@@ -441,6 +441,15 @@ interface CountAnswer extends Withheld {
   readonly unread: number;
 }
 
+/** What `POST /subjects/read` leaves, and for one subject the line it read. */
+interface SubjectsReadAnswer extends CountAnswer {
+  /**
+   * The one subject's thread, now read, so its reader can mark it unread again; null for none, one
+   * marked done, one still unread (`asOf`), or several subjects named.
+   */
+  readonly thread: number | null;
+}
+
 /** Mark read: everything up to `lastReadAt`, optionally in one repository. */
 interface ReadBody {
   readonly lastReadAt: number;
@@ -1082,6 +1091,7 @@ export type {
   ThreadsQuery,
   ThreadsAnswer,
   CountAnswer,
+  SubjectsReadAnswer,
   ReadBody,
   SubjectsReadBody,
   Taken,

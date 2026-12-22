@@ -3808,6 +3808,8 @@ describe("threads: settling, counts and reads", () => {
         subjects: [{ repoId: REPOS.personRepo, type: "Issue", number: 4 }],
         asOf,
       });
+    // Nothing of it here yet: no line to put back.
+    expect(await look(drawn)).toEqual({ unread: 0, thread: null });
     // On the page, though it reaches the Inbox after it was drawn.
     await deliver(name, comments(1, drawn - 1_000));
     expect(await look(drawn)).toMatchObject({ unread: 0 });
@@ -3817,9 +3819,18 @@ describe("threads: settling, counts and reads", () => {
     await deliver(name, comments(2, drawn + 1_000));
     await look(drawn);
     await settle(name);
-    expect(await look(drawn)).toMatchObject({ unread: 1 });
+    expect(await look(drawn)).toEqual({ unread: 1, thread: null });
     expect(await unread(name, "stranger")).toBe(1);
-    expect(await look(drawn + 1_000)).toMatchObject({ unread: 0 });
+    // Read, it says which line that was, for marking it unread again.
+    const id = (await threadsOf(name, "stranger")).threads[0]?.threadId;
+    expect(await look(drawn + 1_000)).toEqual({ unread: 0, thread: id });
+    await ok(
+      name,
+      "POST",
+      "/threads/" + String(id) + "/unread",
+      as("stranger"),
+    );
+    expect(await unread(name, "stranger")).toBe(1);
   });
 
   it("quotes each comment by its author, takes back one deleted unheard, and forgets words once heard", async () => {
