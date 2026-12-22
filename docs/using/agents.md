@@ -555,6 +555,12 @@ credential, its settings, and what `~/.claude.json` holds about the agents' fold
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
 kept what you want.
 
+**Only what's in a repository is saved.** `leave` names files it finds that aren't in one, such as notes an agent
+kept beside its clone, and files over 50 MiB. Files that git ignores aren't saved either. So githost-runner never
+deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
+want. When the disk is nearly full, githost-runner starts no agent, and names the largest
+of those folders in its terminal.
+
 Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, uninstall
 githost-runner under **Settings › Apps › Installed apps**, which deletes its folder and takes it out of your PATH.
 
