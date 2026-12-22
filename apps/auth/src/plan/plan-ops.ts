@@ -96,16 +96,14 @@ function currentPlan(
 
 /**
  * Record the plan the payer was given on its stream (`account/plan`; null: none, so the default), in
- * the stretch that constructs it or changes its plan. Its Tenant works its limits out from that and
- * PLANS. The limits go too, unread but for 51's Tenant, until the release after 51 is everywhere (githost#369).
+ * the stretch that constructs it or changes its plan. Its Tenant works its limits out from that and PLANS.
  * Nothing when plans are off or the account is an agent (its owner pays).
  * Answers the fact's seq, or null.
  */
 function recordLimits(context: Account.Context, now: number): number | null {
   const { entity, sql } = context;
   if (entity.type === "Bot") return null;
-  const plans = PlanConfig.plansOf(context.env);
-  if (plans === undefined) return null;
+  if (PlanConfig.plansOf(context.env) === undefined) return null;
   const assigned =
     PlanSql.selectAssignment(sql, entity.accountId)?.plan ?? null;
   return StreamOps.record(
@@ -114,7 +112,6 @@ function recordLimits(context: Account.Context, now: number): number | null {
       type: "account/plan",
       accountId: entity.accountId,
       assigned,
-      limits: PlanConfig.tenantLimits(plans, assigned, payerOf(context)),
     },
     now,
   );
