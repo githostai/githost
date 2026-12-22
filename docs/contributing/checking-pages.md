@@ -14,6 +14,7 @@ run and leaving out the ones at work.
 | -------------------------------------------- | ----------------------------------------------- |
 | Take pictures of pages, with a team in place | `node scripts/look.ts /agents /harbor/host`     |
 | Click through one with your own steps        | `node scripts/look.ts --walk <file.ts>`         |
+| Do that on githost.ai                        | `node scripts/live.ts <file.ts>`                |
 | Use it yourself                              | `pnpm demo:team <folder>`, then sign in as mara |
 | Check its layout                             | `pnpm ui:rule --paths /agents`                  |
 | Check its accessibility and its subrequests  | `pnpm test:web`                                 |
@@ -44,6 +45,39 @@ moved still makes a picture, of whatever is at its old address, so look at each 
 **Two variables name a browser to connect to,** for a machine where the scripts can't start one. `$PROGRAM_BROWSER` is the
 DevTools address of a running Chrome, such as one started with `--remote-debugging-port`. `$PROGRAM_WEBKIT` is the address of
 a Playwright WebKit server.
+
+## Walking a deployed githost
+
+Some things show only on githost.ai: what a deploy did, an agent on githost's own machine, a page with a
+real account's work on it. `scripts/live.ts` runs your walk there, signed in. Use the made-up team whenever it will do.
+
+```sh
+GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> <walk.ts>
+```
+
+A walk is the module `look.ts --walk` takes, with `step` to say what it's doing and `api` for the REST API. The script's
+header has an example. It does the parts that went wrong when everybody wrote their own:
+
+- **It signs out and checks that it did,** when the walk fails, times out or is killed too. Walks written by hand had left 18
+  browsers signed in. Closing a browser doesn't end its sign-in. The check uses the old cookie, since a browser
+  that has only lost its cookie also looks signed out.
+- **It prints no secret.** An error from Playwright or `fetch` quotes the request it was making, with its cookie, so a failure
+  is told as the step, the page, its status and the walk's line. What a walk prints is masked for the secrets the script
+  knows. One that only your walk has, or one in a picture, is yours to keep out.
+- **It makes the test account's token, for a day, and ends only that one.** The call that ends all of an account's tokens
+  cuts off everybody else's walk.
+
+If it says `FAIL NOT signed out`, end that browser by hand, on Settings › Sign-in methods.
+
+**What isn't yours to touch.** githost.ai holds real people's work, and a walk there is a guest.
+
+- **Walk as a test account** (a [stand-in](../api/auth.md#a-stand-in)) wherever one will do. Use a real person's account only when they've said so,
+  for what only they can see.
+- **On a real person's account, never open their Home, Notifications, issues or changelog,** by page or by script, or an issue
+  or pull request that wasn't made for the walk. Opening one marks it as seen, and they'd never learn it was new. The script
+  refuses the first four, but it can't tell whose issue it is.
+- **Work only in repositories, agents and issues you made for the walk,** and delete them when you've written down what you saw.
+- **Before you start an agent, look at what pays for it.** A start can be billed to an API key saved on the account.
 
 ## What the checks are for
 
