@@ -162,7 +162,11 @@ void test("what somebody wrote to it shows as they wrote it, and githost's own r
 });
 
 void test("a file outside its folder isn't gone to, since the files here can't open it", () => {
-  for (const path of ["/srv/agent/tmp/phone.png", "C:\\tmp\\phone.png"]) {
+  const elsewhere = [
+    "/home/agent/tmp/phone.png", // paths-ok: made up
+    "C:\\tmp\\phone.png",
+  ];
+  for (const path of elsewhere) {
     const f = new Follower();
     const writing = { id: "e", tool: "Write", path, since: 2 };
     assert.deepEqual(f.hear({ now: { writing } }).sights, []);
