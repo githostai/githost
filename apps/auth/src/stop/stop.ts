@@ -62,7 +62,11 @@ const MAX_WHY = 500;
 
 /** GET /stop/standing's answer: may this agent use its saved keys now, as its own account has it. */
 type StopKeyStanding =
-  | { readonly may: true }
+  | {
+      readonly may: true;
+      /** Its owner, whose Tenant is its home: whom an account's keys object asks about it (githost#757). */
+      readonly homeId: number;
+    }
   | {
       readonly may: false;
       /** `agent`: revoked or retired. `stopped`: stopped, until it's started again. */

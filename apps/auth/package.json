@@ -14,6 +14,8 @@
     "./claude-client": "./src/claude/claude-client.ts",
     "./codespaces-client": "./src/codespaces/codespaces-client.ts",
     "./join": "./src/join/join.ts",
+    "./left": "./src/left/left.ts",
+    "./left-client": "./src/left/left-client.ts",
     "./join-client": "./src/join/join-client.ts",
     "./runner": "./src/runner/runner.ts",
     "./session": "./src/session/session.ts",

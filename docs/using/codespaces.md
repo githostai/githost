@@ -41,7 +41,11 @@ The form asks for:
 
 - **Repository and branch.** The repository is cloned and that branch checked out. A terminal you open before it's
   there waits for it, and opens in its folder. Press Enter for a shell without waiting: it moves there once the
-  repository is cloned, unless you've gone to another folder.
+  repository is cloned, unless you've gone to another folder. Your files come first, so you can work within seconds.
+  The repository's older history follows, and the page says so until it's all there. You can commit meanwhile, and
+  amend or revert the newest commit. Until the rest is there, `git log` and merges stop short, and reverting an older
+  commit can delete files. Your agents and the repository's setup wait for the history. If it can't be brought, they
+  go on without it, and the page has the command that brings it.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
   commands run once, when the codespace is made. For a fork, or a repository that isn't yours or an
   organization's you're a member of, this is off until you tick it. `gh codespace create` skips the setup there,
@@ -51,6 +55,7 @@ The form asks for:
   (see [Limits](limits.md)).
 - **How many.** Up to 20 in one go. Each gets a number after its name, so no two of yours share one: the first
   on harbor is `harbor-1`, ten at once are `harbor-1` to `harbor-10`, and the next one after those is `harbor-11`.
+  `gh codespace create -d "low tide"` makes one, called exactly that.
 - **Let agents work here.** It opens at Claude's sign-in, and once you've signed in, it stands by for your
   agents. You can do this later too.
 
@@ -96,7 +101,7 @@ to sleep or delete them together.
 
 A codespace sleeps after 30 quiet minutes, counted once you've stopped using it and its agents have finished.
 An agent that left an app running for you to see can stay up half an hour first, and one waiting for a build
-or a test run, two hours. Everything on its disk is there when you open it again. Opening its page is what starts it, so it uses
+or a test run, two hours. A build that takes longer is stopped, and the agent is woken once to hear so. Everything on its disk is there when you open it again. Opening its page is what starts it, so it uses
 machine time from then until it sleeps again. One that sleeps for 30 days is deleted, and
 githost tells you before. Its settings change both, as well as its name and size.
 
@@ -119,6 +124,10 @@ A codespace's page is yours: your files, your changes and your terminals. The ag
 top. Each works in a folder of its own, apart from your files. Choose one to open its place:
 its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
 next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
+
+**When you retire an agent,** what it hadn't pushed goes to a branch of its repository whose name begins with `ended/`,
+and its folder stays on the codespace's disk until you delete it. The codespace's settings list these folders, with the
+files found that are saved nowhere else. If the codespace is asleep, the work is saved the next time it starts.
 
 ## Apps you run there
 
@@ -179,10 +188,12 @@ codespace on a public repository.
 list, your codespace on that repository stops opening for you. That happens at once if you lose the
 repository, and within the hour otherwise. Its agents stop too, whoever pays for it. Your codespaces page
 shows it as **Access ended**, with nothing that would open it. What you hadn't pushed is saved to the
-repository, for its owners, on a branch under `ended/<your login>/`, and the page names it: commits on every branch,
+repository, for its owners, on a branch under `ended/<your login>/`, and the page names it. Its owners get a
+notification that links to the branch. It holds commits on every branch,
 changes you hadn't committed, and stashes, but not files git ignores or files outside a clone. Work in a clone githost
 can't push to for you, such as a repository you can't write to or a remote elsewhere, isn't saved, and the page
-says which. Given access again within 7 days, you find it as you left it. After that it's deleted. If the save
+says which. Given access again within 7 days, you find it as you left it: at once when you're
+given a role on the repository again, and within a day otherwise. After that it's deleted. If the save
 fails, githost keeps trying and keeps the codespace meanwhile, for up to about 30 days after your access ended.
 
 **An organization's owners** see the codespaces on its private and internal repositories in the same

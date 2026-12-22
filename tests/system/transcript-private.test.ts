@@ -359,6 +359,16 @@ void describe("an agent's transcript, read from outside its chain", () => {
       },
     );
     strictEqual(put.status, 200, await put.text());
+    // What a subagent of its did, under a call named as the sweep below fills a parameter it doesn't know.
+    const did1 = await fetch(
+      `${base}/api/runner/sessions/${session}/transcript/subagents/1?state=finished`,
+      {
+        method: "PUT",
+        headers: { Authorization: "Bearer " + runnerToken },
+        body: transcriptText(),
+      },
+    );
+    strictEqual(did1.status, 200, await did1.text());
 
     // The agent acts in the public repository, so its pages link to the session.
     const issue = await did(asAgent(), "POST", `/api/v3/repos/${REPO}/issues`, {
@@ -419,14 +429,20 @@ void describe("an agent's transcript, read from outside its chain", () => {
   });
 
   void it("is read by the chain: the owner and the agent, on REST, the page and the download", async () => {
-    const page = `/api/v3/users/${AGENT_PATH}/sessions/${session}/transcript?offset=0`;
-    for (const who of [asSam(), asAgent()]) {
-      const r = await ask(who, page);
-      strictEqual(r.status, 200, `${who.name}: ${r.text.slice(0, 300)}`);
-      // Every part is stored, so that nobody else finding the marker says something.
-      for (const part of ["told", "thought", "said", "ran", "result"])
-        ok(r.text.includes(`${MARK}-${part}`), `${who.name}: ${part}`);
-    }
+    const of = `/api/v3/users/${AGENT_PATH}/sessions/${session}/transcript`;
+    for (const page of [`${of}?offset=0`, `${of}/subagents/1`])
+      for (const who of [asSam(), asAgent()]) {
+        const r = await ask(who, page);
+        strictEqual(r.status, 200, `${who.name}: ${r.text.slice(0, 300)}`);
+        // Every part is stored, so that nobody else finding the marker says something.
+        for (const part of ["told", "thought", "said", "ran", "result"])
+          ok(r.text.includes(`${MARK}-${part}`), `${who.name}: ${part}`);
+      }
+    const inPage = await ask(
+      { name: OWNER, token: null, cookie: sam.session },
+      `/-/read/subagent?agent=${AGENT_PATH}&session=${session}&call=1`,
+    );
+    ok(inPage.text.includes(`${MARK}-said`), inPage.text.slice(0, 300));
     const shown = await ask(
       { name: OWNER, token: null, cookie: sam.session },
       `/agents/${AGENT}/sessions/${session}`,
@@ -466,6 +482,10 @@ void describe("an agent's transcript, read from outside its chain", () => {
           `/api/v3/users/${AGENT_PATH}/sessions/${id}/transcript?offset=0`,
         (id: string) =>
           `/api/v3/users/${AGENT_PATH}/sessions/${id}/transcript.jsonl`,
+        (id: string) =>
+          `/api/v3/users/${AGENT_PATH}/sessions/${id}/transcript/subagents/1`,
+        (id: string) =>
+          `/-/read/subagent?agent=${AGENT_PATH}&session=${id}&call=1`,
         (id: string) => `/-/read/transcript?agent=${AGENT_PATH}&session=${id}`,
         // The session itself (its state, goal and cause, none of the transcript) is its owner's to
         // see with any credential, and no one else's.
@@ -792,6 +812,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
       `/${REPO}/issues/1`,
       `/search?q=scribe`,
       `/-/read/transcript?agent=${AGENT_PATH}&session=${session}&from=0`,
+      `/-/read/subagent?agent=${AGENT_PATH}&session=${session}&call=1`,
       `/-/read/session?agent=${AGENT_PATH}&session=${session}`,
       `/-/read/activity/${AGENT}`,
       `/-/read/events`,

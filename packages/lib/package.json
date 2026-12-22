@@ -40,6 +40,7 @@
     "./limits": "./src/limits.ts",
     "./route-table": "./src/route-table.ts",
     "./rows-declared": "./src/rows-declared.ts",
+    "./answer-within": "./src/answer-within.ts",
     "./domain-fetch": "./src/domain-fetch.ts",
     "./domain-fetch-stream": "./src/domain-fetch-stream.ts",
     "./object-name": "./src/object-name.ts",

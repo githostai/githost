@@ -689,3 +689,41 @@ void test("what Claude Code writes itself on opening a cut-off conversation isn'
     ["API Error: 500", "No response requested."],
   );
 });
+
+void test("what a subagent did reads as a conversation, and says what was left out of it", () => {
+  const { rows } = parse(
+    [
+      { type: "user", message: { content: "Look for the tables." } },
+      { type: "githost", left_out: 3 * 1024 * 1024 },
+      {
+        type: "assistant",
+        message: { content: [{ type: "text", text: "Found." }] },
+      },
+      {
+        type: "assistant",
+        message: {
+          content: [
+            {
+              type: "tool_use",
+              id: "toolu_1",
+              name: "SubagentHandback",
+              input: { message: "They're in **src/tides**." },
+            },
+          ],
+        },
+      },
+    ]
+      .map((o) => `${line(o)}\n`)
+      .join(""),
+  );
+  assert.deepEqual(
+    rows.map((r) => ("text" in r ? [r.kind, r.text] : [r.kind])),
+    [
+      ["told", "Look for the tables."],
+      ["note", "This is too long to keep whole: 3.0 MB is left out here."],
+      ["said", "Found."],
+      // Its answer to whoever started it, which it gives with a call.
+      ["said", "They're in **src/tides**."],
+    ],
+  );
+});

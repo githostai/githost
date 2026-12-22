@@ -16,6 +16,7 @@ import {
 } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
+import type * as Keys from "../../keys/keys.ts";
 import * as KeysClient from "../../keys/keys-client.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -85,6 +86,11 @@ function agentKeys(
   return {
     repoIds: repoIds.slice(0, MAX_AGENT_KEYS),
     more: repoIds.length > MAX_AGENT_KEYS,
+    accountIds: ReachSql.selectAgentKeyAccounts(
+      context.sql,
+      accountId,
+      MAX_AGENT_KEYS,
+    ),
     below: ReachSql.hasAgentKeysBelow(context.sql, accountId),
   };
 }
@@ -266,7 +272,7 @@ function mayManage(
 
 async function homeKeyGrant(
   context: Tenant.Context,
-  q: Reach.KeyQuery,
+  q: Pick<Reach.KeyQuery, "accountId" | "homeId">,
 ): Promise<Reach.KeyGrant> {
   if (q.homeId === context.entity.tenantId)
     return keyGrant(context, q.accountId);
@@ -285,6 +291,68 @@ async function homeKeyGrant(
       return { may: false, why: "agent" };
     throw error;
   }
+}
+
+/**
+ * `GET /reach/account-key-standing`, at the Tenant of the person or organization whose keys they are (1 when the
+ * agent's home is another). `own`: a key given to the agent by name is its to use, while it answers to this person, or
+ * is this organization's. `there`: one given to the repository it works in is, while that's still the organization's
+ * and the agent may write there, whoever's agent it is.
+ */
+async function accountKeyStanding(
+  context: Tenant.Context,
+  q: Reach.AccountKeyQuery,
+): Promise<Keys.Stands> {
+  const held = await homeKeyGrant(context, q);
+  if (!held.may) return held;
+  const { sql, entity } = context;
+  const { tenantId } = entity;
+  // Read after the call: the mark, and the roles below, as they are now.
+  if (entity.deletion !== undefined) return { may: false, why: "repository" };
+  const { repoId } = q;
+  const rank =
+    repoId === null || DirectorySql.selectRepo(sql, repoId) === undefined
+      ? 0
+      : ReachSql.chainRankOn(sql, repoId, [q.accountId, ...held.chain], {
+          public: false,
+          direct: true,
+        });
+  return {
+    ...held,
+    own:
+      entity.kind === "User"
+        ? held.chain.includes(tenantId)
+        : q.homeId === tenantId,
+    there: entity.kind === "Organization" && rank >= ReachSql.rankOf("write"),
+  };
+}
+
+/** `POST /reach/account-keys-admit`, at the agents' home: whether each may act, and the account noted for those. */
+function admitAccountKeys(
+  context: Tenant.Context,
+  { accountId, agentIds }: Reach.AccountKeysAdmit,
+): readonly Reach.AccountKeysAdmitted[] {
+  return agentIds.map((agentId) => {
+    // One of another home has no standing here, so it's refused; an account's row alone names an agent.
+    const agent = DirectorySql.selectAccount(context.sql, agentId);
+    const grant: Reach.KeyGrant =
+      agent?.ownerId === context.entity.tenantId
+        ? keyGrant(context, agentId)
+        : { may: false, why: "agent" };
+    if (grant.may)
+      ReachSql.insertAgentKeyAccount(context.sql, agentId, accountId);
+    return { agentId, grant };
+  });
+}
+
+/** `PUT /reach/agent-key-names`, at the agents' home: how each key stands now, for a page to name (0038). */
+function nameAgentKeys(
+  context: Tenant.Context,
+  { scope, keys }: Reach.AgentKeyNames,
+): void {
+  for (const key of keys)
+    if (DirectorySql.selectAccount(context.sql, key.agentId)?.kind === "Bot")
+      ReachSql.putAgentKeyName(context.sql, scope, key);
 }
 
 /** `GET /reach/key-standing`, at the repository's payer's: both halves (1 when its home is another). */
@@ -338,6 +406,9 @@ function keySaver(
 }
 
 export {
+  accountKeyStanding,
+  admitAccountKeys,
+  nameAgentKeys,
   agentKeyUses,
   keysBy,
   agentKeys,

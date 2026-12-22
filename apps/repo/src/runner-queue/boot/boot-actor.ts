@@ -308,7 +308,9 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     return;
   }
   if (answer.kind === "up" && !ending)
-    await MachineOps.noteAsked(context, after);
+    await (answer.stays === true
+      ? MachineOps.noteStays(context, after)
+      : MachineOps.noteAsked(context, after));
   storage.transactionSync(() => {
     if (!JobsSql.anyOpen(sql) && !wanted(context) && !keeping(context)) return;
     BootSql.recordAnswer(sql, answer.error);

@@ -120,6 +120,7 @@ async function receiveSend(context: Ctx.Context): Promise<void> {
         sha: k.sha ?? null,
         result: k.result ?? null,
         notes: k.notes ?? [],
+        ...(k.download === undefined ? {} : { download: k.download }),
       })) ?? null,
   }));
   // As many as fit a batch, at least one: the rest are the next send's.

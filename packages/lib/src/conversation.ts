@@ -116,14 +116,16 @@ function partOf(b: unknown): object | undefined {
 
 /**
  * The plugin's own line, where part of a conversation stayed on the computer or was sent later; or
- * githost-runner's (`back`), where the machine came back on an older save.
+ * githost-runner's: where the machine came back on an older save (`back`), or how much of a subagent's long
+ * conversation is left out there (`left_out`, bytes).
  */
 function noteOf(line: Readonly<Record<string, unknown>>): object | undefined {
-  const { type, late, kept, note, back } = line;
+  const { type, late, kept, note, back, left_out } = line;
   if (typeof late === "string")
     return typeof kept === "number" ? { type, late, kept } : { type, late };
   if (typeof kept === "string") return { type, kept };
   if (typeof back === "string") return { type, back };
+  if (typeof left_out === "number") return { type, left_out };
   return typeof note === "string" ? { type, note } : undefined;
 }
 

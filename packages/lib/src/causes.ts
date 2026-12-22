@@ -136,6 +136,11 @@ const CAUSE_TABLE = {
    * isn't woken to ask again. Nothing it did failed: a message starts a turn, whose end asks.
    */
   "goal-unasked": { ...waits, messageWakes: true },
+  /**
+   * A command it left running after its turn was stopped, having had as long as one may, and again after githost
+   * woke it to say so (COMMAND_STOPPED). It was waiting for that command to end, so nothing else would wake it.
+   */
+  "command-stopped": { ...waits, messageWakes: true },
   /** Its machine refused to wake it, for a reason none of the above names. */
   "wake-refused": failed,
   /** Its start failed, for a reason none of the above names. */
@@ -262,6 +267,14 @@ function waitWords(cause: string, on?: string): string | undefined {
 const GOAL_UNASKED =
   "githost couldn't be asked about its goal as its last turn ended";
 
+/**
+ * How a runner's queue says a session slept with a command it had left running, which was stopped with it for having
+ * had as long as one may (githost/program#474). githostd reads these words, and tells the agent which command it was
+ * (crates/githostd/src/runner.rs COMMAND_STOPPED).
+ */
+const COMMAND_STOPPED =
+  "a command it left running was stopped, having had as long as one may";
+
 /** Why an agent isn't reading what's addressed to it, as `send` says it: a cause, and what follows its name. */
 interface AgentWaits {
   readonly why: "stopped" | "retired" | "revoked";
@@ -299,6 +312,7 @@ export type {
 };
 export {
   CAUSES,
+  COMMAND_STOPPED,
   GOAL_UNASKED,
   agentWaits,
   QUESTION_OPEN,

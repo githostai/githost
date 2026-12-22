@@ -2,6 +2,7 @@
 // left in it, and kept as they type.
 import * as Box from "./box-draft";
 import { WRITTEN } from "./live-page";
+import { newSendId, SEND_ID } from "./sent";
 
 type Field = HTMLTextAreaElement | HTMLInputElement;
 
@@ -26,6 +27,8 @@ export function keepBoxes(store: Storage, login: string): void {
   // pages/-/edit-conflict.astro): what was sent is still being sent, until it's let go there.
   const answering = document.querySelector("[data-kept]");
   if (answering === null) Box.sweep(store, login, justDone());
+  const renewed = answering?.getAttribute("data-send-id") ?? "";
+  if (renewed !== "") Box.renew(store, login, renewed);
   for (const a of answering?.querySelectorAll("[data-keep-cancel]") ?? [])
     a.addEventListener("click", () => {
       Box.sweep(store, login, true);
@@ -40,6 +43,9 @@ export function keepBoxes(store: Storage, login: string): void {
     const was = box.form?.querySelector<HTMLInputElement>(
       `input[type="hidden"][name="${box.name}_was"]`,
     );
+    const id = box.form?.querySelector<HTMLInputElement>(
+      `input[type="hidden"][name="${SEND_ID}"]`,
+    );
     let from = lf(box.defaultValue);
     const save = (sent = false): void => {
       try {
@@ -50,6 +56,7 @@ export function keepBoxes(store: Storage, login: string): void {
             text: box.value,
             from,
             choice: answers(box).find((a) => a.checked)?.value ?? "",
+            id: id?.value,
             sent,
           });
       } catch {
@@ -65,6 +72,8 @@ export function keepBoxes(store: Storage, login: string): void {
         from = left.from;
       }
       box.value = left.text;
+      if (id !== undefined && id !== null && left.id !== undefined)
+        id.value = left.id;
       const answer = answers(box).find((a) => a.value === left.choice);
       if (answer !== undefined) answer.checked = true;
       const folded = box.closest("details");
@@ -74,6 +83,16 @@ export function keepBoxes(store: Storage, login: string): void {
     }
     box.addEventListener("input", () => {
       save();
+    });
+    // Back to this page as it was left, once what it sent is done: what's written next is another.
+    window.addEventListener("pageshow", (e) => {
+      if (
+        e.persisted &&
+        id !== undefined &&
+        id !== null &&
+        Box.kept(store, at, login) === undefined
+      )
+        id.value = newSendId();
     });
     for (const a of answers(box))
       a.addEventListener("change", () => {

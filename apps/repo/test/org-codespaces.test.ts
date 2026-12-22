@@ -529,6 +529,7 @@ describe("the codespaces its owners see", () => {
     codespaceId: string,
     is: Record<string, unknown> = {},
     by: number = who,
+    at: number = ORG,
   ): Promise<number> => {
     const seal = await testSeal({
       iss: "auth",
@@ -536,7 +537,7 @@ describe("the codespaces its owners see", () => {
       sub: { kind: "service", purpose: "codespace-told", for: by },
     });
     const path = "/codespaces/list/" + String(who) + "/" + codespaceId;
-    const res = await send(ORG, seal, "PUT", path, {
+    const res = await send(at, seal, "PUT", path, {
       seq: 1,
       repoId: SHUT,
       size: "standard-1",
@@ -566,13 +567,13 @@ describe("the codespaces its owners see", () => {
       "/codespaces/list/" + String(id) + "/stop",
       { accountId },
     );
-  const due = () =>
+  const due = (at: number = ORG) =>
     rowsOf<{ what: string; id: number }>(
-      ORG,
+      at,
       "SELECT what, id FROM org_codespaces_due ORDER BY what, id",
     );
   /** The queue run by its alarm until nobody is left to tell: what was sent. */
-  const looked = async (): Promise<readonly unknown[]> => {
+  const looked = async (at: number = ORG): Promise<readonly unknown[]> => {
     const sent: unknown[] = [];
     const spy = vi
       .spyOn(env.MemberLeftQueue, "sendBatch")
@@ -583,9 +584,9 @@ describe("the codespaces its owners see", () => {
         });
       });
     try {
-      for (let i = 0; i < 10 && (await due()).length > 0; i++)
-        await runDurableObjectAlarm(tenant(ORG));
-      expect(await due()).toEqual([]);
+      for (let i = 0; i < 10 && (await due(at)).length > 0; i++)
+        await runDurableObjectAlarm(tenant(at));
+      expect(await due(at)).toEqual([]);
     } finally {
       spy.mockRestore();
     }
@@ -754,6 +755,86 @@ describe("the codespaces its owners see", () => {
     expect(await looked()).toEqual([
       { kind: "codespace-look", accountId: MEMBER, codespaceId: "aa-1" },
     ]);
+  });
+
+  /** `id` accepts an invitation to `repoId` at `at`, its owner's Tenant. */
+  const joins = async (
+    at: number,
+    repoId: number,
+    id: number,
+  ): Promise<number> => {
+    const seal = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: { kind: "service", purpose: "acceptance", anonymous: true },
+    });
+    const res = await send(
+      at,
+      seal,
+      "POST",
+      "/reach/access/" + String(repoId),
+      {
+        grants: [{ id, role: "write" }],
+      },
+    );
+    await res.arrayBuffer();
+    return res.status;
+  };
+
+  it("asks again when a role is given, as when one is taken away, and only for whoever has a codespace here", async () => {
+    await told(OUTSIDE, "bb-1");
+    const at = "/reach/access/" + String(SHUT) + "/";
+    expect(await status(OWNER, "DELETE", at + String(OUTSIDE))).toBeLessThan(
+      300,
+    );
+    await looked();
+    expect(await joins(ORG, SHUT, STRANGER)).toBe(204);
+    expect(await due()).toEqual([]);
+    expect(await joins(ORG, SHUT, OUTSIDE)).toBe(204);
+    expect(await looked()).toEqual([
+      { kind: "codespace-look", accountId: OUTSIDE, codespaceId: "bb-1" },
+    ]);
+  });
+
+  it("asks for a person's own repository too, whose list nobody reads", async () => {
+    expect(await joins(MEMBER, OWN, OUTSIDE)).toBe(204);
+    expect(await told(OUTSIDE, "bb-1", { repoId: OWN }, OUTSIDE, MEMBER)).toBe(
+      204,
+    );
+    const off = await send(
+      MEMBER,
+      await signedIn(MEMBER),
+      "DELETE",
+      "/reach/access/" + String(OWN) + "/" + String(OUTSIDE),
+    );
+    await off.arrayBuffer();
+    expect(off.status).toBeLessThan(300);
+    const look = {
+      kind: "codespace-look",
+      accountId: OUTSIDE,
+      codespaceId: "bb-1",
+    };
+    expect(await looked(MEMBER)).toEqual([look]);
+    expect(await joins(MEMBER, OWN, OUTSIDE)).toBe(204);
+    expect(await looked(MEMBER)).toEqual([look]);
+    const read = await send(
+      MEMBER,
+      await signedIn(MEMBER),
+      "GET",
+      "/codespaces/list",
+    );
+    await read.arrayBuffer();
+    expect(read.status).toBe(404);
+  });
+
+  it("finds whom to ask by an index, for each change that asks", async () => {
+    const plans = await rowsOf<{ detail: string }>(
+      ORG,
+      "EXPLAIN QUERY PLAN SELECT 1 FROM org_codespaces WHERE account_id = 5 AND seen = 1",
+    );
+    expect(plans.map((p) => p.detail).join()).toContain(
+      "INDEX org_codespaces_person",
+    );
   });
 
   it("starts again when it changes while it's being told", async () => {
