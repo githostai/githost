@@ -4413,7 +4413,7 @@ describe("lists", () => {
         {
           accountId: A.person,
           role: "admin",
-          sources: [{ kind: "org", role: "admin" }],
+          sources: [{ kind: "org", owns: true, role: "admin" }],
           refs: null,
           paths: null,
           limitedBy: null,
@@ -4460,7 +4460,7 @@ describe("lists", () => {
           { kind: "org", role: "read" },
         ],
       ],
-      ["person", [{ kind: "org", role: "admin" }]],
+      ["person", [{ kind: "org", owns: true, role: "admin" }]],
       ["stranger", [{ kind: "direct", role: "read" }]],
     ] as const)
       expect(await people(who, "&affiliation=direct"), who).toMatchObject({
