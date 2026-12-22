@@ -107,7 +107,7 @@ export async function ownsAlone(
 
 /**
  * The agents revoking the person `personId` would stop, counted by whose they are. For a page that
- * has asked ownsAlone, whose word from auth says the viewer is a site administrator, or of the viewer.
+ * has asked ownsAlone, whose word from auth says the viewer is a site administrator, or through madeAgentsFor.
  */
 export async function agentsStopped(
   s: Services,
@@ -118,15 +118,15 @@ export async function agentsStopped(
 }
 
 /**
- * Whether the viewer made agents of the organization `org`'s, or their agents did: those stop when they
- * leave it. True where that couldn't be read.
+ * Whether the person `personId` made agents of the organization `org`'s, or their agents did: those stop
+ * when that person leaves. True where that couldn't be read. For the viewer, or an owner of the organization.
  */
 export const madeAgentsFor = (
   s: Services,
-  viewerId: number,
+  personId: number,
   org: string,
 ): Promise<boolean> =>
-  agentsStopped(s, viewerId).then(
+  agentsStopped(s, personId).then(
     (of) => of.some((a) => a.owner.toLowerCase() === org.toLowerCase()),
     () => true,
   );
