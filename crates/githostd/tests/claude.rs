@@ -917,6 +917,8 @@ const CLAUDES: &[&str] = &[
     ".local/state/claude",
     "Library/Caches/claude-cli-nodejs",
     "Applications/Claude Code URL Handler.app",
+    // The same on Linux, where the folder may not be there before it.
+    ".local/share/applications",
     // The Linux desktop's own cache, which any program that asks for one of its settings makes.
     ".cache/dconf",
 ];

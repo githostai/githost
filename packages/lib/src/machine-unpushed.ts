@@ -19,6 +19,11 @@ interface UnpushedClone {
   readonly stashes: number;
   /** There was too much to compare or count, so the numbers are about right. */
   readonly unsure: boolean;
+  /**
+   * The branch at its own repository that all of this was saved to as its agent ended, there only while nothing in
+   * the clone has changed since (githost/githost#778). Absent: it's saved nowhere.
+   */
+  readonly saved?: string | undefined;
 }
 
 interface MachineUnpushed {
@@ -61,6 +66,7 @@ function cloneOf(v: unknown): UnpushedClone | undefined {
   const files: unknown = Reflect.get(v, "files");
   const stashes: unknown = Reflect.get(v, "stashes");
   const unsure: unknown = Reflect.get(v, "unsure");
+  const saved = nameOf(Reflect.get(v, "saved"));
   return path !== undefined &&
     repository !== undefined &&
     typeof own === "boolean" &&
@@ -80,6 +86,7 @@ function cloneOf(v: unknown): UnpushedClone | undefined {
         files: Math.min(files, MAX_COUNT),
         stashes: Math.min(stashes, MAX_COUNT),
         unsure,
+        ...(saved === undefined || saved === "" ? {} : { saved }),
       }
     : undefined;
 }

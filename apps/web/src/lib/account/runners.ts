@@ -417,7 +417,7 @@ async function changeAllowed(
     done:
       change === "added"
         ? `${who} can start agents on this computer.`
-        : `${who} can't start agents on this computer any more.`,
+        : `${who} can't start agents on this computer anymore.`,
   };
 }
 

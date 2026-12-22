@@ -625,8 +625,8 @@ const lowerHex = (bytes: ArrayBuffer): string =>
 /**
  * PUT /transcripts/:session/pictures/:sha256: a picture the agent looked at (githost/githost#764), from
  * its session's runner, before the line that names it. The same one again changes only when it was last
- * looked at. Past MAX_PICTURES the agent's oldest goes. A session on a person's own computer can't send
- * one yet: nobody there has been asked about pictures.
+ * looked at. Past MAX_PICTURES the agent's oldest goes. A session on a person's own computer sends its
+ * own, only while its person's yes covers pictures, and naming that yes.
  */
 async function putPicture(
   access: Account.ContextAccess,

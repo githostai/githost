@@ -522,24 +522,13 @@ fn disk_note(folder: &Path) -> String {
 /// For the first words: bundles an earlier session's end kept in the folder because githost
 /// refused its push (ended.rs), each with what it holds. Empty when there are none.
 fn kept_note(folder: &Path) -> String {
-    let mut found: Vec<(String, u64)> = std::fs::read_dir(folder.join(ended::KEPT_DIR))
-        .map(|d| {
-            d.flatten()
-                .filter_map(|e| {
-                    let name = e.file_name().into_string().ok()?;
-                    let len = e.metadata().ok()?.len();
-                    name.ends_with(".bundle").then_some((name, len))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let found = ended::bundles(folder);
     if found.is_empty() {
         return String::new();
     }
-    found.sort();
     let list: Vec<String> = found
         .iter()
-        .map(|(n, len)| format!("\n- {}/{n} ({})", ended::KEPT_DIR, disk::human(*len)))
+        .map(|(n, len)| format!("\n- {n} ({})", disk::human(*len)))
         .collect();
     format!(
         "\n\nAn earlier session ended with work githost wouldn't take as a push, so githost-runner kept it \
@@ -735,8 +724,16 @@ const UNANSWERED: usize = 6;
 const HELD_SECS: i64 = 5;
 
 /// The plugin's file, in the session's folder, while Claude Code has given up on githost's server
-/// (`GITHOST_CUT_OFF`): `{ "since": <ms> }`, or null once it's connected again.
+/// (`GITHOST_CUT_OFF`). Kept over a sleep: the plugin reads its own `goal_unasked` as the session wakes.
 const CUT_OFF_NOTE: &str = "cut-off.json";
+#[derive(serde::Deserialize)]
+struct CutOffNote {
+    /// When Claude Code gave up on it (ms); null while it's connected.
+    since: Option<i64>,
+    /// Its last turn ended while githost couldn't be asked about its goal, and it hasn't been since.
+    #[serde(default)]
+    goal_unasked: bool,
+}
 /// The longest a session cut off from githost is idle before it's put to sleep: long enough that somebody
 /// talking with it isn't likely partway through.
 const CUT_OFF_QUIET_SECS: i64 = 30;
@@ -1911,6 +1908,10 @@ fn held(cause: Cause) -> Option<String> {
 /// How githost says a codespace's sign-in ended under a session (repo's cut-ops.ts SIGNED_OUT).
 const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
 
+/// How githost says a session slept with its goal still to be asked about (repo's cut-ops.ts GOAL_UNASKED). The
+/// plugin asks, and says what's due, so nothing is said here.
+const GOAL_UNASKED: &str = "githost couldn't be asked about its goal as its last turn ended";
+
 /// How githost says a githostd put a session to sleep in the middle of its turn, as its machine was stopped
 /// (repo's cut-ops.ts MACHINE_STOPPED). A machine that ended by itself has other words, from the engine.
 const PUT_TO_SLEEP: &str = "its machine stopped in the middle of its turn";
@@ -2602,6 +2603,13 @@ impl Runner {
                 (None, None) => None,
             }
         });
+        // Anything else that holds it comes first: put right, that wakes it, and its plugin asks then.
+        report.goal_unasked = why.is_none()
+            && report.cause.is_none()
+            && self
+                .session(session)
+                .and_then(|s| self.cut_off_note(&s))
+                .is_some_and(|n| n.goal_unasked);
         report.kept_up = self
             .stayed_up
             .lock()
@@ -3124,15 +3132,14 @@ impl Runner {
     /// Whether the plugin says Claude Code has given up on githost's server, since the session last came up: a
     /// note from before (a machine that stopped under it) is of a process that's gone.
     fn cut_off_from_githost(&self, s: &Session) -> bool {
-        let path = self.files_dir(s).join(CUT_OFF_NOTE);
-        let Ok(text) = std::fs::read(&path) else {
-            return false;
-        };
-        serde_json::from_slice::<serde_json::Value>(&text).is_ok_and(|v| {
-            v["since"]
-                .as_i64()
-                .is_some_and(|ms| ms / 1000 > s.woken.max(s.started))
-        })
+        self.cut_off_note(s)
+            .and_then(|n| n.since)
+            .is_some_and(|ms| ms / 1000 > s.woken.max(s.started))
+    }
+
+    fn cut_off_note(&self, s: &Session) -> Option<CutOffNote> {
+        let text = std::fs::read(self.files_dir(s).join(CUT_OFF_NOTE)).ok()?;
+        serde_json::from_slice(&text).ok()
     }
 
     /// Whether a person has this session open in a terminal and typed in it lately.
@@ -6722,7 +6729,7 @@ impl Runner {
         let mut told = String::new();
         if s.crashed && !s.cut {
             told = CRASHED.to_string();
-        } else if s.cut || job.cut.is_some() {
+        } else if s.cut || job.cut.as_deref().is_some_and(|how| how != GOAL_UNASKED) {
             told = cut_off(
                 job.cut.as_deref(),
                 self.cfg.container.is_some(),
@@ -7507,7 +7514,6 @@ impl Runner {
     /// Nothing goes on in a session that's over, whatever its plugin's file said last.
     fn nothing_now(&self, s: &Session) {
         let _ = std::fs::remove_file(self.files_dir(s).join(crate::follow::NOW));
-        let _ = std::fs::remove_file(self.files_dir(s).join(CUT_OFF_NOTE));
     }
 
     /// Report what the session's plugin noted and githost never counted, once the session is gone.
@@ -9216,19 +9222,27 @@ impl Runner {
                 }
             }
             // Agents that ended before this too: their folders are here as well.
-            let folders: Vec<(String, PathBuf)> = self.with_state(|st| {
+            let folders: Vec<(String, PathBuf, bool)> = self.with_state(|st| {
                 st.ended
                     .iter()
-                    .map(|(login, f)| (login.clone(), f.workdir.clone()))
+                    .map(|(login, f)| (login.clone(), f.workdir.clone(), f.kept))
                     .collect()
             });
-            for (login, folder) in folders.iter().filter(|(_, f)| f.is_dir()) {
+            for (login, folder, kept) in folders.iter().filter(|(_, f, _)| f.is_dir()) {
+                // Its last end said so where nobody may have looked: a retire's answer, or a `leave` that
+                // stopped for it and is run again.
+                if let Some(work) = ended::not_taken(folder, *kept) {
+                    only_here.push(format!(
+                        "{login}, in {}: {work}",
+                        crate::trust::shown(folder)
+                    ));
+                }
                 let loose = ended::loose(folder);
                 if !loose.none() {
                     only_here.push(format!(
-                        "{login}: {}, in {}",
-                        loose.said(),
-                        crate::trust::shown(folder)
+                        "{login}, in {}: {}",
+                        crate::trust::shown(folder),
+                        loose.said()
                     ));
                 }
             }

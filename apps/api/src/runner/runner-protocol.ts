@@ -817,7 +817,7 @@ async function codespace(call: ProtocolCall, who: Verified): Promise<Response> {
       // Deleted since: there's no name left to say.
       refused:
         on !== null && repo === undefined
-          ? "Its repository isn't there any more"
+          ? "Its repository isn't there anymore"
           : opened.refused,
       devcontainer: opened.devcontainer,
     },
@@ -1098,7 +1098,12 @@ async function state(
             // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
             b["cause"] === "credential")
             ? b["cause"]
-            : undefined,
+            : to === "asleep" &&
+                b["goal_unasked"] === true &&
+                b["cause"] === undefined &&
+                b["why"] === undefined
+              ? "goal-unasked"
+              : undefined,
         after_turn:
           to === "asleep" &&
           b["cause"] === "harness-failed" &&

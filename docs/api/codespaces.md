@@ -84,8 +84,8 @@ too, whoever the fork belongs to. For a fork of a fork, so do the owners of the 
 | `DELETE /api/v3/orgs/{org}/codespaces/access/selected_users` | `{selected_usernames}`, at most 100: chosen no more, 204. 422 while the setting isn't `selected_members`.                                                                                                                                              |
 
 They're for the organization's owners. Everyone chosen has to be a member, or a collaborator on one of its
-repositories (400 otherwise), and someone who leaves, or loses their last repository there, isn't chosen any
-more. Each change is in the organization's audit log, as `codespaces`.
+repositories (400 otherwise), and someone who leaves, or loses their last repository there, isn't chosen anymore.
+Each change is in the organization's audit log, as `codespaces`.
 
 ```sh
 gh api -X PUT orgs/harbor/codespaces/access -f visibility=selected_members -f 'selected_usernames[]=mara'
