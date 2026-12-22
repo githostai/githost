@@ -1031,6 +1031,18 @@ void describe("server rendering", () => {
     assert.match(page, /href="\/agents\/acceptance\/tidy\?confirm=take#take"/);
     // Nothing starts it until it answers to somebody.
     assert.doesNotMatch(page, /Start it again…/);
+    assert.doesNotMatch(page, /has nothing to do yet/);
+    // One who may not know why is told who does.
+    const member = await (
+      await fetch(`${base}${at}`, {
+        headers: { cookie: `githost_session=${AGENT_SESSION}` },
+      })
+    ).text();
+    assert.match(
+      member,
+      /An <a href="\/orgs\/acceptance\/people"[^>]*>owner of acceptance<\/a> can see why\./,
+    );
+    assert.doesNotMatch(member, /hopper is no longer in acceptance/);
     assert.match(
       page,
       /tidy reads this once somebody has taken tidy over and started it\./,
