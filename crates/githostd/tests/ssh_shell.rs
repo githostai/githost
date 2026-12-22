@@ -131,6 +131,36 @@ fn a_shell_goes_on_without_its_connection_and_is_offered_back() {
 }
 
 #[test]
+fn a_connection_githost_ends_says_why_and_shows_nothing_more() {
+    let (home, terminals) = machine("ending");
+    let on = [("GITHOST_SSH_CONNECTION", "41")];
+    let ssh = Ssh::connect(&home, "7", &on);
+    let other = Ssh::connect(&home, "7", &[("GITHOST_SSH_CONNECTION", "42")]);
+    other.until("ready> ");
+    ssh.until("ready> ");
+    // As a full-screen program does, and then it goes on printing.
+    ssh.types("printf '\\033[?1049h\\033[?1003h'; while :; do echo go''ing; sleep 0.02; done\r");
+    ssh.until("going");
+    assert!(!terminals.end_ssh(40, "Not this one."));
+    assert!(terminals.end_ssh(41, "This is no longer yours to open."));
+    ssh.until("yours to open.");
+    std::thread::sleep(Duration::from_millis(300));
+    let text = ssh.text();
+    let (before, after) = text.split_once("\x1b[?1003l").unwrap();
+    assert!(before.contains("going"), "{text:?}");
+    assert!(after.starts_with("\x1b[?1049l"), "{text:?}");
+    assert!(!after.contains("going"), "{text:?}");
+    assert_eq!(ssh.ends(), 255);
+
+    // What ran goes on, for whoever comes back to it.
+    let back = Ssh::connect(&home, "7", &[]);
+    back.until("is still running.");
+    // Another connection is as it was.
+    other.types("echo st''ill\r");
+    other.until("still");
+}
+
+#[test]
 fn one_left_at_its_prompt_is_ended_and_one_in_use_is_left_alone() {
     let (home, terminals) = machine("prompt");
     let idle = Ssh::connect(&home, "7", &[]);
