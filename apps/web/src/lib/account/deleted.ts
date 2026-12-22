@@ -19,7 +19,7 @@ import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as RepoClient from "@githost/repo/repo-client";
 import type * as Repo from "@githost/repo/repo";
 import * as Tenant from "@githost/repo/tenant";
-import { ROLE_NAME } from "../people";
+import { ROLE_NAME } from "../people.ts";
 import type { Services } from "../services/request";
 
 /** Deleted repositories a page lists. */
