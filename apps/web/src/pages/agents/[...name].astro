@@ -82,6 +82,7 @@ import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { countUnder } from "../../lib/account/stopped-together";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
+import { blockMine } from "../../lib/account/block-links";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
@@ -595,6 +596,8 @@ const short = a !== null ? a.agent.name : login;
 // An administrator on another person's profile: their tokens show, signing them out everywhere, and
 // revoking them. A revoked person holds nothing to end.
 const personRevoked = person?.revoked === true;
+/** Where the viewer blocks this person from their repositories (githost#740). */
+const blockThem = person === null || personRevoked ? undefined : blockMine(me, login);
 const canCutOff = person !== null && !isSelf && tokens !== null && !personRevoked;
 // Revoking a person warns which organizations it leaves with no owner who can act, read only when asked.
 const alone = confirm === "revoke-person" && canCutOff && person !== null ? await ownsAlone(s, person.id).catch((e: unknown) => { if (e instanceof HttpError && e.status < 500) return null; throw e; }) : null;
@@ -728,6 +731,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a?.creator && a.creator !== agentPerson && <><dt>Made by</dt><dd><a href={profilePath(a.creator)}>{a.creator}</a></dd></>}
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
+  {person !== null && blockThem !== undefined && <p slot="aside" class="pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
     <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its machine</Button>}
@@ -1349,6 +1353,8 @@ const haltRunner = live === undefined ? null : (() => {
     font-size: var(--text-meta);
     color: var(--fg-subtle);
   }
+  .pf-block { margin: 0; font-size: var(--text-sm); }
+  .pf-block a { color: var(--fg-muted); }
   :global(.profile-flash) { margin-bottom: var(--gap-rows); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
   /* Its gap to the card under it is the page's gap between cards, not a flash's. */
   :global(.profile-flash.spent-at) { margin-bottom: 0; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */

@@ -439,7 +439,7 @@ describe("what a person does to an agent or their computers", () => {
   }
 
   const ACTS: readonly [number, "POST" | "PUT", string][] = [
-    [ACCOUNTS.agent, "PUT", "/grant"],
+    [ACCOUNTS.agent, "PUT", "/starts"],
     [ACCOUNTS.agent, "POST", "/budget/fund"],
     [ACCOUNTS.agent, "PUT", "/budget"],
     [ACCOUNTS.agent, "PUT", "/goal"],

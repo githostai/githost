@@ -515,6 +515,15 @@ void describe("a connected chat on serve:system", () => {
     const repo = "/api/v3/repos/ines/old-street-names-lisbon";
     strictEqual((await call("GET", repo)).status, 404);
 
+    // Asked to start it here, where githost has no Claude credential of hers: it says so, and makes nothing.
+    const notYet = await tool(chat, "propose_program", {
+      repo: undefined,
+      proposal: id,
+      start: true,
+    });
+    strictEqual(field(notYet, "state"), "open");
+    strictEqual((await call("GET", repo)).status, 404);
+
     // The page it links to, with nothing left to type.
     const html = await (
       await asBrowser("GET", link.pathname + link.search)

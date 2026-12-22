@@ -452,6 +452,24 @@ function getTokenAgents(
   } satisfies Credential.TokenAgents);
 }
 
+/**
+ * GET /tokens/:tokenId/line: auth, about to add a way to sign in or make a sign-in link with this account's
+ * token (`S(auth, sign-in)`): the token and what it came from. 401 once it has ended, so it adds none.
+ */
+function getTokenLine(
+  access: Account.ContextAccess,
+  tokenId: string,
+): Response {
+  const { context } = access;
+  requireForThis(access);
+  if (CredentialOps.isEnded(context, tokenId, Date.now()))
+    throw CredentialOps.badCredentials();
+  const { accountId } = context.entity;
+  return AccountOps.json({
+    tokens: CredentialSql.selectLine(context.sql, { accountId, tokenId }),
+  } satisfies Credential.TokenLine);
+}
+
 /** auth's own claim acting for this account, which records what its token makes: 403 otherwise. */
 function requireForThis({ caller, context }: Account.ContextAccess): void {
   if (
@@ -790,6 +808,7 @@ export {
   deleteTokensEnding,
   getApp,
   getTokenAgents,
+  getTokenLine,
   getTokens,
   getTokensEnding,
   postBrowserCode,

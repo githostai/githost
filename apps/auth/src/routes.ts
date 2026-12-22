@@ -330,6 +330,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "credential",
+    method: "GET",
+    path: "/tokens/:tokenId/line",
+    // The token, then a row for each token above it: at most the 100 a line keeps, 2 R each.
+    rows: { read: 220, written: 0 },
+    accepts: [service(["auth"], "sign-in")],
+    subrequests: 0,
+    summary:
+      "auth, for this account, as its person adds a sign-in method or an administrator makes a sign-in link with one of its tokens: {tokens}, that token, what made it, and so on up, for the signin database to keep. 401 once the token has ended.",
+  },
+  {
+    aspect: "credential",
     method: "POST",
     path: "/tokens/:tokenId/agents",
     // One row: 2 R, 2 W.
@@ -1082,10 +1093,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "claude",
     method: "GET",
     path: "/claude",
-    accepts: [principal],
+    // A chat about to start a program says first where it could run.
+    accepts: [principal, service(["mcp"], "proposal")],
     subrequests: 2,
     summary:
-      "Whether this instance runs agents in its containers and, with ?agent=, whether that agent, or one made next (?agent=new), could run there now: the person itself, or an org member (whichMembers, 1), and the account's keys object (1), which says only whether a Claude credential is kept for it.",
+      "Whether this instance runs agents in its containers and, with ?agent=, whether that agent, or one made next (?agent=new), could run there now: the person itself, or an org member (whichMembers, 1), and the account's keys object (1), which says only whether a Claude credential is kept for it, and as which secret.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -2925,7 +2937,7 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
       "/settings/sign-in",
     ],
     summary:
-      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity in signin (1), the account's session (1). Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity and goes back to /settings/sign-in; a sign-in link links the identity to its account and uses the link (signin, 1), then the session; a failure, /signin?error=<code>.",
+      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity in signin (1), the account's session (1). Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with the token that opened the browser if one did (1), and goes back to /settings/sign-in; a sign-in link links the identity to its account and uses the link (signin, 1), then the session; a failure, /signin?error=<code>.",
   },
   {
     method: "POST",
@@ -3171,9 +3183,9 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/service/signin/links",
     accepts: [service(["web", "api"], "admin")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "A one-time sign-in link for an existing person (`{login, hours?}`), replacing any they had, by the administrator themselves, signed in or on their full-access token (the claim acts on its seal; 403 for a fine-grained token): administrators (1), the person in the directory (1), the link's hash in signin (1). Its URL is shown once.",
+      "A one-time sign-in link for an existing person (`{login, hours?}`), replacing any they had, by the administrator themselves, signed in or on their full-access token (the claim acts on its seal; 403 for a fine-grained token): administrators (1), the person in the directory (1), what made their token when they are on one (1), the link's hash in signin (1). Its URL is shown once.",
   },
   {
     aspect: "signin",

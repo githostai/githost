@@ -4436,6 +4436,16 @@ function blocksOf(method: string, url: URL): Response | undefined {
         type: "has-standing",
         message:
           "They're a member of this organization: remove them first, then block them",
+        errors: [{ resource: "Member", field: "role", code: "custom" }],
+      },
+      422,
+    );
+  if (method === "PUT" && url.pathname === "/blocks/104")
+    return json(
+      {
+        type: "has-standing",
+        message: "They have a role on atlas: remove it first, then block them",
+        errors: [{ resource: "Repository", field: "atlas", code: "custom" }],
       },
       422,
     );

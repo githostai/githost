@@ -58,9 +58,8 @@ function runtime(context: Context, agentId: number): CodespacesClaude.Runtime {
 /** Whether `runtime` answers this agent one: the same read, so a start and its first model call never disagree. */
 function kept(context: Context, agentId: number): CodespacesClaude.RuntimeKept {
   const { runtime: found, notChosen } = runtime(context, agentId);
-  return notChosen === undefined
-    ? { kept: found !== null }
-    : { kept: false, notChosen };
+  if (found !== null) return { kept: true, name: found.name };
+  return notChosen === undefined ? { kept: false } : { kept: false, notChosen };
 }
 
 /** The lease as it stands, or a free one for `version`. */

@@ -374,7 +374,11 @@ async function verify(
       token.kind === "s"
         ? // A person's web session is the person, whether they signed in or their full-access token
           // opened it (lib's actsAsPerson); an agent's never is.
-          { siteAdmin: entity.siteAdmin, signedIn: entity.type === "User" }
+          {
+            siteAdmin: entity.siteAdmin,
+            signedIn: entity.type === "User",
+            openedBy: token.openedBy,
+          }
         : null,
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
@@ -1802,9 +1806,7 @@ function isEnded(
   now: number,
 ): boolean {
   const { accountId } = context.entity;
-  const token = CredentialSql.select(context.sql, { accountId, tokenId });
-  // Ended tokens are kept 90 days, so one that isn't here ended long ago.
-  return token === undefined || !Credential.isLive(token, now);
+  return CredentialSql.isEnded(context.sql, { accountId, tokenId }, now);
 }
 
 /**
