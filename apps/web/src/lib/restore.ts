@@ -195,11 +195,12 @@ export async function restoreAction(
         return { refusal: gone(archive) };
       case 409:
         // On the branches page a name in use isn't among the deleted, so the words say where it's kept.
-        if (wasGone)
+        // Any other 409 (its push hooks changed meanwhile) says nothing about the name.
+        if (wasGone && /exists again|moved while/.test(e.message))
           return {
             refusal: {
               status: 409,
-              text: `There's a branch called ${b} again, so it was left as it is. What it held before is still kept: restore it to a new branch, from Activity.`,
+              text: `The name ${b} is in use again, so it was left as it is. What it held before is still kept: restore it to a new branch, from Activity.`,
               offer,
             },
           };
