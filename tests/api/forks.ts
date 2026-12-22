@@ -475,6 +475,170 @@ export async function run(t: Helpers) {
   );
 
   await check(
+    "forks: a pull request that allows maintainers' edits lets the base's writer push to its branch in the fork, and nowhere else (#800)",
+    async () => {
+      // A person's own, since the acceptance organization's are never public.
+      const own = await mk("fk-own", "user");
+      const name = `fk-${R}-open`;
+      const open = `${own.name}/${name}`;
+      await ok("POST", "/api/v3/user/repos", {
+        auth: bearer(own),
+        body: { name, private: false },
+      });
+      const invited = await ok<{ id: number }>(
+        "PUT",
+        `${V(open)}/collaborators/${encodeURIComponent(alice.name)}`,
+        { auth: bearer(own), body: { permission: "push" } },
+      );
+      await ok(
+        "PATCH",
+        `/api/v3/user/repository_invitations/${String(invited.id)}`,
+        { auth: `Bearer ${String(alice.session)}` },
+      );
+      const src = join(tmp, "fk-open");
+      await git(tmp, "init", "-q", "-b", "main", src);
+      await commit(src, "a.txt", "one\ntwo\n", "one");
+      await git(src, "push", "-q", remote(open, alice), "main");
+      const mine = `${rita.name}/${name}`;
+      await ok("POST", `${V(open)}/forks`, { auth: bearer(rita), body: {} });
+      await git(src, "switch", "-q", "-c", "fix");
+      await commit(src, "b.txt", "one\ntwo\n", "fix");
+      await git(src, "push", "-q", remote(mine, rita), "fix", "fix:other");
+      interface Pull {
+        number: number;
+        maintainer_can_modify: boolean;
+        head: { sha: string };
+      }
+      const pulls = `${V(open)}/pulls`;
+      const pull = await ok<Pull>("POST", pulls, {
+        auth: bearer(rita),
+        body: { title: "fix", head: `${rita.name}:fix`, base: "main" },
+      });
+      eq(pull.maintainer_can_modify, false, "off unless asked for");
+      const allow = (who: typeof alice, on: boolean) =>
+        call<Pull>("PATCH", `${pulls}/${pull.number}`, {
+          auth: bearer(who),
+          body: { maintainer_can_modify: on },
+        });
+      const push = (who: typeof alice, ...refs: string[]) =>
+        sh("git", ["push", "-q", remote(mine, who), ...refs], src);
+      const refused = async (what: string, ...refs: string[]) => {
+        const r = await push(alice, ...refs);
+        expect(r.code !== 0, `${what} went through`);
+      };
+      await commit(src, "b.txt", "one\nTWO\n", "a maintainer's fix");
+      await refused("a push nobody allowed", "HEAD:fix");
+      eq((await allow(alice, true)).status, 403, "a writer lets themselves in");
+      const on = await allow(rita, true);
+      eq([on.status, on.json.maintainer_can_modify], [200, true], on.text);
+
+      await refused("another branch", "HEAD:other");
+      await refused("a new branch", "HEAD:new");
+      await refused("a tag", "HEAD:refs/tags/v1");
+      await refused("the default branch", "HEAD:main");
+      await refused("deleting it", ":fix");
+      await refused("a proposal", "HEAD:refs/for/fix");
+      await refused("two branches", "HEAD:fix", "HEAD:other");
+      eq(
+        (
+          await call("POST", `${V(mine)}/releases`, {
+            auth: bearer(alice),
+            body: { tag_name: "v1", target_commitish: "fix" },
+          })
+        ).status,
+        403,
+        "a release",
+      );
+      const stranger = await push(olga, "HEAD:fix");
+      expect(stranger.code !== 0, "someone with no write on the base pushed");
+      const done = await push(alice, "HEAD:fix");
+      eq(done.code, 0, `the maintainer's push: ${done.stderr}`);
+      const head = await git(src, "rev-parse", "HEAD");
+      await t.until(
+        () =>
+          ok<Pull>("GET", `${pulls}/${pull.number}`, { auth: bearer(rita) }),
+        (p) => p.head.sha === head,
+        "the pull request follows the maintainer's push",
+      );
+
+      // Update branch, and a suggestion, by the same maintainer.
+      await git(src, "switch", "-q", "main");
+      await commit(src, "c.txt", "new\n", "main moves");
+      await git(src, "push", "-q", remote(open, alice), "main");
+      const updated = await call(
+        "PUT",
+        `${pulls}/${pull.number}/update-branch`,
+        {
+          auth: bearer(alice),
+          body: {},
+        },
+      );
+      eq(updated.status, 202, `updated: ${updated.text}`);
+      const c = join(tmp, "fk-open-clone");
+      await git(tmp, "clone", "-q", remote(mine, rita), c);
+      const now = await git(c, "rev-parse", "origin/fix");
+      await t.until(
+        () =>
+          ok<Pull>("GET", `${pulls}/${pull.number}`, { auth: bearer(rita) }),
+        (p) => p.head.sha === now,
+        "the pull request follows the update",
+      );
+      const said = await ok<{ id: number }>(
+        "POST",
+        `${pulls}/${pull.number}/comments`,
+        {
+          auth: bearer(alice),
+          body: {
+            path: "b.txt",
+            line: 1,
+            side: "RIGHT",
+            body: "```suggestion\nONE\n```",
+            commit_id: now,
+          },
+        },
+      );
+      const applied = await call(
+        "POST",
+        `${pulls}/${pull.number}/suggestions`,
+        { auth: bearer(alice), body: { comments: [said.id] } },
+      );
+      eq(applied.status, 201, `a suggestion: ${applied.text}`);
+      await git(c, "fetch", "-q", "origin");
+      eq(
+        await git(c, "show", "origin/fix:b.txt"),
+        "ONE\nTWO",
+        "the fork's file",
+      );
+      await fsck(c);
+
+      // A writer on the base may take it back; then nobody but the fork's own people push.
+      eq((await allow(alice, false)).status, 200, "a writer turns it off");
+      await git(src, "fetch", "-q", remote(mine, rita), "fix");
+      await git(src, "switch", "-q", "--detach", "FETCH_HEAD");
+      await commit(src, "d.txt", "late\n", "late");
+      await refused("a push once it's off", "HEAD:fix");
+      eq((await allow(rita, true)).status, 200, "on again");
+      await ok("PATCH", `${pulls}/${pull.number}`, {
+        auth: bearer(rita),
+        body: { state: "closed" },
+      });
+      await refused("a push once it's closed", "HEAD:fix");
+      // One from the fork's default branch never says yes.
+      await git(src, "push", "-q", remote(mine, rita), "HEAD:main");
+      const fromMain = await ok<Pull>("POST", pulls, {
+        auth: bearer(rita),
+        body: {
+          title: "main",
+          head: `${rita.name}:main`,
+          base: "main",
+          maintainer_can_modify: true,
+        },
+      });
+      eq(fromMain.maintainer_can_modify, false, "from the default branch");
+    },
+  );
+
+  await check(
     "forks: many pushes repack the fork (borrowed packs merged), clones stay whole",
     async () => {
       // merge-upstream moved the fork's main above (a merge commit): take it before pushing on.
