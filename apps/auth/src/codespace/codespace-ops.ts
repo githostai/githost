@@ -180,7 +180,12 @@ async function verifyMachine(
     rid: access.rid,
     now,
   });
-  return { seal, runner: codespace.id, ownerId: person.accountId };
+  return {
+    seal,
+    runner: codespace.id,
+    ownerId: person.accountId,
+    createdBy: person.accountId,
+  };
 }
 
 /** Whose codespace `id` is, on the engine's claim for its machine; the one 401 for anything else. */
