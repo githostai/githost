@@ -6,6 +6,7 @@ import migration0003 from "../../migrations/images/0003-allowance.sql";
 import migration0004 from "../../migrations/images/0004-payers.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Repo from "../repo/repo.ts";
+import type { ImageType } from "@githost/lib/image-type";
 import type * as Images from "./images.ts";
 
 const imagesMigrations: readonly Migration[] = [
@@ -18,7 +19,7 @@ const imagesMigrations: readonly Migration[] = [
 type ImageRow = {
   readonly imageId: string;
   readonly repoId: number;
-  readonly type: Images.Type;
+  readonly type: ImageType;
   readonly bytes: number;
   readonly state: "uploading" | "uploaded";
   readonly uploaderId: number;
@@ -84,7 +85,7 @@ function countRecent(
 interface ImageInsert {
   readonly repoId: number;
   readonly imageId: string;
-  readonly type: Images.Type;
+  readonly type: ImageType;
   readonly bytes: number;
   readonly uploader: Repo.Actor;
   readonly payerId: Repo.AccountId | undefined;

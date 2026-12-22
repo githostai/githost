@@ -93,6 +93,7 @@ const WHAT: Readonly<Record<string, string>> = {
   "computer-use": "who may use a computer",
   codespaces: "who may use codespaces",
   codespace: "codespace",
+  "workflow-calls": "whether other repositories may call its workflows",
   "writers-bring": "whether people may bring their own agents",
   block: "blocked",
   computer: "computer",
@@ -134,11 +135,12 @@ const WHY: Readonly<Record<string, string>> = {
   "window-ended": "as a deleted repository's 90 days ended",
   "codespace-kept": "as it had been asleep for as long as its person keeps one",
   "with-repository": "with the repository it belongs to",
+  "with-parent": "with the repository it was forked from",
   "maker-shut-out": "as its maker was shut out",
   "maker-left": "as its maker left the organization",
   "maker-demoted": "as its maker is no longer an owner of the organization",
   "token-ended": "as the token it was added with ended",
-  "maker-token-revoked": "as the token it was made with was revoked",
+  "maker-token-revoked": "as the token or app it was made with was revoked",
   "maker-not-admin": "as its maker can no longer act as a site administrator",
   "adder-gone": "as whoever added it can no longer add one there",
   "adopted-above": "as an agent above it was adopted",
@@ -634,6 +636,10 @@ function sentenceOf(
         : `${by} stopped ${whose} codespace on ${r.on}`;
     case "block":
       return made ? `${by} blocked ${who}` : `${by} unblocked ${who}`;
+    case "workflow-calls":
+      return after?.["allowed"] === true
+        ? `${by} let the owner's other repositories call ${r.on}'s workflows`
+        : `${by} stopped the owner's other repositories calling ${r.on}'s workflows`;
     case "writers-bring":
       return after?.["allowed"] === false
         ? `${by} stopped people bringing their own agents to ${r.on}'s private repositories`
@@ -711,6 +717,8 @@ function sentenceOf(
     case "sign-in":
       if (after?.["link"] === "used")
         return `${by} signed in on the web with a link a token made`;
+      if (typeof before?.["session"] === "string")
+        return `${by} signed out one of ${whose} browsers`;
       if (made) return `${by} made a link to sign in to ${whose} account`;
       return r.by !== null && r.by === r.who
         ? `${by} used a link to sign in to ${whose} account`

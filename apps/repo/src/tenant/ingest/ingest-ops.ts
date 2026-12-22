@@ -429,6 +429,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         // Absent from a run its Account wrote before it said whom it asks.
         (v.asks === undefined || isIntOrNull(v.asks)) &&
         (v.asksAt === undefined || isIntOrNull(v.asksAt)) &&
+        (v.answered === undefined || isIntOrNull(v.answered)) &&
+        (v.answeredAt === undefined || isIntOrNull(v.answeredAt)) &&
         (v.asksOn === undefined ||
           v.asksOn === null ||
           (isStr(v.asksOn) && v.asksOn.length <= MAX_ASK_PART)) &&
@@ -480,6 +482,8 @@ function parseEvent(v: unknown): StreamEvent | null {
               v.asks === undefined || v.asks === null
                 ? null
                 : (v.asksMachineName ?? null),
+            answered: v.answered ?? null,
+            answeredAt: v.answeredAt ?? null,
             goal: v.goal,
             stopped,
           }
@@ -720,7 +724,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         (v.publicStatuses === undefined ||
           typeof v.publicStatuses === "boolean") &&
         (v.hasWiki === undefined || typeof v.hasWiki === "boolean") &&
-        (v.hasIssues === undefined || typeof v.hasIssues === "boolean")
+        (v.hasIssues === undefined || typeof v.hasIssues === "boolean") &&
+        (v.isTemplate === undefined || typeof v.isTemplate === "boolean")
         ? {
             ...base,
             type: v.type,
@@ -741,6 +746,7 @@ function parseEvent(v: unknown): StreamEvent | null {
               : { publicStatuses: v.publicStatuses }),
             ...(v.hasWiki === undefined ? {} : { hasWiki: v.hasWiki }),
             ...(v.hasIssues === undefined ? {} : { hasIssues: v.hasIssues }),
+            ...(v.isTemplate === undefined ? {} : { isTemplate: v.isTemplate }),
           }
         : null;
     case "repo/checks": {
@@ -1061,6 +1067,9 @@ function applyEvent(
           machine: e.asksMachine,
           machineName: e.asksMachineName,
         },
+        e.answered === null || e.answeredAt === null
+          ? null
+          : { account: e.answered, at: e.answeredAt },
         e.stopped,
         e.at,
       );
@@ -1294,6 +1303,7 @@ function applyEvent(
           publicStatuses: e.publicStatuses ?? null,
           hasWiki: e.hasWiki ?? null,
           hasIssues: e.hasIssues ?? null,
+          isTemplate: e.isTemplate ?? null,
         }) !== undefined &&
         e.stored !== undefined
       )

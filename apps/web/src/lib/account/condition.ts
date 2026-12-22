@@ -3,7 +3,9 @@
 import type { Listing } from "@githost/repo/tenant";
 import { waitsForPlace } from "@githost/lib/machine-state";
 import { causeWords } from "@githost/auth/cause-words";
-import { whoDid } from "../format.ts";
+import { lasting, whoDid } from "../format.ts";
+import { UNHEARD } from "./agent-state.ts";
+import { isHeldStart } from "./spoke-words.ts";
 import type { ShownCompact } from "./people-index.ts";
 
 /** How an agent stands, in one word, and whether that's something to look at. */
@@ -24,11 +26,12 @@ export interface Condition {
 /**
  * What its row says it's doing, in a list's terms: `waiting` for a place among its owner's agents running
  * at once (githost#452), and between turns at rest as an asleep one is, whatever its machine is doing
- * (githost#470).
+ * (githost#470). A start held on a codespace or computer waits too, asleep or starting (githost#763).
  */
 export function runShown(
-  a: Pick<Listing.Listed, "run" | "machine">,
+  a: Pick<Listing.Listed, "run" | "machine" | "asks">,
 ): Listing.RunState | "waiting" {
+  if (a.asks !== null && isHeldStart(a.asks)) return "waiting";
   if (waitsForPlace(a.run.state, a.machine?.state ?? null)) return "waiting";
   return a.run.resting === null ? a.run.state : "asleep";
 }
@@ -100,8 +103,21 @@ export function conditionOf(
     chosen: false,
     since:
       shown === "waiting"
-        ? (a.machine?.since ?? since)
+        ? a.asks !== null && isHeldStart(a.asks)
+          ? a.asks.at
+          : (a.machine?.since ?? since)
         : (a.run.resting ?? since),
     session,
   };
+}
+
+/** What keeps it from working or hearing, in a few words for beside its name; null while nothing does. */
+export function troubleWords(
+  c: Pick<Condition, "state" | "since">,
+  now = Date.now(),
+): string | null {
+  if (c.state === "unheard")
+    return c.since === null ? UNHEARD : `${UNHEARD} ${lasting(c.since, now)}`;
+  if (c.state === "exhausted") return "Out of budget";
+  return c.state === "stopped" ? "Stopped" : null;
 }

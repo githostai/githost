@@ -8,7 +8,7 @@
  *
  * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} viewer="mona" />
  */
-import SignInFirst from "../SignInFirst.astro";
+import TitleText from "../TitleText.astro";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
@@ -34,10 +34,8 @@ interface Props {
   confirm: string | null;
   /** Who's reading, so their own acts read as "you". */
   viewer: string | null;
-  /** Signed in with a sign-in method, not a token: letting someone in takes that (githost#677). */
-  signedIn: boolean;
 }
-const { r, here, confirm, viewer, signedIn } = Astro.props;
+const { r, here, confirm, viewer } = Astro.props;
 const on = r.online;
 const running = r.sessions.filter((s) => s.state === "running").length;
 const full = running >= r.capacity;
@@ -72,7 +70,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
 ---
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
-    <div><dt>Status</dt><dd><StateLabel kind="runner" state={!on ? "offline" : full ? "full" : "online"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
+    <div><dt>Status</dt><dd><StateLabel kind="runner" state={!on ? "offline" : r.claudeSignedIn === false ? "no-sign-in" : full ? "full" : "online"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
     {on && <div><dt>Running</dt><dd>{running} of {r.capacity}{full && ". The next one waits for room."}</dd></div>}
     <div><dt>Agents at once</dt><dd>{r.capacity}{r.kind === "local" && <>. To change it, edit <code>capacity</code> in githost-runner's <code>config.json</code> on that computer. It prints where the file is when it starts.</>}</dd></div>
     {r.diskFree !== null && <div><dt>Free disk</dt><dd>{bytesWords(r.diskFree)}</dd></div>}
@@ -83,14 +81,14 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   {r.keyFound !== null && (
     <div class="flash flash-danger rv-key">
       <p><strong>The key for {r.name} was {r.keyFound.where}, and it still works.</strong> Whoever holds it can act as that computer.{r.keyFound.kept ? ' It may still be there for others to read.' : ' githost kept it out of there, but whoever put it in had it.'} <span class="rv-small">Found <Time at={r.keyFound.at} />.</span></p>
-      <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It saves your agents' unpushed work first. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then add it again if you still want it.</p>
+      <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It first saves what your agents hadn't pushed from their repositories. Files they left anywhere else in their folders aren't saved, so look there before you delete them. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then add it again if you still want it.</p>
       <p><strong>Afterward, look through your agents,</strong> and at what they've done since this computer was added. A session started with the key can go on for up to an hour, and an agent made with it stays until you remove it.</p>
     </div>
   )}
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
       <p><strong>githost-runner on this computer says:</strong></p>
-      <ul class="rv-says">{r.conditions.map((c) => <li>{c}</li>)}</ul>
+      <ul class="rv-says">{r.conditions.map((c) => <li><TitleText text={c} /></li>)}</ul>
     </div>
   )}
   {outdated.map((n) => (
@@ -128,8 +126,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
           })}
         </ul>
       )}
-      {r.mayAllow && !signedIn && <SignInFirst what="Letting someone else start agents on a computer" here={here} />}
-      {r.mayAllow && signedIn && (
+      {r.mayAllow && (
         <form method="post" action={here} class="set-add">
           <input type="hidden" name="id" value={r.id} />
           <div class="field rv-allow-who">
@@ -298,7 +295,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
               )}
               <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents' folders stay on its disk, and work they haven't pushed is only there."}</span>
               {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn't be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
-              <span class="rv-left">On the computer, githost-runner stays installed, and the agents' folders stay marked as trusted in Claude Code's settings there (<code>~/.claude.json</code>), until you run <code>githost-runner leave</code> there. It still works after this.{affected === null && <> If you can get to the computer, run it instead of removing it here: it saves the agents' unpushed work first, then takes the computer off here too.</>}</span>
+              <span class="rv-left">On the computer, githost-runner stays installed, and the agents' folders stay marked as trusted in Claude Code's settings there (<code>~/.claude.json</code>), until you run <code>githost-runner leave</code> there. It still works after this.{affected === null && <> If you can get to the computer, run it instead of removing it here: it first saves what the agents hadn't pushed from their repositories, then takes the computer off here too. Files they left anywhere else in their folders aren't saved.</>}</span>
               <span class="rv-left">To use the computer again, add it again with a new code.</span>
             </Confirm>
           )}

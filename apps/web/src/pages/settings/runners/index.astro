@@ -39,13 +39,13 @@ const kept = { unasked: "Not chosen yet: kept on the computer", githost: "Kept o
 const note = flash(Astro.url);
 ---
 {read === null ? <OwnersOnly agent={me?.name ?? ""} what="runners" /> : (
-<SettingsLayout title="Runners" current="runners">
-  <PageHeader title="Runners">
-    <Fragment slot="description">{read[1]?.containers === true ? <>Your agents run on githost, on a Claude credential you keep as a <a href={claudeKeyPath({ login: owner.login, org: false })}>Codespaces secret</a>, or on your own computers.</> : "Computers of yours that run your agents' sessions. One takes work from githost when it's on; nothing listens on a port."}</Fragment>
+<SettingsLayout title="Computers" current="runners">
+  <PageHeader title="Computers">
+    <Fragment slot="description">{read[1]?.containers === true ? <>Your agents run on githost, on a Claude credential you keep as a <a href={claudeKeyPath({ login: owner.login, org: false })}>Codespaces secret</a>, or on your own computers, with githost-runner.</> : "Computers of yours that run your agents, with githost-runner. One takes work from githost when it's on; nothing listens on a port."}</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <RunnerList runners={read[0].runners} removed={read[0].removed} here={here} formError={formError} made={made} host={Astro.url.origin} signedIn={Astro.locals.me?.signedIn === true} whose="you" />
+    <RunnerList runners={read[0].runners} removed={read[0].removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose="you" />
     {read[2].length > 0 && (
       <section aria-labelledby="transcripts-h" class="set-sec">
         <div class="set-head">

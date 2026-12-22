@@ -129,8 +129,9 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
     case "key-refused":
       return {
         ...base,
-        title: `${who} couldn't start: Claude refused ${n === 1 ? "its" : "their"} key`,
-        detail: `Save a new one, then start ${n === 1 ? "it" : "them"} again.`,
+        title: `Claude refused the key or sign-in of ${n === 1 ? "an agent" : `${String(n)} agents`}`,
+        // The read doesn't say whether it was refused as they started or as they worked.
+        detail: `Save a new one. An agent that was working goes on by itself; one that couldn't start needs starting again.`,
         act: n === 1 && bot !== null ? { kind: "restart", agent: bot } : many,
       };
     case "disk-full":
@@ -143,19 +144,20 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
     case "machine-limit":
       return {
         ...base,
-        title: `${who} stopped: this month's cloud machine time is used up`,
+        title: `${who} ${is} waiting: this month's limit on cloud machines is reached`,
         detail: `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the limit is raised.`,
-        // Only whoever runs this githost raises it.
-        act: null,
+        // Its page says who raises it, and where.
+        act: many,
       };
     case "machine-minutes":
       return {
         ...base,
-        title: `${who} stopped: this month's runner minutes are used up`,
+        title: `${who} ${is} waiting: this month's machine minutes are used up`,
         detail:
-          i.about.login === null
-            ? null
-            : `They're ${i.about.login === viewer ? "your own" : `${i.about.login}'s`}.`,
+          (i.about.login === null
+            ? ""
+            : `They're ${i.about.login === viewer ? "your own" : `${i.about.login}'s`}. `) +
+          `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the plan has more.`,
         act: many,
       };
     case "no-machine":

@@ -95,6 +95,8 @@ export type Row =
       what: string;
       input: string;
       result: string | null;
+      /** The pictures in its answer: what it looked at. */
+      pictures: readonly Picture[];
       error: boolean;
       resultAt: number | null;
     }
@@ -118,10 +120,21 @@ export type Row =
    */
   | { kind: "back"; n: number; at: number | null; to: number | null };
 
+/**
+ * A picture the agent looked at, as its line names it (githost#764): the bytes are kept beside the conversation, and
+ * may be gone, or never have come. `id` null: the line only says there was one. `size`: how large it is
+ * drawn at its own size, where the line says, so the page holds its place.
+ */
+export interface Picture {
+  id: string | null;
+  size: { readonly width: number; readonly height: number } | null;
+}
+
 /** A tool's answer that came on a later page than the tool: the page that has the tool fills it. */
 export interface Answer {
   id: string;
   result: string;
+  pictures: readonly Picture[];
   error: boolean;
   at: number | null;
 }
@@ -138,15 +151,17 @@ export interface Parsed {
   sentLater: number[];
 }
 
-/** What the page says where a span was kept on the computer: whether, and where, it went after all. */
+/**
+ * What the page says where a span was kept on the computer: whether, and where, it went after all. Not
+ * why: under a no, or on a plugin too old to send it, though they'd said yes (githost/githost#752).
+ */
 function keptText(first: boolean, sent: boolean): string {
   const where = sent
     ? "was sent later, and is at the end."
     : "was kept on the computer.";
   return first
-    ? "This conversation began before it was shared. What was said until then " +
-        where
-    : "What was said here, while it wasn't shared, " + where;
+    ? "This conversation began earlier. What was said before this " + where
+    : "What was said here " + where;
 }
 
 /** What the page says where some of a conversation stayed on the computer for a data rule's sake. */
@@ -265,21 +280,44 @@ export function toolBase(shown: string): string {
   return at === -1 ? shown : shown.slice(at + 3);
 }
 
+/** A tool's answer in words. Its pictures are `picturesOf`. */
 function resultText(c: unknown): string {
   if (typeof c === "string") return c;
-  if (Array.isArray(c))
-    return c
-      .map((b) =>
-        typeof b === "object" && b !== null
-          ? s((b as Json).text) !== ""
-            ? s((b as Json).text)
-            : (b as Json).type === "image"
-              ? "[image]"
-              : ""
-          : "",
-      )
-      .join("\n");
-  return "";
+  if (!Array.isArray(c)) return "";
+  return (c as unknown[])
+    .flatMap((b) => {
+      const text =
+        typeof b === "object" && b !== null ? s((b as Json).text) : "";
+      return text === "" ? [] : [text];
+    })
+    .join("\n");
+}
+
+/** A picture's name: its bytes' SHA-256, in hex. */
+export const PICTURE_ID = /^[0-9a-f]{64}$/;
+
+const side = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined;
+
+/** The pictures in a tool's answer. */
+function picturesOf(c: unknown): readonly Picture[] {
+  if (!Array.isArray(c)) return [];
+  return (c as unknown[]).flatMap((b) => {
+    if (typeof b !== "object" || b === null || (b as Json).type !== "image")
+      return [];
+    const { picture, width: w, height: h } = b as Json;
+    const width = side(w);
+    const height = side(h);
+    return [
+      {
+        id: PICTURE_ID.test(s(picture)) ? s(picture) : null,
+        size:
+          width === undefined || height === undefined
+            ? null
+            : { width, height },
+      },
+    ];
+  });
 }
 
 // ---- what the session was told: the brief, deliveries, a goal, and the machinery around them ----
@@ -471,6 +509,18 @@ function githostSaid(text: string): string | null {
   return words === "" ? null : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/**
+ * What somebody wrote to an agent, out of how it reached it: githost's plugin and Claude Code each put words around a
+ * message. Null where nobody wrote any of it: a reminder of githost's own, or news of an issue.
+ */
+export function wordsTold(text: string): string | null {
+  const row = toldRow(text, 0, null);
+  if (row === null) return null;
+  if (row.kind !== "delivery") return "text" in row ? row.text : null;
+  const said = row.parts.flatMap((p) => (p.kind === "message" ? [p.text] : []));
+  return said.length === 0 ? null : said.join("\n\n");
+}
+
 /** A row for words the session was given at line `n`, or null for machinery. */
 function toldRow(text: string, n: number, at: number | null): Row | null {
   const given = asWritten(unreminded(text));
@@ -568,13 +618,15 @@ export function parse(
           const id = s(b.tool_use_id);
           const row = open.get(id);
           const result = resultText(b.content);
+          const pictures = picturesOf(b.content);
           const error = b.is_error === true;
           if (row !== undefined) {
             row.result = result;
+            row.pictures = pictures;
             row.error = error;
             row.resultAt = at;
             open.delete(id);
-          } else answers.push({ id, result, error, at });
+          } else answers.push({ id, result, pictures, error, at });
         }
         continue;
       }
@@ -609,6 +661,13 @@ export function parse(
     if (type === "assistant") {
       const c = Array.isArray(msg.content) ? (msg.content as Json[]) : [];
       for (const b of c) {
+        // Claude Code's own line, not the agent's, when it opens a conversation cut off mid-turn (githost#742).
+        if (
+          b.type === "text" &&
+          msg.model === "<synthetic>" &&
+          s(b.text).trim() === "No response requested."
+        )
+          continue;
         if (b.type === "text" && s(b.text).trim() !== "")
           rows.push({ kind: "said", n: here, at, text: s(b.text) });
         else if (b.type === "thinking" && s(b.thinking).trim() !== "")
@@ -627,6 +686,7 @@ export function parse(
             what: toolWhat(name, input, cwd),
             input: JSON.stringify(input, null, 2),
             result: null,
+            pictures: [],
             error: false,
             resultAt: null,
           };
@@ -666,7 +726,7 @@ export function parse(
             kind: "note",
             n: here,
             at,
-            text: "Sent later: what follows was said earlier, while this conversation wasn't shared.",
+            text: "Sent later: what follows was said earlier.",
           });
       } else if (o.late === "to")
         rows.push({

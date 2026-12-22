@@ -179,23 +179,6 @@ function machineListed(
 }
 
 /**
- * Whom an agent waits on, as `reader` hears it, who is already told why it waits (null: a service, which
- * judges its own readers). A start held on its person names their machine and why, so it's theirs alone
- * (githost/program#474).
- */
-function asksHeardBy(
-  asks: Listing.Asks | null,
-  reader: number | null,
-): Listing.Asks | null {
-  return asks !== null &&
-    Listing.isHeldOn(asks.on) &&
-    reader !== null &&
-    reader !== asks.account
-    ? null
-    : asks;
-}
-
-/**
  * Whether `reader` may call the goal the row holds, as auth's GoalOps.mayCall judges it (standsOver),
  * from the row's own path, whose agents run root first: a person stands over anyone; an agent stands
  * over another below it on the path, or one that has left it, and never over a person. A call stands
@@ -257,7 +240,7 @@ function withMeOf(
     asksReader && p.token === null
       ? TimelineSql.selectLastTo(sql, accountId, p.id, Listing.MAX_SAID)
       : undefined;
-  const asked = sent === undefined ? null : messageOf(sent);
+  const asked = sent === undefined ? null : { ...messageOf(sent), id: sent.id };
   if (last === undefined) return { chain, last: null, next: null, asked };
   const next = TimelineSql.selectFirstTo(
     sql,
@@ -330,7 +313,14 @@ async function listedOf(
       // Who stopped it, their words, and what went wrong are for whoever reads its words.
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.
-      asks: told ? asksHeardBy(row.asks, reader) : null,
+      asks: told
+        ? Listing.asksHeardBy(
+            row.asks,
+            reader,
+            entity.kind === "Organization" ? entity.tenantId : null,
+          )
+        : null,
+      wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
       readyForYou: told && row.readyForYou,
       unavailable,
@@ -545,7 +535,6 @@ async function rows(
 }
 
 export {
-  asksHeardBy,
   idsOf,
   incidents,
   incidentsOf,

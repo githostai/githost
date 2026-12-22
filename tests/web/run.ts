@@ -11427,7 +11427,7 @@ jobs:
   );
 
   await check(
-    "Runners says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
+    "Computers says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
     async () => {
       const page = "/settings/runners";
       const me = browser(adaClaimed.session);
@@ -11581,17 +11581,11 @@ jobs:
         forGone.status === 303,
         `removing TIDEWATER_KEY_2: ${forGone.status}`,
       );
-      // A session opened with a token its person made signed in may give, as she may herself
-      // (keys-store/12's rule); a token made by an agent or from another token may not, which
-      // Repo's own tests pin.
+      // A session her full-access token opened may give, as she may herself (keys-store/12's rule).
       const token = browser();
       await token.post("/signin", { name: "ada", token: adaClaimed.token });
       const tokens = clean("a token's page", await token.get(page));
-      expect(
-        !text(tokens.html).includes("signed in with a token") &&
-          tokens.html.includes("give=1"),
-        `with a token: ${tokens.status}`,
-      );
+      expect(tokens.html.includes("give=1"), `with a token: ${tokens.status}`);
       // An agent may save a key on its own token (keys-store/27): keeper administers atlas. The answer never
       // holds the value, the key is the agent's own (savedByKind), and it can remove it again.
       const asKeeper = {
@@ -13260,8 +13254,8 @@ jobs:
         const r = await b.get(path);
         expect(r.status === 200, `${path}: ${r.status}`);
         expect(
-          r.html.includes(">Runners<"),
-          `${path}: no Runners in the settings nav`,
+          r.html.includes(">Computers<"),
+          `${path}: no Computers in the settings nav`,
         );
         const v = await audit(path, r.html);
         expect(v.length === 0, `${path}: ${v.join("\n    ")}`);

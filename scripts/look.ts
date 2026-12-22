@@ -76,6 +76,8 @@ interface Seeded {
   issues: Record<string, number>;
   /** Each agent's newest session, by its short name. */
   sessions: Record<string, string>;
+  /** Each agent's own token, by its login. */
+  agents: Record<string, string>;
   /** SEED_MORNING's: mara's own computer, joined and never turned on. */
   laptop?: string | undefined;
 }
@@ -168,13 +170,16 @@ async function down(): Promise<void> {
   child.kill("SIGTERM");
   await gone;
 }
-// Whatever ends it takes the served state with it, about 300 MB a run. A signal ends it by way of "exit" too.
+// Whatever ends it takes the served state with it, about 300 MB a run. A signal stops the servers first:
+// one still writing would put its files back.
 process.on("exit", () => {
   demo?.kill("SIGTERM");
   rmSync(work, { recursive: true, force: true, maxRetries: 3 });
 });
 for (const signal of ["SIGINT", "SIGTERM"] as const)
-  process.on(signal, () => process.exit(1));
+  process.on(signal, () => {
+    void down().then(() => process.exit(1));
+  });
 await up();
 // Several walks: the state as seeded, kept aside before anything is opened, for each to start from.
 const state = join(work, "state");

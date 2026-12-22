@@ -485,6 +485,7 @@ export const LISTED_ROW: Listing.Listed = {
   mayCall: false,
   creatorLeft: false,
   asks: null,
+  wroteBack: null,
 };
 
 /**
@@ -568,6 +569,7 @@ const entry = (
   pushedAt: null,
   lastPush: null,
   refs: 0,
+  isTemplate: false,
   openPulls: 0,
   archived: false,
   hasWiki: false,
@@ -1061,6 +1063,7 @@ function readsHandler(
           archived: f.repo.repoId === ARCHIVED,
           hasWiki: true,
           hasIssues: true,
+          isTemplate: f.repo.isTemplate ?? false,
         },
       })),
     } satisfies ReadableAnswer;

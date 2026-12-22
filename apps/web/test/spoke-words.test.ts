@@ -25,6 +25,7 @@ const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
   madeAt: 0,
   creator: null,
   working: false,
+  starting: false,
   waiting: false,
   asleep: false,
   asks: null,
@@ -138,6 +139,29 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   assert.equal(
     whenRead({ ...a, working: true }, "mara"),
     "It reads this after the step it's on.",
+  );
+  assert.equal(
+    whenRead({ ...a, working: true, starting: true }, "mara"),
+    "It's starting. It reads this once it has.",
+  );
+  // Held on a machine that's off: nothing it asked, and nothing to answer (githost#763).
+  assert.equal(
+    whenRead(
+      {
+        ...a,
+        asleep: true,
+        asks: {
+          id: 9,
+          since: 1,
+          on: "computer",
+          repoId: null,
+          thing: "offline",
+          machine: { name: "laptop", displayName: "laptop" },
+        },
+      },
+      "mara",
+    ),
+    "It's waiting to start. It reads this once it has.",
   );
   assert.equal(
     whenRead({ ...a, waiting: true }, "mara"),
@@ -279,7 +303,9 @@ void test("asksYou: waiting for the viewer, only with something to answer (githo
       readers: null,
       last: null,
       next: null,
-      asked: asked ? { text: "May I?", cut: false, at: 5 } : null,
+      asked: asked
+        ? { id: "a5ced00000000001", text: "May I?", cut: false, at: 5 }
+        : null,
     },
   });
   // What it asked in a message, to the viewer.
@@ -304,39 +330,66 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     thing,
     machine: { name: "fuzzy-garden-7x9", displayName: "garden" },
   });
-  assert.deepEqual(heldAsk(held("codespace", "sign-in")), {
+  assert.deepEqual(heldAsk(held("codespace", "sign-in"), 7), {
     head: "Waiting for you to sign in to Claude in garden",
     line: "Nobody is signed in to Claude in garden, or that sign-in has stopped working. Sign in from its terminal, or type githost-runner there to open the sign-in. It starts by itself then.",
-    href: "/codespaces/fuzzy-garden-7x9",
-    place: "garden",
+    at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
   });
   assert.equal(
-    heldAsk(held("codespace", "runner"))?.head,
+    heldAsk(held("codespace", "runner"), 7)?.head,
     "Waiting for you to run githost-runner in garden",
   );
   assert.equal(
-    heldAsk(held("codespace", "stopped"))?.head,
+    heldAsk(held("codespace", "stopped"), 7)?.head,
     "Waiting for you to let it go on in garden",
   );
-  // The sandbox doesn't hold a start: where it can't start, agents run without it, as on a laptop.
-  assert.equal(heldAsk(held("codespace", "sandbox")), null);
-  assert.deepEqual(heldAsk(held("computer", "offline")), {
+  // A reason this page doesn't know is said only as a wait, with nowhere to go.
+  assert.equal(heldAsk(held("codespace", "sandbox"), 7)?.at, null);
+  assert.deepEqual(heldAsk(held("computer", "offline"), 7), {
     head: "Waiting for you to start garden",
     line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes.",
-    href: "/settings/runners",
-    place: "garden",
+    at: { href: "/settings/runners", place: "garden" },
   });
   // Words it said aren't a held start.
   assert.equal(
-    heldAsk({
-      id: 7,
-      since: 5,
-      on: "message",
-      repoId: null,
-      thing: null,
-      machine: null,
-    }),
+    heldAsk(
+      {
+        id: 7,
+        since: 5,
+        on: "message",
+        repoId: null,
+        thing: null,
+        machine: null,
+      },
+      7,
+    ),
     null,
+  );
+});
+
+void test("heldAsk: an organization's computer is named to everyone and nobody's to start; somebody else's machine is never named (githost#763)", () => {
+  const held = (on: string, thing: string | null, name: string | null) => ({
+    id: 7,
+    since: 5,
+    on,
+    repoId: null,
+    thing,
+    machine: name === null ? null : { name, displayName: name },
+  });
+  assert.deepEqual(heldAsk(held("computer", "offline", "laptop"), 8), {
+    head: "Waiting for laptop",
+    line: "Waiting for laptop to come back. It starts by itself if laptop connects within 15 minutes.",
+    at: null,
+  });
+  assert.deepEqual(heldAsk(held("computer", null, null), 8, "mara"), {
+    head: "Waiting",
+    line: "Waiting for mara before it can start. It starts by itself then.",
+    at: null,
+  });
+  // Told the codespace anyway, it still says only that it waits on its person.
+  assert.doesNotMatch(
+    heldAsk(held("codespace", "sign-in", "garden"), 8)?.line ?? "",
+    /garden|sign in/,
   );
 });
 

@@ -348,18 +348,31 @@ export const pausedSince = (
 
 /**
  * An account's live tokens, for its profile's Credentials card, where auth lists them to the
- * viewer (the account itself, an administrator); null otherwise. One call.
+ * viewer (the account itself, an administrator); null otherwise. `theirs`, the viewer is one of those:
+ * any refusal or failure is then "unread", for the card to say, since they come here to end what
+ * somebody else got hold of, and nothing on the page is worth losing that for. One call.
  */
 export async function accountTokens(
   s: Services,
   accountId: number,
-): Promise<ShownCredential[] | null> {
-  const list = await unlessRefused(
-    onAccount(s, "auth tokens", (a) =>
-      CredentialClient.listTokens(a, { accountId }),
-    ),
-  );
-  return list === null ? null : liveTokens(list, Date.now());
+  theirs: boolean,
+): Promise<ShownCredential[] | "unread" | null> {
+  const list = await onAccount(s, "auth tokens", (a) =>
+    CredentialClient.listTokens(a, { accountId }),
+  ).catch((e: unknown) => {
+    if (!(e instanceof HttpError)) throw e;
+    if (theirs) {
+      console.error(
+        `profile: account ${String(accountId)}'s tokens couldn't be read: ${String(e.status)} ${e.type}`,
+      );
+      return "unread" as const;
+    }
+    if (e.status === 403 || e.status === 404) return null;
+    throw e;
+  });
+  return list === null || list === "unread"
+    ? list
+    : liveTokens(list, Date.now());
 }
 
 // ---- An agent ----
@@ -525,6 +538,10 @@ export interface AgentProfile {
   readonly resting: RestShown | null;
   /** A start held on its person, from its sessions' list (auth's `held`); null for none. */
   readonly machineHeld: Session.ListHeld | null;
+  /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
+  readonly lost: Session.Lost | null;
+  /** It has never had a session here, one since let go included. */
+  readonly neverRan: boolean;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
   readonly retired: AgentRetired | null;
   /**
@@ -1421,6 +1438,9 @@ async function profileOf(
       return name !== undefined && reads(name) ? name : undefined;
     }),
     machineHeld: list?.held ?? null,
+    lost: list?.lost ?? null,
+    neverRan:
+      list !== null && list.sessions.length === 0 && list.prunedBefore === null,
     unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
@@ -1734,6 +1754,8 @@ export type AgentAct =
   | {
       readonly kind: "start";
       readonly runner: string | null;
+      /** False: now, wherever else it may, without waiting for a computer that has just gone offline. */
+      readonly wait?: false;
       readonly goal: Goal | null;
       readonly message: string | null;
       /** Chosen in the form; null chooses nothing, undefined leaves each as it is. */
@@ -1786,7 +1808,7 @@ export interface Acted {
   readonly left: number | null;
   readonly session: string | null;
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
-  readonly place: "computer" | "codespace" | null;
+  readonly place: Session.View["place"];
   readonly overflowed: "offline" | "full" | "removed" | null;
   readonly waits: Session.StartWaits | null;
   /** The computer or codespace it went to; null where auth doesn't say. */
@@ -1984,6 +2006,9 @@ export async function agentAct(
           model: act.model,
           effort: act.effort,
           ...(act.kind === "start" ? { role: act.role } : {}),
+          ...(act.kind === "start" && act.wait === false
+            ? { wait: false }
+            : {}),
           // A renew ends its live session and starts afresh in its folder, on its runner.
           fresh: act.kind === "renew",
           // Starting a stopped agent goes on from where it was.

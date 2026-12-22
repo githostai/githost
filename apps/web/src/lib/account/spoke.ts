@@ -11,7 +11,7 @@ import * as Agents from "@githost/rest/agents";
 import * as Home from "@githost/rest/home";
 import type { Services } from "../services/request";
 import { goalsRead } from "./tree";
-import { withIssuesRead } from "./spoke-words";
+import { isHeldStart, withIssuesRead } from "./spoke-words";
 import type {
   HeldGoal,
   Spoke,
@@ -96,7 +96,7 @@ function withMeOf(a: Row): WithMe | null {
         ? null
         : { ...messageOf(w.last), heardAt: ms(w.last.heard_at) },
     next: w.next === null ? null : messageOf(w.next),
-    asked: w.asked === null ? null : messageOf(w.asked),
+    asked: w.asked === null ? null : { ...messageOf(w.asked), id: w.asked.id },
   };
 }
 
@@ -126,6 +126,8 @@ export function spokeOf(a: Row): Spoke {
     trouble === null &&
     a.run?.status === "queued" &&
     a.machine?.state === "Queued";
+  // Held on a codespace or computer, whoever is told which: it isn't at work (githost#763).
+  const held = a.waiting_for !== null && isHeldStart(a.waiting_for);
   return {
     id: a.id,
     login: a.login,
@@ -144,7 +146,10 @@ export function spokeOf(a: Row): Spoke {
     working:
       trouble === null &&
       !waiting &&
+      !held &&
       (a.run?.status === "in_progress" || a.run?.status === "queued"),
+    starting:
+      trouble === null && !waiting && !held && a.run?.status === "queued",
     waiting,
     asleep: trouble === null && a.run?.status === "waiting",
     asks:
@@ -156,10 +161,13 @@ export function spokeOf(a: Row): Spoke {
               on: a.waiting_for.on,
               repoId: null,
               thing: a.waiting_for.reason,
-              machine: {
-                name: a.waiting_for.machine.name,
-                displayName: a.waiting_for.machine.display_name,
-              },
+              machine:
+                a.waiting_for.machine === null
+                  ? null
+                  : {
+                      name: a.waiting_for.machine.name,
+                      displayName: a.waiting_for.machine.display_name,
+                    },
             }
           : {
               id: a.waiting_for.id,

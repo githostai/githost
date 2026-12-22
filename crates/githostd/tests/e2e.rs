@@ -2397,6 +2397,59 @@ fn a_limit_still_there_after_the_wake_sleeps_again_and_says_the_same() {
     assert_eq!(rows[0]["runs"], 2, "it was started again: {rows}");
 }
 
+/// Claude Code has lost githost's server for good, as the plugin says in the file it's named: between turns, the
+/// session sleeps whatever its idle timeout, so what waits for it wakes it with a new connection. One set never
+/// to sleep stays up (githost#775).
+#[test]
+fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
+    let fake = Fake::start();
+    let r = start_runner(&fake, json!({}), json!({}));
+    let asleep = |session: &str| {
+        let at = format!("/api/runner/sessions/{session}/state");
+        fake.calls(&at)
+            .iter()
+            .filter(|c| c.1 == at && c.2["state"] == "asleep")
+            .count()
+    };
+    for (name, minutes) in [("finn", 60), ("ivy", 0)] {
+        fake.agent(name, "x");
+        std::fs::create_dir_all(r.home.join("agents").join(name)).unwrap();
+        std::fs::write(
+            r.home.join("agents").join(name).join(".fake-claude.json"),
+            json!({ "stayAlive": true }).to_string(),
+        )
+        .unwrap();
+        let agent = json!({ "login": name, "name": name, "email": "9+x@noreply.githost.test" });
+        fake.push_job(json!({ "id": name, "kind": "start", "agent": agent,
+            "session": format!("s-{name}-1"), "idle_timeout_minutes": minutes }));
+        assert_eq!(ack_of(&fake, name, 60)["ok"], true);
+    }
+    let note = |name: &str, since: i64| {
+        std::fs::write(
+            r.home.join(format!("sessions/s-{name}-1/cut-off.json")),
+            json!({ "since": since }).to_string(),
+        )
+        .unwrap();
+    };
+    let ms = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+    };
+    // A note from before it came up is of a process that's gone.
+    note("finn", ms() - 3_600_000);
+    std::thread::sleep(std::time::Duration::from_secs(40));
+    assert_eq!(asleep("s-finn-1"), 0);
+    note("finn", ms());
+    note("ivy", ms());
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert!(!r.home.join("sessions/s-finn-1/cut-off.json").exists());
+    assert_eq!(asleep("s-ivy-1"), 0);
+}
+
 /// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
 /// timeout, so its person hears, and saving another key wakes it (githost#744).
 #[test]
@@ -3495,14 +3548,29 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
 }
 
 /// A person's codespace starts with their secrets, named apart from an agent's (program#474): what runs
-/// as them has them, and an agent they let work there isn't given them.
+/// as them has them, and an agent they let work there isn't given them. It has its own, asked for by its
+/// session as it's launched, and is told by name which it isn't given. One whose secrets can't be read
+/// doesn't start.
 #[test]
-fn a_persons_secrets_are_for_what_runs_as_them_and_no_agent_in_their_codespace() {
+fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() {
     use std::os::unix::fs::PermissionsExt;
     let fake = Fake::start();
     fake.agent("wren", "unused-until-minted");
+    fake.agent("mara", "unused-until-minted");
     {
         let mut g = fake.state.0.lock().unwrap();
+        g.agents_secrets.insert(
+            "s-wren".into(),
+            (
+                200,
+                json!({
+                    "secrets": { "DB_URL": "postgres://its-own", "MINE": "wren's" },
+                    "left": [{ "name": "NPM_TOKEN", "why": "held-back" }]
+                }),
+            ),
+        );
+        g.agents_secrets
+            .insert("s-mara".into(), (503, json!({ "message": "away" })));
         g.standing_by = Some(json!({ "on": true, "choice": 1 }));
         g.codespace = Some(json!({
             "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
@@ -3567,12 +3635,36 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_no_agent_in_their_codespace()
     };
     let of_agent = read(&folder.join("env-seen.txt"));
     assert!(!of_agent.contains("made-up-value"), "{of_agent}");
+    for own in ["DB_URL=postgres://its-own", "MINE=wren's"] {
+        assert!(of_agent.lines().any(|l| l == own), "{of_agent}");
+    }
+    // What it was told, as its conversation has it.
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let g = fake.state.0.lock().unwrap();
+        let said = g.transcripts.get("s-wren").cloned().unwrap_or_default();
+        drop(g);
+        let said = String::from_utf8_lossy(&said).into_owned();
+        if said.contains("`NPM_TOKEN`") {
+            break;
+        }
+        assert!(Instant::now() < until, "{said}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fake.push_job(json!({ "id": "j2", "kind": "start", "agent": { "login": "mara", "name": "mara", "email": "8+a@noreply.githost.test" }, "session": "s-mara", "repos": [] }));
+    let refused = ack_of(&fake, "j2", 60);
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(
+        refused.to_string().contains("its secrets couldn't be read"),
+        "{refused}"
+    );
     let of_person = read(&seen);
     assert!(
         of_person.lines().any(|l| l == "MINE=made-up-value"),
         "{of_person}"
     );
     assert!(!of_person.contains("_SECRET_ENV="), "{of_person}");
+    assert!(!of_person.contains("its-own"), "{of_person}");
 }
 
 /// A closed codespace woken for its work alone (program#474): the person's clones, two of one
@@ -3988,6 +4080,51 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
         std::thread::sleep(Duration::from_millis(100));
     }
     assert!(!own.exists(), "a person's own conversation was kept");
+}
+
+/// What an agent was told and did is kept as its turn ends, not up to a minute later: a codespace killed soon after
+/// an answer has it (githost#742). Here the minute's save never comes.
+#[test]
+fn a_codespace_keeps_its_agents_conversation_as_each_turn_ends() {
+    let fake = Fake::start();
+    fake.agent("ivy", "x");
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "none", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    let person = home();
+    let c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("GITHOST_MACHINE", "codespace"),
+            ("GITHOSTD_SAVE_SECS", "3600"),
+            ("GITHOSTD_IDLE_SECS", "3600"),
+        ],
+    );
+    let folder = c.folder("ivy");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "busyMs": 8_000 }).to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "ivy", "name": "ivy", "email": "7+a@noreply.githost.test" });
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": agent, "session": "s-ivy" }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let saved = || {
+        let g = fake.state.0.lock().unwrap();
+        g.disk.values().map(|(_, version)| *version).max()
+    };
+    // The save its answer brings, before its turn has ended.
+    std::thread::sleep(Duration::from_secs(4));
+    let at_its_answer = saved();
+    let until = Instant::now() + Duration::from_secs(60);
+    while saved() == at_its_answer {
+        assert!(Instant::now() < until, "nothing kept after its turn");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Its container is told to stop while a retire waits for a clone: it says nothing, since any answer

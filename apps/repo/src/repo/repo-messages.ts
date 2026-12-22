@@ -27,6 +27,9 @@ import * as StoredActor from "../stored/stored-actor.ts";
 import * as WatchesActor from "../watches/watches-actor.ts";
 import * as OverlapsActor from "../overlaps/overlaps-actor.ts";
 import * as ForksActor from "../forks/forks-actor.ts";
+import * as TemplatesActor from "../templates/templates-actor.ts";
+import * as TemplatesParse from "../templates/templates-parse.ts";
+import type * as Templates from "../templates/templates.ts";
 import * as WikiActor from "../wiki/wiki-actor.ts";
 import * as ExportActor from "../export/export-actor.ts";
 import * as ImportsActor from "../imports/imports-actor.ts";
@@ -63,6 +66,7 @@ type RepoDomainMessage =
   | ProvenanceActor.Message
   | CiActor.Message
   | ForksActor.Message
+  | TemplatesActor.Message
   | WikiActor.Message
   | ImportsActor.Message
   | WebhooksActor.Message
@@ -136,6 +140,8 @@ async function receiveRepoDomainMessage(
       return ImagesActor.receive(access, message as ImagesActor.Message);
     case "forks":
       return ForksActor.receive(access, message as ForksActor.Message);
+    case "templates":
+      return TemplatesActor.receive(access, message as TemplatesActor.Message);
     case "wiki":
       return WikiActor.receive(access, message as WikiActor.Message);
     case "imports":
@@ -180,6 +186,7 @@ const repoDomainPolicies: Queue.Policies<RepoDomainMessage> = {
   ...ProvenanceActor.policies,
   ...CiActor.policies,
   ...ForksActor.policies,
+  ...TemplatesActor.policies,
   ...WikiActor.policies,
   ...ImportsActor.policies,
   ...WebhooksActor.policies,
@@ -289,7 +296,9 @@ interface RepoConstruct {
   readonly reservationId: string | null;
   /** A fork's part (RepoService's fork): its network, borrowed packs and first refs; else null. */
   readonly fork: Forks.Init | null;
-  /** Who made it, for a fork's ref_log rows; Acts.nobody otherwise. */
+  /** The template it starts from (RepoService's create); else null. */
+  readonly template: Templates.Init | null;
+  /** Who made it, for a fork's or a template's first refs; Acts.nobody otherwise. */
   readonly act: Acts.Def;
   /** The agents that made it, whom the payer's Tenant makes its admins (creator.ts); none for a person. */
   readonly makers: readonly number[];
@@ -373,6 +382,13 @@ function parseConstruct(body: unknown): RepoConstruct {
     def: parseDef(body),
     reservationId: reservationId ?? null,
     fork: body["fork"] === undefined ? null : parseForkInit(body["fork"]),
+    template:
+      body["template"] === undefined
+        ? null
+        : (TemplatesParse.parseInit(body["template"]) ??
+          contract(
+            "template must be {source, name, everyBranch, heads, reader}",
+          )),
     act: parseAct(body["act"]),
     makers: body["makers"] === undefined ? [] : parseMakers(body["makers"]),
     cause: Audit.parseCause(body["cause"]),
@@ -419,6 +435,7 @@ interface RepoCreate {
   readonly description: string | null;
   readonly homepage: string | null;
   readonly settings: Partial<Repo.Settings> | undefined;
+  readonly template: Templates.Ask | undefined;
 }
 
 function parseCreate(body: unknown): RepoCreate {
@@ -428,6 +445,9 @@ function parseCreate(body: unknown): RepoCreate {
   const visibility = body["visibility"] ?? "public";
   if (!isVisibility(visibility))
     return contract("visibility must be public, private or internal");
+  const template = TemplatesParse.parseAsk(body["template"]);
+  if (template === "bad")
+    return contract("template must be {id, name, everyBranch?}");
   return {
     ownerId: int(owner["id"], "owner.id"),
     name: str(body["name"], "name"),
@@ -435,6 +455,7 @@ function parseCreate(body: unknown): RepoCreate {
     description: description(body["description"]) ?? null,
     homepage: nullableStr(body["homepage"], "homepage") ?? null,
     settings: parseSettings(body["settings"]),
+    template,
   };
 }
 
@@ -450,6 +471,7 @@ const SETTINGS: readonly (keyof Repo.Settings)[] = [
   "deleteBranchOnMerge",
   "publicStatuses",
   "secretScanningPushProtection",
+  "isTemplate",
 ];
 
 /** A body's `settings`: the ones given, each a boolean; undefined without any. */

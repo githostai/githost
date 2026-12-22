@@ -502,8 +502,8 @@ const RUN_STATUS = {
 
 /**
  * Whom it can't go on without, in one of two exact shapes: words it said (a message, or a mention in a
- * repository's `issue/12`), or a start held on its person, on their codespace or computer, with why and
- * which machine. Null: nobody, or a reader who isn't told why it waits.
+ * repository's `issue/12`), or a start held on its person, on their codespace or computer, or on its
+ * organization's computer, with why and which machine. Null: nobody, or a reader who isn't told why it waits.
  */
 export interface WaitingForWords {
   readonly id: number;
@@ -518,10 +518,16 @@ export interface WaitingForHeld {
   readonly id: number;
   readonly since: string | null;
   readonly on: "codespace" | "computer";
-  /** sandbox, runner or sign-in for a codespace; offline for a computer. */
-  readonly reason: string;
-  /** `name`: the codespace's address (/codespaces/<name>) or the computer's name; `display_name`: what it shows. */
-  readonly machine: { readonly name: string; readonly display_name: string };
+  /** runner, sign-in or stopped for a codespace; offline for a computer. Null with `machine`. */
+  readonly reason: string | null;
+  /**
+   * `name`: the codespace's address (/codespaces/<name>) or the computer's name; `display_name`: what it shows.
+   * Null to anyone but the person whose machine it is; an organization's computer is named to them all.
+   */
+  readonly machine: {
+    readonly name: string;
+    readonly display_name: string;
+  } | null;
 }
 
 function waitingForOf(
@@ -529,20 +535,19 @@ function waitingForOf(
 ): WaitingForWords | WaitingForHeld | null {
   if (asks === null) return null;
   const since = iso(asks.at);
-  if (
-    (asks.on === "codespace" || asks.on === "computer") &&
-    asks.thing !== null &&
-    asks.machine !== null
-  )
+  if (asks.on === "codespace" || asks.on === "computer")
     return {
       id: asks.account,
       since,
       on: asks.on,
       reason: asks.thing,
-      machine: {
-        name: asks.machine,
-        display_name: asks.machineName ?? asks.machine,
-      },
+      machine:
+        asks.machine === null
+          ? null
+          : {
+              name: asks.machine,
+              display_name: asks.machineName ?? asks.machine,
+            },
     };
   return {
     id: asks.account,
@@ -643,8 +648,8 @@ function withMeOf(names: Named, w: Tenant.Listing.WithMe) {
         ? null
         : { ...said(w.last), heard_at: iso(w.last.heardAt) },
     next: w.next === null ? null : said(w.next),
-    // Where it waits for the viewer, the newest message it sent them: what it asked.
-    asked: w.asked === null ? null : said(w.asked),
+    // Where it waits for the viewer, the newest message it sent them: what it asked, by its id.
+    asked: w.asked === null ? null : { id: w.asked.id, ...said(w.asked) },
   };
 }
 
@@ -770,6 +775,12 @@ export function listedShape(
     // sign-in or offline), and on which machine (`machine`: its name, for /codespaces/<name>, and the name
     // it shows); only they are told it.
     waiting_for: waitingForOf(a.asks),
+    // Whom it asked has written back, and it hasn't gone on yet: `waiting_for` is null then. Nothing says it's
+    // the answer. Told to whoever is told why it waits.
+    wrote_back:
+      a.wroteBack === null
+        ? null
+        : { id: a.wroteBack.account, at: iso(a.wroteBack.at) },
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null

@@ -56,9 +56,13 @@ function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
   });
 }
 
-/** Its machine has ended: what waited for that is seen to, if it's locked. */
+/** Its machine has ended: what waited for that is seen to, if it's locked or something was to end there. */
 function isOff(context: Ctx.Context, now: number): void {
-  if (StandingBy.isLocked(context))
+  if (
+    StandingBy.isLocked(context) ||
+    (context.entity.kind === "codespace" &&
+      JobsSql.anyQueuedEnd(context.sql, now))
+  )
     context.storage.transactionSync(() => {
       BootActor.queueAsk(context, now);
     });
@@ -170,6 +174,7 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
     CodespaceSql.setWanted(context.sql, null);
     CodespaceSql.setCrashes(context.sql, null);
     CodespaceSql.setStopped(context.sql, now);
+    MachineOps.noteStopping(context);
     if (JobsSql.holdOpen(context.sql, now) > 0) HeldOps.queueSweep(context);
     BootSql.settle(context.sql);
   });

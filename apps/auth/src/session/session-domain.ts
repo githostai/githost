@@ -258,9 +258,19 @@ async function postLimited(
   return new Response(null, { status: 204 });
 }
 
-/** GET /session/start-of. */
-function getStartOf(access: Account.ContextAccess): Response {
-  return AccountOps.json(SessionOps.startOf(access));
+/** GET /session/start-of, or with ?session=&runner= of that session there. */
+function getStartOf(access: Account.ContextAccess, request: Request): Response {
+  const { searchParams } = new URL(request.url);
+  const [session, runner] = [
+    searchParams.get("session"),
+    searchParams.get("runner"),
+  ];
+  return AccountOps.json(
+    SessionOps.startOf(
+      access,
+      session === null || runner === null ? undefined : { session, runner },
+    ),
+  );
 }
 
 /** POST /session/moved: the githost-session-moved message, as its consumer passes it on. */
@@ -476,7 +486,9 @@ async function postHeard(
   request: Request,
 ): Promise<Response> {
   const body = SessionOps.parseHeardBody(await AccountOps.readJson(request));
-  SessionOps.sessionHeard(access, body);
+  if (body.gaveUp === true)
+    await SessionOps.neverTook(access, body.at, Date.now());
+  else SessionOps.sessionHeard(access, body);
   return new Response(null, { status: 204 });
 }
 

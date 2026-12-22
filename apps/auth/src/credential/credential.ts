@@ -19,6 +19,7 @@ import type * as Claims from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Rate from "@githost/lib/ratelimit";
 import type * as Routes from "../routes.ts";
+import type * as Service from "../service/service.ts";
 
 /**
  * p: a personal access token; s: a web session (`gho_`, GitHub's OAuth user-token prefix); u, r and
@@ -497,6 +498,90 @@ interface CredentialVerified {
   readonly grantScopes?: Readonly<Record<string, "read" | "write">> | undefined;
 }
 
+/**
+ * The browser a web session signs in, as its sign-in saw it: its user-agent, and the city and country's
+ * code it came from, as Cloudflare says ("Portland, US"). Kept to show its person, never its address.
+ * Either is null where it isn't known.
+ */
+interface CredentialSignInFrom {
+  readonly agent: string | null;
+  readonly near: string | null;
+}
+
+/** How a person signed in with a provider: the identity by its digest, and whether by an administrator's link. */
+interface CredentialSignInMethod {
+  readonly provider: Service.Provider;
+  readonly identity: string;
+  readonly link: boolean;
+}
+
+/** POST /sessions/oidc's body: the browser, and the way in that let it. */
+interface CredentialOidcBody {
+  readonly from: CredentialSignInFrom;
+  readonly method: CredentialSignInMethod;
+}
+
+/** What a web session keeps of its sign-in; `method` null where a token opened it, or it isn't known. */
+interface CredentialSignedInAs {
+  readonly from: CredentialSignInFrom;
+  readonly method: CredentialSignInMethod | null;
+}
+
+/** A browser signed in as a person, as they see it: by its row's id, never its hash. */
+interface CredentialWebSession {
+  readonly id: string;
+  /** The browser that asked. */
+  readonly current: boolean;
+  readonly agent: string | null;
+  readonly near: string | null;
+  readonly signedInAt: number;
+  /** To the hour (TOUCH_MS). */
+  readonly lastUsedAt: number;
+  readonly expiresAt: number;
+  /** The provider they signed in with; null where a token opened it, or it isn't known. */
+  readonly provider: Service.Provider | null;
+  /** They followed an administrator's sign-in link. */
+  readonly link: boolean;
+  /** The token that opened it; null where they signed in. */
+  readonly openedBy: { readonly id: string; readonly name: string } | null;
+}
+
+/** A token with browsers open: how many, and when one was last used. */
+interface CredentialOpener {
+  readonly id: string;
+  readonly name: string;
+  /** Its browsers signed in now; at least this many where `more`. */
+  readonly browsers: number;
+  readonly more: boolean;
+  /** To the hour (TOUCH_MS); of those counted, the newest. */
+  readonly lastUsedAt: number;
+  /** The browser that asked is one of them. */
+  readonly current: boolean;
+}
+
+/** The tokens with browsers open, a page, by id; `next`, the token the next page starts after. */
+interface CredentialOpeners {
+  readonly by: null;
+  readonly tokens: readonly CredentialOpener[];
+  readonly next: string | null;
+}
+
+/** One token's browsers, a page, newest first; `next`, what the next page starts after. */
+interface CredentialOpenedBy {
+  readonly by: { readonly id: string; readonly name: string };
+  readonly browsers: readonly CredentialWebSession[];
+  readonly next: string | null;
+}
+
+/**
+ * GET /web-sessions: the browsers signed in as this person. `signedIn`, those they signed in to, the
+ * newest 100; `opened`, those their tokens opened: the tokens, or with `?by=` one token's browsers.
+ */
+interface CredentialWebSessionList {
+  readonly signedIn: readonly CredentialWebSession[];
+  readonly opened: CredentialOpeners | CredentialOpenedBy;
+}
+
 /** POST /sessions and POST /sessions/oidc: a new web session. Its text is shown once. */
 interface CredentialSessionOpened {
   readonly session: string;
@@ -579,7 +664,7 @@ interface CredentialIssueBody extends CredentialTokenCreateBody {
   readonly origin: TokenOrigin | null;
 }
 
-/** An agent a token made, issued a token for or changed the grant of, and when it first did. A type, so it is a row. */
+/** An agent a token, or a connected app, made, issued a token for or changed the grant of, and when it first did. A type, so it is a row. */
 type CredentialTokenAgent = {
   readonly agentId: number;
   readonly at: number;
@@ -688,6 +773,11 @@ interface CredentialTokenAgentBody {
   readonly agentId: number;
 }
 
+/** POST /tokens/:tokenId/agents's answer: when the token ends, as it stands now; null: never. */
+interface CredentialTokenAgentAdded {
+  readonly endsAt: number | null;
+}
+
 /**
  * POST /tokens/:tokenId/runners's body (githost#549): the computer collecting its credential on a yes
  * said with this token, by its owner, its id and its name.
@@ -784,6 +874,7 @@ interface CredentialBrowserCode {
 /** POST /browser/sessions's body: the one-time code, at its account. */
 interface CredentialBrowserSignInBody {
   readonly code: string;
+  readonly from: CredentialSignInFrom;
 }
 
 /** A browser signed in: the cookie's token, when it ends, and the page to go on to. */
@@ -839,6 +930,13 @@ export type {
   CredentialViewer as Viewer,
   CredentialVerified as Verified,
   CredentialSessionOpened as SessionOpened,
+  CredentialSignInFrom as SignInFrom,
+  CredentialSignInMethod as SignInMethod,
+  CredentialOidcBody as OidcBody,
+  CredentialSignedInAs as SignedInAs,
+  CredentialWebSession as WebSession,
+  CredentialWebSessionList as WebSessionList,
+  CredentialOpener as Opener,
   CredentialFullTokenBody as FullTokenBody,
   CredentialTokenCreateBody as TokenCreateBody,
   CredentialTokenChangeBody as TokenChangeBody,
@@ -854,6 +952,7 @@ export type {
   CredentialTokenAgents as TokenAgents,
   CredentialTokenLine as TokenLine,
   CredentialApp as App,
+  CredentialTokenAgentAdded as TokenAgentAdded,
   CredentialTokenAgentBody as TokenAgentBody,
   CredentialMadeWithEnded as MadeWithEnded,
   CredentialMadeWithBody as MadeWithBody,

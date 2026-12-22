@@ -34,7 +34,6 @@ export type ChangeFacts =
   | {
       readonly kind: "unblocked";
       readonly number: number;
-      readonly title: string;
       readonly how: "closed" | "unlinked";
     }
   | { readonly kind: "assigned"; readonly on: boolean }
@@ -230,6 +229,31 @@ function pageByName(stored: string, fullName: string): string {
 const API_KINDS =
   /^\/repos\/\d+\/(issues|pulls?|commits|compare|releases)\/([^?#]+)$/;
 
+/** An organization's invitation as the Tenant stores it: GitHub's address for accepting it. */
+const ORG_INVITATION = /\/user\/memberships\/orgs\/([^/?#]+)$/;
+
+/**
+ * An invitation's links: GitHub's address for answering it, and the page that asks. A repository its
+ * invitee can't read yet may have no name here; the Inbox lists that one, and opens its page.
+ */
+function invitationLinks(
+  origin: string,
+  fullName: string | null,
+  stored: string,
+): { readonly url: string; readonly html_url: string } {
+  const org = ORG_INVITATION.exec(stored)?.[1];
+  const page =
+    org !== undefined
+      ? "/orgs/" + org + "/invitation"
+      : fullName !== null
+        ? "/" + fullName + "/invitations"
+        : INBOX_PAGE;
+  return {
+    url: stored.startsWith("/") ? origin + stored : stored,
+    html_url: origin + page,
+  };
+}
+
 /**
  * A subject's two links. `url` is GitHub's: the API resource (`/api/v3/repos/<owner>/<name>/…`) a
  * client fetches, or null where there's none, as GitHub sends for a CheckSuite (an overlap,
@@ -242,6 +266,8 @@ export function subjectLinks(
   type: string,
   stored: string,
 ): { readonly url: string | null; readonly html_url: string } {
+  if (type === "OrganizationInvitation" || type === "RepositoryInvitation")
+    return invitationLinks(origin, fullName, stored);
   if (!stored.startsWith("/")) return { url: null, html_url: stored };
   if (!BY_ID.test(stored)) return { url: null, html_url: origin + stored };
   if (fullName === null) return { url: null, html_url: origin + INBOX_PAGE };
@@ -1220,7 +1246,6 @@ function changeOf(
       return (
         "Nothing blocks this now: #" +
         String(c.number) +
-        (c.title === "" ? "" : " “" + c.title + "”") +
         (c.how === "closed" ? " closed" : " no longer blocks it")
       );
     case "edited":

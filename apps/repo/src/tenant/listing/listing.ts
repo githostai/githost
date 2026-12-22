@@ -249,7 +249,8 @@ interface ListingAsks {
   readonly repoId: number | null;
   /**
    * `issue/12` or `pull/7` in that repository; null for a message. For a start held on its person (on
-   * "codespace" or "computer"), its reason: sandbox, runner, sign-in, offline or stopped.
+   * "codespace" or "computer"), its reason: runner, sign-in, offline or stopped; null to a reader who isn't
+   * told which machine (asksHeardBy).
    */
   readonly thing: string | null;
   /** The machine a held start waits on: its name (the link's) and the name it shows. Null otherwise. */
@@ -257,9 +258,35 @@ interface ListingAsks {
   readonly machineName: string | null;
 }
 
+/** Whoever it asked having written back, before it has gone on: whom, and when. */
+interface ListingWroteBack {
+  readonly account: number;
+  readonly at: number;
+}
+
 /** Whether an ask is a start held on its person, on their codespace or computer, rather than words. */
 const isHeldOn = (on: string | null): boolean =>
   on === "codespace" || on === "computer";
+
+/**
+ * Whom an agent waits on, as `reader` hears it, who is already told why it waits (null: a service, which
+ * judges its own readers). `organization` is the agents' owner, where that's one. A start held on a person
+ * says to them alone which machine and why (githost/program#474); anyone else hears that it's held, and on
+ * whom. One held on the organization's own computer says so whole to them all: nobody's in particular (githost#763).
+ */
+function asksHeardBy(
+  asks: ListingAsks | null,
+  reader: number | null,
+  organization: number | null,
+): ListingAsks | null {
+  return asks === null ||
+    !isHeldOn(asks.on) ||
+    reader === null ||
+    reader === asks.account ||
+    asks.account === organization
+    ? asks
+    : { ...asks, thing: null, machine: null, machineName: null };
+}
 
 /** One agent as its owner's listing keeps it. */
 interface ListingRow {
@@ -287,6 +314,11 @@ interface ListingRow {
    * between turns or asleep. Null otherwise; withheld, like its stop, from whoever isn't told why it waits.
    */
   readonly asks: ListingAsks | null;
+  /**
+   * Whom it asked has written back, and it hasn't gone on: it waits for them no more (`asks` is null).
+   * Nothing says it's the answer. Withheld as `asks` is.
+   */
+  readonly wroteBack: ListingWroteBack | null;
   /** What its live session is on (`owner/name#12`), or null. */
   readonly goal: string | null;
   /** The goal it was set, with its claim and last call; null when none ever was. */
@@ -335,9 +367,10 @@ interface ListingWithMe {
   readonly next: ListingMessage | null;
   /**
    * Where it's waiting for the reader (`asks`), the newest message it sent them: what it asked. Null
-   * where it isn't waiting for them, or sent them nothing.
+   * where it isn't waiting for them, or sent them nothing. `id` is the message's, so an answer can say
+   * which one it answers (githost#730).
    */
-  readonly asked: ListingMessage | null;
+  readonly asked: (ListingMessage & { readonly id: string }) | null;
 }
 
 /** GET /agents/listing's question. */
@@ -484,11 +517,12 @@ function isHeld(
   );
 }
 
-export { isHeld, isHeldOn, isLiveRun, isRunState, RUN_WITHHELD };
+export { asksHeardBy, isHeld, isHeldOn, isLiveRun, isRunState, RUN_WITHHELD };
 export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingAsks as Asks,
+  ListingWroteBack as WroteBack,
   ListingChoice as Choice,
   ListingIncident as Incident,
   ListingIncidents as Incidents,

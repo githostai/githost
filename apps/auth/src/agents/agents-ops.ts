@@ -1421,12 +1421,11 @@ async function requireCreator(
 }
 
 /**
- * The personal token the caller's credential is or came from, which what it makes is recorded
- * under; null for a session the person signed in to.
+ * The personal token the caller's credential is or came from, or the connection of the app it is, which
+ * what it makes is recorded under; null for a session the person signed in to.
  */
 function tokenUsed(access: Account.ContextAccess): string | null {
-  const credential = AccountOps.principalOf(access)?.credential;
-  return credential?.kind === "token" ? credential.id : null;
+  return CredentialOps.madeWithIdOf(AccountOps.principalOf(access)?.credential);
 }
 
 function keyOf(owner: Account.Val, agent: AgentsSql.Owned): Agents.Key {
@@ -1813,11 +1812,13 @@ async function replaceTokens(
   check();
   if (within !== undefined) await requireNoKeys(access, agent);
   const tokenId = tokenUsed(access);
-  if (tokenId !== null)
-    await recordTokenAgent(access, principal.id, tokenId, agent.accountId);
+  const end =
+    tokenId === null
+      ? null
+      : await recordTokenAgent(access, principal.id, tokenId, agent.accountId);
   const { created, bumped } = await CredentialOps.replaceTokens(
     context,
-    CredentialOps.giverOf(access),
+    CredentialOps.giverOf(access, end),
     now,
     check,
   );
@@ -1843,15 +1844,15 @@ function selfKey(agent: Account.BotDef & Account.ValFields): Agents.Key {
   };
 }
 
-/** Record at `personId`'s Account (1) that their token issues `agentId` a token. */
+/** Record at `personId`'s Account (1) that their token issues `agentId` a token, and answer when theirs ends. */
 async function recordTokenAgent(
   access: Account.ContextAccess,
   personId: number,
   tokenId: string,
   agentId: number,
-): Promise<void> {
+): Promise<number | null> {
   const { context, rid } = access;
-  await CredentialClient.addTokenAgent(
+  const { endsAt } = await CredentialClient.addTokenAgent(
     {
       AccountDomain: context.env.AccountDomain,
       token: await signService({
@@ -1866,6 +1867,7 @@ async function recordTokenAgent(
     tokenId,
     { agentId },
   );
+  return endsAt;
 }
 
 /**
@@ -1969,22 +1971,25 @@ async function makeOwned(
   // A person's grant is their choice (#105); an agent's child holds its maker's, if a person made one.
   let chosen = by === "person" ? choiceOf(creatorId, grant, now) : null;
   let budgetId: number | undefined;
+  let { tokenEnd } = lineage;
   // Where its first token comes from: a person here, as of now, when they were found to have the standing.
   let origin: Credential.Origin | null =
     by === "person" ? { by: creatorId, at: now } : null;
-  if (by === "agent")
-    ({ chain, grantVersion, grant, chosen, budgetId, origin } =
-      await startMaking(
-        access,
-        creatorId,
-        {
-          childId: held.accountId,
-          grant: body.grant,
-          budget: body.budget,
-          tokenId: tokenUsed(access),
-        },
-        inserted,
-      ));
+  if (by === "agent") {
+    const making = await startMaking(
+      access,
+      creatorId,
+      {
+        childId: held.accountId,
+        grant: body.grant,
+        budget: body.budget,
+        tokenId: tokenUsed(access),
+      },
+      inserted,
+    );
+    ({ chain, grantVersion, grant, chosen, budgetId, origin } = making);
+    tokenEnd = CredentialOps.earlier(tokenEnd, making.tokenEndsAt);
+  }
   // Before it exists, so one refused leaves no agent made without what was asked for.
   try {
     await give(body.secrets, held.accountId);
@@ -2065,6 +2070,21 @@ async function makeOwned(
     },
     now,
   );
+  // The token it's made on, as it stands now, where a seal can be a minute old: one that has ended gives
+  // none, and this one ends with it. Its creator's Account says: this one, or theirs (1), which records the
+  // agent too. An agent's maker said already.
+  if (lineage.tokenId !== null)
+    tokenEnd = CredentialOps.earlier(
+      tokenEnd,
+      creatorId === owner.accountId
+        ? CredentialOps.endToGive(context, lineage.tokenId, Date.now())
+        : await recordTokenAgent(
+            access,
+            creatorId,
+            lineage.tokenId,
+            held.accountId,
+          ),
+    );
   // For its creator, who the token is recorded as made by (it ends if they leave its org).
   const giver = CredentialOps.giverOf(access);
   const token = firstToken
@@ -2086,9 +2106,9 @@ async function makeOwned(
           madeWithId: giver.madeWithId,
           origin,
           expires:
-            lineage.tokenEnd === null
+            tokenEnd === null
               ? { kind: "never" }
-              : { kind: "at", at: lineage.tokenEnd },
+              : { kind: "at", at: tokenEnd },
         },
       )
     : null;
@@ -2549,15 +2569,17 @@ async function listedOf(
       unavailable,
       goal: row?.goal ?? null,
       stop: reads ? (row?.stop ?? null) : null,
-      // A start held on its person names their machine and why: theirs alone (githost/program#474).
+      // A service or nobody signed in is no reader the machine is told to: 0 is nobody's id.
       asks:
-        !reads ||
-        row === undefined ||
-        (row.asks !== null &&
-          TenantClient.Listing.isHeldOn(row.asks.on) &&
-          principal?.id !== row.asks.account)
+        !reads || row === undefined
           ? null
-          : row.asks,
+          : TenantClient.Listing.asksHeardBy(
+              row.asks,
+              principal?.id ?? 0,
+              context.entity.type === "Organization"
+                ? context.entity.accountId
+                : null,
+            ),
       changedAt: row?.changedAt ?? 0,
       readyForYou: reads && (row?.readyForYou ?? false),
       path: agent.path,

@@ -82,6 +82,15 @@ async function pressProposal(
   return response.json<Proposal.View>();
 }
 
+/** `DELETE /proposals/:id`: given up. What its start made stays. */
+async function giveUpProposal(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  id: string,
+): Promise<void> {
+  await Client.callAccount(access, person, "DELETE", at(id), null);
+}
+
 /** `POST /proposals/lead` on S(auth, program): at the repository's owner, a start's lead. */
 async function makeLead(
   access: Client.AccountAccess,
@@ -102,6 +111,7 @@ export {
   changeProposal,
   createProposal,
   getProposal,
+  giveUpProposal,
   makeLead,
   pressProposal,
   unfinishedProposals,

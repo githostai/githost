@@ -166,15 +166,18 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
 
 /**
  * Whether a start held on the runner's person changed, after whatever this request or alarm did: told to
- * its agent's Account by held/send (held-ops.ts). A failure here is logged and never fails the request.
+ * its agent's Account by held/send (held-ops.ts). And whether how many of its places are taken did, told to
+ * its owner's by said/tell (said-actor.ts). A failure here is logged and never fails the request.
  */
-function noteHeld(context: Ctx.Context): void {
+function noteAfter(context: Ctx.Context, read = false): void {
   try {
     context.storage.transactionSync(() => {
       HeldOps.note(context, Date.now());
+      // A read takes no place, so it isn't made to count what something else wrote: the next write does.
+      if (!read) SaidActor.note(context, Date.now());
     });
   } catch (error) {
-    console.error("runner-queue: noting held starts", error);
+    console.error("runner-queue: noting what changed", error);
   }
 }
 
@@ -235,7 +238,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
       if (this.context !== undefined) {
-        noteHeld(this.context);
+        noteAfter(this.context, request.method === "GET");
         await this.schedule(this.context);
       }
     }
@@ -269,7 +272,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });
     } finally {
-      noteHeld(context);
+      noteAfter(context);
       await this.schedule(context, watchAt);
     }
   }
@@ -295,6 +298,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       entity,
       heard: undefined,
       reconciled: undefined,
+      places: undefined,
       startedAt: Date.now(),
       activeStream: undefined,
       ports: this.ports,
@@ -711,6 +715,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
           ];
           return { first, moved };
         });
+        // Only the first time: an end told again must not close the next container's wait.
+        if (first) LinkOps.hangUp(context);
         if (moved.length > 0) LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           let again = false;

@@ -2,7 +2,16 @@
    editor, terminals below. It's the whole screen and each part scrolls by itself, so the tabs, the terminal
    and what's said about a file stay where they are. Its controls are the machine's (machine.css). */
 .page-bare {
-  height: 100dvh;
+  /* What a phone's keyboard leaves of the page, while it's up (islands/workspace/useSeen.ts). */
+  position: relative;
+  top: var(--seen-top, 0);
+  height: var(--seen-height, 100dvh);
+}
+/* What's being typed into gets the room a phone's keyboard leaves. The strip is back when the keyboard goes. */
+@media (max-width: 40rem) {
+  :root[data-keyboard] .page-bare .mc-strip {
+    display: none;
+  }
 }
 .page-bare .mc {
   height: 100%;
@@ -724,6 +733,13 @@
   min-height: 0;
   overflow: auto;
 }
+.ws-terminal .ws-standin-body {
+  display: none;
+}
+/* Its tabs have nothing to close them by, so the name has room of its own. */
+.ws-standin .ws-tabs li > button {
+  padding-inline-end: var(--space-inline);
+}
 .ws-standin-text {
   margin: 0;
   padding: var(--gap-rows);
@@ -1040,15 +1056,29 @@
 }
 .ws-running {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 60%;
   gap: var(--space-inline);
   min-width: 0;
+  overflow-x: auto;
 }
 .ws-running:empty {
   display: none;
 }
+/* On a narrow page a few apps would push the terminals' tabs off the bar, so they take a line of their own. */
+@media (max-width: 47.99rem) {
+  .mc-term-h:has(> .ws-running:not(:empty)) {
+    flex-wrap: wrap;
+  }
+  .ws-running {
+    order: 1;
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
 .ws-app {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--space-pair);
   min-height: var(--control-sm);
@@ -1065,6 +1095,10 @@
 .ws-app:hover,
 .ws-app[aria-expanded="true"] {
   background: var(--bg-subtle);
+}
+.ws-app-gone {
+  border-style: dashed;
+  color: var(--fg-muted);
 }
 .ws-app-what {
   color: var(--fg-muted);

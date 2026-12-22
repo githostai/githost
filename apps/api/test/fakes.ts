@@ -1972,6 +1972,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       archived: false,
       hasWiki: true,
       hasIssues: true,
+      isTemplate: false,
       createdAt: 1,
       description: "The pin",
       topics: [],
@@ -2535,6 +2536,7 @@ async function fakeTenant(
             mayCall: false,
             creatorLeft: false,
             asks: null,
+            wroteBack: null,
           },
         ],
         next: null,
@@ -3051,6 +3053,7 @@ const REPO_VIEW: Repo.View = {
     wikiId: null,
     settings: {
       hasIssues: true,
+      isTemplate: false,
       hasProjects: false,
       hasWiki: false,
       archived: false,
@@ -3105,6 +3108,7 @@ function editedRepo(asked: unknown): Repo.Val {
         : was.visibility,
     settings: {
       hasIssues: flag("hasIssues"),
+      isTemplate: flag("isTemplate"),
       hasProjects: flag("hasProjects"),
       hasWiki: flag("hasWiki"),
       archived: flag("archived"),
@@ -3708,6 +3712,7 @@ function checkRun(headOid: string, name: string): Ci.CheckVal {
     cause: null,
     waitsFor: null,
     ranOn: null,
+    environment: null,
     createdAt: 0,
     updatedAt: 0,
   };
@@ -3913,6 +3918,7 @@ function fakeCi(s: Sent): Answer | undefined {
         cause: null,
         waitsFor: null,
         ranOn: null,
+        environment: null,
         createdAt: 1000,
         updatedAt: 1000,
       } satisfies Ci.CheckVal,
@@ -4210,6 +4216,14 @@ function fakeCi(s: Sent): Answer | undefined {
       >,
     };
   }
+  // Whether its workflows are lent: they are, and a PUT answers what was asked.
+  if (s.path === "/ci/lends")
+    return {
+      status: 200,
+      body: {
+        allowed: s.method === "PUT" ? field(s.body, "allowed") === true : true,
+      } satisfies Ci.Lends,
+    };
   // The CI log retention: 30 days set; a PUT answers the days asked, as the Repo would.
   if (s.path === "/ci/retention")
     return {
@@ -4382,6 +4396,7 @@ function fakePulls(s: Sent): Answer | undefined {
   // and a thread (7, line 7 its only comment); any other id is the Repo's 404.
   const review: Pulls.ReviewVal = {
     ...COLLAB_FIXTURES.theOwnerApproves.answer,
+    pull: Number(/^\/pulls\/(\d+)\//.exec(path)?.[1] ?? 5),
     author: person,
   };
   const missing = {
@@ -4505,9 +4520,12 @@ function fakePulls(s: Sent): Answer | undefined {
     return ok({
       items: [thread],
       next: null,
-    } satisfies Repo.Page<Pulls.ReviewThreadVal>);
+      canResolve: true,
+    } satisfies Pulls.ReviewThreadsPage);
   if (s.method === "GET" && /^\/pulls\/\d+\/threads\/\d+$/.test(path))
-    return path.endsWith("/threads/7") ? ok(thread) : missing;
+    return path.endsWith("/threads/7")
+      ? ok({ ...thread, canResolve: true } satisfies Pulls.ReviewThreadRead)
+      : missing;
   const entry: MergeQueue.EntryVal = {
     number: 5,
     title: pull.issue.title,

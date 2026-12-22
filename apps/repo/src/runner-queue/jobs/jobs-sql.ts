@@ -334,6 +334,25 @@ function busy(sql: SqlStorage): number {
     .one().n;
 }
 
+/**
+ * Places taken or about to be, counted up to `most`: sessions running or starting, and those asleep with a wake in
+ * line. Not one its person's Stop holds, which goes nowhere until they let it. For whoever picks a computer
+ * (said/said-actor.ts): unlike `busy`, a start counts from when it's queued. Read from the live sessions, each
+ * with its agent's own jobs, however many wait there.
+ */
+function taken(sql: SqlStorage, most: number): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT count(*) AS n FROM (SELECT 1 FROM sessions s WHERE s.state != 'ended' AND (s.state = 'running' OR " +
+        "(s.state = 'starting' AND NOT EXISTS (SELECT 1 FROM jobs j INDEXED BY jobs_held WHERE j.held_at IS NOT NULL " +
+        "AND j.state != 'done' AND j.agent_id = s.agent_id AND j.session = s.session_id)) OR " +
+        "(s.state = 'asleep' AND EXISTS (SELECT 1 FROM jobs j INDEXED BY jobs_open_agent WHERE j.state != 'done' " +
+        "AND j.agent_id = s.agent_id AND j.session = s.session_id AND j.kind = 'wake' AND j.held_at IS NULL))) LIMIT ?)",
+      most,
+    )
+    .one().n;
+}
+
 /** Starts queued for a place, not taken yet, counted up to `most`: past that the answer is the same. */
 function countWaiting(sql: SqlStorage, most: number): number {
   return sql
@@ -405,6 +424,16 @@ function selectNext(
       now,
     )
     .toArray()[0];
+}
+
+/** A wake still in line says how its session was cut off, if it said nothing of that before. */
+function sayCut(sql: SqlStorage, id: string, how: string): void {
+  sql.exec(
+    "UPDATE jobs SET spec = json_set(spec, '$.cut', ?) WHERE job_id = ? AND state = 'queued' " +
+      "AND kind = 'wake' AND json_extract(spec, '$.cut') IS NULL",
+    how,
+    id,
+  );
 }
 
 function lease(sql: SqlStorage, seq: number, until: number): JobRow {
@@ -625,7 +654,22 @@ function anyQueued(sql: SqlStorage, now: number): boolean {
   );
 }
 
-/** The kinds of job that end a session (stop, retire, remove): a container is started for those always. */
+/** `anyQueued`, but for what ends a session: it reads past those too, one at most for each session kept there. */
+function anyQueuedRun(sql: SqlStorage, now: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM " +
+          OPEN +
+          " AND held_at IS NULL AND kind NOT IN ('stop', 'retire', 'remove')" +
+          " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) LIMIT 1",
+        now,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** The kinds of job that end a session (stop, retire, remove): a container is started for those (boot-actor.ts endsAsk). */
 const ENDING =
   "jobs INDEXED BY jobs_ending WHERE state != 'done' AND kind IN ('stop', 'retire', 'remove')";
 
@@ -684,6 +728,8 @@ export {
   anyOpen,
   anyQueued,
   anyQueuedEnd,
+  anyQueuedRun,
+  sayCut,
   selectAgent,
   holdJob,
   holdOpen,
@@ -717,6 +763,7 @@ export {
   selectHeldStarts,
   selectJob,
   selectNext,
+  taken,
   selectNextLapse,
   selectQueuedStops,
   selectEndsBefore,

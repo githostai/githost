@@ -2247,6 +2247,51 @@ describe("sessions", () => {
     expect(f.said).toHaveLength(3);
   });
 
+  it("tells its owner's Account how many of its places are taken: running, starting and waking, none asleep or held", async () => {
+    const f = await buildWorld();
+    const report = async (): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "s-1", agent: "mona-agent", state: "running" }],
+        folders: [],
+        budgets: true,
+        conditions: [],
+      });
+      await drain();
+    };
+    const move = async (session: string, state: string): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/" + session + "/state", runnerSeal, {
+        state,
+      });
+      await drain();
+    };
+    const said = (): unknown => f.said.at(-1);
+    // Running, with a wake for it in line: one place.
+    await report();
+    expect(said()).toMatchObject({ runner: "rn1", capacity: 2, taken: 1 });
+    // A start takes one from when it's queued, so another word of the runner's meanwhile can't drop it.
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("t-1", 902, "tess"),
+    );
+    await drain();
+    expect(said()).toMatchObject({ taken: 2 });
+    const told = f.said.length;
+    // Taken, and said to be running, it's the same place.
+    const job = await take();
+    const other = job?.session === "t-1" ? job : await take();
+    await ok(RN1, "POST", "/jobs/" + (other?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-2",
+    });
+    await drain();
+    expect(f.said).toHaveLength(told);
+    await move("t-1", "asleep");
+    expect(said()).toMatchObject({ taken: 1 });
+  });
+
   it("takes a computer's capacity from what its config file says, telling its owner once, and a number out of range changes nothing", async () => {
     const f = await buildWorld();
     const report = async (capacity: unknown): Promise<void> => {
@@ -2617,6 +2662,9 @@ describe("a person's own computer's machine door, through its runner's own conne
     const res = await answer;
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ entries: [] });
+    // Which computer answered, so an open page knows when the agent has moved.
+    expect(res.headers.get("x-computer-id")).toBe("rn1");
+    expect(res.headers.get("x-computer-name")).not.toBeNull();
     // Taken once: the same id again, or one nobody asked for, is refused.
     expect((await dialBack(door.id)).status).toBe(404);
     expect((await dialBack("0".repeat(64))).status).toBe(404);
@@ -3895,6 +3943,50 @@ describe("a start no runner takes", () => {
     );
   });
 
+  it("tells a start on an organization's computer out of touch that it waits for it, held on the organization, and clears it once it's back (githost#763)", async () => {
+    const f = await fresh(RN1);
+    await ok(RN1, "POST", "/", joined("org"), {
+      runnerId: "rn1",
+      ownerId: A.org,
+      ownerType: "Organization",
+      name: "laptop",
+      kind: "local",
+      capacity: 1,
+    });
+    await ok(RN1, "POST", "/jobs", session("session"), {
+      ...start("a-1", 901, "ann"),
+      ownerId: A.org,
+    });
+    await later(UntakenActor.IN_TOUCH_MS);
+    await later(0);
+    expect(f.helds).toEqual([
+      {
+        kind: "runner/held",
+        agentId: 901,
+        runner: "rn1",
+        ask: {
+          account: A.org,
+          on: "computer",
+          reason: "offline",
+          runner: { name: "laptop", displayName: "laptop" },
+          at: expect.any(Number) as unknown,
+        },
+      },
+    ]);
+    await ok(
+      RN1,
+      "POST",
+      "/report",
+      { kind: "runner", runner: "rn1", owner: "org" },
+      { sessions: [], folders: [] },
+    );
+    await later(0, 0);
+    await later(0, 0);
+    expect(f.helds.slice(1)).toEqual([
+      { kind: "runner/held", agentId: 901, runner: "rn1", ask: null },
+    ]);
+  });
+
   it("waits for a computer an object just started hasn't heard yet: its report is held in memory", async () => {
     const f = await fresh(RN1);
     await register(RN1, 1);
@@ -4468,29 +4560,26 @@ describe("a person's own codespace", () => {
     expect(states(f).at(-1)).toBe("Available");
   });
 
-  it("hands no held start to a machine started for another agent's retire", async () => {
+  /** Its repository's owner is to have its work: that brings it up, whatever holds its starts. */
+  const keepWork = (): Promise<unknown> =>
+    ok(CS, "PUT", "/codespace/keep", acting("codespace", A.person), {
+      id: "k-1",
+      ref: "refs/heads/ended/mona/harbor-3/20261221T000000Z",
+      token: "t",
+      author: { name: "mona", email: "mona@example.com" },
+    });
+
+  it("hands no held start to a machine started for its work to be kept", async () => {
     const f = await fresh(CS);
     await ready();
     f.minutesRefused = "The month's minutes are used up";
     await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
     await later(0);
     expect(f.boots).toEqual([]);
-    const b = job("b-1", 902);
-    await ok(CS, "POST", "/jobs", session("session"), {
-      ...b,
-      spec: { kind: "retire", agent: b.spec.agent, session: "b-1" },
-    });
+    await keepWork();
     await later(0);
     expect(f.boots).toHaveLength(1);
-    const first = await takeOne();
-    expect(first).toMatchObject({ kind: "retire" });
-    await ok(
-      CS,
-      "POST",
-      "/jobs/" + String(Reflect.get(Object(first), "id")) + "/ack",
-      seal,
-      { ok: true },
-    );
+    expect(await takeOne()).toMatchObject({ kind: "keep" });
     expect(await takeOne()).toBeNull();
     // Nothing it may be handed waits: it isn't kept awake for what the limit holds.
     expect(await ok(CS, "GET", "/", seal)).toMatchObject({ openJobs: 0 });
@@ -4569,28 +4658,51 @@ describe("a person's own codespace", () => {
     ws.close();
   });
 
-  it("hands a start asked for after a machine came up to end something, once the limits let it", async () => {
+  it("a container's end closes the wait its githostd left, so the next job goes to the next container", async () => {
+    await fresh(CS);
+    await ready();
+    const wait = async (): Promise<{ heard: string[]; codes: number[] }> => {
+      const res = await call(CS, "GET", "/channel", seal, undefined, {
+        Upgrade: "websocket",
+      });
+      const ws = res.webSocket;
+      if (ws === null) throw new Error("no socket");
+      const heard: string[] = [];
+      const codes: number[] = [];
+      ws.addEventListener("message", (m) => heard.push(String(m.data)));
+      ws.addEventListener("close", (e) => codes.push(e.code));
+      ws.accept();
+      return { heard, codes };
+    };
+    const start = Date.now() - 120_000;
+    const ended = {
+      cut: "exit 137",
+      failed: true,
+      ran: { start, from: start, to: start + 90_000 },
+    };
+    const dead = await wait();
+    await ok(CS, "POST", "/ended", seal, ended);
+    await scheduler.wait(50);
+    expect(dead.codes).toEqual([4004]);
+    // The next container's, which an end told again leaves open.
+    const next = await wait();
+    await ok(CS, "POST", "/ended", seal, ended);
+    await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
+    await scheduler.wait(50);
+    expect(dead.heard).toEqual([]);
+    expect(next.codes).toEqual([]);
+    expect(next.heard.length).toBeGreaterThan(0);
+  });
+
+  it("hands a start asked for after a machine came up to keep its work, once the limits let it", async () => {
     const f = await fresh(CS);
     await ready();
-    const b = job("b-1", 902);
-    const retire = {
-      ...b,
-      spec: { kind: "retire", agent: b.spec.agent, session: "b-1" },
-    };
-    await ok(CS, "POST", "/jobs", session("session"), retire);
+    await keepWork();
     await later(0);
     expect(f.boots).toHaveLength(1);
     f.minutesRefused = "The month's minutes are used up";
     await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
-    const first = await takeOne();
-    expect(first).toMatchObject({ kind: "retire" });
-    await ok(
-      CS,
-      "POST",
-      "/jobs/" + String(Reflect.get(Object(first), "id")) + "/ack",
-      seal,
-      { ok: true },
-    );
+    expect(await takeOne()).toMatchObject({ kind: "keep" });
     await later(60_000);
     expect(await takeOne()).toBeNull();
     f.minutesRefused = null;
@@ -4605,7 +4717,7 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ kind: "start" });
   });
 
-  it("hands no start that waits for a place to a machine started for another agent's retire", async () => {
+  it("hands no start that waits for a place to a machine started for its work to be kept", async () => {
     const f = await fresh(CS);
     await ready();
     f.placesFull = true;
@@ -4614,49 +4726,14 @@ describe("a person's own codespace", () => {
     expect(f.boots).toEqual([]);
     // Let through on its first ask, and the month's minutes run out while it waits.
     f.minutesRefused = "The month's minutes are used up";
-    const b = job("b-1", 902);
-    await ok(CS, "POST", "/jobs", session("session"), {
-      ...b,
-      spec: { kind: "retire", agent: b.spec.agent, session: "b-1" },
-    });
+    await keepWork();
     await later(0);
     expect(f.boots).toHaveLength(1);
-    const first = await takeOne();
-    expect(first).toMatchObject({ kind: "retire" });
-    await ok(
-      CS,
-      "POST",
-      "/jobs/" + String(Reflect.get(Object(first), "id")) + "/ack",
-      seal,
-      { ok: true },
-    );
+    expect(await takeOne()).toMatchObject({ kind: "keep" });
     expect(await takeOne()).toBeNull();
     // With minutes and a place again, it goes on.
     f.minutesRefused = null;
     f.placesFull = false;
-    await later(60_000);
-    expect(await takeOne()).toMatchObject({ kind: "start" });
-  });
-
-  it("hands no start to a machine up for another agent's retire while nobody can say whether it has a place", async () => {
-    const f = await fresh(CS);
-    await ready();
-    f.placesAway = true;
-    const b = job("b-1", 902);
-    await ok(CS, "POST", "/jobs", session("session"), {
-      ...b,
-      spec: { kind: "retire", agent: b.spec.agent, session: "b-1" },
-    });
-    await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
-    await later(0);
-    expect(f.boots).toHaveLength(1);
-    expect(f.admits).toEqual([]);
-    expect(await takeOne()).toMatchObject({ kind: "retire" });
-    // Asked about as its end is taken, not a backoff later.
-    await later(0);
-    expect(f.admits).toHaveLength(1);
-    expect(await takeOne()).toBeNull();
-    f.placesAway = false;
     await later(60_000);
     expect(await takeOne()).toMatchObject({ kind: "start" });
   });
@@ -4793,21 +4870,6 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ session: "a-1" });
     expect(await takeOne()).toMatchObject({ session: "b-1" });
     expect(await enqueue("c-1", 903)).toMatchObject({ waits: [] });
-  });
-
-  it("hands a start where Claude Code's sandbox can't start, as a laptop without one would, and keeps why", async () => {
-    const f = await fresh(CS);
-    await putOk({ press: true, start: true });
-    await later(0);
-    await takeOne();
-    const why = "bubblewrap: can't make a namespace";
-    await report({ claude_signed_in: true, sandbox_refused: why });
-    expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: why });
-    expect(await enqueue("a-1", 901)).toMatchObject({ waits: [] });
-    expect(await takeOne()).toMatchObject({ session: "a-1" });
-    // A report that doesn't say it was refused says it runs.
-    await report({ claude_signed_in: true });
-    expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: null });
   });
 
   it("keeps its work as its person's Account asks, booting for it however it stands, and hands that first", async () => {
@@ -5152,6 +5214,26 @@ describe("a person's own codespace", () => {
     expect(f.boots).toEqual([]);
   });
 
+  it("goes on saying it's shutting down after its person's Stop, whatever its githostd still says, until they want it back", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const up = { state: "Available", since: 1, idle_timeout_minutes: 30 };
+    await report({ machine: up });
+    expect(states(f).at(-1)).toBe("Available");
+    expect((await enter("down", A.person, A.person)).status).toBe(200);
+    const before = states(f).length;
+    // Saving its disk, it still answers, and says something else that's news.
+    await report({ machine: up, claude_signed_in: false });
+    await report({ machine: up, claude_signed_in: true });
+    expect(new Set(states(f).slice(before))).toEqual(new Set(["ShuttingDown"]));
+    await putOk({ start: true });
+    await report({ machine: up, claude_signed_in: false });
+    expect(states(f).at(-1)).toBe("Available");
+  });
+
   it("stays stopped through what its agent had under way, and starts for its person alone (program#474)", async () => {
     const wake = (asked?: RunnerQueue.EnqueueBody["asked"]): Promise<unknown> =>
       ok(CS, "POST", "/jobs", session("wake"), {
@@ -5218,6 +5300,159 @@ describe("a person's own codespace", () => {
     expect(theirs.f.boots).toHaveLength(1);
     expect(await takeOne()).toMatchObject({ kind: "start", session: "b-1" });
     expect(await takeOne()).toBeNull();
+  });
+
+  it("goes on after every Stop its person makes in the middle of a turn, however many in a row (program#474)", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await enqueue("a-1", 901);
+    await later(0);
+    const run = async (): Promise<void> => {
+      const taken = await takeOne();
+      await ok(
+        CS,
+        "POST",
+        `/jobs/${String(Reflect.get(Object(taken), "id"))}/ack`,
+        seal,
+        { ok: true, native_id: "n-1" },
+      );
+    };
+    await run();
+    const cut = (): Promise<unknown> =>
+      ok(CS, "PUT", "/sessions/a-1/state", seal, {
+        state: "asleep",
+        cut: "machine-stopped",
+      });
+    const wake = (): Promise<unknown> =>
+      ok(CS, "POST", "/jobs", session("wake"), {
+        ...job("a-1", 901),
+        spec: { ...job("a-1", 901).spec, kind: "wake" },
+      });
+    const said = (): unknown =>
+      f.sent.findLast((m) => m.session === "a-1" && m.state === "asleep");
+    const HOW = "its machine stopped in the middle of its turn";
+    for (let stop = 1; stop <= 4; stop++) {
+      expect((await enter("down", A.person, A.person)).status).toBe(200);
+      await cut();
+      await report();
+      await later(0);
+      // Said as a cut, which its Account wakes it from, and that wake is held for its person.
+      expect(said(), String(stop)).toMatchObject({ cut: HOW });
+      await wake();
+      expect(await takeOne()).toBeNull();
+      await putOk({ start: true, letGo: true });
+      await later(1000);
+      await run();
+    }
+    // Its machine stopping with nobody asking still counts, and the third in a row isn't gone on from.
+    for (let crash = 1; crash <= 3; crash++) {
+      await cut();
+      await later(0);
+      if (crash === 3) break;
+      expect(said(), String(crash)).toMatchObject({ cut: HOW });
+      await wake();
+      await run();
+    }
+    expect(String(Reflect.get(Object(said()), "why"))).toContain(
+      "stopped 3 times in a row",
+    );
+  });
+
+  it("says how a turn was cut off, though a message asked for the wake first (program#474)", async () => {
+    await fresh(CS);
+    await ready();
+    await enqueue("a-1", 901);
+    await later(0);
+    const first = await takeOne();
+    await ok(
+      CS,
+      "POST",
+      `/jobs/${String(Reflect.get(Object(first), "id"))}/ack`,
+      seal,
+      { ok: true, native_id: "n-1" },
+    );
+    await ok(CS, "PUT", "/sessions/a-1/state", seal, {
+      state: "asleep",
+      cut: "machine-stopped",
+    });
+    const HOW = "its machine stopped in the middle of its turn";
+    const wake = (cut?: string): Promise<unknown> =>
+      ok(CS, "POST", "/jobs", session("wake"), {
+        ...job("a-1", 901),
+        spec: {
+          ...job("a-1", 901).spec,
+          kind: "wake",
+          ...(cut === undefined ? {} : { cut }),
+        },
+      });
+    const asked = await wake();
+    expect(await wake(HOW)).toEqual(asked);
+    // The first reason said is the one it has.
+    await wake("another reason");
+    expect(await takeOne()).toMatchObject({ kind: "wake", cut: HOW });
+  });
+
+  it("stays asleep when an agent there is retired, whose work is kept at its next start (program#474)", async () => {
+    const f = await fresh(CS);
+    await ready();
+    for (const [id, agent] of [
+      ["a-1", 901],
+      ["b-1", 902],
+    ] as const) {
+      await enqueue(id, agent);
+      await later(0);
+      const taken = String(Reflect.get(Object(await takeOne()), "id"));
+      await ok(CS, "POST", `/jobs/${taken}/ack`, seal, {
+        ok: true,
+        native_id: "n-" + id,
+      });
+    }
+    const end = (kind: "retire" | "stop", id: string, agent: number) =>
+      ok(CS, "POST", "/jobs", session("session"), {
+        ...job(id, agent),
+        spec: { ...job(id, agent).spec, kind },
+      });
+    const gone = (id: string) =>
+      f.sent.filter((m) => m.session === id && m.state === "ended");
+    await report({
+      sessions: ["a-1", "b-1"].map((id, i) => ({
+        session: id,
+        agent: job(id, 901 + i).spec.agent.login,
+        state: "running",
+      })),
+    });
+    expect((await enter("down", A.person, A.person)).status).toBe(200);
+    // One as it goes to sleep, and both waiting once it has.
+    await end("retire", "a-1", 901);
+    const boots = f.boots.length;
+    await later(0);
+    const t = Date.now() - 60_000;
+    await ok(CS, "POST", "/ended", seal, {
+      ran: { start: t, from: t, to: t + 30_000 },
+    });
+    await later(0);
+    await end("retire", "a-1", 901);
+    await end("stop", "b-1", 902);
+    await later(2 * JobsOps.STOP_BOUND_MS);
+    expect(f.boots).toHaveLength(boots);
+    expect(gone("a-1")).toEqual([]);
+    // Nothing of a stop is left to do there.
+    expect(gone("b-1")).toMatchObject([{ why: "stopped" }]);
+    // Started by its person, it's handed the retire first.
+    await putOk({ start: true });
+    await later(0);
+    expect(f.boots).toHaveLength(boots + 1);
+    const retire = await takeOne();
+    expect(retire).toMatchObject({ kind: "retire", session: "a-1" });
+    await ok(
+      CS,
+      "POST",
+      `/jobs/${String(Reflect.get(Object(retire), "id"))}/ack`,
+      seal,
+      { ok: true },
+    );
+    await later(0);
+    expect(gone("a-1")).toMatchObject([{ why: "retired" }]);
   });
 
   it("opened after a Stop, comes up with its agents' work still held, and lets one go or all (program#474)", async () => {
@@ -5563,7 +5798,7 @@ describe("a person's own codespace", () => {
       expect(ends(f, "a-1")).toMatchObject([{ why: "stopped" }]);
     });
 
-    it("has a retire wait, past its bound, for its person to start it, and then has its bound again", async () => {
+    it("has a retire wait, past its bound, for its person to start it, and hands it then", async () => {
       const f = await lockedAndDown();
       await ask(end("retire", "a-1", 901));
       const age = (ms: number) =>
@@ -5592,9 +5827,10 @@ describe("a person's own codespace", () => {
       expect(ends(f, "a-1")).toEqual([]);
       await later(0);
       expect(f.boots).toHaveLength(boots + 1);
-      await age(JobsOps.STOP_BOUND_MS + 60_000);
-      await later(JobsOps.STOP_BOUND_MS + 60_000);
-      expect(ends(f, "a-1")).toHaveLength(1);
+      expect(await takeOne()).toMatchObject({
+        kind: "retire",
+        session: "a-1",
+      });
     });
 
     it("stays as it was when a settings change doesn't say", async () => {
@@ -5690,6 +5926,8 @@ describe("a person's own codespace", () => {
         (r) => r.path === "/codespace",
       )?.rows;
       within("PUT /codespace, unlocked", unlocked, declared);
+      await later(0);
+      await report();
       await runInDurableObject(
         env.RunnerQueueDomain.getByName(CS),
         (_: RunnerQueueDomain, state: DurableObjectState) => {
@@ -8111,6 +8349,9 @@ describe("the queue's other messages, within their declared rows", () => {
               JobsSql.countQueued(sql, now) > 0,
             );
             expect(JobsSql.anyQueuedEnd(sql, now), at).toBe(endsWaiting > 0);
+            expect(JobsSql.anyQueuedRun(sql, now), at).toBe(
+              JobsSql.countQueued(sql, now) > endsWaiting,
+            );
           }
           const first = sql
             .exec<{ at: number | null }>(

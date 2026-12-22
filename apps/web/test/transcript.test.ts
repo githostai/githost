@@ -421,7 +421,13 @@ void test("a tool's answer on a later page comes back as an answer, for the page
     }) + "\n",
   );
   assert.deepEqual(second.answers, [
-    { id: "t9", result: "done", error: true, at: T0 + 4 * 60_000 },
+    {
+      id: "t9",
+      result: "done",
+      pictures: [],
+      error: true,
+      at: T0 + 4 * 60_000,
+    },
   ]);
 });
 
@@ -615,4 +621,71 @@ void test("the shortest answer of a tool is kept as it arrives, in each of its f
     assert.equal(parse(text).answers.length, 1);
     assert.equal(arrived(text), text);
   }
+});
+
+void test("a tool's answer names the pictures it looked at, with their size where the line says, beside its words", () => {
+  const id = "a".repeat(64);
+  const line = (v: unknown) => JSON.stringify(v);
+  const used = line({
+    type: "assistant",
+    message: {
+      content: [
+        {
+          type: "tool_use",
+          id: "p1",
+          name: "Read",
+          input: { file_path: "/w/shot.png" },
+        },
+      ],
+    },
+  });
+  const answer = line({
+    type: "user",
+    message: {
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "p1",
+          content: [
+            { type: "image", picture: id, bytes: 9, width: 1440, height: 900 },
+            { type: "text", text: "Two pictures." },
+            // One line that gives no size, one from before pictures were kept, and one that names no picture we'd ask for.
+            { type: "image", picture: id, bytes: 9, width: 0 },
+            { type: "image" },
+            { type: "image", picture: "../../x" },
+          ],
+        },
+      ],
+    },
+  });
+  const pictures = [
+    { id, size: { width: 1440, height: 900 } },
+    { id, size: null },
+    { id: null, size: null },
+    { id: null, size: null },
+  ];
+  const [row] = parse(`${used}\n${answer}\n`, 1, new Map(), 0).rows;
+  assert.ok(row?.kind === "tool");
+  assert.equal(row.result, "Two pictures.");
+  assert.deepEqual(row.pictures, pictures);
+  // On a later page than the tool, they come with its answer.
+  assert.deepEqual(
+    parse(`${answer}\n`, 1, new Map(), 0).answers.map((a) => a.pictures),
+    [pictures],
+  );
+});
+
+void test("what Claude Code writes itself on opening a cut-off conversation isn't shown as the agent's words", () => {
+  const line = (model: string, text: string) =>
+    `${JSON.stringify({ type: "assistant", message: { model, content: [{ type: "text", text }] } })}\n`;
+  const { rows } = parse(
+    line("<synthetic>", "No response requested.") +
+      line("<synthetic>", "API Error: 500") +
+      line("claude-sonnet-5-6", "No response requested."),
+  );
+  // Its errors are, and so is the same sentence where the agent said it.
+  assert.deepEqual(
+    rows.map((r) => (r.kind === "said" ? r.text : r.kind)),
+    ["API Error: 500", "No response requested."],
+  );
 });

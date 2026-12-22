@@ -121,6 +121,9 @@
 .mc-dot.off {
   background: var(--fg-muted);
 }
+.mc-dot.trouble {
+  background: var(--fg-attention);
+}
 .mc-seg,
 .mc-fseg {
   display: inline-flex;
@@ -1012,6 +1015,11 @@ tr.ch-del {
     border-radius: var(--radius-control);
     flex: none;
   }
+  .mc-keys button:disabled {
+    color: var(--fg-muted);
+    border-color: var(--border-muted);
+    background: none;
+  }
 }
 
 /* 390 wide: one thing at a time. Files, Changes or Terminal from the strip; a file open fills the view, with a way back. */
@@ -1299,6 +1307,18 @@ tr.ch-del {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
+/* It waits for its person: said in ink, with the way to its question right beside it. */
+.fl-asks {
+  color: var(--fg-default);
+}
+.fl .fl-w:has(.fl-asks) {
+  flex: 0 1 auto;
+}
+.mc-term-tabs button:has(> .ws-dot) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-pair);
+}
 .fl-bad {
   color: var(--fg-danger);
   font-weight: var(--fw-medium);
@@ -1502,7 +1522,7 @@ tr.ch-del {
   }
 }
 .fl-said,
-.fw-x {
+.fw-h {
   display: none;
 }
 @media (max-width: 47.99rem) {
@@ -1536,11 +1556,12 @@ tr.ch-del {
     z-index: 20;
     border: 0;
   }
-  .fw.open .fw-x {
-    display: block;
-    position: absolute;
-    inset-block-start: var(--space-inline);
-    inset-inline-end: var(--space-inline);
+  .fw.open .fw-h {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-inline) var(--space-parts);
+    border-block-end: 1px solid var(--border-default);
   }
 }
 /* A codespace on the page of terminals that's waiting for its person to sign in. */

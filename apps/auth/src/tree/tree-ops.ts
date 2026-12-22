@@ -379,13 +379,15 @@ async function restore(
   // Under the token that restores it (their Account, 1), when it's about to be given the agent's.
   const principal = AccountOps.principalOf(access);
   const tokenId = AgentsOps.tokenUsed(access);
-  if (givesToken && principal?.kind === "user" && tokenId !== null)
-    await AgentsOps.recordTokenAgent(
-      access,
-      principal.id,
-      tokenId,
-      agent.accountId,
-    );
+  const end =
+    givesToken && principal?.kind === "user" && tokenId !== null
+      ? await AgentsOps.recordTokenAgent(
+          access,
+          principal.id,
+          tokenId,
+          agent.accountId,
+        )
+      : null;
   const actor = AuditActs.actorOf(access);
   const bumped = AuditActs.act(context, { actor, now }, () => {
     // Again, in the stretch that writes: a retirement or an administrator's revoke may have landed
@@ -410,7 +412,7 @@ async function restore(
         context,
         RESTORED_TOKEN,
         now,
-        CredentialOps.giverOf(access),
+        CredentialOps.giverOf(access, end),
         false,
       )
     : null;
@@ -715,6 +717,7 @@ async function rechain(
       () => {
         if (StopOps.liftCreatorLeft(context, before, body.chain)) {
           AgentsOps.bumpGrantVersion(context, now);
+          SessionOps.restop(context);
           StreamOps.scheduleDelivery(context, now, 0);
         }
       },
@@ -850,8 +853,10 @@ async function adopt(
       now,
     );
     // Its creator's leaving stopped it; it answers to its adopter now.
-    if (StopOps.liftCreatorLeft(context, tree.chain, chain))
+    if (StopOps.liftCreatorLeft(context, tree.chain, chain)) {
       AgentsOps.bumpGrantVersion(context, now);
+      SessionOps.restop(context);
+    }
     if (was !== principal.id) {
       auditMove(context, was, principal.id);
       for (const notice of adoptedNotices(
@@ -1276,7 +1281,9 @@ async function startMaking(
       body.tokenId === null
         ? null
         : CredentialOps.originOf(context, body.tokenId);
-    return { ...making, budgetId, origin };
+    const tokenEndsAt =
+      body.tokenId === null ? null : CredentialOps.endOf(context, body.tokenId);
+    return { ...making, budgetId, origin, tokenEndsAt };
   } catch (error) {
     // Refused, nothing was given: the child this recorded isn't being made.
     if (added && isFinal(error)) TreeSql.deleteChild(sql, body.childId);

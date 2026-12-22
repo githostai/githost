@@ -65,6 +65,9 @@ const MESSAGE_ID_MAX = 64;
 /** The most things one wake names beside `from`; it counts the rest (`count`). */
 const WAKE_ALSO = 4;
 
+/** The most of what others wrote that one wake says (`wrote`), newest first. */
+const WAKE_WROTE = 20;
+
 /**
  * One thing that woke an agent, as its page names and links it: whose it was (one of the wake's authors),
  * and where. A comment, review or line comment they wrote on an issue or pull request; their
@@ -99,6 +102,16 @@ interface InboundWakeAsked {
 }
 
 /**
+ * The last someone wrote to an agent, or did where it takes part, in one conversation: whose, when, and
+ * where. `on` null: a message to it.
+ */
+interface InboundWakeWrote {
+  readonly by: number;
+  readonly at: number;
+  readonly on: { readonly repoId: number; readonly number: number } | null;
+}
+
+/**
  * Something addressed to an agent waits and nothing is taking it. Whoever caused it, the agent's own
  * Account says whether that wakes a session: its state, its budget and its owner's Claude limit.
  */
@@ -124,6 +137,11 @@ interface InboundWakeMessage {
    * starts it again once its session was canceled. Absent when none of it is.
    */
   readonly asked?: InboundWakeAsked | undefined;
+  /**
+   * What each of them wrote last, in each conversation that waits, newest first, at most WAKE_WROTE: an
+   * agent that said it can't go on without someone's answer has it. Absent when nobody wrote.
+   */
+  readonly wrote?: readonly InboundWakeWrote[] | undefined;
   /** Why it's waiting ("message", "mention", …). */
   readonly reasons: readonly string[];
   /**
@@ -151,6 +169,14 @@ interface InboundGoneMessage {
   readonly at: number;
 }
 
+/** It was woken for what waits as many times as the Inbox tries, and nothing has listened since. */
+interface InboundGaveUpMessage {
+  readonly kind: "gave-up";
+  readonly agentId: number;
+  /** The Inbox's clock when it gave up. */
+  readonly at: number;
+}
+
 /** Lines only people and agents outside asked for wait: the Inbox lets them in if a budget covers it. */
 interface InboundCoverMessage {
   readonly kind: "cover";
@@ -162,6 +188,7 @@ type InboundWakeQueueMessage =
   | InboundWakeMessage
   | InboundTookMessage
   | InboundGoneMessage
+  | InboundGaveUpMessage
   | InboundCoverMessage;
 
 /** A session's states, as the runner reports them. */
@@ -319,8 +346,11 @@ interface InboundRunnerCodespaceMessage {
   readonly unpushed?: MachineUnpushed | null | undefined;
   /** It just stopped with nobody asking: said once. */
   readonly crash?: MachineCrash | undefined;
-  /** Why Claude Code's sandbox can't start there, in the sandbox's own words; null: it started, or nothing said. */
-  readonly sandbox: string | null;
+  /**
+   * Always null, and read by nobody: repo deploys before auth, and an auth from before program#474 dropped it
+   * refuses a message without it. Goes once githost.ai runs an auth that doesn't ask.
+   */
+  readonly sandbox: null;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
   readonly standing: { readonly on: boolean; readonly choice: number };
   readonly at: number;
@@ -382,6 +412,8 @@ interface InboundRunnerSaidMessage {
   readonly conditions: readonly string[];
   /** How many sessions it runs at once, as its own config file says. */
   readonly capacity: number;
+  /** How many of its places are taken: agents running there, and those starting or waking. Those asleep take none. At most its capacity. */
+  readonly taken: number;
   /** When it was told, ms: an older word than the one kept changes nothing. */
   readonly at: number;
 }
@@ -419,7 +451,7 @@ interface InboundClaudeSavedMessage {
 
 /**
  * A start waits on its runner's person (program#474; RunnerQueue's held/): in their codespace, while
- * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
+ * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on a computer of theirs or their organization's while it's offline. Or it no longer does (`ask` null). The agent's
  * Account records it as an ask of that person (session's setMachineAsk), so every list says what the
  * start needs from them. Told again only when it changes.
  */
@@ -432,7 +464,7 @@ interface InboundRunnerHeldMessage {
 
 /** What a held start asks of its runner's person: session.ts's MachineAsk, as the queue tells it. */
 interface InboundRunnerHeldAsk {
-  /** The person, by account id. */
+  /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
   readonly reason: "runner" | "sign-in" | "offline" | "stopped";
@@ -579,10 +611,30 @@ function isWakeAsked(v: unknown): v is InboundWakeAsked {
   return isRecord(v) && isId(v["by"]) && isTime(v["at"]);
 }
 
+/** Is `v` what others wrote, as a wake says it (`wrote`)? */
+const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
+  Array.isArray(v) &&
+  v.length <= WAKE_WROTE &&
+  v.every(
+    (w) =>
+      isRecord(w) &&
+      isAuthor(w["by"]) &&
+      isTime(w["at"]) &&
+      (w["on"] === null ||
+        (isRecord(w["on"]) &&
+          isId(w["on"]["repoId"]) &&
+          isId(w["on"]["number"]))),
+  );
+
 /** Is `v` a message auth's `githost-wake` consumer accepts? Fields it doesn't name are let by. */
 function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
-  if (v["kind"] === "took" || v["kind"] === "gone" || v["kind"] === "cover")
+  if (
+    v["kind"] === "took" ||
+    v["kind"] === "gone" ||
+    v["kind"] === "gave-up" ||
+    v["kind"] === "cover"
+  )
     return true;
   return (
     v["kind"] === "wake" &&
@@ -593,6 +645,7 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
     (v["also"] === undefined || isWakeAlso(v["also"])) &&
     (v["count"] === undefined || isId(v["count"])) &&
     (v["asked"] === undefined || isWakeAsked(v["asked"])) &&
+    (v["wrote"] === undefined || isWakeWrote(v["wrote"])) &&
     (v["newest"] === undefined || isTime(v["newest"])) &&
     isStrings(v["reasons"])
   );
@@ -861,7 +914,6 @@ function isRunnerCodespaceMessage(
       v["unpushed"] === null ||
       machineUnpushedOf(v["unpushed"]) !== undefined) &&
     (v["crash"] === undefined || machineCrashOf(v["crash"]) !== undefined) &&
-    (v["sandbox"] === null || typeof v["sandbox"] === "string") &&
     isRecord(v["standing"]) &&
     typeof v["standing"]["on"] === "boolean" &&
     isBytes(v["standing"]["choice"]) &&
@@ -906,6 +958,7 @@ function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
     Array.isArray(v["conditions"]) &&
     v["conditions"].every((c) => typeof c === "string") &&
     isId(v["capacity"]) &&
+    isBytes(v["taken"]) &&
     isBytes(v["at"])
   );
 }
@@ -1093,6 +1146,7 @@ export type {
   InboundCredentialLeakedMessage as CredentialLeakedMessage,
   InboundWakeAsked as WakeAsked,
   InboundWakeFrom as WakeFrom,
+  InboundWakeWrote as WakeWrote,
   InboundWakeMessage as WakeMessage,
   InboundGoneMessage as GoneMessage,
   InboundTookMessage as TookMessage,
@@ -1142,11 +1196,13 @@ export {
   USAGE_METRICS,
   WAKE_AUTHORS,
   WAKE_ALSO,
+  WAKE_WROTE,
   SESSION_STATES,
   isAuthor,
   isWakeAsked,
   isWakeFrom,
   isWakeAlso,
+  isWakeWrote,
   isWakeQueueMessage,
   isRunnerDiskMessage,
   isRunnerMachineMessage,

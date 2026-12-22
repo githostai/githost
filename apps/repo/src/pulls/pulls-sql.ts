@@ -743,6 +743,21 @@ function selectOpenPullsWithHead(
     .map((r) => r.number);
 }
 
+/** The newest pull from this repository's branch `ref`, open or not. */
+function selectNewestFrom(
+  sql: SqlStorage,
+  repoId: number,
+  ref: string,
+): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM pulls WHERE head_repo_id = ? AND head_ref = ? ORDER BY number DESC LIMIT 1",
+      repoId,
+      ref,
+    )
+    .toArray()[0]?.number;
+}
+
 /** The newest merged pull whose head was this repository's branch `ref` at `oid`, and the base it merged into. */
 function selectMergedFrom(
   sql: SqlStorage,
@@ -1387,6 +1402,8 @@ function selectReviews(
   limit: number,
   order: Pulls.PageOrder = "asc",
   skip = 0,
+  /** Only those in these states; every one when undefined. */
+  states?: readonly Pulls.SubmittedState[],
 ): Repo.Page<Pulls.ReviewVal> {
   const rows = sql
     .exec<ReviewRow>(
@@ -1394,11 +1411,16 @@ function selectReviews(
         REVIEW_COLUMNS +
         " FROM reviews WHERE number = ? AND review_id " +
         ORDERED[order].past +
-        " ? ORDER BY review_id " +
+        " ? " +
+        (states === undefined
+          ? ""
+          : "AND state IN (" + states.map(() => "?").join(", ") + ") ") +
+        "ORDER BY review_id " +
         ORDERED[order].by +
         " LIMIT ? OFFSET ?",
       number,
       pastOf(order, after),
+      ...(states ?? []),
       limit + 1,
       skip,
     )
@@ -2906,6 +2928,7 @@ export {
   headGoneWhy,
   selectPull as select,
   selectPulls as list,
+  selectNewestFrom,
   selectOpenPullsWithHead,
   selectMergedFrom,
   selectPullsHeadedIn,
