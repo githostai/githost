@@ -16,7 +16,7 @@ import Who from "./Who.astro";
 import * as Inbox from "../lib/inbox/read";
 import { notificationsPath } from "../lib/format";
 import { askOf, isPeopleNews } from "../lib/inbox/subject";
-import { READY_WORDS, readyAct, readyKindOf, standing } from "../lib/ready";
+import { READY_WORDS, readyAct, readyKindOf, standing, unaddressed } from "../lib/ready";
 
 interface Props {
   thread: Inbox.Thread;
@@ -134,7 +134,7 @@ function quoted(): { line: string; whole: string; rest: string | undefined } {
     return m.startsWith(first) ? m.slice(first.length) : m;
   })();
   // Agents write Markdown; it reads as words, never asterisks and ticks. Paragraphs stay apart.
-  const whole = text
+  const whole = unaddressed(text.trim(), Astro.locals.me?.name)
     .split(/\n\s*\n/)
     .map((p) => unsigned(asWords(p.replace(/\s+/g, " ").trim())))
     .filter((p) => p !== "")
@@ -170,7 +170,9 @@ const at = since ?? (t.updated_at === null ? 0 : Date.parse(t.updated_at));
  * button (lib/ready.ts), so the two lists read alike. A run's own line says what waits in its title ("Deploy
  * to production: Fix sign-in"), so it goes first.
  */
-const kind = stands === undefined && t.tier === "ready_for_you" && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(t.reason) : undefined;
+const by = stands === undefined && t.tier === "ready_for_you" && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(t.reason) : undefined;
+/** A person who mentions them waits on an answer too, but may only be saying thanks: an agent said it can't go on. */
+const kind = by === "mention" && t.answer_awaited && t.actor?.type === "Bot" ? "answer" : by;
 /** An issue template's assignment is the template's, on an issue its sender only filed (githost#711). */
 const template = kind === "assign" ? t.actor?.template : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
