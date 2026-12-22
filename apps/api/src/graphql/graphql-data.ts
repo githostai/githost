@@ -12,6 +12,7 @@ import {
   type DirectoryRepo,
 } from "@githost/directory/read";
 import type { Account } from "@githost/github-shapes/users";
+import { isUnanswered } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_VERSIONS_LIMIT, type VersionListed } from "@githost/lib/versions";
 import type * as Ci from "@githost/repo/ci";
@@ -186,10 +187,13 @@ function failOf(error: unknown): GqlFail {
   if (error.status === 403) return new GqlFail("FORBIDDEN", or("Forbidden"));
   if (error.status >= 400 && error.status < 500)
     return new GqlFail("UNPROCESSABLE", or("Unprocessable"));
-  return new GqlFail(
+  const failed = new GqlFail(
     "INTERNAL",
     or("Something went wrong while executing your query."),
   );
+  // What postGraphql tells a call nobody answered by.
+  failed.cause = error;
+  return failed;
 }
 
 /** `p`, its HttpError turned into a GqlFail. */
@@ -347,11 +351,12 @@ class GraphqlData {
    * repository's Repo `GET /` on the caller's seal (1 each), in parallel. A repository the Repo
    * refuses (not found: it doesn't exist for the caller) is left out, so it answers NOT_FOUND as one
    * that doesn't exist. `logins`, the searches' and the issue filters', resolve in the same batch. 0
-   * calls when neither is asked.
+   * calls when neither is asked. `unlessSilent` stands between each and one that doesn't answer.
    */
   async open(
     asked: readonly GraphqlRepoAsk[],
     logins: readonly string[],
+    unlessSilent: <T>(repo: DirectoryRepo, read: Promise<T>) => Promise<T>,
   ): Promise<GraphqlScopes> {
     const names = asked.flatMap((a) => (a.kind === "name" ? [a] : []));
     const ids = asked.flatMap((a) => (a.kind === "id" ? [a.id] : []));
@@ -375,11 +380,15 @@ class GraphqlData {
         try {
           opened.set(dir.id, {
             dir,
-            view: await this.deps.repo.get({ repoId: dir.id }),
+            view: await unlessSilent(
+              dir,
+              this.deps.repo.get({ repoId: dir.id }),
+            ),
           });
         } catch (error) {
           if (error instanceof HttpError && error.status === 404) return;
-          throw failOf(error);
+          // As it is: nothing has run, so the whole request is answered with it, as REST's would be.
+          throw error;
         }
       }),
     );
@@ -878,8 +887,16 @@ class GraphqlData {
     // What to read, parents first: each is one issue, and the way up.
     const reads: {
       readonly repoId: number;
+      readonly keys: readonly string[];
       readonly read: () => Promise<void>;
     }[] = [];
+    /** One whose repository doesn't answer isn't read, and the rest of the request is as it was (githost#787). */
+    const unread =
+      (keys: readonly string[]) =>
+      (error: unknown): void => {
+        if (!isUnanswered(error)) throw error;
+        for (const key of keys) asked.delete(key);
+      };
     const numbers = new Map<number, number[]>();
     for (const { to, parentOf } of links)
       if (parentOf === null)
@@ -887,6 +904,7 @@ class GraphqlData {
       else
         reads.push({
           repoId: to.repoId,
+          keys: [keyOf({ to, parentOf })],
           read: async () => {
             asked.add(keyOf({ to, parentOf }));
             const parent = await readable(
@@ -899,11 +917,14 @@ class GraphqlData {
     for (const [repoId, all] of numbers)
       for (let i = 0; i < all.length; i += 100) {
         const some = all.slice(i, i + 100);
+        const keys = some.map((number) =>
+          keyOf({ to: { repoId, number }, parentOf: null }),
+        );
         reads.push({
           repoId,
+          keys,
           read: async () => {
-            for (const number of some)
-              asked.add(keyOf({ to: { repoId, number }, parentOf: null }));
+            for (const key of keys) asked.add(key);
             const list = await readable(
               IssuesClient.list(collab, repoId, {
                 numbers: some,
@@ -944,7 +965,7 @@ class GraphqlData {
         ? undefined
         : readReadable(this.deps.reads, { names: [], ids: fresh }),
       namesOf(this.deps, fresh, []),
-      ...within.map((r) => r.read()),
+      ...within.map((r) => r.read().catch(unread(r.keys))),
     ]);
     for (const { repo } of entries?.found ?? []) {
       const dir = names.repos.get(repo.repoId);
