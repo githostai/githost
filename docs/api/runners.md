@@ -628,7 +628,7 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,
   `stop-unconfirmed`, `retired`, `revoked`, `closed` (its person closed it on their own machine), `renewed`, `budget`, `limit` (the model provider's usage
-  or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`, `machine-limit`, `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
+  or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes` and `machine-limit` (its account is past its plan's minutes, or the most its machines may cost, for the month: githost starts it at `until`, or once the limit is raised), `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key: save a new one before starting it again), `disk-full`,
   `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began: wake it or send it a message), `sandbox-failed` (every command failed, since Claude Code's sandbox can't run on its computer: started again once that's put right), `no-model` (there's no model by the name it was started with, or none
@@ -667,7 +667,9 @@ Code prints, about once a minute.
 
 A **running** session that nothing is taking deliveries for isn't woken: its plugin has died or
 never loaded. Its compact state reads `unheard` (and the session `unheard_since`) until
-something takes its deliveries again or the session next moves, sleeping, waking or stopping. If it's
+something takes its deliveries again or the session next moves, sleeping, waking or stopping. One woken
+for something that waits is looked at a minute after it's running, so what woke it is enough: nothing
+more has to be sent. If it's
 still unheard 10 minutes after it was marked, whoever answers for it hears so, once: the agent that made
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the

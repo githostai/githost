@@ -3,7 +3,6 @@ import type {
   RunnerCodespaceHeldMessage,
   RunnerCodespaceMessage,
 } from "@githost/lib/inbound";
-import type { OrgCodespaces } from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";
@@ -38,7 +37,7 @@ async function mayUseCodespaces(
   access: Client.AccountAccess,
   person: Account.Ref,
   repoId: number,
-): Promise<OrgCodespaces.Use> {
+): Promise<Codespace.Use> {
   const response = await Client.callAccount(
     access,
     person,
@@ -46,7 +45,7 @@ async function mayUseCodespaces(
     "/codespaces/use?repo=" + String(repoId),
     null,
   );
-  return response.json<OrgCodespaces.Use>();
+  return response.json<Codespace.Use>();
 }
 
 /**

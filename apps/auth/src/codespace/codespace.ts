@@ -21,6 +21,7 @@ import {
   machineUnpushedOf,
   type MachineUnpushed,
 } from "@githost/lib/machine-unpushed";
+import type { OrgCodespaces } from "@githost/repo/tenant";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 
 /** Most made in one press, and most named in one stop or delete. */
@@ -310,6 +311,15 @@ interface CodespaceVal extends CodespaceSettings {
 }
 
 /**
+ * GET /codespaces/use: whether a person may make one on a repository now, as its owner answers. `setupUnasked`:
+ * its setup runs without asking them, since the repository is their own or an organization's they're a member of,
+ * and no fork. Anybody else's is a stranger's code, whatever role they hold there.
+ */
+type CodespaceUse =
+  | { readonly may: true; readonly setupUnasked: boolean }
+  | Extract<OrgCodespaces.Use, { may: false }>;
+
+/**
  * POST /codespaces: what one press of "Create" asks for. `key` names the press, so the same one sent again
  * answers what it made and makes no more.
  */
@@ -321,8 +331,11 @@ interface CodespaceMake {
   /** A branch by name; null: the repository's default. */
   readonly ref: string | null;
   readonly devcontainerPath: string | null;
-  /** Whether to run the repository's setup, as it is at that branch now. */
-  readonly setup: boolean;
+  /**
+   * Whether to run the repository's setup, as it is at that branch now. `if-yours`: nobody was asked, so it runs
+   * only where it may unasked (CodespaceUse's `setupUnasked`).
+   */
+  readonly setup: boolean | "if-yours";
   readonly size: AgentSize;
   readonly idleMinutes: number;
   readonly retentionMinutes: number;
@@ -706,6 +719,7 @@ export type {
   CodespaceAsk as Ask,
   CodespaceChange as Change,
   CodespaceMake as Make,
+  CodespaceUse as Use,
   CodespaceTold as Told,
   CodespaceCount as Count,
   CodespaceCredential as Credential,

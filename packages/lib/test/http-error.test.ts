@@ -17,6 +17,8 @@ const planLimit: PlanLimit = {
   used: 900,
   included: 1000,
   refusedAt: 1100,
+  setBy: "plan",
+  until: null,
   page: "https://githost.test/settings/billing",
 };
 

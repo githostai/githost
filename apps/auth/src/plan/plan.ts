@@ -2,6 +2,7 @@
 // payer's Tenant (`account/plan`), which admits and counts; Account reads usage back from the
 // Tenant for display and billing, and keeps the agents limit itself.
 
+import type { PlanLimitSetBy } from "@githost/lib/http-error";
 import type * as PlanConfig from "@githost/lib/plan-config";
 
 /** A change of plan: billing's (Stripe's events) or an administrator's. */
@@ -80,6 +81,31 @@ interface PlanUsage {
     readonly reason: string | null;
     readonly changedAt: number | null;
   } | null;
+}
+
+/**
+ * Why nothing of an account's starts on githost's machines now, as one reader may know it:
+ * `minutes`, its plan's for the month, which CI uses too, or `cost`, the most its machines may cost.
+ */
+interface MachineLimit {
+  readonly kind: "minutes" | "cost";
+  /** Whose limit it is: the person's or organization's, an agent's owner. */
+  readonly accountId: number;
+  readonly account: string;
+  readonly setBy: PlanLimitSetBy;
+  /** When the month turns and it lifts by itself, ms. */
+  readonly until: number;
+  /** Whether this reader may raise it. */
+  readonly mayRaise: boolean;
+  /** Where they raise it; null where they can't. */
+  readonly page: string | null;
+  /** What was used and the most there may be, in minutes or dollars; null for who may not see them. */
+  readonly spent: { readonly used: number; readonly most: number } | null;
+}
+
+/** GET /machines/limit. */
+interface MachineLimitNow {
+  readonly limit: MachineLimit | null;
 }
 
 /** GET /billing: what the billing page shows. */
@@ -167,6 +193,8 @@ export type {
   PlanSet as Set,
   PlanWarning as Warning,
   PlanUsage as Usage,
+  MachineLimit,
+  MachineLimitNow,
   BillingView,
   BillingCheckoutBody,
   BillingPortalBody,

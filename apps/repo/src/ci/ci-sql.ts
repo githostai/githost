@@ -16,6 +16,7 @@ import migration0038 from "../../migrations/ci/0038-computers.sql";
 import migration0036 from "../../migrations/ci/0036-secrets-audit.sql";
 import migration0039 from "../../migrations/ci/0039-calls.sql";
 import migration0040 from "../../migrations/ci/0040-called.sql";
+import migration0041 from "../../migrations/ci/0041-lends.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -46,6 +47,7 @@ const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 38, name: "computers", sql: migration0038 },
   { aspect: "ci", version: 39, name: "calls", sql: migration0039 },
   { aspect: "ci", version: 40, name: "called", sql: migration0040 },
+  { aspect: "ci", version: 41, name: "lends", sql: migration0041 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -302,6 +304,21 @@ function selectPullTargetAllowed(sql: SqlStorage): boolean {
 function setPullTargetAllowed(sql: SqlStorage, allowed: boolean): void {
   sql.exec(
     "INSERT INTO ci_pull_target (id, allowed) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET allowed = excluded.allowed",
+    allowed ? 1 : 0,
+  );
+}
+
+/** Whether an administrator lets the owner's other repositories call this one's workflows; not until one has. */
+function selectLends(sql: SqlStorage): boolean {
+  const row = sql
+    .exec<{ allowed: number }>("SELECT allowed FROM ci_lends WHERE id = 1")
+    .toArray()[0];
+  return row !== undefined && row.allowed !== 0;
+}
+
+function setLends(sql: SqlStorage, allowed: boolean): void {
+  sql.exec(
+    "INSERT INTO ci_lends (id, allowed) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET allowed = excluded.allowed",
     allowed ? 1 : 0,
   );
 }
@@ -1847,6 +1864,8 @@ export {
   setRetentionDays,
   selectPullTargetAllowed,
   setPullTargetAllowed,
+  selectLends,
+  setLends,
   CHECK_COLUMNS,
   CHECK_PLAN_JOIN,
   CHECK_RUN_JOIN,
