@@ -99,7 +99,7 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const marks = (): Promise<string[]> =>
     page.evaluate<string[]>(
-      `[...document.querySelectorAll("table.code tr:not(.note) u")].map((u) => u.textContent)`,
+      `[...document.querySelectorAll("table.code u")].filter((u) => u.closest(".note") === null).map((u) => u.textContent)`,
     );
   const four = async (name: string, part: string): Promise<void> => {
     for (const [width, colorScheme] of [
@@ -110,12 +110,9 @@ export default async function walk(w: Walk): Promise<void> {
     ] as const) {
       await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width, height: 900 });
-      await page
-        .locator(part)
-        .first()
-        .evaluate(
-          `(e) => { e.scrollIntoView({ block: "start", behavior: "instant" }); }`,
-        );
+      await page.evaluate(
+        `document.querySelector(${JSON.stringify(part)}).scrollIntoView({ block: "start", behavior: "instant" })`,
+      );
       const wide = await page.evaluate<number>(
         "document.documentElement.scrollWidth - innerWidth",
       );
@@ -142,6 +139,10 @@ export default async function walk(w: Walk): Promise<void> {
   await page.emulateMedia({ forcedColors: "none" });
   await page.goto(`${files}?diff=split&w=0`);
   await four("marks-split", ".file");
+  await page.evaluate(
+    `document.querySelector("tr.note").scrollIntoView({ block: "center", behavior: "instant" })`,
+  );
+  await shot("marks-split-thread-1440-light");
   await page.goto(`${files}?diff=unified&w=1`);
   const hidden = await marks();
   check(
