@@ -7,16 +7,16 @@
  * only the issue its words already name, which says no more than they do. One that's only an issue they
  * don't name says the issue's title.
  *
- * When the agent says its goal is done, the question opens by itself, since it's the one time the goal
- * wants something from the reader, right under the words that say why. What can be done with it, the
+ * When the agent says its goal is done, and that waits for the reader (goalWaitsOn), the question opens by itself,
+ * since it's the one time the goal wants something from them, right under the words that say why. What can be done with it, the
  * answers and Change goal… or Set its next goal…, is ./GoalForms.astro's, shared with the agent's page.
  * The goal's brief is never shown here: it's its chain's, on the agent's page, so a change keeps it.
  *
- * @example <GoalBeside goal={spoke.goal} login="ines/maps" shown="maps" viewer="ines" agentId={7} mayChange session="asleep" action="/agents" acted={null} links={links} named={new Set()} />
+ * @example <GoalBeside goal={spoke.goal} creator="ines" login="ines/maps" shown="maps" viewer="ines" agentId={7} mayChange session="asleep" action="/agents" acted={null} links={links} named={new Set()} />
  */
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
-import type { HeldGoal } from "../../lib/account/spoke-words";
+import { goalWaitsOn, type HeldGoal } from "../../lib/account/spoke-words";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalForms from "./GoalForms.astro";
 import { accountPath, agentShown, profilePath } from "../../lib/format";
@@ -24,6 +24,8 @@ import { refKey, type RefsNow } from "../../lib/status-refs";
 
 interface Props {
   goal: HeldGoal;
+  /** Whom it answers to, by login; null where that's unknown. */
+  creator: string | null;
   /** The agent's login and id, and how the row names it. */
   login: string;
   agentId: number;
@@ -43,7 +45,7 @@ interface Props {
   /** The references its words name, by refKey: a goal that's only one of them says nothing more. */
   named: ReadonlySet<string>;
 }
-const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, links, named: said } = Astro.props;
+const { goal: g, creator, login, agentId, shown, viewer, mayChange, session, action, acted, links, named: said } = Astro.props;
 const called = acted?.called ?? null;
 // What went takes the focus as the page comes back: the line that says who answered, or the goal set now.
 const setNow = called === "sent" && acted?.verdict === undefined ? { "data-focus-on-load": "" } : {};
@@ -60,7 +62,7 @@ const me = (who: string) => who.toLowerCase() === viewer;
 /** Someone by name, as the row names them: its owner's agents by their own names. */
 const nameOf = (who: string) => (who.includes("/") ? agentShown(who, owner) : who);
 const hrefOf = (who: string) => (who.includes("/") ? accountPath(who, "agent") : profilePath(who));
-const asks = g.state === "says_done" && g.mayCall;
+const asks = goalWaitsOn(g, creator, viewer);
 const mine = me(g.setBy);
 const call = g.lastCall;
 const heading = g.state === "says_done" ? "It says its goal is done" : g.state === "done" ? "Its goal is done" : "Its goal";

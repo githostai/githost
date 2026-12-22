@@ -46,7 +46,7 @@ const askAt = (f: AgentFolder) => `${here}?${new URLSearchParams({ folder: f.age
       <h2 id="rf-h">Folders of retired agents</h2>
       {ask !== undefined && (
         <Confirm id="delete-folder" title={`Delete ${shortAgent(ask.agent)}'s folder?`} action={here} value="clear" confirm={`Delete ${shortAgent(ask.agent)}'s folder`} cancel={here}>
-          {again && <>Something in it changed, so nothing was deleted. Here is what githost found since.{" "}</>}It can't be brought back. Everything {shortAgent(ask.agent)} pushed stays where it is, and so do its conversations.
+          {again && <>Something in it changed, so nothing was deleted. Here is what githost found since.{" "}</>}The folder can't be brought back. Everything {shortAgent(ask.agent)} pushed stays where it is, and so do its conversations.
           <Fragment slot="fields">
             <input type="hidden" name="agent" value={ask.agent} />
             <input type="hidden" name="looked" value={String(ask.looked_at)} />

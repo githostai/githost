@@ -173,6 +173,95 @@ export default async function walk(w: Walk): Promise<void> {
     await page.waitForLoadState("load");
   });
 
+  // What a repository holds: a milestone with two issues in it and one with none, a webhook, an environment, a
+  // release, and two branches deleted, whose commits githost keeps for a while.
+  const at = "/api/v3/repos/harbor/host";
+  const got = async <T>(method: string, path: string, body?: unknown) => {
+    const r = await fetch(base + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    if (!r.ok)
+      throw new Error(
+        `${method} ${path}: ${String(r.status)} ${text.slice(0, 200)}`,
+      );
+    return (text === "" ? {} : JSON.parse(text)) as T;
+  };
+  const made: string[] = [];
+  await ready("two milestones, one with two issues in it", async () => {
+    const full = await got<{ number: number }>("POST", `${at}/milestones`, {
+      title: "Winter timetable",
+    });
+    await got("POST", `${at}/milestones`, { title: "Spring timetable" });
+    for (const title of ["Print the winter times", "Check the winter tides"])
+      await got("POST", `${at}/issues`, { title, milestone: full.number });
+  });
+  await ready("a webhook", async () => {
+    const hook = await got<{ id: number }>("POST", `${at}/hooks`, {
+      name: "web",
+      config: { url: "https://hooks.example.com/tides" },
+    });
+    made.push(`/harbor/host/settings/hooks/${String(hook.id)}`);
+  });
+  await ready("an environment", async () => {
+    await got("PUT", `${at}/environments/production`, {});
+    made.push("/harbor/host/settings/environments/production");
+  });
+  await ready("a release", async () => {
+    await got("POST", `${at}/releases`, { tag_name: "v0.9.0", name: "Tides" });
+    made.push("/harbor/host/releases/tag/v0.9.0");
+  });
+  let removal = "";
+  await ready("two deleted branches, and one's commit looked for", async () => {
+    const { default_branch } = await got<{ default_branch: string }>("GET", at);
+    const tip = await got<{ object: { sha: string } }>(
+      "GET",
+      `${at}/git/ref/heads/${default_branch}`,
+    );
+    let commit = "";
+    for (const branch of ["old-tides", "old-charts"]) {
+      await got("POST", `${at}/git/refs`, {
+        ref: `refs/heads/${branch}`,
+        sha: tip.object.sha,
+      });
+      const put = await got<{ commit: { sha: string } }>(
+        "PUT",
+        `${at}/contents/${branch}.txt`,
+        {
+          message: `Keep ${branch}`,
+          content: Buffer.from(`${branch}\n`).toString("base64"),
+          branch,
+        },
+      );
+      commit = put.commit.sha;
+      await got("DELETE", `${at}/git/refs/heads/${branch}`);
+    }
+    made.push("/harbor/host/activity");
+    const { id } = await got<{ id: number }>(
+      "POST",
+      `${at}/archived-refs/removals`,
+      { commit },
+    );
+    for (let i = 0; i < 60 && removal === ""; i++) {
+      const r = await got<{ state: string }>(
+        "GET",
+        `${at}/archived-refs/removals/${String(id)}`,
+      );
+      if (r.state === "ready")
+        removal = `/harbor/host/activity/removals/${String(id)}`;
+      else if (r.state !== "looking" && r.state !== "counting")
+        throw new Error(`the removal is ${r.state}`);
+      else await new Promise((done) => setTimeout(done, 1000));
+    }
+    if (removal === "") throw new Error("the removal was never ready");
+    made.push(removal);
+  });
+
   const seen = new Set<string>();
   const pages = [
     "/settings/keys/1",
@@ -188,6 +277,8 @@ export default async function walk(w: Walk): Promise<void> {
     "/harbor/host/labels",
     "/harbor/host/milestones",
     "/harbor/host/branches",
+    "/harbor/host/settings/actions",
+    ...made,
     "/settings/tokens",
     "/settings/agents",
     "/settings/sign-in",
@@ -210,7 +301,7 @@ export default async function walk(w: Walk): Promise<void> {
     for (const ask of asks) {
       // One of each kind a page has: the second label asks as the first did. Each agent's key is its own question,
       // since it says who else loses it.
-      const kind = `${ask.pathname} ${ask.searchParams.get("confirm") ?? ""} ${ask.searchParams.get("agent") ?? ""}`;
+      const kind = `${ask.pathname} ${ask.searchParams.get("confirm") ?? ""} ${ask.searchParams.get("agent") ?? ""} ${path.endsWith("/milestones") ? ask.search : ""}`;
       if (seen.has(kind)) continue;
       seen.add(kind);
       await question(ask, `q${String(seen.size).padStart(2, "0")}`);
@@ -277,7 +368,7 @@ export default async function walk(w: Walk): Promise<void> {
           "document.documentElement.scrollWidth - innerWidth",
         );
         const cut = await page.evaluate<string[]>(
-          `[...document.querySelectorAll("main .confirm *")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches("input, select")).map((e) => e.className)`,
+          `[...document.querySelectorAll("main .confirm *")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches("input, select, .sr-only")).map((e) => e.className)`,
         );
         // The card clips what runs over its edge, so a button that does is looked for by where it ends.
         const over = await page.evaluate<number>(

@@ -317,9 +317,13 @@ function noteTurn(
   });
 }
 
-const recordedOf = (standing: Budget.Standing): Session.UsageRecorded => ({
+const recordedOf = (
+  standing: Budget.Standing,
+  session: Session.Val,
+): Session.UsageRecorded => ({
   budget: standing.state,
   lowered: standing.lowered,
+  ended: session.state === "ended",
 });
 
 /**
@@ -437,7 +441,7 @@ async function reportHeld(
       },
       now,
     );
-  return recordedOf(standing);
+  return recordedOf(standing, session);
 }
 
 /** POST /usage/claude's body: what one call to Claude used, as the engine read Claude's answer. */
