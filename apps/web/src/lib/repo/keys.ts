@@ -21,7 +21,7 @@ import type * as Keys from "@githost/repo/keys";
 import * as KeysClient from "@githost/repo/keys-repo-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
-import type { KeyAct, KeyTaken } from "../keys-held";
+import type { KeyAct, KeyTaken, UsedIn } from "../keys-held";
 import type { FoundRepo } from "./page";
 
 type Access = Parameters<typeof KeysClient.list>[0];
@@ -273,6 +273,8 @@ export interface KeyUse {
   readonly by:
     | { readonly kind: "agent"; readonly login: string | undefined }
     | { readonly kind: "job"; readonly id: number };
+  /** Where the agent was working, for a person's or an organization's key; undefined for a repository's own. */
+  readonly in?: readonly UsedIn[] | undefined;
   /** A job's workflow run; null for an agent's use, or a run that's gone. */
   readonly run: Keys.UsedRun | null;
   readonly hour: number;
@@ -489,6 +491,7 @@ export async function giveKey(
     KeysClient.give(a, r.repoId, { number }, agent.id, {
       ownerId: agent.ownerId,
       until,
+      mayPassOn: true,
     }),
   );
   return agent.id;

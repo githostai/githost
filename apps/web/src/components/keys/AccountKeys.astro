@@ -8,6 +8,7 @@
  * @example <AccountKeys here="/settings/keys" keys={keys} canSave whose="your" />
  */
 import { type AccountKeyRow, whoHas } from "../../lib/keys-held";
+import { plural } from "../../lib/format";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
@@ -39,7 +40,7 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
 </PageHeader>
 <div class="stack-lg">
   {!canSave && <Flash>This githost isn't set up to keep keys. Whoever runs it can set that up.</Flash>}
-  {did?.what === "removed" && <Flash variant="success" title="Removed." focus>{did.key ?? "The key"} is gone, and the next use of it fails.</Flash>}
+  {did?.what === "removed" && <Flash variant="success" title="Removed." focus>{did.key ?? "The key"} is gone, and nothing can use it now.</Flash>}
   {did?.what === "gone" && <Flash title={did.key === undefined ? "That key isn't here anymore." : `Someone removed ${did.key}.`} focus />}
   <slot name="claude" />
   <section class="set-sec" aria-labelledby="services-h">
@@ -56,9 +57,10 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
                   <p class="ak-nobody"><Icon name="alert" /> <b>Nobody has it.</b>{k.has.had[0] !== undefined && <> {k.has.had[0].login === undefined ? "An agent that's gone" : <Who name={k.has.had[0].login} kind="Bot" link={false} mark={false} />} had it until <Time at={k.has.had[0].until ?? now} format="date" />.</>}</p>
                 ) : (
                   <ul class="key-who" aria-label={`Who has ${k.name}`}>
-                    {k.has.agents.slice(0, FEW).map((h) => <li>{h.login === undefined ? "An agent that's gone" : <Who name={h.login} kind="Bot" link={false} />}{h.passedTo.length > 0 && ` and ${String(h.passedTo.length)} it started`}{h.stopped ? " (stopped)" : h.runsOn === "computer" ? " (on a computer, so it can't use it)" : h.runsOn === "codespace" ? " (in a codespace, so it can't use it)" : ""}</li>)}
-                    {k.has.agents.length > FEW && <li>and {k.has.agents.length - FEW} more</li>}
-                    {k.has.repositories.map((r) => <li><Icon name="repo" /> {r.agents === 1 ? "The agent" : `The ${String(r.agents)} agents`} in {r.name}</li>)}
+                    {k.has.agents.slice(0, FEW).map((h) => <li>{h.login === undefined ? "An agent that's gone" : <Who name={h.login} kind="Bot" link={false} />}{h.passedTo.length > 0 && ` and ${String(h.passedTo.length)} it started`}{h.stopped ? " (stopped)" : h.runsOn === "computer" ? " (on a computer, so it can't use it)" : ""}</li>)}
+                    {k.moreAgents + Math.max(0, k.has.agents.length - FEW) > 0 && <li>and {plural(k.moreAgents + Math.max(0, k.has.agents.length - FEW), "more agent")}</li>}
+                    {k.has.repositories.map((r) => <li><Icon name="repo" /> {r.agents === null ? "Any agent working" : r.agents === 1 ? "The agent" : `The ${String(r.agents)} agents`} in {r.name ?? "a repository you can't open"}</li>)}
+                    {k.moreRepositories > 0 && <li><Icon name="repo" /> Agents in {plural(k.moreRepositories, "more repository", "more repositories")}</li>}
                   </ul>
                 )}
                 {!k.has.nobody && k.has.had.slice(0, FEW).map((h) => <p class="key-meta">{h.login === undefined ? "An agent that's gone" : <Who name={h.login} kind="Bot" link={false} mark={false} />}'s use ended <Time at={h.until ?? now} format="date" />.</p>)}

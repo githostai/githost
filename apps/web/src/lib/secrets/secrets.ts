@@ -315,7 +315,7 @@ export interface SecretPut {
 }
 
 /** Of these repositories (at most ReadsClient.MAX_READABLE), those the viewer reads. 1 call. */
-const readableIds = (
+export const readableIds = (
   s: Services,
   ids: readonly number[],
 ): Promise<ReadsClient.ReadableAnswer> =>

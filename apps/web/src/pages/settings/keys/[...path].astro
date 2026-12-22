@@ -1,0 +1,19 @@
+---
+// The keys you keep for your agents: /settings/keys, /settings/keys/new and /settings/keys/NUMBER
+// (lib/account/keys-page.ts). Yours alone, signed in yourself; your Tenant decides. Calls: the shell's, then keys-page.ts's.
+import KeysView from "../../../components/keys/KeysView.astro";
+import SettingsLayout from "../../../layouts/SettingsLayout.astro";
+import type { KeysPlace } from "../../../lib/account/keys";
+import { keysPage, modeOf } from "../../../lib/account/keys-page";
+
+const { me, services } = Astro.locals;
+if (me === null || me.kind !== "user" || services.viewerId === null) return Astro.rewrite("/404");
+const mode = modeOf(Astro.params.path);
+if (mode === undefined) return Astro.rewrite("/404");
+const place: KeysPlace = { kind: "user", id: services.viewerId, login: me.name };
+const view = await keysPage(Astro, place, mode);
+if (view instanceof Response) return view;
+---
+<SettingsLayout title={view.mode === "key" ? view.key.name : view.mode === "new" ? "Save a key" : "Keys"} current="keys">
+  <KeysView place={place} view={view} />
+</SettingsLayout>

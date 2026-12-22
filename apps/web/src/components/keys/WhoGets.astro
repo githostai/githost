@@ -10,10 +10,12 @@ import { outOfReach, type RunsOn } from "../../lib/keys-held";
 import KeyWhy from "./KeyWhy.astro";
 
 interface Pick { readonly id: number; readonly name: string }
-interface AgentPick extends Pick { readonly runsOn: RunsOn | undefined }
+interface AgentPick extends Pick { readonly runsOn?: RunsOn | undefined }
 interface Props {
   /** The agents it can be given to, by name. */
   agents: readonly AgentPick[];
+  /** There are more than these. */
+  more?: boolean;
   /** An organization's repositories; null for a person's key. */
   repositories: readonly Pick[] | null;
   chosen: { readonly agents: readonly number[]; readonly repositories: readonly number[] };
@@ -27,7 +29,7 @@ interface Props {
 }
 /** Past this many, a field above the list narrows it. */
 const MANY = 8;
-const { agents, repositories, chosen, whose, why, until, untilWhy } = Astro.props;
+const { agents, more = false, repositories, chosen, whose, why, until, untilWhy } = Astro.props;
 const picked = new Set(chosen.agents);
 const pickedRepos = new Set(chosen.repositories);
 ---
@@ -40,6 +42,7 @@ const pickedRepos = new Set(chosen.repositories);
       {agents.map((a) => <li><label><input type="checkbox" name="agent" value={a.id} checked={picked.has(a.id)} /> <span><span class="mono">{a.name}</span>{outOfReach(a.runsOn) !== undefined && <span class="wg-out">{outOfReach(a.runsOn)}</span>}</span></label></li>)}
     </ul>
   )}
+  {more && <p class="hint">These are the first {agents.length}, by name. You can give it to any other once it's saved.</p>}
   <p class="hint">They have it in whatever repository they work. With none chosen, nobody has it{repositories === null ? "." : ", unless you choose a repository."}</p>
   {repositories !== null && repositories.length > 0 && (
   <details class="key-more" open={pickedRepos.size > 0}>

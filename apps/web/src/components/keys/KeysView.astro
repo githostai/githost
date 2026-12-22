@@ -1,0 +1,40 @@
+---
+/**
+ * Settings › Keys, a person's or an organization's: the list, the form that saves a key, or one key's own page, as
+ * lib/account/keys-page.ts found it.
+ *
+ * @example <KeysView place={{ kind: "user", id: 7, login: "ada" }} view={view} />
+ */
+import { keysPath, type KeysPlace } from "../../lib/account/keys";
+import type { KeysView } from "../../lib/account/keys-page";
+import PageHeader from "../PageHeader.astro";
+import AccountKeys from "./AccountKeys.astro";
+import AccountKeyView from "./AccountKeyView.astro";
+import ClaudeKept from "./ClaudeKept.astro";
+import KeyGive from "./KeyGive.astro";
+import KeyNew from "./KeyNew.astro";
+import KeyStyles from "./KeyStyles.astro";
+import WhoGets from "./WhoGets.astro";
+
+interface Props { place: KeysPlace; view: KeysView }
+const { place, view } = Astro.props;
+const list = keysPath(place);
+const whose = place.kind === "user" ? "your" : `${place.login}'s`;
+---
+{view.mode === "list" ? (
+  <AccountKeys here={list} keys={view.keys} canSave={view.canSave} whose={whose} did={view.did}>
+    <ClaudeKept slot="claude" whose={whose} kept={view.claude.kept} add={view.claude.add} />
+  </AccountKeys>
+) : view.mode === "new" ? (
+  <>
+    <PageHeader title="Save a key" description={`For a service ${whose} agents need. githost adds it to their requests, so they don't need it themselves.`} />
+    <KeyNew list={list} typed={view.typed} problems={view.problems} taken={view.taken}>
+      <WhoGets agents={view.choices.agents} more={view.choices.moreAgents} repositories={view.choices.repositories} chosen={{ agents: view.agents, repositories: view.repositories }} whose={whose} why={view.problems.agent} until={view.until} untilWhy={view.problems.until} />
+    </KeyNew>
+    <KeyStyles />
+  </>
+) : (
+  <AccountKeyView list={list} held={view.key} uses={view.uses} open={view.open} asking={view.asking} typed={view.typed} about={view.about} problems={view.problems} did={view.did} stale={view.stale}>
+    {view.give !== undefined && <KeyGive here={`${list}/${String(view.key.number)}`} name={view.key.name} any={view.key.where.calls === null} agents={view.give.agents} more={view.give.more} repositories={view.give.repositories} agent={view.give.to} until={view.give.until} problems={view.problems} steers={view.give.steers} />}
+  </AccountKeyView>
+)}

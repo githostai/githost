@@ -10,6 +10,7 @@ import { accountPath, runPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
+import KeyUsedIn from "./KeyUsedIn.astro";
 
 interface Props {
   /** The key's page. */
@@ -45,7 +46,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
           <ul class="set-rows key-uses" aria-labelledby="uses-h">
             {uses.uses.map((u) => (
               <li class="key-use">
-                <p class="key-use-h"><Time at={u.lastAt} /> · {u.by.kind === "agent" && u.by.login !== undefined ? <a href={accountPath(u.by.login, "Bot")}>{u.by.login}</a> : u.run !== null && repo !== undefined ? <a href={runPath(repo, u.run.id)}>Workflow run #{u.run.number}</a> : usedBy(u)}</p>
+                <p class="key-use-h"><Time at={u.lastAt} /> · {u.by.kind === "agent" && u.by.login !== undefined ? <a href={accountPath(u.by.login, "Bot")}>{u.by.login}</a> : u.run !== null && repo !== undefined ? <a href={runPath(repo, u.run.id)}>Workflow run #{u.run.number}</a> : usedBy(u)}{u.in !== undefined && (u.in.length === 0 ? <KeyUsedIn at={{ kind: "none" }} /> : u.in.map((x, i) => <>{i > 0 && " and"}<KeyUsedIn at={x} /></>))}</p>
                 <p class="key-use-d"><span class="mono">{u.host}</span> · {u.call}{u.sent > 0 && <> · sent {times(u.sent)}</>}</p>
                 {u.refused > 0 && <p class="key-use-no"><Icon name="shield-lock" /> Refused {times(u.refused)}{u.why !== null && <>: {u.why}</>}</p>}
               </li>

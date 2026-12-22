@@ -44,7 +44,7 @@ const { here, name, any, agents, more, repositories = [], agent, until, problems
       {more ? (
         <>
           <input id="key-agent" name="to" type="text" class="mono" list="key-agents" required autocomplete="off" spellcheck="false" placeholder="owner/name" value={agent} aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load />
-          <datalist id="key-agents">{agents.map((l) => <option value={l} />)}</datalist>
+          <datalist id="key-agents">{agents.map((l) => <option value={l} />)}{repositories.map((l) => <option value={`${IN}${l}`}>Any agent working in {l}</option>)}</datalist>
         </>
       ) : (
         <select id="key-agent" name="to" required aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load>{agents.map((l) => <option value={l} selected={l === agent}>{l}</option>)}{repositories.length > 0 && <optgroup label="Any agent working in">{repositories.map((l) => <option value={`${IN}${l}`} selected={`${IN}${l}` === agent}>{l}</option>)}</optgroup>}</select>
