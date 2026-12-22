@@ -95,6 +95,21 @@ export async function readableRepo(
 }
 
 /**
+ * What a `/repositories/{id}/…` path is of, as its `/repos/{owner}/{repo}/…` one says it: GitHub answers both,
+ * and gh asks some by id. Only the directory's word, for what asks the Repo next who may read it: an account
+ * is asked for first, as by name, so a stranger can't tell which ids are taken. 1 call.
+ */
+export async function repoNamed(
+  deps: Deps,
+  id: number,
+): Promise<{ readonly owner: string; readonly name: string }> {
+  signedIn(deps);
+  const repo = (await reposByIds(deps.directory, [id])).get(id);
+  if (repo === undefined) throw notFound();
+  return { owner: repo.owner, name: repo.name };
+}
+
+/**
  * A repository by `owner/name` (an old name too) that the caller sees at all, and whether that's only
  * as a `visitor` would: 404 alike for one it can't see and a name nothing has. 2 calls.
  */

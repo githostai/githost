@@ -78,6 +78,7 @@ The Overview's **Mods** box (`ModsHere.astro`) and the Mods page (`mods.astro`) 
 - **The sentence is the author's and the facts are githost's.** `saidOf` in `mods-words.ts` finds a mod's comment by reading `register.ts`, not running it. It gives up rather than guess, since one mod with another's words is worse than one with none.
 - **A schedule's day and hour are never written as `register.ts` has them.** They're in UTC, where a Monday is some readers' Sunday. The page says "every week" and gives the next run as a moment.
 - **"Hasn't run yet" is said only when every run the repository keeps was read.** Otherwise the page says nothing of its last run.
+- **A failure stays after later runs go well** (`selectFailed` in `pushhooks-sql.ts`). A hook runs on every event of its kind and returns early from most, and githost can't tell that from a run that did its work. When the page showed only the last run, one unrelated event hid a broken mod.
 
 ## Calling out
 

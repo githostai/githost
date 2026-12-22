@@ -3792,6 +3792,7 @@ function fakeCi(s: Sent): Answer | undefined {
     suiteId: 2,
     cancelRequested: false,
     noSecrets: null,
+    called: [],
     canceled: null,
     approved: null,
     dispatch: null,

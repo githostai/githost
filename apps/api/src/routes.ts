@@ -656,6 +656,33 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/repos/:owner/:repo/codespaces/devcontainers",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "?ref= (the default branch): the devcontainer.json files a codespace opened there can be set up by, GitHub's {total_count, devcontainers: [{path, name?, display_name}]}, for whoever reads the code: two code reads, the folder and the files' text (2). rest repoDevcontainers.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repositories/:id/codespaces/machines",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The same machine types by the repository's id, as gh codespace create asks: its name (1), then as by name (2). rest repoMachines.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repositories/:id/codespaces/devcontainers",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The same files by the repository's id, as gh codespace create asks: its name (1), then as by name (2). rest repoDevcontainers.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/user/codespaces/:codespace_name",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,

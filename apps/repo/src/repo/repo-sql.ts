@@ -7,6 +7,7 @@ import migration0004 from "../../migrations/repo/0004-deletion-told.sql";
 import migration0005 from "../../migrations/repo/0005-epoch-base.sql";
 import migration0006 from "../../migrations/repo/0006-archived-at.sql";
 import migration0007 from "../../migrations/repo/0007-stored-total.sql";
+import migration0008 from "../../migrations/repo/0008-past-owners.sql";
 import topics0001 from "../../migrations/repo-topics/0001-topics.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -21,6 +22,7 @@ const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 5, name: "epoch-base", sql: migration0005 },
   { aspect: "repo", version: 6, name: "archived-at", sql: migration0006 },
   { aspect: "repo", version: 7, name: "stored-total", sql: migration0007 },
+  { aspect: "repo", version: 8, name: "past-owners", sql: migration0008 },
   // Its own aspect, starting at 1, so it waits on no other change to the repo aspect's numbers.
   { aspect: "repo-topics", version: 1, name: "topics", sql: topics0001 },
 ];
@@ -274,6 +276,11 @@ function updateRepoOwner(
   now: number,
 ): Repo.Val {
   sql.exec(
+    "INSERT INTO repo_past_owners (owner_id) SELECT owner_id FROM repo WHERE owner_id != ? " +
+      "ON CONFLICT DO NOTHING",
+    t.to,
+  );
+  sql.exec(
     "UPDATE repo SET owner_id = ?, tenant_id = ?, generation = ?, version = version + 1, updated_at = ?",
     t.to,
     t.toTenant,
@@ -284,6 +291,17 @@ function updateRepoOwner(
   if (after === undefined) throw new Error("repo row missing after transfer");
   tellWiki(sql, after, now);
   return after;
+}
+
+/** The accounts it has moved from, at most `limit`. */
+function selectPastOwners(sql: SqlStorage, limit: number): number[] {
+  return sql
+    .exec<{ ownerId: number }>(
+      "SELECT owner_id AS ownerId FROM repo_past_owners LIMIT ?",
+      limit,
+    )
+    .toArray()
+    .map((r) => r.ownerId);
 }
 
 /**
@@ -739,6 +757,7 @@ export type {
   RepoTransferPart as TransferPart,
 };
 export {
+  selectPastOwners,
   recoverRepo as recover,
   repoMigrations as migrations,
   DEFAULT_SETTINGS,
