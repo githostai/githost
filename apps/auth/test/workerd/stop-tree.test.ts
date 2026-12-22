@@ -838,6 +838,16 @@ describe("stopping an agent with everyone under it", () => {
     });
     expect(taken.status, JSON.stringify(taken.body)).toBe(200);
     expect(await isStopped(id)).toBe(false);
+    // Its Inbox hears whom it answers to, or what they write would start nothing.
+    for (let i = 0; i < 8; i++)
+      if (!(await runDurableObjectAlarm(stub(id)))) break;
+    const chain = (await sentTo(env.InboxDomain, "i" + String(id))).findLast(
+      (s) => s.path === "/chain",
+    );
+    expect(chain?.body).toMatchObject({
+      owner: ACCOUNTS.org,
+      chain: [ACCOUNTS.stranger],
+    });
     const asked = async (by: number, at: number) =>
       (
         await send(
@@ -1134,7 +1144,7 @@ describe("stopping an agent with everyone under it", () => {
   });
 
   it("taken over after its computer was removed, starts when whoever it answers to now writes to it (#835)", async () => {
-    const { id, move, wake, open, take } = await heldByAnother();
+    const { move, wake, open, take } = await heldByAnother();
     await move(2, "ended", "its computer was removed");
     // It isn't started by a message while it answers to the person whose session ended by itself.
     expect(await wake(ACCOUNTS.person, true)).toMatchObject({ wake: false });

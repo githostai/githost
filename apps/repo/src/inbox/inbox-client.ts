@@ -744,6 +744,15 @@ async function retireInbox(
   await callInbox(access, ref, "PUT", "/retired", body);
 }
 
+/** `PUT /chain` (auth `chain`): who the agent answers to now. Idempotent. */
+async function hearChain(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  chain: Inbox.Chain,
+): Promise<void> {
+  await callInbox(access, ref, "PUT", "/chain", chain);
+}
+
 /**
  * `POST /held` (repo `forward`), at a sender's own Inbox: one more send while its other acts are
  * refused, or HttpError 429 `held-rate` with when the next may go.
@@ -785,6 +794,7 @@ async function forwardInboxMessage(
 }
 
 export {
+  hearChain,
   retireInbox as retired,
   forwardInboxDeliveries as forwardDeliveries,
   forwardInboxMessage as forwardMessage,

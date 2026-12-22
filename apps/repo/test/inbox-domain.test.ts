@@ -7765,6 +7765,27 @@ describe("who's asking", () => {
     await settle(led);
     expect(asked()).toEqual({ by: beside, at: told.at });
 
+    // Somebody took it over while nothing of its ran: auth says so, and what they write counts, its old person's no more.
+    fake.wakes = [];
+    const taken = await gone();
+    await chainOf(taken, { owner: A.org, chain: [A.person], version: 2 });
+    await ok(taken, "PUT", "/chain", auth("chain"), {
+      owner: A.org,
+      chain: [A.stranger],
+      version: AGENT_VERSION + 3,
+    });
+    // An older word of it, late, changes nothing.
+    await ok(taken, "PUT", "/chain", auth("chain"), {
+      owner: A.org,
+      chain: [A.person],
+      version: AGENT_VERSION + 1,
+    });
+    await deliver(taken, delivery(1, { event: "t1", actor: owner }));
+    const theirs = delivery(2, { event: "t2", actor: stranger });
+    await deliver(taken, { ...theirs, at: theirs.at - 500 });
+    await settle(taken);
+    expect(asked()).toEqual({ by: A.stranger, at: theirs.at - 500 });
+
     // Its owner's mention where they can't write is only sent: it neither wakes it nor undoes a cancel.
     fake.wakes = [];
     const sent = await gone();
