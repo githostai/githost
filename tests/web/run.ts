@@ -4919,7 +4919,7 @@ jobs:
       const r = await b.get("/agents/acceptance-agents/idle");
       expect(r.status === 200, `status ${r.status}`);
       expect(
-        r.html.includes("Nothing yet in a repository you can see.") &&
+        r.html.includes("No activity yet that you can see.") &&
           !/latest 0 events/.test(r.html),
         "no empty-activity blank slate",
       );

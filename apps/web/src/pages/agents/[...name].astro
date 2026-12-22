@@ -988,7 +988,7 @@ const haltRunner = live === undefined ? null : (() => {
       <section aria-labelledby="work-h" class="pf-sec">
         <div class="pf-head"><h2 id="work-h">What it did</h2></div>
         {work.length === 0 ? (
-          <p class="pf-quiet">{retired !== null ? `Nothing ${who} did is in a repository you can see.` : `Nothing yet in a repository you can see.`}</p>
+          <p class="pf-quiet">{retired !== null ? "No activity you can see." : "No activity yet that you can see."}</p>
         ) : (
           <ul class="sheet sheet-rows work-list">
             {work.map((w) => (
