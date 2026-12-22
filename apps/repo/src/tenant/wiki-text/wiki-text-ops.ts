@@ -116,26 +116,13 @@ function ofTheirs(
   narrow: WikiText.Narrow,
   limit: number,
 ): Best {
-  const rank = DirectoryOps.readerRank(reader, false);
-  const granted = DirectoryOps.readerGrants(reader);
-  const repos = context.sql
-    .exec<{ repoId: number }>(
-      "SELECT r.repo_id AS repoId FROM repos r LEFT JOIN accounts o ON o.account_id = r.owner_id " +
-        "WHERE r.visibility <> 'public' AND r.has_wiki = 1 AND " +
-        rank.sql +
-        " > 0" +
-        (granted === null
-          ? ""
-          : " AND r.repo_id IN (SELECT value FROM json_each(?))") +
-        (narrow.owner === undefined ? "" : " AND lower(o.login) = ?") +
-        " ORDER BY r.pushed_at DESC, r.repo_id DESC LIMIT ?",
-      ...rank.args,
-      ...(granted === null ? [] : [JSON.stringify(granted)]),
-      ...(narrow.owner === undefined ? [] : [narrow.owner.toLowerCase()]),
-      MAX_WIKIS + 1,
-    )
-    .toArray()
-    .map((r) => r.repoId);
+  const repos = DirectoryOps.readable(context, reader, {
+    visits: false,
+    archived: null,
+    isPublic: false,
+    wikiOf: { owner: narrow.owner?.toLowerCase() },
+    limit: MAX_WIKIS + 1,
+  }).map((r) => r.repoId);
   if (repos.length === 0) return { wikis: [], incomplete: false };
   const rows = context.sql.exec<FoundRow>(
     COLUMNS + " ORDER BY wiki_words.rowid DESC LIMIT ?",

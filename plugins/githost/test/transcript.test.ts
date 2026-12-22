@@ -296,6 +296,8 @@ function world(opts: {
   /** What githost keeps of each subagent, by its call, and every one handed to it. */
   const helpers = new Map<string, { state: string; text: string }>();
   const handed: string[] = [];
+  /** What the window was told. */
+  const said: string[] = [];
   let yeses = 1;
   const state = {
     get answer(): Heard["transcripts"] {
@@ -404,7 +406,7 @@ function world(opts: {
       delete: async (k) => void kept.delete(k),
       keys: async () => [...kept.keys()],
     },
-    log: () => undefined,
+    log: (text) => void said.push(text),
     now: () => Date.now(),
   };
   const write = (text: string): void => {
@@ -425,6 +427,7 @@ function world(opts: {
     beside,
     helpers,
     handed,
+    said,
     pictured,
     dock,
     heard,
@@ -1324,6 +1327,46 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.deepEqual(notes(w.githost()), [
       "This conversation began earlier. What was said before this was kept on the computer.",
     ]);
+  });
+
+  void test("the window hears when its conversation starts going to githost, and when it stops (#612)", async () => {
+    const w = world({ answer: "unasked", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    const turn = async (text: string): Promise<string[]> => {
+      await ship.hear(N1, true, forever);
+      w.write(say(text));
+      await ship.ship(N1);
+      return w.said.splice(0);
+    };
+    assert.match((await turn("a")).join(), /^githost: transcript kept on/);
+    w.state.answer = "githost";
+    assert.match((await turn("b")).join(), /^githost: this .* goes to/);
+    assert.deepEqual(await turn("c"), []);
+    w.state.answer = "machine";
+    assert.match((await turn("d")).join(), /^githost: this .* isn't going/);
+    assert.deepEqual(await turn("e"), []);
+    w.state.answer = "githost";
+    assert.match((await turn("f")).join(), /^githost: this .* goes to/);
+    // Taken back and given again between two prompts: it went on, for all the person can tell.
+    w.state.answer = "machine";
+    w.state.answer = "githost";
+    assert.deepEqual(await turn("g"), []);
+  });
+
+  void test("a session that begins under a yes says nothing of it, and one that hears a no then says it once (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(say("a"));
+    await ship.ship(N1);
+    assert.deepEqual(w.said, []);
+    w.state.answer = "machine";
+    await ship.hear(N1, true, forever);
+    w.write(say("b"));
+    await ship.ship(N1);
+    assert.equal(w.said.length, 1);
+    assert.match(w.said.join(), /isn't going/);
   });
 
   void test("with earlier conversations chosen too, all of it goes", async () => {

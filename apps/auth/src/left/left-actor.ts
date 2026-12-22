@@ -1,7 +1,8 @@
 // The left aspect's queued work, at a retired agent's object (left-ops.ts).
 import type * as Queue from "@githost/lib/queue";
+import * as InboxClient from "@githost/repo/inbox";
 import type * as Account from "../account/account.ts";
-import * as SessionOps from "../session/session-ops.ts";
+import { signService } from "../sign.ts";
 import * as LeftOps from "./left-ops.ts";
 import * as LeftSql from "./left-sql.ts";
 
@@ -11,7 +12,7 @@ interface LeftTellMessage {
   readonly folder: string;
 }
 
-/** The agent's people get their line on Home, or the one they had is over. */
+/** The agent's people get their line in Notifications, or the one they had is over. */
 interface LeftLineMessage {
   readonly type: "left/line";
 }
@@ -48,7 +49,7 @@ const leftPolicies: Queue.Policies<LeftMessage> = {
   },
   "left/line": {
     kind: "must-not-be-lost",
-    why: "The agent's people hear on Home of work that isn't saved only through this. Queued once every row is settled, so it's one line for them all. Each delivery is idempotent by its event.",
+    why: "The agent's people hear in their notifications of work that isn't saved only through this. Queued once every row is settled, so it's one line for them all. Each delivery is idempotent by its event.",
     // The directory, the organization's Tenant, and an Inbox each.
     cost: 4,
     retry: PATIENT,
@@ -70,24 +71,57 @@ const leftPolicies: Queue.Policies<LeftMessage> = {
   },
 };
 
-/** One line for all that isn't saved, the same one each time: told again, or over once it's all gone. */
+/**
+ * One line for all that isn't saved, the same one each time: told again, or over once it's all gone. It's githost's
+ * word, with no `actor`: a retired agent's own lines are kept off its people's lists, since nobody can answer them.
+ */
 async function line(context: Account.Context): Promise<void> {
   const access = { context, rid: crypto.randomUUID() };
   const agent = LeftOps.requireAgent(context);
   const rows = LeftSql.selectAll(context.sql);
   const { all } = await LeftOps.peopleOf(access, agent, null);
+  const now = Date.now();
+  // The same for a delivery tried again; another once a row is told, since its 30 days begin then.
+  const told = Math.max(
+    context.entity.retiredAt ?? 0,
+    ...rows.map((l) => l.goesAt ?? 0),
+  );
+  const about = "unsaved:" + String(agent.accountId);
   for (const to of all) {
     const said = LeftOps.lineFor(agent.login, rows, to);
-    await SessionOps.deliverAbout(
-      access,
-      agent,
-      to,
-      said ?? agent.login + "'s unsaved work is gone",
-      "unsaved",
-      Date.now(),
-      undefined,
-      context.entity.retiredAt ?? 0,
-      said === undefined,
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "deliver",
+      aud: ["repo"],
+      acting: { for: to },
+      rid: access.rid,
+    });
+    await InboxClient.deliver(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: to },
+      {
+        event:
+          said === undefined
+            ? about + ":over:" + String(now)
+            : about + ":" + String(told),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: about,
+          title: said ?? agent.login + "'s unsaved work is gone",
+          url: "/agents/" + agent.login,
+        },
+        reason: "account",
+        involved: null,
+        actor: null,
+        retiredMentionId: null,
+        watch: null,
+        state: null,
+        look: false,
+        settled: said === undefined,
+        admin: false,
+        at: now,
+      },
     );
   }
 }

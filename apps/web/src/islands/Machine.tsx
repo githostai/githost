@@ -9,6 +9,7 @@ import type { ImageAsked } from "@githost/lib/devcontainer";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -17,6 +18,7 @@ import {
 } from "react";
 import {
   agentPath,
+  treePath,
   ownCodespacePath,
   runnersPath,
   sessionsPath,
@@ -36,6 +38,7 @@ import {
   type Computer,
   folderOf,
   isOwn,
+  isPersons,
   limitedAtOf,
   limitLookMs,
   machineUrl,
@@ -57,6 +60,7 @@ import { CrashLine } from "./workspace/CrashLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
 import { useLimit } from "./workspace/useLimit.ts";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
+import type { LeftThere } from "../lib/folder-words.ts";
 import { ImageLine } from "./workspace/ImageLine.tsx";
 import { useSeen } from "./workspace/useSeen.ts";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
@@ -95,7 +99,51 @@ interface Props {
   agents?: readonly AgentThere[] | undefined;
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
   codespaceName?: string | undefined;
+  /** In the folder an agent left there (`isLeft`): what's known of it. */
+  left?: Left | undefined;
 }
+
+/** An agent's folder with no session of its in the codespace, as githost last looked. */
+interface Left {
+  readonly login: string;
+  /** One that's neither can be started there again, and goes on from its folder. */
+  readonly ended: "retired" | "revoked" | undefined;
+  readonly there: LeftThere;
+  /** Where in the codespace's settings the folder can be deleted. */
+  readonly settings: string;
+}
+
+/** The files in no repository, the newest by name: each opens, and Files has them all. */
+const LooseLine = (p: {
+  loose: NonNullable<LeftThere["loose"]>;
+  onOpen: (path: string) => void;
+}): ReactNode => {
+  const { files, named, whole } = p.loose;
+  return (
+    <p>
+      {whole ? "" : "At least "}
+      {files === 1
+        ? "1 file is in no repository, so it's saved nowhere else"
+        : `${String(files)} files are in no repository, so they're saved nowhere else`}
+      {named.length > 0 && ": "}
+      {named.map((path, i) => (
+        <Fragment key={path}>
+          {i > 0 && ", "}
+          <button
+            type="button"
+            className="btn-link"
+            onClick={() => p.onOpen(path)}
+          >
+            {path}
+          </button>
+        </Fragment>
+      ))}
+      {files > named.length && named.length > 0
+        ? `, and ${String(files - named.length)} more in Files.`
+        : "."}
+    </p>
+  );
+};
 
 /** A limit reached for the month, on one's own codespace whose page is open. */
 const LimitNote = ({
@@ -1260,6 +1308,7 @@ function Open({
   codespaceName,
   limitedAt: limitedAtFirst,
   computer: arrivedOn,
+  left,
   onShut,
 }: Props &
   Opened & { onShut: (kind: "access-ended" | "locked") => void }): ReactNode {
@@ -1296,6 +1345,11 @@ function Open({
     itself === undefined
       ? agents.find((a) => a.session === whose.as)
       : undefined;
+  /** Started again since this page opened the folder it had left: it works there, and its place is where to follow it. */
+  const again =
+    left === undefined
+      ? undefined
+      : here.agents.find((a) => a.login === left.login);
   const trouble =
     over !== undefined ? "session ended" : (itself?.trouble ?? null);
   const held = here.agents.filter(
@@ -1393,11 +1447,13 @@ function Open({
             aria-hidden="true"
           />
           {up.kind === "up"
-            ? whose.as !== undefined
-              ? how
-              : stale === undefined
-                ? "running"
-                : "last seen running"
+            ? left !== undefined
+              ? (left.ended ?? "not at work")
+              : whose.as !== undefined
+                ? how
+                : stale === undefined
+                  ? "running"
+                  : "last seen running"
             : up.kind === "starting" || up.kind === "offline"
               ? up.kind
               : kept
@@ -1406,7 +1462,7 @@ function Open({
                   ? "stopped"
                   : "not running"}
         </span>
-        {!isOwn(whose) && following.line}
+        {!isPersons(whose) && following.line}
         {whose.codespace !== undefined && (
           <WhoIsHere
             codespace={whose.codespace}
@@ -1484,6 +1540,65 @@ function Open({
           <a href={agentPath(over.login)}>its page</a>, and it goes on from
           there.
         </p>
+      )}
+      {left !== undefined && again !== undefined && (
+        <p className="mc-note" role="status">
+          <b>{short} has started here again, and works in this folder.</b> What
+          you save here now is refused, and stays in this page.{" "}
+          <a href={placeInCodespace(whose.codespace ?? "", left.login)}>
+            Open its place
+          </a>
+          .
+        </p>
+      )}
+      {left !== undefined && again === undefined && (
+        <div className="mc-note mc-leftby">
+          {left.ended === "revoked" ? (
+            <>
+              <b>
+                {short}'s access was revoked, and this is the folder it left.
+              </b>{" "}
+              What you do here is yours.
+            </>
+          ) : left.ended === "retired" ? (
+            <>
+              <b>{short} is retired, and this is the folder it left.</b> What
+              you do here is yours. You can delete the folder in{" "}
+              <a href={left.settings}>{codespaceName ?? short}'s settings</a>.
+            </>
+          ) : (
+            <>
+              <b>{short} isn't at work here, and this is the folder it left.</b>{" "}
+              What you do here is yours. Start it in{" "}
+              {codespaceName ?? "this codespace"} again from{" "}
+              <a href={agentPath(left.login)}>its page</a>, and it goes on from
+              there.
+            </>
+          )}
+          <details className="mc-left">
+            <summary>{left.there.summary}</summary>
+            {left.there.lines.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+            {left.there.loose !== null && (
+              <LooseLine
+                loose={left.there.loose}
+                onOpen={(path) => workspace.current?.openFile({ path })}
+              />
+            )}
+            {left.there.saved.map(({ repository, path, branch }) => (
+              <p key={path}>
+                What it hadn't pushed to {repository ?? path} is saved there, on{" "}
+                {repository === null ? (
+                  branch
+                ) : (
+                  <a href={treePath(repository, branch)}>{branch}</a>
+                )}
+                .
+              </p>
+            ))}
+          </details>
+        </div>
       )}
       {whose.agent === undefined &&
         isOwn(whose) &&

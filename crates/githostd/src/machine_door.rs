@@ -75,6 +75,9 @@
 //! `/ls`, `/file`, `/tar`, `/lately`, `/changes` and `/diff` are of the machine's own folder, or with
 //! `as=<session>` of that agent's, as `/shell` has it.
 //!
+//! In a person's codespace, `as=<owner/name>` is the folder an agent with no session there left, retired or not. Nobody
+//! works in it but that person, so its shell and its commits are theirs, as in their own files.
+//!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
@@ -256,6 +259,10 @@ pub trait Machine: Send + Sync {
         let _ = (agent, looked);
         None
     }
+    /// A page that had this folder open let it go: what it shows may have changed since it was looked at.
+    fn closed(&self, session: Option<&str>) {
+        let _ = session;
+    }
     /// The agent's session a person steps into: `session` as githost names it, or the newest. Err
     /// says why there's none to step into.
     fn agent(&self, session: Option<&str>) -> Result<Agent, String> {
@@ -423,6 +430,11 @@ impl Door {
             searches: find::Searches::default(),
             names: find::Names::default(),
         }))
+    }
+
+    /// Whether a codespace's repository is on its way (`Machine::cloning`).
+    pub fn cloning(&self) -> bool {
+        self.machine.cloning()
     }
 
     /// Answer shells opened over ssh (ssh_shell.rs), at a socket in `home`.
@@ -713,7 +725,8 @@ fn guard(door: &Door, h: &Head) -> Result<(), Vec<u8>> {
     }
 }
 
-/// The agent's session a call is for: none for the machine's own.
+/// The agent's session a call is for, or in a person's codespace the login of an agent that left a folder there: none
+/// for the machine's own.
 fn whose(h: &Head) -> Option<&str> {
     h.param("as").filter(|s| !s.is_empty())
 }
@@ -1910,7 +1923,7 @@ fn watch(door: &Arc<Door>, h: &Head, r: BufReader<TcpStream>, w: TcpStream) -> s
     // What the page names goes to the thread that looks, which ends when this one stops sending.
     let (named, lists) = std::sync::mpsc::channel::<Vec<u8>>();
     let looking = {
-        let (out, door, session) = (out.clone(), door.clone(), session);
+        let (out, door, session) = (out.clone(), door.clone(), session.clone());
         std::thread::spawn(move || {
             use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
             let mut open = crate::watch::Open::default();
@@ -1937,6 +1950,7 @@ fn watch(door: &Arc<Door>, h: &Head, r: BufReader<TcpStream>, w: TcpStream) -> s
     heard(&mut r, &out, |list| named.send(list).is_ok());
     drop(named);
     let _ = looking.join();
+    door.machine.closed(session.as_deref());
     Ok(())
 }
 

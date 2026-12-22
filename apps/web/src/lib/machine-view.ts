@@ -289,6 +289,7 @@ export interface MachinePorts {
 /**
  * Whose machine a page reaches: an agent's, by its `owner/name`, or a person's own codespace, by its name. With
  * `as`, an agent's place in that codespace, by its session there: the agent's own folder, and shells that work as it.
+ * Or, by the login of one with no session there, the folder it left (`isLeft`), where shells and commits are the person's.
  */
 export type Whose =
   | { readonly agent: string; readonly codespace?: never; readonly as?: never }
@@ -301,6 +302,14 @@ export type Whose =
 /** Whether it's a person's own files and terminals, and no agent's. */
 export const isOwn = (whose: Whose): boolean =>
   whose.agent === undefined && whose.as === undefined;
+
+/** Whether it's the folder that an agent with no session there left: a session's id has no slash, and a login does. */
+export const isLeft = (whose: Whose): boolean =>
+  whose.as?.includes("/") === true;
+
+/** Whether nobody works there but the person, so what's done there is theirs. */
+export const isPersons = (whose: Whose): boolean =>
+  isOwn(whose) || isLeft(whose);
 
 /** What a page calls the machine: an agent's is "tide's machine", and a person's own codespace is its name. */
 export const placeOf = (whose: Whose, short: string): string =>
