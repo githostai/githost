@@ -4762,6 +4762,19 @@ describe("push hooks on a push", () => {
     ]);
   });
 
+  /** An agent whose session is open: its computer pushes with this token, late or not. */
+  const agent: Principal = {
+    kind: "agent",
+    id: 2 ** 40 + 5,
+    login: "helper",
+    owner: OWNER_ID,
+    chain: [OWNER_ID],
+    token: null,
+    credential: { kind: "session" },
+    session: "sess-1",
+    grantVersion: 2,
+  };
+
   it("takes a private repository's saved work whatever the hooks say, judges a push's other branches, and refuses a token in a save (#691)", async () => {
     const r = await registered();
     // A hook on every branch that refuses everything.
@@ -4797,17 +4810,6 @@ describe("push hooks on a push", () => {
           leaf,
         )) as { report: { refs: unknown[] } }
       ).report.refs;
-    const agent: Principal = {
-      kind: "agent",
-      id: 2 ** 40 + 5,
-      login: "helper",
-      owner: OWNER_ID,
-      chain: [OWNER_ID],
-      token: null,
-      credential: { kind: "session" },
-      session: "sess-1",
-      grantVersion: 2,
-    };
     // A stopped agent's last work.
     const stopped = "refs/heads/ended/helper/20261221T000000Z";
     expect(
@@ -4913,10 +4915,10 @@ describe("push hooks on a push", () => {
         },
       }),
     );
-    const ref = "refs/heads/ended/other/20261221T000000Z";
+    const ref = "refs/heads/ended/helper/20261221T000000Z";
     expect(
       await push(
-        await pushClaim(OTHER),
+        await pushClaim(agent),
         r.name,
         [{ ref, old: ZERO_OID, new: B }],
         engine,
