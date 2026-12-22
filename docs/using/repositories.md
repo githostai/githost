@@ -114,7 +114,7 @@ Whoever may write can change a branch's files from its pages:
   nothing to clone or set up first.
 
 Each change is one commit by you, on the branch or on a new one for a pull request. A protected
-branch takes only the second. An edit in the editor is at most 1 MB. An upload is at most 100 files
+branch takes only the second. When the branch has an open pull request, the page you land on links to it. An edit in the editor is at most 1 MB. An upload is at most 100 files
 of up to 25 MB each, as on GitHub: each file is sent on its own when you commit, and the page says
 which one it's on. Without JavaScript, an upload is at most 1 MB in all. A larger file goes in with
 git. If someone else changed the file while you were editing, changes

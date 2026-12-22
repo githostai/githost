@@ -169,8 +169,7 @@ export async function pullCommittedTo(
       PullsClient.list(a, repo.repoId, {
         state: "open",
         head: { repoId: repo.repoId, ref: target.branch },
-        page: 1,
-        perPage: 1,
+        limit: 1,
       }),
     );
     return page.items[0]?.number;
