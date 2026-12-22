@@ -76,7 +76,7 @@ export default async function walk(w: Walk): Promise<void> {
   // As githost-runner says a turn the model refused for good (crates/githostd/src/cause.rs).
   const refused = {
     state: "asleep",
-    status: "failed: its last turn failed: refused",
+    why: "failed: its last turn failed: refused",
     cause: "turn-refused",
   };
 
