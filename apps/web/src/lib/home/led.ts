@@ -10,6 +10,7 @@ import {
   machineOf,
   type Spoke,
 } from "../account/spoke-words.ts";
+import { dollars } from "../spend/spent.ts";
 
 /**
  * What Home shows of an agent's words: their first paragraph, whole, so a long status isn't cut
@@ -70,6 +71,10 @@ export interface LedAgent extends AgentSaid {
     readonly since: number | null;
     /** When githost starts it again by itself, as when its Claude usage is back; null where nothing says. */
     readonly until: number | null;
+    /** What gets it going again, where that's the viewer's to do: its budget, or a start. Null where neither would, or it goes on by itself. */
+    readonly act: "fund" | "start" | null;
+    /** The budget it has spent, in micro-dollars, where that's what stopped it. */
+    readonly budget: number | null;
   } | null;
 }
 
@@ -85,6 +90,8 @@ export interface Wait {
   readonly since: number | null;
   /** What a line says of it, after its name. */
   readonly says: string;
+  /** What the viewer does about it. */
+  readonly act: "answer" | "fund" | "start" | "open";
 }
 
 /**
@@ -100,12 +107,21 @@ export function waitOf(
       : {
           kind: "stopped",
           since: a.stopped.since,
-          says: `stopped: ${a.stopped.why}`,
+          says:
+            a.stopped.budget === null
+              ? `stopped: ${a.stopped.why}`
+              : `used up its budget of ${dollars(a.stopped.budget)}`,
+          act: a.stopped.act ?? "open",
         };
   const since = waitsSince(a);
   if (since === null) return null;
   if (a.asksYou !== null)
-    return { kind: "question", since, says: "asked you something" };
+    return {
+      kind: "question",
+      since,
+      says: "asked you something",
+      act: "answer",
+    };
   return {
     kind: "done",
     since,
@@ -113,6 +129,7 @@ export function waitOf(
       a.goal === null
         ? "says it's done"
         : `says its goal is done: “${a.goal.sentence}”`,
+    act: "answer",
   };
 }
 
@@ -131,13 +148,21 @@ function stoppedOf(
   viewer: string | null,
 ): LedAgent["stopped"] {
   const c = conditionOf(a, viewer);
+  const until = a.stop === null ? (a.incident?.until ?? null) : null;
   return c.why === null || c.state === "unheard"
     ? null
     : {
         why: c.why,
         chosen: c.chosen,
         since: c.since,
-        until: a.stop === null ? (a.incident?.until ?? null) : null,
+        until,
+        act:
+          c.state === "exhausted"
+            ? "fund"
+            : a.creatorLeft || a.stop !== null || until !== null
+              ? null
+              : "start",
+        budget: c.state === "exhausted" ? (a.spend?.budget ?? null) : null,
       };
 }
 

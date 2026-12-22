@@ -2247,6 +2247,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
       blob +
       line("user", { message: { content: "go" } }, NOW + 6) +
       typed("typed under a no", NOW + 7) +
+      blob +
       say("<system-reminder>Hand back</system-reminder>", NOW + 7);
     helper(w, "c1", file);
     await ship.ship(N1);

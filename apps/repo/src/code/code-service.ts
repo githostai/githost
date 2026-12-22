@@ -3,9 +3,11 @@
 // the claim, resolves `owner/name` in D1's directory, and forwards to the repository's RepoDomain
 // with the same claim, which decides and answers.
 //
-// - A JSON action: 2 subrequests (D1, RepoDomain, which calls the engine itself), and 1 more (D1)
+// Each asks who may know of the repository beside RepoDomain's answer (repo/unseen.ts: 1).
+//
+// - A JSON action: 3 subrequests (D1, RepoDomain, which calls the engine itself, and that), and 1 more (D1)
 //   for a compare whose head is in another repository. Its answer is RepoDomain's, unchanged.
-// - A streamed action (blob, archive, a pull's rawdiff): ≤ 5 (D1, RepoDomain's plan, then for a blob the cache's get;
+// - A streamed action (blob, archive, a pull's rawdiff): ≤ 6 (D1, RepoDomain's plan, that, then for a blob the cache's get;
 //   on a miss EngineDomain, and the cache's put for a blob of at most 1 MiB). The bytes are piped
 //   from the engine into the answer, never through a Domain (an archive's EngineDomain builds into
 //   R2 and reads back itself); the answer's headers say what they are
@@ -13,19 +15,20 @@
 //   them.
 import { REACH_CHANGED_TYPE } from "@githost/engine/contract";
 import {
+  type Acting,
   getAuthClaims,
   importIssuerKeys,
   requireService,
 } from "@githost/lib/claims";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
-import { repoByName } from "@githost/directory/read";
 import type { Reads } from "@githost/directory/d1";
+import { resolve, unlessUnseen } from "../repo/unseen.ts";
 import { whileStopped } from "../while-stopped.ts";
 import type { Env } from "../cloudflare.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import type { EnginePort } from "../packs/engine-port.ts";
-import type { CodeFailed, Refused, RepoName } from "../packs/packs.ts";
+import type { CodeFailed, Refused } from "../packs/packs.ts";
 import {
   CODE_READ,
   type StreamPlanned,
@@ -62,28 +65,30 @@ async function routeCodeService(
       type: "method",
       message: "Method not allowed",
     });
-  const anonymous = await surfaceClaim(env, request);
+  const caller = await surfaceClaim(env, request);
   const raw = await readJson(request);
   const body = parseCodeBody(raw);
   // A head's name that finds nothing goes on as null: RepoDomain says so, to whoever reads the base.
-  const [repoId, headRepoId] = await Promise.all([
+  const [repo, headRepoId] = await Promise.all([
     resolve(directory, body.repo),
     body.headRepo === undefined
       ? undefined
-      : resolve(directory, body.headRepo).then((id) => id ?? null),
+      : resolve(directory, body.headRepo).then((head) => head?.id ?? null),
   ]);
-  if (repoId === undefined) return json(missing(anonymous));
-  const res = await env.RepoDomain.getByName(storageKey(repoId)).fetch(
-    "https://repo/code/" + action,
-    {
-      method: "POST",
-      headers: {
-        Authorization: request.headers.get("Authorization") ?? "",
-        "Content-Type": "application/json",
+  const res = await unlessUnseen(env, caller, repo, ({ id }) =>
+    env.RepoDomain.getByName(storageKey(id)).fetch(
+      "https://repo/code/" + action,
+      {
+        method: "POST",
+        headers: {
+          Authorization: request.headers.get("Authorization") ?? "",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...body, headRepoId }),
       },
-      body: JSON.stringify({ ...body, headRepoId }),
-    },
+    ),
   );
+  if (res === undefined) return json(missing(caller));
   if (!res.ok) throw await fromHttpErrorResponse(res);
   if (!isStreamAction(action)) return res;
   const planned = await res.json<StreamPlanned>();
@@ -184,9 +189,9 @@ function engineFailure(
 
 /**
  * A surface's code claim, checked before the name is looked up: anything else is refused (an
- * HttpError: only the surfaces call this route). True when it acts for no one.
+ * HttpError: only the surfaces call this route). Who it acts for.
  */
-async function surfaceClaim(env: Env, request: Request): Promise<boolean> {
+async function surfaceClaim(env: Env, request: Request): Promise<Acting> {
   const keys = await importIssuerKeys(
     env.PRINCIPAL_PUBLIC_KEYS,
     env.SERVICE_PUBLIC_KEYS,
@@ -196,21 +201,12 @@ async function surfaceClaim(env: Env, request: Request): Promise<boolean> {
     self: "repo",
     whileStopped,
   });
-  const claims = requireService(opened, CODE_READ);
-  return claims.acting.kind === "anonymous";
-}
-
-/** The repository's id, if `name` names a ready one (redirects followed): 1 subrequest. */
-async function resolve(
-  directory: Reads,
-  name: RepoName,
-): Promise<number | undefined> {
-  return (await repoByName(directory, name.owner, name.name))?.id;
+  return requireService(opened, CODE_READ).acting;
 }
 
 /** A missing repository, answered as a private one is to whoever asks. */
-function missing(anonymous: boolean): Refused {
-  return anonymous
+function missing(caller: Acting): Refused {
+  return caller.kind === "anonymous"
     ? { refused: "auth", message: "authentication required" }
     : { refused: "not-found", message: "repository not found" };
 }

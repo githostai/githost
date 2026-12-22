@@ -62,7 +62,7 @@ const tokensFor = (login: string) => `${settingsPath("tokens")}?${new URLSearchP
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    {groups.length === 0 && <div class="set-sheet"><p class="set-empty"><Icon name="key" /> No agent's tokens need you now. You hear a week before they end, and again the day before.</p></div>}
+    {groups.length === 0 && <div class="set-sheet"><p class="set-empty"><Icon name="id-badge" /> No agent's tokens need you now. You hear a week before they end, and again the day before.</p></div>}
     {groups.map((g) => {
       const n = g.agents.length;
       const free = g.agents.filter((a) => a.until === null && mine(a.login)).length;
