@@ -31,7 +31,7 @@ const typed = outcome?.typed ?? Astro.url.searchParams.get("login") ?? "";
 {!owner ? (
   <Layout title={`Blocked users · ${o.login}`}>
     <PageHeader title="Blocked users" />
-    <p>Only {o.login}'s owners can block someone from its repositories. Ask one of <a href={orgPeoplePath(o.login)}>its people</a> who's an owner.</p>
+    <p>Only {o.login}'s owners can block someone from its repositories. <a href={orgPeoplePath(o.login)}>Its people</a> shows who they are.</p>
   </Layout>
 ) : (
   <SettingsLayout org={{ login: o.login, name: o.name }} title="Blocked users" current="blocked_users">

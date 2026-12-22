@@ -24,7 +24,7 @@ then as the app's `name` (and a `slug` of it), and as its `owner` the person the
 never whoever made the token. Its `id` is the token's own, random and kept when the token is
 rotated, so it stays the same for everything done through that token, and its `node_id` follows
 from it. githost's program is a token, not a registered app, so `permissions` and `events` are
-empty. The page shows it as GitHub does, "mona via agent-programs", in plain words: a token's name is
+empty. The page shows it as GitHub does, "mona via “agent-programs”", in plain words: a token's name is
 whatever its owner typed, so it has no app badge or link, and pointing at it says "named by mona's
 token".
 
