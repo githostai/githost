@@ -547,6 +547,22 @@ describe("the relay itself", () => {
     await isShut(held, ShellRelay.WEEK_OVER);
   });
 
+  it("closes as it's made where its object's own rows say no already", async () => {
+    const ask = vi.fn(() => null);
+    const held = hold(
+      ShellRelay.relay(new WebSocketPair()[0], {
+        ask,
+        every: MINUTE,
+        lasts: null,
+        here: { storage: {}, ask: () => ShellRelay.NOT_YOURS },
+        ended: () => undefined,
+        protocol: undefined,
+      }),
+    );
+    await isShut(held, ShellRelay.NOT_YOURS);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
   it("says why in as many bytes as a close may carry", () => {
     for (const { reason } of [
       ShellRelay.CREDENTIAL_ENDED,
