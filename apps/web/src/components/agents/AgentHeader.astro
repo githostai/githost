@@ -309,12 +309,12 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">
               {steer && !halted && running && <li data-live-key="renew"><a href={sessionsPath(login, { confirm: "renew" })}><Icon name="history" />Renew…</a></li>}
-              {steer && !halted && running && <li data-live-key="end"><form method="post" action={here}><button type="submit" class="menu-item" name="action" value="stop"><Icon name="stop" />End session</button>{inWindow && <input type="hidden" name="window" value="1" />}</form>{inWindow && <p class="ah-end-note">githost can't close its Claude Code window. It finishes its turn, then gets nothing more from githost.</p>}</li>}
+              {steer && !halted && running && <li data-live-key="end"><form method="post" action={here}><button type="submit" class="menu-item" name="action" value="stop"><Icon name="moon" />End session</button>{inWindow && <input type="hidden" name="window" value="1" />}</form><p class="ah-end-note">{inWindow ? "githost can't close its Claude Code window. It finishes its turn, then gets nothing more from githost." : "Saves the work in its repositories, then ends. Writing to it starts it again."}</p></li>}
               {canFund && limited && <li data-live-key="fund"><a href={`${sessionsPath(login, { fund: "1" })}#fund`}><Icon name="plus" />Fund…</a></li>}
               {tokens !== null && !gone && <li data-live-key="tokens"><a href={tokens}><Icon name="id-badge" />Its tokens…</a></li>}
-              {steer && !halted && <li data-live-key="stop"><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a></li>}
-              {mayRevoke && !gone && <li data-live-key="revoke"><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a></li>}
-              {mayRetire && !gone && <li data-live-key="retire"><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a></li>}
+              {steer && !halted && <li data-live-key="stop"><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a><p class="ah-end-note">Saves the work in its repositories, then spends nothing until somebody starts it again. Messages wait.</p></li>}
+              {mayRevoke && !gone && <li data-live-key="revoke"><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a><p class="ah-end-note">If somebody else may have its token: all its tokens end at once. You can restore the agent.</p></li>}
+              {mayRetire && !gone && <li data-live-key="retire"><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a><p class="ah-end-note">For good. Saves the work in its repositories, and what it did stays.</p></li>}
             </ul>
             {!gone && (keys !== null || holds || willHold) && (
               <div class="menu-foot ah-uses-menu">
@@ -400,7 +400,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-meter span.out { background: var(--fg-attention); }
   .ah-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-inline); align-items: center; }
   .ah-acts form { margin: 0; }
-  /* Under End session's words, past its icon. */
+  /* What each way of ending it does, before it's pressed: under its words, past its icon. */
   .ah-end-note { margin: 0; padding: 0 var(--space-inline) var(--space-pair) calc(16px + 2 * var(--space-inline)); max-width: 18rem; font-size: var(--text-xs); color: var(--fg-muted); }
   .ah-danger { color: var(--fg-danger) !important; }
   /* What it may use, at More's foot: quiet lines, each with its one act on the right. */
