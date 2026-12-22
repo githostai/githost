@@ -1330,7 +1330,7 @@ interface RetiredMessage {
 const RETIRED_AT_ONCE = 4;
 
 /**
- * An agent retired at its home: its rows here go (docs/contributing/agents.md#the-row-every-list-reads, a deleted agent's rows leave),
+ * An agent retired at its home, and its session over: its rows here go (docs/contributing/agents.md#the-row-every-list-reads, a deleted agent's rows leave),
  * audited as the retirement: the first few now, the rest queued. It stays retired, so a row that waits
  * gives it nothing. What it made keeps its own rows; they answer to its creator now.
  */
@@ -1339,6 +1339,19 @@ function retired(context: Tenant.Context, accountId: number, at: number): void {
     context,
     { type: "reach/retired", accountId, at },
     RETIRED_AT_ONCE,
+  );
+}
+
+/** Another owner's agent retired, as its home says: its rows here go, all of them queued. */
+function retiredElsewhere(
+  context: Tenant.Context,
+  accountId: number,
+  at: number,
+): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "reach/retired", accountId, at } satisfies RetiredMessage,
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
   );
 }
 
@@ -1398,6 +1411,7 @@ export {
   movedStep,
   pathOf,
   retired,
+  retiredElsewhere,
   retiredStep,
   step,
   withdrawBelow,

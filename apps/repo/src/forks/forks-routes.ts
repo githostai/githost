@@ -172,7 +172,7 @@ const FORKS_ROUTES: readonly Route[] = [
     aspect: "forks",
     method: "GET",
     path: "/forks/going",
-    accepts: [COLLAB],
+    accepts: [principal],
     subrequests: 2,
     summary:
       "Of a deleted repository, for whoever may restore it: {count, more, first}, the private forks that go for good if it does, and the first 3 by id. can(members:admin) ≤2.",

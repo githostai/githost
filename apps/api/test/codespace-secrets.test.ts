@@ -284,15 +284,23 @@ describe("an agent's secrets in a person's own codespace", () => {
   const ask = (w: ReturnType<typeof there>, session: unknown = SESSION) =>
     call(w, "POST", PATH, { ...OWN, body: { session } });
 
-  it("are what its own container would start with, and a held-back one is named", async () => {
+  it("are what its own container would start with, a held-back one with its stand-in's id and no box", async () => {
     const w = there({});
     const r = await ask(w);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
-    expect(namesOf(r.body)).toEqual(["MINE", "ORG_ONLY", "SHARED"]);
-    expect(r.body).toMatchObject({
-      left: [{ name: "NPM_TOKEN", why: "held-back" }],
-    });
+    expect(namesOf(r.body)).toEqual([
+      "MINE",
+      "NPM_TOKEN",
+      "ORG_ONLY",
+      "SHARED",
+    ]);
+    expect(r.body).toMatchObject({ left: [] });
+    expect(
+      (r.body as { secrets: { name: string }[] }).secrets.find(
+        (s) => s.name === "NPM_TOKEN",
+      ),
+    ).toMatchObject({ box: null, standIn: { secret: "r501:NPM_TOKEN" } });
     // Asked as that agent, by the same query as its container's start.
     expect(w.sent.filter(ofLevel).map((s) => [s.name, s.body])).toEqual(
       ["r501", "a1", "a101"].map((name) => [
@@ -342,9 +350,8 @@ describe("an agent's secrets in a person's own codespace", () => {
     const w = there({ personId: 1, repoOwnerId: 2 });
     const r = await ask(w);
     expect(namesOf(r.body)).toContain("SHARED");
-    expect(r.body).toMatchObject({
-      left: [{ name: "NPM_TOKEN", why: "held-back" }],
-    });
+    expect(namesOf(r.body)).toContain("NPM_TOKEN");
+    expect(r.body).toMatchObject({ left: [] });
   });
 
   it("have only its person's where it may not write its repository, and never what Claude Code signs in with", async () => {
@@ -371,14 +378,14 @@ describe("an agent's secrets in a person's own codespace", () => {
     expect(namesOf((await ask(claude)).body)).toEqual(["MINE"]);
   });
 
-  it("name with no goal what one there would bring: not a held-back one, nor another owner's (githost#755)", async () => {
+  it("name with no goal what one there would bring: a held-back one too, and not another owner's (githost#755)", async () => {
     const home = (s: Sent): Answer | undefined =>
       s.path.startsWith("/views/writes")
         ? { status: 200, body: { among: [], first: [501], several: true } }
         : undefined;
     const r = await ask(there({ repo: null }, { home }));
     expect(r.body).toMatchObject({
-      left: ["SHARED", "ORG_ONLY"].map((name) => ({
+      left: ["SHARED", "NPM_TOKEN", "ORG_ONLY"].map((name) => ({
         name,
         why: "goal",
         repo: "acceptance/pin",
@@ -386,6 +393,51 @@ describe("an agent's secrets in a person's own codespace", () => {
     });
     const other = await ask(there({ repo: null, repoOwnerId: 2 }, { home }));
     expect(other.body).toMatchObject({ left: [] });
+  });
+
+  it("asks each use of a held-back one about that session, never the codespace's person", async () => {
+    const use = (w: ReturnType<typeof world>, body: object) =>
+      call(w, "POST", PATH + "/use", {
+        ...OWN,
+        body: { secret: "r501:NPM_TOKEN", session: SESSION, ...body },
+      });
+    const w = there({});
+    const r = await use(w, {});
+    expect(r.body).toEqual({ may: true, box: "b1.held", place: PLACE });
+    expect(w.sent.filter(ofLevel).map((s) => [s.name, s.body])).toEqual([
+      [
+        "r501",
+        { repoId: 501, private: false, agentId: AGENT, name: "NPM_TOKEN" },
+      ],
+    ]);
+    expect(
+      w.sent.find((s) => s.path === "/codespaces/agent-secrets")?.body,
+    ).toEqual({ codespace: CODESPACE, agentId: AGENT, session: SESSION });
+    expect(w.sent.some((s) => s.path === "/codespaces/start-secrets")).toBe(
+      false,
+    );
+
+    // Not once auth gives the session none, nor of another owner's repository, nor what Claude signs in with.
+    for (const [refused, body] of [
+      [there(null), {}],
+      [there({ repoOwnerId: 2 }), {}],
+      [there({}), { secret: "a101:CLAUDE_CODE_OAUTH_TOKEN" }],
+    ] as const) {
+      expect((await use(refused, body)).body).toMatchObject({ may: false });
+      expect(refused.sent.filter(ofLevel)).toEqual([]);
+    }
+    expect((await use(there({}), { session: 7 })).status).toBe(400);
+    const container = await call(
+      world({ repo: "acceptance/pin" }),
+      "POST",
+      PATH + "/use",
+      {
+        auth: CLAIM,
+        headers: HEADERS,
+        body: { secret: "r501:NPM_TOKEN", session: SESSION },
+      },
+    );
+    expect(container.status).toBe(400);
   });
 
   it("are refused, and no keys object asked, for a session that isn't there or that auth gives none", async () => {
