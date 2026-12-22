@@ -1,0 +1,98 @@
+{
+  "server": "2.4.1",
+  "about": "The GraphQL GitHub's own MCP server (github/github-mcp-server) sends for the tools that take fields gh never asks for. graphql.test.ts sends each as it stands; `ids` is filled in there.",
+  "graphql": [
+    {
+      "tool": "list_issues",
+      "query": "query($after:String$direction:OrderDirection!$first:Int!$issueFieldValues:[IssueFieldValueFilter!]!$orderBy:IssueOrderField!$owner:String!$repo:String!$states:[IssueState!]!){repository(owner: $owner, name: $repo){issues(first: $first, after: $after, states: $states, orderBy: {field: $orderBy, direction: $direction}, filterBy: {issueFieldValues: $issueFieldValues}){nodes{number,title,body,state,databaseId,author{login},createdAt,updatedAt,labels(first: 100){nodes{name,id,description}},assignees(first: 100){nodes{login}},comments{totalCount},issueFieldValues(first: 25){nodes{__typename,... on IssueFieldDateValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value},... on IssueFieldNumberValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},valueNumber: value},... on IssueFieldSingleSelectValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value},... on IssueFieldTextValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value}}}},pageInfo{hasNextPage,hasPreviousPage,startCursor,endCursor},totalCount},isPrivate}}",
+      "variables": {
+        "after": null,
+        "direction": "DESC",
+        "first": 3,
+        "issueFieldValues": [],
+        "orderBy": "CREATED_AT",
+        "owner": "acceptance",
+        "repo": "pin",
+        "states": ["OPEN"]
+      }
+    },
+    {
+      "tool": "list_issues, its fallback",
+      "query": "query($after:String$direction:OrderDirection!$first:Int!$orderBy:IssueOrderField!$owner:String!$repo:String!$states:[IssueState!]!){repository(owner: $owner, name: $repo){issues(first: $first, after: $after, states: $states, orderBy: {field: $orderBy, direction: $direction}){nodes{number,title,body,state,databaseId,author{login},createdAt,updatedAt,labels(first: 100){nodes{name,id,description}},assignees(first: 100){nodes{login}},comments{totalCount}},pageInfo{hasNextPage,hasPreviousPage,startCursor,endCursor},totalCount},isPrivate}}",
+      "variables": {
+        "after": null,
+        "direction": "DESC",
+        "first": 3,
+        "orderBy": "CREATED_AT",
+        "owner": "acceptance",
+        "repo": "pin",
+        "states": ["OPEN"]
+      }
+    },
+    {
+      "tool": "list_issues, by label and since",
+      "query": "query($after:String$direction:OrderDirection!$first:Int!$issueFieldValues:[IssueFieldValueFilter!]!$labels:[String!]!$orderBy:IssueOrderField!$owner:String!$repo:String!$since:DateTime!$states:[IssueState!]!){repository(owner: $owner, name: $repo){issues(first: $first, after: $after, labels: $labels, states: $states, orderBy: {field: $orderBy, direction: $direction}, filterBy: {since: $since, issueFieldValues: $issueFieldValues}){nodes{number,title,body,state,databaseId,author{login},createdAt,updatedAt,labels(first: 100){nodes{name,id,description}},assignees(first: 100){nodes{login}},comments{totalCount},issueFieldValues(first: 25){nodes{__typename,... on IssueFieldDateValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value},... on IssueFieldNumberValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},valueNumber: value},... on IssueFieldSingleSelectValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value},... on IssueFieldTextValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value}}}},pageInfo{hasNextPage,hasPreviousPage,startCursor,endCursor},totalCount},isPrivate}}",
+      "variables": {
+        "after": null,
+        "direction": "DESC",
+        "first": 3,
+        "issueFieldValues": [],
+        "labels": ["bug"],
+        "orderBy": "CREATED_AT",
+        "owner": "acceptance",
+        "repo": "pin",
+        "since": "2026-12-20T00:00:00Z",
+        "states": ["CLOSED"]
+      }
+    },
+    {
+      "tool": "list_issues, by label and since, its fallback",
+      "query": "query($after:String$direction:OrderDirection!$first:Int!$labels:[String!]!$orderBy:IssueOrderField!$owner:String!$repo:String!$since:DateTime!$states:[IssueState!]!){repository(owner: $owner, name: $repo){issues(first: $first, after: $after, labels: $labels, states: $states, orderBy: {field: $orderBy, direction: $direction}, filterBy: {since: $since}){nodes{number,title,body,state,databaseId,author{login},createdAt,updatedAt,labels(first: 100){nodes{name,id,description}},assignees(first: 100){nodes{login}},comments{totalCount}},pageInfo{hasNextPage,hasPreviousPage,startCursor,endCursor},totalCount},isPrivate}}",
+      "variables": {
+        "after": null,
+        "direction": "DESC",
+        "first": 3,
+        "labels": ["bug"],
+        "orderBy": "CREATED_AT",
+        "owner": "acceptance",
+        "repo": "pin",
+        "since": "2026-12-20T00:00:00Z",
+        "states": ["CLOSED"]
+      }
+    },
+    {
+      "tool": "search_issues",
+      "query": "query($ids:[ID!]!){nodes(ids: $ids){... on Issue{id,issueFieldValues(first: 25){nodes{__typename,... on IssueFieldDateValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value},... on IssueFieldNumberValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},valueNumber: value},... on IssueFieldSingleSelectValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value},... on IssueFieldTextValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value}}}}}}",
+      "variables": {
+        "ids": []
+      }
+    },
+    {
+      "tool": "issue_read",
+      "query": "query($ids:[ID!]!){nodes(ids: $ids){... on Issue{id,issueFieldValues(first: 25){nodes{__typename,... on IssueFieldDateValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value},... on IssueFieldNumberValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},valueNumber: value},... on IssueFieldSingleSelectValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value},... on IssueFieldTextValue{field{... on IssueFieldDate{name,fullDatabaseId},... on IssueFieldNumber{name,fullDatabaseId},... on IssueFieldSingleSelect{name,fullDatabaseId},... on IssueFieldText{name,fullDatabaseId}},value}}},parent{number,title,state,url,author{login},repository{nameWithOwner}},closedByPullRequestsReferences(first: 5, includeClosedPrs: true, orderByState: true){totalCount,nodes{number,title,state,url,author{login},repository{nameWithOwner}}},subIssuesSummary{total,completed,percentCompleted}}}}",
+      "variables": {
+        "ids": []
+      }
+    },
+    {
+      "tool": "list_label",
+      "query": "query($after:String$first:Int!$orderByDirection:OrderDirection!$orderByField:LabelOrderField!$owner:String!$repo:String!){repository(owner: $owner, name: $repo){labels(first: $first, after: $after, orderBy: {field: $orderByField, direction: $orderByDirection}){nodes{id,name,color,description},totalCount,pageInfo{hasNextPage,hasPreviousPage,startCursor,endCursor}}}}",
+      "variables": {
+        "after": null,
+        "first": 100,
+        "orderByDirection": "DESC",
+        "orderByField": "ISSUE_COUNT",
+        "owner": "acceptance",
+        "repo": "pin"
+      }
+    },
+    {
+      "tool": "list_issue_fields",
+      "query": "query($name:String!$owner:String!){repository(owner: $owner, name: $name){issueFields(first: 100){nodes{__typename,... on IssueFieldText{id,fullDatabaseId,name,description,dataType,visibility},... on IssueFieldNumber{id,fullDatabaseId,name,description,dataType,visibility},... on IssueFieldDate{id,fullDatabaseId,name,description,dataType,visibility},... on IssueFieldSingleSelect{id,fullDatabaseId,name,description,dataType,visibility,options{id,name,description,color,priority}}}}}}",
+      "variables": {
+        "name": "pin",
+        "owner": "acceptance"
+      }
+    }
+  ]
+}

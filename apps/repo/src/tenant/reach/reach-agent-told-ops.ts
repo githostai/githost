@@ -14,8 +14,8 @@
 //   on the line sets the agent going, so spending is still their choice.
 //
 // Queued in the change's transaction (`told/agent-role`, a lane of its own after the Tenant's other work) and
-// sent from the drain: two calls at most. A line about one repository names it (`repo`), so the Inbox shows it
-// only to a reader who may read that repository, as any line about a repository is: a role taken away from a
+// sent from the drain: four calls at most, two of them for the makers and names this Tenant doesn't keep. A line about one
+// repository names it (`repo`), so the Inbox shows it only to a reader who may read that repository, as any line about a repository is: a role taken away from a
 // private one isn't shown to the agent that lost it, and a credential narrowed to other repositories never
 // sees its name (githost#674). A line about all of an owner's repositories names none. The Inbox keeps one
 // per event, so a send tried again is one line.
@@ -25,7 +25,13 @@
 // same message, with `through`, tells each such agent so in one line, never waking it and never told to its
 // person, who saw their own change: "ada's access to acme/web now covers only docs/, so yours reaches no further."
 // It's the line githost#686 says when such a limit is withdrawn.
-import { agentsByIdsNow, isAgentId } from "@githost/directory/read";
+import {
+  agentLineage,
+  agentsByIdsNow,
+  isAgentId,
+  namedByIds,
+} from "@githost/directory/read";
+import { MAX_PATH_DEPTH } from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -213,12 +219,19 @@ function narrowed(context: Tenant.Kept, m: BroughtLimitsMessage): void {
 const named = (role: Reach.Role): string =>
   role.charAt(0).toUpperCase() + role.slice(1);
 
-/** The agents above `accountId` and the person they start from, nearest first, as this Tenant's tree has it. */
+/**
+ * The agents above `accountId` and the person they start from, nearest first, as this Tenant's tree has it, or
+ * for another owner's agent as `known` does.
+ */
 function aboveOf(
   context: Tenant.Kept,
   accountId: number,
+  known: Known,
 ): { readonly above: readonly number[]; readonly person: number | undefined } {
-  const chain = AccessSetSql.selectLineage(context.sql, accountId)?.chain ?? [];
+  const chain =
+    AccessSetSql.selectLineage(context.sql, accountId)?.chain ??
+    known.chains.get(accountId) ??
+    [];
   const at = chain.findIndex((id) => !isAgentId(id));
   return at < 0
     ? { above: chain, person: undefined }
@@ -308,25 +321,107 @@ function covers(through: Through): string {
   );
 }
 
+/** Whom a line names: a person by their login, or an agent by its name, with its owner's login. */
+interface Named {
+  readonly login: string;
+  readonly ownerId: number | null;
+  readonly owner: string | null;
+}
+
+/** What the directory says of those a line is about whom this Tenant doesn't keep: names, and agents' makers. */
+interface Known {
+  readonly names: ReadonlyMap<number, Named>;
+  readonly chains: ReadonlyMap<number, readonly number[]>;
+}
+const NOTHING_KNOWN: Known = { names: new Map(), chains: new Map() };
+
+/** An account this Tenant keeps: itself and its own agents, nobody else. */
+function keptName(sql: Tenant.Kept["sql"], id: number): Named | undefined {
+  const a = DirectorySql.selectAccount(sql, id);
+  if (a === undefined) return undefined;
+  const owner =
+    a.ownerId === null || !isAgentId(id)
+      ? undefined
+      : DirectorySql.selectAccount(sql, a.ownerId)?.login;
+  return { login: a.login, ownerId: a.ownerId, owner: owner ?? null };
+}
+
+/**
+ * Another owner's agent's makers, by the directory: this Tenant's tree has only its own agents. Without them
+ * nobody above it is known, so its own person giving it a role wouldn't wake it, and they wouldn't hear of
+ * somebody else's change. One call, none for an agent of this Tenant's.
+ */
+async function chainsFor(
+  context: Tenant.Context,
+  accountId: number,
+): Promise<Known["chains"]> {
+  if (AccessSetSql.selectLineage(context.sql, accountId) !== undefined)
+    return new Map();
+  const found = await agentLineage(
+    context.directory,
+    accountId,
+    MAX_PATH_DEPTH,
+  );
+  return found === undefined ? new Map() : new Map([[accountId, found.chain]]);
+}
+
+/**
+ * Everybody these lines name whom this Tenant doesn't keep, by the directory: an organization keeps no name of
+ * its members, or of an agent that's another owner's. One call, none where it keeps them all.
+ */
+async function namesFor(
+  context: Tenant.Context,
+  messages: readonly AgentRoleMessage[],
+  chains: Known["chains"],
+): Promise<Known> {
+  const { sql } = context;
+  const asked = new Set<number>();
+  for (const m of messages)
+    for (const id of [
+      m.accountId,
+      m.by,
+      m.came,
+      m.through?.person,
+      // Only a line about the agent above says who made this one.
+      m.came === undefined
+        ? undefined
+        : aboveOf(context, m.accountId, { names: new Map(), chains }).above[0],
+    ])
+      if (id !== null && id !== undefined && keptName(sql, id) === undefined)
+        asked.add(id);
+  const { accounts, agents } = await namedByIds(context.directory, [...asked]);
+  const names = new Map<number, Named>();
+  for (const [id, a] of accounts)
+    names.set(id, { login: a.login, ownerId: null, owner: null });
+  for (const [id, a] of agents)
+    names.set(id, { login: a.name, ownerId: a.ownerId, owner: a.owner });
+  return { names, chains };
+}
+
 /** Who did it, as a line carries them: a person, or an agent with its owner; null for githost's own doing. */
 function actorOf(
   sql: Tenant.Kept["sql"],
   by: number | null,
+  known: Known = NOTHING_KNOWN,
 ): Inbox.Delivery["actor"] {
   if (by === null) return null;
   return isAgentId(by)
     ? {
         accountId: by,
         kind: "Bot",
-        ownerId: DirectorySql.selectAccount(sql, by)?.ownerId ?? null,
+        ownerId: (keptName(sql, by) ?? known.names.get(by))?.ownerId ?? null,
       }
     : { accountId: by, kind: "User", ownerId: null };
 }
 
-/** Each line to send, and to whom: none once the repository or the agent isn't known here. */
+/**
+ * Each line to send, and to whom: none once the repository or the agent isn't known here. `known`: those
+ * this Tenant doesn't keep (chainsFor, namesFor).
+ */
 function deliveriesOf(
   context: Tenant.Kept,
   m: AgentRoleMessage,
+  known: Known = NOTHING_KNOWN,
 ): readonly { readonly to: number; readonly delivery: Inbox.Delivery }[] {
   const { sql } = context;
   const tenantId = context.entity.tenantId;
@@ -350,20 +445,19 @@ function deliveriesOf(
       "/" +
       encodeURIComponent(repo.name);
   }
-  const agent = DirectorySql.selectAccount(sql, m.accountId)?.login;
+  const nameOf = (id: number): Named | undefined =>
+    keptName(sql, id) ?? known.names.get(id);
+  const agent = nameOf(m.accountId)?.login;
   // An agent that did it is named with its owner, so its person knows whom to ask.
-  const giver =
-    m.by === null ? undefined : DirectorySql.selectAccount(sql, m.by);
-  const giverOwner =
-    giver === undefined || giver.ownerId === null || !isAgentId(giver.accountId)
-      ? undefined
-      : DirectorySql.selectAccount(sql, giver.ownerId)?.login;
+  const giver = m.by === null ? undefined : nameOf(m.by);
   const byLogin =
     m.by === null
       ? "githost"
-      : (giver?.login ?? "someone") +
-        (giverOwner === undefined ? "" : " (" + giverOwner + "'s)");
-  const { above, person } = aboveOf(context, m.accountId);
+      : (giver?.login ?? "Someone") +
+        (giver === undefined || giver.owner === null
+          ? ""
+          : " (" + giver.owner + "'s)");
+  const { above, person } = aboveOf(context, m.accountId, known);
   const raised = rank(m.to) > rank(m.from);
   const fromAbove = m.by !== null && above.includes(m.by);
   const common = (title: string): Omit<Inbox.Delivery, "reach"> => ({
@@ -381,7 +475,7 @@ function deliveriesOf(
     subject: { type: "AccountNotice", title, url },
     reason: "account",
     involved: null,
-    actor: actorOf(sql, m.by),
+    actor: actorOf(sql, m.by, known),
     retiredMentionId: null,
     watch: null,
     state: null,
@@ -391,7 +485,7 @@ function deliveriesOf(
   });
   if (m.through !== undefined) {
     // Whose limit it is, and that the agent's follows: said as the cause, so it needn't be worked out.
-    const bringer = DirectorySql.selectAccount(sql, m.through.person)?.login;
+    const bringer = nameOf(m.through.person)?.login;
     const now = " now covers " + covers(m.through);
     const line = common(
       bringer === undefined
@@ -416,14 +510,12 @@ function deliveriesOf(
   }
   if (m.came !== undefined) {
     // Its own role wasn't touched, so the line says the path: whose role went, and who took it.
-    const via =
-      DirectorySql.selectAccount(sql, m.came)?.login ?? "an agent above you";
+    const via = nameOf(m.came)?.login ?? "an agent above you";
     const makerId = above[0];
     const maker =
       makerId === undefined || makerId === m.came
         ? via
-        : (DirectorySql.selectAccount(sql, makerId)?.login ??
-          "the one who made you");
+        : (nameOf(makerId)?.login ?? "the one who made you");
     const path =
       ": your access there came through " +
       via +
@@ -479,14 +571,17 @@ function deliveriesOf(
 }
 
 /**
- * `told/agent-role`: each line sent, one call each. An Inbox that isn't there (404, 410: an account gone) is
- * let go; any other failure throws, and the drain tries again, the Inbox keeping one per event.
+ * `told/agent-role`: each line sent, one call each, after at most two for what this Tenant doesn't keep: the
+ * agent's makers and everybody's names. An Inbox that isn't there (404, 410: an account gone) is let go; any
+ * other failure throws, and the drain tries again, the Inbox keeping one per event.
  */
 async function tell(
   context: Tenant.Context,
   message: AgentRoleMessage,
 ): Promise<void> {
-  await send(context, deliveriesOf(context, message));
+  const chains = await chainsFor(context, message.accountId);
+  const known = await namesFor(context, [message], chains);
+  await send(context, deliveriesOf(context, message, known));
 }
 
 /**
@@ -573,17 +668,20 @@ async function tellBelow(
 ): Promise<void> {
   const now = message.agents.slice(0, BELOW_EACH);
   const rest = message.agents.slice(BELOW_EACH);
-  for (const agent of now)
-    await tell(context, {
-      type: "told/agent-role",
-      repoId: agent.repoId,
-      accountId: agent.accountId,
-      from: agent.from,
-      to: message.to,
-      by: message.by,
-      at: message.at,
-      came: message.came,
-    });
+  const messages = now.map((agent): AgentRoleMessage => ({
+    type: "told/agent-role",
+    repoId: agent.repoId,
+    accountId: agent.accountId,
+    from: agent.from,
+    to: message.to,
+    by: message.by,
+    at: message.at,
+    came: message.came,
+  }));
+  // Another owner's agent isn't told its maker's name, which would be a call more for each of them.
+  const known = await namesFor(context, messages, new Map());
+  for (const m of messages)
+    await send(context, deliveriesOf(context, m, known));
   if (rest.length > 0) {
     const next: BelowMessage = { ...message, agents: rest };
     QueueSql.enqueue(context.sql, next, {

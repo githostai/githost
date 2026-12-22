@@ -610,6 +610,7 @@ function parseLabelSave(name: string, body: unknown): Issues.LabelSave {
   const b = record(body);
   return {
     name: within(name, "name", Issues.MAX_LABEL_NAME),
+    only: optOneOf(["new", "existing"] as const, b["only"], "only"),
     newName: within(
       optStr(b["newName"], "newName"),
       "newName",

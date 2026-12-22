@@ -69,23 +69,25 @@ interface Top {
   readonly cause: string;
   readonly agent: string | null;
   readonly agents: number;
+  /** Whether they're asleep or ended; undefined where some are each. */
+  readonly asleep: boolean | undefined;
 }
 // The stops are counted by what would put them right (whoever funds a budget, say), so one owner's
 // agents stopped by one cause can come as several: they're one line here. What a stop is about isn't
 // the agent that stopped, so the agent named is one on this page that says so.
 const tops = new Map<string, Top>();
-const add = (owner: string, cause: string, agents: number) => {
+const add = (owner: string, cause: string, agents: number, asleep: boolean | undefined) => {
   const key = `${owner.toLowerCase()} ${cause}`;
   const was = tops.get(key);
-  tops.set(key, { owner, cause: cause, agent: null, agents: (was?.agents ?? 0) + agents });
+  tops.set(key, { owner, cause: cause, agent: null, agents: (was?.agents ?? 0) + agents, asleep: was === undefined || was.asleep === asleep ? asleep : undefined });
 };
 if (stopped !== null) {
-  for (const x of stopped.stops) if (only === null || x.owner.toLowerCase() === only.toLowerCase()) add(x.owner, x.cause, x.agents);
+  for (const x of stopped.stops) if (only === null || x.owner.toLowerCase() === only.toLowerCase()) add(x.owner, x.cause, x.agents, x.asleep ?? undefined);
   // One out of budget with no stop counted for it yet joins here, from the newest page.
   const pageBroke = before === undefined ? rows.filter((r) => faultOf(r) === "budget") : [];
   for (const r of pageBroke) {
     const owner = ownerOf(r.login);
-    if (!tops.has(`${owner.toLowerCase()} budget`)) add(owner, "budget", pageBroke.filter((b) => ownerOf(b.login) === owner).length);
+    if (!tops.has(`${owner.toLowerCase()} budget`)) add(owner, "budget", pageBroke.filter((b) => ownerOf(b.login) === owner).length, undefined);
   }
 }
 const stops: Top[] = [...tops.values()]
@@ -134,7 +136,7 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
       {stops.slice(0, STOPS).map((x) => (
         <li>
           {/* The cause leads, so two lines read as two causes, not one group with two reasons (githost#681). */}
-          {upperFirst(x.agents > 1 ? causeOfMany(x.cause) : causeWords(x.cause))}:{" "}
+          {upperFirst(x.agents > 1 ? causeOfMany(x.cause, x.asleep) : causeWords(x.cause, undefined, x.asleep))}:{" "}
           {x.agent !== null ? <a href={agentHref(x.agent)}>{agentNamed(x.agent, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me).shown}</a> : <a href={stoppedHref(x.owner)}>{x.agents === 1 ? "an agent" : `${String(x.agents)} agents`}</a>}
           {x.agent !== null && x.agents > 1 && <> and <a href={stoppedHref(x.owner)}>{x.agents - 1} more</a></>}.
         </li>

@@ -94,6 +94,20 @@ The plugin's tests stand in for Claude Code, so they can't show that it does wha
 - **Without it, a real model answers,** on the sign-in of whoever runs it. Only this shows whether an agent understands what it's told, so run it when the plugin's words change: what a person's session is told about their agents, or how a delivery reads. Name `killed` and `unplaced` too when what counts usage changes.
 - **`--plugin <dir>` tries another copy of the plugin.** A check that passes on today's should fail on the one from before the fix it's for, or it shows nothing.
 
+**Before each deploy, the plugin people already have is tried on the githost about to go up** (`installed-plugin.yml`). People keep the plugin they installed while githost moves on under it, and an install brings the plugin of the `live` branch, which moves only once a deploy is done. So when a `deploy/<n>` branch is pushed, GitHub serves that commit's githost and runs `live`'s plugin against it in a real Claude Code, with a made-up model and `live`'s own checks:
+
+- a message a person has their agent sent arrives;
+- an agent's question reaches its person, and the answer goes back, whether the person uses a token of theirs or signed in;
+- a stranger's words stay out;
+- a killed session's usage is counted once, and usage that couldn't be placed isn't lost.
+
+**What a red means.** These checks passed with this plugin on the githost it came with, so what changed is githost.
+
+- **`FAIL` beside a check's name** is what everybody with the plugin would meet after the deploy, and updating wouldn't help until the deploy is done. Don't upload until it's understood. Fix githost so that the older plugin works.
+- **A run that ends before any check says `pass` or `FAIL`** couldn't start: githost didn't serve, or `live`'s checks no longer fit the test helpers they import from `tests/`. It says nothing about the plugin either way. Read why, and run it again.
+
+**What it can't show:** a plugin older than `live`, what a real model makes of the words, an agent's window on a person's computer going from one to another, and Claude Code's own sign-in page. To run it by hand on any branch on GitHub: `gh workflow run real-githost.yml --ref <branch> -f plugin=live`.
+
 ## Budgets and spend
 
 A budget pays for model calls, priced at the model's list prices (`apps/auth/src/usage/prices.ts`). It belongs to one agent and covers every agent below it that hasn't been given a share. So one number a person sets bounds a whole team, and a model call costs the same to check however deep the agent sits. It stops them once it's spent, never before: calls that run at once can pass the number by what they cost.
