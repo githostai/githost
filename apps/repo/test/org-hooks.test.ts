@@ -70,7 +70,7 @@ const signedIn = (id: number, over: Partial<Principal> = {}) =>
       session: null,
       grantVersion: null,
       ...over,
-    } as Principal,
+    },
   });
 
 interface Answer {
@@ -117,10 +117,7 @@ const num = (v: unknown): number => {
   return v;
 };
 
-const exec = (
-  stub: ReturnType<typeof tenant> | ReturnType<typeof repo>,
-  ...queries: readonly string[]
-) =>
+const exec = (stub: ReturnType<typeof tenant>, ...queries: readonly string[]) =>
   runInDurableObject(stub, (_: unknown, state: DurableObjectState) => {
     AuditSql.act(
       state.storage,
@@ -207,9 +204,7 @@ async function deliver(messages: readonly unknown[]): Promise<{
   const posts: Post[] = [];
   const outcome: string[] = [];
   let calls = 0;
-  const counted = (
-    stub: ReturnType<typeof repo> | ReturnType<typeof tenant>,
-  ) => ({
+  const counted = (stub: ReturnType<typeof tenant>) => ({
     fetch: (url: string, init: RequestInit) => {
       calls += 1;
       return stub.fetch(url, init);
@@ -223,7 +218,7 @@ async function deliver(messages: readonly unknown[]): Promise<{
       posts.push({
         url,
         headers: new Headers(init.headers),
-        body: String(init.body),
+        body: typeof init.body === "string" ? init.body : "",
       });
       return Promise.resolve(new Response("thanks"));
     },
