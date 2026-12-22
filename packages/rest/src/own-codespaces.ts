@@ -294,8 +294,14 @@ export async function createOwnCodespace(
   const body = ownCreateOf(raw);
   const found = await createdOn(deps, at, raw);
   if (found === undefined) throw notFound();
-  const view = await deps.repo.get({ repoId: found.id });
-  if (view.visitor === true) throw notFound();
+  // Named before it's made: a codespace costs machine time, so nothing may fail once there is one, or
+  // its person is told there's none and makes another (githost#858).
+  const [view, names] = await Promise.all([
+    deps.repo.get({ repoId: found.id }),
+    namesOf(deps, [], [person]),
+  ]);
+  const account = names.accounts.get(person);
+  if (view.visitor === true || account === undefined) throw notFound();
   const [made] = await CodespaceClient.make(
     deps.auth,
     { accountId: person },
@@ -317,9 +323,6 @@ export async function createOwnCodespace(
     },
   );
   if (made === undefined) throw new Error("the Account made none");
-  const names = await namesOf(deps, [], [person]);
-  const account = names.accounts.get(person);
-  if (account === undefined) throw notFound();
   return {
     ...ownCodespaceShape(deps.origin, made, account, found),
     idle_timeout_notice: skippedSetup(deps.origin, made, found),

@@ -1266,6 +1266,40 @@ fn a_finished_session_sleeps_once_idle_but_not_during_a_long_tool_call() {
     recorded(&r, |v| v["session"] == "s-dora-1" && v["state"] == "asleep");
 }
 
+/// Claude Code can read an agent's last words as still working when it has finished. Its count of what the agent left
+/// going tells: with nothing, the agent sleeps as any does, and with a timer set it stays up for it (githost#859).
+#[test]
+fn a_finished_session_read_as_working_sleeps_unless_it_left_something_going() {
+    let fake = Fake::start();
+    let r = start_runner(&fake, json!({ "idle_sleep_secs": 2 }), json!({}));
+    let going = |tasks: u32, kinds: &[&str]| json!({ "tasks": tasks, "queued": 0, "kinds": kinds });
+    for (login, going) in [
+        ("eve", going(1, &["session_cron"])),
+        ("dora", going(0, &[])),
+    ] {
+        fake.agent(login, "x");
+        let dir = r.home.join("agents").join(login);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(".fake-claude.json"),
+            json!({ "stayAlive": true, "inFlight": going }).to_string(),
+        )
+        .unwrap();
+        fake.push_job(
+            json!({ "id": format!("{login}-1"), "kind": "start", "agent": { "login": login },
+            "session": format!("s-{login}-1") }),
+        );
+        assert_eq!(ack_of(&fake, &format!("{login}-1"), 60)["ok"], true);
+    }
+    fake.wait_call(40, |c| {
+        c.1 == "/api/runner/sessions/s-dora-1/state" && c.2["state"] == "asleep"
+    });
+    // Started first, and quiet for longer.
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    let slept = fake.calls("/api/runner/sessions/s-eve-1/state");
+    assert!(slept.iter().all(|c| c.2["state"] != "asleep"), "{slept:?}");
+}
+
 #[test]
 fn a_woken_session_isnt_put_back_to_sleep_for_how_long_it_slept() {
     let fake = Fake::start();
