@@ -90,10 +90,11 @@ describe("usage notices", () => {
       level: 80,
       used: 41_204_999,
       included: 50_000_000,
-      // One this account doesn't know is left out, never shown as a number.
+      // One this account doesn't know is left out, never shown as a number, and so is one that used less than a cent.
       agents: [
         { id: ACCOUNTS.agent, micros: 20_104_000 },
         { id: 999_999, micros: 2_000_000 },
+        { codespace: "almanac", micros: 9_999 },
       ],
       plan: "",
       at: Date.UTC(2026, 11, 15),

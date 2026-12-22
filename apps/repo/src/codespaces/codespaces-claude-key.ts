@@ -3,13 +3,14 @@
 //
 // - Only Anthropic's refusal of the key (401) stops a save. When Anthropic is away, slow, or answers anything
 //   else, that says nothing about the key, and it's saved.
-// - Asked only of a key that goes to Anthropic: held back to its API, or in machines and in the form of
-//   Anthropic's keys. A gateway's key kept under the same name is never sent to Anthropic.
+// - Asked only of a key that may make this call: kept for it, or in machines and in the form of Anthropic's keys.
+//   A gateway's key kept under the same name is never sent to Anthropic, and one limited to messages isn't sent
+//   here: the first message an agent sends finds a bad one.
 // - CLAUDE_API names a stand-in on a test instance, which is sent made-up keys only, as the engine's is
 //   (apps/engine/src/agent-githost.ts maySend).
 import { HttpError } from "@githost/lib/http-error";
 import type * as KeyPlace from "@githost/lib/key-place";
-import { MODEL_LOGIN_HOSTS } from "@githost/lib/secret-names";
+import { mayCallClaude } from "@githost/lib/secret-names";
 import type { Env } from "../cloudflare.ts";
 
 const API_KEY_NAME = "ANTHROPIC_API_KEY";
@@ -21,7 +22,7 @@ const WAIT_MS = 5_000;
 /** The most of Anthropic's words a person is shown. */
 const MAX_WORDS = 300;
 
-/** Whether a secret of this name, value and place is a key for Anthropic's API. */
+/** Whether a secret of this name, value and place is a key Anthropic may be asked about. */
 function isForAnthropic(
   name: string,
   key: string,
@@ -30,7 +31,7 @@ function isForAnthropic(
   if (name !== API_KEY_NAME) return false;
   return place === null
     ? key.startsWith("sk-ant-")
-    : place.hosts.some((h) => MODEL_LOGIN_HOSTS.includes(h));
+    : mayCallClaude(place, "GET", "/v1/models");
 }
 
 const refused = (message: string): HttpError =>
