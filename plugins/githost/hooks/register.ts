@@ -4345,6 +4345,8 @@ export const shipId = (nativeId: string, who: string): string =>
 const MACHINE = "machine";
 /** How long a transcript waits here for the person's answer before the plugin stops trying it. */
 const SHIP_DAYS = 30;
+/** How often one sending asks again as the person's answer changes under it. */
+const CHANGES = 3;
 /** Another live session may still be sending one touched this recently: left to it. */
 const BUSY_MS = 120_000;
 
@@ -5590,6 +5592,7 @@ export class Shipper {
     // once a loop, as a no is: unticked while a Late block goes, it goes on until the loop ends.
     let welcome = false;
     let earlier = false;
+    let changed = 0;
     for (;;) {
       // Before each piece: this session's rules as they are now, or what the session it belongs to
       // says now. Only what it vouched for goes, whatever the file has grown to since.
@@ -5728,7 +5731,9 @@ export class Shipper {
         continue;
       }
       if (r.refused === "changed") {
-        // They've answered again since the yes it was sent under: asked which stands before more goes.
+        // They've answered again since the yes it was sent under: asked which stands before more goes. A
+        // githost that says so of each it names is left until the next turn's end.
+        if (++changed > CHANGES) return;
         welcome = false;
         continue;
       }

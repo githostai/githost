@@ -1987,6 +1987,22 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     }
   });
 
+  void test("a githost that takes no text under the yes it names isn't asked forever", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const append = w.dock.append.bind(w.dock);
+    w.dock.append = async (...a) =>
+      a[2] === "" ? await append(...a) : { refused: "changed" };
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(say("said"));
+    await ship.ship(N1);
+    assert.ok(w.sent.length < 10);
+    // Nothing is given up: it goes once githost takes it.
+    w.dock.append = append;
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("said"));
+  });
+
   void test("a githost that names no yes is sent nothing", async () => {
     const w = world({ answer: "githost", earlier: false });
     const append = w.dock.append.bind(w.dock);
