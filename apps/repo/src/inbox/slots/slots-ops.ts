@@ -641,6 +641,7 @@ function rewriteKey(
   const sql = context.sql;
   const row = SlotsSql.select(sql, key);
   if (row === undefined) return;
+  WakeSql.forgetSeen(sql, key, (facet) => facet in st.now);
   const seen = SlotsSql.heldOf(row.seen);
   const now = SlotsSql.heldOf(row.now);
   const line = SlotsSql.selectLine(sql, key);
@@ -749,6 +750,7 @@ const isQuote = (k: string): boolean =>
 function dropQuotes(context: Ctx.Context, key: string, t: number): void {
   const row = SlotsSql.select(context.sql, key);
   if (row === undefined) return;
+  WakeSql.forgetSeen(context.sql, key, isQuote);
   const line = SlotsSql.selectLine(context.sql, key);
   const names = [row.seen, row.now, line?.said ?? "{}"]
     .flatMap((held) => Object.keys(SlotsSql.heldOf(held)))

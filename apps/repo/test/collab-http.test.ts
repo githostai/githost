@@ -691,9 +691,11 @@ describe("deleting an issue (githost#551)", () => {
     await call(stub, OWNER, "PATCH", "/issues/1", {
       body: "The secret breaks #2",
     });
-    await call(stub, OWNER, "POST", "/issues/1/comments", {
-      body: "And a secret again in #2.",
-    });
+    // More than a page of comments that name it.
+    for (let i = 0; i < 30; i++)
+      await call(stub, OWNER, "POST", "/issues/1/comments", {
+        body: "And a secret again in #2, " + String(i),
+      });
     await drained(stub);
     const quoted = (): string[] =>
       sent

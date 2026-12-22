@@ -8,12 +8,15 @@ const toldMigrations: readonly Migration[] = [
   { aspect: "inboxes-told", version: 1, name: "told", sql: migration0001 },
 ];
 
-/** These accounts' Inboxes are being written to (a row read each; written the first time only). */
+/**
+ * These accounts' Inboxes are being written to (a row read each; written the first time only). The ids are
+ * numbers of ours, listed in the statement itself: read out of a JSON argument, each would cost another.
+ */
 function add(sql: SqlStorage, accounts: readonly number[]): void {
   if (accounts.length === 0) return;
   sql.exec(
-    "INSERT OR IGNORE INTO inboxes_told (account_id) SELECT value FROM json_each(?)",
-    JSON.stringify([...new Set(accounts)]),
+    "INSERT OR IGNORE INTO inboxes_told (account_id) VALUES " +
+      [...new Set(accounts)].map((id) => "(" + String(id) + ")").join(", "),
   );
 }
 

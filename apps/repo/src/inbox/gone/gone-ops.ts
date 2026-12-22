@@ -15,14 +15,12 @@ import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_IDLE } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
-import { isObject } from "../../tenant/tenant-parse.ts";
 import type * as Ctx from "../inbox-context.ts";
 import type * as Inbox from "../inbox.ts";
 import * as InvolvedSql from "../involved/involved-sql.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as PushSql from "../push/push-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
-import { parseText } from "../inbox-json.ts";
 import * as Handed from "../slots/handed.ts";
 import * as SlotsOps from "../slots/slots-ops.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
@@ -125,22 +123,6 @@ function apply(
   queuePrune(context, d.at + KEPT_MS);
 }
 
-/** An acknowledgment as it's kept: what its line had been seen to say, without other issues' words. */
-function withoutQuotes(ack: GoneSql.Row): GoneSql.Row {
-  const before = parseText(String(ack["before"]));
-  if (!isObject(before) || typeof before["seen"] !== "string") return ack;
-  const seen = parseText(before["seen"]);
-  if (!isObject(seen)) return ack;
-  const left = Object.entries(seen).filter(([k]) => !SlotsOps.isQuote(k));
-  return {
-    ...ack,
-    before: JSON.stringify({
-      ...before,
-      seen: JSON.stringify(Object.fromEntries(left)),
-    }),
-  };
-}
-
 /** Everything here of the issue goes from where it's read, and is kept apart. */
 function setAside(
   context: Ctx.Context,
@@ -157,13 +139,7 @@ function setAside(
   }
   for (const source of GoneSql.SOURCES)
     for (const row of GoneSql.takeRows(sql, source, keys))
-      GoneSql.keep(
-        sql,
-        issue,
-        source.table,
-        GoneSql.idOf(source, row),
-        source.table === "session_acks" ? withoutQuotes(row) : row,
-      );
+      GoneSql.keep(sql, issue, source.table, GoneSql.idOf(source, row), row);
   const found = InvolvedSql.takeIssue(sql, issue.repoId, issue.number);
   if (found !== undefined)
     GoneSql.keep(sql, issue, "involved", String(issue.number), found);

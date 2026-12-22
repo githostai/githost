@@ -15,6 +15,7 @@ import type {
   WebSocket,
 } from "@cloudflare/workers-types";
 import { beforeEach, describe, expect, it } from "vitest";
+import goneMigration from "../migrations/gone/0001-gone.sql";
 import type * as Ctx from "../src/inbox/inbox-context.ts";
 import type { InboxDomain } from "../src/inbox/inbox-domain.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
@@ -9943,6 +9944,109 @@ describe("an issue deleted, and brought back (githost#551)", () => {
     await settle(name);
     expect((await threadsOf(name, "stranger")).threads).toMatchObject([
       { change: { items: [{ kind: "edited", field: "title" }] } },
+    ]);
+  });
+
+  it("takes words back from what its sessions had acknowledged seeing, however long ago", async () => {
+    const name = await fresh("agent");
+    const s = await session(name, "s-1");
+    const REF = "referenced:7.2.11";
+    const say = (v: number, now: Record<string, string>, rewrite: boolean) =>
+      deliver(
+        name,
+        delivery(7, {
+          event: "q" + String(v),
+          state: {
+            v,
+            now,
+            was: Object.fromEntries(Object.keys(now).map((k) => [k, ""])),
+          },
+          ...(rewrite ? { reason: null, rewrite } : {}),
+        }),
+      );
+    await say(1, { [REF]: quote("All about the marmalade") }, false);
+    for (const v of [2, 3, 4]) {
+      await settle(name, 2 * 60_000);
+      await s.ack((await s.take())?.deliveryId ?? "");
+      await say(v, { mention: "m" + String(v) }, false);
+    }
+    const acks = async () => (await stored(name))["session_acks"];
+    const had = (await acks())?.[0];
+    expect(isObject(had) ? had["before"] : "").toContain("marmalade");
+    expect(isObject(had) ? had["earlier"] : "").toContain("marmalade");
+    await say(5, { [REF]: "" }, true);
+    expect(await acks()).toHaveLength(1);
+    expect(JSON.stringify(await stored(name, /^(sqlite_|_cf_)/))).not.toContain(
+      "marmalade",
+    );
+  });
+
+  it("takes the title of what blocked an issue out of the lines stored with it (migrations/gone)", async () => {
+    const name = await heard();
+    const was = JSON.stringify({ number: 3, title: SECRET, how: "closed" });
+    const held = JSON.stringify({ unblocked: [was, 1, "assign"] });
+    const before = { seen: held, delivered: null };
+    const item = { kind: "unblocked", number: 3, title: SECRET, how: "closed" };
+    const kept = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql.exec("DELETE FROM threads");
+        sql.exec("DELETE FROM involved");
+        sql.exec(
+          "DELETE FROM slots WHERE json_extract(subject, '$.number') = 6",
+        );
+        sql.exec(
+          "UPDATE slots SET subject = '{}', now_facets = ?1, seen_facets = ?1, said_facets = ?1, change = ?2",
+          held,
+          JSON.stringify({
+            by: [],
+            items: [{ kind: "mentioned" }, item],
+            text: 'mentioned you, #3 "' + SECRET + '" closed',
+          }),
+        );
+        sql.exec(
+          "UPDATE session_acks SET before = ?, earlier = ?",
+          JSON.stringify(before),
+          JSON.stringify([
+            { at: 1, fired: "a", before },
+            { at: 2, fired: "b", before: { ...before, seen: "{}" } },
+          ]),
+        );
+        sql.exec("DROP TABLE gone_issues");
+        sql.exec("DROP TABLE gone_rows");
+        sql.exec(goneMigration);
+        return {
+          slots: sql
+            .exec<Record<string, string>>("SELECT * FROM slots")
+            .toArray(),
+          acks: sql
+            .exec<Record<string, string>>("SELECT * FROM session_acks")
+            .toArray(),
+        };
+      },
+    );
+    expect(JSON.stringify(kept)).not.toContain(SECRET);
+    const less = JSON.stringify({
+      unblocked: [JSON.stringify({ number: 3, how: "closed" }), 1, "assign"],
+    });
+    const { title: _title, ...left } = item;
+    expect(kept.slots).toMatchObject([
+      { now_facets: less, seen_facets: less, said_facets: less },
+    ]);
+    expect(JSON.parse(kept.slots[0]?.["change"] ?? "")).toEqual({
+      by: [],
+      items: [{ kind: "mentioned" }, left],
+      text: "mentioned you, #3 closed",
+    });
+    expect(kept.acks).toHaveLength(1);
+    expect(JSON.parse(kept.acks[0]?.["before"] ?? "")).toEqual({
+      ...before,
+      seen: less,
+    });
+    expect(JSON.parse(kept.acks[0]?.["earlier"] ?? "")).toEqual([
+      { at: 1, fired: "a", before: { ...before, seen: less } },
+      { at: 2, fired: "b", before: { ...before, seen: "{}" } },
     ]);
   });
 

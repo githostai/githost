@@ -240,9 +240,19 @@ function sendsOf(
   return sends;
 }
 
-/** The accounts whose Inboxes these go to. */
+/**
+ * The accounts whose Inboxes these tell of an issue: what must hear when it's deleted
+ * (notify-stands.ts, whose own word goes to those here already).
+ */
 const inboxesOf = (sends: readonly Send[]): readonly number[] =>
-  sends.flatMap((s) => (typeof s.to === "number" ? [s.to] : []));
+  sends.flatMap((s) =>
+    typeof s.to === "number" &&
+    s.item.type === "inbox/delivery" &&
+    s.item.delivery.subject.type === "Issue" &&
+    s.item.delivery.stands === undefined
+      ? [s.to]
+      : [],
+  );
 
 /**
  * An event was appended to the log, in the caller's transaction: the fan-out is queued, if it isn't.

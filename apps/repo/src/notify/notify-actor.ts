@@ -185,6 +185,8 @@ async function receiveNotifyMessage(
 
 const notifyPolicies: Queue.Policies<NotifyMessage> = {
   "notify/stands-page": NotifyStands.standsPolicy,
+  // Each of these pages notes whom it tells (told-sql.ts): a row read an account, and one written the
+  // first time this repository tells it of any issue.
   "notify/team-page": {
     kind: "must-not-be-lost",
     why: "A page of a mentioned team's members, queued so a team's size never grows the write that names it. Lost, everyone past the pages told so far never hears. It retries itself, later each time.",
@@ -193,7 +195,7 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
     // members it subscribed (a row for each to look up, and one more for each found: the page bounds
     // both), then one log row for them all and the next page queued. Its words' pass, after an edit,
     // is the costlier. The same for an issue 10 follow and 1,000 (notify.test.ts "notify's pages").
-    rows: { read: 400, written: 20 },
+    rows: { read: 450, written: 120 },
   },
   "notify/participant-page": {
     kind: "must-not-be-lost",
@@ -201,15 +203,15 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
     cost: 0,
     // A page of 25: the event, the item, one page of its subscribers, then one log row for them all
     // and the next page queued. The same for a thread of 60 and 600 (notify.test.ts "notify's pages").
-    rows: { read: 80, written: 10 },
+    rows: { read: 100, written: 35 },
   },
   "notify/watcher-page": {
     kind: "must-not-be-lost",
     why: "A page of the repository's watchers, queued so how many watch never grows the write they hear of. Lost, everyone past the pages told so far never hears, or keeps a deleted comment's words. It reads DO SQL only and calls nothing, so it has nothing to retry.",
     cost: 0,
     // A page of 100: the watchers, which of them the item subscribed, the item and the event, then one
-    // log row for them all and the next page queued. Measured at 314 R / 4 W (subscriptions.test.ts).
-    rows: { read: 380, written: 10 },
+    // log row for them all and the next page queued. Measured at 314 R / 4 W before each was noted (subscriptions.test.ts).
+    rows: { read: 480, written: 110 },
   },
   "notify/named-page": {
     kind: "must-not-be-lost",
@@ -217,8 +219,8 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
     cost: 0,
     // A page of 25: the issue, which text named it (one index row), the subscribers, the source's
     // text, and a stream row and a delivery mark for each told; then the next page queued. Measured
-    // at 134 R / 77 W (notify.test.ts "costs a page's turn at most its declared rows").
-    rows: { read: 160, written: 100 },
+    // at 184 R / 52 W (notify.test.ts "costs a page's turn at most its declared rows").
+    rows: { read: 210, written: 125 },
   },
 };
 

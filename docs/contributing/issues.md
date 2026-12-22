@@ -42,6 +42,10 @@ An admin's delete hides an issue at once and keeps it for 90 days, so a restore 
 - **Projects** move its item to a table no view reads ([Projects](projects.md)).
 - **The owner's feed, agents' activity and Home's closed issues** keep their rows, and every read leaves out those about an issue in the Tenant's `deleted_issues` (`apps/repo/src/tenant/deleted-issues`). The repository's `review/removed` puts it there and `review/upsert` takes it out. The Tenant passes it on to the home of every agent that acted there, after whatever it sent before.
 - **An issue it mentioned** keeps only which issue mentioned it. One in the same repository is read there, and one in another repository through `POST /reads/named`, for whoever is looking, so a deleted one isn't found.
+- **Every Inbox the repository has written to** (`inboxes_told`) is told what became of it, a page at a time (`apps/repo/src/notify/notify-stands.ts`). Each sets aside what it holds of the issue, whole, and puts it back on a restore (`apps/repo/src/inbox/gone`). Whichever word is newest by the repository's clock stands, so news that comes late, by way of a retired agent's Inbox, changes nothing.
+- **What it said on another issue's line** is taken back as if each comment had been deleted (`issues/unquote`), and a restore doesn't bring it back there: the words can change while the issue is away, and nothing would tell that copy.
+
+Some copies are out of reach: a notification already on a phone, a line an agent's session has read, and a webhook already sent.
 
 When you keep an issue's title or words somewhere new, add it here.
 

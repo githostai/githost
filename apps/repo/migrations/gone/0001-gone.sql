@@ -23,16 +23,17 @@ CREATE TABLE gone_rows (
 ) STRICT, WITHOUT ROWID;
 
 -- A line that nothing blocks an issue now names the one that did by number alone, so a deleted issue's
--- title isn't left on the issues it blocked. Those stored before lose theirs.
+-- title isn't left on the issues it blocked. Those stored before lose theirs. A held value is JSON in a
+-- string, and json_set would put a JSON function's result in as an object: `|| ''` keeps it text.
 UPDATE slots SET
   now_facets = CASE WHEN json_extract(now_facets, '$.unblocked[0]') LIKE '{%'
-    THEN json_set(now_facets, '$.unblocked[0]', json_remove(json_extract(now_facets, '$.unblocked[0]'), '$.title'))
+    THEN json_set(now_facets, '$.unblocked[0]', json_remove(json_extract(now_facets, '$.unblocked[0]'), '$.title') || '')
     ELSE now_facets END,
   seen_facets = CASE WHEN json_extract(seen_facets, '$.unblocked[0]') LIKE '{%'
-    THEN json_set(seen_facets, '$.unblocked[0]', json_remove(json_extract(seen_facets, '$.unblocked[0]'), '$.title'))
+    THEN json_set(seen_facets, '$.unblocked[0]', json_remove(json_extract(seen_facets, '$.unblocked[0]'), '$.title') || '')
     ELSE seen_facets END,
   said_facets = CASE WHEN json_extract(said_facets, '$.unblocked[0]') LIKE '{%'
-    THEN json_set(said_facets, '$.unblocked[0]', json_remove(json_extract(said_facets, '$.unblocked[0]'), '$.title'))
+    THEN json_set(said_facets, '$.unblocked[0]', json_remove(json_extract(said_facets, '$.unblocked[0]'), '$.title') || '')
     ELSE said_facets END
 WHERE now_facets LIKE '%"unblocked"%';
 UPDATE slots SET change = json_set(
@@ -55,7 +56,18 @@ WHERE change LIKE '%"unblocked"%';
 UPDATE session_acks SET before = json_set(
   before, '$.seen', json_set(
     json_extract(before, '$.seen'), '$.unblocked[0]',
-    json_remove(json_extract(json_extract(before, '$.seen'), '$.unblocked[0]'), '$.title')
-  )
+    json_remove(json_extract(json_extract(before, '$.seen'), '$.unblocked[0]'), '$.title') || ''
+  ) || ''
 )
 WHERE json_extract(json_extract(before, '$.seen'), '$.unblocked[0]') LIKE '{%';
+UPDATE session_acks SET earlier = (
+  SELECT json_group_array(json(
+    CASE WHEN json_extract(json_extract(e.value, '$.before.seen'), '$.unblocked[0]') LIKE '{%'
+      THEN json_set(e.value, '$.before.seen', json_set(
+        json_extract(e.value, '$.before.seen'), '$.unblocked[0]',
+        json_remove(json_extract(json_extract(e.value, '$.before.seen'), '$.unblocked[0]'), '$.title') || ''
+      ) || '')
+      ELSE e.value END
+  )) FROM json_each(session_acks.earlier) e
+)
+WHERE earlier LIKE '%unblocked%';
