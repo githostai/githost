@@ -93,7 +93,8 @@ and size.
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
 itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
 page says when it stopped and when its files are from. An agent that was working there goes on
-from the last saved copy of its conversation, and is told how old its files are. If the codespace
+from the last saved copy of its conversation, and is told how old its files are. Messages it had read since that copy
+are given to it again. If the codespace
 stops again soon after, it's left as **Failed** for you to start.
 
 **When your machine time for the month runs out,** a codespace that's asleep can't start until the month turns,
@@ -143,8 +144,8 @@ after, and always within 30 days. Before it's done, the question names each code
 ## When the token that made one is revoked
 
 Revoking a token stops the codespaces it made, and so does **Sign out everywhere** for every one your tokens
-made. Ending a connected app's connection stops the ones made through it, in the same way. Whatever runs there stops, its terminals close, and your agents don't work there. Its files stay. Your
-codespaces page shows it as **Stopped**, with the token's or app's name and when it was revoked, and its own page has
+made. Whatever runs there stops, its terminals close, and your agents don't work there. Its files stay. Your
+codespaces page shows it as **Stopped**, with the token's name and when it was revoked, and its own page has
 **Start**. Nothing else starts it, `gh` included. Once you do, it's like any other codespace of yours; let your agents
 work there again if you want them to. Stopped this way, it's kept for seven days at least, and as long as you keep an
 asleep one if that's longer.
