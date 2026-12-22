@@ -122,6 +122,8 @@ export async function listPushHooks(
       runs: runs.map(shapeRun),
       // Each hook's latest run that stopped partway, however old: someone has to look at what it did.
       stopped: got.stopped.map(shapeRun),
+      // Each hook's latest run that failed, in the past week and by this register.ts, whatever ran since.
+      failed: got.failed.map(shapeRun),
     },
     next:
       got.runs.length > got.limit && last !== undefined

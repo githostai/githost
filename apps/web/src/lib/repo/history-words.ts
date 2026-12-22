@@ -1,6 +1,6 @@
 // A kept version as a person reads it: the repository keeps each as JSON (a text as a string, anything
 // else as its fields), and nobody should have to read that. Ids are left out: they name nobody here.
-import { dayOf } from "../format.ts";
+import { dayOf, dueDay } from "../format.ts";
 
 export type Kept =
   | {
@@ -45,7 +45,13 @@ const NAMES: Readonly<Record<string, string>> = {
 function valueOf(key: string, v: unknown): string | null {
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (typeof v === "number")
-    return key in NAMES ? dayOf(v) : /Id$/.test(key) ? null : String(v);
+    return key === "dueOn"
+      ? dueDay(v)
+      : key in NAMES
+        ? dayOf(v)
+        : /Id$/.test(key)
+          ? null
+          : String(v);
   return textOf(v)?.replaceAll("_", " ") ?? null;
 }
 

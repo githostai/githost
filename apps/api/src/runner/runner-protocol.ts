@@ -33,7 +33,7 @@
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
 //   POST /api/runner/claude/used {agent, stream, seq, call, at, usage} → what one of its calls used: its spend,
 //        counted once by its number; or {agent, over: stream}: every report of that container's is answered
-//   POST /api/runner/ended {cut?, failed?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
+//   POST /api/runner/ended {cut?, failed?, crash?: {saved_at}, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
 //   POST /api/runner/ran {ran_start, ran_from, ran_to} → {}: a running container's minutes so far
 //   POST /api/runner/limited {ends_at} → {}: a running container stops then (ms), for the month's limit
 //
@@ -1148,9 +1148,18 @@ async function ended(call: ProtocolCall, who: Verified): Promise<Response> {
       cut: str(b["cut"], 500),
       failed: b["failed"] === true,
       ...(ran === undefined ? {} : { ran }),
+      ...(b["crash"] === undefined
+        ? {}
+        : { crash: { savedAt: savedAtOf(b["crash"]) } }),
     },
   );
   return answer({});
+}
+
+/** When a crashed codespace's disk was last saved, ms; null: never. */
+function savedAtOf(crash: unknown): number | null {
+  const at: unknown = Reflect.get(Object(crash), "saved_at");
+  return typeof at === "number" ? at : null;
 }
 
 /** When a container ran, for its minutes: passed on as said, and checked where they're charged. */
