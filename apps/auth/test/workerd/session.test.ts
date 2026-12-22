@@ -6628,7 +6628,9 @@ describe("the wake check", () => {
 
     for (const [n, takes] of [true, false].entries()) {
       await move(moveOf(id, 2 + n * 2, "asleep"));
-      const at = Date.now();
+      // Asked for two days ago, and only now let through: the looks count from the wake.
+      const asked = Date.now();
+      const at = asked - 2 * 24 * 3_600_000;
       expect(await wakeCheck({ at })).toMatchObject({ wake: true });
       expect(await looks()).toHaveLength(1);
       // Its machine is slow to boot: looked at again, after as long again as it has waited.
@@ -6636,7 +6638,8 @@ describe("the wake check", () => {
       expectWithin("session/coming-up", await look(later));
       expect(await state()).toBe("asleep");
       const [again] = await looks();
-      expect(again?.scheduled).toBeGreaterThanOrEqual(at + 2 * later);
+      expect(again?.scheduled).toBeGreaterThanOrEqual(asked + 2 * later);
+      expect(again?.scheduled).toBeLessThan(asked + 3 * later);
       await move(moveOf(id, 3 + n * 2, "running"));
       await longUp();
       if (takes)

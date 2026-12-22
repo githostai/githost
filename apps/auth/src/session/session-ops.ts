@@ -7394,7 +7394,7 @@ function lookUnheard(
         context,
         live,
         message.wake,
-        now + Math.max(Session.COMING_UP_MS, now - message.wake),
+        now + Math.max(Session.COMING_UP_MS, now - live.wokenAt),
       );
     if (live.state !== "running") return;
     const heard =
