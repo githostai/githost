@@ -112,6 +112,8 @@ export interface IssueFacts {
   };
   /** Its issue type (its owner's), null for none. */
   readonly type: IssueTypeFacts | null;
+  /** The session its author opened it in: set only where the caller may open it. */
+  readonly session?: string | undefined;
 }
 
 /** An organization's issue type (Issues.TypeVal, IssueTypes.Val). */
@@ -176,6 +178,13 @@ export const mentionedShape = (
         }),
       };
 
+/**
+ * Ours (githost#127): the session an agent wrote an issue or a comment in, on
+ * `/agents/<user.login>/sessions/<session>`; left out when the caller can't open it, or none wrote it.
+ */
+const sessionShape = (session: string | undefined) =>
+  session === undefined ? {} : { session };
+
 /** Issues.CommentVal. */
 export interface CommentFacts {
   readonly commentId: number;
@@ -189,6 +198,8 @@ export interface CommentFacts {
   readonly updatedAt: number | null;
   readonly reach?: readonly ReachFacts[] | undefined;
   readonly mentioned?: readonly MentionedFacts[] | undefined;
+  /** The session its author wrote it in: set only where the caller may open it. */
+  readonly session?: string | undefined;
 }
 
 /** GitHub's `reactions` rollup on an issue, a comment or a review comment (`url`: the subject's). */
@@ -319,6 +330,7 @@ export function issueShape(
     closed_by: i.closedBy === null ? null : actor(s, i.closedBy),
     author_association: ASSOCIATION[i.authorRelation],
     reactions: reactionsShape(url, i.reactions),
+    ...sessionShape(i.session),
     ...(i.isPull
       ? {}
       : {
@@ -349,5 +361,6 @@ export function commentShape(s: Shaping, m: CommentFacts) {
     reactions: reactionsShape(url, m.reactions),
     ...reachShape(s, m.reach),
     ...mentionedShape(s, m.mentioned),
+    ...sessionShape(m.session),
   };
 }

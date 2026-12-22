@@ -1448,6 +1448,11 @@ void describe("server rendering", () => {
     assert.match(retiring, /Retire builder-1\?/);
     assert.match(retiring, /nobody can start it again: retiring is for good/);
     assert.match(retiring, /and so do the 2 agents it made\./);
+    // What's saved is said as it's so where its session is: this one is at work on a computer.
+    assert.match(
+      retiring,
+      /Its session ends, after saving what it hadn&#39;t pushed from its repositories\./,
+    );
     const retired = await fetch(`${base}/agents/ada/builder-1`, {
       method: "POST",
       body: new URLSearchParams({ action: "retire", why: "Its work is done" }),

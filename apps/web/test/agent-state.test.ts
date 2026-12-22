@@ -516,26 +516,37 @@ void test("a question open in its session is waited on, never work (githost#760)
   );
   assert.ok(mine.question !== undefined);
   assert.match(
-    questionWords(mine.question, "ada"),
+    questionWords(mine.question, "ada", null),
     /asking for your permission/,
+  );
+  // Where to answer it, by the name its person gave that computer.
+  assert.equal(
+    questionWords(mine.question, "ada", "studio-mac"),
+    "It's asking for your permission in its session on studio-mac, and waits until you answer there.",
   );
   assert.match(notHeard(mine), /once you've answered it/);
   // Nobody signed in to Claude on its computer: no question to answer, but it waits for its person all the same.
   const out = on("running", "sign-in");
   assert.equal(out.label, "Waiting for you");
   assert.ok(out.question !== undefined);
-  assert.match(questionWords(out.question, "ada"), /Sign in there, then write/);
+  assert.match(
+    questionWords(out.question, "ada", null),
+    /Sign in there, then write/,
+  );
   assert.match(notHeard(out), /until you sign in to Claude on its computer/);
   // Told no kind, the viewer isn't who may answer.
   const theirs = on("running", null);
   assert.equal(theirs.label, "Waiting for an answer");
   assert.ok(theirs.question !== undefined);
-  assert.match(questionWords(theirs.question, "ada"), /until ada answers/);
+  assert.match(
+    questionWords(theirs.question, "ada", "studio-mac"),
+    /until ada answers/,
+  );
   // Nobody answered in time: its person's message brings it back, and to anyone else it's resting.
   const slept = on("asleep", "input needed");
   assert.ok(slept.question !== undefined);
   assert.match(
-    questionWords(slept.question, "ada"),
+    questionWords(slept.question, "ada", "studio-mac"),
     /Write to it and it goes on/,
   );
   assert.equal(on("asleep", null).state, "done");
