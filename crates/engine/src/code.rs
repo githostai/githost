@@ -912,82 +912,97 @@ impl DiffHl {
         }
     }
 
-    /// Set `v["hl"]` (see [`patch_hl`]) for a file diff whose old side is `old` at `old_path` and
-    /// new side `new` at `path`, when its patch has any highlighted line.
-    pub(crate) fn annotate(&mut self, v: &mut Value, old_path: &str, path: &str, old: (&gix::oid, &[u8]), new: (&gix::oid, &[u8])) {
-        let Some(patch) = v["patch"].as_str().map(str::to_owned) else { return };
-        let ol = self.lines(old_path, old.0, old.1);
-        let nl = self.lines(path, new.0, new.1);
-        let x = patch_hl(&patch, ol.as_deref(), nl.as_deref());
-        if !x.is_null() {
-            v["hl"] = x;
-        }
-    }
-
-    /// Highlight the blobs of `changes` (in order, within the budget) that aren't cached yet, behind
-    /// the response, which waits for them at most `wait`; from then on its files read only the cache.
+    /// Set `v["hl"]` (see [`patch_hl`]) for each of `files` that shows a patch: `changes`' diffs, in order. Their blobs
+    /// that aren't cached yet are highlighted behind the response, within the budget, which waits for them at most `wait`.
     /// Highlighting is slow (syntect, about 100 KB/s of one core) and the page is what a reader is
     /// waiting for, so it never runs in the response: done there, it made commits on a one-core
     /// engine miss the 40 s deadline (githost/program#485). What isn't done by then goes on into the
     /// cache, in its turn (HlLine); the answer says it's late (`say_late`), isn't kept, and a later
     /// view has the colors.
-    pub(crate) fn prewarm(&mut self, g: &gix::Repository, changes: &[&api::Changed]) {
-        let mut jobs = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for c in changes {
-            for (path, (id, mode)) in [(c.from.as_deref().unwrap_or(&c.path), &c.old), (c.path.as_str(), &c.new)] {
-                if id.is_null() || !mode.is_blob() || !seen.insert((*id, hl_ext(path))) || self.cached(path, id) {
+    ///
+    /// A side is highlighted up to the last of its lines the patch shows (`shown_lines`), since a grammar reads
+    /// forward only: whole files were nearly twice the work, for a commit's few lines (githost#796).
+    pub(crate) fn color(&mut self, g: &gix::Repository, changes: &[&api::Changed], files: &mut [Value]) {
+        // The files with a side to wait for: each side's tokens, and how many lines of them the patch shows.
+        let mut later: Vec<(usize, [Option<(PathBuf, usize)>; 2])> = Vec::new();
+        let mut wanted: Vec<(PathBuf, usize)> = Vec::new();
+        let mut jobs: Vec<HlJob> = Vec::new();
+        for (i, (c, v)) in changes.iter().zip(files.iter_mut()).enumerate() {
+            let Some((old, new)) = v["patch"].as_str().map(shown_lines) else { continue };
+            let blobs = [(c.from.as_deref().unwrap_or(&c.path), &c.old, old), (c.path.as_str(), &c.new, new)];
+            let mut sides = blobs.map(|(path, (id, mode), lines)| (lines > 0 && !id.is_null() && mode.is_blob()).then(|| (hl_file(&self.cache, path, id), lines)));
+            // A file's tokens are many times its size, so they're held for one file at a time.
+            let tokens = hl_sides(&sides);
+            let mut waits = false;
+            for ((side, had), (path, (id, mode), _)) in sides.iter_mut().zip(&tokens).zip(blobs) {
+                let Some((file, lines)) = side.clone() else { continue };
+                if had.as_ref().is_some_and(|t| hl_covers(t, lines)) {
+                    continue;
+                }
+                if wanted.iter().any(|(f, n)| *f == file && *n >= lines) {
+                    waits = true;
                     continue;
                 }
                 let size = g.find_header(*id).map_or(usize::MAX, |h| usize::try_from(h.size()).unwrap_or(usize::MAX));
-                if size == 0 || size > highlight::MAX_BYTES {
+                let data = if size == 0 || size > highlight::MAX_BYTES { None } else { api::blob_data(g, id, *mode).ok() };
+                let Some(mut data) = data else {
+                    *side = None;
                     continue;
-                }
+                };
+                data.truncate(first_lines(&data, lines));
                 // Past the budget: the next view's.
-                if size > self.budget {
+                if data.len() > self.budget {
                     self.late = true;
                     continue;
                 }
-                let Ok(data) = api::blob_data(g, id, *mode) else { continue };
-                self.budget -= size;
-                jobs.push(HlJob { file: hl_file(&self.cache, path, id), path: path.to_owned(), data });
+                self.budget -= data.len();
+                // The same blob again, shown further down this time (a copy): the longer one does for both.
+                wanted.retain(|(f, _)| *f != file);
+                jobs.retain(|j| j.file != file);
+                wanted.push((file.clone(), lines));
+                jobs.push(HlJob { file, path: path.to_owned(), data });
+                waits = true;
+            }
+            if waits {
+                later.push((i, sides));
+            } else {
+                hl_set(v, &tokens);
             }
         }
-        self.budget = 0;
         if jobs.is_empty() {
             return;
         }
-        let files: Vec<PathBuf> = jobs.iter().map(|j| j.file.clone()).collect();
+        let waited: Vec<PathBuf> = wanted.into_iter().map(|(f, _)| f).collect();
         self.line.join(jobs);
-        self.line.wait(&files, self.wait);
-        if !files.iter().all(|f| f.exists()) {
-            eprintln!("code hl: {} blobs to highlight, not all within {:?}: the rest go on into the cache", files.len(), self.wait);
+        self.line.wait(&waited, self.wait);
+        let mut missing = false;
+        for (i, sides) in &later {
+            let tokens = hl_sides(sides);
+            missing |= sides.iter().zip(&tokens).any(|(side, t)| side.as_ref().is_some_and(|(_, n)| !t.as_ref().is_some_and(|t| hl_covers(t, *n))));
+            hl_set(&mut files[*i], &tokens);
+        }
+        if missing {
+            eprintln!("code hl: {} blobs to highlight, not all within {:?}: the rest go on into the cache", waited.len(), self.wait);
             self.late = true;
         }
     }
+}
 
-    fn cached(&self, path: &str, id: &gix::oid) -> bool {
-        hl_file(&self.cache, path, id).exists()
-    }
+/// The cached tokens of a file's sides, as far as they go.
+fn hl_sides(sides: &[Option<(PathBuf, usize)>; 2]) -> [Option<Value>; 2] {
+    sides.each_ref().map(|side| side.as_ref().and_then(|(file, _)| hl_cached(file)))
+}
 
-    /// One blob's lines as `[[class, text], …]` (class "t-<kind>" or "" for plain), or None.
-    fn lines(&mut self, path: &str, id: &gix::oid, data: &[u8]) -> Option<Vec<Value>> {
-        if id.is_null() || data.is_empty() || data.len() > highlight::MAX_BYTES {
-            return None;
-        }
-        let file = hl_file(&self.cache, path, id);
-        if let Ok(v) = std::fs::read(&file).map_err(|_| ()).and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|_| ())) {
-            return v.as_array().cloned();
-        }
-        if data.len() > self.budget {
-            return None;
-        }
-        self.budget -= data.len();
-        hl_store(&file, path, data).as_array().cloned()
+/// Set a file's `hl` from its sides' tokens, when its patch has any highlighted line.
+fn hl_set(v: &mut Value, tokens: &[Option<Value>; 2]) {
+    let [old, new] = tokens.each_ref().map(|t| t.as_ref().and_then(Value::as_array).map(Vec::as_slice));
+    let x = v["patch"].as_str().map_or(Value::Null, |patch| patch_hl(patch, old, new));
+    if !x.is_null() {
+        v["hl"] = x;
     }
 }
 
-/// A blob to highlight.
+/// A blob to highlight, up to the last line its page shows.
 struct HlJob {
     /// Where its tokens go (`hl_file`), which names it.
     file: PathBuf,
@@ -1088,7 +1103,7 @@ impl HlLine {
 /// a busy engine's pages stayed plain.
 #[cfg(target_os = "linux")]
 const HL_NICE: i32 = 5;
-/// How long a response waits for its highlighting (`DiffHl::prewarm`).
+/// How long a response waits for its highlighting (`DiffHl::color`).
 const HL_WAIT: std::time::Duration = std::time::Duration::from_millis(1_000);
 
 fn hl_ext(path: &str) -> String {
@@ -1100,8 +1115,55 @@ fn hl_file(cache: &std::path::Path, path: &str, id: &gix::oid) -> PathBuf {
     cache.join(format!("{id}-{}.json", hl_ext(path)))
 }
 
-/// Highlight `data` (a blob at `path`) and cache its tokens in `file` → them (null: not highlighted).
-fn hl_store(file: &std::path::Path, path: &str, data: &[u8]) -> Value {
+/// The cached tokens in `file`, one entry a line from the blob's first (null: a blob that isn't highlighted).
+fn hl_cached(file: &std::path::Path) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+/// Whether cached tokens reach line `lines`: they stop at the last line some page showed.
+fn hl_covers(tokens: &Value, lines: usize) -> bool {
+    tokens.as_array().is_none_or(|t| t.len() >= lines)
+}
+
+/// The length of `data`'s first `lines` lines.
+fn first_lines(data: &[u8], lines: usize) -> usize {
+    let last = lines.checked_sub(1).and_then(|i| data.iter().enumerate().filter(|(_, b)| **b == b'\n').nth(i));
+    last.map_or(if lines == 0 { 0 } else { data.len() }, |(at, _)| at + 1)
+}
+
+/// The last line of each side whose colors a patch shows, (old, new), as `patch_hl` takes them: a removed line's from
+/// the old side, any other's from the new. 0: none, as the old side of a change that only adds.
+fn shown_lines(patch: &str) -> (usize, usize) {
+    let (mut o, mut n, mut shown) = (0, 0, (0, 0));
+    for l in patch.lines() {
+        if l.starts_with("@@ -") {
+            (o, n) = hunk_starts(l);
+        } else if l.starts_with('-') {
+            shown.0 = o;
+            o += 1;
+        } else if l.starts_with('+') {
+            shown.1 = n;
+            n += 1;
+        } else if !l.starts_with('\\') {
+            shown.1 = n;
+            o += 1;
+            n += 1;
+        }
+    }
+    shown
+}
+
+/// A hunk header's first lines, old and new: `@@ -a[,b] +c[,d] @@`.
+fn hunk_starts(header: &str) -> (usize, usize) {
+    let after = |sign: char| {
+        let at = header.find(sign).map_or("", |i| &header[i + 1..]);
+        at.split(|c: char| !c.is_ascii_digit()).next().and_then(|x| x.parse().ok()).unwrap_or(0)
+    };
+    (after('-'), after('+'))
+}
+
+/// Highlight `data` (a blob at `path`) and cache its tokens in `file` (null: not highlighted).
+fn hl_store(file: &std::path::Path, path: &str, data: &[u8]) {
     let v = match highlight::tokens(path, data) {
         Some((_, lines)) => Value::Array(
             lines
@@ -1111,8 +1173,10 @@ fn hl_store(file: &std::path::Path, path: &str, data: &[u8]) -> Value {
         ),
         None => Value::Null,
     };
-    hl_keep(file, &v);
-    v
+    // Another page's, further down the blob, stays.
+    if !hl_cached(file).is_some_and(|had| hl_covers(&had, v.as_array().map_or(0, Vec::len))) {
+        hl_keep(file, &v);
+    }
 }
 
 /// Cache a blob's tokens in `file`.
@@ -1142,13 +1206,8 @@ fn patch_hl(patch: &str, old: Option<&[Value]>, new: Option<&[Value]>) -> Value 
     };
     let mut out = Vec::with_capacity(lines.len());
     for l in lines {
-        if let Some(rest) = l.strip_prefix("@@ -") {
-            let mut nums = rest.split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty());
-            // "-a[,b] +c[,d]": a is the first old line, c the first new.
-            let a: usize = nums.next().and_then(|x| x.parse().ok()).unwrap_or(0);
-            let plus = rest.find('+').map(|i| &rest[i + 1..]).unwrap_or("");
-            let c: usize = plus.split(|c: char| !c.is_ascii_digit()).next().and_then(|x| x.parse().ok()).unwrap_or(0);
-            (o, n) = (a, c);
+        if l.starts_with("@@ -") {
+            (o, n) = hunk_starts(l);
             out.push(Value::Null);
         } else if let Some(t) = l.strip_prefix('+') {
             out.push(pick(new, n, t));
@@ -1174,17 +1233,17 @@ fn patch_hl(patch: &str, old: Option<&[Value]>, new: Option<&[Value]>) -> Value 
 /// `{files, truncated, totalFiles, totalCapped, additions, deletions, statsPartial}`: `totalFiles`
 /// counts the list (at least it, when `totalCapped`); the sums cover the files built, and
 /// `statsPartial` says they don't cover the whole change.
-pub(crate) fn changed_files(g: &gix::Repository, old: Option<ObjectId>, new: ObjectId, path: Option<&str>, ws: Whitespace, mut hl: Option<&mut DiffHl>) -> Res<Value> {
+pub(crate) fn changed_files(g: &gix::Repository, old: Option<ObjectId>, new: ObjectId, path: Option<&str>, ws: Whitespace, hl: Option<&mut DiffHl>) -> Res<Value> {
     let (changes, more) = api::tree_changes(g, old, new, api::MAX_CHANGES, "copied")?;
     let total = changes.len();
     let (picked, mut budget): (Vec<&api::Changed>, _) = match path {
         Some(p) => (changes.iter().filter(|c| c.path == p).collect(), api::Budget::one()),
         None => (changes.iter().take(MAX_FILES).collect(), api::Budget::page()),
     };
-    if let Some(h) = hl.as_deref_mut() {
-        h.prewarm(g, &picked);
+    let mut files: Vec<Value> = picked.iter().map(|c| api::budgeted(g, c, &mut budget, ws)).collect::<Res<_>>()?;
+    if let Some(h) = hl {
+        h.color(g, &picked, &mut files);
     }
-    let files: Vec<Value> = picked.into_iter().map(|c| api::budgeted(g, c, &mut budget, ws, hl.as_deref_mut())).collect::<Res<_>>()?;
     let (add, del) = sums(&Value::Array(files.clone()));
     let unread = files.iter().any(|f| f["additions"].is_null());
     let partial = more || unread || (path.is_none() && total > MAX_FILES);
@@ -2566,6 +2625,56 @@ mod tests {
         let next = view(std::time::Duration::ZERO);
         assert!(next.get("hlLate").is_none());
         assert!(next["files"][0]["hl"].is_array());
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    /// A patch's colors are what whole files would give it, though each side is highlighted only as far as it's shown,
+    /// and a page that shows more of a blob than was highlighted has it all.
+    #[test]
+    fn a_diff_highlights_only_as_far_as_it_shows_with_the_same_colors() {
+        let r = crate::merge::tests::Repo::new("diff-hl-shown");
+        let source = |a: &str, b: &str| {
+            let filler = |from: usize| (from..from + 200).map(|i| format!("fn f{i}() {{}}\n")).collect::<String>();
+            format!("/* a comment\n   {a} */\n{}{b}{}", filler(0), filler(200))
+        };
+        let one = r.commit("a.rs", &source("one", ""), "one");
+        let two = r.commit("a.rs", &source("two", ""), "two");
+        let three = r.commit("a.rs", &source("two", "let s = \"three\";\n"), "three");
+        let g = r.open();
+        let tree = |c: ObjectId| g.find_commit(c).unwrap().tree_id().unwrap().detach();
+        let cache = std::env::temp_dir().join(format!("githost-diff-hl-shown-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache);
+        let line = HlLine::new(1);
+        let diff = |a: ObjectId, b: ObjectId| {
+            let mut hl = DiffHl::at(cache.clone(), HL_BUDGET, A_MINUTE, line.clone());
+            let mut v = changed_files(&g, Some(tree(a)), tree(b), None, Whitespace::Shown, Some(&mut hl)).unwrap();
+            DiffHl::say_late(Some(&hl), &mut v);
+            assert!(v.get("hlLate").is_none());
+            v["files"][0].clone()
+        };
+        let blob = |c: ObjectId| g.find_tree(tree(c)).unwrap().lookup_entry_by_path("a.rs").unwrap().unwrap().object_id();
+        let kept = |c: ObjectId| hl_cached(&hl_file(&cache, "a.rs", &blob(c))).map(|v| v.as_array().unwrap().len());
+        let whole = |c: ObjectId| {
+            let at = cache.join("whole").join(c.to_string());
+            hl_store(&at, "a.rs", &g.find_blob(blob(c)).unwrap().data);
+            hl_cached(&at).unwrap().as_array().unwrap().clone()
+        };
+        let same = |v: &Value, a: ObjectId, b: ObjectId| assert_eq!(v["hl"], patch_hl(v["patch"].as_str().unwrap(), Some(&whole(a)), Some(&whole(b))));
+        // The second line changed: the old side to it, the new to the three lines under it.
+        let v = diff(one, two);
+        assert_eq!((kept(one), kept(two)), (Some(2), Some(5)));
+        same(&v, one, two);
+        // Only added to, the old side isn't highlighted at all.
+        let v = diff(two, three);
+        assert_eq!((kept(two), kept(three)), (Some(5), Some(206)));
+        same(&v, two, three);
+        // Taken out again, it's shown further down, and has its colors to there.
+        let v = diff(three, one);
+        assert_eq!((kept(three), kept(one)), (Some(206), Some(205)));
+        same(&v, three, one);
+        // A shorter want doesn't cut what's kept.
+        same(&diff(one, two), one, two);
+        assert_eq!(kept(one), Some(205));
         let _ = std::fs::remove_dir_all(&cache);
     }
 
