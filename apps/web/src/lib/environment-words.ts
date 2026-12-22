@@ -7,6 +7,15 @@ export const oneOfThem = (names: readonly string[]): string =>
     ? (names[0] ?? "")
     : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1] ?? ""}`;
 
+/** The same names for a reader who's among them: "you", first. */
+export const youFirst = (
+  names: readonly string[],
+  reader: string | undefined,
+): readonly string[] =>
+  reader !== undefined && names.includes(reader)
+    ? ["you", ...names.filter((n) => n !== reader)]
+    : names;
+
 /** A wait in the largest whole unit it is: "10 minutes", "2 hours", "3 days". */
 export function waitFor(minutes: number): string {
   const said = (n: number, unit: string): string =>
