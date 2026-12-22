@@ -189,7 +189,7 @@ interface WikiSharedPage {
   readonly path: string;
   readonly page: {
     readonly title: string;
-    /** At most Ingest.SEARCH_TEXT characters of its words. */
+    /** At most WikiPages.WIKI_PAGE_TEXT characters of its words. */
     readonly text: string;
     readonly updatedAt: number | null;
     readonly updatedBy: number | null;
@@ -202,8 +202,8 @@ interface WikiShared {
   readonly pages: readonly WikiSharedPage[];
 }
 
-/** At most this many pages a call: 16,000 characters each stays well under a request's size. */
-const MAX_SHARED = 20;
+/** At most this many pages a call: WIKI_PAGE_TEXT characters each stays well under a request's size. */
+const MAX_SHARED = 5;
 
 /** What the wiki aspect calls in other repositories' objects (wiki-port.ts has the Worker's). Here, with
  * the types alone, so repo.ts names it without reaching wiki-port.ts's imports. */
