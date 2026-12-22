@@ -3399,6 +3399,12 @@ impl Runner {
             model: s.agent.model.clone(),
             effort: s.agent.effort.clone(),
             rechosen: false,
+            // On a computer a wake gives no flags, and Claude Code reads the settings afresh.
+            mode_now: (self.cfg.codespace()
+                && self.cfg.permission_mode.is_none()
+                && self.cfg.setting_sources.is_none())
+            .then(|| crate::claude_code::mode_now(&claude_dir(), &s.workdir))
+            .flatten(),
         })
     }
 
