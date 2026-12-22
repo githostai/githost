@@ -8,6 +8,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import { personActedFor } from "../route-guard.ts";
+import * as LineageOps from "../lineage/lineage-ops.ts";
 import * as ConnectorOps from "./connector-ops.ts";
 
 const FORBIDDEN = (): HttpError =>
@@ -40,6 +41,7 @@ async function postCodes(
       access.context,
       body,
       AuditActs.actorOf(access),
+      LineageOps.webSessionOf(AccountOps.principalOf(access)?.credential),
       Date.now(),
     ),
     201,

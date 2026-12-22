@@ -395,6 +395,28 @@ function selectForkCount(sql: SqlStorage): number {
   return row?.public ?? 0;
 }
 
+/** Who owned direct fork `repoId` when it was made; undefined for no fork of this one. */
+const selectForkOwner = (
+  sql: SqlStorage,
+  repoId: number,
+): Repo.AccountId | undefined =>
+  sql
+    .exec<{ ownerId: number }>(
+      "SELECT owner_id AS ownerId FROM forks WHERE repo_id = ?",
+      repoId,
+    )
+    .toArray()[0]?.ownerId;
+
+/** Whether base `base` has pulls from branch `ref` here. */
+const hasOutgoingTo = (sql: SqlStorage, ref: string, base: number): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM fork_outgoing WHERE head_ref = ? AND base_repo_id = ?",
+      ref,
+      base,
+    )
+    .toArray().length > 0;
+
 const hasFork = (sql: SqlStorage, repoId: number): boolean =>
   sql.exec("SELECT 1 FROM forks WHERE repo_id = ?", repoId).toArray().length >
   0;
@@ -628,6 +650,8 @@ export {
   setPullHeadDue,
   dropOutgoing,
   hasOutgoing,
+  hasOutgoingTo,
+  selectForkOwner,
   selectForksHeld,
   selectOutgoingHeld,
   selectOutgoing,
