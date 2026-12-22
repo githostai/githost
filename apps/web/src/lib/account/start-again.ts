@@ -4,7 +4,8 @@
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import { agentAct } from "./profile";
-import { startedWords } from "./start";
+import { claudeHere, startedWords } from "./start";
+import { agentNamed } from "./sessions";
 
 /** What bringing it back takes. */
 export interface Again {
@@ -90,4 +91,45 @@ export async function moveNow(
     session: r.session,
     said: startedWords(login.slice(login.indexOf("/") + 1), r),
   };
+}
+
+/**
+ * Start `login` on githost now, in place of the start that waits for room on the computer its conversation is on: that
+ * start is taken back first, so it can't begin later, once githost has a Claude credential to run it on. Where it is
+ * now, or why it still waits. Bounds: 6 subrequests.
+ */
+export async function onGithostNow(
+  s: Services,
+  login: string,
+): Promise<
+  | {
+      readonly started: true;
+      readonly session: string | null;
+      readonly said: string;
+    }
+  | { readonly started: false; readonly why: string }
+> {
+  const short = login.slice(login.indexOf("/") + 1);
+  const agent = await agentNamed(s, login);
+  const claude = await claudeHere(s, agent.ownerId, agent.id);
+  if (claude?.credential?.state === "none" || claude?.containers === false)
+    return {
+      started: false,
+      why: `${short} still waits where it is: there's no Claude credential on githost for it to run on`,
+    };
+  if (claude?.credential?.state === "not-chosen")
+    return {
+      started: false,
+      why: `${short} still waits where it is: it isn't one of the agents that may use ${claude.credential.secret}`,
+    };
+  await agentAct(s, login, { kind: "end" });
+  const r = await agentAct(s, login, {
+    kind: "start",
+    runner: "githost",
+    goal: null,
+    message: null,
+    model: undefined,
+    effort: undefined,
+  });
+  return { started: true, session: r.session, said: startedWords(short, r) };
 }

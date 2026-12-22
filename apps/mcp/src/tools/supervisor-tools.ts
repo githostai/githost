@@ -49,6 +49,7 @@ import {
   reposByIds,
 } from "@githost/directory/read";
 import { causeRow, isCause } from "@githost/lib/causes";
+import { leftFilesWords } from "@githost/lib/held-words";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
@@ -1475,6 +1476,7 @@ const startAgent: Tool = {
         // Where it went: `on` has its name and what else could take it, which the session's `place` doesn't.
         ...(started.on === undefined ? {} : { on: started.on }),
         waits: started.waits ?? null,
+        ...(started.filesIn === undefined ? {} : { files_in: started.filesIn }),
         ...(kept === undefined ? {} : { kept }),
         resumes: started.resumes,
         pending: started.pending,
@@ -1492,6 +1494,12 @@ const startAgent: Tool = {
                 : started.waits,
             )
           : "Started " + report.login + " on runner " + started.runner + ".") +
+        (started.filesIn === undefined
+          ? ""
+          : " " + leftFilesWords(started.filesIn.name)) +
+        (started.on?.others.some((o) => o.kind === "githost") === true
+          ? ' To have it start on githost now instead, in a new conversation: `cancel_session`, then `start_agent` with `runner` "githost" and the same goal and message.'
+          : "") +
         without,
     );
   },

@@ -25,6 +25,8 @@ export type Held =
       readonly mine?: boolean | undefined;
       readonly running?: number | undefined;
       readonly capacity?: number | undefined;
+      /** Its last conversation is there, which is why it waits rather than start elsewhere: said where it's full. */
+      readonly back?: boolean | undefined;
     }
   | {
       readonly on: "codespace";
@@ -112,7 +114,7 @@ export function heldWords(h: Held): HeldWords {
         }
       : {
           head: `Waiting for room on ${n}`,
-          line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes or goes to sleep.`,
+          line: `Waiting for room on ${n}${h.back === true ? ", where its conversation is" : ""}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes or goes to sleep.`,
         };
   if (h.stopped === true)
     return {
@@ -191,6 +193,13 @@ export function heldOnWords(h: {
         stopped: h.reason === "stopped",
       });
 }
+
+/**
+ * An agent that left a codespace its person stopped, to start somewhere else: what stays behind. `name` is null to
+ * anyone but that person.
+ */
+export const leftFilesWords = (name: string | null): string =>
+  `It begins a new conversation there. Work it hadn't pushed is still in ${name ?? "the codespace it left"}.`;
 
 /** The choice of any of a person's own codespaces, as a form and a chat name it (githost/program#474). */
 export const IN_CODESPACES_LABEL = "In your codespaces";

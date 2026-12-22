@@ -8137,10 +8137,10 @@ describe("a person's web sign-in link, made with their full personal token", () 
       page: true,
     });
     expect(verified.status).toBe(200);
-    // The person themselves, as the token is.
+    // Opened by the token, whoever follows the link.
     expect(verified.body).toMatchObject({
       kind: "s",
-      viewer: { signedIn: true },
+      viewer: { openedBy: "t-personal" },
     });
     // The link's making and its use, by the token's id; never the code.
     const rows = await linkRows();

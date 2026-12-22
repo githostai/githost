@@ -907,6 +907,12 @@ tr.ch-del {
   position: relative;
   overflow: auto;
 }
+/* Before anybody opens a terminal: what opening one does, beside the press for it. */
+.mc-idle {
+  margin: var(--space-inline) 0 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
 .mc-xterm-in {
   position: absolute;
   inset: 0;
@@ -1282,6 +1288,13 @@ tr.ch-del {
   }
   .mc-strip .fl-w {
     white-space: normal;
+  }
+  /* That it waits for its person is read first, so it has the row to itself and the buttons go under it. */
+  .mc-strip > .fl:has(.fl-asks) {
+    flex-wrap: wrap;
+  }
+  .mc-strip > .fl .fl-w:has(.fl-asks) {
+    flex: 1 0 100%;
   }
   .mc-strip .fl-why {
     flex: 0 1 auto;
