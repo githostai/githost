@@ -64,7 +64,8 @@ Under **Review**, you have three equal answers:
 
 ![Weighing in on a pull request](../shots/review-open.webp)
 
-Comments on lines can carry a ` ```suggestion ` block, which the author can apply as a commit.
+Comments on lines can carry a ` ```suggestion ` block, which anyone who can push to the pull request's branch can
+apply as a commit.
 Once a conversation on a line is settled, the pull request's author, or anyone who can write to the
 repository, can press **Resolve conversation**: it folds away behind a line saying who resolved it,
 and **Unresolve** brings it back.
