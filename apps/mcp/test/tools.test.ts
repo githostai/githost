@@ -731,7 +731,6 @@ function accountAnswer(s: Sent): Answer {
         yourLogin: false,
         held: null,
         lost: null,
-        prunedBefore: null,
       } satisfies Session.List,
     };
   if (s.path === "/session" && s.method === "DELETE")
@@ -5354,7 +5353,6 @@ describe("the supervisor tools", () => {
                 yourLogin: false,
                 held: null,
                 lost: null,
-                prunedBefore: null,
               } satisfies Session.List,
             };
           return accountAnswer(s);
@@ -5433,7 +5431,6 @@ describe("the supervisor tools", () => {
                   yourLogin: false,
                   held: null,
                   lost: null,
-                  prunedBefore: null,
                 } satisfies Session.List,
               }
             : accountAnswer(s),
@@ -5500,7 +5497,6 @@ describe("the supervisor tools", () => {
                   yourLogin: false,
                   held,
                   lost: null,
-                  prunedBefore: null,
                 } satisfies Session.List,
               }
             : accountAnswer(s),

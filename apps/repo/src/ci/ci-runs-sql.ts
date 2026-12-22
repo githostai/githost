@@ -1112,7 +1112,7 @@ function carryJob(sql: SqlStorage, jobId: number, from: number): void {
 function setEnvironment(
   sql: SqlStorage,
   jobId: number,
-  environment: string,
+  environment: string | null,
   deploymentId: number | null,
 ): void {
   sql.exec(

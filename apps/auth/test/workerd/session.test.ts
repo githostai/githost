@@ -1670,7 +1670,11 @@ describe("starting", () => {
     await runInDurableObject(
       env.RunnerQueueDomain.getByName("rr1"),
       async (_i, state) => {
-        await state.storage.put("placement", { online: false, room: 2 });
+        await state.storage.put("placement", {
+          online: false,
+          room: 2,
+          cannotStart: null,
+        });
       },
     );
   };
@@ -2091,7 +2095,11 @@ describe("starting", () => {
     await runInDurableObject(
       env.RunnerQueueDomain.getByName("rr1"),
       async (_i, state) => {
-        await state.storage.put("placement", { online: true, room: 2 });
+        await state.storage.put("placement", {
+          online: true,
+          room: 2,
+          cannotStart: null,
+        });
       },
     );
     const back = await start({});
@@ -6195,6 +6203,7 @@ describe("what a move writes (#373)", () => {
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
     // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
+    // An end looks for a transcript to let go only when its own has days set (#765): 12 R before.
     await told();
     await delivered();
     const failed = await rowsOf(
@@ -6207,7 +6216,7 @@ describe("what a move writes (#373)", () => {
     );
     expect([failed, ended].map((m) => [m.read, m.written])).toEqual([
       [9, 5],
-      [12, 7],
+      [11, 7],
     ]);
   });
 

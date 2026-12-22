@@ -190,6 +190,21 @@ async function sealedFor(
   };
 }
 
+/** A secret as a PUT sends it, its name and value checked and sealed to be kept. 422 past MAX_SECRET_BYTES. */
+async function sealedPut(
+  context: Repo.Context,
+  rawName: string,
+  put: Ci.SecretPut,
+): Promise<{ readonly name: string; readonly sealed: string }> {
+  const name = nameOf(rawName, "secret");
+  const at = nameAt(name, "actions", "repository");
+  if ("refused" in at) invalid(at.refused);
+  const value = await valueOf(context, put);
+  if (bytesOf(value) > MAX_SECRET_BYTES)
+    invalid("a secret is at most " + String(MAX_SECRET_BYTES) + " bytes");
+  return { name, sealed: await seal(context, value) };
+}
+
 /** PUT actions/secrets/:name: kept sealed. `created` when it's new. 422 past MAX_SECRETS or bytes. */
 async function putSecret(
   access: Repo.ContextAccess,
@@ -198,13 +213,7 @@ async function putSecret(
   now: number,
 ): Promise<{ readonly created: boolean }> {
   const { context } = access;
-  const name = nameOf(rawName, "secret");
-  const at = nameAt(name, "actions", "repository");
-  if ("refused" in at) invalid(at.refused);
-  const value = await valueOf(context, put);
-  if (bytesOf(value) > MAX_SECRET_BYTES)
-    invalid("a secret is at most " + String(MAX_SECRET_BYTES) + " bytes");
-  const sealed = await seal(context, value);
+  const { name, sealed } = await sealedPut(context, rawName, put);
   const { sql } = context;
   return AuditActs.byCaller(access, { now }, () => {
     const had = CiSecretsSql.selectSecret(sql, name) !== undefined;
@@ -265,15 +274,20 @@ async function secretsFor(
  * The repository's own secrets among `names`, opened, with no call out: what a mod may be given
  * (pushhooks-secrets.ts). One that doesn't open is logged and left out.
  */
-async function ownSecretsFor(
+const ownSecretsFor = (
   context: Repo.Context,
+  names: readonly string[] | "all",
+): Promise<Readonly<Record<string, string>>> =>
+  openedOf(context, CiSecretsSql.selectSealed(context.sql, MAX_SECRETS), names);
+
+/** Those of `kept` among `names`, opened. */
+async function openedOf(
+  context: Repo.Context,
+  kept: readonly { readonly name: string; readonly value: string }[],
   names: readonly string[] | "all",
 ): Promise<Readonly<Record<string, string>>> {
   const out: Record<string, string> = {};
-  for (const { name, value } of CiSecretsSql.selectSealed(
-    context.sql,
-    MAX_SECRETS,
-  )) {
+  for (const { name, value } of kept) {
     if (names !== "all" && !names.includes(name)) continue;
     const opened = await open(context, value);
     if (opened === null) {
@@ -499,7 +513,9 @@ export {
   getVariable,
   listSecrets,
   listVariables,
+  nameOf,
   namesVars,
+  openedOf,
   orgVarsFor,
   ownSecretsFor,
   parseSecretPut,
@@ -510,6 +526,7 @@ export {
   sealOpen,
   sealTo,
   sealedFor,
+  sealedPut,
   secretsFor,
   unb64,
   valueOf as openSecretPut,
