@@ -701,8 +701,9 @@ export async function replaceTopics(
  * `POST /repos/:owner/:repo/transfer` {new_owner}: the Repo moves it on the caller's seal, judging
  * both ends (it administers the repository; the new owner's Tenant lets it create repositories
  * there). Answered as GitHub does, with the repository at its new owner. `new_name` is refused
- * unless it's the name it has: rename it before or after. Calls: directory repoByName and
- * accountByLogin (2), the Repo's POST /transfer (1), and the answer's GET / (1) with its network.
+ * unless it's the name it has: rename it before or after. The answer is read before the move, so nothing that
+ * goes wrong after it can say it failed. Calls: directory repoByName and accountByLogin (2), the answer's
+ * GET / (1) with its network, and the Repo's POST /transfer (1).
  */
 export async function transferRepo(
   deps: Deps,
@@ -723,25 +724,24 @@ export async function transferRepo(
   const account = await accountByLogin(deps.directory, to);
   if (account === undefined)
     throw invalid(`new_owner: no person or organization is named ${to}`);
-  const after = await RepoClient.transfer(deps.collab, d.id, {
-    from: d.ownerId,
-    to: account.id,
-    toTenant: account.id,
-    reason: "user",
-  });
-  const view = await deps.repo.get({ repoId: d.id });
-  return await withNetwork(
+  const moved = await withNetwork(
     deps,
     {
       ...d,
       ownerId: account.id,
       owner: account.login,
       ownerType: account.type,
-      name: after.name,
       redirected: false,
     },
-    view,
+    await deps.repo.get({ repoId: d.id }),
   );
+  await RepoClient.transfer(deps.collab, d.id, {
+    from: d.ownerId,
+    to: account.id,
+    toTenant: account.id,
+    reason: "user",
+  });
+  return moved;
 }
 
 /**

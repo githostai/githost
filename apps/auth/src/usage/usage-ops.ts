@@ -531,11 +531,7 @@ async function claudeUsed(
   ]);
   const { budgetId, mark } = body;
   if (!LedgerSql.isSetUp(context))
-    BudgetSpendOps.spendLater(
-      context,
-      { entries, budgetId, uncounted: true },
-      mark,
-    );
+    BudgetSpendOps.spendLater(context, { entries, budgetId }, mark);
   else
     try {
       await BudgetSpendOps.spend(context, rid, entries, budgetId, mark);
