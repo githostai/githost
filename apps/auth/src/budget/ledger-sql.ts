@@ -109,18 +109,6 @@ function setToldDue(
   );
 }
 
-/** The agent itself spent `microUsd` more. */
-function addOwn(sql: SqlStorage, accountId: number, microUsd: number): void {
-  if (microUsd <= 0) return;
-  sql.exec(
-    "INSERT INTO SpendTold (accountId, own, ownSince) VALUES (?, ?, ?) ON CONFLICT (accountId) " +
-      "DO UPDATE SET own = own + excluded.own, ownSince = coalesce(ownSince, excluded.ownSince)",
-    accountId,
-    microUsd,
-    Date.now(),
-  );
-}
-
 /** A line that asks a person for money for this agent: whose, and what it says. */
 interface Ask {
   readonly to: number;
@@ -834,7 +822,6 @@ export {
   fromSince,
   isSetUp,
   ledgerMigrations as migrations,
-  addOwn,
   selectAllFrom,
   selectAsk,
   setAsk,
