@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { leftWorkOf, leftWorkWords } from "../src/lib/account/left-work.ts";
+import {
+  leftElsewhere,
+  leftWorkOf,
+  leftWorkWords,
+} from "../src/lib/account/left-work.ts";
 
 const kept = (
   result: "nothing" | "skipped" | "failed" | null,
@@ -82,4 +86,44 @@ void test("saved says where; a clone githost never had, or nothing left, says no
   assert.equal(said(null, [kept("skipped"), kept("nothing")]), null);
   assert.equal(said("saved", [kept("nothing")]), null);
   assert.equal(said(null, null), null);
+});
+
+void test("what a live agent left in a codespace it no longer runs in: only what's still there, and not where it went back to", () => {
+  const ran = (
+    id: string,
+    runner: string,
+    retiredWork: "saved" | "later" | "left" | "none" | "gone" | null,
+    state = "ended",
+  ) => ({ id, runner, state, place: "codespace", retiredWork, kept: null });
+  const left = (...sessions: ReturnType<typeof ran>[]) =>
+    leftElsewhere(sessions).map((w) => w.session);
+  assert.deepEqual(
+    left(
+      ran("s9", "laptop", null, "running"),
+      ran("s8", "harbor", "later"),
+      ran("s7", "quay", "left"),
+      ran("s6", "harbor", "later"),
+    ),
+    ["s8", "s7"],
+  );
+  assert.deepEqual(
+    left(ran("s9", "harbor", null, "asleep"), ran("s8", "harbor", "left")),
+    [],
+  );
+  assert.deepEqual(
+    left(
+      ran("s9", "laptop", null, "running"),
+      ran("s8", "harbor", "saved"),
+      ran("s7", "quay", "gone"),
+      ran("s6", "pier", "none"),
+      ran("s5", "dock", null),
+    ),
+    [],
+  );
+  const [one] = leftElsewhere([ran("s8", "harbor", "later")]);
+  assert.ok(one !== undefined);
+  assert.equal(
+    leftWorkWords(one, "harbor", "an earlier session")?.line,
+    "What an earlier session hadn't pushed is saved when harbor next starts.",
+  );
 });

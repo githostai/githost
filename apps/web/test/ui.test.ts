@@ -1941,6 +1941,17 @@ void describe("server rendering", () => {
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
   });
 
+  void test("a live agent's page says what an earlier session left in a codespace, and opens it", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const html = await (
+      await fetch(`${base}/agents/ada/builder-1`, { headers })
+    ).text();
+    assert.match(
+      html,
+      /What an earlier session hadn(?:&#39;|')t pushed is saved when harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
+    );
+  });
+
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });

@@ -85,7 +85,7 @@ import { needsYou, spokeOfListed } from "./spoke";
 import { workingIn } from "./stopped-together";
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import type { Spoke } from "./spoke-words";
-import { leftWorkOf, type LeftWork } from "./left-work";
+import { leftElsewhere, leftWorkOf, type LeftWork } from "./left-work";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
@@ -618,6 +618,8 @@ export interface AgentProfile {
    * overview only, from its own budget, and never for one with agents below it, whose work is theirs.
    */
   readonly outran: Outran | null;
+  /** What it left unsaved in codespaces it no longer runs in (left-work.ts); none once it's retired. */
+  readonly leftElsewhere: readonly LeftWork[];
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
   readonly uses: AgentKeys;
   /** What it may do, in sentences (may-do.ts); null off the overview, or where neither part is shown to the viewer. */
@@ -1441,6 +1443,7 @@ async function profileOf(
     lost: list?.lost ?? null,
     neverRan: list !== null && list.sessions.length === 0,
     unavailable: tree.stopped?.reason === "unavailable",
+    leftElsewhere: tree.retired !== null ? [] : leftElsewhere(sessions),
     halt:
       halted === null
         ? null
