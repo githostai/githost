@@ -14,15 +14,6 @@ const homesOf = (context: Account.Context): readonly number[] => [
   StreamOps.homeOf(context.entity),
 ];
 
-/** What an act by the caller says beyond who: whether they act as a site administrator, and why. */
-interface CallerAct {
-  /** Found before the transaction (AccountOps.isSiteAdmin awaits); false unless they act as one. */
-  readonly admin: boolean;
-  readonly why: Audit.Why | null;
-}
-
-const PLAIN: CallerAct = { admin: false, why: null };
-
 /** The account itself, signed in: what it does with its own credential. */
 function selfActor(entity: Account.Val): Audit.Actor {
   return {
@@ -39,13 +30,21 @@ function selfActor(entity: Account.Val): Audit.Actor {
 
 /**
  * Who the audit log says acts: the seal's principal; for a raw credential (the account's own, which
- * the route checks before it acts), this account, signed in; nobody for anonymous work.
+ * the route checks before it acts), this account, signed in; nobody for anonymous work. It carries how they were
+ * let in (AccountOps.letInAsAdmin), so an act is marked a site administrator's with nothing said by its route.
  */
 function actorOf(access: Account.ContextAccess): Audit.Actor {
   const { caller, context } = access;
-  if (caller.kind === "claims") return Audit.actorOf(caller.opened);
+  if (caller.kind === "claims")
+    return { ...Audit.actorOf(caller.opened), admitted: access.admitted };
   if (caller.kind === "anonymous") return Audit.NOBODY;
   return selfActor(context.entity);
+}
+
+/** Who acts, as another object is told it: without how this one let them in. */
+function sentActorOf(access: Account.ContextAccess): Audit.Actor {
+  const { by, through, login } = actorOf(access);
+  return { by, through, login };
 }
 
 /**
@@ -70,10 +69,13 @@ const makerOf = ({ through }: Audit.Actor): Maker => ({
 interface ActParams {
   readonly actor: Audit.Actor;
   readonly now: number;
+  /** Undefined: as the actor was let in. Said where it's known otherwise: a cause from another object. */
   readonly admin?: boolean | undefined;
   readonly from?: Audit.From | undefined;
   /** The act this is part of (a rotation's two halves, another object's). Undefined: a new one. */
   readonly act?: string | undefined;
+  /** Why a site administrator does it. Undefined: as the actor's request said. */
+  readonly reason?: string | undefined;
 }
 
 /** Run `change` in one transaction with this act in force; its copies queued with it. The one way auth runs an act. */
@@ -82,9 +84,15 @@ function act<T>(
   params: ActParams,
   change: () => T,
 ): T {
+  const { admitted } = params.actor;
   return AuditSql.act(
     context.storage,
-    { ...params, homes: homesOf(context) },
+    {
+      ...params,
+      admin: params.admin ?? admitted?.onlyAsAdmin,
+      reason: params.reason ?? admitted?.reason,
+      homes: homesOf(context),
+    },
     () => {
       const result = change();
       AuditActor.queue(context.sql, params.now);
@@ -98,7 +106,6 @@ function byCaller<T>(
   access: Account.ContextAccess,
   now: number,
   change: () => T,
-  given: CallerAct = PLAIN,
 ): T {
   // A program's start: its person's press, which began it.
   if (access.press !== undefined)
@@ -109,16 +116,7 @@ function byCaller<T>(
       change,
       access.press,
     );
-  return act(
-    access.context,
-    {
-      actor: actorOf(access),
-      now,
-      admin: given.admin,
-      from: given.why === null ? undefined : { act: null, why: given.why },
-    },
-    change,
-  );
+  return act(access.context, { actor: actorOf(access), now }, change);
 }
 
 /**
@@ -143,6 +141,7 @@ function following<T>(
       now,
       admin: cause?.admin,
       act: cause?.act,
+      reason: cause?.reason,
       // What it's part of has the same act id, so there's no other act to name.
       from: { act: null, why },
     },
@@ -172,5 +171,14 @@ function within<T>(
   return result;
 }
 
-export type { ActParams, CallerAct, Maker };
-export { act, actorOf, byCaller, following, makerOf, selfActor, within };
+export type { ActParams, Maker };
+export {
+  act,
+  actorOf,
+  byCaller,
+  following,
+  makerOf,
+  selfActor,
+  sentActorOf,
+  within,
+};

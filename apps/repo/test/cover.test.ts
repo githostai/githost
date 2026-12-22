@@ -25,6 +25,7 @@ import type { Principal } from "@githost/lib/claims";
 import type { EnginePort } from "../src/packs/engine-port.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import { frame } from "../src/packs/packs-client.ts";
+import * as AuditActs from "../src/audit/audit-acts.ts";
 import * as GitSql from "../src/git/git-sql.ts";
 import * as CoverOps from "../src/packs/cover-ops.ts";
 import * as CoverSql from "../src/packs/cover-sql.ts";
@@ -2311,6 +2312,66 @@ describe("a whole cover re-headed from the stored packs", () => {
         );
       });
       expect(CoverSql.selectCoverByJob(c.sql, h.jobId)?.state).toBe("dropped");
+    });
+  });
+});
+
+describe("saved work in a public repository's clones (githost#776)", () => {
+  const SAVED = "7".repeat(40);
+  const save = "refs/heads/ended/helper/20261221T000000Z";
+
+  /** `messy`, public, with a save pushed in a hidden pack. */
+  async function saved(repoId: number): Promise<void> {
+    await messy(repoId, []);
+    await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("not constructed");
+      AuditActs.byNobody(context, { now: Date.now() }, () => {
+        context.sql.exec("UPDATE repo SET visibility = 'public'");
+      });
+      instance.context = undefined;
+    });
+    await inRepo(repoId, (c) => {
+      c.sql.exec("INSERT INTO refs (name, oid) VALUES (?, ?)", save, SAVED);
+      const p = pack(repoId, 3, { bottom: [MAIN], heads: [SAVED] });
+      listPack(c.sql, { ...p, hidden: true }, 2);
+    });
+  }
+
+  interface Plan {
+    concat?: { packs: string[] };
+    tail?: { request: { wants: string[]; exclude: string[] } };
+    engine?: { scope: { keys: string[] } };
+  }
+  const plan = async (repoId: number, wants: string[]): Promise<Plan> =>
+    (await fetchPlan(repoId, cloneHead(repoId, wants), false)).json<Plan>();
+
+  it("streams the stored packs without it, and builds for a clone that wants it", async () => {
+    await saved(1761);
+    await inRepo(1761, (c) => {
+      writePacksByHand(c.sql, "UPDATE packs SET duplicates = 0");
+    });
+    const all = [1, 2].map((n) => pack(1761, n, null).key);
+    expect((await plan(1761, [MAIN, BASE])).concat?.packs).toEqual(all);
+    const own = await plan(1761, [MAIN, BASE, SAVED]);
+    expect(own.concat).toBeUndefined();
+    expect(own.engine?.scope.keys).toEqual([...all, pack(1761, 3, null).key]);
+  });
+
+  it("makes the covers without it, and brings it in a tail to a clone that wants it", async () => {
+    await saved(1762);
+    const { base, rest } = await baseAndRest(1762);
+    expect(
+      await inRepo(1762, (c) => CoverSql.selectCoverHeads(c.sql, rest.id)),
+    ).toEqual([BASE, MAIN]);
+    const covers = [base.key, rest.key];
+    const strangers = await plan(1762, [MAIN, BASE]);
+    expect(strangers.concat?.packs).toEqual(covers);
+    expect(strangers.tail).toBeUndefined();
+    const wants = [MAIN, BASE, SAVED];
+    expect(await plan(1762, wants)).toMatchObject({
+      concat: { packs: covers },
+      tail: { request: { wants, exclude: covers } },
     });
   });
 });

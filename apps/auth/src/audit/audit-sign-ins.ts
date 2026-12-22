@@ -119,7 +119,7 @@ function record(context: Account.Context, body: SignInChangesBody): void {
   storage.transactionSync(() => {
     for (const c of body.changes) {
       if (isKept(sql, c)) continue;
-      const { act, at, by, admin, through, from } = c.act;
+      const { act, at, by, admin, through, from, reason } = c.act;
       AuditActs.act(
         context,
         {
@@ -128,6 +128,7 @@ function record(context: Account.Context, body: SignInChangesBody): void {
           admin,
           act,
           from: from ?? undefined,
+          reason,
         },
         () => {
           if (c.what === "method" && c.email !== null)

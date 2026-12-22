@@ -743,6 +743,60 @@ describe("an administrator's grant (PUT /api/admin/repos/:r/grants/:login)", () 
   });
 });
 
+describe("why an administrator steps in (githost#766)", () => {
+  const why = "Ada lost her phone – she asked me on a call";
+  const PIN = "/api/admin/repos/" + encodeURIComponent("acceptance/pin");
+
+  it.each([
+    ["POST", LINKS, { login: "hubot" }, "/service/signin/links"],
+    ["DELETE", LINKS + "/hubot", {}, "/service/signin/links/hubot"],
+    [
+      "PUT",
+      PIN + "/grants/mona",
+      { role: "write" },
+      "/reach/by-admin/access/501/101",
+    ],
+    [
+      "POST",
+      "/api/admin/pitr",
+      { object: "account", name: "mona", bookmark: "b" },
+      "/audit/restores",
+    ],
+  ])(
+    "%s %s passes the reason on, and is done without one",
+    async (method, path, body, at) => {
+      const w = fakeWorld();
+      const auth = "Bearer " + w.accounts.admin.token;
+      const said = await call(w, method, path, {
+        auth,
+        body: { ...body, reason: "  " + why + " " },
+      });
+      expect(said.status).toBeLessThan(300);
+      expect(w.sent.find((s) => s.path === at)?.reason).toBe(why);
+      // Passed as words of their own, never as part of what's done.
+      expect(JSON.stringify(w.sent.map((s) => s.body))).not.toContain("phone");
+
+      const quiet = fakeWorld();
+      const unsaid = await call(quiet, method, path, {
+        auth: "Bearer " + quiet.accounts.admin.token,
+        body,
+      });
+      expect(unsaid.status).toBeLessThan(300);
+      const sent = quiet.sent.find((s) => s.path === at);
+      expect(sent).toBeDefined();
+      expect(sent?.reason).toBeUndefined();
+
+      const wrong = fakeWorld();
+      const refused = await call(wrong, method, path, {
+        auth: "Bearer " + wrong.accounts.admin.token,
+        body: { ...body, reason: 7 },
+      });
+      expect(refused.status).toBe(400);
+      expect(wrong.sent.some((s) => s.path === at)).toBe(false);
+    },
+  );
+});
+
 describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () => {
   const PITR = "/api/admin/pitr";
   const AT = "2026-12-01T00:00:00Z";
@@ -766,12 +820,15 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       ["auth", "", "POST", "/service/credentials/verify"],
       ["auth", "", "GET", "/service/site-admin"],
       ["directory", "", expect.any(String), expect.any(String)],
+      ["directory", "", expect.any(String), expect.any(String)],
+      // Its owner's log and its owner hear before anything goes back (githost#766).
+      ["tenant", "t1", "POST", "/audit/restores"],
       ["repo", "r501", "POST", "/pitr"],
       ["repo", "r501", "POST", "/pitr/restart"],
       ["repo", "r501", "POST", "/pitr/ended"],
     ]);
     // Whose it is and its name, as the directory says, and what it was just before.
-    expect(w.sent[5]?.body).toEqual({
+    expect(w.sent[7]?.body).toEqual({
       at: expect.any(Number) as unknown,
       ownerId: expect.any(Number) as unknown,
       name: "pin",
@@ -784,7 +841,13 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
         projects: { projects: [], autoAdds: [], cut: false },
       },
     });
-    const pitr = w.sent[3];
+    expect(w.sent[4]?.body).toEqual({
+      act: expect.any(String) as unknown,
+      kind: "repository",
+      id: 501,
+      to: Date.parse(AT),
+    });
+    const pitr = w.sent[5];
     if (pitr === undefined) throw new Error("no call");
     expect(pitr.body).toEqual({ at: Date.parse(AT) });
     expect(await claimAt(pitr, "repo")).toEqual({
@@ -792,6 +855,52 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       purpose: "admin",
       acting: "for",
     });
+  });
+
+  it("puts nothing back to a time its owner can't be told of, and a bookmark back all the same", async () => {
+    const world = (restoreNoteFailures: number) => {
+      const w = fakeWorld({ restoreNoteFailures });
+      const ask = async (body: Readonly<Record<string, string>>) =>
+        await call(w, "POST", PITR, {
+          auth: "Bearer " + w.accounts.admin.token,
+          body,
+        });
+      const paths = () =>
+        w.sent
+          .map((s) => s.path)
+          .filter((p) => p === "/pitr" || p === "/audit/restores");
+      const notes = () =>
+        w.sent.filter((s) => s.path === "/audit/restores").map((s) => s.body);
+      return { ask, paths, notes };
+    };
+    for (const what of [
+      { object: "repo", name: "acceptance/pin" },
+      { object: "account", name: "mona" },
+    ]) {
+      const timed = world(1);
+      expect((await timed.ask({ ...what, at: AT })).status).toBe(503);
+      expect(timed.paths()).toEqual(["/audit/restores"]);
+
+      // Told once it has gone back, so there's nothing to warn of.
+      const later = world(1);
+      const told = await later.ask({ ...what, bookmark: "b" });
+      expect(told.status).toBe(200);
+      expect(told.body).not.toHaveProperty("warning");
+      expect(later.paths()).toEqual([
+        "/audit/restores",
+        "/pitr",
+        "/audit/restores",
+      ]);
+      // The same ask again, whose first may have been kept though its answer was lost.
+      const [first, second] = later.notes();
+      expect(second).toEqual(first);
+
+      const never = await world(2).ask({ ...what, bookmark: "b" });
+      expect(never.status).toBe(200);
+      expect(never.body).toMatchObject({
+        warning: expect.stringContaining("hasn't been told") as unknown,
+      });
+    }
   });
 
   it("puts a repository back as it was where it had another owner at that moment", async () => {
