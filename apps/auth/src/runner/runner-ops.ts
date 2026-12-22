@@ -74,7 +74,7 @@ const MAX_RUNNER_ID = 128;
 /** POST /runners/pick's body. */
 function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, by, runner, renews, resumes, asked } = body;
+  const { agentId, by, runner, renews, resumes, asked, leaves } = body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -88,6 +88,8 @@ function parsePickBody(body: unknown): Runner.PickBody {
     throw invalid("renews: true or false");
   if (asked !== undefined && typeof asked !== "boolean")
     throw invalid("asked: true or false");
+  if (leaves !== undefined && typeof leaves !== "boolean")
+    throw invalid("leaves: true or false");
   if (
     resumes !== undefined &&
     resumes !== null &&
@@ -102,6 +104,7 @@ function parsePickBody(body: unknown): Runner.PickBody {
     resumes: resumes ?? null,
     ran: parseRan(body.ran),
     asked: asked ?? false,
+    leaves: leaves ?? false,
   };
 }
 
@@ -1505,6 +1508,8 @@ async function pickRunner(
     from !== null && CodespaceSql.selectStopped(sql).has(from)
       ? CodespaceSql.selectNamed(sql, from)
       : undefined;
+  if (body.leaves === true && stoppedIn === undefined)
+    return { picked: false, why: "live" };
   const pick = await pickPlace(access, body, now);
   return pick.picked && stoppedIn !== undefined ? { ...pick, stoppedIn } : pick;
 }

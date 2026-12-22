@@ -5377,6 +5377,28 @@ describe("a person's own codespace", () => {
     expect(asked.f.boots).toHaveLength(1);
     expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
 
+    // Its agent started somewhere else: its session here ends without the machine, and the wake it held with it.
+    const left = await stopped();
+    await later(0);
+    expect(left.f.helds.at(-1)).toMatchObject({
+      agentId: 901,
+      ask: { reason: "stopped" },
+    });
+    await ok(CS, "POST", "/jobs", session("session"), {
+      ...job("a-1", 901),
+      spec: { ...job("a-1", 901).spec, kind: "stop" },
+    });
+    await later(0);
+    expect(left.f.boots).toEqual([]);
+    expect(left.f.sent.at(-1)).toMatchObject({
+      session: "a-1",
+      state: "ended",
+    });
+    expect(left.f.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
+    await putOk({ start: true, letGo: true });
+    await later(0);
+    expect(await takeOne()).toBeNull();
+
     // Another agent's start there waits too. Their own brings it up, and what else they stopped stays held.
     const another = await stopped();
     const start = (asked: RunnerQueue.EnqueueBody["asked"]) =>

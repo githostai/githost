@@ -45,6 +45,7 @@ import {
   reposByIds,
 } from "@githost/directory/read";
 import { causeRow, isCause } from "@githost/lib/causes";
+import { leftFilesWords } from "@githost/lib/held-words";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";

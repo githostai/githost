@@ -312,7 +312,9 @@ page. Either way the choice is kept:
   agents are. An agent goes back to the codespace it worked in; a new one goes where there's room, waking a codespace
   if it has to. When all of them are full, or nobody is signed in to Claude, it waits in one, and its page says which.
   Where you've stopped agents in the codespace it worked in, a start you make begins a new conversation in another,
-  and anything else that reaches it waits there for you. The agents it starts stay in your codespaces too.
+  and anything else that reaches it waits there for you. Asleep in a codespace you've stopped, it can start somewhere
+  else in one step: from Claude, or the API, name where. It begins a new conversation, the codespace stays off, and
+  work the agent hadn't pushed is still in it. The agents it starts stay in your codespaces too.
 - **On one of your codespaces,** for your own agents, with the Claude signed in there. A start you make, or an issue
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also

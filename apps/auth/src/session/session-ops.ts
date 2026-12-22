@@ -2073,7 +2073,7 @@ async function startAs(
       live.place === "codespace" &&
       body.runner !== null
     )
-      // It leaves a codespace its person stopped, as it leaves a computer they did: the pick says which it is.
+      // It leaves a codespace its person stopped, as it leaves a computer that's gone: the pick refuses any other.
       inCodespace = live;
     else if (live !== undefined) throw busy();
     // A last session whose computer was removed under it goes on with its role and goal elsewhere.
@@ -2098,6 +2098,7 @@ async function startAs(
     renews: renewed !== undefined,
     resumes: resumes?.runner ?? null,
     asked: was.asked,
+    leaves: inCodespace !== undefined,
   });
   if (renewed !== undefined && runner !== renewed.runner)
     throw new HttpError({
@@ -2106,7 +2107,6 @@ async function startAs(
       message: "A renewed session stays on its runner",
     });
   if (inCodespace !== undefined) {
-    if (stoppedIn === undefined) throw busy();
     if (runner === inCodespace.runner) {
       // The one it's in: it goes on there where this is its person's word that it may, or waits for that. Something
       // new to do can't go with it, as for any live session.
@@ -3653,7 +3653,7 @@ function lostOf(
  * Why a session left on a computer that was offline, or in a codespace its person stopped, ended: the agent
  * went on somewhere else (leaveLost).
  */
-const movedOff = (from: Session.Val): string =>
+const whyMoved = (from: Session.Val): string =>
   from.place === "codespace"
     ? "moved: its codespace was stopped"
     : "moved: its computer was offline";
@@ -3667,7 +3667,7 @@ function movedOffEnd(
   end: { readonly why: string | null; readonly cause: Cause | null },
 ): { readonly why: string | null; readonly cause: Cause | null } {
   return session.stopsBy !== null && end.cause === "stopped"
-    ? { why: movedOff(session), cause: "moved" }
+    ? { why: whyMoved(session), cause: "moved" }
     : end;
 }
 
@@ -3760,6 +3760,8 @@ async function pickRunner(
     readonly renews: boolean;
     readonly resumes: string | null;
     readonly asked: boolean;
+    /** It's to leave the codespace its session is asleep in, which only one its person stopped lets it. */
+    readonly leaves?: boolean;
   },
 ): Promise<{
   readonly id: string;
@@ -3770,7 +3772,7 @@ async function pickRunner(
   readonly waits?: Session.StartWaits;
   readonly on: Session.On;
   /** The codespace its conversation is in, where its person had stopped it (Runner.Pick). */
-  readonly stoppedIn?: string;
+  readonly stoppedIn: string | undefined;
 }> {
   const { runner } = ask;
   const { context } = access;
@@ -3805,6 +3807,7 @@ async function pickRunner(
               ? ""
               : ", or leave the runner out, and it starts on its owner's computers"),
     });
+  if (!picked.picked && picked.why === "live") throw busy();
   if (!picked.picked && picked.why === "no-computer")
     throw new HttpError({
       status: 422,
@@ -3883,12 +3886,13 @@ async function pickRunner(
       message:
         "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on: Add a computer, in Settings",
     });
-  const { id, container } = picked;
+  const { id, container, stoppedIn } = picked;
+  const at = { id, container, stoppedIn };
   // On another computer than its conversation's, which is offline, or back on githost, its computer
   // removed: said on the session as a start on githost for want of a computer is (githost#237).
   const moved = picked.moved === undefined ? {} : { overflowed: picked.moved };
   const onGithost: Session.On = { kind: "githost", name: null, others: [] };
-  if (container !== null) return { id, container, on: onGithost, ...moved };
+  if (container !== null) return { ...at, on: onGithost, ...moved };
   // A codespace's name is its person's alone to hear (program#474).
   const codespace = picked.kind === "codespace";
   const on: Session.On = {
@@ -3901,12 +3905,12 @@ async function pickRunner(
   };
   if (picked.overflows === true) {
     const short = await shortOf(access, id);
-    if (short === undefined) return { id, container, on, ...moved };
+    if (short === undefined) return { ...at, on, ...moved };
     if (
       short === "signing-in" ||
       (cannotStartOf(short) !== null && ask.resumes === id)
     )
-      return { id, container, waits: short, on };
+      return { ...at, waits: short, on };
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
@@ -3917,21 +3921,22 @@ async function pickRunner(
       ? {
           id: there.id,
           container: there.container,
+          stoppedIn,
           overflowed: short,
           on: onGithost,
         }
-      : { id, container, waits: short, on };
+      : { ...at, waits: short, on };
   }
   // In its person's codespaces, what it waits for there; one asleep is waking for it, not off.
   if (picked.waits !== undefined)
-    return { id, container, waits: picked.waits, on, ...moved };
-  if (picked.wakes !== undefined) return { id, container, on, ...moved };
-  if (!picked.online) return { id, container, waits: "offline", on };
+    return { ...at, waits: picked.waits, on, ...moved };
+  if (picked.wakes !== undefined) return { ...at, on, ...moved };
+  if (!picked.online) return { ...at, waits: "offline", on };
   if (picked.cannotStart !== null)
-    return { id, container, waits: picked.cannotStart, on };
+    return { ...at, waits: picked.cannotStart, on };
   return picked.live >= picked.capacity
-    ? { id, container, waits: "full", on }
-    : { id, container, on, ...moved };
+    ? { ...at, waits: "full", on }
+    : { ...at, on, ...moved };
 }
 
 /** Where a person chose an agent runs, after "runs". */

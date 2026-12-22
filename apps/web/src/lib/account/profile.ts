@@ -1965,6 +1965,7 @@ export async function agentAct(
     place: null,
     overflowed: null,
     waits: null,
+    filesIn: null,
     on: null,
   };
   switch (act.kind) {

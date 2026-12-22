@@ -415,6 +415,11 @@ interface RunnerPickBody {
    * a codespace's person brings it up (program#474). Absent: not.
    */
   readonly asked?: boolean;
+  /**
+   * Its session is asleep in the codespace `resumes`, and the start is for leaving it, which it may only where
+   * its person stopped that codespace (githost/program#474): refused as `live` otherwise. Absent: not.
+   */
+  readonly leaves?: boolean;
 }
 
 /**
@@ -500,6 +505,8 @@ type RunnerPick =
       readonly stoppedIn?: string;
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
+  /** `leaves`, and the codespace its session is asleep in wasn't stopped by its person. */
+  | { readonly picked: false; readonly why: "live" }
   | {
       /** It runs on a computer, as a person chose or it last ran, and its owner has none now. */
       readonly picked: false;
