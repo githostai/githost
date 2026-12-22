@@ -920,7 +920,7 @@ while `Link` names a next one). A read from before the first byte still kept sta
 A reader tailing a live session asks again from where it got to.
 
 To save it whole, `GET /api/v3/users/<agent>/sessions/<id>/transcript.jsonl` answers all of it as
-one download, byte for byte as the harness wrote it (`Content-Disposition: attachment`). githost
+one download, byte for byte as it's kept (`Content-Disposition: attachment`). githost
 first puts it together as one object, a few seconds per 5 MiB. Until then the answer is 202 with
 `Retry-After` and `{"done", "of"}` in bytes, so ask again. `X-Githost-Transcript-From` and
 `-To` say which bytes it holds: it starts past 0 when the oldest have gone. On a live session it's
