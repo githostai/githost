@@ -20,8 +20,18 @@ interface Props {
   held?: KeyPlace.Place | undefined;
   /** The field to focus: the first with a problem. */
   focus?: string | undefined;
+  /** What an agent asked for, on the form that answers it. `known`: githost knows the service, and its address. */
+  ask?: { readonly agent: string; readonly place: KeyPlace.Place; readonly known: boolean } | undefined;
 }
-const { typed, problems, held, focus } = Astro.props;
+const { typed, problems, held, focus, ask } = Astro.props;
+// One address in a field of its own; one on a line where there are several, or could be.
+const several = held !== undefined || (ask !== undefined && ask.place.hosts.length > 1) || typed.hosts.includes("\n");
+/** What the agent would do there, in its own words for each request. */
+const would = [...new Set((ask?.place.calls ?? []).map((c) => c.name).filter((n) => n !== ""))];
+// Said by githost, from the requests themselves: the agent's words for one may not say it.
+const changes = (ask?.place.calls ?? []).filter((c) => c.method !== "GET" && c.method !== "HEAD").length;
+// How the agent wants it sent is read, not folded away, when it isn't the usual way.
+const showHow = problems.header !== undefined || (ask !== undefined && typed.how !== "bearer");
 /** Each service githost knows, by address: its name, what its requests do, those requests, and how its key goes. */
 /** The form's own choice for how a service takes its key: a bearer token wherever it takes one. */
 const howFor = (headers: readonly KeyPlace.Header[]): KeyHow =>
@@ -38,19 +48,21 @@ const sentAs =
   : "a bearer token";
 ---
 <div class="field">
-  <label for="key-hosts">{held ? "Addresses" : "Address"}</label>
-  {held ? (
-    <textarea id="key-hosts" name="hosts" class="mono" rows="2" required spellcheck="false" autocapitalize="off" aria-describedby={described("hosts", "key-hosts-hint")} {...wrong("hosts")}>{typed.hosts}</textarea>
+  <label for="key-hosts">{several ? "Addresses" : "Address"}</label>
+  {several ? (
+    <textarea id="key-hosts" name="hosts" class="mono" rows="2" required spellcheck="false" autocapitalize="off" aria-describedby={described("hosts", ask !== undefined && !ask.known ? "key-hosts-ask key-hosts-hint" : "key-hosts-hint")} {...wrong("hosts")}>{typed.hosts}</textarea>
   ) : (
-    <input id="key-hosts" name="hosts" type="text" class="mono" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="api.example.com" value={typed.hosts} aria-describedby={described("hosts", "key-hosts-hint")} {...wrong("hosts")} />
+    <input id="key-hosts" name="hosts" type="text" class="mono" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="api.example.com" value={typed.hosts} aria-describedby={described("hosts", ask !== undefined && !ask.known ? "key-hosts-ask key-hosts-hint" : "key-hosts-hint")} {...wrong("hosts")} />
   )}
   <KeyWhy id="key-hosts-why" why={problems.hosts} />
-  <span class="hint" id="key-hosts-hint">{held ? "One on a line. " : ""}githost adds the key on the way there, so programs and agents don't need it.</span>
+  {ask !== undefined && !ask.known && <span class="hint" id="key-hosts-ask">{ask.agent} asked for <code>{ask.place.hosts.join(", ")}</code>. Type {several ? "them" : "it"} from where you got the key, such as the service's own site, so that you're the one who says where it goes.</span>}
+  <span class="hint" id="key-hosts-hint">{several ? "One on a line. " : ""}githost adds the key on the way there, so programs and agents don't need it.</span>
 </div>
-<details class="key-more" open={problems.header !== undefined}>
+<details class="key-more" open={showHow}>
   <summary><span class="key-shut">Sent as {sentAs}. Change</span><span class="key-open">How it's sent</span></summary>
   <fieldset class="key-choice key-how">
     <legend class="sr-only">How does the service take the key?</legend>
+    {ask !== undefined && typed.how !== "bearer" && <p class="key-plain">{ask.agent} says the service takes it this way. If that's wrong, the service refuses the key and nothing else happens.</p>}
     {held && held.headers.length > 1 && <label class="key-opt"><input type="radio" name="how" value="held" checked={typed.how === "held"} /><span><b>As it is now</b><span>As {held.headers.map(headerText).join(" or ")}</span></span></label>}
     <label class="key-opt"><input type="radio" name="how" value="bearer" checked={typed.how === "bearer"} /><span><b>A bearer token</b><span>In the Authorization header, as most services take it.</span></span></label>
     <label class="key-opt"><input type="radio" name="how" value="basic" checked={typed.how === "basic"} /><span><b>Basic sign-in</b><span>As the user name or the password.</span></span></label>
@@ -64,6 +76,8 @@ const sentAs =
 </details>
 <fieldset class="key-choice">
   <legend>What may it be used for there?</legend>
+  {ask !== undefined && ask.place.calls !== null && <p class="key-plain">{would.length > 0 ? <>What {ask.agent} would do, in its words: {new Intl.ListFormat("en").format(would)}. The requests for that are filled in.</> : `${ask.agent} asked for the requests filled in here.`}{changes > 0 && ` ${changes === 1 ? "One of them" : `${String(changes)} of them`} can change things there, not only read.`} You can leave them as they are, or take some out.</p>}
+  {ask !== undefined && ask.place.calls === null && <p class="key-plain">It didn't say which requests it needs, so choose for it.</p>}
   <label class="key-opt"><input type="radio" name="use" value="named" checked={typed.any === false} required /><span><b>Only these requests</b><span>One on a line. githost stops any other request that uses this key, and says why.</span></span></label>
   <div class="field key-in key-in-named">
     <textarea name="requests" data-known={held === undefined ? known : undefined} class="mono" rows="2" aria-label="Requests it may be used for" spellcheck="false" autocapitalize="off" placeholder="GET /v1/deliveries/**" aria-describedby={described("requests", "key-requests-hint")} {...wrong("requests")}>{typed.requests}</textarea>

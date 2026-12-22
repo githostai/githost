@@ -31,6 +31,8 @@ export interface Person {
   cappedBy?: string | undefined;
   /** An agent that has retired, and keeps its role until its work is saved. */
   saving?: boolean | undefined;
+  /** An agent that can't use its role now: stopped, until it's started again, or revoked, until it's restored. */
+  held?: "stopped" | "revoked" | undefined;
   /** For an agent: the login of the person or agent that made it. */
   maker?: string | undefined;
   /** Highest role first. */

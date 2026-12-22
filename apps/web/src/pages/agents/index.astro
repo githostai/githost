@@ -62,7 +62,7 @@ const [page, stopped] = await Promise.all([
   }),
   // What stopped is on the newest page, for who may put it right: an organization's owners, not its members.
   // A send refused has spent their calls already: its row says why, and the newest page has them again.
-  before === undefined && (steered.open?.failed ?? null) === null && !isAgent && org?.role !== "member" ? readStopped(services) : null,
+  before === undefined && (steered.open?.failed ?? null) === null && !isAgent && org?.role !== "member" ? readStopped(services, whose.kind === "all" ? undefined : (org?.id ?? services.viewerId ?? undefined)) : null,
 ]);
 const rows = page?.rows ?? [];
 // What the open box's comment would be read by: its repository, one read, only while one is open.
