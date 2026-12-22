@@ -88,6 +88,11 @@ const CHANGED = [
     kind: "ignore" as const,
     why: "a session no longer answers `failed`: `ending` says why it stopped (#373)",
   },
+  {
+    re: /^repos\.[^.]+\.pull\.\d+\.(?:reviews|threads)\.\d+\.node_id$/,
+    kind: "ignore" as const,
+    why: "a review's or a thread's node id names its pull request, so GraphQL can read it by that (githost#614)",
+  },
 ];
 /** What the backup's compare allows to differ, and a page's address, which is worked out and never stored. */
 const SAME = [

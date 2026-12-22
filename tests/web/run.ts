@@ -17663,6 +17663,7 @@ jobs:
       // A person's own codespaces: the list, the form (filled in from a repository's Code button), the menu's read,
       // and one made here, whose settings read it. Making one asks auth, which asks the repository and its owner.
       await asked("/codespaces", 200);
+      await asked("/settings/sign-in?confirm=sign-out-everywhere", 200);
       await asked("/codespaces/new", 200);
       await asked(
         `/codespaces/new?repo=${encodeURIComponent("acceptance/atlas")}`,

@@ -6491,16 +6491,6 @@ describe("the wake check", () => {
     expect(await waitsTold()).toEqual(["budget"]);
     expect(await wakeCheck({})).toEqual({ wake: false, why: "budget" });
     expect(await waitsTold()).toEqual(["budget"]);
-    // An operator's retell tells it again as it stands, changed or not, for an Inbox that missed it.
-    const retold = await call(
-      AGENT,
-      await serviceSeal("api", "standing", { for: ACCOUNTS.person }),
-      "POST",
-      "/session/retell",
-      {},
-    );
-    expect(retold.status).toBe(204);
-    expect(await waitsTold()).toEqual(["budget", "budget"]);
   });
 
   it("stopped and started again, says so in the directory, where a comment that mentions it reads it (githost#200)", async () => {

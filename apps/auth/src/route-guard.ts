@@ -11,7 +11,7 @@ import {
   actsAsPerson,
   getAuthClaims,
   type IssuerKeys,
-  type OpenedClaims,
+  type OpenedNow,
 } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { whileStoppedOf } from "@githost/lib/route-table";
@@ -41,7 +41,7 @@ interface RouteShape {
 type Caller =
   | {
       readonly kind: "claims";
-      readonly opened: OpenedClaims;
+      readonly opened: OpenedNow;
       /** The seal as presented, to pass on in auth's own service claims (signService's `on`). */
       readonly seal?: string | undefined;
     }

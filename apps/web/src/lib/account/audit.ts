@@ -70,8 +70,8 @@ export interface AuditChange {
 /** A value in words, or a moment the page writes with Time, in its reader's zone. */
 export type AuditValue = string | { readonly at: number };
 
-/** Each kind of change in words; one not listed reads as its word. */
-const WHAT: Readonly<Record<string, string>> = {
+/** Each kind of change in words, and `export`, which githost no longer writes and a log may still hold. */
+const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   repository: "repository",
   account: "account",
   role: "role",
@@ -93,6 +93,7 @@ const WHAT: Readonly<Record<string, string>> = {
   "computer-use": "who may use a computer",
   codespaces: "who may use codespaces",
   codespace: "codespace",
+  "computer-workflows": "which repositories' workflows a computer runs",
   "workflow-calls": "whether other repositories may call its workflows",
   "writers-bring": "whether people may bring their own agents",
   block: "blocked",
@@ -120,8 +121,8 @@ const WHAT: Readonly<Record<string, string>> = {
   issue: "issue",
 };
 
-/** What a change followed from, in words; one not listed reads as its word. */
-const WHY: Readonly<Record<string, string>> = {
+/** What a change followed from, in words; null where the entry says it already. */
+const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "already-there": "already there when recording began",
   restored: "put back as it was earlier",
   "during-upgrade": "while githost was being upgraded",
@@ -165,6 +166,8 @@ const WHY: Readonly<Record<string, string>> = {
   granted: "as its grant names them",
   "key-deleted": "as the key was deleted",
   reassigned: "as it was moved",
+  // The budget, and whose the money was, are under it.
+  "budget-moved": null,
   "instance-claimed": "as this instance was set up",
   "app-gave-back": "as the app ended it",
   "credential-reused": "as a code or token of the app's was used twice",
@@ -172,6 +175,19 @@ const WHY: Readonly<Record<string, string>> = {
   joined: "on joining",
   "credential-leaked": "as it was found somewhere it shouldn't be",
 };
+
+const hasWords = <K extends string>(
+  words: Readonly<Record<K, unknown>>,
+  word: string,
+): word is K => Object.hasOwn(words, word);
+
+/** A kind of change in words; one this version doesn't know reads as its word. */
+export const whatWords = (what: string): string =>
+  hasWords(WHAT, what) ? WHAT[what] : what;
+
+/** What a change followed from, in words: null where the entry says it already. */
+export const whyWords = (why: string): string | null =>
+  hasWords(WHY, why) ? WHY[why] : why;
 
 /** A provider's name (auth's providers); one not listed reads as its id. */
 const PROVIDER: Readonly<Record<string, string>> = {
@@ -760,7 +776,18 @@ function sentenceOf(
       return `${by} ${MACHINE[String(after?.["op"])] ?? "was in"} ${r.on}'s machine`;
     case "export":
       return `${by} took a backup with a backup token`;
+    case "key":
+      return `${by} ${made ? "saved" : gone ? "removed" : "changed"} ${r.on}`;
+    case "key-use":
+      return made
+        ? `${by} let ${who} use ${r.on}`
+        : gone
+          ? `${by} stopped ${who} using ${r.on}`
+          : `${by} changed how ${who} may use ${r.on}`;
     case "funds":
+      // An old one written down from its Ledger row, which didn't say who moved it (githost#732).
+      if (r.by === null && after?.["recorded"] !== undefined)
+        return `${r.on}'s budget was ${made ? "set" : "changed"}, and who did it wasn't kept`;
       return `${by} ${made ? "set" : "changed"} ${r.on}'s budget`;
     case "may-start":
       return before?.["mayStart"] === after?.["mayStart"]
@@ -943,9 +970,9 @@ export function rowOf(
     by: e.by === null ? null : named(e.by.id),
     admin: e.admin,
     what: e.what,
-    whatWords: WHAT[e.what] ?? e.what,
+    whatWords: whatWords(e.what),
     why,
-    whyWords: why === null ? null : (WHY[why] ?? why),
+    whyWords: why === null ? null : whyWords(why),
     through:
       e.by?.kind !== "user" || e.through === null
         ? null
