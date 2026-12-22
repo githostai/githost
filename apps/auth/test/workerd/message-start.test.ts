@@ -8,6 +8,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import * as OwedOps from "../../src/session/owed-ops.ts";
 import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
@@ -75,8 +76,24 @@ async function jobs(): Promise<unknown[]> {
     .map((s) => s.body);
 }
 
+/** What the agent's queue holds to tell people (owed-ops.ts), told. */
+async function owedSent(): Promise<void> {
+  await Money.inAccount(AGENT, async (context) => {
+    const held = context.sql
+      .exec<{ payload: string }>(
+        "DELETE FROM actor_queue WHERE type = 'session/owed' RETURNING payload",
+      )
+      .toArray();
+    for (const { payload } of held) {
+      const { to } = JSON.parse(payload) as { readonly to: number };
+      await OwedOps.tell(context, to, 0);
+    }
+  });
+}
+
 /** What `id` has been told: each delivery's body, whose subject has the title and link. */
 async function told(id: number): Promise<unknown[]> {
+  await owedSent();
   return (await sentTo(env.InboxDomain, "i" + String(id)))
     .filter((s) => s.path === "/deliver")
     .map((s) => s.body);
@@ -529,6 +546,42 @@ describe("a first message's start", () => {
         },
       },
     ]);
+  });
+
+  it("has one line for whoever wrote, unread for each message, that's over once it's started (githost#821)", async () => {
+    await world();
+    await budget(false);
+    const seal = await principalSeal("person", "session");
+    expect((await call(seal, "PUT", "/stop")).status).toBe(200);
+    await ModStartQueue.messageStartOne(env, wrote());
+    const id = "agent:" + String(AGENT);
+    expect(await told(ACCOUNTS.person)).toMatchObject([
+      { subject: { id }, settled: false },
+    ]);
+    // The same reason again, of another message.
+    await ModStartQueue.messageStartOne(
+      env,
+      wrote({ key: "m2", message: "2" }),
+    );
+    const twice = await told(ACCOUNTS.person);
+    expect(twice).toMatchObject([
+      { subject: { id } },
+      { subject: { id }, settled: false },
+    ]);
+    expect(new Set(twice.map((d) => (d as { event: string }).event)).size).toBe(
+      2,
+    );
+    expect((await call(seal, "DELETE", "/stop")).status).toBeLessThan(300);
+    await ModStartQueue.messageStartOne(
+      env,
+      wrote({ key: "m3", message: "3" }),
+    );
+    expect((await sessions()).sessions).toHaveLength(1);
+    const after = (await told(ACCOUNTS.person)).slice(2);
+    expect(after).toMatchObject([
+      { subject: { title: "mona/scout was started", id }, settled: true },
+    ]);
+    expect(await told(ACCOUNTS.person)).toHaveLength(3);
   });
 
   it("says why to whoever wrote when it has nothing left of its budget", async () => {

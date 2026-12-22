@@ -806,6 +806,23 @@ function linkDownLine(
 }
 
 /**
+ * What `to` wrote or assigned was to start the agent, and couldn't: `line` says why, until it's started
+ * (OwedOps.owe). Nothing awaited since.
+ */
+function oweNotStarted(
+  context: Account.Context,
+  to: number,
+  line: Line,
+  now: number,
+): void {
+  OwedOps.owe(
+    context,
+    { to, as: "above", kind: "not-started", session: "", ...line },
+    now,
+  );
+}
+
+/**
  * Its stop was asked for and its runner never said it stopped, so it may still be working and
  * spending: whoever can act on it hears, found as tellUnheard finds them (at most 2). A courtesy: its
  * page says so too, so a failure is logged.
@@ -961,6 +978,7 @@ export {
   AGENTS_PAGE,
   makerHasLine,
   oweMaker,
+  oweNotStarted,
   tellMaker,
   tellPerson,
   leftLine,

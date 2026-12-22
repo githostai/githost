@@ -3357,6 +3357,9 @@ async function startByMod(
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
 }
 
+/** assignStart's refusal of whoever may not start the agent at all. */
+const NOT_THEIRS = "not-theirs";
+
 /**
  * POST /session/assign: someone assigned this agent an issue or a pull request (githost-mod-start's
  * assign-start; program#393 journey 4), and githost starts it as them with that as its goal, as a
@@ -3418,29 +3421,34 @@ async function startByAssign(
       return SessionSql.insertModStart(sql, entity.accountId, running, now);
     const why = assignWhy(error, entity.login);
     answer = { key: m.key, session: null, why };
-    if (entity.type === "Bot")
-      await TellingOps.tellAbout(
-        access,
-        entity,
-        m.by.id,
-        {
-          title:
-            entity.login +
-            " wasn't started on " +
-            m.repo.name +
-            "#" +
-            String(m.issue) +
-            ": " +
-            why,
-          url:
-            "/" +
-            m.repo.name +
-            (m.pull ? "/pull/" : "/issues/") +
-            String(m.issue),
-        },
-        "assign-refused",
-        now,
-      );
+    if (entity.type === "Bot") {
+      const line = {
+        title:
+          entity.login +
+          " wasn't started on " +
+          m.repo.name +
+          "#" +
+          String(m.issue) +
+          ": " +
+          why,
+        url:
+          "/" +
+          m.repo.name +
+          (m.pull ? "/pull/" : "/issues/") +
+          String(m.issue),
+      };
+      // Someone who can't start it has nothing to put right, and doesn't hear what becomes of it.
+      if (error.type === NOT_THEIRS)
+        await TellingOps.tellAbout(
+          access,
+          entity,
+          m.by.id,
+          line,
+          "assign-refused",
+          now,
+        );
+      else TellingOps.oweNotStarted(context, m.by.id, line, now);
+    }
   }
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
 }
@@ -3543,15 +3551,13 @@ async function startByMessage(
     const why = assignWhy(error, entity.login);
     answer = left(why);
     if (entity.type === "Bot")
-      await TellingOps.tellAbout(
-        access,
-        entity,
+      TellingOps.oweNotStarted(
+        context,
         m.by.id,
         {
           title: entity.login + " wasn't started by your message: " + why,
           url: agentPage(entity.login),
         },
-        "message-refused",
         now,
       );
   }
@@ -3642,14 +3648,17 @@ async function assignStart(
   const { entity } = context;
   const [by] = await StopOps.standingsOf(access, [m.by]);
   if (by === null || by === undefined)
-    throw refusedByAssign(
-      m.by.login +
+    throw new HttpError({
+      status: 403,
+      type: NOT_THEIRS,
+      message:
+        m.by.login +
         " can't start " +
         entity.login +
         (m.by.kind === "agent"
           ? ": it isn't in " + entity.login + "'s chain"
           : ": only its owner, an owner of its organization, or someone in its chain can"),
-    );
+    });
   // An assignment never lifts a stop, even from someone who may: lifting one is a deliberate start,
   // and an assignment is a side effect (githost#137).
   const mark = StopOps.markOf(context);
