@@ -181,7 +181,7 @@ export default async function walk(w: Walk): Promise<void> {
       `${name}: and the review form, with what's new`,
       (await line.count()) === 1 &&
         (await line
-          .locator("a", { hasText: "See what's new" })
+          .locator(".rf-pending a", { hasText: "See what's new" })
           .getAttribute("href")) === early,
     );
     const compared = await page.goto(new URL(early ?? "/", base).href);
