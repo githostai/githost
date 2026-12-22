@@ -122,8 +122,8 @@ const startPolicy: Queue.TypePolicy = {
     "Lost, an agent that has never run would leave what was written to it unread until somebody pressed Start. " +
     "Queued so that sending never waits on, or fails for, the start. Schedules its own retry; never throws.",
   cost: 1,
-  // A retry's own message is the queue's to count.
-  rows: { read: 0, written: 0 },
+  // Its own message, taken off the queue once it's done; a retry's is the queue's to count.
+  rows: { read: 1, written: 1 },
 };
 
 /** threads/start: one send to auth's queue, which answers a repeat as it did the first. */

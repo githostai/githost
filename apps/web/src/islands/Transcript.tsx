@@ -751,13 +751,27 @@ function StepView({ r, live }: { r: Step; live: boolean }) {
   );
 }
 
+/** What Claude Code answers a call that only started one: notes to the agent, with nothing in them for a person. */
+const ONLY_STARTED = "Async agent launched";
+
+/** What the subagent was asked, from the call's input as it's shown; "" where it doesn't say. */
+function askedOf(input: string): string {
+  const o: unknown = JSON.parse(input);
+  const prompt: unknown =
+    typeof o === "object" && o !== null ? Reflect.get(o, "prompt") : undefined;
+  return typeof prompt === "string" ? prompt : "";
+}
+
 /** A call that started a subagent: what that did, in place of the call's own words once it's here, which say the same. */
 function SubagentStep({ r, live }: { r: Tool; live: boolean }) {
   const [open, setOpen] = useState(false);
   const said = useSubagent(r.id, open);
   return (
     <PlainStep
-      r={r}
+      r={
+        r.result?.startsWith(ONLY_STARTED) === true ? { ...r, result: null } : r
+      }
+      asked={askedOf(r.input)}
       live={live}
       onOpen={setOpen}
       whole={typeof said === "object" && "rows" in said}
@@ -775,10 +789,13 @@ function PlainStep({
   live,
   onOpen,
   whole = false,
+  asked = "",
   children,
 }: {
   r: Step;
   live: boolean;
+  /** What it was asked, in words: shown in place of its input. */
+  asked?: string;
   onOpen?: (open: boolean) => void;
   /** What's in it says all its call and answer do. */
   whole?: boolean;
@@ -822,8 +839,12 @@ function PlainStep({
           {children}
           {!whole && (
             <>
-              <p className="tx-label">Input</p>
-              <pre className="tx-pre">{r.input}</pre>
+              <p className="tx-label">{asked === "" ? "Input" : "Asked to"}</p>
+              {asked === "" ? (
+                <pre className="tx-pre">{r.input}</pre>
+              ) : (
+                <Words text={asked} fold />
+              )}
             </>
           )}
           {r.pictures.length > 0 && (
