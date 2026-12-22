@@ -2,13 +2,22 @@
 // the creator's child records.
 import * as AccountOps from "../account/account-ops.ts";
 import type * as Account from "../account/account.ts";
+import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
+import { reasonOf } from "@githost/lib/reason";
 import type * as Agents from "../agents/agents.ts";
 import * as TreeOps from "./tree-ops.ts";
 
 /** POST /revoke: this account and the agents it made. */
-async function postRevoke(access: Account.ContextAccess): Promise<Response> {
-  return AccountOps.json(await TreeOps.revoke(access, Date.now()));
+async function postRevoke(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  // Only the account above, passing its own revoke down, says which act it's part of.
+  const above = TreeOps.isCascade(access)
+    ? Audit.parseCause(await request.json().catch(() => null))
+    : null;
+  return AccountOps.json(await TreeOps.revoke(access, Date.now(), above));
 }
 
 /** POST /restore: a revoked agent, that agent only, with a new token shown once. */
@@ -29,6 +38,9 @@ async function postRetire(
       type: "invalid",
       message: "reason: why, or null",
     });
+  // An administrator's is what the agent's owner is told too, where they gave no other.
+  const { admitted } = access;
+  if (typeof reason === "string") admitted.reason ??= reasonOf(reason);
   // Whether it was retired already, as the Account knows it: the directory hears a moment later.
   const answer: Agents.RetireAnswer = await TreeOps.retire(access, Date.now());
   return Response.json(answer, { status: 202 });

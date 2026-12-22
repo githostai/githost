@@ -48,7 +48,6 @@ function parseAct(v: unknown): SignInAct {
   return {
     ...cause,
     at: v["at"],
-    reason: isText(v["reason"]) ? v["reason"] : undefined,
     from:
       AccountOps.isRecord(from) && isText(from["why"])
         ? {

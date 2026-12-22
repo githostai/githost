@@ -82,7 +82,14 @@ function currentCause(sql: SqlStorage): Audit.Cause | null {
   if (row === undefined) return null;
   // Written by actAudited.
   const { act, by, admin, through } = JSON.parse(row.head) as Audit.Act;
-  return { act, by, admin, through };
+  const reason = admin ? (selectReason(sql, act) ?? undefined) : undefined;
+  return {
+    act,
+    by,
+    admin,
+    through,
+    ...(reason === undefined ? {} : { reason }),
+  };
 }
 
 /** Write an entry under the act in force; throws when there is none. */

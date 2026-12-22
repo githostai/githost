@@ -2,6 +2,7 @@
 // One function per route in routes.ts, each one subrequest. The caller passes the credential the
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
+import type * as Audit from "@githost/lib/audit";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
@@ -206,17 +207,18 @@ async function agentTree(
   return response.json<Agents.TreePage>();
 }
 
-/** `POST /revoke`: revoke this account and the agents it made. */
+/** `POST /revoke`: revoke this account and the agents it made. `above`: a cascade's, the act it's part of. */
 async function revokeAccount(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  above: Audit.Cause | null = null,
 ): Promise<Agents.Revoked> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/revoke",
-    null,
+    above === null ? null : { json: above },
   );
   return response.json<Agents.Revoked>();
 }

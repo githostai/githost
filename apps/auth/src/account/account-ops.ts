@@ -354,6 +354,7 @@ function recordStandInToken(
       now,
       admin: cause.admin,
       act: cause.act,
+      reason: cause.reason,
     },
     () => {
       AuditSql.entry(context.sql, {

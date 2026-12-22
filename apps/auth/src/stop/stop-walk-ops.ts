@@ -96,12 +96,20 @@ async function requireOver(
 }
 
 /** The act a press begins: what every agent it reaches writes is part of it. */
-function causeOf(access: Account.ContextAccess, admin: boolean): Audit.Cause {
-  const { caller } = access;
-  return Audit.causeOf(
+function causeOf(
+  access: Account.ContextAccess,
+  admin: boolean,
+  why?: string | undefined,
+): Audit.Cause {
+  const { caller, admitted } = access;
+  const cause = Audit.causeOf(
     caller.kind === "claims" ? caller.opened.claims : undefined,
     admin,
   );
+  const reason = admitted.reason ?? why;
+  return admin && reason !== undefined && reason !== ""
+    ? { ...cause, reason }
+    : cause;
 }
 
 /** Run a press's change at the top, in one transaction under its act. */
@@ -118,6 +126,7 @@ function pressed(
       now,
       admin: cause.admin,
       act: cause.act,
+      reason: cause.reason,
     },
     change,
   );
@@ -161,7 +170,7 @@ async function stopAll(
           : "This account is revoked",
     });
   const { accountId } = entity;
-  const cause = causeOf(access, by.admin === true);
+  const cause = causeOf(access, by.admin === true, why);
   const mark: Stop.Mark = { at: now, by, why };
   pressed(access, cause, now, () => {
     const held = WalkSql.select(sql, accountId);

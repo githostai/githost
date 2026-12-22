@@ -44,8 +44,23 @@ const ENTRIES_READ = 10;
 const usesLink = (e: Audit.Act): boolean =>
   e.from?.why === "sign-in-link" && e.from.act !== null;
 
-/** Queue the telling of each act among `entries` that needs one, in the transaction that wrote them. */
-function queue(
+const enqueue = (
+  { sql }: Pick<Tenant.Kept, "sql">,
+  act: string,
+  at: number,
+  now: number,
+): void =>
+  QueueSql.enqueue(
+    sql,
+    { type: "told/stepped-in", act, at, after: 0 } satisfies SteppedInMessage,
+    { priority: Queue.PRIORITY_IDLE, scheduled: now },
+  );
+
+/**
+ * Queue the telling of each act among the copies `entries` that needs one, in the transaction that kept them. One
+ * whose entries came before is told already: revoking somebody sends a copy from each agent they made.
+ */
+function queueCopies(
   context: Tenant.Kept,
   entries: readonly Audit.Entry[],
   now: number,
@@ -57,20 +72,20 @@ function queue(
       // What follows from an act elsewhere may be an act of its own: it's told as the one it came from.
       .map((e) => [usesLink(e) ? e.act : (e.from?.act ?? e.act), e.at]),
   );
-  for (const [act, at] of acts)
-    QueueSql.enqueue(
-      context.sql,
-      { type: "told/stepped-in", act, at, after: 0 } satisfies SteppedInMessage,
-      { priority: Queue.PRIORITY_IDLE, scheduled: now },
-    );
+  for (const [act, at] of acts) {
+    const here = entries.filter((e) => e.act === act).length;
+    if (AuditSql.entriesOf(context.sql, act, here + 1).length <= here)
+      enqueue(context, act, at, now);
+  }
 }
 
 /** Queue the telling of the act in force, where a site administrator makes it. Inside the act, after its change. */
 function queueOwn(context: Tenant.Kept, now: number): void {
-  const cause = AuditSql.currentCause(context.sql);
-  if (cause?.admin !== true) return;
+  const { sql } = context;
+  const cause = AuditSql.currentCause(sql);
   // An act that changed nothing wrote no entry, and there's nothing to tell.
-  queue(context, AuditSql.entriesOf(context.sql, cause.act, 1), now);
+  if (cause?.admin === true && AuditSql.entriesOf(sql, cause.act, 1).length > 0)
+    enqueue(context, cause.act, now, now);
 }
 
 /** What one line needs to say: what the entry names, as it's called. */
@@ -407,4 +422,4 @@ const steppedInPolicies: Queue.Policies<SteppedInMessage> = {
 };
 
 export type { SteppedInMessage as Message };
-export { lineOf, steppedInPolicies as policies, queue, queueOwn, tell };
+export { lineOf, steppedInPolicies as policies, queueCopies, queueOwn, tell };

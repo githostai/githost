@@ -3,6 +3,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0011 from "../../migrations/tree/0011-tables.sql";
+import migration0012 from "../../migrations/tree/0012-cascade-cause.sql";
 import handBack0001 from "../../migrations/hand-back/0001-unreached.sql";
 import handBack0002 from "../../migrations/hand-back/0002-above.sql";
 import handBack0003 from "../../migrations/hand-back/0003-retirer.sql";
@@ -12,6 +13,7 @@ import * as Agents from "../agents/agents.ts";
 /** The tree aspect's migrations, with its hand-back's, spread into the Domain's list. Append only. */
 const treeMigrations: readonly Migration[] = [
   { aspect: "tree", version: 11, name: "tables", sql: migration0011 },
+  { aspect: "tree", version: 12, name: "cascade-cause", sql: migration0012 },
   { aspect: "hand-back", version: 1, name: "unreached", sql: handBack0001 },
   { aspect: "hand-back", version: 2, name: "above", sql: handBack0002 },
   { aspect: "hand-back", version: 3, name: "retirer", sql: handBack0003 },
@@ -20,7 +22,7 @@ const treeMigrations: readonly Migration[] = [
 const STATE_COLUMNS =
   "listedDirty, markAt, cascadeAt, after, gen, reached, queued, attempt, " +
   "retirePhase, retireAfter, retireGen, reposCursor, moved, handed, revokedByAdmin, rechainAfter, rechainGen, " +
-  "narrowAfter, narrowGen, workPending, workAfter, workHanded";
+  "narrowAfter, narrowGen, workPending, workAfter, workHanded, cascadeCause";
 
 /** Where a retirement's hand-back stands. */
 type RetirePhase = "children" | "repos";
@@ -49,6 +51,7 @@ type StateRow = {
   workPending: number;
   workAfter: string | null;
   workHanded: number;
+  cascadeCause: string | null;
 };
 
 /** What a revocation still owes, here. */
@@ -87,6 +90,8 @@ interface TreeState {
   readonly workAfter: string | null;
   /** Assignments, review requests and pull requests handed back so far. */
   readonly workHanded: number;
+  /** The act whose revoke is going down to its children; null when none is, or it isn't known. */
+  readonly cascadeCause: Audit.Cause | null;
 }
 
 /** A cause as written here (JSON); null when there's none, or it can't be read. */
@@ -123,6 +128,7 @@ function fromRow(row: StateRow): TreeState {
     workAfter: row.workAfter,
     workHanded: row.workHanded,
     narrowGen: row.narrowGen,
+    cascadeCause: causeOf(row.cascadeCause),
   };
 }
 
@@ -289,16 +295,22 @@ function setHeard(sql: SqlStorage, creatorId: number, version: number): void {
 }
 
 /** A cascade starts at `at`, from the first child, unless one runs already. */
-function startCascade(sql: SqlStorage, at: number): TreeState {
+function startCascade(
+  sql: SqlStorage,
+  at: number,
+  cause: Audit.Cause | null,
+): TreeState {
   return fromRow(
     sql
       .exec<StateRow>(
         "UPDATE TreeState SET cascadeAt = coalesce(cascadeAt, ?), " +
           "after = CASE WHEN cascadeAt IS NULL THEN 0 ELSE after END, " +
-          "reached = CASE WHEN cascadeAt IS NULL THEN 0 ELSE reached END " +
+          "reached = CASE WHEN cascadeAt IS NULL THEN 0 ELSE reached END, " +
+          "cascadeCause = coalesce(?, cascadeCause) " +
           "WHERE id = 1 RETURNING " +
           STATE_COLUMNS,
         at,
+        cause === null ? null : JSON.stringify(cause),
       )
       .one(),
   );
@@ -336,8 +348,9 @@ function advanceCascade(
   return fromRow(
     sql
       .exec<StateRow>(
-        "UPDATE TreeState SET after = ?, reached = reached + ?, " +
-          "cascadeAt = CASE WHEN ? THEN cascadeAt ELSE NULL END WHERE id = 1 RETURNING " +
+        "UPDATE TreeState SET after = ?1, reached = reached + ?2, " +
+          "cascadeAt = CASE WHEN ?3 THEN cascadeAt ELSE NULL END, " +
+          "cascadeCause = CASE WHEN ?3 THEN cascadeCause ELSE NULL END WHERE id = 1 RETURNING " +
           STATE_COLUMNS,
         after,
         page.reached,

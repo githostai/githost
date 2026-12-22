@@ -97,7 +97,7 @@ function keep(access: Tenant.ContextAccess, body: Json, now: number): void {
     // An agent's wake hangs on these: a saved Claude secret starts those asleep for want of one (githost#744).
     ClaudeSavedOps.hear(context, origin, parsed);
     countItems(AuditSql.insertCopies(context.sql, origin, parsed, now));
-    SteppedInOps.queue(
+    SteppedInOps.queueCopies(
       context,
       // Each was written by an Audit act in the object it comes from.
       parsed.map((c) => JSON.parse(c.entry) as Audit.Entry),

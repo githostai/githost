@@ -6,15 +6,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import * as AuditActs from "../audit-acts.ts";
 import type * as Tenant from "../tenant.ts";
-
-/** What's going back, and to when: epoch ms, or null where a bookmark says it. */
-interface Restore {
-  readonly on: {
-    readonly kind: "repository" | "account" | "agent";
-    readonly id: number;
-  };
-  readonly to: number | null;
-}
+import type { Restore } from "./restores.ts";
 
 /** The body of `POST /audit/restores`. 400 for anything else. */
 function parse(body: Readonly<Record<string, unknown>>): Restore {
@@ -56,5 +48,4 @@ function asked(
   );
 }
 
-export type { Restore };
 export { asked, parse };

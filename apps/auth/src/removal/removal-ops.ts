@@ -342,6 +342,7 @@ function underCause(
       now,
       admin: cause.admin,
       act: cause.act,
+      reason: cause.reason,
     },
     change,
   );

@@ -538,7 +538,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /tree":
         return await AgentsDomain.getTree(access);
       case "POST /revoke":
-        return await TreeDomain.postRevoke(access);
+        return await TreeDomain.postRevoke(access, request);
       case "POST /restore":
         return await TreeDomain.postRestore(access);
       case "POST /retire":

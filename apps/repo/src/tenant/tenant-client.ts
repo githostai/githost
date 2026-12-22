@@ -15,7 +15,7 @@ import {
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
-import type * as RestoresOps from "./stepped-in/restores-ops.ts";
+import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
@@ -228,7 +228,7 @@ async function keepTenantAudit(
 async function noteTenantRestore(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  { on, to }: RestoresOps.Restore,
+  { on, to }: Restores.Restore,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/audit/restores", {
     kind: on.kind,

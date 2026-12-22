@@ -8,6 +8,7 @@
 // free text (what something is for) and secrets go nowhere.
 import type { AuditedCause } from "./causes.ts";
 import type { Claims, OpenedClaims } from "./claims.ts";
+import { reasonOf } from "./reason.ts";
 
 /** Who acted, as their seal has it. `account`: known by id alone (a service acting for someone). */
 interface AuditBy {
@@ -156,7 +157,10 @@ interface AuditAct {
 }
 
 /** An act as it goes with the work it causes in another object, whose entries carry it. */
-type AuditCause = Pick<AuditAct, "act" | "by" | "admin" | "through">;
+type AuditCause = Pick<AuditAct, "act" | "by" | "admin" | "through"> & {
+  /** Why, in a site administrator's words, for an act they make as one: kept beside its entries, never in them. */
+  readonly reason?: string | undefined;
+};
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -221,6 +225,9 @@ function parseCause(v: unknown): AuditCause | null {
     by: parseBy(v["by"]),
     admin: v["admin"] === true,
     through: parseThrough(v["through"]),
+    ...(typeof v["reason"] === "string"
+      ? { reason: reasonOf(v["reason"]) }
+      : {}),
   };
 }
 
@@ -498,7 +505,7 @@ interface Admitted {
   /** Nothing but administering the site let them in (githost#766). */
   onlyAsAdmin: boolean;
   /** Why they did it, in their words, as the front passed it on. */
-  readonly reason: string | undefined;
+  reason: string | undefined;
 }
 
 const NOBODY: AuditActor = { by: null, through: null, login: null };

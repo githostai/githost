@@ -213,7 +213,9 @@ function causedBy(
       login: null,
     },
     now,
-    ...(cause === null ? {} : { act: cause.act, admin: cause.admin }),
+    ...(cause === null
+      ? {}
+      : { act: cause.act, admin: cause.admin, reason: cause.reason }),
     from: { act: null, why },
     homes,
   };
