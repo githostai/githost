@@ -177,7 +177,7 @@ interface SessionModCause {
   readonly picker?: { readonly accountId: number; readonly login: string };
 }
 
-/** What a mod's start was answered, kept by its key: the session started, or why not. */
+/** What a mod's start was answered, kept by its key: the session started, why not, or both, when it had that one already. */
 interface SessionModStart {
   readonly key: string;
   readonly session: string | null;
@@ -1105,6 +1105,8 @@ type TranscriptCheck =
       readonly earlier?: boolean | undefined;
       /** The pictures its agent looks at there may go too (githost/githost#764). */
       readonly pictures?: boolean | undefined;
+      /** What its subagents do there may go too (githost/githost#612). */
+      readonly subagents?: boolean | undefined;
       readonly yes?: string | undefined;
     }
   | { readonly have: number }
@@ -1175,6 +1177,12 @@ type SubagentTaken =
 const SUBAGENT_STATE = "x-githost-subagent-state";
 /** Its 404's type where it may still come: the subagent hasn't finished. */
 const SUBAGENT_NOT_YET = "subagent-not-yet";
+/**
+ * Its 404's type where it stays on a person's computer, as their yes doesn't cover subagents: told apart for
+ * the person whose yes it is, who can change it.
+ */
+const SUBAGENT_NOT_CHOSEN = "subagent-not-chosen";
+const SUBAGENT_YOURS = "subagent-yours-to-choose";
 /** The type of the 404 for one that isn't kept, told only to who may read the conversation. */
 const SUBAGENT_NOT_KEPT = "no-subagent";
 
@@ -2030,6 +2038,8 @@ export {
   SUBAGENT_STATE,
   SUBAGENT_NOT_KEPT,
   SUBAGENT_NOT_YET,
+  SUBAGENT_NOT_CHOSEN,
+  SUBAGENT_YOURS,
   fromSessionRow as fromRow,
   goalKey,
   goalRepo,

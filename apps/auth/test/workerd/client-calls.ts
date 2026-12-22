@@ -316,8 +316,17 @@ const CALLS = {
       limit: 30,
     });
   },
-  "GET /tokens/:tokenId/line": (f: AnyFixture, sent: Sent[]) =>
-    CredentialClient.readTokenLine(account(f, sent), refOf(f), arg(f, 0)),
+  "GET /line": (f: AnyFixture, sent: Sent[]) =>
+    CredentialClient.readLine(account(f, sent), refOf(f), {
+      madeWithId: "t1",
+      webSession: null,
+    }),
+  "POST /session/line": (f: AnyFixture, sent: Sent[]) =>
+    CredentialClient.readSessionLine(account(f, sent), refOf(f)),
+  "POST /leaked/asked": (
+    f: Fixture<Credential.LeakedAsked, unknown>,
+    sent: Sent[],
+  ) => CredentialClient.askLeaked(account(f, sent), refOf(f), f.body),
   "POST /tokens/link-stands": (
     f: Fixture<Credential.LinkMadeBody, unknown>,
     sent: Sent[],
@@ -1589,6 +1598,13 @@ const CALLS = {
   "GET /service/signin/identities": (f: AnyFixture, sent: Sent[]) => {
     const access = service(f, sent);
     return ServiceClient.listIdentities(access);
+  },
+  "POST /service/signin/identities/:provider/:subject/keep": (
+    f: AnyFixture,
+    sent: Sent[],
+  ) => {
+    const access = service(f, sent);
+    return ServiceClient.keepIdentity(access, arg(f, 0), arg(f, 1));
   },
   "DELETE /service/signin/identities/:provider/:subject": (
     f: AnyFixture,

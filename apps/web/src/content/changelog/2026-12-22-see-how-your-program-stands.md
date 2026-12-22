@@ -1,8 +1,8 @@
 ---
 title: "See how your program stands"
 date: "2026-12-22"
-order: 7
-added: "2026-12-22T10:40:49Z"
+order: 2
+added: "2026-12-22T12:55:50Z"
 docs:
   label: "Come back to it"
   href: "/docs/program/start#come-back-to-it"

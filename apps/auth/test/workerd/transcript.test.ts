@@ -833,13 +833,18 @@ describe("deleting for good", () => {
     // Asked of someone other than its owner: never so for a person's agent, and nothing if it were.
     await inAgent((context) => {
       context.sql.exec("UPDATE Session SET runner = 'machine:0b5e2a4c'");
-      MachineSql.upsertSessionMachine(context.sql, ACCOUNTS.agent, {
-        session: "s1",
-        machineId: "0b5e2a4c",
-        name: "Studio",
-        transcripts: "githost",
-        askedId: ACCOUNTS.stranger,
-      });
+      MachineSql.upsertSessionMachine(
+        context.sql,
+        ACCOUNTS.agent,
+        {
+          session: "s1",
+          machineId: "0b5e2a4c",
+          name: "Studio",
+          transcripts: "githost",
+          askedId: ACCOUNTS.stranger,
+        },
+        false,
+      );
     });
     expect((await read(0, "stranger")).status).toBe(404);
     expect(
@@ -1248,13 +1253,18 @@ describe("each route's calls, within its row", () => {
     // The same session on a person's own machine, checked by its agent: its person's object is asked.
     await inAgent((context) => {
       context.sql.exec("UPDATE Session SET runner = 'machine:0b5e2a4c'");
-      MachineSql.upsertSessionMachine(context.sql, ACCOUNTS.agent, {
-        session: "s1",
-        machineId: "0b5e2a4c",
-        name: "Studio",
-        transcripts: "githost",
-        askedId: ACCOUNTS.person,
-      });
+      MachineSql.upsertSessionMachine(
+        context.sql,
+        ACCOUNTS.agent,
+        {
+          session: "s1",
+          machineId: "0b5e2a4c",
+          name: "Studio",
+          transcripts: "githost",
+          askedId: ACCOUNTS.person,
+        },
+        false,
+      );
     });
     const check = "PUT /transcripts/:session";
     const asked = await counted(await principalSeal("agent", "full"), (a) =>
