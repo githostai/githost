@@ -9,6 +9,21 @@ import * as Credential from "../src/credential/credential.ts";
 
 const SECRET = "A".repeat(43);
 
+void describe("mint", () => {
+  void it("starts a fine-grained personal token as GitHub's tools expect one, and a full one ghp_", () => {
+    const fine = Credential.mint("p", 101, false);
+    assert.match(fine, /^github_pat_[A-Za-z0-9_-]{43}\.1\.101$/);
+    assert.match(
+      Credential.mint("p", 101, true),
+      /^ghp_[A-Za-z0-9_-]{43}\.1\.101$/,
+    );
+    // Read back as the same kind: what it may do is its row's to say.
+    assert.equal(Credential.verifiable(fine)?.kind, "p");
+    // Only a personal token is ever fine-grained in its text: a session with limits keeps its start.
+    assert.match(Credential.mint("m", 101, false), /^ghm_/);
+  });
+});
+
 void describe("verifiable", () => {
   void it("takes personal, session, connector-access and agent-session tokens", () => {
     for (const prefix of ["ghp_", "github_pat_", "gho_", "ghu_", "gha_"]) {

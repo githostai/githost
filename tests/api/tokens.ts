@@ -58,7 +58,7 @@ export async function tokenChecks(h: Helpers) {
       const p = await mint({ permissions: { contents: "read" } });
       expect(
         // `.<version>.<account id>` follows the 43 characters (docs/api/auth.md).
-        /^ghp_[A-Za-z0-9_-]{43}\.\d+\./.test(p.token) &&
+        /^github_pat_[A-Za-z0-9_-]{43}\.\d+\./.test(p.token) &&
           p.token.endsWith(`.${tia.id}`),
         `personal ${p.token}`,
       );

@@ -80,10 +80,11 @@ const KIND_OF_LETTER: Readonly<Record<string, TokenKind>> = {
   m: "m",
 };
 /**
- * `github_pat_` is a fine-grained personal token's start, as on GitHub, whose tools read what a token is from it and
- * look for a classic token's scopes in one that starts `ghp_` (githost#789). Read before any is made with it, since
- * a deploy leaves the release before running for some minutes.
+ * A fine-grained personal token's start, as on GitHub, whose tools read what a token is from it and look for a
+ * classic token's scopes in one that starts `ghp_` (githost#789). One made before still starts `ghp_`, so what a
+ * token may do is always its row's to say.
  */
+const FINE_PREFIX = "github_pat_";
 const TOKEN_FORMAT =
   /^(?:gh([pourcanwbm])_|github_pat_)([A-Za-z0-9_-]{43})\.([1-9][0-9]{0,5})\.([1-9][0-9]{0,15})$/;
 
@@ -286,15 +287,16 @@ async function hashToken(token: string): Promise<string> {
   ).join("");
 }
 
-/** A new token's text for account `accountId`. */
-function mintToken(kind: TokenKind, accountId: number): string {
+/** A new token's text for account `accountId`; a personal one that isn't `full` starts as a fine-grained one. */
+function mintToken(kind: TokenKind, accountId: number, full = true): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const secret = btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");
   if (secret.length !== SECRET_LENGTH) throw new Error("token: secret length");
-  return PREFIX_OF_KIND[kind] + secret + "." + TOKEN_VERSION + "." + accountId;
+  const prefix = kind === "p" && !full ? FINE_PREFIX : PREFIX_OF_KIND[kind];
+  return prefix + secret + "." + TOKEN_VERSION + "." + accountId;
 }
 
 /** What `token` names, or undefined when it isn't one of this format's. */

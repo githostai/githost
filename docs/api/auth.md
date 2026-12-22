@@ -59,9 +59,11 @@ Creating one is refused and says why, in the caller's spelling:
 
 ### What a token looks like
 
-Tokens start as GitHub's do: `ghp_` (a session's `gho_`), 43 characters, then
-`.<version>.<account id>`, which routes the token to its account with no lookup. They're longer than
-GitHub's, so match on the prefix, not the length. A job's `GITHUB_TOKEN` starts `v2.` ([CI and workflows](../using/ci.md)): signed rather than stored, it acts as `github-actions`
+Tokens start as GitHub's do: `github_pat_` for a fine-grained one, `ghp_` for one with full access (a
+session's `gho_`). Then come 43 characters and `.<version>.<account id>`, which routes the token to its
+account with no lookup. So GitHub's own tools know a fine-grained token here for what it is. One made
+before they did may still start `ghp_`, and works as it did until it ends or is rotated: ask what a token may
+do, rather than reading it from the start. They're longer than GitHub's classic ones, so match on the start, not the length. A job's `GITHUB_TOKEN` starts `v2.` ([CI and workflows](../using/ci.md)): signed rather than stored, it acts as `github-actions`
 with the write role on its own repository only, capped by the job's `permissions:`. Its calls are rate-limited per job, 1,000 an hour ([Rate limits](rate-limits.md)). It is
 accepted as Bearer, `token`, or Basic with any username, and refused (401) once the job has
 finished. On account endpoints such as `/user` it is refused.
