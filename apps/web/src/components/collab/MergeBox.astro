@@ -481,6 +481,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   :global([data-live-past]) .mb-past { display: inline; } /* global: the page marks its own part */
   :global([data-live-past]) .mb-open .mb-head { --tone: var(--fg-muted); --tint: var(--bg-subtle); } /* global: the page marks its own part */
   .mb-open .mb-title { font-size: var(--text-lg); letter-spacing: -0.014em; color: var(--fg-default); }
+  :global([data-live-past]) .mb-open .mb-title { display: block; } /* global: the page marks its own part; one run of words, that wraps as one */
   .mb-sub { color: var(--fg-muted); font-size: var(--text-sm); }
   .mb-open > .mb-checks { padding: var(--space-inline) 0; gap: 0; }
   .mb-open > .mb-checks > li { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-parts); align-items: start; padding: var(--space-inline) var(--pad-inline); }
