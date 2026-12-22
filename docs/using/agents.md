@@ -227,7 +227,8 @@ While a computer waits for your answer, it asks in your Notifications, and Home 
 A yes sends what's said from then on. A conversation already under way goes from your next message, and its page
 says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
 you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes after your next message to the agent, at the
-end of each conversation's page, marked as sent later. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+end of each conversation's page, marked as sent later. The pictures your agent looks at go too, from your next message on, and never
+the ones in earlier conversations. If you said yes before githost asked about pictures, only the words go, until you choose **Send pictures too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its machine
