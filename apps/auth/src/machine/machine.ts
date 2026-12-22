@@ -28,6 +28,8 @@ type MachineVal = {
    * before the question named them. Always false with another answer.
    */
   readonly pictures: boolean;
+  /** With `githost`: what its subagents do goes too (githost/githost#612), as `pictures` does. */
+  readonly subagents: boolean;
   readonly askedAt: number;
   readonly answeredAt: number | null;
 };
@@ -70,6 +72,8 @@ interface MachineBegun {
   readonly earlier: boolean;
   /** With `githost`: the pictures looked at from here on may go too (MachineVal's). */
   readonly pictures: boolean;
+  /** With `githost`: what subagents started from here on do may go too (MachineVal's). */
+  readonly subagents: boolean;
   /** With `githost`: which yes it is (MachineAsked's), for the plugin to name with what it sends. */
   readonly yes: string | undefined;
   /** The live run for this conversation was found, or its own run taken back, not started. */
@@ -98,9 +102,11 @@ interface MachineAsked {
   readonly earlier: boolean;
   /** MachineVal's. */
   readonly pictures: boolean;
+  /** MachineVal's. */
+  readonly subagents: boolean;
   /**
    * With `githost`: which yes this is. It stays the same for as long as that yes stands, and any other
-   * answer in between makes the next yes another (githost/githost#657), as taking pictures back does.
+   * answer in between makes the next yes another (githost/githost#657), as taking back pictures or subagents does.
    * Undefined with another answer.
    */
   readonly yes: string | undefined;
@@ -113,6 +119,8 @@ interface MachineAnswerBody {
   readonly earlier: boolean;
   /** With `githost`: also send the pictures looked at from now on (MachineVal's). Absent is false. */
   readonly pictures: boolean;
+  /** With `githost`: also send what subagents started from now on do (MachineVal's). Absent is false. */
+  readonly subagents: boolean;
 }
 
 /**
@@ -129,6 +137,8 @@ type MachineChoice = {
   readonly earlier: boolean;
   /** With a `githost` choice: the pictures it looks at there go too (MachineVal's). */
   readonly pictures: boolean;
+  /** With a `githost` choice: what its subagents do there goes too (MachineVal's). */
+  readonly subagents: boolean;
 };
 
 /** GET /machine-choices, at an agent's object: the machines the caller answers for there. */
@@ -143,6 +153,8 @@ interface MachineChoiceBody {
   readonly earlier: boolean;
   /** With `githost`: also send the pictures looked at from now on (MachineVal's). Absent is false. */
   readonly pictures: boolean;
+  /** With `githost`: also send what subagents started from now on do (MachineVal's). Absent is false. */
+  readonly subagents: boolean;
 }
 
 /** GET /machines: the person's machines, those still waiting for their answer first. */

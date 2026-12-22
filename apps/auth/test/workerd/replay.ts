@@ -671,7 +671,7 @@ async function makeWorld(f: AnyFixture): Promise<void> {
       AgentsSql.markMade(state.storage.sql, ACCOUNTS.agent);
     });
   // A token a fixture's path names exists in the account it calls.
-  const named = /^\/tokens\/([^/]+)/.exec(f.path)?.[1];
+  const named = /^\/(?:tokens\/|line\?token=)([^/&]+)/.exec(f.path)?.[1];
   if (named !== undefined && f.account !== null)
     await storeToken(f.account, "p", {
       full: true,

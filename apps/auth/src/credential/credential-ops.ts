@@ -45,6 +45,8 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Codespace from "../codespace/codespace.ts";
+import * as LineageOps from "../lineage/lineage-ops.ts";
+import * as LineageSql from "../lineage/lineage-sql.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialSql from "./credential-sql.ts";
 import * as WebSessionsOps from "./web-sessions-ops.ts";
@@ -240,7 +242,8 @@ function credentialOf(
       ...madeSignedIn(token),
       ...viaOf(context, token),
     };
-  if (token.openedBy === null) return { kind: "signed-in" };
+  if (token.openedBy === null)
+    return { kind: "signed-in", webSession: token.tokenId };
   const opener = CredentialSql.select(context.sql, {
     accountId: token.accountId,
     tokenId: token.openedBy,
@@ -251,6 +254,7 @@ function credentialOf(
     expiresAt: opener === undefined ? token.expiresAt : opener.expiresAt,
     ...(opener === undefined ? {} : madeSignedIn(opener)),
     opened: true,
+    webSession: token.tokenId,
     ...(opener === undefined ? {} : viaOf(context, opener)),
   };
 }
@@ -1960,6 +1964,8 @@ interface CredentialGiver {
   readonly origin: Credential.Origin | null;
   /** The token they presented, by id, when it's a token (Credential.Val's madeWithId). */
   readonly madeWithId: string | null;
+  /** The browser they made it in, by its session's id at this account, for a leak to follow (lineage-ops.ts). Undefined: none, or not said. */
+  readonly webSession?: string | null | undefined;
   readonly end: number | null;
   /** Who the audit log says made or ended a personal token (AccountOps.actorOf). */
   readonly actor: Audit.Actor;
@@ -1998,10 +2004,45 @@ function isEnded(
   return ConnectorOps.makerEnded(context, tokenId, now);
 }
 
+/**
+ * What's about to be kept outside this account of what made something here: the token or connection `tokenId`
+ * and its line, and in `from` the browser `webSession` and whatever else only a leak follows.
+ */
+function lineFor(
+  context: Account.Context,
+  tokenId: string | null,
+  webSession: string | null,
+): Credential.TokenLine {
+  const { accountId } = context.entity;
+  const tokens =
+    tokenId === null
+      ? []
+      : CredentialSql.selectLine(context.sql, { accountId, tokenId });
+  const held = new Set(tokens);
+  return {
+    tokens,
+    from: LineageOps.lineOf(context, {
+      webSession,
+      madeWithId: tokenId,
+    }).filter((id) => !held.has(id)),
+  };
+}
+
+/** lineFor a person's web session, on its own text. */
+async function sessionLine(
+  context: Account.Context,
+  credential: string,
+  now: number,
+): Promise<Credential.TokenLine> {
+  const session = await liveToken(context, credential, now);
+  if (session.kind !== "s") throw badCredentials();
+  return lineFor(context, session.openedBy, session.tokenId);
+}
+
 /** POST /tokens/link-stands's body: 422 when malformed. */
 function parseLinkMade(body: unknown): Credential.LinkMadeBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { madeAt, tokens } = body;
+  const { madeAt, tokens, from } = body;
   if (typeof madeAt !== "number" || !Number.isSafeInteger(madeAt))
     throw invalid("madeAt: a time");
   if (
@@ -2010,7 +2051,15 @@ function parseLinkMade(body: unknown): Credential.LinkMadeBody {
     !tokens.every((id) => typeof id === "string")
   )
     throw invalid("tokens: a token's line");
-  return { madeAt, tokens };
+  // Absent from an auth that didn't say (upgrading).
+  const above: unknown = from ?? [];
+  if (
+    !Array.isArray(above) ||
+    above.length > CredentialSql.LINE_MAX ||
+    !above.every((id) => typeof id === "string")
+  )
+    throw invalid("from: ids");
+  return { madeAt, tokens, from: above.map(String) };
 }
 
 /**
@@ -2022,7 +2071,7 @@ function parseLinkMade(body: unknown): Credential.LinkMadeBody {
  */
 function linkStands(
   context: Account.Context,
-  { madeAt, tokens }: Credential.LinkMadeBody,
+  { madeAt, tokens, from }: Credential.LinkMadeBody,
 ): boolean {
   const { sql, entity } = context;
   if (
@@ -2033,6 +2082,8 @@ function linkStands(
     return false;
   const signedOut = CodespaceSql.selectSignedOut(sql);
   if (signedOut !== undefined && madeAt <= signedOut) return false;
+  // Or something it came from by way of a browser leaked, which no ordinary revoke follows.
+  if (LineageSql.selectLeaked(sql, from).size > 0) return false;
   return tokens.every((tokenId) => {
     const made =
       CredentialSql.select(sql, { accountId: entity.accountId, tokenId }) ??
@@ -2106,6 +2157,9 @@ function giverOf(
     madeBy: principal?.id ?? null,
     madeWith: credential?.kind ?? null,
     madeWithId: madeWithIdOf(credential),
+    webSession: AccountOps.isSelf(access)
+      ? LineageOps.webSessionOf(credential)
+      : null,
     origin:
       credential?.kind === "token" && AccountOps.isSelf(access)
         ? originOf(access.context, credential.id)
@@ -2169,8 +2223,9 @@ interface CredentialFresh {
 async function fresh(
   context: Account.Context,
   kind: Credential.StoredKind,
+  full: boolean,
 ): Promise<CredentialFresh> {
-  const text = Credential.mint(kind, context.entity.accountId);
+  const text = Credential.mint(kind, context.entity.accountId, full);
   return { text, hash: await Credential.hash(text) };
 }
 
@@ -2185,7 +2240,7 @@ async function mint(
   now: number,
   standing: () => void = () => {},
 ): Promise<CredentialMinted> {
-  const next = await fresh(context, params.kind);
+  const next = await fresh(context, params.kind, params.full);
   standing();
   return store(context, params, next, now);
 }
@@ -2255,8 +2310,16 @@ function store(
           ? {}
           : { lastUsedAt: params.lastUsedAt }),
       });
-      if (params.signedInAs !== undefined)
+      if (params.signedInAs !== undefined) {
         CredentialSql.noteSignIn(sql, made, params.signedInAs);
+        const line = params.signedInAs.method?.line ?? [];
+        LineageSql.insertMadeFrom(sql, made.tokenId, line);
+      }
+      if (made.kind === "p" && made.madeBy === entity.accountId)
+        LineageOps.keep(context, made.tokenId, {
+          webSession: params.webSession ?? null,
+          madeWithId: made.madeWithId,
+        });
       if (made.kind === "s")
         AuditSql.entry(sql, {
           what: "sign-in",
@@ -2303,6 +2366,7 @@ async function createToken(
       madeBy: by.madeBy,
       madeWith: by.madeWith,
       madeWithId: by.madeWithId,
+      webSession: by.webSession,
       origin: by.origin,
       ownHands,
       expiresAt: expiryAt(context, body, now, by.end),
@@ -2376,6 +2440,7 @@ async function createDeviceToken(
       madeBy: context.entity.accountId,
       madeWith: session.openedBy === null ? "signed-in" : "token",
       madeWithId: session.openedBy,
+      webSession: session.tokenId,
       origin: null,
       end,
       actor: AuditActs.selfActor(context.entity),
@@ -2427,6 +2492,7 @@ async function createFullToken(
           ? "signed-in"
           : "token",
       madeWithId: session.kind === "p" ? session.tokenId : session.openedBy,
+      webSession: session.kind === "s" ? session.tokenId : null,
       origin: null,
       end: endOfText(context, session),
       actor: AuditActs.selfActor(context.entity),
@@ -2546,6 +2612,8 @@ async function openSession(
   now: number,
   actor: Audit.Actor = AuditActs.selfActor(context.entity),
   link = false,
+  /** Asked with the insert, nothing between: what else must hold. */
+  standing?: () => void,
 ): Promise<Credential.SessionOpened> {
   const expiresAt = Math.min(
     now + Credential.SESSION_MS,
@@ -2575,6 +2643,7 @@ async function openSession(
       signedInAs,
     },
     now,
+    standing,
   );
   return {
     session: minted.token,
@@ -2879,6 +2948,7 @@ async function rotateToken(
       madeBy: by.madeBy,
       madeWith: by.madeWith,
       madeWithId: makerAfter(context, old, by),
+      webSession: by.webSession,
       origin: by.origin,
       name: old.name,
       ownHands: old.ownHands,
@@ -2916,6 +2986,7 @@ async function rotateToken(
       tokenId,
       minted.val.tokenId,
     );
+    LineageSql.replaceMadeFrom(context.sql, tokenId, minted.val.tokenId);
   });
   const sessions = CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
   scheduleAfterChange(context);
@@ -3109,7 +3180,11 @@ async function replaceTokens(
   by: CredentialGiver,
   now: number,
 ): Promise<{ created: Credential.TokenCreated; bumped: boolean }> {
-  const next = await fresh(context, "p");
+  const next = await fresh(
+    context,
+    REPLACEMENT_TOKEN.kind,
+    REPLACEMENT_TOKEN.full,
+  );
   return AuditActs.act(context, { actor: by.actor, now }, () => {
     // Every token of the account ends, so what any of them made ends too: nothing is left to move to
     // the new one, as rotation moves what its old token made.
@@ -3323,6 +3398,8 @@ export {
   parseIssueBody,
   earlier,
   endGivenBy,
+  lineFor,
+  sessionLine,
   linkStands,
   parseLinkMade,
   endOf,
@@ -3343,6 +3420,8 @@ export {
   revokeToken,
   revokeMadeBy,
   endConnection,
+  endWithTokens,
+  scheduleAfterChange,
   madeWithIdOf,
   madeWithEndStep,
   rotateToken,
