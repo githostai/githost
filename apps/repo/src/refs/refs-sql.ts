@@ -720,12 +720,72 @@ function selectRefLog(sql: SqlStorage, q: Refs.LogQuery): Repo.RefUpdate[] {
               q.limit,
               q.skip ?? 0,
             );
-  const page = rows.toArray();
+  return withActs(sql, rows.toArray());
+}
+
+function withActs(
+  sql: SqlStorage,
+  page: readonly RefLogRow[],
+): Repo.RefUpdate[] {
   const acts = ActsSql.selectMany(
     sql,
     page.map((r) => r.act),
   );
   return page.map((r) => fromRefLogRow(r, acts));
+}
+
+/** A row's move (Refs.Move). */
+const MOVE =
+  "CASE WHEN trim(l.old, '0') = '' THEN 'branch_creation' WHEN trim(l.new, '0') = '' THEN 'branch_deletion' " +
+  "WHEN l.reason = 'merge' THEN 'pr_merge' WHEN l.reason = 'queue' THEN 'merge_queue_merge' " +
+  "WHEN l.replaced = 1 THEN 'force_push' ELSE 'push' END";
+
+/** The most rows of the log a filtered page looks through. */
+const LOG_WINDOW = 1000;
+
+/**
+ * A page of what one account did, of one kind of move, or since a time, newest first. No index holds
+ * these, so it looks through LOG_WINDOW rows at most: a page can be short, and `next` goes on below the
+ * last row looked at (null once the log, or the time, is through).
+ */
+function selectFilteredLog(
+  sql: SqlStorage,
+  q: Refs.FilteredLogQuery,
+): { readonly items: Repo.RefUpdate[]; readonly next: number | null } {
+  const window =
+    "SELECT * FROM ref_log WHERE seq < ?1" +
+    (q.ref === undefined ? "" : " AND ref = ?2") +
+    " ORDER BY seq DESC LIMIT ?3";
+  const before = q.before ?? Number.MAX_SAFE_INTEGER;
+  const rows = sql
+    .exec<RefLogRow>(
+      `SELECT ${LOG_COLUMNS} FROM (${window}) l WHERE (?4 IS NULL OR l.agent_id = ?4) ` +
+        `AND (?5 IS NULL OR ${MOVE} = ?5) AND l.at >= ?6 ORDER BY l.seq DESC LIMIT ?7 OFFSET ?8`,
+      before,
+      q.ref ?? null,
+      LOG_WINDOW,
+      q.actorId ?? null,
+      q.move ?? null,
+      q.since ?? 0,
+      q.limit,
+      q.skip,
+    )
+    .toArray();
+  const items = withActs(sql, rows);
+  const last = rows.at(-1);
+  if (rows.length === q.limit && last !== undefined)
+    return { items, next: last.seq };
+  const walked = sql
+    .exec<{ n: number; low: number | null; at: number | null }>(
+      `SELECT COUNT(*) AS n, MIN(seq) AS low, MIN(at) AS at FROM (${window})`,
+      before,
+      q.ref ?? null,
+      LOG_WINDOW,
+    )
+    .one();
+  const more = walked.n === LOG_WINDOW && (walked.at ?? 0) >= (q.since ?? 0);
+  if (more && q.skip > 0) throw pastCounting();
+  return { items, next: more ? walked.low : null };
 }
 
 /**
@@ -1024,14 +1084,14 @@ function selectKeptMany(sql: SqlStorage, q: Refs.KeptQuery): Refs.KeptVal[] {
           `SELECT ${KEPT_COLUMNS} FROM ${KEPT_FROM} WHERE k.seq < ? ORDER BY k.seq DESC LIMIT ? OFFSET ?`,
           before,
           q.limit,
-          q.skip ?? 0,
+          q.skip,
         )
       : sql.exec<KeptRow>(
           `SELECT ${KEPT_COLUMNS} FROM ${KEPT_FROM} WHERE k.ref = ? AND k.seq < ? ORDER BY k.seq DESC LIMIT ? OFFSET ?`,
           q.ref,
           before,
           q.limit,
-          q.skip ?? 0,
+          q.skip,
         );
   return rows.toArray().map((r) => fromKeptRow(sql, r));
 }
@@ -1568,6 +1628,8 @@ export {
   selectLastTip,
   selectTipBefore,
   selectRefLog as selectLog,
+  selectFilteredLog,
+  LOG_WINDOW,
   selectAcceptanceLog,
   lastLogSeq,
   lastMover,

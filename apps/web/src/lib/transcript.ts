@@ -931,3 +931,24 @@ export function placeActs<A extends { readonly at: number }>(
   if (last !== null && !more) while (i < sorted.length) put(sorted[i++]!);
   return { first, after };
 }
+
+/** How long after a session ended its computer may still be sending the last of it. */
+const LAST_SENT_MS = 10 * 60_000;
+
+/**
+ * What a page read to its end says of a session that's over. `complete`: its computer closed the transcript, so
+ * this is all of it. Never closed, its last words may be nowhere but on that computer (githost/githost#858).
+ */
+export function endedWords(
+  complete: boolean,
+  endedAt: number | null,
+  part: boolean,
+  now: number,
+): string {
+  const over = "The session has ended.";
+  if (complete)
+    return `${over} ${part ? "That's the end of it." : "This is all of it."}`;
+  return endedAt !== null && now - endedAt > LAST_SENT_MS
+    ? `${over} The end of the conversation may not have reached githost.`
+    : over;
+}

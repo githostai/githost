@@ -30,6 +30,7 @@ const start = {
     harness: "claude-code",
     place: null,
     retiredWork: null,
+    deletedWith: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -137,6 +138,7 @@ const sessionById = {
     harness: "claude-code",
     place: null,
     retiredWork: null,
+    deletedWith: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -717,8 +719,9 @@ const usage = {
       exhaustedAt: null,
     },
     lowered: null,
+    ended: false,
   },
-  match: ["budget", "lowered"],
+  match: ["budget", "lowered", "ended"],
 } satisfies Fixture<Session.UsageBody, Session.UsageRecorded>;
 
 const usageGoals = {

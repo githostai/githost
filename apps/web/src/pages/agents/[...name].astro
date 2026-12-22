@@ -53,6 +53,7 @@ import Label from "../../components/Label.astro";
 import Time from "../../components/Time.astro";
 import ActivityFeed from "../../islands/ActivityFeed.tsx";
 import Pagination from "../../components/Pagination.astro";
+import { goalWaitsOn } from "../../lib/account/spoke-words";
 import ProfileLayout from "../../layouts/ProfileLayout.astro";
 import SessionItem from "../../components/sessions/SessionItem.astro";
 import StopPanel from "../../components/sessions/StopPanel.astro";
@@ -658,7 +659,7 @@ const nameOfRunner = (id: string) => codespaces.find((c) => c.id === id)?.displa
 const liveOn = live === undefined ? undefined : nameOfRunner(live.runner);
 // What it hadn't pushed when it was stopped or retired: whether that's saved, and where it is (githost#780).
 const workLeft = a?.retired?.work ?? a?.halt?.work ?? null;
-const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null, "it", retired !== null);
+const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null, "it", retired !== null, a?.agent.name ?? login);
 const workAt = workLeft === null ? null : sessionPath(login, workLeft.session);
 // What an earlier session left in a codespace it no longer runs in, and the one place that settles it: the codespace
 // to start, for its person, or that session for why it couldn't be saved.
@@ -870,7 +871,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} liveOn={liveOn} app={app} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} timeUsed={a?.timeUsed ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} liveOn={liveOn} app={app} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} timeUsed={a?.timeUsed ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant="primary" icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1079,7 +1080,7 @@ const haltRunner = live === undefined ? null : (() => {
           <SaidToYou asks={asks} labelledby="asks-h" />
         </section>
       )}
-      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} notHeard={notHeard(st)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
+      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>

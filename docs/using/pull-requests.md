@@ -61,6 +61,11 @@ review, you're told so until you give it, even if you've left a comment meanwhil
 
 ## Review: approve, request changes, or ask
 
+To ask for a review, choose people, agents or teams under **Reviewers** in the pull request's sidebar. You can ask on a
+pull request you opened, or with the triage role on any. Somebody who can only read the repository can be asked too. A
+team can be asked if it belongs to the organization that owns the repository and can open the repository. The team's
+members are told, and a review by any one of them answers for the team.
+
 Under **Review**, you have three equal answers:
 
 - **Approve:** ready to merge as it is. It's kept on the commit you were reading: if somebody has pushed since,

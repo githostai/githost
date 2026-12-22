@@ -2060,6 +2060,9 @@ async function pullTenantFeed(
           repoId: q.repoId,
           actorId: q.actorId,
           ...(q.narrow === null ? {} : ReviewsNarrow.narrowParams(q.narrow)),
+          ...(q.repos === undefined
+            ? {}
+            : DirectoryNarrow.reposParams(q.repos)),
           ...(q.search === undefined
             ? {}
             : DirectoryNarrow.searchParams(q.search)),

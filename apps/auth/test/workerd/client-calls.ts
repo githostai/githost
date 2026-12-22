@@ -1042,7 +1042,7 @@ const CALLS = {
     sent: Sent[],
   ) => MachineClient.beginOnMachine(account(f, sent), refOf(f), f.body),
   "POST /session/machine/back": (
-    f: Fixture<Machine.BeginBody, unknown>,
+    f: Fixture<Machine.BackBody, unknown>,
     sent: Sent[],
   ) => MachineClient.backOnMachine(account(f, sent), refOf(f), f.body),
   "POST /session/machine/end": (
