@@ -134,8 +134,8 @@ function sentAgain(
     fields: { sent_before: unknown ? {} : { same } },
     words:
       same || unknown
-      ? " (it had been posted the first time, so nothing was posted now)"
-      : " (the first time, with other words, which stand: edit it to change them)",
+        ? " (it had been posted the first time, so nothing was posted now)"
+        : " (the first time, with other words, which stand: edit it to change them)",
   };
 }
 
