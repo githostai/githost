@@ -43,6 +43,7 @@ async function ask(
   ownerId: number,
   repos: readonly number[],
   agentId: number | null,
+  making: boolean,
 ): ReturnType<typeof TenantClient.giveNamed> {
   const { env } = access.context;
   const token = await signService({
@@ -55,7 +56,7 @@ async function ask(
   return await TenantClient.giveNamed(
     { TenantDomain: env.TenantDomain, token },
     { tenantId: ownerId },
-    { repos, role: named.role, agentId },
+    { repos, role: named.role, agentId, making },
   );
 }
 
@@ -248,7 +249,7 @@ async function checkNamed(
   const checking = { seal: ownSeal(caller), role };
   const answers = await Promise.all(
     [...byOwner].map(([ownerId, theirs]) =>
-      ask(access, checking, ownerId, theirs, null),
+      ask(access, checking, ownerId, theirs, null, false),
     ),
   );
   const why = new Map(
@@ -279,7 +280,7 @@ async function checkNamed(
 }
 
 /**
- * Give the agent just made what its person named, and answer the rest: those it only takes part in, and those
+ * Give the agent what its person named, as it's made (`making`, which tells it nothing) or since, and answer the rest: those it only takes part in, and those
  * it wasn't given after all, since their standing changed after the check or an owner's Tenant didn't answer.
  * The agent stands either way, so nothing here throws: its person is told which.
  */
@@ -287,11 +288,19 @@ async function giveNamed(
   access: Account.ContextAccess,
   named: Named,
   agentId: number,
+  making: boolean,
 ): Promise<Left> {
   const left = await Promise.all(
     [...named.byOwner].map(async ([ownerId, repos]): Promise<Left> => {
       try {
-        const answer = await ask(access, named, ownerId, repos, agentId);
+        const answer = await ask(
+          access,
+          named,
+          ownerId,
+          repos,
+          agentId,
+          making,
+        );
         const open = new Set(answer.open);
         const refused = answer.refused.map((r) => r.repoId);
         return {

@@ -198,10 +198,14 @@ function startOf(body: Record<string, unknown>): Codespaces.StartQuery {
   const agentId = body["agentId"];
   if (agentId !== undefined && agentId !== null && !isId(agentId))
     invalid("agentId is an agent's id, or null");
+  const person = body["person"];
+  if (person !== undefined && person !== true)
+    invalid("person is true, or left out");
   return {
     repoId: repoId as number | null,
     private: body["private"] === true,
     agentId: (agentId as number | null | undefined) ?? null,
+    ...(person === true ? { person } : {}),
   };
 }
 

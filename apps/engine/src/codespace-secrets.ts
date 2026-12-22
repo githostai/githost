@@ -1,4 +1,4 @@
-// The codespace secrets an agent's container starts with (the wiki's Secrets-variables-and-the-instance):
+// The codespace secrets an agent's container, or a person's own codespace, starts with (the wiki's Secrets-variables-and-the-instance):
 // asked of api's POST /api/runner/secrets as the container's runner (agent-githost.ts callAs: the engine's
 // claim for this container alone), opened here with KEYS_PRIVATE_KEYS, and put in the start's environment.
 //
@@ -122,7 +122,7 @@ function entriesOf(answer: unknown): {
 /** The secrets of the start, opened. */
 async function forStart(
   githost: AgentGithost.Githost,
-  of: AgentGithost.Of,
+  of: AgentGithost.MachineOf,
   opens: string | undefined,
 ): Promise<StartSecrets> {
   if (opens === undefined || opens.trim() === "") return NONE;
@@ -193,9 +193,9 @@ async function forStart(
   }
   if (left.length > 0)
     console.log(
-      "codespace-secrets: left out of agent " +
-        String(of.agentId) +
-        "'s start: " +
+      "codespace-secrets: left out of the start of " +
+        JSON.stringify(AgentGithost.saidOf(of)) +
+        ": " +
         left.join(" "),
     );
   const secretNames = Object.keys(env).sort();
@@ -230,5 +230,41 @@ function besides(
   return { ...env, GITHOST_SECRET_ENV: names.join(" ") };
 }
 
+/**
+ * What a person's own codespace starts with: a stand-in is named as a secret too, since githostd passes
+ * GITHOST_PASS_ENV on to every agent's session there, and these are its person's alone. `trust` goes to all.
+ */
+function ofPerson(
+  secrets: StartSecrets,
+  heldBack: AgentKeys.AgentKeys,
+): {
+  readonly env: Readonly<Record<string, string>>;
+  readonly trust: Readonly<Record<string, string>>;
+} {
+  const all = Object.entries(heldBack.env);
+  const standIns = all.filter(([name]) => !(name in AgentKeys.TRUST_ENV));
+  const names = [...secrets.secretNames, ...standIns.map(([name]) => name)];
+  return {
+    env:
+      names.length === 0
+        ? {}
+        : {
+            ...secrets.env,
+            ...Object.fromEntries(standIns),
+            GITHOST_SECRET_ENV: names.sort().join(" "),
+          },
+    trust: Object.fromEntries(
+      all.filter(([name]) => name in AgentKeys.TRUST_ENV),
+    ),
+  };
+}
+
 export type { StartSecrets };
-export { NONE, NOT_UNDER_REMOTE_CONTROL, besides, boxContext, forStart };
+export {
+  NONE,
+  NOT_UNDER_REMOTE_CONTROL,
+  ofPerson,
+  besides,
+  boxContext,
+  forStart,
+};
