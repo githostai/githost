@@ -38,6 +38,14 @@ export interface StandIn {
   readonly unpushed: boolean;
 }
 
+/** The README people wrote to be read first, among a folder's entries. */
+export const readmeOf = (
+  entries: readonly MachineEntry[] | undefined,
+): string | undefined =>
+  entries?.find(
+    (e) => e.type === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name),
+  )?.name;
+
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];

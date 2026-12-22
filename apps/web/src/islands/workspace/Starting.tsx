@@ -13,6 +13,7 @@ import {
 } from "react";
 import { keepOpen, keptOpen, unsavedIn } from "../../lib/workspace/unsaved";
 import {
+  readmeOf,
   type MachineListing,
   type StandIn,
   type Whose,
@@ -151,6 +152,19 @@ export default function Starting(props: Props): ReactNode {
   useEffect(() => {
     if (on !== undefined && !texts.has(on)) void read(on);
   }, [on, texts, read]);
+
+  // Beside the files there's room to read one, so its README opens by itself when nothing was open. It isn't kept as
+  // theirs: they didn't open it.
+  const readme = readmeOf(listings.get("")?.entries);
+  useEffect(() => {
+    if (readme === undefined || narrow()) return;
+    if (
+      (keptOpen(sessionStorage, whoseKey(whose), login)?.paths ?? []).length > 0
+    )
+      return;
+    setTabs((t) => (t.length === 0 ? [readme] : t));
+    setOn((o) => o ?? readme);
+  }, [readme, whose, login]);
 
   const toggle = (path: string): void => {
     const shut = open.has(path);
@@ -343,13 +357,17 @@ export default function Starting(props: Props): ReactNode {
             <span className="ws-starting-t" aria-hidden="true">
               {time}
             </span>
-            {cloning && terminal === "away" && (
+            {cloning && terminal !== "beside" && (
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => setTerminal("full")}
+                onClick={() =>
+                  setTerminal(
+                    terminal === "away" ? "full" : narrow() ? "away" : "beside",
+                  )
+                }
               >
-                Terminal
+                {terminal === "away" ? "Terminal" : "Files"}
               </button>
             )}
           </>

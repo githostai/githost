@@ -44,9 +44,9 @@ interface Told {
 export type Reach = "up" | "unheard" | "stopped" | "offline";
 
 const LOST: Record<Reach, (place: string) => string> = {
-  up: () =>
-    "The connection dropped. It's still running there, and this joins it again by itself.",
-  // githost isn't answering, so what goes on there isn't known.
+  // Whether what ran there goes on isn't known from here: its session may have been ended, or the machine's own
+  // program started again. Joining it again tells, in a second or so.
+  up: () => "The connection dropped. This joins it again by itself.",
   unheard: () => "The connection dropped. This joins it again by itself.",
   stopped: (place) =>
     `It stopped with ${place}. A new one opens here once ${place} is running.`,
