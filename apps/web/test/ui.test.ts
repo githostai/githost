@@ -2059,10 +2059,10 @@ void describe("server rendering", () => {
       await page("ada/builder-1"),
       /It has an app running on laptop\. In a browser there, open localhost:5173\./,
     );
-    // Stopped as it went to sleep in her codespace: its place there, which offers to start it again.
+    // Stopped as it went to sleep: asked for in the message box, which wakes the agent.
     assert.match(
       await page("ada/ledger-bot"),
-      /Its app stopped when it went to sleep\. <a href="\/codespaces\/[^"]*\?agent=ada\/ledger-bot"[^>]*>Start it again<\/a>/,
+      /Its app stopped when it went to sleep\. <a href="\/agents\/ada\/ledger-bot\?draft=Please\+start\+your\+app[^"]*#write-text"[^>]*>Start it again<\/a>/,
     );
   });
 
