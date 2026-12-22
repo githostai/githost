@@ -227,8 +227,13 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   // Mutations.
   S(
     "createRepository",
-    5,
-    "rest createUserRepo (or createOwnedRepo for an organization's ownerId: its directory row first): repo's POST /repos, auto_init's first commit, the directory's new row, the Repo's GET /",
+    7,
+    "rest createUserRepo (or createOwnedRepo for an organization's ownerId: its directory row first): the most either makes, a first commit included, though this field asks for none",
+  ),
+  S(
+    "cloneTemplateRepository",
+    4,
+    "rest cloneTemplateRepo: an organization's directory row, repo's POST /repos, the directory's new row, the Repo's GET /",
   ),
   S(
     "createIssue",
@@ -447,7 +452,7 @@ const ITEM_REPO_PARENTS: ReadonlySet<string> = new Set([
 ]);
 
 const FORK_VIEW_FIELDS: ReadonlySet<string> = new Set(
-  "isPrivate visibility isArchived hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed viewerPermission description defaultBranchRef updatedAt pushedAt viewerCanAdminister repositoryTopics archivedAt deleteBranchOnMerge homepageUrl isEmpty forkCount watchers viewerSubscription".split(
+  "isPrivate visibility isArchived isTemplate hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed viewerPermission description defaultBranchRef updatedAt pushedAt viewerCanAdminister repositoryTopics archivedAt deleteBranchOnMerge homepageUrl isEmpty forkCount watchers viewerSubscription".split(
     " ",
   ),
 );
@@ -666,6 +671,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.resolveReviewThread", "resolveThread"],
   ["Mutation.unresolveReviewThread", "resolveThread"],
   ["Mutation.createRepository", "createRepository"],
+  ["Mutation.cloneTemplateRepository", "cloneTemplateRepository"],
   ["Mutation.createIssue", "createIssue"],
   ["Mutation.addComment", "addComment"],
   ["Mutation.closeIssue", "closeIssue"],

@@ -56,9 +56,13 @@ function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
   });
 }
 
-/** Its machine has ended: what waited for that is seen to, if it's locked. */
+/** Its machine has ended: what waited for that is seen to, if it's locked or something was to end there. */
 function isOff(context: Ctx.Context, now: number): void {
-  if (StandingBy.isLocked(context))
+  if (
+    StandingBy.isLocked(context) ||
+    (context.entity.kind === "codespace" &&
+      JobsSql.anyQueuedEnd(context.sql, now))
+  )
     context.storage.transactionSync(() => {
       BootActor.queueAsk(context, now);
     });
