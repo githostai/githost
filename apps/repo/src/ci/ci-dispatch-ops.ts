@@ -677,7 +677,7 @@ async function eventBodyOf(
  * engine's read of the workflow files, a pull's or release's GitHub body named (eventBodyOf) and the
  * planner; for a fork's pull, whether its author writes here, the loan of its head's packs and whom its
  * held run tells; for any other, the default branch's files (ownFiles) and, when a file names `vars`, the
- * organization's variables (orgVarsFor); and two for what its runs call elsewhere (CiCalledOps.read).
+ * organization's variables (orgVarsFor); and what reading the workflows its runs call elsewhere takes (CiCalledOps.READ_COST).
  * A throw is tried again later.
  */
 async function planOne(
@@ -999,7 +999,7 @@ function registerRun(
       calls.push({ path, why: read.why });
     else if (read !== undefined) {
       calls.push({ path, content: read.content });
-      called.push({ uses: path, commit: read.commit });
+      called.push({ uses: path, commit: read.commit, here: read.here });
     }
   }
   // Its jobs run what its commit's files say, with its secrets: it has them only if each file may. One

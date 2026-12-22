@@ -317,8 +317,8 @@ every combination it doesn't contradict, else adds one).
 
 ### Reusable workflows
 
-A job can run another workflow file in place of steps, one of the same commit or one published on
-github.com:
+A job can run another workflow file in place of steps: one of the same commit, one in another of the
+owner's repositories here, or one published on github.com:
 
 ```yaml
 jobs:
@@ -345,7 +345,15 @@ of them and reads the call's outputs as `needs.test.outputs`. The calling job ma
 - **Its `GITHUB_TOKEN` can do no more than the calling job's.** `permissions` in the called file can only
   take away.
 - **The caller's `env` doesn't reach it,** as on GitHub. Pass what it needs as inputs, up to 16 KiB in all.
-- **`<owner>/<repository>/.github/workflows/<file>@<ref>` is read from github.com,** from a public
+- **`<owner>/<repository>/.github/workflows/<file>@<ref>` with this repository's own owner is read here,**
+  from that repository, or from this one at another ref. A repository that isn't public has to allow it: its
+  administrators do, in **Settings › Actions** or by REST (`PUT …/actions/permissions/access`). Even
+  then, a repository that more people can read can't call it, since its logs would show them the file's work.
+  That's asked at every run, so taking it back stops the next one.
+- **A branch or tag here is only as trusted as whoever moved it last.** When they may not change workflows
+  there (an agent without `workflows`, say), the call fails unless the file is the same as the
+  default branch's, because it would get the secrets you pass. A full commit id always names what you read.
+- **With any other owner it's read from github.com,** from a public
   repository, even when an account here has the same name. The ref is a tag, a branch or a full commit id,
   and a commit id is the one that can't change under you. Copy it from the repository's own page:
   github.com also answers for commits that exist only in somebody's fork. The run says which commit each file came from.
@@ -353,9 +361,9 @@ of them and reads the call's outputs as `needs.test.outputs`. The calling job ma
 - **A name that belongs here is never read there:** the repository's own owner, an owner it was moved from,
   or an owner of the repository it's a fork of. On github.com that name may be somebody else's, so the
   calling job fails and says what to write.
-- **At most 20 workflows on github.com** are called by all that one event starts.
-- **Not supported yet,** and the calling job fails saying which: a workflow in another repository on this
-  host, or at another ref of this one, a called workflow that calls another, and
+- **At most 20 workflows in other repositories** are called by all that one event starts, from at most four of
+  the owner's others here, each at no more than four commits.
+- **Not supported yet,** and the calling job fails saying which: a called workflow that calls another, and
   `concurrency` on the calling job or at the top of the called file (its jobs may have their own).
 
 ### Concurrency

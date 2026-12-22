@@ -342,6 +342,8 @@ const fakePlanner = (log: {
   >;
   readonly reads: string[][];
   readonly elsewhereDown: () => boolean;
+  /** What another repository here answers. */
+  readonly lent: PlanPort.Port["lent"];
 }): PlanPort.Port => {
   const answer = <I extends Plan.Start | Plan.Step, T>(
     i: I,
@@ -358,6 +360,7 @@ const fakePlanner = (log: {
   return {
     start: (i) => answer(i, start),
     step: (i) => answer(i, step),
+    lent: log.lent,
     called: ({ uses }) => {
       log.reads.push([...uses]);
       if (log.down() || log.elsewhereDown())
@@ -378,6 +381,7 @@ const fakePlanner = (log: {
 const NO_PLANNER: PlanPort.Port = {
   start: () => Promise.reject(new Error("no planner in this test")),
   step: () => Promise.reject(new Error("no planner in this test")),
+  lent: () => Promise.reject(new Error("no planner in this test")),
   called: () => Promise.reject(new Error("no planner in this test")),
 };
 

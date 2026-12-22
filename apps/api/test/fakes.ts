@@ -4206,6 +4206,14 @@ function fakeCi(s: Sent): Answer | undefined {
       >,
     };
   }
+  // Whether its workflows are lent: they are, and a PUT answers what was asked.
+  if (s.path === "/ci/lends")
+    return {
+      status: 200,
+      body: {
+        allowed: s.method === "PUT" ? field(s.body, "allowed") === true : true,
+      } satisfies Ci.Lends,
+    };
   // The CI log retention: 30 days set; a PUT answers the days asked, as the Repo would.
   if (s.path === "/ci/retention")
     return {

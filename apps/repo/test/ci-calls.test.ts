@@ -3,14 +3,18 @@
 import { describe, expect, it } from "vitest";
 import * as CiCalledOps from "../src/ci/ci-called-ops.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
+import * as CiLendOps from "../src/ci/ci-lend-ops.ts";
 import * as CiPlansSql from "../src/ci/ci-plans-sql.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
+import * as CiSql from "../src/ci/ci-sql.ts";
+import type * as Ci from "../src/ci/ci.ts";
 import type * as Acts from "../src/acts/acts.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import {
   A,
   B,
+  OWNER,
   type World,
   ZERO,
   drive,
@@ -314,7 +318,7 @@ describe("a call of a workflow on github.com", () => {
     expect(w.elsewhereReads).toEqual([[THEIRS]]);
     expect(await runNow(w)).toMatchObject({
       noSecrets: null,
-      called: [{ uses: THEIRS, commit: "c".repeat(40) }],
+      called: [{ uses: THEIRS, commit: "c".repeat(40), here: false }],
     });
     expect(sent(w, "d / build")).toMatchObject({
       workflow: { path: THEIRS, source: w.elsewhere.get(THEIRS)?.content },
@@ -341,7 +345,7 @@ describe("a call of a workflow on github.com", () => {
       source: first?.content,
     });
     expect((await runNow(w)).called).toEqual([
-      { uses: THEIRS, commit: "c".repeat(40) },
+      { uses: THEIRS, commit: "c".repeat(40), here: false },
     ]);
     await end(w, "d / ship");
 
@@ -350,7 +354,7 @@ describe("a call of a workflow on github.com", () => {
     expect(w.elsewhereReads.at(-1)).toEqual([THEIRS]);
     expect(Object.keys(await jobsNow(w))).toEqual(["d / newer"]);
     expect((await runNow(w)).called).toEqual([
-      { uses: THEIRS, commit: "d".repeat(40) },
+      { uses: THEIRS, commit: "d".repeat(40), here: false },
     ]);
   });
 
@@ -364,11 +368,15 @@ describe("a call of a workflow on github.com", () => {
   it("never reads there for a name of this repository's own family", async () => {
     const owner = 11;
     const family: [string, (w: World) => void, string][] = [
-      ["its owner", (w) => void (w.kin = kin(owner)), "not yet one of docs's"],
+      [
+        "its owner, with no such repository here",
+        (w) => void (w.kin = kin(owner)),
+        "no repository docs/shared here that lets this one call",
+      ],
       [
         "whom its redirects say it moved from",
         (w) => void (w.kin = { ...kin(70), movedFrom: [70] }),
-        "This repository was docs's",
+        "this repository was docs's",
       ],
       [
         "whose repository it's a fork of",
@@ -416,7 +424,7 @@ describe("a call of a workflow on github.com", () => {
     await rerun(w, { kind: "all" });
     await drive(w);
     expect(w.elsewhereReads).toEqual([]);
-    expect(await whyOf(w, "d")).toContain("This repository was docs's");
+    expect(await whyOf(w, "d")).toContain("this repository was docs's");
   });
 
   it("tries again while github.com doesn't answer, then fails only the calling job", async () => {
@@ -448,8 +456,207 @@ describe("a call of a workflow on github.com", () => {
   });
 });
 
+/** `docs` is this repository's owner here, and docs/shared repository `id`. */
+const ours = (id: number) => ({ ...kin(OWNER), repos: [id] });
+
+describe("a call of a workflow in another of the owner's repositories", () => {
+  it("runs the file its repository lends, and reads nothing on github.com", async () => {
+    const w = await callingElsewhere(THEIRS, (x) => {
+      x.kin = ours(77);
+      x.lend = (_id, { uses }) => ({
+        files: uses.map((u) => ({
+          uses: u,
+          ...at("e", { jobs: { ship: {} } }),
+        })),
+      });
+    });
+    expect(w.elsewhereReads).toEqual([]);
+    expect(w.lends).toEqual([
+      {
+        repoId: 77,
+        asked: {
+          from: { repoId: w.repoId, ownerId: OWNER, visibility: "private" },
+          uses: [THEIRS],
+        },
+      },
+    ]);
+    expect(await standing(w)).toEqual({ "d / ship": "starting" });
+    expect((await runNow(w)).called).toEqual([
+      { uses: THEIRS, commit: "e".repeat(40), here: true },
+    ]);
+    // Asked again when it runs again, at the commit it has: the lender may have changed its mind.
+    await end(w, "d / ship", "failure");
+    w.lend = (_id, { uses }) => ({
+      files: uses.map((u) => ({ uses: u, why: "it doesn't lend any more" })),
+    });
+    await rerun(w, { kind: "failed" });
+    await drive(w);
+    expect(w.lends.at(-1)?.asked.uses).toEqual([
+      THEIRS.replace("@v1", "@" + "e".repeat(40)),
+    ]);
+    expect((await runNow(w)).conclusion).toBe("failure");
+  });
+
+  it("says the same of a repository that's gone as of one that isn't there", async () => {
+    const gone = await callingElsewhere(THEIRS, (x) => void (x.kin = ours(77)));
+    const none = await callingElsewhere(
+      THEIRS,
+      (x) => void (x.kin = kin(OWNER)),
+    );
+    const said = "no repository docs/shared here that lets this one call";
+    expect(await whyOf(gone, "d")).toContain(said);
+    expect(await whyOf(none, "d")).toContain(said);
+  });
+
+  it("asks at most four of them, and calls its own at another ref without asking", async () => {
+    const w = await world();
+    const names = ["a", "b", "c", "d", "e"].map(
+      (n) => `docs/${n}/.github/workflows/x.yml@main`,
+    );
+    w.kin = { ...kin(OWNER), repos: [w.repoId, 1, 2, 3, 4, 5] };
+    w.lend = (_id, { uses }) => ({
+      files: uses.map((u) => ({ uses: u, ...at("e", { jobs: { x: {} } }) })),
+    });
+    const self = "docs/self/" + SHARED + "@" + B;
+    w.filesAt.set(B, [shared({ jobs: { old: {} } })]);
+    w.files = [
+      workflow({
+        jobs: Object.fromEntries(
+          [self, ...names].map((uses, i) => ["j" + String(i), { uses }]),
+        ),
+      }),
+    ];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    expect(w.lends.map((l) => l.repoId)).toEqual([1, 2, 3, 4]);
+    expect(Object.keys(await jobsNow(w)).sort()).toEqual([
+      "j0 / old",
+      "j1 / x",
+      "j2 / x",
+      "j3 / x",
+      "j4 / x",
+      "j5",
+    ]);
+    expect(await whyOf(w, "j5")).toContain("more than 4 of its owner's");
+  });
+});
+
+describe("lending workflows to the owner's other repositories", () => {
+  const V1 = "acme/shared/" + SHARED + "@v1";
+  const from = (more: Partial<Ci.LendFrom> = {}): Ci.LendFrom => ({
+    repoId: 999,
+    ownerId: OWNER,
+    visibility: "private",
+    ...more,
+  });
+  const lend = (w: World, f: Ci.LendFrom, uses = [V1]) =>
+    withAccess(w, async (a) => {
+      const { files } = await CiLendOps.lend(a.context, { from: f, uses });
+      return files.map((x) => x.why ?? x.commit);
+    });
+  const allow = (w: World) =>
+    withAccess(w, (a) => {
+      CiSql.setLends(a.context.sql, true);
+    });
+  const pushes = (scopes: Acts.Credential["scopes"]): Acts.Credential => ({
+    kind: "token",
+    id: "t-1",
+    scopes,
+    refs: [],
+    paths: [],
+  });
+  const writer: Repo.Actor = { accountId: 78, ownerId: null };
+  const lender = async (by = pushes(null)) => {
+    const w = await world();
+    w.files = [shared({ jobs: { main: {} } })];
+    w.filesAt.set(B, [shared({ jobs: { v1: {} } })]);
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await pushed(w, "refs/heads/v1", ZERO, B, writer, by);
+    await withAccess(w, (a) => {
+      for (const [name, oid] of [
+        ["main", A],
+        ["v1", B],
+      ])
+        a.context.sql.exec(
+          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/' || ?, ?, NULL) ON CONFLICT DO NOTHING",
+          name,
+          oid,
+        );
+    });
+    return w;
+  };
+
+  it("lends nothing until it's allowed, then only to its owner's that no more people can read", async () => {
+    const w = await lender();
+    const no: unknown = expect.stringContaining(
+      "no repository acme/shared here that lets this one call",
+    );
+    expect(await lend(w, from())).toEqual([no]);
+    expect(await lend(w, from({ repoId: w.repoId }))).toEqual([B]);
+    await allow(w);
+    expect(await lend(w, from())).toEqual([B]);
+    expect(await lend(w, from({ ownerId: 12 }))).toEqual([no]);
+    expect(await lend(w, from({ visibility: "public" }))).toEqual([no]);
+    expect(await lend(w, from({ visibility: "internal" }))).toEqual([no]);
+  });
+
+  it("says what isn't there", async () => {
+    const w = await lender();
+    await allow(w);
+    expect(
+      await lend(w, from(), [
+        "acme/shared/" + SHARED + "@v9",
+        "acme/shared/.github/workflows/none.yml@v1",
+      ]),
+    ).toEqual([
+      "acme/shared has no tag or branch v9",
+      "acme/shared has no .github/workflows/none.yml at v1",
+    ]);
+  });
+
+  it("lends no file somebody who may not change workflows put at a branch, unless it's the default branch's", async () => {
+    const w = await lender(pushes({ contents: "write" }));
+    await allow(w);
+    expect(await lend(w, from())).toEqual([
+      expect.stringContaining("may not change workflows there"),
+    ]);
+    // Its commit is the caller's author's choice; the default branch's own file is anyone's to move.
+    expect(await lend(w, from(), [V1.replace("v1", B)])).toEqual([B]);
+    w.filesAt.set(B, w.files ?? []);
+    expect(await lend(w, from())).toEqual([B]);
+  });
+
+  it("reads at most four commits for one event", async () => {
+    const w = await lender();
+    await allow(w);
+    const ids = ["1", "2", "3", "4", "5"].map((c) => c.repeat(40));
+    const got = await lend(
+      w,
+      from(),
+      ids.map((id) => V1.replace("v1", id)),
+    );
+    expect(got.slice(0, 4)).toEqual(ids.slice(0, 4));
+    expect(got[4]).toContain("more than 4 commits");
+  });
+
+  it("puts who allowed it in the audit log, once", async () => {
+    const w = await lender();
+    const entries = await withAccess(w, (a) => {
+      CiLendOps.setLends(a, { allowed: true }, 5);
+      CiLendOps.setLends(a, { allowed: true }, 6);
+      expect(CiLendOps.lends(a.context)).toEqual({ allowed: true });
+      return a.context.sql
+        .exec<{ entry: string }>("SELECT entry FROM audit_log")
+        .toArray()
+        .filter((r) => r.entry.includes("workflow-calls"));
+    });
+    expect(entries).toHaveLength(1);
+  });
+});
+
 const kin = (docs: number) => ({
   ids: new Map([["docs", docs]]),
+  repos: [],
   movedFrom: [],
   parentOwners: [],
 });
