@@ -19,6 +19,7 @@ import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { agentEgress, codespaceEgress } from "./agent-egress.ts";
 import * as AgentKeys from "./agent-keys.ts";
 import type * as AgentGithost from "./agent-githost.ts";
+import { readCalled } from "./called-files.ts";
 import type { EngineEnv } from "./cloudflare.ts";
 import { STAND_IN_EGRESS, githostOf } from "./container-domain.ts";
 import { SECRET_HEADER } from "./agent-container-stand-in.ts";
@@ -250,6 +251,10 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
           await getAuthClaims(req, { keys, self: "engine" }),
           PLAN,
         );
+        if (route === "called")
+          return Response.json(
+            await readCalled(await req.json(), (url, init) => fetch(url, init)),
+          );
         return await planRoute(route, req, workflowWasm);
       }
       if (first === "logs") {

@@ -101,6 +101,7 @@ function ownCodespaces(
       save: null,
       git: null,
       unpushed: null,
+      crashes: [],
       held: null,
       ...rest,
     };
@@ -1816,6 +1817,13 @@ async function sessionRoutes(
       return new Response(null, { status: 204 });
     }
   }
+  // builder-1's, held in ada's codespace: let go on, or ended.
+  if (
+    at.name === `a${String(2 ** 40 + 1)}` &&
+    ((method === "POST" && path === "/session/wake") ||
+      (method === "DELETE" && path === "/session"))
+  )
+    return new Response(null, { status: 204 });
   // Started again, it's on its way (nothing here goes on to run it). ada's laptop takes no start here.
   if (
     method === "POST" &&
