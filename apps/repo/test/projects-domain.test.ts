@@ -4970,6 +4970,7 @@ describe("its items follow their issues", () => {
             reviewers: [],
           },
           readAt: Date.now(),
+          epoch: 0,
         }),
       );
     expect(await held(P)).toEqual(standing);

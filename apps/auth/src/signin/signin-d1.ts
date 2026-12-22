@@ -105,19 +105,55 @@ async function selectIdentity(
   return row === undefined ? undefined : fromIdentityRow(row);
 }
 
+/** A way in with what it was added from: null where that was nothing that can leak. */
+interface WayIn extends IdentityRef {
+  readonly madeWith: TokenLine | null;
+}
+
+type WayInRow = {
+  provider: string;
+  issuer: string;
+  subject: string;
+  made_with: string | null;
+};
+
+/** Every way in of whoever `ref` signs in, itself among them. */
+function waysInQuery(ref: IdentityRef): Query<WayInRow[]> {
+  return {
+    sql:
+      "SELECT provider, issuer, subject, made_with FROM identities WHERE account_id = " +
+      "(SELECT account_id FROM identities WHERE provider = ? AND issuer = ? AND subject = ?) LIMIT ?",
+    params: [ref.provider, ref.issuer, ref.subject, MAX_IDENTITIES],
+  };
+}
+
+function fromWayInRow(row: WayInRow): WayIn {
+  if (!isProvider(row.provider))
+    throw new Error("identity row: unknown provider " + row.provider);
+  return {
+    provider: row.provider,
+    issuer: row.issuer,
+    subject: row.subject,
+    madeWith: lineOf(row.made_with),
+  };
+}
+
 /** A person's linked identities, oldest first. One subrequest. */
 async function selectIdentitiesOf(
   reads: Reads,
   accountId: number,
-): Promise<IdentityVal[]> {
-  const rows = await query<IdentityRow>(reads, {
+): Promise<(IdentityVal & WayIn)[]> {
+  const rows = await query<IdentityRow & WayInRow>(reads, {
     sql:
       "SELECT " +
       IDENTITY_COLUMNS +
-      " FROM identities WHERE account_id = ? ORDER BY created_at LIMIT ?",
+      ", made_with FROM identities WHERE account_id = ? ORDER BY created_at LIMIT ?",
     params: [accountId, MAX_IDENTITIES],
   });
-  return rows.map(fromIdentityRow);
+  return rows.map((row) => ({
+    ...fromIdentityRow(row),
+    madeWith: lineOf(row.made_with),
+  }));
 }
 
 // ---- who is making a change, for the audit log (migrations/d1-signin/0009-sign-in-changes.sql)
@@ -216,7 +252,10 @@ function putOffChangesQuery(
  */
 interface TokenLine {
   readonly account: number;
+  /** Empty where it was made in a browser they signed in to. */
   readonly tokens: readonly string[];
+  /** The browser, and what else only a leak follows (lineage-ops.ts). */
+  readonly from: readonly string[];
 }
 
 /** A line as `made_with` holds it: null where no token was used. */
@@ -231,7 +270,13 @@ function lineOf(text: string | null): TokenLine | null {
   const tokens: unknown = Reflect.get(Object(value), "tokens");
   if (typeof account !== "number" || !Array.isArray(tokens))
     throw new Error("made_with: malformed line");
-  return { account, tokens: tokens.map(String) };
+  // One kept before this has none.
+  const from: unknown = Reflect.get(Object(value), "from");
+  return {
+    account,
+    tokens: tokens.map(String),
+    from: Array.isArray(from) ? from.map(String) : [],
+  };
 }
 
 /** Link an identity to a person, as it's first used; refused when the person has MAX_IDENTITIES. */
@@ -517,8 +562,10 @@ function useLinkQueries(
   Query<{ reason: string }[]>,
   Query<{ reason: string }[]>,
   Query<IdentityRow[]>,
+  Query<{ subject: string }[]>,
   Query<IdentityRow[]>,
   Query<LinkRow[]>,
+  Query<WayInRow[]>,
 ] {
   const ofLink = "(SELECT account_id FROM links WHERE hash = ?)";
   return [
@@ -558,6 +605,14 @@ function useLinkQueries(
         hash,
       ],
     },
+    // One of theirs already, added from something: this link is how an administrator lets them back in with it.
+    {
+      sql:
+        "UPDATE identities SET made_with = (SELECT made_with FROM links WHERE hash = ?1) " +
+        "WHERE provider = ?2 AND issuer = ?3 AND subject = ?4 AND made_with IS NOT NULL " +
+        "AND account_id = (SELECT account_id FROM links WHERE hash = ?1) RETURNING subject",
+      params: [hash, identity.provider, identity.issuer, identity.subject],
+    },
     identityQuery(identity),
     {
       sql:
@@ -567,6 +622,7 @@ function useLinkQueries(
         LINK_COLUMNS,
       params: [hash, identity.provider, identity.issuer, identity.subject],
     },
+    waysInQuery(identity),
   ];
 }
 
@@ -703,6 +759,7 @@ export type {
   InviteRow,
   LinkRow,
   TokenLine,
+  WayIn,
 };
 export type { ChangeRow };
 export {
@@ -711,6 +768,8 @@ export {
   accountChangesQuery,
   deleteChangesQuery,
   dueChangesQuery,
+  fromWayInRow,
+  waysInQuery,
   endActQuery,
   putOffChangesQuery,
   issueLinkQueries,

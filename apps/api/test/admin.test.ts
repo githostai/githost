@@ -1291,6 +1291,7 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
           email: null,
           createdAt: 1,
           lastUsedAt: 2,
+          standing: "good",
         },
       ],
     });

@@ -39,6 +39,7 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as BillingOps from "../billing/billing-ops.ts";
 import * as BillingSql from "../billing/billing-sql.ts";
 import * as BudgetDomain from "../budget/budget-domain.ts";
+import * as LineageSql from "../lineage/lineage-sql.ts";
 import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as ClaudeDomain from "../claude/claude-domain.ts";
 import * as CodespacesOps from "../codespaces/codespaces-ops.ts";
@@ -76,6 +77,8 @@ import * as CodespaceCredentialOps from "../codespace/codespace-credential-ops.t
 import * as CodespaceDomain from "../codespace/codespace-domain.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Codespace from "../codespace/codespace.ts";
+import * as LeftDomain from "../left/left-domain.ts";
+import * as LeftSql from "../left/left-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as PortDomain from "../port/port-domain.ts";
@@ -139,7 +142,9 @@ const MIGRATIONS: readonly Migration[] = [
   ...CapsSql.migrations,
   ...DeletionSql.migrations,
   ...PlaceSql.migrations,
+  ...LeftSql.migrations,
   ...CodespaceSql.migrations,
+  ...LineageSql.migrations,
   ...JoinSql.migrations,
   ...PortSql.migrations,
   ...ProposalSql.migrations,
@@ -448,8 +453,8 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           url.searchParams,
         );
-      case "GET /tokens/:tokenId/line":
-        return CredentialDomain.getTokenLine(access, params["tokenId"] ?? "");
+      case "GET /line":
+        return CredentialDomain.getLine(access, url.searchParams);
       case "POST /tokens/:tokenId/runners":
         return await CredentialDomain.postTokenRunner(
           access,
@@ -476,6 +481,10 @@ class AccountDomain extends DurableObject<Env> {
         return await CredentialDomain.postTokensEnding(access, request);
       case "POST /audit/sign-ins":
         return await AuditSignIns.postSignInChanges(access, request);
+      case "POST /session/line":
+        return await CredentialDomain.postSessionLine(access);
+      case "POST /leaked/asked":
+        return await CredentialDomain.postLeakedAsked(access, request);
       case "POST /tokens/link-stands":
         return await CredentialDomain.postLinkStands(access, request);
       case "POST /tokens/stands":
@@ -697,6 +706,16 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.postOpened(access);
       case "POST /codespaces/:id/look":
         return await CodespaceDomain.look(access, params["id"] ?? "");
+      case "GET /left":
+        return await LeftDomain.get(access);
+      case "POST /left/reads":
+        return await LeftDomain.postReads(access, request);
+      case "POST /left/notices":
+        return await LeftDomain.postNotice(access, request);
+      case "GET /left/:id":
+        return await LeftDomain.open(access, params["id"] ?? "");
+      case "DELETE /left/:id":
+        return await LeftDomain.remove(access, params["id"] ?? "");
       case "GET /places/:agentId":
         return await PlaceDomain.get(access, params["agentId"] ?? "");
       case "PUT /places/:agentId":

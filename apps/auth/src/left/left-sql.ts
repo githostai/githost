@@ -1,0 +1,137 @@
+// The left aspect's SQL, at a retired agent's object: what its machine couldn't save (left.ts).
+import type { SqlStorage } from "@cloudflare/workers-types";
+import type { Migration } from "@githost/lib/migrate";
+import initial0001 from "../../migrations/left/0001-initial.sql";
+import type * as Left from "./left.ts";
+
+const migrations: readonly Migration[] = [
+  { aspect: "left", version: 1, name: "initial", sql: initial0001 },
+];
+
+type LeftRow = {
+  readonly id: number;
+  readonly folder: string;
+  readonly runner: string;
+  readonly repository: string | null;
+  readonly why: string;
+  readonly name: string | null;
+  readonly bytes: number | null;
+  readonly files: number | null;
+  readonly tries: number;
+  readonly openTo: string | null;
+  readonly ours: number;
+  readonly passedTo: number | null;
+  readonly openToLogin: string | null;
+  readonly goesAt: number | null;
+};
+
+const COLUMNS =
+  "id, folder, runner, repository, why, name, bytes, files, tries, openTo, ours, passedTo, openToLogin, goesAt";
+
+function idsOf(text: string): readonly number[] {
+  const value: unknown = JSON.parse(text);
+  const ids = Array.isArray(value)
+    ? value.filter((v): v is number => typeof v === "number")
+    : [];
+  if (!Array.isArray(value) || ids.length !== value.length)
+    throw new Error("left row: malformed openTo");
+  return ids;
+}
+
+function fromRow(row: LeftRow): Left.Val {
+  const { name, bytes, files } = row;
+  return {
+    id: row.id,
+    folder: row.folder,
+    runner: row.runner,
+    repository: row.repository,
+    why: row.why,
+    download:
+      name === null || bytes === null || files === null
+        ? null
+        : { name, bytes, files },
+    tries: row.tries,
+    openTo: row.openTo === null ? null : idsOf(row.openTo),
+    ours: row.ours === 1,
+    passedTo: row.passedTo,
+    openToLogin: row.openToLogin,
+    goesAt: row.goesAt,
+  };
+}
+
+/** What's left, repositories first. A retire names at most lib's MAX_KEPT. */
+function selectAll(sql: SqlStorage): readonly Left.Val[] {
+  return sql
+    .exec<LeftRow>(
+      `SELECT ${COLUMNS} FROM LeftWork ORDER BY repository IS NULL, folder`,
+    )
+    .toArray()
+    .map(fromRow);
+}
+
+function select(sql: SqlStorage, folder: string): Left.Val | undefined {
+  const row = sql
+    .exec<LeftRow>(`SELECT ${COLUMNS} FROM LeftWork WHERE folder = ?`, folder)
+    .toArray()[0];
+  return row === undefined ? undefined : fromRow(row);
+}
+
+function selectById(sql: SqlStorage, id: number): Left.Val | undefined {
+  const row = sql
+    .exec<LeftRow>(`SELECT ${COLUMNS} FROM LeftWork WHERE id = ?`, id)
+    .toArray()[0];
+  return row === undefined ? undefined : fromRow(row);
+}
+
+/** One as the machine said it. Said again, who was told and when it goes stay as they were. */
+function put(
+  sql: SqlStorage,
+  left: Pick<
+    Left.Val,
+    "folder" | "runner" | "repository" | "why" | "download" | "tries"
+  >,
+): void {
+  const { download } = left;
+  sql.exec(
+    "INSERT INTO LeftWork (folder, runner, repository, why, name, bytes, files, tries) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (folder) DO UPDATE SET runner = excluded.runner, " +
+      "repository = excluded.repository, why = excluded.why, name = excluded.name, bytes = excluded.bytes, " +
+      "files = excluded.files, tries = excluded.tries",
+    left.folder,
+    left.runner,
+    left.repository,
+    left.why,
+    download?.name ?? null,
+    download?.bytes ?? null,
+    download?.files ?? null,
+    left.tries,
+  );
+}
+
+function setTold(
+  sql: SqlStorage,
+  folder: string,
+  told: {
+    readonly openTo: readonly number[];
+    readonly ours: boolean;
+    readonly passedTo: number | null;
+    readonly login: string | null;
+    readonly goesAt: number | null;
+  },
+): void {
+  sql.exec(
+    "UPDATE LeftWork SET openTo = ?, ours = ?, passedTo = ?, openToLogin = ?, goesAt = ? WHERE folder = ?",
+    JSON.stringify(told.openTo),
+    told.ours ? 1 : 0,
+    told.passedTo,
+    told.login,
+    told.goesAt,
+    folder,
+  );
+}
+
+function remove(sql: SqlStorage, folder: string): void {
+  sql.exec("DELETE FROM LeftWork WHERE folder = ?", folder);
+}
+
+export { migrations, put, remove, select, selectAll, selectById, setTold };
