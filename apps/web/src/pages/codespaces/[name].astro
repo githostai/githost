@@ -55,7 +55,7 @@ const gone = away === undefined ? undefined : await agentNamed(services, away, "
 const ended = gone === undefined ? undefined : gone.retiredAt !== undefined ? "retired" : gone.revoked ? "revoked" : undefined;
 const awayName = away?.split("/").at(-1) ?? "";
 // What a retired agent left, as the codespace last said (githost#778): a codespace that has never said knows of none.
-const report = ended === "retired" ? codespace.folders : null;
+const report = (ended === "retired" ? codespace.folders : null) ?? null;
 const folder = report?.folders.find((f) => f.agent === gone?.login);
 const none = report !== null && folder === undefined && report.more === 0;
 // Retired since that was said, it isn't in the settings' list yet.

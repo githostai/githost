@@ -6,14 +6,12 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
   type Ref,
 } from "react";
 import { bytes, relative } from "../../lib/format";
-import { safeMarkdown } from "../../lib/workspace/safe-markdown";
 import {
   live,
   LIVE_FOR_MS,
@@ -29,6 +27,7 @@ import type { DraftAt } from "../../lib/workspace/drafts";
 import { readFile, type Read } from "../../lib/workspace/files";
 import { Lines, type ChangedFile } from "../MachineChanges.tsx";
 import type { FileState, OpenFile } from "./CodeEditor.tsx";
+import { Drawn } from "./Drawn.tsx";
 import { Ico } from "./Ico.tsx";
 import { reason, takeHref } from "./machine-calls.ts";
 
@@ -215,10 +214,6 @@ function TextFile({
     "edit",
     ...(change === undefined ? [] : (["changes"] as const)),
   ];
-  const html = useMemo(
-    () => (reading && read?.kind === "text" ? safeMarkdown(text) : ""),
-    [reading, read, text],
-  );
   return (
     <div className="ws-file" hidden={!shown}>
       <div className="ws-fhead">
@@ -305,12 +300,7 @@ function TextFile({
       )}
       {read?.kind === "text" && (
         <>
-          {reading && (
-            <article
-              className="markdown ws-md"
-              dangerouslySetInnerHTML={{ __html: html }}
-            />
-          )}
+          {reading && <Drawn whose={whose} path={path} text={text} />}
           <Suspense
             fallback={
               view === "edit" ? (
