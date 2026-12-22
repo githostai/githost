@@ -38,6 +38,7 @@ import * as ObjectsSql from "../objects/objects-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
+import * as CodeFront from "../code/code-front.ts";
 import * as Holders from "./holders.ts";
 import type * as Removal from "./removal.ts";
 import * as CoverOps from "./cover-ops.ts";
@@ -738,6 +739,8 @@ function round(
 function release(sql: SqlStorage, id: number, now: number): void {
   // A clone's cover built before now may hold the removed commit, and no ref_log row says so.
   CoverOps.dropAll(sql, "a removal released", now);
+  // Nor is it in what's kept of the front page, from when a branch still had it.
+  CodeFront.dropAll(sql);
   PacksSql.setRemovalState(sql, id, "removing", null);
   ReclaimOps.askReclaim(sql, now);
 }
