@@ -123,6 +123,28 @@ void describe("a start's waits between its asks (HEALTH_WAITS_MS)", () => {
   });
 });
 
+void describe("a start's end, told to its plan (up)", () => {
+  void it("says on which ask the Container answered, and nothing for one already running", async () => {
+    const c = new FakeContainer();
+    let asks = 0;
+    const told: number[] = [];
+    const third: StartPlan<string> = {
+      ...plan(c),
+      healthy: async () => {
+        await tick();
+        return ++asks >= 3;
+      },
+      up: (ms, ask) => {
+        assert.ok(ms >= 0);
+        told.push(ask);
+      },
+    };
+    await startContainer(c, third);
+    await startContainer(c, third);
+    assert.deepEqual(told, [3]);
+  });
+});
+
 void describe("a Container's egress (startContainer)", () => {
   void it("is made once a start, for every host, and never for a Container already running", async () => {
     const c = new FakeContainer();
