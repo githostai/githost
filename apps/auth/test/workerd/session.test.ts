@@ -292,6 +292,11 @@ const moveOf = (
   nativeId: "n-" + session,
   workdir: "/work/scout",
   kept: null,
+  until: null,
+  remoteControlUrl: null,
+  remoteControlLink: null,
+  asking: null,
+  ran: null,
   ...over,
 });
 
@@ -7328,8 +7333,8 @@ describe("a question open in a session (githost#760)", () => {
     await move(moveOf(id, 1, "running", { asking: open }));
     expect(await read("person")).toEqual(open);
     expect(await read("agent")).toEqual({ for: null, since: 1_000 });
-    // A move from a queue that says nothing of it leaves it, and so does a sleep: nobody answered.
-    await move(moveOf(id, 2, "asleep"));
+    // The queue says it again with each move while it's open, a sleep's too: nobody answered.
+    await move(moveOf(id, 2, "asleep", { asking: open }));
     expect(await read("person")).toEqual(open);
     await move(moveOf(id, 3, "running", { asking: null }));
     expect(await read("person")).toBeNull();

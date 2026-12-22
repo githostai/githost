@@ -547,6 +547,7 @@ describe("the codespaces its owners see", () => {
       usedAt: 20,
       git: null,
       secrets: [],
+      accessEndedAt: null,
       ...is,
     });
     await res.arrayBuffer();

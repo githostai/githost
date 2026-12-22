@@ -72,6 +72,8 @@ const spend = (
   budget,
   allotted: 0,
   exhaustedAt: null,
+  own: 1,
+  ownSince: null,
 });
 
 const made = (

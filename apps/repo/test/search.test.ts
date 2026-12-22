@@ -86,6 +86,8 @@ async function repository(repoId: number): Promise<Engine> {
             ended: false,
             stopped: null,
             teams: [],
+            shutOut: false,
+            org: false,
           }),
       },
       engine: {

@@ -203,6 +203,8 @@ async function decideCounted(
         ended: false,
         stopped: null,
         teams: [],
+        shutOut: false,
+        org: false,
         ...c.reach,
       };
       const ports: Repo.Ports = {
@@ -1969,6 +1971,8 @@ describe("can: path grants", () => {
           ended: false,
           stopped: null,
           teams: [],
+          shutOut: false,
+          org: false,
         });
         const ports = (answer: Reach.RoleAnswer): Repo.Ports => ({
           beacon: NO_BEACON,

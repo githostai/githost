@@ -2276,6 +2276,11 @@ describe("an agent at work on somebody's computer, as another person takes it ov
           nativeId: "n-" + session,
           workdir: "/work/deployer",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         } satisfies Inbound.SessionMovedMessage),
       });
       expect(answer.status, await answer.text()).toBeLessThan(300);
