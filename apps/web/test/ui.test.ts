@@ -8907,7 +8907,7 @@ void describe("server rendering", () => {
       assert.match(waits, /id="ah-state"[\s\S]{0,1500}?Waiting</);
       assert.match(
         waits,
-        /<p class="ah-need[^>]*>\s*You(?:'|&#39;)ve used December(?:'|&#39;)s machine minutes\. It carries on by itself on <time[^>]*>Dec 31 at 4:00.PM<\/time>, or as soon as there(?:'|&#39;)s more\.\s*<a href="\/settings\/billing\/plan"[^>]*>Get more minutes<\/a>/,
+        /<p class="ah-need[^>]*>\s*You(?:'|&#39;)ve used December(?:'|&#39;)s machine minutes\. It carries on by itself on <time[^>]*>Dec 31 at 4:00.PM<\/time>, or as soon as there are more minutes\.\s*<a href="\/settings\/billing\/plan"[^>]*>Get more minutes<\/a>/,
       );
       assert.doesNotMatch(
         waits,
