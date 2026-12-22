@@ -304,7 +304,7 @@ function settled(
       // A job started under the last owner was given what that owner chose.
       KeysSql.deleteJobs(sql);
       // Asked of the last owner, by agents whoever has it now didn't choose.
-      KeysSql.deleteAsks(sql);
+      KeysSql.closeAsks(sql, now, "the repository moved to another owner");
       // Saved by the last owner's people, for their own use: they stay with them, and whoever
       // has it now saves their own. A retired agent's hand-back stays with one payer, so keeps them.
       if (held.tenantId !== owner.tenantId) {
@@ -405,10 +405,22 @@ function purged(
         CodespacesSql.deleteAll(sql);
         KeysSql.deleteKeys(sql);
         KeysSql.deleteJobs(sql);
+        KeysSql.closeAsks(
+          sql,
+          now,
+          "repoId" in context.ref
+            ? "the repository was deleted"
+            : "the account was deleted",
+        );
       },
     );
-    // Each agent's home hears that its use is gone, or its page would go on naming a key that isn't there.
-    return AuditSql.drained(sql) && KeysSql.homesHeard(sql);
+    // Each agent's home hears that its use is gone, or its page would go on naming a key that isn't there. An ask that
+    // ended with it is told too, or it would stand among what waits for somebody for good.
+    return (
+      AuditSql.drained(sql) &&
+      KeysSql.homesHeard(sql) &&
+      !KeysSql.anyUntold(sql)
+    );
   });
 }
 

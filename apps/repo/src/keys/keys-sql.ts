@@ -1245,7 +1245,7 @@ interface AskEnded {
 type AskOverRow = AskRow & {
   readonly line: string | null;
   readonly overAt: number;
-  readonly byId: number;
+  readonly byId: number | null;
   readonly given: number;
   readonly because: string | null;
 };
@@ -1371,16 +1371,18 @@ function countAsks(sql: SqlStorage): number {
     .one().n;
 }
 
+/** What an ask keeps once it's over. */
+const KEPT_COLUMNS =
+  "id, agent_id, owner_id, name, place, why, asked_at, told, work_repo_id, line";
+
 /** The ask is over, and waits to be told (selectUntold). False when there was none. */
 function endAsk(sql: SqlStorage, id: number, over: Keys.AskOver): boolean {
-  const kept =
-    "id, agent_id, owner_id, name, place, why, asked_at, told, work_repo_id, line";
   const moved = sql
     .exec(
       "INSERT INTO keys_asks_over (" +
-        kept +
+        KEPT_COLUMNS +
         ", over_at, by_id, given, because) SELECT " +
-        kept +
+        KEPT_COLUMNS +
         ", ?, ?, ?, ? FROM keys_asks WHERE id = ? RETURNING id",
       over.at,
       over.by,
@@ -1404,7 +1406,9 @@ function endAsk(sql: SqlStorage, id: number, over: Keys.AskOver): boolean {
 function selectAskOver(sql: SqlStorage, id: number): AskEnded | undefined {
   const row = sql
     .exec<AskOverRow>(
-      "SELECT " + ASK_OVER_COLUMNS + " FROM keys_asks_over WHERE id = ?",
+      "SELECT " +
+        ASK_OVER_COLUMNS +
+        " FROM keys_asks_over WHERE id = ? AND by_id IS NOT NULL",
       id,
     )
     .toArray()[0];
@@ -1427,7 +1431,14 @@ const anyUntold = (sql: SqlStorage): boolean =>
   sql.exec("SELECT 1 FROM keys_asks_over WHERE untold = 1 LIMIT 1").toArray()
     .length > 0;
 
+/** One nobody answered is of no use once it's told. */
 function askTold(sql: SqlStorage, id: number): void {
+  sql
+    .exec(
+      "DELETE FROM keys_asks_over WHERE id = ? AND by_id IS NULL RETURNING id",
+      id,
+    )
+    .toArray();
   sql
     .exec("UPDATE keys_asks_over SET untold = 0 WHERE id = ? RETURNING id", id)
     .toArray();
@@ -1448,10 +1459,31 @@ function setTold(
   );
 }
 
-/** No ask stands, nor what became of one: the repository changed hands. */
-function deleteAsks(sql: SqlStorage): void {
+/**
+ * No ask stands, nor what became of one, for whoever has the keys next: the repository changed hands, or the keys went.
+ * What somebody still waits to hear stays until it's told, and `because` is what the agents hear of theirs.
+ */
+function closeAsks(sql: SqlStorage, at: number, because: string): void {
+  sql
+    .exec("DELETE FROM keys_asks_over WHERE untold = 0 RETURNING id")
+    .toArray();
+  sql
+    .exec(
+      "UPDATE keys_asks_over SET by_id = NULL WHERE by_id IS NOT NULL RETURNING id",
+    )
+    .toArray();
+  sql
+    .exec(
+      "INSERT INTO keys_asks_over (" +
+        KEPT_COLUMNS +
+        ", over_at, given, because) SELECT " +
+        KEPT_COLUMNS +
+        ", ?, 0, ? FROM keys_asks WHERE true RETURNING id",
+      at,
+      because,
+    )
+    .toArray();
   sql.exec("DELETE FROM keys_asks RETURNING id").toArray();
-  sql.exec("DELETE FROM keys_asks_over RETURNING id").toArray();
 }
 
 export type {
@@ -1490,7 +1522,7 @@ export {
   setThere,
   deleteSaved,
   setTold,
-  deleteAsks,
+  closeAsks,
   selectAskBy,
   putAsk,
   selectAsk,

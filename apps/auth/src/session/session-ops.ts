@@ -6649,11 +6649,13 @@ async function keyDeclined(
     "You won't be given " +
       name +
       ", which you asked for: " +
-      (by ?? "a person") +
-      " said no" +
-      (because === null
-        ? ". Go on without it, or ask again if you can say more of why you need it"
-        : ": “" + because + "”"),
+      (by === null
+        ? (because ?? "the ask has ended")
+        : by +
+          " said no" +
+          (because === null
+            ? ". Go on without it, or ask again if you can say more of why you need it"
+            : ": “" + because + "”")),
     true,
     "declined:" + ask,
     now,

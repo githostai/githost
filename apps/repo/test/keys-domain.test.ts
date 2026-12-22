@@ -1891,6 +1891,50 @@ describe("an agent asks for a key it lacks", () => {
     expect((await asPerson(repoId, "DELETE", path)).status).toBe(404);
   });
 
+  it("a purge ends an ask still open: it leaves the person's list, and the agent hears why", async () => {
+    const repoId = await makeRepo();
+    const agent = await makeAgent(repoId);
+    await openInbox(OWNER);
+    const asked = await ok(
+      asPerson<{ id: number }>(
+        repoId,
+        "POST",
+        "/keys/asks",
+        ASK,
+        asAgentOf(agent),
+      ),
+    );
+    expect(await readyFor(OWNER, repoId)).toEqual(["key"]);
+    const said = vi
+      .spyOn(env.SessionMovedQueue, "send")
+      .mockResolvedValue(undefined as never);
+    onTestFinished(() => said.mockRestore());
+    const token = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "keys", anonymous: true },
+    });
+    const purge = () =>
+      call(keysOf(repoId), token, "DELETE", "/", {
+        tenantId: OWNER,
+        cause: null,
+      });
+    expect((await purge()).status).toBe(409);
+    await sendKeys(repoId);
+    expect(said.mock.calls.map(([body]) => body)).toEqual([
+      {
+        kind: "key/declined",
+        agentId: agent.id,
+        ask: "r" + String(repoId) + "." + String(asked.id),
+        name: "MAPS_TOKEN",
+        by: null,
+        because: "the repository was deleted",
+      },
+    ]);
+    expect(await readyFor(OWNER, repoId)).toEqual([]);
+    expect((await purge()).status).toBe(204);
+  });
+
   it("settles the line of a key given, and leaves telling the agent to its account; a person who may not give it isn't told", async () => {
     const repoId = await makeRepo();
     // Made by WRITER, who holds no role here, and owned by OWNER: WRITER is nearest, and isn't told.
@@ -2282,9 +2326,33 @@ describe("an agent asks for a key it lacks", () => {
         .status,
     ).toBe(204);
     expect(await asksOf(repoId)).toEqual([]);
-    await ok(asPerson(repoId, "POST", "/keys/asks", ASK, asAgentOf(agent)));
+    // What's still open when it changes hands ends for both: nobody is left waiting on the other.
+    await openInbox(OWNER);
+    const open = await ok(
+      asPerson<Reached>(repoId, "POST", "/keys/asks", ASK, asAgentOf(agent)),
+    );
+    // What ended before it is settled first.
+    await sendKeys(repoId);
+    expect(await readyFor(OWNER, repoId)).toEqual(["key"]);
+    const said = vi
+      .spyOn(env.SessionMovedQueue, "send")
+      .mockResolvedValue(undefined as never);
+    onTestFinished(() => said.mockRestore());
     await transfer(repoId, OWNER, ORG);
     expect(await asksOf(repoId, person(OWNER))).toEqual([]);
+    for (const id of [open.id, other.id])
+      expect(
+        (await asPerson(repoId, "GET", "/keys/asks/" + String(id))).status,
+      ).toBe(404);
+    await sendKeys(repoId);
+    expect(
+      said.mock.calls
+        .map(([body]) => body as { ask: string })
+        .filter((b) => b.ask.endsWith("." + String(open.id))),
+    ).toMatchObject([
+      { by: null, because: "the repository moved to another owner" },
+    ]);
+    expect(await readyFor(OWNER, repoId)).toEqual([]);
   });
 });
 

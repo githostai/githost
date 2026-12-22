@@ -192,15 +192,17 @@ async function sayNo(
   ask: Keys.Ask,
   over: Keys.AskOver,
 ): Promise<void> {
-  const people = await DirectoryRead.accountsByIds(reads(env.directory), [
-    over.by,
-  ]);
+  const { by } = over;
+  const people =
+    by === null
+      ? undefined
+      : await DirectoryRead.accountsByIds(reads(env.directory), [by]);
   await env.SessionMovedQueue.send({
     kind: "key/declined",
     agentId: ask.agentId,
     ask: scope + "." + String(ask.id),
     name: ask.name,
-    by: people.get(over.by)?.login ?? null,
+    by: by === null ? null : (people?.get(by)?.login ?? "a person"),
     because: over.because,
   } satisfies Inbound.KeyDeclinedMessage);
 }

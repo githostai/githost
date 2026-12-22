@@ -520,7 +520,7 @@ interface InboundKeyDeclinedMessage {
   /** The ask's own id (`r12.3`, `a5.3`): a message told twice is one answer. */
   readonly ask: string;
   readonly name: string;
-  /** Who said no, by login; null when the directory no longer knows them. */
+  /** Who said no, by login; null when nobody did, and `because` is githost's to say. */
   readonly by: string | null;
   /** Why, in their words; null when they didn't say. */
   readonly because: string | null;

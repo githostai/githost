@@ -5,7 +5,7 @@
 //
 // Must not be lost: whoever gave it would never see that the agent hasn't got it. A failed call is tried again with
 // backoff.
-import * as Inbound from "@githost/lib/inbound";
+import type * as Inbound from "@githost/lib/inbound";
 import * as KeyPlace from "@githost/lib/key-place";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";

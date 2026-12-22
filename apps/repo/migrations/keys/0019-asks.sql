@@ -17,7 +17,8 @@ CREATE TABLE keys_asks_over (
   work_repo_id INTEGER,
   line TEXT,
   over_at INTEGER NOT NULL,
-  by_id INTEGER NOT NULL,
+  -- Null: nobody's answer. The repository changed hands or went, so it's told of and shown to nobody else.
+  by_id INTEGER,
   -- 1: the agent was given the key. 0: declined, `because` in the words of whoever said no, when they said why.
   given INTEGER NOT NULL,
   because TEXT,
