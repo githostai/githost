@@ -3683,7 +3683,7 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
     c.child.wait().unwrap();
     // Claude Code finds a conversation by its file. Its stand-in goes by a list of its own, which is put on the
     // new disk, with nothing running.
-    let list = person.join(".claude/roster.json");
+    let list = person.join(".claude/fake/roster.json");
     let mut rows: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
     for r in rows.as_array_mut().unwrap() {
