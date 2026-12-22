@@ -5564,9 +5564,10 @@ describe("what a move writes (#373)", () => {
     expect([asleep.read, running.read, again.read]).toEqual([8, 7, 7]);
     // The pass, off the request: it reads the open session, the untold ends, the state row, what stops
     // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
-    // columns and the event, and the delivery's message when none waits (2).
+    // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
+    // next wake is held on its person (program#474).
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 18, written: 5 },
+      { read: 19, written: 5 },
       { read: 18, written: 3 },
     ]);
   });
