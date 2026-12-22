@@ -1003,7 +1003,10 @@ async function mayTakeMaintainers(
   const { context } = access;
   const pull = PullsSql.selectRow(context.sql, number);
   if (pull === undefined || pull.maintainersAct !== null) return true;
-  if (IssuesSql.selectRow(context.sql, number)?.authorId !== acting.actor.accountId)
+  if (
+    IssuesSql.selectRow(context.sql, number)?.authorId !==
+    acting.actor.accountId
+  )
     return true;
   if (pull.headRepoId === context.entity.repoId || pull.headGoneAt !== null)
     return undefined;

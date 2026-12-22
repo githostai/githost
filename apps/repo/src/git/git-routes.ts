@@ -377,8 +377,9 @@ async function refs(
     head: { target, oid: RefsSql.select(sql, target)?.oid ?? null },
     refs: push
       ? // Saved work is shown to those who may write here, which a pull request's maintainer may not.
-        RefsSql.selectForPush(sql, open || asMaintainer).map(({ name, oid, peeled }) =>
-          req.peel && peeled !== null ? { name, oid, peeled } : { name, oid },
+        RefsSql.selectForPush(sql, open || asMaintainer).map(
+          ({ name, oid, peeled }) =>
+            req.peel && peeled !== null ? { name, oid, peeled } : { name, oid },
         )
       : GitSql.selectAdvertised(
           sql,

@@ -192,10 +192,7 @@ const HEADS = "refs/heads/";
 function roleOnce(access: Repo.ContextAccess): Repo.ContextAccess {
   const ports = access.context.ports;
   const roles = new Map<string, ReturnType<typeof ports.tenant.role>>();
-  const standings = new Map<
-    string,
-    ReturnType<typeof ports.tenant.standing>
-  >();
+  const standings = new Map<string, ReturnType<typeof ports.tenant.standing>>();
   const once = <T>(held: Map<string, T>, key: string, ask: () => T): T => {
     const had = held.get(key) ?? ask();
     held.set(key, had);
