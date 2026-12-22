@@ -79,6 +79,18 @@ fn apps_due(told: Option<&AppsTold>, in_turn: bool, now: i64) -> bool {
     told.is_none_or(|t| now - t.at >= APPS_LOOK_SECS && (!in_turn || t.has.is_none()))
 }
 
+/// What githost has once a list was sent. Where the answer was lost it may hold that list or the one before, so
+/// neither counts as told, and the next look sends whatever it finds. One refused for good isn't sent again.
+fn apps_heard(
+    sent: &Result<(), (bool, String)>,
+    report: serde_json::Value,
+) -> Option<serde_json::Value> {
+    match sent {
+        Err((true, _)) => None,
+        Ok(()) | Err((false, _)) => Some(report),
+    }
+}
+
 /// A command an agent left running after its turn that was stopped, having had as long as one may (program#474).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CommandStopped {
@@ -5631,12 +5643,10 @@ impl Runner {
         up
     }
 
-    /// Tell githost what a running session has listening, where that's not what it was last told, beside the tick. Its
-    /// person's choice about its conversation covers this too: neither goes where it isn't kept.
+    /// Tell githost what a running session has listening, where that's not what it was last told, beside the tick. Sent
+    /// where its conversation isn't kept too: a port and a server's name are none of what was said, and only who may
+    /// open the machine, where they could look, reads them.
     fn tell_apps(self: &Arc<Self>, s: &Session, in_turn: bool) {
-        if !self.cfg.transcripts || !s.transcripts {
-            return;
-        }
         {
             let mut told = self
                 .apps_told
@@ -5660,16 +5670,6 @@ impl Runner {
     }
 
     fn say_apps(&self, s: &Session, report: serde_json::Value) {
-        let has = |has: Option<serde_json::Value>| {
-            if let Some(t) = self
-                .apps_told
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get_mut(&s.session)
-            {
-                t.has = has;
-            }
-        };
         let before = self
             .apps_told
             .lock()
@@ -5680,18 +5680,20 @@ impl Runner {
         if before.is_none_or(|t| t.has.as_ref() == Some(&report)) {
             return;
         }
-        match self.api.apps(&s.session, &report) {
-            Ok(()) => has(Some(report)),
-            Err((again, m)) => {
-                record(
-                    &self.home,
-                    json!({ "session": s.session, "warning": m, "again": again }),
-                );
-                // Refused for good: the same list isn't sent again.
-                if !again {
-                    has(Some(report));
-                }
-            }
+        let sent = self.api.apps(&s.session, &report);
+        if let Err((again, m)) = &sent {
+            record(
+                &self.home,
+                json!({ "session": s.session, "warning": m, "again": again }),
+            );
+        }
+        if let Some(t) = self
+            .apps_told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(&s.session)
+        {
+            t.has = apps_heard(&sent, report);
         }
     }
 
@@ -12662,6 +12664,13 @@ mod tests {
         assert!(!apps_due(Some(&has), true, 9000));
         assert!(apps_due(Some(&has), false, 9000));
         assert!(!apps_due(Some(&has), false, 1030));
+        // An answer that was lost: githost may hold this list, so the one before it counts as told no more.
+        let vite = json!({ "apps": [{ "port": 4321, "program": "node vite" }] });
+        let lost = Err((true, "apps: githost answered 500".to_string()));
+        assert_eq!(apps_heard(&lost, vite.clone()), None);
+        assert_eq!(apps_heard(&Ok(()), vite.clone()), Some(vite.clone()));
+        let refused = Err((false, "apps: githost answered 404".to_string()));
+        assert_eq!(apps_heard(&refused, vite.clone()), Some(vite));
     }
 
     #[test]
