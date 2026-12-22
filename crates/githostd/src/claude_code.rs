@@ -189,12 +189,12 @@ mod tests {
         let with = |path: &str, folder: &str| {
             super::with_folder(path.as_ref(), folder.as_ref()).map(|p| p.into_string().unwrap())
         };
-        let theirs = "/home/ada/.local/bin";
+        let theirs = "/ada/.local/bin";
         assert_eq!(
             with("/usr/bin:/bin", theirs).as_deref(),
-            Some("/usr/bin:/bin:/home/ada/.local/bin")
+            Some("/usr/bin:/bin:/ada/.local/bin")
         );
-        assert_eq!(with("/home/ada/.local/bin:/bin", theirs), None);
+        assert_eq!(with("/ada/.local/bin:/bin", theirs), None);
         assert_eq!(with("", theirs).as_deref(), Some(theirs));
         // No home folder to look in.
         assert_eq!(with("/bin", ".local/bin"), None);
