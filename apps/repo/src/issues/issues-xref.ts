@@ -3,8 +3,8 @@
 //
 // The sentence that names it is never kept: a copy would go on saying what someone has since edited
 // out or deleted. A subscriber's notification quotes it as it's written; the timeline reads it from its
-// source as it stands (IssuesSql.selectSource), for a source here. One in another repository is named
-// by its title, and read there.
+// source as it stands (IssuesSql.selectSource), for a source here. One in another repository is read
+// there by whoever shows it, its title too, so none is left here once it's renamed or deleted.
 //
 // `#n` is this repository's: the event is written with the body, in its transaction, at most
 // MAX_OWN_REFS of them (a text naming more is a list, not a reference). The issue's subscribers hear
@@ -304,12 +304,7 @@ function received(
             ? source.commentId === undefined
               ? {}
               : { sourceComment: source.commentId }
-            : {
-                ...(source.said === undefined
-                  ? {}
-                  : { sourceTitle: source.said.title }),
-                sourceIsPull: source.isPull,
-              }),
+            : { sourceIsPull: source.isPull }),
         },
         now,
       );
@@ -332,13 +327,12 @@ function received(
               : source.said === undefined
                 ? "private"
                 : "public",
-            // Its title is the source's own, or on the timeline row for one elsewhere (words.ts).
             timeline,
             ...(source.commentId === undefined
               ? {}
               : { sourceComment: source.commentId }),
           },
-          sentence: source.said?.sentence,
+          said: source.said,
         },
         now,
         // One from another repository is a stranger's to this one's hooks and workflows, whoever wrote

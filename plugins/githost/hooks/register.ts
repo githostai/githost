@@ -2374,10 +2374,17 @@ const LOOK_BYTES = 4 * 1024 * 1024;
  */
 const ACK_ORDER_MS = 2 * 60_000;
 
-/** The rings of every delivery named in `text`. */
+/** The rings of every delivery named in `text`, each one a message carries (`marks`). */
 function ringsIn(text: string): string[] {
-  return [...text.matchAll(/githost delivery ([0-9a-f]{12,})/g)].flatMap((m) =>
-    lineIdsOf(m[1] ?? "").map((l) => l.slice(0, RING_LENGTH)),
+  return [
+    ...text.matchAll(
+      /githost delivery ([0-9a-f]{12,}(?: \(with [0-9a-f]{12,}(?:, [0-9a-f]{12,})*\))?)/g,
+    ),
+  ].flatMap((m) =>
+    (m[1] ?? "")
+      .split(/[^0-9a-f]+/)
+      .filter((id) => id.length >= LINE_ID_LENGTH)
+      .flatMap((id) => lineIdsOf(id).map((l) => l.slice(0, RING_LENGTH))),
   );
 }
 
