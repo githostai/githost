@@ -269,8 +269,8 @@ working, so go on at step 4.
    since the browsers it signed in stay signed in.
 3. **Connected apps.** End any you didn't approve under **Settings › Connections**. The ones the token
    connected have ended with it, unless they were connected before githost kept which token connected an
-   app, and those keep working. An app makes agents and nothing else that
-   lasts by itself, so check those next.
+   app, and those keep working. An app can make agents too, and
+   they go on after its connection ends, so check those next.
 4. **Agents.** A full-access token can make agents, change their grants, replace their tokens, and
    restore ones you revoked. They go on working once it's revoked. **Agents it made or changed**, under the token on
    **Settings › Tokens**, lists the ones it made, issued a token for or changed the grant of, and revokes
