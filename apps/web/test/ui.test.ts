@@ -2972,6 +2972,11 @@ void describe("server rendering", () => {
     const job = await (await get("/acceptance/atlas/actions/jobs/22")).text();
     // A writer re-runs one job of a finished run (and the jobs that need it), back on the run's page.
     assert.match(job, /Re-run this job/);
+    // One that names an environment links to its deployments.
+    assert.match(
+      await (await get("/acceptance/atlas/actions/jobs/23")).text(),
+      /href="\/acceptance\/atlas\/deployments[^"]*production"/,
+    );
     const postJob = (jobId: number) =>
       fetch(`${base}/acceptance/atlas/actions/jobs/${String(jobId)}`, {
         method: "POST",
@@ -6756,7 +6761,7 @@ void describe("server rendering", () => {
     const there = await (await get("/agents/ada/builder-1/sessions/s8")).text();
     assert.match(
       there,
-      /Claude Code isn(&#39;|')t open on its machine, and githost can(&#39;|')t start it there\./,
+      /githost can(&#39;|')t hear from Claude Code on its machine, and can(&#39;|')t start it there\./,
     );
     assert.doesNotMatch(there, /value="wake"/);
     // Nothing of its conversation has come, and the page names the computer it's on, with ada's way to choose.
