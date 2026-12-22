@@ -8840,6 +8840,15 @@ void describe("server rendering", () => {
     const facts = html.slice(0, html.indexOf('value="githost"'));
     assert.match(facts, /What.s said from your yes on/);
     assert.match(facts, /its page says the rest stayed on the computer/);
+    // Pictures go with it, and nothing is hidden in one: said above the buttons, and named by the form
+    // (githost/githost#764).
+    assert.match(facts, /From your yes on, the pictures it looks at too/);
+    assert.match(
+      facts,
+      /Nothing is hidden in a picture: it goes as the agent saw it\./,
+    );
+    assert.match(facts, /<input type="hidden" name="pictures" value="1"/);
+    assert.doesNotMatch(html, /Send pictures too/);
     assert.match(
       facts,
       /Nothing more is sent\. What was sent already stays until it.s deleted/,
@@ -8918,6 +8927,48 @@ void describe("server rendering", () => {
     assert.equal(nobody.status, 404);
   });
 
+  void test("a yes from before the question named pictures sends none, and its page offers to (githost#764)", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const html = await (
+      await fetch(`${base}/settings/runners/computers/desktop-0001`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(
+      html,
+      /The pictures your agents look at stay on the computer\./,
+    );
+    assert.match(html, /go once you choose <strong[^>]*>Send pictures too/);
+    assert.doesNotMatch(html, /From your yes on, the pictures/);
+    // Its form keeps what the yes says of earlier conversations.
+    const form =
+      /<form[^>]*class="tr-pictures"[^>]*>[^]*?<\/form>/.exec(html)?.[0] ?? "";
+    assert.match(form, /name="earlier" value="1"/);
+    assert.match(form, /name="pictures" value="1"/);
+    assert.match(form, /value="githost"[^>]*>\s*Send pictures too/);
+    const sent = await fetch(`${base}/settings/runners/computers/laptop-0001`, {
+      method: "POST",
+      body: new URLSearchParams({
+        answer: "githost",
+        pictures: "1",
+        only: "pictures",
+      }),
+      headers: {
+        cookie,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.match(
+      decodeURIComponent(sent.headers.get("location") ?? "").replaceAll(
+        "+",
+        " ",
+      ),
+      /done=The pictures your agents look at on Ada.s laptop from your next message on go to githost too\./,
+    );
+  });
+
   void test("an agent's own page chooses where its transcripts from your computer go, for it alone", async () => {
     const page = `${base}/agents/ada/builder-1`;
     const cookie = `githost_session=${SESSION}`;
@@ -8989,7 +9040,19 @@ void describe("server rendering", () => {
     );
     assert.match(
       await (await fetch(page, { headers: { cookie } })).text(),
-      /kept on githost, earlier ones included, for builder-1 alone\./,
+      /kept on githost, earlier ones included, for builder-1 alone, without the pictures it looks at\./,
+    );
+    // The page's own form says pictures go too.
+    assert.match(open, /<input type="hidden" name="pictures" value="1"/);
+    await post({
+      action: "transcripts",
+      machine: "laptop-0001",
+      transcripts: "githost",
+      pictures: "1",
+    });
+    assert.match(
+      await (await fetch(page, { headers: { cookie } })).text(),
+      /kept on githost from when you said yes, for builder-1 alone\./,
     );
     // And back to the computer's answer.
     const back = await post({

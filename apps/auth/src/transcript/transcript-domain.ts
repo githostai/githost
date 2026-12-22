@@ -176,17 +176,25 @@ function pictureOf(sha256: string): string {
   });
 }
 
-/** PUT /transcripts/:session/pictures/:sha256: the picture's bytes, at most MAX_PIECE. */
+/** PUT /transcripts/:session/pictures/:sha256?yes=: the picture's bytes, at most MAX_PIECE. */
 async function putPicture(
   access: Account.ContextAccess,
   session: string,
   sha256: string,
+  url: URL,
   request: Request,
 ): Promise<Response> {
   const name = pictureOf(sha256);
   const bytes = await readCapped(request, Transcript.MAX_PIECE);
   return AccountOps.json(
-    await TranscriptOps.putPicture(access, session, name, bytes, Date.now()),
+    await TranscriptOps.putPicture(
+      access,
+      session,
+      name,
+      bytes,
+      url.searchParams.get("yes") ?? undefined,
+      Date.now(),
+    ),
   );
 }
 
