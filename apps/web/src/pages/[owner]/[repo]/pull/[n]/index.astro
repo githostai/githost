@@ -44,7 +44,7 @@ import Layout from "../../../../../layouts/Layout.astro";
 import { checkingMerge } from "../../../../../lib/checking-merge";
 import { abilities, askedToRebase, branchProtected, checksFailing, headBranch, kindOf, ms, ownersOf, type IssueEvent, type PullReview, type RequiredCheck, type User, heardBy } from "../../../../../lib/collab";
 import { pushedSince } from "../../../../../lib/earlier-review";
-import { refusedByQueue } from "../../../../../lib/left-queue";
+import { queueAnswerHolds, refusedByQueue } from "../../../../../lib/left-queue";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as OverlapsClient from "@githost/repo/overlaps-client";
@@ -367,8 +367,9 @@ const follows = pull.state === "open" && !pull.merged && (me !== null || (qe ?? 
 // The queue put it out, and nothing has changed since: its own checks still pass, and that isn't what happened.
 const putOut = pull.state === "open" && !pull.merged && !qe && !pull.auto_merge ? refusedByQueue(heldEntries.filter(eventOf)) : undefined;
 const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : putOut !== undefined ? `Taken out of the merge queue: ${putOut}` : running ? "Checks running" : failed ? "Checks failed" : reported ? "Checks passed" : "Open";
-// "It joins the queue" isn't so any more once it has merged.
-const boxNote = pull.merged && note?.kind === "ok" && !/^(?:Merged|Deleted) /.test(note.text) ? null : note;
+// "It joins the queue" isn't so any more once it has merged, nor "1st in line" once it's been put out.
+const past = note?.kind === "ok" && (pull.merged ? !/^(?:Merged|Deleted) /.test(note.text) : !queueAnswerHolds(note.text, { place: qe ? ordinal(qe.position) : undefined, waiting: (pull.auto_merge ?? null) !== null }));
+const boxNote = past ? null : note;
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : putOut === undefined && (clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
