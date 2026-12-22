@@ -119,26 +119,20 @@ export async function wakeMachine(s: Services, login: string): Promise<void> {
   });
 }
 
-/**
- * Start the viewer's own codespace `name`, stopped or failed: auth's `POST /codespaces/start`. Opening it leaves what
- * its person's Stop held waiting; with `letGo`, a press on Start, everything goes on.
- */
-export async function startCodespace(
-  s: Services,
-  name: string,
-  letGo: boolean,
-): Promise<void> {
+/** Start the viewer's own codespace `name`, opened while it's stopped or failed: auth's `POST /codespaces/start`. */
+export async function startCodespace(s: Services, name: string): Promise<void> {
   const person = s.viewerId;
   if (person === null)
     throw new HttpError({ status: 401, message: "Sign in first" });
   const [acted] = await s.withSeal(async (on) => {
     s.budget.spend("auth codespaces act");
     const env = await s.env();
-    const access = { AccountDomain: env.AccountDomain, token: on ?? undefined };
-    const ref = { accountId: person };
-    return letGo
-      ? await CodespaceClient.letGo(access, ref, [name])
-      : await CodespaceClient.act(access, ref, "start", [name]);
+    return await CodespaceClient.act(
+      { AccountDomain: env.AccountDomain, token: on ?? undefined },
+      { accountId: person },
+      "start",
+      [name],
+    );
   });
   // Started, or asked to be; else why not, as the page says it (lib/machine-view.ts refusalOf).
   if (acted === undefined || acted.done) return;

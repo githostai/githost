@@ -55,9 +55,14 @@ export function useWhoIsHere(
   return { agents, look: useCallback(() => setAsked((n) => n + 1), []) };
 }
 
+const stateOf = (a: AgentThere, up: boolean): string =>
+  a.held ? "waiting" : up ? a.state : "asleep";
+
 export function WhoIsHere(props: {
   codespace: string;
   agents: readonly AgentThere[];
+  /** Whether the codespace runs: nobody is awake in one that doesn't, whatever was last heard. */
+  up: boolean;
   /** In an agent's place, its session: the others are listed. */
   except?: string | undefined;
 }): ReactNode {
@@ -75,7 +80,7 @@ export function WhoIsHere(props: {
         <li key={a.session}>
           <a
             href={placeInCodespace(codespace, a.login)}
-            className={a.state === "asleep" ? "asleep" : undefined}
+            className={stateOf(a, props.up) === "asleep" ? "asleep" : undefined}
           >
             <span
               className="mark critter square"
@@ -84,7 +89,7 @@ export function WhoIsHere(props: {
               dangerouslySetInnerHTML={{ __html: a.mark.day + a.mark.night }}
             />
             <span className="mc-who-n">{a.name}</span>
-            <span className="mc-who-s"> {a.held ? "waiting" : a.state}</span>
+            <span className="mc-who-s"> {stateOf(a, props.up)}</span>
           </a>
         </li>
       ))}

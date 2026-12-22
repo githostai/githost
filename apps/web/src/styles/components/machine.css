@@ -217,6 +217,24 @@
   align-items: center;
   gap: var(--space-inline) var(--space-parts);
 }
+/* Several, their buttons one under the other however long the names. */
+.mc-choices {
+  display: grid;
+  grid-template-columns: fit-content(40%) auto 1fr;
+  gap: var(--space-inline) var(--space-parts);
+}
+.mc-choices .mc-choice {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.mc-choices .btn {
+  justify-self: start;
+}
+.mc-held .mc-choice-failed {
+  grid-column: 1 / -1;
+  color: var(--fg-danger);
+}
 
 /* Files: the tree beside the view. */
 .mc-body {

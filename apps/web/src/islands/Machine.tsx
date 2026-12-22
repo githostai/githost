@@ -816,7 +816,7 @@ function useStanding(
   const start = useCallback(() => {
     setUp({ kind: "starting", since: Date.now() });
     void (async () => {
-      const res = await fetch(machineUrl(whose, "wake", { let_go: "1" }), {
+      const res = await fetch(machineUrl(whose, "wake"), {
         method: "POST",
         credentials: "same-origin",
       }).catch(() => null);
@@ -839,13 +839,13 @@ function useStanding(
   };
 }
 
-/** What starting it sets going again: " scout was in the middle of something, and goes on when you start it." */
-function goesOn(held: readonly AgentThere[]): string {
+/** Who waits, and goes on waiting once it's started, when the line with their choices shows (HeldLine). */
+function whoWaits(held: readonly AgentThere[]): string {
   const [one] = held;
   if (one === undefined) return "";
   return held.length === 1
-    ? ` ${one.name} was in the middle of something, and goes on when you start it.`
-    : ` ${String(held.length)} agents were in the middle of something, and go on when you start it.`;
+    ? ` ${one.name} was in the middle of something, and waits. Once it's running, you can let it go on.`
+    : ` ${String(held.length)} agents were in the middle of something, and wait. Once it's running, you can let them go on.`;
 }
 
 /**
@@ -862,7 +862,7 @@ function WentDown({
   whose: Whose;
   short: string;
   up: Exclude<Up, { kind: "up" }>;
-  /** Agents there whose work waits since it was stopped: starting it lets them go on. */
+  /** Agents there whose work waits, since its person stopped it. Starting it here leaves them waiting. */
   held: readonly AgentThere[];
   onStart: () => void;
 }): ReactNode {
@@ -885,12 +885,14 @@ function WentDown({
           <>
             <b>
               {own
-                ? `${short} stopped or went to sleep.`
+                ? held.length > 0
+                  ? `You stopped ${short}.`
+                  : `${short} stopped or went to sleep.`
                 : "Its machine stopped or went to sleep."}
             </b>{" "}
             What you typed here is kept. Commands that were running have
             stopped.
-            {goesOn(held)}
+            {whoWaits(held)}
           </>
         )}
       </p>
@@ -1005,6 +1007,7 @@ function Open({
             codespace={whose.codespace}
             agents={here.agents}
             except={whose.as}
+            up={up.kind === "up"}
           />
         )}
       </div>

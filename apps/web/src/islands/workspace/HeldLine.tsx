@@ -44,12 +44,10 @@ function Choice({
     <div className="mc-choice">
       <p>
         <b>{children}</b>
-        {failed !== undefined &&
-          ` That didn't work: ${failed.replace(/\.$/, "")}.`}
       </p>
       <button
         type="button"
-        className="btn btn-sm btn-primary"
+        className="btn btn-sm"
         disabled={going !== undefined}
         onClick={() => void press("go-on")}
       >
@@ -65,6 +63,11 @@ function Choice({
         {going === "end" ? "Ending…" : "End its session"}
         <span className="sr-only"> ({agent.name})</span>
       </button>
+      {failed !== undefined && (
+        <p className="mc-choice-failed" role="alert">
+          That didn't work: {failed.replace(/\.$/, "")}.
+        </p>
+      )}
     </div>
   );
 }
@@ -96,13 +99,20 @@ export function HeldLine({
           </b>
         </p>
       )}
-      {held.slice(0, SHOWN).map((a) => (
-        <Choice key={a.session} codespace={codespace} agent={a} onDone={onDone}>
-          {several
-            ? a.name
-            : `${a.name} was in the middle of something when you stopped ${short}, and waits.`}
-        </Choice>
-      ))}
+      <div className={several ? "mc-choices" : undefined}>
+        {held.slice(0, SHOWN).map((a) => (
+          <Choice
+            key={a.session}
+            codespace={codespace}
+            agent={a}
+            onDone={onDone}
+          >
+            {several
+              ? a.name
+              : `${a.name} was in the middle of something when you stopped ${short}, and waits.`}
+          </Choice>
+        ))}
+      </div>
       {more > 0 && (
         <p>
           The other {more === 1 ? "one is" : `${String(more)} are`} in{" "}

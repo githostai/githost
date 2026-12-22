@@ -223,7 +223,7 @@ export const PUT = handle;
 
 /**
  * `POST /-/machine/wake?agent=`: its machine up for a visit, the agent left asleep. `?codespace=`: the viewer's own
- * codespace started, as opening it does; with `let_go=1`, as pressing Start does. `POST /-/machine/go-on` and `/end`,
+ * codespace started, as opening it does, and what its person's Stop held stays held. `POST /-/machine/go-on` and `/end`,
  * `?codespace=&session=`: what an agent there was in the middle of goes on, or its session ends (settleHeld). 202.
  */
 export const POST: APIRoute = async ({ params, url, request, locals }) => {
@@ -241,12 +241,7 @@ export const POST: APIRoute = async ({ params, url, request, locals }) => {
     return refuse(400, "codespace is its name");
   try {
     if (codespace === null) await wakeMachine(locals.services, agent);
-    else
-      await startCodespace(
-        locals.services,
-        codespace,
-        url.searchParams.get("let_go") === "1",
-      );
+    else await startCodespace(locals.services, codespace);
     return new Response(null, {
       status: 202,
       headers: { "cache-control": "no-store" },
