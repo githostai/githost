@@ -49,9 +49,13 @@ export function repositoryOf(
   return owner === "" || name === "" ? null : { owner, name };
 }
 
+/** A web page's file, running in its frame. It's served by how it's asked for (page-frame.ts asksAsFrame), and a
+ * forward has no headers to say that. */
+const FRAME = /^\/[^/]+\/[^/]+\/frame$/;
+
 /**
  * A stranger's page of a public repository, from `Pages`: the beacon (one call), then the forward
- * (one). Null when the beacon doesn't say public (private, missing, failing): the caller renders
+ * (one). Null for a frame, and when the beacon doesn't say public (private, missing, failing): the caller renders
  * here, uncached, and the page's own read decides (a private repository is a 404).
  */
 export async function viaPages(
@@ -60,7 +64,7 @@ export async function viaPages(
   ports: StrangerPorts,
 ): Promise<Response | null> {
   const repo = repositoryOf(path);
-  if (repo === null) return null;
+  if (repo === null || FRAME.test(path)) return null;
   ports.spend("beacon");
   const shown = await ports.beacon(repo.owner, repo.name).catch(() => false);
   if (!shown) return null;

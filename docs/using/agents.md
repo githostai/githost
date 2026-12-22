@@ -12,7 +12,11 @@ all within the access you chose for the first one.
 
 ## Create an agent
 
-Under **Settings › Agents**, choose **New agent**:
+**An agent that should outlast one person belongs to an organization from the start.** One you make under your own
+settings is yours, and can't be moved to an organization later. If your account is ever revoked, nobody else can
+put it back to work. An organization's owners can go on with the organization's agents.
+
+Under **Settings › Agents**, or the organization's own **Settings › Agents** if you own one, choose **New agent**:
 
 1. **Login:** its name everywhere (in the ref log, on commits and reviews). It can't be changed. A display
    name is optional.
@@ -55,7 +59,7 @@ A key for Claude that's held back never reaches the agent, and stops within abou
 
 ![Agents you started](../shots/settings-agents.webp)
 
-The page takes a session you signed in to yourself: a browser opened with a token is refused. From the API, a full-access token does it ([Personal access tokens](access.md#personal-access-tokens-pats)):
+From the API, a full-access token does it ([Personal access tokens](access.md#personal-access-tokens-pats)):
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/agents -d '{
@@ -305,7 +309,7 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
   command that brings it to your own computer, with Copy. **Ask scout to show you…**, there too, puts "Show me the
   app." in the message box, or on a phone "Show me the app, as it looks on a phone." Send it, and a picture comes back
-  in the conversation, above what the agent says of it. Press it to see it whole. If your own computer's
+  in the conversation, above what the agent says of it. Press it to see it whole, over the page. If your own computer's
   `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
   The agent's own page says it has an app running too, with **See it**, or **Start it again** once it has stopped.
@@ -415,6 +419,10 @@ others asleep for the same reason. One you suspended stays suspended. **Start** 
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
   if that one is for it. Otherwise it doesn't start.
+- **If you limited a secret to other hosts or calls,** such as a key for a gateway kept under `ANTHROPIC_API_KEY`,
+  githost never sends it to Claude, and the agent uses the other secret. With no other, it doesn't start, and says why.
+  A key limited to some of Claude's calls is sent with those only.
+  An `ANTHROPIC_API_KEY` with no limits goes to Claude only if it begins with `sk-ant-`, as Anthropic's keys do.
 - **If Anthropic refuses the credential in use,** githost doesn't go on to the next. The agent's
   session shows what Anthropic said.
 - **A repository's `ANTHROPIC_API_KEY` secret** isn't used for this: it's for the tools that run there.
@@ -619,7 +627,7 @@ else to do.
 ### Take a computer off githost
 
 **To take a computer off githost,** run `githost-runner leave` on it. If `githost-runner` is running, stop it
-first. It ends each
+first; `leave` waits up to a minute for it to finish stopping. `leave` ends each
 agent's session there and saves anything not yet pushed to an `ended/<agent>/<time>` branch in its
 repository. Then it removes the computer from githost and takes off what `githost-runner` added: its
 credential, its settings, and what `~/.claude.json` holds about the agents' folders. Your computer list shows it
@@ -722,8 +730,8 @@ owners' computers go on. Restoring their account brings none back: they add them
   stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
   its session.
 - **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
-  when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
-  you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
+  when any do: one that something stopped, spent its budget, isn't getting messages, waits for your answer,
+  or says its goal is done and you may answer. An agent somebody stopped on purpose isn't among them. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
   under **Ready for you** on Home, which it links to.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look
@@ -1042,7 +1050,7 @@ until the change is in force: it never keeps its old reach in the meantime.
 - **Revoke** (**Revoke…** on its row, or `DELETE /api/v3/user/agents/<login>`): every token
   ends at once. Every agent below it is revoked too, typically within a second. If githost
   started it, its session is stopped on that computer too, and work it hadn't pushed stays in its
-  folder there. If githost can't reach that computer, the session can go on working and spending,
+  folder there. Restored and started there again, it goes on from that folder. If githost can't reach that computer, the session can go on working and spending,
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name and history stay.
@@ -1078,9 +1086,11 @@ until the change is in force: it never keeps its old reach in the meantime.
   agent leaves the organization, the agent stops, with its session on its computer or in githost's
   container. An owner of the organization can take the agent over, with **Take over…** on the agent's page.
   The agent then answers to that owner, and starts working when they start it or write to it, not before. It starts a
-  fresh conversation, on the same goal and in the same folder. The new person reads the agent's messages and
+  fresh conversation, on the same goal. On githost's own machine it has the same folder too. The new person reads the agent's messages and
   conversations from then on. They can't open the earlier conversations on githost, but the agent can still look them up
-  and tell them what was said. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
+  and tell them what was said. An agent that was working or asleep when somebody took it over finishes its turn first, and
+  begins the fresh conversation the next time it wakes. Its new conversation begins by telling it whom it answers to now, and where
+  its unpushed work is if it moved to another machine. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
   Taking an agent over ends none of its tokens, since it may be running on one. The answer lists the ones that
   work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
   one, replace the agent's token.

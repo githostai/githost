@@ -519,6 +519,7 @@ const WHO: Account.WhoAmI = {
     unheardAt: null,
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
     remoteControl: false,
     remoteControlUrl: null,
     remoteControlLink: null,
@@ -578,6 +579,7 @@ const SCOUT_SESSION: Session.View = {
   unheardAt: null,
   wakeRefused: null,
   waitsUntil: null,
+  wakeAgainAt: null,
   remoteControl: false,
   remoteControlUrl: null,
   remoteControlLink: null,
@@ -3885,6 +3887,36 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("what an agent writes names the run its plugin gives, on every tool that takes one, and a tool that doesn't refuses it (githost#127)", async () => {
+    const session = "0123456789abcdef0123";
+    const writes: readonly [string, Record<string, unknown>][] = [
+      ["comment", { number: 7, markdown: "Look" }],
+      ["open_issue", { title: "Look" }],
+      ["open_pull_request", { head: "wide", base: "main", title: "Look" }],
+      ["review_pull_request", { number: 8, event: "COMMENT", body: "Look" }],
+    ];
+    for (const [tool, args] of writes)
+      for (const given of [{ session }, {}]) {
+        const w = fakeWorld({ repo: repoAnswer });
+        await callTool(w, w.accounts.agent.token, tool, {
+          repo: "mona/kiosk",
+          ...args,
+          ...given,
+        });
+        const wrote = repoWork(w).filter((s) => s.method === "POST");
+        expect(wrote.length, tool).toBeGreaterThan(0);
+        for (const s of wrote) expect(s.run, tool).toBe(given.session);
+      }
+    const w = fakeWorld({ repo: repoAnswer });
+    await callTool(w, w.accounts.agent.token, "update_issue", {
+      repo: "mona/kiosk",
+      number: 7,
+      title: "Look",
+      session,
+    });
+    expect(repoWork(w)).toEqual([]);
+  });
+
   it("comment and open_issue say that a stopped or retired agent they mention won't read it, as send does (githost#200)", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const text = "@mona/lookout, @mona/ranger and @mona/scout, look";
@@ -5852,6 +5884,15 @@ describe("the supervisor tools", () => {
       }),
     ).toMatch(
       /^scout is asleep: there's no secret for its model\. Once that's put right, writing to it wakes it\./,
+    );
+    expect(
+      await said({
+        wakeRefused: "githost couldn't read its secrets.",
+        stopCause: "secrets-unread",
+        wakeAgainAt: Date.now() + 60_000,
+      }),
+    ).toMatch(
+      /^scout is asleep, and githost tries again by itself to wake it: githost couldn't read its secrets\./,
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
       /^scout is asleep until its Claude limit resets, and nothing wakes it before then\./,

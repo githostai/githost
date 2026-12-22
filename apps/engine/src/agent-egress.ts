@@ -21,6 +21,7 @@
 import * as AgentLogin from "./agent-login.ts";
 import type { R2Bucket, R2Object } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
+import { mayCallClaude } from "@githost/lib/secret-names";
 import * as AgentGithost from "./agent-githost.ts";
 import { GATEWAY_HOST } from "./agent-start.ts";
 import * as ClaudeUsage from "./claude-usage.ts";
@@ -394,6 +395,14 @@ async function claude(
       default:
         return claudeError(400, "invalid_request_error", spend.message);
     }
+  }
+  if (!mayCallClaude(spend.place, request.method, path)) {
+    if (!request.bodyUsed) await request.body?.cancel();
+    return claudeError(
+      404,
+      "not_found_error",
+      "This agent's Claude key is limited to other calls than this one",
+    );
   }
   const answer = await Door.passOn(
     place,

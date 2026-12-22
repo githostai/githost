@@ -1896,7 +1896,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -2346,7 +2346,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 13,
     summary:
       "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. One asleep on a computer that has been offline for 15 minutes starts elsewhere instead, where it may. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may, or else if whoever wrote may.",
-    // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
+    // Asleep and woken: 12 R, 1 W; where githost tries again, what its home is told and the look after it beside. Canceled, with nothing addressed to it since: none. Canceled and started
     // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to move
     // those past them to SessionPast. Knowing which without the walk takes a count or a number kept for each: something
     // more to keep right, and a row written, which costs what a thousand read do.

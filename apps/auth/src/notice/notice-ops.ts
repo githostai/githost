@@ -70,6 +70,9 @@ function record(
   );
 }
 
+/** A cent, micro-dollars. */
+const CENT = 10_000;
+
 const MONTHS = [
   "January",
   "February",
@@ -85,12 +88,16 @@ const MONTHS = [
   "December",
 ];
 
-/** " Using the most: ada/scout ($20.10) and ada/planner ($11.00)."; "" when none is known here. */
+/**
+ * " Using the most: ada/scout ($20.10) and ada/planner ($11.00)."; "" when none is known here. One that used
+ * less than a cent isn't named: it would read as $0.00.
+ */
 function usingMost(
   context: Account.Context,
   used: readonly Inbound.UsageBy[],
 ): string {
   const named = used.flatMap((u) => {
+    if (u.micros < CENT) return [];
     const spent = " (" + Budget.usdDown(u.micros) + ")";
     if ("codespace" in u) return ["codespace " + u.codespace + spent];
     const name = AgentsSql.selectOwned(context.sql, u.id)?.name;

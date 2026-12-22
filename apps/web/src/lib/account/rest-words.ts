@@ -14,7 +14,7 @@ import {
 /** One thing it waits on, by id, as auth keeps it (githost/githost#155). */
 export interface RestWhat {
   readonly on: string;
-  /** Whose answer or review; null for checks, a merge or none known. */
+  /** Whose answer or review, or which agent's work; null for checks, a merge or none known. */
   readonly account: number | null;
   /** Where; null for a message, or none known. */
   readonly repoId: number | null;
@@ -87,6 +87,7 @@ const ORDER = [
   "check",
   "merge",
   "watch",
+  "agent",
   "background",
   "wake",
 ] as const;
@@ -263,6 +264,10 @@ function clauseOf(
         : thing?.kind === "issue" || thing?.kind === "pull"
           ? c("for", null, { pre: " ", on, after: " to close" })
           : c("on something it's watching", null, { pre: ": ", on });
+    case "agent":
+      return from === null
+        ? c("for an agent to finish its work", null, { pre: "", on: null })
+        : c("for", null, { pre: " ", on: from, after: " to finish its goal" });
     case "background":
       return c("for a task of its own to finish", null, { pre: "", on: null });
     case "wake":

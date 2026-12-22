@@ -639,6 +639,11 @@ try {
       !asks.html.includes("Tell your lead"),
       "Done and Not yet are all it asks",
     );
+    strictEqual(
+      asks.html.split("What you write goes on your issue as a comment").length,
+      3,
+      "beside each answer's box, who will read it",
+    );
     ok(/\$\d+\.\d\d of \$\d+ spent/.test(asks.html), "what it spent");
     await shoot("5-says-done", started);
     const agentId = String(
@@ -669,6 +674,14 @@ try {
     await stands(/Finished/);
     const finished = (await page(started)).html;
     ok(finished.includes("You said it"), "who said so");
+    for (const [what, kept] of [
+      ["Not yet", "Names since 1900 are missing."],
+      ["Done", "I found my grandmother's street."],
+    ] as const)
+      ok(
+        unescape(finished).includes(`<strong>${what}:</strong> ${kept}`),
+        `what they wrote with ${what} stays`,
+      );
     ok(
       finished.includes("Open what your lead made"),
       "what it made still opens",

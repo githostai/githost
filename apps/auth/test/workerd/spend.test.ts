@@ -1361,10 +1361,13 @@ describe("the engine's count, for an agent in githost's container", () => {
   const container = (agentId: number = ACCOUNTS.agent): Promise<string> =>
     serviceSeal("engine", "container", { for: agentId });
 
-  /** One call to claude-opus-5-5 that wrote `output` tokens, as the engine read Claude's answer. */
+  let reports = 0;
+  /** One call to claude-opus-5-5 that wrote `output` tokens, as the engine read Claude's answer: its next report. */
   const used = (id: string, output: number, at = 5) => ({
     call: id,
     at,
+    stream: "0b0e7c1a-1111-4222-8333-000000000000",
+    seq: ++reports,
     usage: {
       model: "claude-opus-5-5",
       input: 0,
@@ -1406,7 +1409,7 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect((await door(used("c1", 10))).status).toBe(200);
     expect(await spentNow()).toBe(200);
     // One Claude refused used nothing.
-    expect((await door({ call: "c0", at: 6, usage: null })).status).toBe(200);
+    expect((await door({ ...used("c0", 0, 6), usage: null })).status).toBe(200);
 
     // The plugin says the turn cost far more, and is idle now: only the second is taken.
     const plugin = await report([{ ...turn("t1", 50, 1000), state: "idle" }]);
@@ -1507,6 +1510,8 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect((await door({ over: stream })).status).toBe(200);
     expect(await marks()).toEqual({});
     expect((await door({ ...nth(1), stream: "x" })).status).toBe(422);
+    const { stream: _, seq: __, ...unnumbered } = nth(1);
+    expect((await door(unnumbered)).status).toBe(422);
     expect((await door({ ...nth(1), seq: 0 })).status).toBe(422);
   });
 
@@ -1538,11 +1543,10 @@ describe("the engine's count, for an agent in githost's container", () => {
     const stream = "0b0e7c1a-1111-4222-8333-444455556666";
     // The first call of a day makes its entry; those after it add to it.
     await rows(used("r0", 1));
-    const plain = await rows(used("r1", 1));
     const first = await rows({ ...used("r2", 1), stream, seq: 1 });
     const later = await rows({ ...used("r3", 1), stream, seq: 2 });
-    expect([first, later]).toEqual([plain, plain]);
-    expect(plain[1]).toBeLessThanOrEqual(2);
+    expect(later).toEqual(first);
+    expect(first[1]).toBeLessThanOrEqual(2);
     // Told again, its number says so: nothing is written.
     expect((await rows({ ...used("r3", 1), stream, seq: 2 }))[1]).toBe(0);
     // Counted before by its id alone, it still moves the mark.
@@ -1553,7 +1557,7 @@ describe("the engine's count, for an agent in githost's container", () => {
         (context) =>
           LedgerSql.selectCounting(context.sql, ACCOUNTS.agent).marks,
       ),
-    ).toEqual({ [stream]: 3 });
+    ).toMatchObject({ [stream]: 3 });
   });
 
   it("counts a numbered report charged to a budget above in the rows it writes anyway", async () => {
@@ -1581,13 +1585,8 @@ describe("the engine's count, for an agent in githost's container", () => {
       );
     });
     type Cursor = ReturnType<Account.Context["sql"]["exec"]>;
-    const stream = "0b0e7c1a-1111-4222-8333-444455556666";
     /** What one call's report writes at the agent: `queued`, with its home's telling due already. */
-    const written = async (
-      name: string,
-      queued: boolean,
-      numbered: object,
-    ): Promise<number> => {
+    const written = async (name: string, queued: boolean): Promise<number> => {
       const cursors: Cursor[] = [];
       await inAgent(MID, ({ sql }) => {
         LedgerSql.setToldDue(sql, MID, queued ? 1 : null);
@@ -1607,7 +1606,7 @@ describe("the engine's count, for an agent in githost's container", () => {
         await container(MID),
         "POST",
         "/usage/claude",
-        { ...used(name, 1), budgetId: ACCOUNTS.agent, ...numbered },
+        { ...used(name, 1), budgetId: ACCOUNTS.agent },
       );
       expect(answer.status).toBe(200);
       await inAgent(MID, ({ sql }) => {
@@ -1615,14 +1614,11 @@ describe("the engine's count, for an agent in githost's container", () => {
       });
       return cursors.reduce((n, c) => n + c.rowsWritten, 0);
     };
-    // The number adds nothing. The telling, when it isn't queued yet, adds 3: when it's due, and its message.
-    await written("b0", true, {});
-    expect([
-      await written("b1", true, {}),
-      await written("b2", true, { stream, seq: 1 }),
-      await written("b3", false, {}),
-      await written("b4", false, { stream, seq: 2 }),
-    ]).toEqual([1, 1, 4, 4]);
+    // The telling, when it isn't queued yet, adds 3: when it's due, and its message.
+    await written("b0", true);
+    expect([await written("b1", true), await written("b2", false)]).toEqual([
+      1, 4,
+    ]);
   });
 
   it("keeps what a call cost until the budget that let it go can be told", async () => {
