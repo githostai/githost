@@ -2536,27 +2536,27 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/environments",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "GitHub's {total_count, environments} by name, paged by page and per_page (deployments:read): the repository (1), the Repo (1) (rest listEnvironments).",
+      "GitHub's {total_count, environments} by name, paged by page and per_page (deployments:read): the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest listEnvironments).",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/environments/:environment_name",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "An environment, its name one segment (%2F for a slash) (deployments:read): the repository (1), the Repo (1) (rest getEnvironment).",
+      "An environment, its name one segment (%2F for a slash) (deployments:read): the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest getEnvironment).",
   },
   {
     aspect: "rest",
     method: "PUT",
     path: "/api/v3/repos/:owner/:repo/environments/:environment_name",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "{wait_timer?, prevent_self_review?, reviewers?, deployment_branch_policy?}: the environment made or updated (an administrator's); 422 for a protection rule asked for, none being enforced yet: the repository (1), the Repo (1) (rest putEnvironment).",
+      "{wait_timer?, prevent_self_review?, reviewers?, deployment_branch_policy?}: the environment made or updated, its rules whole (an administrator's); 422 for a reviewer who can't read the repository: the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest putEnvironment).",
   },
   {
     aspect: "rest",
@@ -2565,7 +2565,124 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Delete an environment (an administrator's): 204; its deployments stay: the repository (1), the Repo (1) (rest deleteEnvironment).",
+      "Delete an environment, its rules and secrets (an administrator's): 204; its deployments stay, and a job that waits there fails: the repository (1), the Repo (1) (rest deleteEnvironment).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{total_count, branch_policies}: the names and patterns of the branches and tags that may deploy there (deployments:read): the repository (1), the Repo (1) (rest listRefPolicies).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name, type?: branch|tag}: 200 with it (an administrator's); 422 where the environment isn't kept to names (deployment_branch_policy.custom_branch_policies), 409 one it has: the repository (1), the Repo (1) (rest addRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One of them (deployments:read): the repository (1), the Repo (1) (rest getRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name}: another name or pattern (an administrator's): the repository (1), the Repo (1) (rest renameRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Take one off (an administrator's): 204: the repository (1), the Repo (1) (rest removeRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {total_count, secrets} of an environment, which only a job that deploys there gets: names and dates (secrets:write): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/public-key",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {key_id, key}: the repository's own, as actions/secrets/public-key answers it (secrets:write): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One of an environment's secrets, never its value (secrets:write): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{encrypted_value, key_id} as gh secret set --env sends it (secrets:write). 201 new, 204 replaced; 404 for no such environment: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete an environment's secret (secrets:write). 204: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/pending_deployments",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "The environments that jobs of the run wait at, who may approve them and whether the caller may (current_user_can_approve; ours why_not, job_ids, last_deployment) (actions:read): the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest pendingDeployments).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/pending_deployments",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{environment_ids, state: approved|rejected, comment, job_ids? (ours: only these)}: approve or reject the jobs that wait there (deployments:write, one of the environment's reviewers; 403 says why not). 200 [], as each deployment is made when its job goes: the repository (1), the Repo (1) (rest reviewDeployments).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/approvals",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Each approval and rejection: {environments, state, user, comment} (actions:read): the repository (1), the Repo (1), who (1) (rest approvals).",
   },
   {
     aspect: "rest",
@@ -3104,7 +3221,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{encrypted_value, key_id} sealed to the public key (as gh secret set sends it), or {value}: kept sealed under DATA_KEYS (secrets:write). 201 new, 204 replaced; 422 for GitHub's name rules, past 48 KB or 100 secrets: directory repoByName (1), the Repo (1).",
+      "{encrypted_value, key_id} sealed to the public key (as gh secret set sends it): kept sealed under DATA_KEYS (secrets:write). 201 new, 204 replaced; 422 for GitHub's name rules, past 48 KB or 100 secrets: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -5339,7 +5456,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{encrypted_value, key_id} or {value}, selected_repository_ids, githost's `held_back` (or `where`), `agents` and selected_agent_ids: kept sealed to the engine. A new one starts as access.md §5 says (lib's newSecretDefaults: the model login for all agents, held back; anything else for none until chosen). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: auth's claim (1), the repositories as the caller reads them (1) and the agents in the directory (1), the keys object (1).",
+      "{encrypted_value, key_id}, selected_repository_ids, githost's `held_back` (or `where`), `agents` and selected_agent_ids: kept sealed to the engine. A new one starts as access.md §5 says (lib's newSecretDefaults: the model login for all agents, held back; anything else for none until chosen). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: auth's claim (1), the repositories as the caller reads them (1) and the agents in the directory (1), the keys object (1).",
   },
   {
     aspect: "principals",
@@ -5453,7 +5570,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{encrypted_value, key_id} or {value}, visibility, selected_repository_ids, githost's `held_back`: kept sealed to the engine. A new ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN starts held back to Anthropic's API (lib's newSecretDefaults). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
+      "{encrypted_value, key_id}, visibility, selected_repository_ids, githost's `held_back`: kept sealed to the engine. A new ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN starts held back to Anthropic's API (lib's newSecretDefaults). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
   },
   {
     aspect: "principals",
@@ -5534,7 +5651,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): {encrypted_value, key_id} or {value}, visibility, selected_repository_ids: kept sealed under DATA_KEYS, which the repository's CI opens for a job. 201 new, 204 changed; 422 for held_back (a job reads the value) and for a Claude subscription's names: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): {encrypted_value, key_id}, visibility, selected_repository_ids: kept sealed under DATA_KEYS, which the repository's CI opens for a job. 201 new, 204 changed; 422 for held_back (a job reads the value) and for a Claude subscription's names: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
   },
   {
     aspect: "principals",
@@ -5696,7 +5813,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{encrypted_value, key_id} or {value}, githost's `held_back`: kept sealed to the engine (codespaces-secrets:admin, a person who chose to). A new ANTHROPIC_API_KEY starts held back to Anthropic's API (lib's newSecretDefaults). 201 new, 204 changed; 422 for CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON, an account's only: directory repoByName (1), the Repo (1).",
+      "{encrypted_value, key_id}, githost's `held_back`: kept sealed to the engine (codespaces-secrets:admin, a person who chose to). A new ANTHROPIC_API_KEY starts held back to Anthropic's API (lib's newSecretDefaults). 201 new, 204 changed; 422 for CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON, an account's only: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",

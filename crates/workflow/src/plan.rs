@@ -292,10 +292,16 @@ pub struct Ready {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Deploys {
     pub name: String,
     /// Whether that's recorded as a deployment.
     pub deployment: bool,
+    /// The secrets the job names, by its own names: the environment's reach it directly, whatever a call
+    /// passes on.
+    pub secrets: Vec<String>,
+    /// It reads secrets in a way that names none: it needs every one the environment has.
+    pub all_secrets: bool,
 }
 
 /// Which workflows an event starts, each with its jobs.
@@ -758,7 +764,7 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
         Err(e) => return wrong(format!("jobs.{}.{e}", job.id)),
     };
     let environment = match job.environment.as_ref().map(|e| e.eval(&scope)).transpose() {
-        Ok(e) => e.flatten().map(|(name, deployment)| Deploys { name, deployment }),
+        Ok(e) => e.flatten(),
         Err(e) => return wrong(format!("jobs.{}.{e}", job.id)),
     };
     let continues = match job.continue_on_error.as_ref().map(|v| expr::eval_deep(v, &scope)).transpose() {
@@ -766,6 +772,7 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
         Err(e) => return wrong(format!("jobs.{}.continue-on-error: {e}", job.id)),
     };
     let (names, all_secrets) = secrets(wf, job, &scope);
+    let environment = environment.map(|(name, deployment)| Deploys { name, deployment, secrets: names.iter().cloned().collect(), all_secrets });
     let (names, all_secrets) = match &now.call {
         Some(c) => passed_on(names, all_secrets, c),
         None => (names, all_secrets),

@@ -804,6 +804,17 @@ jobs:
     steps: [{ run: make deploy }]
 `,
   );
+  writeFileSync(
+    join(w, ".github/workflows/release.yml"),
+    `name: Release
+on: workflow_dispatch
+jobs:
+  release:
+    environment: production
+    runs-on: ubuntu-latest
+    steps: [{ run: make release }]
+`,
+  );
   await git(w, "add", ".");
   await git(w, "commit", "-qm", "Initial commit");
   await git(w, "push", "-q", remote, "main");
@@ -1429,6 +1440,15 @@ jobs:
       ["Branch protection", "refs/heads/main"],
     ],
     ["/acceptance/atlas/settings/actions", ["Secrets", "Variables"]],
+    [
+      "/acceptance/atlas/settings/environments",
+      ["production", "staging", "Any job can deploy there."],
+    ],
+    [
+      "/acceptance/atlas/settings/environments/preview%2Fparser",
+      ["Who approves", "Which branches and tags", "Who can change this"],
+    ],
+    ["/acceptance/atlas/settings/environments/production/secrets", []],
     // ada is neither builder nor an owner of its home, so its repositories aren't listed to her.
     [
       "/agents/acceptance-agents/builder?tab=repositories",
@@ -3450,6 +3470,79 @@ jobs:
   );
 
   await check(
+    "Actions: a job that deploys waits for its environment's reviewer, who approves it on the run's page; axe-clean",
+    async () => {
+      const auth = { auth: `Bearer ${ada.token}` };
+      const production = "/acceptance/atlas/settings/environments/production";
+      const added = await b.post(production, {
+        action: "add-account",
+        login: "ada",
+      });
+      expect(
+        added.location?.includes("ada+can+approve") === true,
+        `adding a reviewer: ${added.status} ${added.location ?? ""}`,
+      );
+      const n = runner.jobs.length;
+      await api("POST", `${V3}/actions/workflows/release.yml/dispatches`, {
+        ...auth,
+        body: { ref: "main" },
+      });
+      const run = await until(
+        async () =>
+          (
+            await api<{ workflow_runs: { id: number; status: string }[] }>(
+              "GET",
+              `${V3}/actions/workflows/release.yml/runs`,
+              auth,
+            )
+          ).workflow_runs[0],
+        (r) => r?.status === "waiting",
+        "a run that waits",
+      );
+      const path = `/acceptance/atlas/actions/runs/${String(run?.id)}`;
+      const page = await b.get(path);
+      const hidden = (name: string): string =>
+        new RegExp(`name="${name}" value="([^"]*)"`).exec(page.html)?.[1] ?? "";
+      expect(
+        page.html.includes("Approve what goes to production?") &&
+          hidden("job") !== "",
+        `${path} doesn't ask (${page.status})`,
+      );
+      const v = await audit(path, page.html);
+      expect(v.length === 0, v.join("\n    "));
+      expect(runner.jobs.length === n, "it was sent to a runner unapproved");
+      const said = await b.post(path, {
+        action: "approve-deployment",
+        environment: hidden("environment"),
+        where: "production",
+        job: hidden("job"),
+        note: "Out it goes",
+      });
+      expect(
+        said.location?.includes("done=Approved") === true,
+        `approving: ${said.status} ${said.location ?? ""}`,
+      );
+      const release = await jobHere("release", n);
+      await says(release, "", { status: "in_progress", steps: [] });
+      const after = await b.get(path);
+      expect(
+        after.html.includes("Out it goes") &&
+          !after.html.includes("Approve what goes to production?"),
+        "the approval isn't shown, or is still asked for",
+      );
+      const w = await audit(path, after.html);
+      expect(w.length === 0, w.join("\n    "));
+      const settings = await b.get(production);
+      await b.post(production, {
+        action: "remove",
+        kind: "account",
+        id: /name="id" value="(\d+)"/.exec(settings.html)?.[1] ?? "",
+        who: "ada",
+      });
+    },
+  );
+
+  await check(
     "Actions: 256 jobs with one failure among the last 20: the run's page names it first, and offers Re-run failed jobs; axe-clean",
     async () => {
       const auth = { auth: `Bearer ${ada.token}` };
@@ -4916,7 +5009,7 @@ jobs:
         cutOff.location?.startsWith("/una?") === true &&
           (
             new URL(cutOff.location, BASE).searchParams.get("done") ?? ""
-          ).includes("signed out everywhere"),
+          ).includes("una is signed out of every browser"),
         `signing una out at /una: ${cutOff.status} ${cutOff.location}`,
       );
       const audited: [path: string, html: string][] = [
@@ -17609,6 +17702,20 @@ jobs:
       await asked("/orgs/guild/settings/secrets/actions/new", 200, [guild]);
       await asked(`${atlas}/settings/secrets/actions`, 200);
       await asked(`${atlas}/settings/secrets/codespaces/new`, 200);
+      // An environment with rules, and a reviewer nobody has: the save's reads, then the page's.
+      const staging = `${atlas}/settings/environments/staging`;
+      await asked(`${staging}/secrets/new`, 200);
+      await at(staging, [], async () => {
+        await b.post(staging, { action: "add-account", login: "ada" });
+        await b.post(staging, { action: "add-account", login: "no-one-here" });
+        const id = /name="id" value="(\d+)"/.exec((await b.get(staging)).html);
+        await b.post(staging, {
+          action: "remove",
+          kind: "account",
+          id: id?.[1] ?? "",
+          who: "ada",
+        });
+      });
       await at("/settings/codespaces/secrets/new", [], async () => {
         await b.post("/settings/codespaces/secrets/new", {
           action: "save",

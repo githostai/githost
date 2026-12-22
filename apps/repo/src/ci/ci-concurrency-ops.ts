@@ -100,6 +100,19 @@ function release(access: Repo.ContextAccess, runId: number, now: number): void {
     settle(access, grp, now);
 }
 
+/** Job `jobId` never went: the place it had goes to whoever waits for it. */
+function giveBack(
+  access: Repo.ContextAccess,
+  jobId: number,
+  now: number,
+): void {
+  const { sql } = access.context;
+  const place = CiConcurrencySql.select(sql, { kind: "job", id: jobId });
+  if (place === undefined) return;
+  CiConcurrencySql.delete(sql, place);
+  settle(access, place.grp, now);
+}
+
 /** As GitHub says it, on the check runs of what's stopped for another of its group. */
 const superseded = (label: string): CiJobsOps.Failure => ({
   title: "Cancelled",
@@ -230,4 +243,12 @@ function acquire(
 }
 
 export type { ConcurrencyAnswer as Answer, ConcurrencyGroup as Group };
-export { MAX_GROUP, acquire, acquireRun, giveWay, release, wrongGroup };
+export {
+  MAX_GROUP,
+  acquire,
+  acquireRun,
+  giveBack,
+  giveWay,
+  release,
+  wrongGroup,
+};

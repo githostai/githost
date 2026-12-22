@@ -7,6 +7,7 @@
 // The ports are fakes, so each send and each Tenant read is visible. The world is built through the
 // routes, except the fixtures' running session and queued wake, which only a runner's answers and a
 // generated id could make: those two rows are written directly.
+import type { CannotStart } from "@githost/lib/cannot-start";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
@@ -2211,7 +2212,10 @@ describe("sessions", () => {
   it("tells its owner's Account whether Claude Code is signed in on a computer and what stands on it, once each time either changes", async () => {
     const f = await buildWorld();
     const report = async (
-      said: Pick<RunnerQueue.Report, "conditions" | "claude_signed_in">,
+      said: Pick<
+        RunnerQueue.Report,
+        "conditions" | "claude_signed_in" | "cannot_start"
+      >,
     ): Promise<void> => {
       await ok(RN1, "POST", "/report", runnerSeal, {
         sessions: [],
@@ -2250,8 +2254,14 @@ describe("sessions", () => {
     ]);
     // An older githostd that doesn't say: not known.
     await report({ conditions: [] });
-    expect(f.said.at(-1)).toMatchObject({ claudeSignedIn: null });
+    expect(f.said.at(-1)).toMatchObject({
+      claudeSignedIn: null,
+      cannotStart: null,
+    });
     expect(f.said).toHaveLength(3);
+    await report({ cannot_start: "signing-in", conditions: [] });
+    expect(f.said.at(-1)).toMatchObject({ cannotStart: "signing-in" });
+    expect(f.said).toHaveLength(4);
   });
 
   it("tells its owner's Account how many of its places are taken: running, starting and waking, none asleep or held", async () => {
@@ -3082,6 +3092,28 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(until - Date.now()).toBeGreaterThan(JobsSql.LEASE_MS);
     ws.close(1000, "shutdown");
     await settle();
+  });
+
+  it("pushes a held start the moment a report says agents can start there again (githost#639)", async () => {
+    await buildWorld();
+    const { frames } = await connect();
+    const said = (cannot_start?: CannotStart): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        ...(cannot_start === undefined ? {} : { cannot_start }),
+      });
+    await said("not-trusted");
+    await ok(RN1, "POST", "/jobs", person, start("a-1", 901, "ann"));
+    await settle();
+    const starts = (): unknown[] =>
+      frames.filter((x) => JSON.stringify(x).includes('"a-1"'));
+    expect(starts()).toEqual([]);
+    await said();
+    await settle();
+    expect(starts()).toHaveLength(1);
   });
 
   it("a computer removed is offline at once, its socket closed", async () => {
@@ -3948,6 +3980,67 @@ describe("a start no runner takes", () => {
     expect(ended[0]?.why).toMatch(
       /^failed: never started: no runner took it, and studio was offline$/,
     );
+  });
+
+  it("holds a computer's starts while no agent can start there, says why, and hands them once that's put right (githost#639)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 4);
+    const said = (cannot_start?: CannotStart): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        ...(cannot_start === undefined ? {} : { cannot_start }),
+      });
+    const placement = (): Promise<unknown> =>
+      ok(RN1, "GET", "/placement", session("session"));
+    await said("claude-missing");
+    expect(await placement()).toMatchObject({ cannotStart: "claude-missing" });
+    for (const [id, agent, login] of [
+      ["a-1", 901, "ann"],
+      ["b-1", 902, "bob"],
+    ] as const)
+      await ok(
+        RN1,
+        "POST",
+        "/jobs",
+        session("session"),
+        start(id, agent, login),
+      );
+    expect(await take()).toBeNull();
+    await later(0);
+    // Told in the order of their jobs' ids, which are made up.
+    const byAgent = (from: number) =>
+      f.helds.slice(from).toSorted((x, y) => x.agentId - y.agentId);
+    expect(byAgent(0)).toMatchObject([
+      { agentId: 901, ask: { on: "computer", reason: "claude-missing" } },
+      { agentId: 902, ask: { on: "computer", reason: "claude-missing" } },
+    ]);
+    // Something else stops them now: each is told that instead.
+    await said("signing-in");
+    await later(0);
+    expect(byAgent(2)).toMatchObject([
+      { agentId: 901, ask: { reason: "signing-in" } },
+      { agentId: 902, ask: { reason: "signing-in" } },
+    ]);
+    // A stop is never held.
+    await ok(RN1, "POST", "/jobs", session("session"), {
+      ...start("b-1", 902, "bob"),
+      spec: { ...start("b-1", 902, "bob").spec, kind: "stop" },
+    });
+    await later(0);
+    expect(f.sent.at(-1)).toMatchObject({ session: "b-1", state: "ended" });
+    // In touch, a held start outlives the deadline an offline computer's has.
+    await said("signing-in");
+    await later(UntakenActor.DEADLINE_MS, 60_000);
+    expect(f.sent.filter((m) => m.session === "a-1")).toEqual([]);
+    // Put right: it's handed, and its agent's ask is cleared.
+    await said();
+    expect(await placement()).toMatchObject({ cannotStart: null });
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
+    expect(await take()).toMatchObject({ kind: "start", session: "a-1" });
   });
 
   it("tells a start on an organization's computer out of touch that it waits for it, held on the organization, and clears it once it's back (githost#763)", async () => {

@@ -3,7 +3,7 @@
 // A computer's page asks this object, but the list of an owner's computers and the choice of one for a
 // start are the Account's, which can't ask every computer's queue. So what a report says that whoever
 // picks a computer needs is told when it changes, on githost-session-moved as `runner/said`: whether
-// Claude Code is signed in there, what stands on it, and how many it runs at once. A report that says the
+// Claude Code is signed in there, what stands on it, what stops agents from starting there, and how many it runs at once. A report that says the
 // same tells nothing. So is how many of its places are taken, which this object counts itself: `note` runs
 // after every request and every alarm (runner-queue-domain.ts), so no start, sleep, Stop or lost computer
 // is missed.
@@ -34,6 +34,7 @@ const saidOf = (runner: RunnerQueue.Val, taken: number): string =>
     runner.claudeSignedIn,
     runner.conditions,
     runner.capacity,
+    runner.cannotStart,
     taken,
   ]);
 
@@ -84,6 +85,7 @@ async function receiveSaidMessage(
       runner: entity.runnerId,
       claudeSignedIn: entity.claudeSignedIn,
       conditions: entity.conditions,
+      cannotStart: entity.cannotStart,
       capacity: entity.capacity,
       taken,
       at: now,

@@ -29,6 +29,7 @@ import {
   type HeldOnPerson,
 } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
+import { cannotStartOf } from "@githost/lib/cannot-start";
 import {
   CLAUDE_CODE_SMALL_MODEL,
   DEFAULT_RUNS_ON,
@@ -749,6 +750,9 @@ const HELD_WHY: Readonly<Record<Session.MachineAskReason, HeldOnPerson>> = {
   "sign-in": "codespace-sign-in",
   runner: "codespace-runner",
   offline: "computer-offline",
+  "claude-missing": "computer-claude-missing",
+  "not-trusted": "computer-not-trusted",
+  "signing-in": "computer-signing-in",
 };
 
 /**
@@ -1377,16 +1381,18 @@ function undo(
   AuditActs.following(context, now, "start-undone", () => {
     const { endedBy } = SessionSql.select(context.sql, ref) ?? {};
     // Refused by its runner's queue, so no job was ever queued: the refusal goes back to whoever
-    // started it, and no session is left behind. Its transcript row goes at the next retention
-    // pass, as a pruned session's. One undone later (undoStart) may have a job, and ends.
+    // started it, and no session is left behind, nor its transcript's row. One undone later
+    // (undoStart) may have a job, and ends.
     if (why === null) {
       SessionSql.deleteUnstarted(context.sql, ref);
-      TranscriptOps.scheduleAfterChange(context);
-    } else
+      TranscriptOps.forgetUnstarted(context, ref.id);
+    } else {
       SessionSql.move(context.sql, ref, "ended", now, {
         why,
         cause: Ending.causeOfEnd(why, null),
       });
+      TranscriptOps.sessionEnded(context, ref.id, now);
+    }
     if (renewed !== null) {
       SessionSql.revert(context.sql, renewed.ref, renewed.state, renewed.since);
       const agent = refreshAgent(context);
@@ -2333,12 +2339,7 @@ async function startAs(
       giveUpAt: now + PREPARE_MS,
     });
     enqueuePrepare(context, ref.id, 0, now);
-    // Sessions let go take their transcripts at the next retention pass.
-    const pruned = SessionSql.prune(sql, accountId);
-    MachineSql.deleteSessionMachines(sql, accountId, pruned.ids);
-    GoalSql.forgetRests(sql, accountId, pruned.ids);
-    SessionSql.forgetTurnMarks(sql, accountId, pruned.ids);
-    if (pruned.ids.length > 0) TranscriptOps.scheduleAfterChange(context);
+    moveOldToPast(context);
     const lifted = StopOps.lift(context, ref.id);
     if (lifted) AgentsOps.bumpVersion(context, now);
     recompact(context);
@@ -2355,6 +2356,24 @@ async function startAs(
     on,
     ...(waits === undefined ? {} : { waits }),
   };
+}
+
+/**
+ * The agent's oldest sessions past those it keeps become past ones (SessionPast), read as before with
+ * their transcripts; what only a session that may go on needs is let go. In a start's transaction.
+ */
+function moveOldToPast(context: Account.Context): void {
+  const { sql } = context;
+  const { accountId } = context.entity;
+  const past = SessionSql.prune(
+    sql,
+    accountId,
+    (session) =>
+      MachineSql.selectSessionMachine(sql, accountId, session)?.askedId ?? null,
+  );
+  MachineSql.deleteSessionMachines(sql, accountId, past);
+  GoalSql.forgetRests(sql, accountId, past);
+  SessionSql.forgetTurnMarks(sql, accountId, past);
 }
 
 /** Queue the session's preparation, after `attempt` failed tries, at `at`. Call it in a transaction. */
@@ -3688,7 +3707,9 @@ const busy = (): HttpError =>
  * The owner's pick of a runner for this agent's start (1 call): the one named, its container, or one
  * of the owner's computers that `by` may start agents on; 422, with what to do about it, when there's
  * none, or the one named won't take `by`. An agent that runs on a computer or else on githost goes there
- * when the computer is off or full, as the computer's own queue says (2 calls more).
+ * when the computer is off or full, as the computer's own queue says (2 calls more), or can't start any agent
+ * now. Then one whose conversation is there waits for it instead, and so does any while somebody is signing in
+ * to Claude there: both are usually put right in minutes (githost#639).
  */
 async function pickRunner(
   access: Account.ContextAccess,
@@ -3839,6 +3860,11 @@ async function pickRunner(
   if (picked.overflows === true) {
     const short = await shortOf(access, id);
     if (short === undefined) return { id, container, on, ...moved };
+    if (
+      short === "signing-in" ||
+      (cannotStartOf(short) !== null && ask.resumes === id)
+    )
+      return { id, container, waits: short, on };
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
@@ -3859,6 +3885,8 @@ async function pickRunner(
     return { id, container, waits: picked.waits, on, ...moved };
   if (picked.wakes !== undefined) return { id, container, on, ...moved };
   if (!picked.online) return { id, container, waits: "offline", on };
+  if (picked.cannotStart !== null)
+    return { id, container, waits: picked.cannotStart, on };
   return picked.live >= picked.capacity
     ? { id, container, waits: "full", on }
     : { id, container, on, ...moved };
@@ -3871,7 +3899,7 @@ function placeWords(place: Place.Place, computer: string | null): string {
   if (place === "codespaces") return "in its person's codespaces";
   return place === "computer"
     ? on
-    : `${on}, or on githost when that's off or full`;
+    : `${on}, or on githost when that's off, full or can't start agents`;
 }
 
 /** Why a computer can't take a start now, as its own queue says (1 call); undefined when it can. */
@@ -3882,6 +3910,7 @@ async function shortOf(
   const queue = await runnerQueueAccess(access, "session");
   const now = await RunnerQueueClient.placement(queue, { runnerId });
   if (!now.online) return "offline";
+  if (now.cannotStart !== null) return now.cannotStart;
   return now.room === 0 ? "full" : undefined;
 }
 
@@ -3969,7 +3998,7 @@ function endOverdue(
     cause: "stop-unconfirmed",
   });
   recompact(context);
-  TranscriptOps.scheduleAfterChange(context);
+  TranscriptOps.sessionEnded(context, session.id, now);
   endSeals(context, now);
 }
 
@@ -4173,7 +4202,7 @@ async function queueStop(
         }),
       });
       recompact(context);
-      TranscriptOps.scheduleAfterChange(context);
+      TranscriptOps.sessionEnded(context, open.id, now);
       endSeals(context, now);
     });
   }
@@ -5899,7 +5928,7 @@ async function listSessions(
   // as where the agent stands now. It's kept off every later page, so no page shows it twice.
   const open = SessionSql.selectOpen(context.sql, context.entity.accountId);
   const first = before === null ? open : undefined;
-  const rows = SessionSql.list(
+  const rows = SessionSql.listEver(
     context.sql,
     context.entity.accountId,
     before,
@@ -5924,9 +5953,6 @@ async function listSessions(
     held: heldOf(access, open),
     lost: lostOf(context, open),
     next,
-    prunedBefore:
-      SessionSql.selectState(context.sql, context.entity.accountId)
-        ?.prunedBefore ?? null,
   };
 }
 
@@ -6006,7 +6032,7 @@ async function sessionById(
   const session =
     id === "" || id.length > 128
       ? undefined
-      : SessionSql.select(context.sql, {
+      : SessionSql.selectEver(context.sql, {
           accountId: context.entity.accountId,
           id,
         });
@@ -7366,9 +7392,8 @@ async function sessionMoved(
         { type: "session/cut", session: ref.id, how: body.cut },
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
       );
-    // Ended: its transcript is kept its days from now.
     if (after?.state === "ended") {
-      TranscriptOps.scheduleAfterChange(context);
+      TranscriptOps.sessionEnded(context, ref.id, after.endedAt ?? now);
       endSeals(context, now);
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.
@@ -9049,7 +9074,7 @@ function endMachineSession(
   )
     return;
   recompact(context);
-  TranscriptOps.scheduleAfterChange(context);
+  TranscriptOps.sessionEnded(context, session.id, now);
   endSeals(context, now);
 }
 
@@ -9202,7 +9227,7 @@ async function beginOrLeave(
     if (back !== undefined && TranscriptOps.goesOn(context, back, now)) {
       SessionSql.reopen(sql, back, MOVED_THERE, now);
       keep(back.id);
-      TranscriptOps.scheduleAfterChange(context);
+      TranscriptOps.sessionReopened(context, back.id);
       recompact(context);
       return {
         session: back.id,
@@ -9239,11 +9264,7 @@ async function beginOrLeave(
     keep(ref.id);
     const gen = MachineSql.makeLive(sql, accountId, ref.id, now);
     TranscriptOps.begin(context, ref.id, null);
-    const pruned = SessionSql.prune(sql, accountId);
-    MachineSql.deleteSessionMachines(sql, accountId, pruned.ids);
-    GoalSql.forgetRests(sql, accountId, pruned.ids);
-    SessionSql.forgetTurnMarks(sql, accountId, pruned.ids);
-    if (pruned.ids.length > 0) TranscriptOps.scheduleAfterChange(context);
+    moveOldToPast(context);
     recompact(context);
     return { session: ref.id, again: false, live: gen };
   });
