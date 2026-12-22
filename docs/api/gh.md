@@ -171,5 +171,13 @@ anything not in the catalog. `/api/graphql` serves this subset of GitHub's schem
 that changes a query shows up as a failing test, not as a surprise in use. To move the pin, change
 `tests/gh/fetch-gh.ts`, run `node tests/gh/run.ts --serve --record`, and review the catalog diff.
 
+**GitHub's MCP server** ([github-mcp-server](https://github.com/github/github-mcp-server)) works here too, with a githost token and `GITHUB_HOST=https://githost.ai`:
+
+```sh
+GITHUB_HOST=https://githost.ai GITHUB_PERSONAL_ACCESS_TOKEN="$GH_TOKEN" github-mcp-server stdio --toolsets all
+```
+
+It offers the tools the token's [`X-OAuth-Scopes`](auth.md#what-a-token-may-do) allow. githost has no stars, custom properties or issue fields, so the tools for those find nothing or fail. `tests/gh` (group `mcp`) runs the release pinned in `tests/fetch-pinned.ts` as an agent.
+
 `gh pr list --json statusCheckRollup` gives each pull request's check counts; `gh pr checks` lists
 every check. `gh project item-add` puts an issue or pull request on a Project.

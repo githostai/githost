@@ -88,6 +88,8 @@ export interface Following {
   readonly doing: Doing["kind"];
   /** The person went somewhere of their own: the page stops going after the agent. */
   readonly theirOwn: () => void;
+  /** Puts words in the box that writes to it, for the person to send or change. */
+  readonly propose: (text: string) => void;
 }
 
 export function useFollowing({
@@ -120,6 +122,7 @@ export function useFollowing({
   const [folder, setFolder] = useState<string>();
   /** On a phone: the conversation, open over the view. */
   const [talk, setTalk] = useState(false);
+  const [proposed, setProposed] = useState<{ readonly text: string }>();
   const [heardIt, setHeardIt] = useState(false);
   const commands = useRef(new Map<string, Command>());
   /** Its turn is over, so a command without an end was cut off and isn't running: it slept, or was stopped. */
@@ -155,7 +158,7 @@ export function useFollowing({
       if (command === undefined) return;
       if (turnOver.current && command.over === undefined) return;
       goTo({ at: "run" });
-      if (followingNow.current) workspace.current?.showTerminal();
+      if (followingNow.current) workspace.current?.seeTerminals();
       setRun({
         id: command.id,
         text: command.text,
@@ -291,7 +294,7 @@ export function useFollowing({
           what: "a command",
           text: (had.kind === "writing" && !again ? had.text : "") + text,
         }));
-        if (followingNow.current) workspace.current?.showTerminal();
+        if (followingNow.current) workspace.current?.seeTerminals();
         setRun((had) => ({
           id,
           text: (had?.id === id && !again ? had.text : "") + text,
@@ -477,6 +480,7 @@ export function useFollowing({
                 ? `This is kept, and ${short} reads it once it can work again.`
                 : undefined
           }
+          proposed={proposed}
           open={talk}
           onClose={() => setTalk(false)}
         />
@@ -485,6 +489,10 @@ export function useFollowing({
     how,
     asking: doing.kind === "asking",
     theirOwn: () => setFollowing(false),
+    propose: (text) => {
+      setTalk(true);
+      setProposed({ text });
+    },
   };
 }
 
@@ -623,6 +631,7 @@ function WordsSaid({
   short,
   state,
   later,
+  proposed,
   open,
   onClose,
 }: {
@@ -634,6 +643,8 @@ function WordsSaid({
   state: string;
   /** What keeps it from reading a message now, and when it will. */
   later: string | undefined;
+  /** Words for the box, put there from elsewhere on the page. */
+  proposed: { readonly text: string } | undefined;
   /** Over the view, on a phone. */
   open: boolean;
   onClose: () => void;
@@ -696,6 +707,7 @@ function WordsSaid({
           to={to}
           short={short}
           later={later}
+          proposed={proposed}
           onSent={(text, words) => setSent((had) => [...had, { text, words }])}
         />
       )}

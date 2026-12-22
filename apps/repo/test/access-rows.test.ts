@@ -365,19 +365,33 @@ it("an agent that retires, with more than a page of repositories", async () => {
   const { rows } =
     TENANT_ROUTES.find((r) => r.path === "/replication/deliver") ?? {};
   if (rows?.each === undefined) throw new Error("a delivery declares no rows");
-  within(
-    "POST deliver, retired",
-    await used(() =>
+  const budget = {
+    read: rows.read + rows.each.read,
+    written: rows.written + rows.each.written,
+  };
+  // With a session open as it retires: its rows go once that has ended (ingest-ops.ts retiredLeaves).
+  const events = [
+    { type: "account/retired", seq: 1, at: 5, accountId: AGENT },
+    {
+      type: "account/standing",
+      seq: 2,
+      at: 5,
+      accountId: AGENT,
+      version: 9,
+      state: "ended",
+      stopped: null,
+      given: null,
+    },
+  ];
+  for (const event of events) {
+    const took = await used(() =>
       ok(seal, "POST", "/replication/deliver", {
         stream: { kind: "account", id: AGENT },
-        events: [{ type: "account/retired", seq: 1, at: 5, accountId: AGENT }],
+        events: [event],
       }),
-    ),
-    {
-      read: rows.read + rows.each.read,
-      written: rows.written + rows.each.written,
-    },
-  );
+    );
+    within(`POST deliver, ${event.type}`, took, budget);
+  }
   within(
     "reach/retired",
     (await drained()).get("reach/retired"),

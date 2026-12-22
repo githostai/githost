@@ -33,6 +33,7 @@ const incident = (
   since: "2026-12-18T06:00:00Z",
   until: by_itself ? "2026-12-18T22:00:00Z" : null,
   next: { act: by_itself ? "wait" : "restart", by_itself },
+  asleep: true,
   agents_count: n,
   agent: null,
   agents_url: "",

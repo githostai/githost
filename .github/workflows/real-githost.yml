@@ -2,8 +2,9 @@
 # has their agent sent arrives, an agent's question reaches its person, a stranger's words stay out, and a
 # killed session's usage is counted once (plugins/githost/test/real-githost.ts, githost#646).
 #
-# It runs when main gains a change to the plugin. To try a branch before merging:
-#   gh workflow run real-githost.yml --ref <branch on GitHub>
+# It runs when main gains a change to the plugin, and, with the plugin people have installed, on each
+# version about to be deployed (installed-plugin.yml). To try a branch before merging:
+#   gh workflow run real-githost.yml --ref <branch on GitHub> [-f plugin=live]
 #
 # It uses no secret: the model is made up, and does what its prompt says word for word. What a real model
 # makes of the plugin's words is tried by hand, signed in (docs/contributing/agents.md).
@@ -16,12 +17,23 @@ on:
       - plugins/githost/**
       - .github/workflows/real-githost.yml
   workflow_dispatch:
+    inputs:
+      plugin:
+        description: "The ref whose plugin and checks to run, such as live, the one people install. Empty: this commit's."
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      plugin:
+        description: "As for workflow_dispatch."
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: real-githost-${{ github.ref }}
+  group: real-githost-${{ github.ref }}-${{ inputs.plugin }}
   cancel-in-progress: true
 
 jobs:
@@ -69,5 +81,16 @@ jobs:
           test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
           npm install -g "@anthropic-ai/claude-code@$v"
           claude --version
+      # The other ref's whole folder, its own checks included, so what's asked of a plugin is what it does.
+      # The githost was built above, from this commit.
+      - name: The other plugin and its checks
+        if: inputs.plugin != ''
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+        run: |
+          git fetch -q --depth 1 origin "$PLUGIN"
+          rm -rf plugins/githost
+          git checkout FETCH_HEAD -- plugins/githost
+          echo "the plugin and checks of $PLUGIN, $(git rev-parse FETCH_HEAD), on the githost of $(git rev-parse HEAD)"
       - name: The checks
         run: node plugins/githost/test/real-githost.ts --made-up
