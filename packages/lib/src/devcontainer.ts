@@ -411,10 +411,10 @@ function imageOf(
 
 /** Keys githost doesn't honor, each with why, said when the file has them. */
 const IGNORED: Readonly<Record<string, string>> = {
-  forwardPorts: "githost doesn't forward a codespace's ports",
-  portsAttributes: "githost doesn't forward a codespace's ports",
-  otherPortsAttributes: "githost doesn't forward a codespace's ports",
-  appPort: "githost doesn't forward a codespace's ports",
+  forwardPorts: "whatever listens on a port can be opened without it",
+  portsAttributes: "whatever listens on a port can be opened without it",
+  otherPortsAttributes: "whatever listens on a port can be opened without it",
+  appPort: "whatever listens on a port can be opened without it",
   initializeCommand:
     "it runs on the machine that creates the codespace, and a codespace on githost has none of yours",
   mounts: "a codespace's container is githost's to make, so it takes no mounts",

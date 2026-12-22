@@ -74,7 +74,7 @@ wider takes the value in the same request, `"held_back": null` included. Without
 At your own account a secret also says which of your agents use it:
 
 - `agents`: `all` or `selected`. A new secret is for none of your agents until you choose, except
-  Claude's credentials, which start with all of them.
+  `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`, which start with all of them.
 - `selected_agent_ids`: the agents it's for.
 - `GET` and `PUT …/:name/agents`, and `PUT` and `DELETE …/:name/agents/:agent_id`, work as GitHub's
   `/repositories` routes do.

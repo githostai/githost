@@ -287,6 +287,19 @@ fn reach_split(db: &gix::odb::Handle, roots: &[String], visible: usize) -> Res<R
     Ok(Reach { all, kept, missing })
 }
 
+/// The nice value a scan and a check walk at. Nobody waits for either, and each keeps a core busy for as long as it
+/// takes: 18 s of githost/githost's on an engine that has one core, where a page's colors (code.rs HL_NICE) got a
+/// quarter of it (githost#796). At 19 a busy engine would hardly move them.
+#[cfg(target_os = "linux")]
+const WALK_NICE: i32 = 10;
+
+/// This thread, a scan's or a check's own, gives way to requests from here on, and so does any it starts. Called once
+/// its packs are here, since a request may wait for the same fetch.
+fn give_way() {
+    #[cfg(target_os = "linux")]
+    crate::search::nice_thread(WALK_NICE);
+}
+
 pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let r: ScanReq = serde_json::from_slice(body)?;
     if !crate::readable::valid_key(&r.reach, repo) {
@@ -294,6 +307,7 @@ pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value>
     }
     let t = std::time::Instant::now();
     let _using = ensure_packs(cfg, repo, &r.packs)?;
+    give_way();
     let db = odb(cfg, repo)?;
     let Reach { all: reach, kept, missing } = reach_split(&db, &r.roots, r.split.visible)?;
     // Before the counts: a scan whose set can't be stored fails, and is started again.
@@ -661,6 +675,7 @@ pub(crate) fn check(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value
     let all = crate::View::of(cfg, repo, &r.packs)?;
     let shown_keys: Vec<String> = r.packs.iter().filter(|k| !r.split.hidden.contains(k)).cloned().collect();
     let shown = crate::View::of(cfg, repo, &shown_keys)?;
+    give_way();
     let t = std::time::Instant::now();
     let v = walk_missing(&all.odb()?, &shown.odb()?, &r.roots, r.split.visible)?;
     eprintln!(

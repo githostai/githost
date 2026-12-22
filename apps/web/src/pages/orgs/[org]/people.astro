@@ -26,7 +26,7 @@ import { orgTabs } from "../../../lib/nav";
 import { unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
 import { orgMembers, orgPublicMembers, readOrg, setOwnPublic } from "../../../lib/account/orgs";
-import { cancelInvite, leaving, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
+import { accountIdOf, cancelInvite, leaving, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
 import { mayHaveCodespacesIn } from "../../../lib/account/codespaces";
 import { madeAgentsFor } from "../../../lib/account/orgs-without-owner";
 import { leftAcross, takeUses, unticked } from "../../../lib/repo/key-uses";
@@ -62,7 +62,7 @@ if (Astro.request.method === "POST") {
   const login = String(form.get("login") ?? "").trim();
   const quits = self !== null && login.toLowerCase() === self.toLowerCase();
   if (!owner && !(action === "remove-member" && (quits || ownAgent(login)))) return Astro.rewrite("/404");
-  const go = (done: string) => Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
+  const go = (done: string, more: Record<string, string> = {}) => Astro.redirect(`${here}?${new URLSearchParams({ done, ...more })}`, 303);
   try {
     switch (action) {
       case "member": {
@@ -84,9 +84,11 @@ if (Astro.request.method === "POST") {
       case "remove-member":
         await takeUses(services, unticked(form));
         const keep = form.get("keep") === "on" && !login.includes("/");
+        // Asked before they go: an owner is then shown the way to the agents that stop.
+        const leaves = owner && !quits && !login.includes("/") && (await madeAgentsFor(services, await accountIdOf(services, login), o.login));
         await removeMember(services, o, login, keep);
         if (quits) return go(`You've left ${o.login}, and its teams.${keep ? " You keep the repositories you were given directly." : ""}`);
-        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `${keep ? "They keep the repositories they were given directly." : "They lost every role they had here."} Any agents of theirs lost theirs, and agents of ${o.login}'s that they made have stopped until an owner adopts them.`}`);
+        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `${keep ? "They keep the repositories they were given directly." : "They lost every role they had here."} Any agents of theirs lost theirs.${leaves ? ` ${o.login}'s agents that ${login} made will stop until an owner takes the agents over.` : ""}`}`, leaves ? { stopped: "1" } : {});
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -142,7 +144,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
 <ProfileLayout login={o.login} name={o.name} kind="Organization" bio={o.description} title={`People · ${o.login}`} tabs={tabs}>
   <OrgFacts slot="facts" org={o} />
   <div class="stack-lg">
-  {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
+  {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}{note.kind === "ok" && owner && q.get("stopped") === "1" && <>{" "}<a href={`/agents/stopped?${new URLSearchParams({ org: o.login })}`}>See the stopped agents</a></>}</Flash>}
   <section class="set-sec" aria-labelledby="people-h">
   {(total !== null && total.n > 0) || owner ? (
     <div class="sec-head">
