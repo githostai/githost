@@ -25,7 +25,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Started from "../session/started.ts";
 import * as UsageCauseOps from "./usage-cause-ops.ts";
-import { spendsOf } from "./usage.ts";
+import { type Spend, spendOfCall, spendsOf } from "./usage.ts";
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
@@ -80,6 +80,24 @@ function parseModelTokens(value: unknown): Session.TurnTokens {
     cacheRead,
     cacheCreation1h,
   };
+}
+
+/** Searches past this are no real call's. */
+const MAX_SEARCHES = 1000;
+
+/** One call's: a report kept from before the engine said how a call ran has none of the last three. */
+function parseCallTokens(value: unknown): Session.CallTokens {
+  const tokens = parseModelTokens(value);
+  const part = (name: string): unknown => Reflect.get(Object(value), name);
+  const flag = (name: string): boolean => {
+    const v = part(name) ?? false;
+    if (typeof v !== "boolean") throw invalid("usage." + name + ": a boolean");
+    return v;
+  };
+  const searches = part("searches") ?? 0;
+  if (!isCount(searches) || searches > MAX_SEARCHES)
+    throw invalid("usage.searches: how many web searches");
+  return { ...tokens, fast: flag("fast"), us: flag("us"), searches };
 }
 
 function parseTurn(value: unknown): Session.Turn {
@@ -224,10 +242,10 @@ function entriesOf(
   session: Session.Val,
   id: string,
   at: number,
-  usage: readonly Session.TurnTokens[],
+  spends: readonly Spend[],
 ): Ledger.Entry[] {
   const goal = Session.goalKey(session.goal);
-  return spendsOf(usage).map((s) => ({
+  return spends.map((s) => ({
     id: id + ":" + s.model,
     kind: "spend",
     at,
@@ -368,7 +386,7 @@ async function reportHeld(
           session,
           "turn:" + session.id + ":" + t.turn,
           t.at,
-          t.usage,
+          spendsOf(t.usage),
         ),
       );
   if (entries.length === 0 && !session.metered)
@@ -416,7 +434,7 @@ interface ClaudeUsedBody {
   /** The budget that let it go (POST /claude/spend's answer); null: an engine that doesn't say. */
   readonly budgetId: number | null;
   /** null: the call was answered with an error, and used nothing. */
-  readonly usage: Session.TurnTokens | null;
+  readonly usage: Session.CallTokens | null;
   /** Which of its container's reports it is; undefined: an engine that doesn't number them. */
   readonly mark: Budget.Mark | undefined;
 }
@@ -460,7 +478,7 @@ function parseClaudeUsed(body: unknown): ClaudeUsedBody | ClaudeOverBody {
     call,
     at,
     budgetId,
-    usage: usage === null ? null : parseModelTokens(usage),
+    usage: usage === null ? null : parseCallTokens(usage),
     mark: parseMark(body.stream, body.seq),
   };
 }
@@ -504,7 +522,7 @@ async function claudeUsed(
       message: "This agent has no session in githost's container",
     });
   const entries = entriesOf(context, session, "call:" + body.call, body.at, [
-    body.usage,
+    spendOfCall(body.usage),
   ]);
   const { budgetId, mark } = body;
   if (!LedgerSql.isSetUp(context))
