@@ -204,8 +204,12 @@ made it. A page holds 4 MB of it, and links what comes next, its latest words an
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
+When the agent looks at a picture, such as a screenshot of your app, the picture is there too. So you can ask it to show you
+what it built. githost keeps the last 200 pictures each agent looked at. Keys are written over in a transcript's text, and
+can't be in a picture: a key that shows on the screen is in its screenshot.
+
 **Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
-for everyone. What the agent was asked to do and the messages sent to it stay, with when the session began
+for everyone, and the pictures in it. What the agent was asked to do and the messages sent to it stay, with when the session began
 and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
 of its transcript is kept. The people who can read a transcript are the ones who can delete it:
 
