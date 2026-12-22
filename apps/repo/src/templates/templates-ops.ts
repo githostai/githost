@@ -35,8 +35,16 @@ import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Refs from "../refs/refs.ts";
 import { ZERO_OID } from "../refs/refs.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
 import { rank, type Role } from "../repo/actions.ts";
-import { can, canAsCaller, callerOf, canStill } from "../repo/can.ts";
+import {
+  can,
+  canAsCaller,
+  callerOf,
+  canStill,
+  type Answer as CanAnswer,
+} from "../repo/can.ts";
+import { overLimitWords } from "../repo/over-limit.ts";
 import type { PathGate } from "../repo/path-gate.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as TemplatesSql from "./templates-sql.ts";
@@ -44,7 +52,6 @@ import type * as Templates from "./templates.ts";
 import { MAX_BRANCHES } from "./templates.ts";
 
 const HEADS = "refs/heads/";
-const QUEUE_REFS = "refs/heads/gh-readonly-queue/";
 
 /** The most bytes a repository's first pack may have: what the engine writes in one call. */
 const MAX_COPY_BYTES = 1024 * 1024 * 1024;
@@ -76,7 +83,10 @@ function enqueueCopy(sql: SqlStorage, at: Repo.Millis, tries: number): void {
   });
 }
 
-/** The template's branches to copy, as they are now: the default branch's alone, or every one. */
+/**
+ * The template's branches to copy, as they are now: the default branch's alone, or every one that
+ * someone made. What a stopped agent left (refs/heads/ended/) isn't the template's to hand on.
+ */
 function headsOf(
   context: Repo.Context,
   everyBranch: boolean,
@@ -90,11 +100,7 @@ function headsOf(
         )
       : [{ name: entity.defaultBranch, oid }];
   }
-  const rows = RefsSql.selectMany(sql, {
-    prefix: HEADS,
-    after: "",
-    limit: MAX_BRANCHES + 1,
-  }).filter((r) => !r.name.startsWith(QUEUE_REFS));
+  const rows = RefsSql.selectMade(sql, MAX_BRANCHES + 1);
   if (rows.length > MAX_BRANCHES)
     return unprocessable(
       `the template has more than ${String(MAX_BRANCHES)} branches: start from its default branch alone`,
@@ -211,6 +217,12 @@ async function tryAgain(
     // Started empty, or tried again, while the template answered.
     if (current === undefined || current.due !== null) return;
     const at = Date.now();
+    // The template's default branch may have another name by now, and this one's is the same.
+    if (
+      lent.defaultBranch !== context.entity.defaultBranch &&
+      !RefsSql.hasBranches(sql)
+    )
+      RefsOps.setDefault(context, lent.defaultBranch, answer.act, at);
     TemplatesSql.put(sql, {
       ...current,
       heads: lent.heads,
@@ -259,7 +271,7 @@ const isFinal = (error: HttpError): boolean =>
 
 /**
  * templates/copy: the template's files, brought here. The maker's right to write here ≤2, the loan
- * 1, the payer's reserve 1, the engine's copy 1, the default branch's hooks ≤2. Never throws: a
+ * 1, the payer's reserve 1, the engine's copy 1, the reserve of its size 1, the default branch's hooks ≤2. Never throws: a
  * failure is tried again COPY_TRIES times, then kept on the row.
  */
 async function copyStep(
@@ -301,17 +313,22 @@ async function copyStep(
   }
 }
 
-/** The maker's right to write here, as they stand now, and the limits on what they may. */
+/**
+ * The maker's right to write each of these branches here, as they stand now, and the limits on what
+ * files they may.
+ */
 async function makersPaths(
   access: Repo.ContextAccess,
   maker: Acts.Def,
+  heads: readonly Templates.Head[],
   tries: number,
 ): Promise<PathGate> {
-  const ref = HEADS + access.context.entity.defaultBranch;
+  let answer: CanAnswer;
   try {
-    return (
-      await canStill(access, maker, "contents:write", { ref, create: true })
-    ).paths;
+    answer = await canStill(access, maker, "contents:write", {
+      ref: HEADS + access.context.entity.defaultBranch,
+      create: true,
+    });
   } catch (error) {
     // The owner's Tenant may not have heard of a repository this new: asked twice more first.
     if (error instanceof HttpError && isFinal(error) && tries >= 2)
@@ -320,6 +337,16 @@ async function makersPaths(
       );
     throw error;
   }
+  for (const h of heads)
+    try {
+      answer.on(HEADS + h.name);
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      throw new Stopped(
+        `whoever started it can't write the branch ${h.name}: ${error.message}`,
+      );
+    }
+  return answer.paths;
 }
 
 async function lentAgain(
@@ -359,7 +386,7 @@ async function copy(
     iss: undefined,
   };
   const maker = ActsSql.select(context.sql, row.maker);
-  const paths = await makersPaths(access, maker, m.tries);
+  const paths = await makersPaths(access, maker, row.heads, m.tries);
   const held = without(paths);
   const lent = await lentAgain(context, row);
   const receive = await holdRoom(context);
@@ -385,18 +412,48 @@ async function copy(
       without: held,
     },
   });
+  const refused = refusalOf(adopted, row, paths);
+  const room =
+    refused === undefined
+      ? await roomFor(context, adopted.bytes)
+      : { reservation: "", over: undefined };
   const why =
-    refusalOf(adopted, row, paths) ??
-    (await judged(access, row, adopted, receive.key));
+    refused ?? room.over ?? (await judged(access, row, adopted, receive.key));
   context.storage.transactionSync(() => {
     const stopped = typeof why === "string" ? why : null;
     land(access, { row, m, maker, receive, adopted }, why);
     if (stopped !== null && TemplatesSql.select(context.sql)?.due === m.at)
       TemplatesSql.setFailed(context.sql, stopped.slice(0, MAX_WHY));
+    // Let go once the pack is counted, or isn't kept.
+    if (room.reservation !== "")
+      PacksActor.enqueueSettleOf(context.sql, room.reservation);
   });
 }
 
-/** The payer's room, and the pack's key held; an owner whose plan is full is said here. */
+/**
+ * The payer's room for the pack as it came out (1), as a push whose size wasn't known reserves the
+ * rest (git-receive.ts commitChecked): copies started together can't each count on the same room.
+ */
+async function roomFor(
+  context: Repo.Context,
+  bytes: number,
+): Promise<{
+  readonly reservation: string;
+  readonly over: string | undefined;
+}> {
+  const repo = context.entity;
+  const held = await context.ports.tenant.reserve(repo.tenantId, {
+    repoId: repo.repoId,
+    bytes,
+    use: "push",
+    counted: ReplicationOps.streams(repo),
+  });
+  return held.ok
+    ? { reservation: held.reservationId, over: undefined }
+    : { reservation: "", over: overLimitWords(held) };
+}
+
+/** The pack's key held with its payer; an owner whose plan is full already is said here, before any copy. */
 async function holdRoom(context: Repo.Context): Promise<BranchLand.Receive> {
   try {
     return await BranchLand.hold(context);

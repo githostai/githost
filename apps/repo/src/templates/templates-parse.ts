@@ -31,12 +31,12 @@ function parseHeads(v: unknown): Templates.Head[] | undefined {
 
 /** Construction's `template`, or undefined. */
 function parseInit(v: unknown): Templates.Init | undefined {
-  const o: object = Object(v);
-  const source: unknown = Reflect.get(o, "source");
-  const name: unknown = Reflect.get(o, "name");
-  const everyBranch: unknown = Reflect.get(o, "everyBranch");
-  const heads = parseHeads(Reflect.get(o, "heads"));
-  const reader = Acts.parse(Reflect.get(o, "reader"));
+  if (typeof v !== "object" || v === null) return undefined;
+  const source: unknown = Reflect.get(v, "source");
+  const name: unknown = Reflect.get(v, "name");
+  const everyBranch: unknown = Reflect.get(v, "everyBranch");
+  const heads = parseHeads(Reflect.get(v, "heads"));
+  const reader = Acts.parse(Reflect.get(v, "reader"));
   return isId(source) &&
     typeof name === "string" &&
     typeof everyBranch === "boolean" &&
