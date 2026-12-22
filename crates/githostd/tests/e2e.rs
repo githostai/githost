@@ -600,6 +600,38 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     assert!(a["note"].as_str().unwrap().contains("stays at"), "{a}");
     assert!(folder.join("env-seen.txt").exists());
 
+    // githost hears of the folder, what's in no repository and that its agent is retired (githost#778).
+    let of = |c: &(String, String, serde_json::Value)| {
+        let all = c.2["agent_folders"]["folders"].as_array();
+        all.and_then(|f| f.iter().find(|f| f["agent"] == "alice").cloned())
+    };
+    let rep = fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report" && of(c).is_some_and(|f| f["retired"] == true)
+    });
+    let f = of(&rep).unwrap();
+    assert!(f["loose"]["files"].as_u64().unwrap() >= 2, "{f}");
+    assert_eq!(
+        (&f["session"], &f["loose"]["whole"]),
+        (&json!(false), &json!(true)),
+        "{f}"
+    );
+    assert!(f["unpushed"]["clones"].is_array(), "{f}");
+    assert!(
+        f["looked_at"].as_i64() > f["last_used_at"].as_i64() && f["bytes"].as_u64().unwrap() > 0,
+        "{f}"
+    );
+    // One look for each change, not one for each report.
+    let told = fake.calls("/api/runner/report");
+    let looks = told
+        .iter()
+        .filter(|c| !c.2["agent_folders"].is_null())
+        .count();
+    assert!(
+        looks < 20 && looks < told.len(),
+        "{looks} of {}",
+        told.len()
+    );
+
     // The reconcile reported to githost.
     let rep = fake.wait_call(10, |c| c.1 == "/api/runner/report");
     assert!(rep.2["disk_free"].as_u64().is_some(), "{rep:?}");
