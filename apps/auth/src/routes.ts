@@ -601,7 +601,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "org-deleted")],
     subrequests: 2,
     summary:
-      "At an organization's agent, from its restore's walk: un-revoked as POST /restore does, with no new token, and its stop standing, so it waits until someone starts it. Its version reaches its home Tenant (1), and the listing hears (1). One a site administrator revoked stays revoked. 204.",
+      "At an organization's agent, from its restore's walk: un-revoked as POST /restore does, with no new token, and its stop standing, so it waits until someone starts it. Its version reaches its home Tenant (1), and the listing hears (1). One a site administrator revoked stays revoked; so, with `sure=0`, does one that doesn't know the deletion revoked it. 204.",
     // Measured as POST /restore's, without its token.
     rows: { read: 80, written: 56 },
   },
@@ -2941,7 +2941,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "A Stripe Checkout URL: the customer the first time (1) and the session (1), and whichMembers for an org (1).",
+      "A Stripe Checkout URL: the customer the first time, or after that whether they already have a subscription (1), then the session (1), and whichMembers for an org (1). 409 for one who has.",
     // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
     rows: { read: 10, written: 0 },
   },
