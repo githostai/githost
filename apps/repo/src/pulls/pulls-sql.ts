@@ -255,14 +255,20 @@ function waitingOnOf(json: string): Pulls.WaitingOn {
   };
 }
 
-/** The author's move, as the stored waiting-on has it. */
-function authorsMoveOf(json: string): Pulls.AuthorsMove | null {
+/** The author's move and whose review made it theirs, as the stored waiting-on has them. */
+function authorsMoveOf(json: string): {
+  readonly move: Pulls.AuthorsMove | null;
+  readonly by: number | null;
+} {
   const parsed: unknown = JSON.parse(json);
-  const yours: unknown =
-    typeof parsed === "object" && parsed !== null
-      ? Reflect.get(parsed, "yours")
-      : undefined;
-  return yours === "changes" || yours === "approved" ? yours : null;
+  if (typeof parsed !== "object" || parsed === null)
+    return { move: null, by: null };
+  const move: unknown = Reflect.get(parsed, "yours");
+  const by: unknown = Reflect.get(parsed, "yoursBy");
+  return {
+    move: move === "changes" || move === "approved" ? move : null,
+    by: typeof by === "number" ? by : null,
+  };
 }
 
 function fromReviewRow(repoId: number, row: ReviewRow): Pulls.ReviewVal {
