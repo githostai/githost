@@ -126,6 +126,11 @@ const CAUSE_TABLE = {
   "provider-away": { ...waits, messageWakes: true },
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */
   "harness-failed": { ...waits, messageWakes: true },
+  /**
+   * githost couldn't be asked about its goal as its turn ended, several times in a row (GOAL_UNASKED), so it
+   * isn't woken to ask again. Nothing it did failed: a message starts a turn, whose end asks.
+   */
+  "goal-unasked": { ...waits, messageWakes: true },
   /** Its machine refused to wake it, for a reason none of the above names. */
   "wake-refused": failed,
   /** Its start failed, for a reason none of the above names. */

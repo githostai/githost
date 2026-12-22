@@ -1965,7 +1965,10 @@ describe("a turn its computer stopped under", () => {
       await woken();
     }
     await unasked();
-    expect(f.sent.at(-1)).toMatchObject({ state: "asleep" });
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why: "failed: githost couldn't be reached as its turn ended, 3 times in a row, so its goal was never asked about: write to it and it goes on",
+    });
     expect(f.sent.at(-1)).not.toHaveProperty("cut");
     await woken();
     // It went to sleep by itself, its goal asked about: the row is over.

@@ -118,8 +118,13 @@ function stopped(
       cuts < MAX_CUTS
         ? { cut: how, cause: cause === "goal-unasked" ? undefined : cause }
         : {
-            cause: cause === "goal-unasked" ? undefined : cause,
-            why: `failed: stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`,
+            cause,
+            why:
+              "failed: " +
+              // It wasn't stopped, and nothing it did failed: whoever reads it isn't to look for a crash.
+              (cause === "goal-unasked"
+                ? `githost couldn't be reached as its turn ended, ${String(cuts)} times in a row, so its goal was never asked about: write to it and it goes on`
+                : `stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`),
           },
     ),
   };
