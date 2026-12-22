@@ -8338,6 +8338,20 @@ describe("the wake check", () => {
         },
       ]);
       expect(await owed()).toMatchObject([{ line: true, shared: null }]);
+      await started();
+      await owedSent();
+      const all = await said();
+      expect(all.at(-1)).toMatchObject({
+        id: LINE,
+        title: "mona/scout was started again",
+        over: true,
+      });
+      // An Inbox takes each event once, so no two lines may share one.
+      const lineOf = new Map<unknown, unknown>();
+      for (const { event, id } of all) {
+        expect(lineOf.get(event) ?? id).toBe(id);
+        lineOf.set(event, id);
+      }
     });
 
     it("is over once the agent is revoked, bar a stop that nothing confirmed", async () => {

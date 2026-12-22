@@ -206,7 +206,8 @@ async function tell(
       agent,
       to,
       title,
-      "over",
+      // With the line: an Inbox takes each event once, and what's owed may settle two.
+      "over:" + what.incident,
       Date.now(),
       what,
       owed.at,
