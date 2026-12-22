@@ -140,7 +140,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, service(["auth"], "list")],
     subrequests: 1,
     summary:
-      "Repositories in GitHub's orders (?sort=name|created|updated|pushed&direction=&ownerId=&privacy=public|private&fork=true|false&cursor=&limit=, ≤100), by a keyset on (key, repoId): what a principal reaches by the one rule, within an agent's grant and the token, each with the reader's role; public ones signed out; all of them for Account acting for an id.",
+      "Repositories in GitHub's orders (?sort=name|created|updated|pushed&direction=&ownerId=&privacy=public|private&fork=true|false&template=true&cursor=&limit=, ≤100), by a keyset on (key, repoId): what a principal reaches by the one rule, within an agent's grant and the token, each with the reader's role; public ones signed out; all of them for Account acting for an id.",
     rows: { read: 30, written: 0 },
   },
   {
@@ -968,7 +968,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:
-      "Whom a run held for approval tells (?repoId=&except=): the people who administer the repository, by id, at most 20, never an organization or an agent, nor `except` (whose change it is).",
+      "Whom a run held for approval tells (?repoId=&except=&owner=): the people who administer the repository, by id, at most 20, never an organization or an agent, nor `except` (whose change it is). And whom a deleted private fork tells of itself: `owner` is its owner then, since a deleted repository isn't listed here.",
     // Five sources of at most 20 each (reach-sql.ts administrators), the repository's row and its owner's.
     rows: { read: 120, written: 0 },
   },

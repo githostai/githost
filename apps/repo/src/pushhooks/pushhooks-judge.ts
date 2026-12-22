@@ -23,6 +23,7 @@ import {
   type Verdict as HookVerdict,
 } from "@githost/hooks/types";
 import type { HookChanges, HookSpec } from "@githost/engine/contract";
+import { isEnded } from "../refs/refs.ts";
 import {
   checkRef,
   checkRegistered,
@@ -183,11 +184,18 @@ function hearers(
   );
 }
 
-/** Refs hooks judge: branches, not the merge queue's own. */
-function judged(ref: string): boolean {
+/**
+ * Refs hooks judge: branches, not the merge queue's own. Nor saved work (ended/) where the repository
+ * isn't public: a save keeps what would be lost and proposes nothing, and a branch or a merge made from it
+ * is judged whole, against what it moves (pushhooks.rs), whether or not its commits are here already
+ * (#691). In a public repository a save can be read by anyone, so a hook that keeps something from being
+ * published judges it as any branch.
+ */
+function judged(ref: string, isPublic: boolean): boolean {
   return (
     ref.startsWith("refs/heads/") &&
-    !ref.startsWith("refs/heads/gh-readonly-queue/")
+    !ref.startsWith("refs/heads/gh-readonly-queue/") &&
+    (isPublic || !isEnded(ref))
   );
 }
 
@@ -344,6 +352,8 @@ interface JudgeInput {
   readonly admin: boolean;
   /** `-o githost.hooks=skip`, an admin's. */
   readonly skip: boolean;
+  /** Anyone may read the repository, saved work included (judged). */
+  readonly isPublic: boolean;
   readonly registering: Registering;
 }
 
@@ -429,7 +439,7 @@ async function judge(x: JudgeInput): Promise<Verdict> {
     `hooks skipped for ${ref}: ${recovery ? "a push that changes only .githost/" : `-o ${SKIP_OPTION}=skip by an admin`}`;
   if (broken !== null) {
     for (const u of x.updates) {
-      if (!judged(u.ref) || refused.has(u.ref)) continue;
+      if (!judged(u.ref, x.isPublic) || refused.has(u.ref)) continue;
       const recovery = g !== undefined && g.ref === u.ref && !g.outside;
       if (x.skip || recovery) lines.push(skipLine(u.ref, recovery));
       else
@@ -460,7 +470,7 @@ async function judge(x: JudgeInput): Promise<Verdict> {
     bundle: reg.bundle,
   });
   for (const u of x.updates) {
-    if (!judged(u.ref) || refused.has(u.ref)) continue;
+    if (!judged(u.ref, x.isPublic) || refused.has(u.ref)) continue;
     const e = byRef.get(u.ref);
     const changes = e?.changes ?? [];
     const cut = new Set(e?.cut ?? []);

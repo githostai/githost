@@ -18,6 +18,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as MadeOps from "../reach/made-ops.ts";
 import * as MadeRepos from "../reach/made-repos.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
+import * as ReachInvitedOps from "../reach/reach-invited-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as FeedOps from "../feed/feed-ops.ts";
 import type * as Feed from "../feed/feed.ts";
@@ -478,14 +479,16 @@ function invited(
 
 /**
  * An invitation here is gone (accepted, declined, revoked, its repository with it): tell the home.
- * The home it goes to, or null when there's none to tell.
+ * The home it goes to, or null when there's none to tell. Whoever answers it hears too, so it's ready
+ * for them no more (ReachInvitedOps.over).
  */
 function uninvited(
   context: Tenant.Context,
   inviteeId: number,
-  inviteId: number,
+  { inviteId, repoId }: ReachSql.EndedInvitation,
   now: number,
 ): number | null {
+  ReachInvitedOps.over(context, { inviteId, inviteeId, repoId }, now);
   const home = homeOf(context, inviteeId);
   if (home === null || home === context.entity.tenantId) return null;
   ViewsSql.append(context.sql, home, {
@@ -509,7 +512,7 @@ function repoGone<T>(
   remove: () => T,
 ): T {
   for (const i of ReachSql.selectRepoInvitations(context.sql, repoId))
-    uninvited(context, i.inviteeId, i.inviteId, now);
+    uninvited(context, i.inviteeId, { inviteId: i.inviteId, repoId }, now);
   const grantees = ReachSql.repoGrants(context.sql, repoId).map((g) => {
     grantChanged(context, repoId, g.accountId, null, now);
     return g.accountId;

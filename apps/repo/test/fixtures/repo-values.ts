@@ -44,6 +44,7 @@ const repo: Repo.Val = {
     deleteBranchOnMerge: false,
     publicStatuses: false,
     secretScanningPushProtection: true,
+    isTemplate: false,
   },
   version: "7",
   createdAt: T0,

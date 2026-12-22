@@ -5,7 +5,13 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Host, KEPT_BEFORE, register } from "../hooks/register.ts";
+import {
+  type Host,
+  KEPT_BEFORE,
+  PICTURES_GO,
+  PICTURES_STAY,
+  register,
+} from "../hooks/register.ts";
 
 type Hook = (
   $: Host,
@@ -22,6 +28,7 @@ void test("the first message after a yes is sent, and one that entered a turn un
   const store = new Map<string, unknown>();
   const waits: Promise<unknown>[] = [];
   let transcripts = "machine";
+  let pictures = false;
   let file = "";
   let held = "";
   const answer = (tool: string, args: Record<string, unknown>): unknown => {
@@ -30,7 +37,7 @@ void test("the first message after a yes is sent, and one that entered a turn un
         session: "run-1",
         transcripts,
         earlier: false,
-        ...(transcripts === "githost" ? { yes: "yes1" } : {}),
+        ...(transcripts === "githost" ? { yes: "yes1", pictures } : {}),
         agent_id: 7,
         origin: "http://localhost",
       };
@@ -44,6 +51,7 @@ void test("the first message after a yes is sent, and one that entered a turn un
         final: false,
         earlier: false,
         yes: "yes1",
+        pictures,
       };
     }
     if (tool === "session")
@@ -124,13 +132,15 @@ void test("the first message after a yes is sent, and one that entered a turn un
     }) + "\n";
   // Claude Code writes the message once the hook lets it on.
   const typed = { kind: "composer" };
+  let beside: unknown[] = [];
   const prompt = async (
     text: string,
     origin: { kind: string } = typed,
   ): Promise<void> => {
-    await fire("prompt.submit", { text, origin }, () => {
+    const sent = await fire("prompt.submit", { text, origin }, () => {
       file += line("user", text);
     });
+    beside = (sent as { context?: unknown[] }).context ?? [];
   };
   // One typed over a running turn, held until that turn is over: written by `write`.
   const queue = async (text: string): Promise<{ write: () => void }> => {
@@ -192,4 +202,30 @@ void test("the first message after a yes is sent, and one that entered a turn un
   await over();
   assert.doesNotMatch(held, /FIVE/);
   assert.match(held, /SIX from githost/);
+  // None of those yeses covered pictures, and the agent wasn't told that they show.
+  assert.deepEqual(beside, []);
+
+  // One does: the agent is told once how to show its person something, and once that it stopped (githost#764).
+  const next = async (text: string): Promise<unknown[]> => {
+    await prompt(text);
+    const told = beside;
+    await fire("turn.start");
+    await over();
+    return told;
+  };
+  // Under a yes that stands, the message doesn't wait for githost's answer, so either of the two may say it.
+  // And the size of the file is trusted a second after a turn's end.
+  pictures = true;
+  await new Promise((ok) => setTimeout(ok, 1_100));
+  assert.deepEqual(
+    [...(await next("SEVEN")), ...(await next("EIGHT"))],
+    [PICTURES_GO],
+  );
+  assert.deepEqual(await next("NINE"), []);
+  pictures = false;
+  assert.deepEqual(
+    [...(await next("TEN")), ...(await next("ELEVEN"))],
+    [PICTURES_STAY],
+  );
+  assert.deepEqual(await next("TWELVE"), []);
 });
