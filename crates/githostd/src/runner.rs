@@ -8328,7 +8328,7 @@ impl Runner {
             }
             stopped.push(s.agent.login.clone());
         }
-        eprintln!(
+        crate::warn!(
             "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
              folders are still under {}. To add it again, make a new code under Settings › \
              Runners; to take githost-runner off, run {}.",
@@ -8494,7 +8494,7 @@ impl Runner {
         self.machine_is("Available");
         // Said before anyone starts an agent here, not only when one can't.
         if let Err(w) = self.check_claude() {
-            eprintln!("githost-runner: {w}");
+            crate::warn!("githost-runner: {w}");
             record(&self.home, json!({ "warning": w }));
             self.conditions.lock().unwrap().push(homeless(&w));
         }

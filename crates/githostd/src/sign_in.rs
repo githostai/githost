@@ -14,7 +14,7 @@ pub const STOPPED_ELSEWHERE: &str = "stopped, from its page";
 /// Claude Code's own sign-in, at this terminal, until it ends or is skipped. Whether anybody is signed in
 /// after it is the caller's to ask. An error is that it couldn't be run.
 pub fn open(claude: &str) -> std::io::Result<()> {
-    println!(
+    crate::say!(
         "Sign in to Claude first: your agents here work on your sign-in. To sign in another way, such as \
          with an API account, run `claude` and choose /login. Ctrl-C skips this.\n"
     );
