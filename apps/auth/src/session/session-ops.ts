@@ -935,6 +935,8 @@ function stoppedOf(
     };
   if (session === undefined || ending === null || !Ending.folds(ending.cause))
     return null;
+  // githost is going to try again by itself: it hasn't stopped until that's over (gaveUpOn).
+  if (Ending.isTrying(ending)) return null;
   return {
     cause: ending.cause,
     about: aboutOf(context, session, ending.cause, budgetId),

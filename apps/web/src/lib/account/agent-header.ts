@@ -192,6 +192,10 @@ function waking(
   };
 }
 
+/** When a page saying githost tries again is due another read: at the try, then once it's too late to be coming. */
+const triedBy = (until: number | null, now: number): number | null =>
+  until === null || until > now ? until : until + Ending.AGAIN_LATE_MS;
+
 /**
  * The header of the agent `a` for `viewer`. What the viewer may do is auth's to say (`may`, each act's
  * own check); whether there's anything to do it to is weighed here. `fundedAt`: the viewer just funded
@@ -336,11 +340,13 @@ export function headerOf(
   const until =
     head.state.lost !== undefined
       ? head.state.lost.movesAt
-      : head.state.at === null
-        ? null
-        : (state ?? null) !== null
-          ? head.state.at + WAKING_MS
-          : null;
+      : head.state.trying === true
+        ? triedBy(head.state.until ?? null, at.now)
+        : head.state.at === null
+          ? null
+          : (state ?? null) !== null
+            ? head.state.at + WAKING_MS
+            : null;
   const wroteBack =
     rested && head.state.live && a.resting?.kind === "waiting"
       ? a.resting.wroteBack
@@ -419,6 +425,9 @@ export function waitsFor(
     return `${h.short} reads this once ${h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.computer} is back, or when it starts somewhere else.`;
+  // What's sent has githost try sooner than it was going to.
+  if (h.state.trying === true)
+    return `Sending this has githost try to start ${h.short} again within a minute or so.`;
   if (!h.stateKnown || h.state.why !== null) return null;
   // Answered, and not yet read: this goes with it.
   if (h.state.state === "waiting" && h.wroteBack !== null)

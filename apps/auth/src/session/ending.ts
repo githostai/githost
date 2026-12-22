@@ -620,6 +620,10 @@ function endingOf(f: EndingFacts, now = Date.now()): Ending | null {
  */
 const AGAIN_LATE_MS = 60_000;
 
+/** Whether an ending is one githost is about to try again by itself, for a cause that may pass. */
+const isTrying = (e: Pick<Ending, "cause" | "next">): boolean =>
+  e.next === "wait" && causeRow(e.cause).passes === true;
+
 /** When githost next tries by itself to wake an agent refused for `cause`; null: it won't, or that wouldn't help. */
 const triesAgainAt = (
   cause: Cause,
@@ -677,6 +681,7 @@ export {
   endedOf,
   endingOf,
   AGAIN_LATE_MS,
+  isTrying,
   triesAgainAt,
   folds,
   isCause,
