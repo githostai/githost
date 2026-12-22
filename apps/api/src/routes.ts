@@ -646,6 +646,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/user/codespaces/:codespace_name",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GitHub's update, of one of the caller's own codespaces, as gh codespace edit sends it: {display_name, machine}, whichever are given. Their Account's PATCH /codespaces/:name, which decides and answers it changed (1), their name and its repository, if they read it (3). A new machine type is its next start's: one that's running goes on as it is. 404 for any other; 422 for an agent's machine, which takes both from its agent. rest changeOwnCodespace.",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces/machines",
     accepts: [raw, anonymous],
@@ -714,7 +723,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "The machine types a codespace may run on, for one who may open it (getOwnCodespace's 4). {total_count, machines}.",
+      "The machine types a codespace may run on, an agent's machine or one of the caller's own, for one who may open it (getOwnCodespace's 4). {total_count, machines}.",
   },
   {
     aspect: "rest",
