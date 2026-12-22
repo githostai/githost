@@ -2117,6 +2117,8 @@ function collabHandler(
         commitOid: "e".repeat(40),
         originalCommitOid: "e".repeat(40),
         originalLine: 1,
+        subject: "line",
+        outdated: false,
         originalStartLine: null,
         diffHunk: "",
         inReplyTo: null,

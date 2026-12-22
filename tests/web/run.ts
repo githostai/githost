@@ -8600,6 +8600,87 @@ jobs:
     },
   );
   await check(
+    "a comment on a whole file, from its head on the files tab: at the top of the file, and in the conversation (githost#811)",
+    async () => {
+      const pr = `/acceptance/atlas/pull/${r2.number}`;
+      const files = `${pr}/files`;
+      expect(
+        (await b.get(files)).html.includes("line=0:FILE#f0"),
+        "no Comment in the file's head",
+      );
+      const open = await b.get(`${files}?line=0:FILE`);
+      expect(
+        open.html.includes('name="subject" value="file"') &&
+          /<textarea[^>]*data-keep="line:README\.md:FILE"[^>]*><\/textarea>/.test(
+            open.html,
+          ),
+        "no form for the whole file at ?line=0:FILE",
+      );
+      const v = await audit(files, open.html);
+      expect(v.length === 0, v.join("\n    "));
+      const r = await b.post(files, {
+        action: "line-comment",
+        subject: "file",
+        path: "README.md",
+        body: "Would this read better in docs?",
+      });
+      expect(
+        said(r, "done") === "Commented on README.md.",
+        `file comment: ${r.location}`,
+      );
+      const made = (
+        await api<
+          {
+            id: number;
+            body: string;
+            subject_type: string;
+            line: number | null;
+          }[]
+        >("GET", `/api/v3/repos/acceptance/atlas/pulls/${r2.number}/comments`)
+      ).find((c) => c.body === "Would this read better in docs?");
+      expect(
+        made !== undefined &&
+          made.subject_type === "file" &&
+          made.line === null,
+        `comment ${JSON.stringify(made)}`,
+      );
+      const on = await b.get(files);
+      expect(
+        on.html.includes("On the whole file") &&
+          on.html.includes("Would this read better in docs?"),
+        "the comment isn't on its file",
+      );
+      const conv = await b.get(pr);
+      expect(
+        conv.html.includes("commented on a file") &&
+          conv.html.includes("whole file"),
+        "the conversation doesn't say it's on a file",
+      );
+      for (const [path, p] of [
+        [files, on],
+        [pr, conv],
+      ] as const) {
+        const a = await audit(path, p.html);
+        expect(a.length === 0, `${path}: ${a.join("\n    ")}`);
+      }
+      const bad = await b.post(files, {
+        action: "line-comment",
+        subject: "file",
+        path: "not-in-this-pull.md",
+        body: "Nobody reads this.",
+      });
+      expect(
+        said(bad, "failed") !== "",
+        `a file it doesn't change: ${bad.location}`,
+      );
+      const del = await b.post(files, {
+        action: "line-delete",
+        comment: String(made.id),
+      });
+      expect(del.status === 303, `deleted: ${del.status}`);
+    },
+  );
+  await check(
     "a pending review from the files tab: comments only you see, edited, then sent as one review",
     async () => {
       const files = `/acceptance/atlas/pull/${r2.number}/files`;

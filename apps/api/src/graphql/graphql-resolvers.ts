@@ -3266,6 +3266,9 @@ class ReviewThreadNode {
       ? null
       : actorOf(this.ctx, this.names, this.t.resolved.by);
   }
+  subjectType(): "LINE" | "FILE" {
+    return this.at?.subject === "file" ? "FILE" : "LINE";
+  }
   line(): number | null {
     return this.at?.line ?? null;
   }
@@ -3312,7 +3315,7 @@ class ReviewThreadNode {
   }
 }
 
-/** A comment on a line of a pull request. */
+/** A comment on a line or a file of a pull request. */
 class ReviewCommentNode {
   readonly __typename = "PullRequestReviewComment";
   private readonly ctx: GraphqlContext;
@@ -3372,20 +3375,23 @@ class ReviewCommentNode {
   path(): string {
     return this.c.path;
   }
+  subjectType(): "LINE" | "FILE" {
+    return this.c.subject === "file" ? "FILE" : "LINE";
+  }
   line(): number | null {
     return this.c.line;
   }
   startLine(): number | null {
     return this.c.startLine;
   }
-  originalLine(): number {
+  originalLine(): number | null {
     return this.c.originalLine;
   }
   originalStartLine(): number | null {
     return this.c.originalStartLine;
   }
   outdated(): boolean {
-    return this.c.line === null;
+    return this.c.outdated;
   }
   diffHunk(): string {
     return this.c.diffHunk;
@@ -5358,23 +5364,19 @@ const rootValue = {
     const { scope, pull, reviewId } = draftOf(ctx, i);
     const path = given(i.path);
     const line = givenNumber(i.line);
-    if (i.subjectType === "FILE")
+    const file = i.subjectType === "FILE";
+    if (path === undefined || (line === undefined && !file))
       throw new GqlFail(
         "UNPROCESSABLE",
-        "A review comment here is on a line, not a whole file: give its line",
+        "A review comment needs the path and the line it's on, or the path and subjectType FILE",
       );
-    if (path === undefined || line === undefined)
-      throw new GqlFail(
-        "UNPROCESSABLE",
-        "A review comment needs the path and the line it's on",
-      );
-    const startLine = givenNumber(i.startLine);
+    const startLine = file ? undefined : givenNumber(i.startLine);
     const c = await ctx.data
       .addDraftThread(scope, pull, reviewId, {
         path,
         body: i.body,
-        line,
-        side: side(i.side),
+        line: file || line === undefined ? null : line,
+        side: file ? undefined : side(i.side),
         startLine,
         // It defaults to RIGHT, which says nothing without a line to start from.
         startSide: startLine === undefined ? undefined : side(i.startSide),
