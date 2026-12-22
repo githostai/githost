@@ -60,7 +60,7 @@ const GRAPHQL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: GRAPHQL_SUBREQUESTS,
     summary:
-      "The GraphQL gh sends (graphql/): parsed, validated and planned with no call; a plan past the bound, or no credential, refused. Then the caller charged the plan's points to its graphql bucket (CALLER_CALLS), the repositories asked opened (one directory batch, each one's GET /), and one Domain call per source on the caller's seal: at most GRAPHQL_SUBREQUESTS in all, x-githost-graphql-plan the plan's own. A repository that doesn't answer costs one more, its owner's Tenant, which says whether the caller may know of it (rest/silent-http.ts).",
+      "The GraphQL gh sends (graphql/): parsed, validated and planned with no call; a plan past the bound, or no credential, refused. Then the caller charged the plan's points to its graphql bucket (CALLER_CALLS), the repositories asked opened (one directory batch, each one's GET /), and one Domain call per source on the caller's seal: at most GRAPHQL_SUBREQUESTS in all, x-githost-graphql-plan the plan's own. A repository that doesn't answer costs two more, the directory and its owner's Tenant, which say whether the caller may know of it (rest/silent-http.ts).",
   },
 ];
 

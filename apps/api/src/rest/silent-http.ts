@@ -40,7 +40,7 @@ const ADMINISTRATORS: ReadonlySet<string> = new Set(["export", "restore"]);
 async function mayKnow(
   env: Bindings,
   { job, principal, seal }: RestCaller,
-  repo: Pick<NamedRepo, "id" | "shownAs" | "ownerId">,
+  repo: NamedRepo,
 ): Promise<Silent> {
   if (job?.repoId === repo.id) return "reader";
   if (principal === undefined)
@@ -200,21 +200,20 @@ async function unlessSilent(
 
 /**
  * `read`, GraphQL's opening of `repo` as its caller, before anything runs: what REST says of one that doesn't
- * answer. One subrequest more, once it has been quiet a while.
+ * answer. Two subrequests more, once it has been quiet a while: the directory's, since a wiki's repository
+ * answers for it, and the facts or the owner's Tenant.
  */
 async function openUnlessSilent<T>(
-  env: Bindings,
+  { env, directory }: Pick<RepoCall, "env" | "directory">,
   caller: RestCaller,
   repo: DirectoryRepo,
   read: Promise<T>,
 ): Promise<T> {
   let known: Promise<Silent> | undefined;
   const may = (): Promise<Silent> =>
-    (known ??= mayKnow(env, caller, {
-      id: repo.id,
-      shownAs: repo.id,
-      ownerId: repo.ownerId,
-    }));
+    (known ??= namedRepo(directory, repo.owner, repo.name).then((named) =>
+      named === undefined ? "hidden" : mayKnow(env, caller, named),
+    ));
   try {
     return await unlessHidden(
       read,

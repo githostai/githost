@@ -244,7 +244,7 @@ async function postGraphql(call: RestCall): Promise<Response> {
   const deps = await depsFor(call, caller);
   const data = new GraphqlData(deps);
   const scopes = await data.open(plan.repos, plan.logins, (repo, read) =>
-    openUnlessSilent(call.env, caller, repo, read),
+    openUnlessSilent(call, caller, repo, read),
   );
 
   // 5. Execute the one operation.
