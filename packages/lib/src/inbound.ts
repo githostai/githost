@@ -470,6 +470,20 @@ interface InboundClaudeSavedMessage {
 }
 
 /**
+ * A repository an agent has a role on was deleted, or restored (repo's repo-stands-actor.ts, githost#628). The
+ * agent's Account decides whether that ends its session, or brings back the one it ended.
+ */
+interface InboundRepoStandsMessage {
+  readonly kind: "repo/stands";
+  readonly agentId: number;
+  /** `name` as owner/name. */
+  readonly repo: { readonly id: number; readonly name: string };
+  readonly deleted: boolean;
+  /** When, by the repository's clock, ms: the latest word wins, whichever arrives first. */
+  readonly at: number;
+}
+
+/**
  * A start waits on its runner's person (program#474; RunnerQueue's held/): in their codespace, while
  * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on a computer of theirs or their organization's while it's offline. Or it no longer does (`ask` null). The agent's
  * Account records it as an ask of that person (session's setMachineAsk), so every list says what the
@@ -1039,6 +1053,20 @@ function isClaudeSavedMessage(v: unknown): v is InboundClaudeSavedMessage {
   );
 }
 
+/** Is `v` a repository's deletion or restore, told to an agent, which auth's `githost-session-moved` consumer accepts too? */
+function isRepoStandsMessage(v: unknown): v is InboundRepoStandsMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "repo/stands" &&
+    isId(v["agentId"]) &&
+    isRecord(v["repo"]) &&
+    isId(v["repo"]["id"]) &&
+    typeof v["repo"]["name"] === "string" &&
+    typeof v["deleted"] === "boolean" &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a held start's ask, or its end, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
   if (
@@ -1190,6 +1218,7 @@ export type {
   InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundClaudeSavedMessage as ClaudeSavedMessage,
+  InboundRepoStandsMessage as RepoStandsMessage,
   InboundRunnerHeldMessage as RunnerHeldMessage,
   InboundRunnerHeldAsk as RunnerHeldAsk,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
@@ -1239,6 +1268,7 @@ export {
   isRunnerSaidMessage,
   isRunnerBackMessage,
   isClaudeSavedMessage,
+  isRepoStandsMessage,
   isRunnerHeldMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
