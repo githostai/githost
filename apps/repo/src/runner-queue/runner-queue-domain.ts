@@ -36,6 +36,7 @@ import {
 } from "@githost/lib/claims";
 import type { AgentFolders } from "@githost/lib/agent-folders";
 import { largerSize } from "@githost/lib/codespace-machines";
+import * as Inbound from "@githost/lib/inbound";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
@@ -62,7 +63,7 @@ import * as MachineOps from "./machine-ops.ts";
 import * as DiskOps from "./disk/disk-ops.ts";
 import * as CodespaceOps from "./codespace/codespace-ops.ts";
 import * as StandingBy from "./codespace/standing-by.ts";
-import { unwant } from "./codespace/wanted.ts";
+import { unwant, userOf } from "./codespace/wanted.ts";
 import * as CodespaceSql from "./codespace/codespace-sql.ts";
 import * as LinkActor from "./link/link-actor.ts";
 import * as ToldActor from "./link/told-actor.ts";
@@ -205,6 +206,13 @@ const json = (body: unknown, status = 200): Response =>
   });
 
 const noContent = (): Response => new Response(null, { status: 204 });
+
+const noLeft = (): HttpError =>
+  new HttpError({
+    status: 404,
+    type: "not-found",
+    message: "There's no such download",
+  });
 
 const notFound = (): never => {
   throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -416,7 +424,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           // It's deleted: its container ends and its disk goes, now.
           if (context.entity.kind === "codespace") {
             unwant(context);
-            ForgetActor.queueForget(context, true, now, why);
+            ForgetActor.queueForget(context, now, why);
           }
         });
         return noContent();
@@ -524,6 +532,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
           opened,
           key === "POST /machine/down" ? "down" : (params.op ?? ""),
         );
+      case "GET /left/:name":
+        return await this.left(context, params.name ?? "", "read");
+      case "DELETE /left/:name":
+        return await this.left(context, params.name ?? "", "drop");
+      case "DELETE /left":
+        // Everything, its conversation too: a computer's or a codespace's folder is its person's own.
+        if (context.entity.kind !== "container") throw noLeft();
+        storage.transactionSync(() => {
+          ForgetActor.queueForget(context, now);
+        });
+        return new Response(null, { status: 202 });
       case "GET /channel":
         return this.channel(request, context);
       case "GET /placement": {
@@ -888,6 +907,27 @@ class RunnerQueueDomain extends DurableObject<Env> {
     );
     if (def.start) await CodespaceOps.start(context);
     return json(standing);
+  }
+
+  /** A download of what this retired agent's machine couldn't save, or its deletion: the engine's (1 call). */
+  private async left(
+    context: Ctx.Context,
+    name: string,
+    what: "read" | "drop",
+  ): Promise<Response> {
+    const { ownerId, runnerId, kind } = context.entity;
+    const user = userOf(context);
+    if (
+      kind !== "container" ||
+      user === undefined ||
+      !Inbound.LEFT_NAME.test(name)
+    )
+      throw noLeft();
+    const { ports } = context;
+    const runner = { runnerId, ownerId, ...user };
+    return await (what === "read"
+      ? ports.left(runner, name)
+      : ports.dropLeft(runner, name));
   }
 
   /**

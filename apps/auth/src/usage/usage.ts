@@ -2,7 +2,7 @@
 // Anthropic's list prices (prices.ts), its tokens by what they cost: read afresh, read from the
 // cache, or written.
 import type * as Session from "../session/session.ts";
-import { costMicros, priceOf } from "./prices.ts";
+import { callMicros, costMicros, priceOf } from "./prices.ts";
 
 /** What one model used in a turn or a call. */
 interface UsageSpend extends Session.ModelTokens {
@@ -34,6 +34,22 @@ function sayUnlisted(model: string): void {
   );
 }
 
+/** What one call to Claude used, priced as it ran. */
+const spendOfCall = (call: Session.CallTokens): UsageSpend =>
+  said({
+    model: call.model,
+    uncached: call.input + call.cacheCreation,
+    cached: call.cacheRead,
+    output: call.output,
+    microUsd: callMicros(call),
+  });
+
+/** `spend`, its model said if it's charged at a price that isn't its own. */
+function said(spend: UsageSpend): UsageSpend {
+  if (spend.microUsd > 0) sayUnlisted(spend.model);
+  return spend;
+}
+
 /** A turn's use by model, priced: the helpers' with the main conversation's. */
 function spendsOf(usage: readonly Session.TurnTokens[]): UsageSpend[] {
   const sums = new Map<string, UsageSpend>();
@@ -47,10 +63,8 @@ function spendsOf(usage: readonly Session.TurnTokens[]): UsageSpend[] {
       microUsd: (was?.microUsd ?? 0) + costMicros(m.model, m),
     });
   }
-  const spends = [...sums.values()];
-  for (const s of spends) if (s.microUsd > 0) sayUnlisted(s.model);
-  return spends;
+  return [...sums.values()].map(said);
 }
 
 export type { UsageSpend as Spend };
-export { spendsOf };
+export { spendOfCall, spendsOf };

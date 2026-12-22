@@ -6,8 +6,8 @@ import type * as Session from "../session/session.ts";
 /** One USD in micro-dollars. */
 const USD = 1_000_000;
 
-/** A model's list prices, USD per million tokens (so micro-dollars per token). */
-interface Price {
+/** What tokens cost, USD per million (so micro-dollars per token). */
+interface Rates {
   readonly input: number;
   readonly output: number;
   /** A prompt-cache read. */
@@ -18,13 +18,26 @@ interface Price {
   readonly cacheWrite1h: number;
 }
 
+/** A model's list prices. */
+interface Price extends Rates {
+  /** What every token of a call costs once its prompt is over so many tokens, cached ones included. */
+  readonly long?: { readonly over: number; readonly price: Rates } | undefined;
+}
+
 /** A model's price, and whether githost knew it (false: priced at the dearest). */
 interface Priced {
   readonly price: Price;
   readonly known: boolean;
 }
 
-const price = (input: number, output: number, cacheRead: number): Price => ({
+/** What a call in fast mode costs, times its price, where the model has one. */
+const FAST = 2;
+/** What a call run in the US alone costs, in tenths of its price. */
+const US_ONLY_TENTHS = 11;
+/** One web search, in micro-dollars: $10 a thousand. */
+const WEB_SEARCH = 10_000;
+
+const price = (input: number, output: number, cacheRead: number): Rates => ({
   input,
   output,
   cacheRead,
@@ -33,7 +46,7 @@ const price = (input: number, output: number, cacheRead: number): Price => ({
 });
 
 /**
- * List prices by model id prefix, as of 2026-12-15, the 5.6 models' as of 2026-12-21
+ * List prices by model id prefix, as of 2026-12-22
  * (platform.claude.com/docs/en/about-claude/pricing), longest first. A reported id matches with a platform's prefix (`us.anthropic.`), a date
  * (`-20251001`, `@20251001`) or a `[1m]` after it; anything else is another model.
  */
@@ -59,7 +72,13 @@ const LISTED: readonly (readonly [string, Price])[] = [
   ["claude-sonnet-4-6", price(3, 15, 0.3)],
   ["claude-sonnet-4-5", price(3, 15, 0.3)],
   ["claude-sonnet-4", price(3, 15, 0.3)],
-  ["claude-haiku-5-5", price(0.1, 0.5, 0.01)],
+  [
+    "claude-haiku-5-5",
+    {
+      ...price(0.1, 0.5, 0.01),
+      long: { over: 100_000, price: price(0.5, 2.5, 0.05) },
+    },
+  ],
   ["claude-haiku-4-5", price(1, 5, 0.1)],
 ];
 const PRICES = LISTED.toSorted((a, b) => b[0].length - a[0].length);
@@ -81,20 +100,42 @@ function priceOf(model: string): Priced {
   return { price: DEAREST, known: false };
 }
 
-/** What `tokens` cost on `model`, in micro-dollars, rounded up: a budget never under-counts. */
+/** What `tokens` cost at `at`, in micro-dollars. */
+const tokenMicros = (
+  at: Rates,
+  tokens: Omit<Session.TurnTokens, "model">,
+): number =>
+  tokens.input * at.input +
+  tokens.output * at.output +
+  (tokens.cacheCreation - tokens.cacheCreation1h) * at.cacheWrite +
+  tokens.cacheCreation1h * at.cacheWrite1h +
+  tokens.cacheRead * at.cacheRead;
+
+/**
+ * What a turn's `tokens` cost on `model`, in micro-dollars, rounded up. A turn is many calls added up, so how
+ * long each prompt was, and how each ran, isn't known: it's at the model's ordinary price.
+ */
 function costMicros(
   model: string,
   tokens: Omit<Session.TurnTokens, "model">,
 ): number {
   const { price: listed } = priceOf(model);
-  return Math.ceil(
-    tokens.input * listed.input +
-      tokens.output * listed.output +
-      (tokens.cacheCreation - tokens.cacheCreation1h) * listed.cacheWrite +
-      tokens.cacheCreation1h * listed.cacheWrite1h +
-      tokens.cacheRead * listed.cacheRead,
+  return Math.ceil(tokenMicros(listed, tokens));
+}
+
+/** What one call cost, in micro-dollars, rounded up: its tokens at the price of how it ran, and its web searches. */
+function callMicros(call: Session.CallTokens): number {
+  const { price: listed } = priceOf(call.model);
+  const prompt = call.input + call.cacheCreation + call.cacheRead;
+  const { long } = listed;
+  const at = long !== undefined && prompt > long.over ? long.price : listed;
+  // Tenths, so a whole number of micro-dollars stays one.
+  const tenths = (call.fast ? FAST : 1) * (call.us ? US_ONLY_TENTHS : 10);
+  return (
+    Math.ceil((tokenMicros(at, call) * tenths) / 10) +
+    call.searches * WEB_SEARCH
   );
 }
 
 export type { Price, Priced };
-export { DEAREST, PRICES, USD, costMicros, priceOf };
+export { DEAREST, PRICES, USD, callMicros, costMicros, priceOf };

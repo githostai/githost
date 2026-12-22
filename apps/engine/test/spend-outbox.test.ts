@@ -22,6 +22,9 @@ const used = (call: string) => ({
     cacheCreation: 0,
     cacheRead: 0,
     cacheCreation1h: 0,
+    fast: false,
+    us: false,
+    searches: 0,
   },
 });
 

@@ -1425,6 +1425,19 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect(await spentNow()).toBe(300);
   });
 
+  it("is priced as its call ran: twice in fast mode, and a cent for each web search (#621)", async () => {
+    await world();
+    await funded(1e6);
+    await metered();
+    const one = used("c1", 10);
+    const ran = { ...one.usage, fast: true, us: false, searches: 2 };
+    expect((await door({ ...one, usage: ran })).status).toBe(200);
+    expect(await spentNow()).toBe(400 + 20_000);
+    const wrong = { ...one, call: "c2", usage: { ...ran, searches: -1 } };
+    expect((await door(wrong)).status).toBe(422);
+    expect(await spentNow()).toBe(20_400);
+  });
+
   it("a call says it's working until a turn is reported, and never over a turn's end", async () => {
     await world();
     await funded(1e6);
