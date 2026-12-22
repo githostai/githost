@@ -186,7 +186,7 @@ export default async function walk(w: Walk): Promise<void> {
   await press(/^Take DEPLOY_TOKEN away$/);
   await says("taken from the repository", /Taken away/);
   await press(/^Give it to another$/);
-  await page.selectOption("#key-agent", "in:harbor/host");
+  await page.fill("#key-agent", "in:harbor/host");
   await press(/^See who can have it/);
   await says(
     "who can have it used in a repository",
