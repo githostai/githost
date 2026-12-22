@@ -2005,12 +2005,21 @@ async function startSession(
   const first = body.fresh ? undefined : begunByMessage(context, live);
   if (first !== undefined && first.state !== "starting")
     throw begunAsWritten(context.entity.login);
+  // Taken over while it slept: it begins afresh where it is, with what this start says (renewTakenOver).
+  const taken =
+    live !== undefined &&
+    live.state === "asleep" &&
+    !Machine.onMachine(live.runner) &&
+    goneAsleep(live) === undefined &&
+    beganUnderAnother(context, live);
   return await startAs(
     access,
     by,
-    // It has never run, so there's nothing to resume.
-    first === undefined ? body : { ...body, fresh: true, resume: false },
-    { budget, limit, asked: true, first: first?.id },
+    // One a message began has never run, so there's nothing to resume.
+    first === undefined && !taken
+      ? body
+      : { ...body, fresh: true, resume: false },
+    { budget, limit, asked: true, first: first?.id, asleep: taken },
     null,
     now,
     key,
@@ -2133,6 +2142,8 @@ async function startAs(
     readonly asked: boolean;
     /** The session a message began, whose place it takes while that one hasn't come up (startSession). */
     readonly first?: string | undefined;
+    /** It renews a session only while that sleeps: come up meanwhile, it keeps its turn. */
+    readonly asleep?: boolean | undefined;
   },
   cause: Session.Cause | null,
   now: number,
@@ -2337,6 +2348,7 @@ async function startAs(
   }
   if (renewed === undefined ? live !== (left ?? lost) : live?.id !== renewed.id)
     throw busy();
+  if (was.asleep === true && live?.state !== "asleep") throw busy();
   const ref = { accountId, id: newSessionId() };
   // The role it runs with, as the record holds it now: a role set anew on the renewed session while
   // this waited is the one read, its guide still to read there or read already.
@@ -8974,7 +8986,12 @@ async function renewTakenOver(
         fresh: true,
         resume: false,
       },
-      { budget, limit: undefined, asked: body.asked?.by === by.id },
+      {
+        budget,
+        limit: undefined,
+        asked: body.asked?.by === by.id,
+        asleep: true,
+      },
       null,
       now,
       undefined,
