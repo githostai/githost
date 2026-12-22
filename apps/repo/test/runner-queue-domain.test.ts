@@ -5270,6 +5270,7 @@ describe("a person's own codespace", () => {
         ownerId: A.person,
         codespace: "harbor-3",
         idleMinutes: 30,
+        deleted: true,
       },
     ]);
     const again = await put({ start: true });
@@ -5350,6 +5351,9 @@ describe("a person's own codespace", () => {
     await later(ForgetActor.AGAIN_MS);
     await later(ForgetActor.AGAIN_MS);
     expect(f.forgets).toHaveLength(2);
+    // Said each time: an engine that wasn't told so refuses, and hears it at the next.
+    for (const asked of f.forgets)
+      expect(asked).toMatchObject({ runnerId: "cs-1", deleted: true });
   });
 
   it("costs what its route says", async () => {
