@@ -24,6 +24,7 @@ import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
 import { agentPath, orgPath, peoplePath, profilePath, repoPath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
+import { lowWords } from "../../lib/account/budget-low";
 import { closedThere, goalHref, goalWords, usd, type AgentSession, type Budget } from "../../lib/sessions";
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
@@ -196,6 +197,8 @@ const usesLine = named.length > 0 ? `Uses ${named.join(" and ")}${restWords}.` :
 // suspension (Stopped) keeps its own "by", since stopping the agent is another act than starting a session.
 const sameHand = state.label === "Session ended" && state.by !== null && newest !== undefined && newest.cause === null && newest.startedBy === state.by;
 const left = budget !== null ? Math.max(0, budget.headroom ?? (budget.budget ?? 0) - budget.spent - budget.allotted) : 0;
+// Running low, what's left has a line of its own, with about how long that is (githost/program#304).
+const low = budget !== null && !halted ? lowWords(budget, state.state === "running") : null;
 // A slot the page fills with a conditional is "there" even when it renders nothing: count what it renders.
 const actsSlot = await filled(Astro.slots, "acts");
 // More only with something in it: a reader who may do nothing here sees no menu at all.
@@ -254,7 +257,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
         <div class="ah-spend" id="budget">
           <p><span class="ah-usd">{usd(budget.spent)}</span><span class="ah-of">{budget.budget !== null ? ` of ${usd(budget.budget)}` : " spent"}</span></p>
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
-          {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started · {usd(left)} left</slot></p>}
+          {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started{low === null && <> · {usd(left)} left</>}</slot></p>}
+          {low !== null && <p class="ah-low">{low}</p>}
           {outran !== null && (() => {
             const spent = usd(outran.spent / 1_000_000);
             const at = <Time at={outran.seen.at} format="words" />;
@@ -373,6 +377,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-meter { display: flex; height: 4px; margin-top: var(--space-pair); border-radius: 2px; background: var(--border-muted); overflow: hidden; } /* spacing: a drawn mark's corner, smaller than any control's */
   .ah-meter span.given { background: var(--fg-muted); opacity: 0.5; }
   .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
+  /* In ink, as the next: each is there only when there's something to know. */
+  .ah-spend p.ah-low { font-size: var(--text-meta); color: var(--fg-default); margin-top: var(--space-pair); }
   /* Said in ink, not muted: it's there only when the spend has outrun the work. */
   .ah-spend p.ah-outran { font-size: var(--text-meta); color: var(--fg-default); margin-top: var(--space-pair); max-width: 18rem; margin-left: auto; }
   .ah-meter span { display: block; height: 100%; width: calc(var(--spent) * 100%); background: var(--fg-accent); }

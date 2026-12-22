@@ -814,7 +814,6 @@ void describe("ContainerEgress", () => {
     }
     for (const [method, path] of [
       ["POST", "/claude/v1/messages"],
-      ["GET", "/disk/manifest"],
       ["GET", "http://login.internal/claude-login"],
       ["POST", "/api/runner/claude"],
       ["POST", "/api/runner/secrets"],
@@ -834,6 +833,20 @@ void describe("ContainerEgress", () => {
     assert.equal((await call("GET", "/saved-disk", {}, "Own")).status, 405);
     assert.equal((await call("POST", "/saved-disk", {}, "Own")).status, 503);
     assert.equal((await call("POST", "/saved-disk", {}, "Mine")).status, 404);
+    // Its agents' conversations are kept in a folder of its own: an agent's container finds nothing of it.
+    assert.equal(
+      (await call("PUT", "/disk/manifest", { body: "talk" }, "Own")).status,
+      204,
+    );
+    assert.equal((await call("GET", "/disk/manifest", {}, "Own")).body, "talk");
+    assert.notEqual(
+      (await call("GET", "/disk/manifest", {}, "Mine")).body,
+      "talk",
+    );
+    assert.equal(
+      (await call("DELETE", "/disk/manifest", {}, "Own")).status,
+      204,
+    );
     // githost's own programs, as the machine image has them, and nothing else kept in that bucket.
     const set = "/machine-tools/" + "d".repeat(64);
     assert.equal((await call("GET", set, {}, "Own")).status, 404);

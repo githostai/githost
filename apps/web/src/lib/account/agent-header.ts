@@ -7,6 +7,7 @@ import type * as Session from "@githost/auth/session";
 import type { AgentSession, Budget, Runner } from "../sessions";
 import {
   didntStartWords,
+  heldOnWords,
   heldWords,
   neverTaken,
   type HeldWords,
@@ -499,27 +500,14 @@ export function askedOf(
 ): HeldShown | null {
   if (live === undefined || held === null) return null;
   const machine = held.person === viewerId ? held.machine : null;
-  if (machine === null)
-    return {
-      words: {
-        head: "Waiting",
-        line: `Waiting for ${person ?? "its person"} before it can start. It starts by itself then.`,
-      },
-      yours: false,
-      didnt: false,
-    };
+  const words = heldOnWords({
+    on: held.on,
+    reason: held.reason,
+    name: machine?.displayName ?? null,
+    person,
+  });
+  if (machine === null) return { words, yours: false, didnt: false };
   const name = machine.displayName;
-  const words =
-    held.on === "computer"
-      ? heldWords({ on: "computer", name, waits: "offline", mine: true })
-      : heldWords({
-          on: "codespace",
-          name,
-          waking: false,
-          standingBy: held.reason !== "runner",
-          signedIn: held.reason !== "sign-in",
-          stopped: held.reason === "stopped",
-        });
   return {
     words,
     yours: true,

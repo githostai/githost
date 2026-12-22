@@ -536,6 +536,10 @@ interface SessionReach {
     readonly goal: SessionGoal | null;
     readonly machine: boolean;
   } | null;
+  /** Someone stopped it: it stays so until it's started again. False where it simply isn't running. */
+  readonly halted: boolean;
+  /** What its start or its wake waits on its person for; null: nothing, or the viewer may not read its sessions. */
+  readonly held: SessionListHeld | null;
   /** Its budget is spent: nothing reaches it until it's funded. */
   readonly exhausted: boolean;
   /** The viewer is its person owner or in its chain: they may start and fund it. */
