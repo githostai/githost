@@ -136,7 +136,8 @@ all.
   not standing by, or not signed in to Claude), or their computer where the page has no runners, comes from the hold
   its sessions' list carries (auth's `held`, chosen as its home's row is), so the two agree (`agent-header.ts`
   askedOf). To that person it's **Waiting for you** with settings-pages' words; to anyone else above it, a plain
-  **Waiting** on them, never the machine or why, which auth tells that person alone.
+  **Waiting** on them, never the machine or why, which auth tells that person alone. An organization's
+  computer is named to them all, as a plain **Waiting**.
 - **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
   "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person
   or its chain does that (githost#279), and Start it again beside it does the same. Stopped, out of budget or failed
