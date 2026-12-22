@@ -7,8 +7,9 @@
 // (PushHooksLanding.cannotStart), and the hook is under STARTS_PER_HOUR here. Then
 // `pushhooks/start`, its own message: the agent's and the repository owner's logins (directory 2),
 // and the send (1). auth checks the rest at the agent: whoever landed the file could start it by
-// hand, it has a budget with some left, nobody stopped it, and it isn't running already. Its answer
-// is recorded on the run once, however often it comes.
+// hand, it has a budget with some left, and nobody stopped it. Its answer is recorded on the run once,
+// however often it comes. One that has a session already isn't started: it's told the hook's words
+// (`Words`, kept with the start until its answer), as a notice of the hook's (pushhooks-effects.ts).
 //
 // A matcher may name no agent but where to find one: `start: {assignee: globs}` or `{reviewer: globs}`
 // (docs/contributing/mods.md, "Starting and waking agents"). Then `planStart` reads the subject's
@@ -21,16 +22,13 @@ import * as Acts from "../acts/acts.ts";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import {
-  type RunCause,
-  type StartPick,
-  startGlobMatches,
-} from "@githost/hooks/types";
-import type * as Events from "../events/events.ts";
+import { type StartPick, startGlobMatches } from "@githost/hooks/types";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { againAt, messageOf, TRIES } from "./pushhooks-events.ts";
+import type { After } from "./pushhooks-after.ts";
+import * as PushHooksEffects from "./pushhooks-effects.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 
@@ -86,7 +84,22 @@ interface StartAsk {
   readonly message: string;
 }
 
-/** The answer's body: auth's, once it has checked at the agent. */
+/** What a start asked for, as an agent already at work is told it. */
+interface Words {
+  readonly from: Omit<
+    After,
+    "quiet" | "build" | "cause" | "standing" | "sender" | "brought"
+  >;
+  readonly goal: number | null;
+  readonly message: string;
+  /** It was about a pull request from a fork. */
+  readonly fork: boolean;
+}
+
+/**
+ * The answer's body: auth's, once it has checked at the agent. Both `session` and `why`: that session
+ * was its own already, and nothing started.
+ */
 interface StartAnswer {
   readonly key: string;
   /** The session started; null when it was refused. */
@@ -116,16 +129,11 @@ function runOf(repoId: number, key: string): number | undefined {
 function planStart(
   context: Repo.Context,
   ask: StartAsk,
-  act: {
-    readonly standing: Events.Standing;
-    readonly sender: string;
-    readonly cause: RunCause;
-    readonly brought: boolean;
-  },
-  landing: Acts.Id,
+  act: Omit<After, "quiet" | "build">,
   now: number,
 ): void {
   const { sql, entity } = context;
+  const { landing } = act;
   const named = typeof ask.start === "string" ? ask.start : "an agent";
   const refuse = (why: string): void =>
     PushHooksSql.headRun(sql, ask.run, `didn't start ${named}: ${why}`);
@@ -176,9 +184,26 @@ function planStart(
   // A fork's pull request is said so in the line githost writes above the hook's words.
   const head = onPull ? PullsSql.selectRow(sql, number)?.headRepoId : undefined;
   const fork = head !== undefined && head !== entity.repoId;
+  const words: Words = {
+    goal: ask.goal,
+    message: ask.message,
+    fork,
+    from: {
+      url: act.url,
+      credit: act.credit,
+      mod: act.mod,
+      landing,
+      by: act.by,
+    },
+  };
   PushHooksSql.insertStart(
     sql,
-    { hook: ask.hook, run: ask.run, agent: named },
+    {
+      hook: ask.hook,
+      run: ask.run,
+      agent: named,
+      words: JSON.stringify(words),
+    },
     now,
   );
   QueueSql.enqueue<StartMessage>(
@@ -420,10 +445,13 @@ function answerStart(
   const run = runOf(entity.repoId, answer.key);
   if (run === undefined) return;
   context.storage.transactionSync(() => {
-    const agent = PushHooksSql.answerStart(sql, run, now);
-    if (agent === undefined) return;
+    const asked = PushHooksSql.answerStart(sql, run, now);
+    if (asked === undefined) return;
+    const { agent } = asked;
+    if (answer.session !== null && answer.why !== null && asked.words !== null)
+      return tell(sql, asked, JSON.parse(asked.words) as Words, now);
     // Accepted, not yet running: its guide is read and its runner's job queued after (auth's 202).
-    if (answer.session !== null)
+    if (answer.session !== null && answer.why === null)
       PushHooksSql.noteRun(
         sql,
         run,
@@ -439,6 +467,40 @@ function answerStart(
   });
 }
 
+/**
+ * An agent that has a session is told what the hook would have started it with, and keeps its goal: a
+ * thread of its own for each run, since a later notice in one takes the earlier one's place.
+ */
+function tell(
+  sql: Repo.Context["sql"],
+  { hook, run, agent }: { hook: string; run: number; agent: string },
+  { goal, message, fork, from }: Words,
+  now: number,
+): void {
+  const about = goal === null ? "" : ` on ${from.mod.repo}#${String(goal)}`;
+  PushHooksEffects.askEffects(
+    sql,
+    {
+      ...from,
+      run,
+      hook,
+      effects: [
+        {
+          kind: "notify",
+          to: [agent],
+          key: `start.${String(run)}`,
+          text: `This would have started you${about}, but you were already at work, so your goal is still the one you had${fork ? ", and it's about a fork's pull request" : ""}\n\n${message}`,
+        },
+      ],
+      // An agent whose own act asked is told too, since it's work, but isn't woken for it (wakesOf).
+      quiet: null,
+      told: agent,
+    },
+    null,
+    now,
+  );
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -449,7 +511,7 @@ function parseAnswer(body: unknown): StartAnswer | null {
   if (typeof key !== "string" || key.length > 100) return null;
   if (session !== null && typeof session !== "string") return null;
   if (why !== null && typeof why !== "string") return null;
-  if ((session === null) === (why === null)) return null;
+  if (session === null && why === null) return null;
   return { key, session, why: why === null ? null : why.slice(0, 500) };
 }
 

@@ -25,6 +25,7 @@ import migration0014 from "../../migrations/pushhooks/0014-start-refused.sql";
 import migration0016 from "../../migrations/pushhooks/0016-running.sql";
 import migration0017 from "../../migrations/pushhooks/0017-secrets.sql";
 import migration0018 from "../../migrations/pushhooks/0018-failed.sql";
+import migration0019 from "../../migrations/pushhooks/0019-start-words.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -63,6 +64,7 @@ const pushhooksMigrations: readonly Migration[] = [
   { aspect: "pushhooks", version: 16, name: "running", sql: migration0016 },
   { aspect: "pushhooks", version: 17, name: "secrets", sql: migration0017 },
   { aspect: "pushhooks", version: 18, name: "failed", sql: migration0018 },
+  { aspect: "pushhooks", version: 19, name: "start-words", sql: migration0019 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -444,10 +446,10 @@ function insertWakes(
   );
 }
 
-/** A start asked for, in the transaction that records its run. Drops the hook's past a day. */
+/** A start asked for, and its `words` (JSON), in the transaction that records its run. Drops the hook's past a day. */
 function insertStart(
   sql: SqlStorage,
-  start: PushHooksStartRef & { readonly agent: string },
+  start: PushHooksStartRef & { readonly agent: string; readonly words: string },
   now: number,
 ): void {
   sql.exec(
@@ -456,11 +458,12 @@ function insertStart(
     now - DAY_MS,
   );
   sql.exec(
-    "INSERT INTO push_hook_starts (hook, run, agent, at) VALUES (?, ?, ?, ?)",
+    "INSERT INTO push_hook_starts (hook, run, agent, at, words) VALUES (?, ?, ?, ?, ?)",
     start.hook,
     start.run,
     start.agent,
     now,
+    start.words,
   );
 }
 
@@ -478,22 +481,33 @@ function setStartAgent(
   );
 }
 
-/** The answer to run `run`'s start, taken once: its agent the first time; undefined after, or for none. */
+/** The answer to run `run`'s start, taken once: what it asked the first time; undefined after, or for none. */
 function answerStart(
   sql: SqlStorage,
   run: number,
   now: number,
-): string | undefined {
-  return sql
-    .exec<{ agent: string }>(
-      `UPDATE push_hook_starts SET answered = ?
-       WHERE hook = (SELECT hook FROM push_hook_runs WHERE seq = ?) AND run = ? AND answered IS NULL
-       RETURNING agent`,
-      now,
+):
+  | (PushHooksStartRef & {
+      readonly agent: string;
+      readonly words: string | null;
+    })
+  | undefined {
+  const asked = sql
+    .exec<{ hook: string; run: number; agent: string; words: string | null }>(
+      `SELECT hook, run, agent, words FROM push_hook_starts
+       WHERE hook = (SELECT hook FROM push_hook_runs WHERE seq = ?) AND run = ? AND answered IS NULL`,
       run,
       run,
     )
-    .toArray()[0]?.agent;
+    .toArray()[0];
+  if (asked !== undefined)
+    sql.exec(
+      "UPDATE push_hook_starts SET answered = ?, words = NULL WHERE hook = ? AND run = ?",
+      now,
+      asked.hook,
+      run,
+    );
+  return asked;
 }
 
 /**

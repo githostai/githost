@@ -104,9 +104,9 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     path: "/push-hooks/start-answer",
     accepts: [service(["auth"], "pushhooks/start")],
     subrequests: 0,
-    rows: { read: 10, written: 4 },
+    rows: { read: 15, written: 8 },
     summary:
-      "auth's answer to a hook's `$.start` ({key, session, why}: a session started, or why not), recorded on the hook's run once per key; a repeat or an unknown key changes nothing. 204; 400 for a body that isn't one.",
+      "auth's answer to a hook's `$.start` ({key, session, why}: a session started, why not, or both when it had that session already, and then it's told the hook's words), recorded on the hook's run once per key; a repeat or an unknown key changes nothing. 204; 400 for a body that isn't one.",
   },
 ];
 

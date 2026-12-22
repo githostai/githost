@@ -141,8 +141,12 @@ The agent's own account checks the rest (`modStart`):
 
 - Whoever put the file in place could start that agent by hand. Being able to write here doesn't include spending an agent's budget.
 - The agent has a budget with something left. No budget at all is refused, unlike for a start by hand, because it means no limit.
-- Nobody has stopped it, and it isn't running already.
+- Nobody has stopped it.
 - The agent wasn't picked by itself, by one above it or by one it made, as when one of them assigns it an issue. Otherwise agents could set each other off in a loop.
+
+**An agent that has a session is told, not refused** (githost#568): two issues labeled a minute apart would otherwise start it once and lose the second. `modStart` makes every check above first, so a mod that couldn't have started it learns nothing from whether it's running. Then auth answers with that session and why, and the repository sends the hook's words as a notice (`tell` in `pushhooks-start.ts`), through the same message `$.notify` uses, so its reader check, its hour of wakes and its tries are the same. The words wait with the start in `push_hook_starts.words` until the answer comes. Each start is a thread of its own, because a later notice in one thread replaces the earlier. An agent whose own act set the hook off is told but not woken, so it can't set itself going. A session on someone's computer is told too, never taken over, for the reason an assignment isn't (githost#725). One held asleep for want of a budget or a key, or by crashes, is woken by the start as before, and told.
+
+**A refused start is never tried again later,** once the agent is funded or its stop lifted. By then the event may be hours old, and the start would spend someone's money on something nobody is waiting for.
 
 A start that's refused doesn't fail the run. It's said first in the run's message. A refusal about the push (`planStart`'s, and an assignment that picks no one) gives its reason there. A refusal about the agent itself (no such agent, or anything its owner's home answers) says only `didn't start acme/fixer` there, and `refuseStart` keeps the agent and why in `refused_agent` and `refused_why` (pushhooks/14). A writer reads why only if they could start that agent by hand (`startableBy` in `pushhooks-startable.ts`, asked as a mod they'd put in place would be: the directory once and each owner's home once, for at most 3 owners), so the run tells no one more about an agent than its page would. Everyone who can read the run gets `startRefused`, with no name. Runs kept before pushhooks/14 had the reason and the hook's log in one message; the migration moved everything after the agent's name to `refused_why`, since nothing marks where the reason ends.
 
