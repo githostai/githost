@@ -330,7 +330,7 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
           <KeyGive here={here} name={key.name} any={where.calls === null} agents={choices} more={may.more} agent={agent} until={until} problems={problems} steers={steers} fix={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
         )) : <div class="set-foot key-foot"><Button size="sm" href={`${here}?give=1#give`}>Let an agent use it</Button></div>}
       </div>
-      <p class="key-meta">Agents can use keys only while they run on githost.</p>
+      <p class="key-meta">Agents can use keys while they run on githost or in a codespace, not on somebody's own computer.</p>
     </section>
 
     <KeyUses here={here} lastUsedAt={key.lastUsedAt} uses={uses} repo={repo} />
