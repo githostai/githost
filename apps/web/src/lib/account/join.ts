@@ -193,14 +193,25 @@ export async function joinPage(
             status: 422,
             typed,
           };
-        return {
-          view: await addJoin(s, accountId, id, {
-            words: lettersOf(text(form, "words")),
-            others: others.ids,
-          }),
-          said: null,
-          status: 200,
-        };
+        try {
+          return {
+            view: await addJoin(s, accountId, id, {
+              words: lettersOf(text(form, "words")),
+              others: others.ids,
+            }),
+            said: null,
+            status: 200,
+          };
+        } catch (e) {
+          if (!gone(e)) throw e;
+          // Its code, ended by the wrong words, still says which computer answered it: the page names that one.
+          const after = await lookJoin(s, accountId, id);
+          return {
+            view: after.state === "refused" ? after : null,
+            said: null,
+            status: 200,
+          };
+        }
       }
       if (action === "refuse") {
         await refuseJoin(s, accountId, id);

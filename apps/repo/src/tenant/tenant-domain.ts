@@ -1942,6 +1942,9 @@ class TenantDomain extends DurableObject<Env> {
             url.searchParams.has("except")
               ? requiredIntParam(url, "except")
               : null,
+            url.searchParams.has("owner")
+              ? requiredIntParam(url, "owner")
+              : undefined,
           ),
         );
       case "GET /reach/assignable":
