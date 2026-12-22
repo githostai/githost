@@ -60,6 +60,11 @@ From the API, GitHub's collaborators endpoint takes the limits too: `PUT
 `permission` keeps the limits already set; `null` lifts one. `DELETE` takes a role away. With your own login, it's how
 you leave a repository you were added to.
 
+To leave a repository somebody added you to, open its **Members** page (**Everyone with access**, on its Overview) and choose
+**Leave this repository…** under **Your access**. **Settings › Repositories** lists the ones shared with you, each with the same.
+It says first what goes with your role: your agents' roles there, and any codespaces you have on it. A role that comes with a team
+or an organization ends when you leave those: **Leave…** is on the organization's **People** page, for everyone but its only owner.
+
 ## Invitations
 
 Being added is the invitee's to accept, as on GitHub: an invitation reaches them as a
@@ -324,7 +329,8 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Computers**,
-   and in each organization's settings: a computer receives the session tokens of the agents it runs.
+   and in each organization's settings: a computer that runs agents with githost-runner receives their session tokens. One listed
+   only for its transcripts holds no access of its own, and removing it takes nobody's access away: step 4 does that.
    The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
    through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-you-sign-out-everywhere-or-revoke-a-token) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each

@@ -106,6 +106,15 @@ const SAME = [
   ...CHANGED,
   { re: /(^|\.)html_url$/, kind: "ignore" as const, why: "not stored" },
 ];
+/** What's answered differently only while a deploy is going out, before every object has switched. */
+const MEANWHILE = [
+  ...SAME,
+  {
+    re: /^repos\.[^.]+\.pull\.\d+\.(?:comments|threads\.\d+\.comments|reviewComments\.\d+)\.\d+\.subject_type$/,
+    kind: "ignore" as const,
+    why: "a repository's older object doesn't say what a review comment is on, nor whether it's outdated: every comment it has is on a line, and is read as one (githost#811)",
+  },
+];
 const failures: string[] = [];
 /** How many differences one check names. */
 const SHOWN = 300;
@@ -366,7 +375,7 @@ async function main(): Promise<void> {
       );
       try {
         await part("it answers the same", async () =>
-          compare(was, await read(`snap-${label}`), SAME),
+          compare(was, await read(`snap-${label}`), MEANWHILE),
         );
         await part("it takes new work", () =>
           carryOn({

@@ -87,7 +87,7 @@ void test("says above the rows why they're there, and what their reader can have
       "What it hadn't pushed couldn't be saved to githost. You can download it here.",
       "What it hadn't pushed couldn't be saved to githost. You can download some of it here.",
       "What it hadn't pushed couldn't be saved to githost.",
-      "Files it kept in no repository weren't saved to githost. You can download them here.",
+      "githost saves only what's in a repository. You can download them here.",
     ],
   );
 });

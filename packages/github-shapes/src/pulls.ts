@@ -232,6 +232,8 @@ export interface ReviewCommentFacts {
   readonly authorRelation: keyof typeof ASSOCIATION;
   /** Whether its thread is resolved, where the read says. */
   readonly threadResolved?: boolean | undefined;
+  /** The commit its suggestion went in as. */
+  readonly applied?: string | undefined;
 }
 
 /** Pulls.ReviewThreadVal. */
@@ -683,6 +685,8 @@ export function reviewCommentShape(
     ...((resolved ?? m.threadResolved) === undefined
       ? {}
       : { thread_resolved: resolved ?? m.threadResolved }),
+    // Ours: the commit its suggestion was applied as.
+    ...(m.applied === undefined ? {} : { applied_as: m.applied }),
     ...reachShape(s, m.reach),
   };
 }

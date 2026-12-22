@@ -33,17 +33,19 @@ const checksAfter = Astro.url.searchParams.get("checks_after") ?? undefined;
 const s = Astro.locals.services;
 // An abbreviated id (repo looks it up among every commit, and says when it's ambiguous) moves to
 // the whole id's page, where the pull requests and checks are found by it: one call more, only here.
-// The commit alone is asked for, not its changes, which the whole id's page builds; but one read from
-// a pull request may be in its fork, which only the commit's own read looks in.
+// The commit alone is asked for, not its changes, which the whole id's page builds. One in a pull
+// request's fork is only found by its whole id, as every link to it has.
 if (!/^[0-9a-f]{40}$/.test(oid)) {
-  const whole = await load(Astro, async () => from === undefined ? (await code.commits(name, { ref: oid, limit: 1 }))[0] : code.commit(name, oid, { pull: from }), step("its whole id"));
+  const whole = await load(Astro, async () => (await code.commits(name, { ref: oid, limit: 1 }))[0], step("its whole id"));
   if (whole instanceof Response) return whole;
   if (whole !== undefined && whole.oid !== oid) return Astro.redirect(commitPath(name, whole.oid) + Astro.url.search, 302);
 }
 const reading = readCommit(s, { name, repoId: found.repoId, oid, from, hidden: dv.hidden, checksAfter });
 // Nearly always it's here in under a second. One that takes longer (a large one, or a repository whose
 // engine has to start) comes after the rest of the page, in the same response (LateCommit.astro).
-const read = await load(Astro, () => orLate(reading), step("its page"));
+/** Longer than a front page gives its README: a commit is what the page is, and a late one costs a call more and goes uncompressed. */
+const COMMIT_WITHIN_MS = 1_000;
+const read = await load(Astro, () => orLate(reading, COMMIT_WITHIN_MS), step("its page"));
 if (read instanceof Response) return read;
 // Late, it may yet turn out not to be there, under a 200, so nobody keeps such a page. And it goes out
 // uncompressed (no-transform): compressing held its first part back until the whole was ready.
