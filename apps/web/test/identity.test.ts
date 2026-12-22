@@ -37,7 +37,7 @@ function sessionAnswer(siteAdmin: boolean): Credential.Verified {
   return {
     ...f.answer,
     seal: "v2.seal",
-    viewer: { siteAdmin, signedIn: true },
+    viewer: { siteAdmin, signedIn: true, openedBy: null },
   };
 }
 

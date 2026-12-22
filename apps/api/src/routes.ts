@@ -4008,9 +4008,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/search/code",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 6,
+    subrequests: CALLER_CALLS + 7,
     summary:
-      "GitHub's code search over the repositories `q` names with repo:, and those of the owner org: or user: names that the caller reads, the most recently pushed first (one reads call), 5 in all, `incomplete_results` when the owner has more: each one's code index read on the caller's claim, one call a repository (rest searchCode), merged by score; text_matches with the text-match media type. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `unindexed` names those whose code isn't indexed yet.",
+      "GitHub's code search over the repositories `q` names with repo:, and those of the owner org: or user: names that the caller reads, the most recently pushed first (its name and its Tenant's list, 2 calls), 5 in all, `incomplete_results` when the owner has more: each one's code index read on the caller's claim, one call a repository (rest searchCode), merged by score; text_matches with the text-match media type. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `unindexed` names those whose code isn't indexed yet.",
   },
   {
     aspect: "rest",
@@ -4026,9 +4026,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/search/commits",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 6,
+    subrequests: CALLER_CALLS + 7,
     summary:
-      "GitHub's commit search over the repositories `q` names with repo:, and those of the owner org: or user: names that the caller reads, the most recently pushed first (one reads call), 5 in all, `incomplete_results` when the owner has more: each one's commit index of its default branch read on the caller's claim, one call a repository (rest searchCommits), merged best first or by author-date or committer-date; words and GitHub's commit qualifiers. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `incomplete_results` while a history is still being indexed.",
+      "GitHub's commit search over the repositories `q` names with repo:, and those of the owner org: or user: names that the caller reads, the most recently pushed first (its name and its Tenant's list, 2 calls), 5 in all, `incomplete_results` when the owner has more: each one's commit index of its default branch read on the caller's claim, one call a repository (rest searchCommits), merged best first or by author-date or committer-date; words and GitHub's commit qualifiers. A repository the caller can't read is GitHub's 422, or 404 to a stranger; `incomplete_results` while a history is still being indexed.",
   },
   {
     aspect: "rest",
@@ -6343,9 +6343,9 @@ const RUNNER_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/runner/secrets",
     accepts: [raw],
-    subrequests: 6,
+    subrequests: 7,
     summary:
-      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. {secrets: [{name, level, scope, box | null, standIn | null}], more}. A badly signed claim charges the limiter instead of the keys objects.",
+      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {secrets: [{name, level, scope, box | null, standIn | null}], more}. A badly signed claim charges the limiter instead of the keys objects.",
   },
   {
     aspect: "runner",

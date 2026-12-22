@@ -1163,6 +1163,8 @@ async function credentialFor(
   agentId: number,
 ): Promise<{
   readonly has: boolean;
+  /** The secret it's kept as. */
+  readonly name?: string | undefined;
   readonly notChosen?: string | undefined;
 }> {
   const { context, rid } = access;
@@ -1190,8 +1192,15 @@ async function credentialFor(
         "githost couldn't check for a Claude credential for this agent, so it didn't start. Try again shortly",
     });
   }
-  return { has: secret.kept, notChosen: secret.notChosen };
+  return {
+    has: secret.kept,
+    name: secret.name,
+    notChosen: secret.notChosen,
+  };
 }
+
+/** The other places a waiting start names, at most. */
+const MAX_OTHERS = 5;
 
 /**
  * POST /runners/pick: the runner an owned agent's session goes to, at its owner. The caller is auth
@@ -1340,6 +1349,23 @@ async function pickRunner(
     body.asked === true &&
     load.runner.kind === "codespace" &&
     load.runner.createdBy === body.by;
+  // Where else it could go now, for a start that would wait: said so its person can choose (githost#583).
+  const withOthers = (at: Runner.Pick): Runner.Pick => {
+    if (!at.picked || (at.online && at.live < at.capacity)) return at;
+    const others = every
+      .filter(
+        (load) =>
+          load.runner.id !== at.id &&
+          load.live < load.runner.capacity &&
+          // A codespace that isn't up comes up for its person's start; a computer has to be on.
+          (load.runner.kind === "codespace"
+            ? load.runner.createdBy === body.by
+            : may(load) && Runner.isOnline(load.runner, now)),
+      )
+      .slice(0, MAX_OTHERS)
+      .map(({ runner: { id, name, kind } }) => ({ id, name, kind }));
+    return { ...at, others };
+  };
   if (runner !== null) {
     const [named, ...more] = matches.filter(may);
     const [other] = matches.filter((load) => load.runner.kind !== "codespace");
@@ -1363,7 +1389,7 @@ async function pickRunner(
         ids: [named, ...more].map((l) => l.runner.id).toSorted(),
       };
     if (ownAct(named)) offer(context, named.runner.id, now);
-    return Runner.pickedOf(named, now);
+    return withOthers(Runner.pickedOf(named, now));
   }
   // The computer a person chose: a start waits for it, and says so at once.
   const conversation = loadOf(body.resumes ?? null);
@@ -1412,7 +1438,7 @@ async function pickRunner(
     const at = loadOf(pick.id);
     if (at !== undefined && ownAct(at)) offer(context, at.runner.id, now);
   }
-  return pick.picked && overflows ? { ...pick, overflows } : pick;
+  return pick.picked && overflows ? { ...pick, overflows } : withOthers(pick);
 }
 
 /**

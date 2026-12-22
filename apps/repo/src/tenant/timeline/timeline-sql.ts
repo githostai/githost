@@ -7,7 +7,7 @@ import migration0005 from "../../../migrations/timeline/0005-tables.sql";
 import migration0006 from "../../../migrations/timeline/0006-way.sql";
 import migration0007 from "../../../migrations/timeline/0007-asks.sql";
 import migration0008 from "../../../migrations/timeline/0008-runs.sql";
-import type * as Ingest from "../ingest/ingest.ts";
+import migration0009 from "../../../migrations/timeline/0009-no-moments.sql";
 import * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
@@ -16,6 +16,11 @@ const timelineMigrations: readonly Migration[] = [
   { aspect: "timeline", version: 6, name: "way", sql: migration0006 },
   { aspect: "timeline", version: 7, name: "asks", sql: migration0007 },
   { aspect: "timeline", version: 8, name: "runs", sql: migration0008 },
+];
+
+/** Its entries that come after the listing's, which read what these drop. Append only. */
+const timelineMigrationsAfterListing: readonly Migration[] = [
+  { aspect: "timeline", version: 9, name: "no-moments", sql: migration0009 },
 ];
 
 type MessageRow = {
@@ -175,34 +180,6 @@ function selectActsOf(
       limit,
     )
     .toArray();
-}
-
-type SessionRow = {
-  readonly seq: number;
-  readonly at: number;
-  readonly accountId: number;
-  readonly session: string;
-  readonly moment: Ingest.SessionMoment;
-  readonly why: Ingest.SessionWhy | null;
-  readonly until: number | null;
-  readonly detail: string | null;
-  readonly byId: number | null;
-};
-
-/** Keep a moment of an agent's session, as its Account delivered it (once: the stream is ordered and acked). */
-function insertSession(sql: SqlStorage, e: Ingest.AccountSessionEvent): void {
-  sql.exec(
-    "INSERT INTO timeline_session (account_id, session, moment, why, until, detail, by_id, at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    e.accountId,
-    e.session,
-    e.moment,
-    e.why,
-    e.until,
-    e.detail,
-    e.by,
-    e.at,
-  );
 }
 
 /**
@@ -370,12 +347,11 @@ function spokeWith(sql: SqlStorage, accountId: number, other: number): boolean {
   );
 }
 
-export type { ActRow, MessageRow, SessionRow, Span };
+export type { ActRow, MessageRow, Span };
 export {
   countUnheard,
   hear,
   insertMessage,
-  insertSession,
   spokeBefore,
   insertRun,
   selectAgentNow,
@@ -387,4 +363,5 @@ export {
   selectMessages,
   spokeWith,
   timelineMigrations as migrations,
+  timelineMigrationsAfterListing as migrationsAfterListing,
 };

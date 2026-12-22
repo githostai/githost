@@ -276,6 +276,25 @@ async function carryListed(
   });
 }
 
+/**
+ * `POST /tokens/stands`: the id of the person's session or token `by` names, while it stands; null once it has
+ * ended, or if it's none of theirs (auth `machine`). Throws when it can't be asked.
+ */
+async function stands(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  by: Credential.OpenedWith,
+): Promise<Credential.Standing> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/tokens/stands",
+    { json: by },
+  );
+  return response.json<Credential.Standing>();
+}
+
 /** `POST /tokens/made-with`: whether an owner's tokens that made these agents ended since (auth `tree`). */
 async function madeWith(
   access: Client.AccountAccess,
@@ -334,6 +353,22 @@ async function listTokenAgents(
     null,
   );
   return response.json<Credential.TokenAgents>();
+}
+
+/** `GET /tokens/:tokenId/line` (S(auth, sign-in)): a token and what it came from; 401 once it has ended. */
+async function readTokenLine(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  tokenId: string,
+): Promise<Credential.TokenLine> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/tokens/" + segment(tokenId) + "/line",
+    null,
+  );
+  return response.json<Credential.TokenLine>();
 }
 
 /** `POST /tokens/:tokenId/agents`: record an agent a token is issuing a token for (auth `tree`). */
@@ -429,11 +464,13 @@ export {
   listTokens,
   getApp,
   listTokenAgents,
+  readTokenLine,
   addTokenAgent,
   tellEnding,
   forgetEnding,
   carryListed,
   madeWith,
+  stands,
   listEnding,
   carryOn,
   createToken,

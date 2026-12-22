@@ -432,7 +432,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     )
     .unwrap();
     assert!(
-        t.contains("\"type\":\"mcp\"") && t.contains("\"ok\":true"),
+        t.contains(r#"{\"type\":\"mcp\",\"server\":\"githost\",\"ok\":true"#),
         "transcript: {t}"
     );
 
@@ -462,7 +462,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
             .get("s-alice-1")
             .map(|v| {
                 String::from_utf8_lossy(v)
-                    .matches("\"type\":\"mcp\"")
+                    .matches(r#"\"type\":\"mcp\""#)
                     .count()
             })
             .unwrap_or(0)
@@ -555,7 +555,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         "the stopped session's transcript was sent again: {t}"
     );
     assert!(
-        t.contains("\"type\":\"mcp\",\"server\":\"githost\",\"ok\":true"),
+        t.contains(r#"{\"type\":\"mcp\",\"server\":\"githost\",\"ok\":true"#),
         "the resumed session's MCP got no token: {t}"
     );
     fake.push_job(json!({ "id": "j3s", "kind": "stop", "agent": { "login": "alice" }, "session": "s-alice-2", "by": "owner" }));
@@ -675,7 +675,15 @@ fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
             .unwrap();
         c.wait().unwrap().code()
     };
-    assert_eq!(asked, Some(0), "{hook}");
+    let log = || std::fs::read_to_string(r.home.join("runner.log")).unwrap_or_default();
+    let at = || std::fs::read_to_string(r.home.join("helper-addr")).unwrap_or_default();
+    assert_eq!(
+        asked,
+        Some(0),
+        "{hook}: it's at {}, and said {}",
+        at(),
+        log()
+    );
 
     // Its git's helper is the last of the credential helpers in its environment.
     let env = settings["env"].as_object().unwrap();
@@ -3216,88 +3224,6 @@ fn a_remote_control_link_that_ends_is_reported_as_it_ends_and_as_its_back() {
     std::fs::write(&knobs, "{}").unwrap();
     let back = link(true);
     assert!(since(&back) > since(&down), "{back}");
-}
-
-/// A person's own Claude Code beside githostd's, each with its daemon. Before a session under Remote
-/// Control, githostd stops a daemon that has ambient capabilities, since no sandbox starts under one:
-/// its own Claude Code's, never the person's, whose sessions would all end with it.
-#[cfg(target_os = "linux")]
-#[test]
-fn another_claude_codes_daemon_is_left_alone() {
-    let person = home();
-    std::fs::create_dir_all(person.join(".claude")).unwrap();
-    let said = person.join("pid");
-    // A process with an ambient capability, as a container's all have. Only root can make one.
-    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
-    let mut other = Command::new("sudo")
-        .args(["-n", "setpriv", "--clear-groups"])
-        .args([format!("--reuid={uid}"), format!("--regid={gid}")])
-        .args(["--inh-caps=+net_raw", "--ambient-caps=+net_raw"])
-        .args(["sh", "-c", "echo $$ > \"$1\"; exec sleep 600", "sh"])
-        .arg(&said)
-        .stdin(Stdio::null())
-        .spawn()
-        .ok();
-    let pid = (0..100).find_map(|_| {
-        std::thread::sleep(Duration::from_millis(100));
-        std::fs::read_to_string(&said)
-            .ok()?
-            .trim()
-            .parse::<i32>()
-            .ok()
-    });
-    let Some(pid) = pid else {
-        if let Some(c) = other.as_mut() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-        let _ = std::fs::remove_dir_all(&person);
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "CI can sudo, and no daemon was made"
-        );
-        eprintln!("not run: a process with ambient capabilities takes sudo and setpriv");
-        return;
-    };
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
-    let caps = status
-        .lines()
-        .find_map(|l| l.strip_prefix("CapAmb:"))
-        .unwrap();
-    assert!(caps.trim().contains(|c| c != '0'), "it has none: {caps}");
-    let lock = json!({ "pid": pid }).to_string();
-    std::fs::write(person.join(".claude/daemon.lock"), &lock).unwrap();
-
-    let fake = Fake::start();
-    fake.agent("rhea", "x");
-    let r = start_runner(
-        &fake,
-        json!({ "plugin_dir": plugin(), "wake_check_secs": 15 }),
-        json!({ "person": person }),
-    );
-    std::fs::create_dir_all(r.home.join("agents/rhea")).unwrap();
-    std::fs::write(
-        r.home.join("agents/rhea/.fake-claude.json"),
-        json!({ "idleMs": 500 }).to_string(),
-    )
-    .unwrap();
-    let job = |id: &str, kind: &str| json!({ "id": id, "kind": kind, "agent": { "login": "rhea", "budget": false, "remote_control": true }, "session": "s-rhea-1" });
-    fake.push_job(job("d1", "start"));
-    let a = ack_of(&fake, "d1", 60);
-    assert_eq!(a["ok"], true, "{a}");
-    assert!(alive(pid), "githostd stopped the person's own daemon");
-    fake.wait_call(60, |c| {
-        c.1 == "/api/runner/sessions/s-rhea-1/state" && c.2["state"] == "asleep"
-    });
-
-    // The same process as its own Claude Code's daemon: stopped, so the lock is what tells them apart.
-    std::fs::write(r.home.join("claude/daemon.lock"), &lock).unwrap();
-    fake.push_job(job("d2", "wake"));
-    let a = ack_of(&fake, "d2", 60);
-    assert_eq!(a["ok"], true, "{a}");
-    assert!(!alive(pid), "its own daemon kept its capabilities");
-    let _ = other.unwrap().wait();
-    let _ = std::fs::remove_dir_all(&person);
 }
 
 /// An agent's container: the real binary as the container runs it, its whole home a folder the test

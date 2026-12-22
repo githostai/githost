@@ -349,11 +349,27 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  anAgentsAccountAsksWhetherATokenStands: {
+    f: CredentialF.anAgentsAccountAsksWhetherATokenStands,
+    call: (sent) =>
+      CALLS["POST /tokens/stands"](
+        CredentialF.anAgentsAccountAsksWhetherATokenStands,
+        sent,
+      ),
+  },
   theAgentsATokenMade: {
     f: CredentialF.theAgentsATokenMade,
     call: (sent) =>
       CALLS["GET /tokens/:tokenId/agents"](
         CredentialF.theAgentsATokenMade,
+        sent,
+      ),
+  },
+  authReadsWhatATokenCameFrom: {
+    f: CredentialF.authReadsWhatATokenCameFrom,
+    call: (sent) =>
+      CALLS["GET /tokens/:tokenId/line"](
+        CredentialF.authReadsWhatATokenCameFrom,
         sent,
       ),
   },

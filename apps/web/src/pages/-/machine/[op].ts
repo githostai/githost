@@ -17,6 +17,7 @@ import {
   tunnelCall,
   wakeMachine,
 } from "../../../lib/machine";
+import { agentsThere, ownCodespace } from "../../../lib/own-codespace";
 import { isOwnName } from "@githost/rest/own-codespaces";
 
 const refuse = (status: number, message: string, type?: string): Response =>
@@ -88,8 +89,28 @@ async function relay(
   }
 }
 
+/** `GET /-/machine/agents?codespace=`: who's at work in the viewer's own codespace. Bounds: 3. */
+async function agents(
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages ask this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  const name = url.searchParams.get("codespace") ?? "";
+  if (!isOwnName(name)) return refuse(400, "codespace is its name");
+  const c = await ownCodespace(locals.services, name);
+  if (c === undefined) return refuse(404, "Not found");
+  return Response.json(await agentsThere(locals.services, c), {
+    headers: { "cache-control": "no-store" },
+  });
+}
+
 const handle: APIRoute = async ({ params, url, request, locals }) => {
   const op = params.op ?? "";
+  if (op === "agents" && request.method === "GET")
+    return await agents(url, request, locals);
   if (op === "tunnel") return await relay(url, request, locals);
   if (!isMachineCall(op, request.method)) return refuse(404, "Not found");
   if (!sameOrigin(request, url.origin))
@@ -106,10 +127,22 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
       codespace !== null
         ? op === "ports"
           ? await codespacePortsCall(locals.services, codespace, request)
-          : await codespaceCall(locals.services, codespace, op, request)
+          : await codespaceCall(
+              locals.services,
+              codespace,
+              op,
+              request,
+              locals.session,
+            )
         : op === "ports"
           ? await portsCall(locals.services, agent, request)
-          : await machineCall(locals.services, agent, op, request);
+          : await machineCall(
+              locals.services,
+              agent,
+              op,
+              request,
+              locals.session,
+            );
     // workerd's Response carries the socket; lib.dom's type doesn't name it.
     const webSocket: unknown = Reflect.get(res, "webSocket");
     if (res.status === 101 && webSocket !== null && webSocket !== undefined) {

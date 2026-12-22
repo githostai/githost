@@ -6,10 +6,13 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import { HttpError } from "@githost/lib/http-error";
+import { countItems, meterPart } from "@githost/lib/row-meter-part";
+import type { RowCeiling } from "@githost/lib/route-table";
 import type * as Account from "../account/account.ts";
 import migration0003 from "../../migrations/ledger/0003-tables.sql";
 import marks0001 from "../../migrations/ledger-marks/0001-marks.sql";
 import carry0001 from "../../migrations/ledger-carry/0001-carry.sql";
+import asks0001 from "../../migrations/ledger-asks/0001-asks.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
@@ -19,6 +22,8 @@ const ledgerMigrations: readonly Migration[] = [
   { aspect: "ledger-marks", version: 1, name: "marks", sql: marks0001 },
   // What closed days add up to, so a wake reads only the days since (githost/githost#357).
   { aspect: "ledger-carry", version: 1, name: "carry", sql: carry0001 },
+  // Which person a line asks for money (githost#730): a column of SpendTold.
+  { aspect: "ledger-asks", version: 1, name: "asks", sql: asks0001 },
 ];
 
 const COLUMNS =
@@ -113,6 +118,39 @@ function addOwn(sql: SqlStorage, accountId: number, microUsd: number): void {
     accountId,
     microUsd,
     Date.now(),
+  );
+}
+
+/** A line that asks a person for money for this agent: whose, and what it says. */
+interface Ask {
+  readonly to: number;
+  readonly news: "low" | "exhausted";
+}
+
+/** The line that asks a person for money for it now; undefined when none does. */
+function selectAsk(sql: SqlStorage, accountId: number): Ask | undefined {
+  const asks = sql
+    .exec<{ asks: string | null }>(
+      "SELECT asks FROM SpendTold WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0]?.asks;
+  // Written by setAsk alone.
+  return asks === undefined || asks === null
+    ? undefined
+    : (JSON.parse(asks) as Ask);
+}
+
+function setAsk(
+  sql: SqlStorage,
+  accountId: number,
+  ask: Ask | undefined,
+): void {
+  sql.exec(
+    "INSERT INTO SpendTold (accountId, asks) VALUES (?, ?) ON CONFLICT (accountId) " +
+      "DO UPDATE SET asks = excluded.asks",
+    accountId,
+    ask === undefined ? null : JSON.stringify(ask),
   );
 }
 
@@ -247,6 +285,17 @@ function* entriesBetween(
 }
 
 /**
+ * What adding the ledger up may read, for each entry since its newest close. Counted as a part of its own,
+ * out of what each route and message is held to: which of them finds the object just woken is chance, and
+ * how many entries the open days hold follows how many agents, sessions and models spent in them.
+ */
+const BOOKS_ROWS: RowCeiling = {
+  read: 6,
+  written: 0,
+  each: { read: 1, written: 0, most: 10_000 },
+};
+
+/**
  * This account's ledger, added up. A read of one row, or, once the object wakes, of its newest close and
  * the entries since: the days no spend can still come into are closed (closeDay), so that's two or three
  * days of them, however old the ledger is.
@@ -263,9 +312,20 @@ function booksOf(context: Account.Context): Ledger.Books {
     .toArray()[0];
   const rev = row?.rev ?? 0;
   if (held?.rev === rev) return held.books;
+  const books = meterPart("books", () => addedUp(sql, accountId), BOOKS_ROWS);
+  kept.set(storage, { books, rev });
+  return books;
+}
+
+/** The ledger's newest close and every entry since, added up. */
+function addedUp(sql: SqlStorage, accountId: number): Ledger.Books {
   const books = Ledger.newBooks(accountId, selectClose(sql, accountId));
-  for (const e of entriesBetween(sql, accountId, books.until))
+  let entries = 0;
+  for (const e of entriesBetween(sql, accountId, books.until)) {
     Ledger.add(books, e);
+    entries++;
+  }
+  countItems(entries);
   const was = sql
     .exec<{ books: string | null }>(
       "SELECT books FROM SpendTold WHERE accountId = ?",
@@ -276,7 +336,6 @@ function booksOf(context: Account.Context): Ledger.Books {
   // still say it all.
   if (was !== undefined && was !== null)
     Ledger.restand(books, JSON.parse(was) as Ledger.Standing);
-  kept.set(storage, { books, rev });
   return books;
 }
 
@@ -764,6 +823,8 @@ export {
   ledgerMigrations as migrations,
   addOwn,
   selectAllFrom,
+  selectAsk,
+  setAsk,
   selectEntry,
   selectFrom,
   setFrom,

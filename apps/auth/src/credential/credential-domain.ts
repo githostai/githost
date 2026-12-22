@@ -11,6 +11,7 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as TokenRunnersOps from "./token-runners-ops.ts";
 import * as CredentialOps from "./credential-ops.ts";
 import * as EndingOps from "./ending-ops.ts";
+import * as OpenedWithOps from "./opened-with-ops.ts";
 import * as LeakedOps from "./leaked-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as EndingSql from "./ending-sql.ts";
@@ -451,6 +452,24 @@ function getTokenAgents(
   } satisfies Credential.TokenAgents);
 }
 
+/**
+ * GET /tokens/:tokenId/line: auth, about to add a way to sign in or make a sign-in link with this account's
+ * token (`S(auth, sign-in)`): the token and what it came from. 401 once it has ended, so it adds none.
+ */
+function getTokenLine(
+  access: Account.ContextAccess,
+  tokenId: string,
+): Response {
+  const { context } = access;
+  requireForThis(access);
+  if (CredentialOps.isEnded(context, tokenId, Date.now()))
+    throw CredentialOps.badCredentials();
+  const { accountId } = context.entity;
+  return AccountOps.json({
+    tokens: CredentialSql.selectLine(context.sql, { accountId, tokenId }),
+  } satisfies Credential.TokenLine);
+}
+
 /** auth's own claim acting for this account, which records what its token makes: 403 otherwise. */
 function requireForThis({ caller, context }: Account.ContextAccess): void {
   if (
@@ -635,6 +654,18 @@ async function postTokensEnding(
   return new Response(null, { status: 204 });
 }
 
+/** POST /tokens/stands: whether what opened a way into an agent's machine still stands, asked by its Account. */
+async function postTokensStands(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  requireForThis(access);
+  const by = OpenedWithOps.parse(await AccountOps.readJson(request));
+  return AccountOps.json({
+    token: OpenedWithOps.idOf(access.context, by, Date.now()) ?? null,
+  } satisfies Credential.Standing);
+}
+
 /**
  * POST /tokens/made-with `{agents: [[id, …above]]}`: another owner's list asking, of agents this account's
  * tokens gave one to, whether such a token was revoked since (`S(auth, tree)`). In the same order.
@@ -778,6 +809,7 @@ export {
   deleteTokensEnding,
   getApp,
   getTokenAgents,
+  getTokenLine,
   getTokens,
   getTokensEnding,
   postBrowserCode,
@@ -791,6 +823,7 @@ export {
   postTokens,
   postTokensEnding,
   postTokensMadeWith,
+  postTokensStands,
   postTokensFull,
   postTokensMadeBy,
   postVerify,

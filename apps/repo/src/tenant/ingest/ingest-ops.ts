@@ -8,12 +8,13 @@
 // throws denies its agent (fails closed) or, where it can't, stalls the stream as before (AUTHORITY).
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
-import { failedCause, failedWhy } from "@githost/lib/failed-turn";
 import { causeOfWire } from "@githost/lib/causes";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit-acts.ts";
+import * as DeletedIssuesOps from "../deleted-issues/deleted-issues-ops.ts";
+import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as FactsOps from "../facts/facts-ops.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
@@ -75,12 +76,6 @@ const isObject = (v: unknown): v is Json =>
 const isInt = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
-
-/** A session moment's detail: a failed turn's as its cause (failed-turn.ts), whatever was sent. */
-function detailOf(v: unknown, why: Ingest.SessionWhy | null): string | null {
-  if (!isStr(v) || v.trim() === "") return null;
-  return why === "turn" ? failedCause(v) : failedWhy(v);
-}
 
 /** A feed event's subject, or null where it's absent or malformed. */
 function parseSubject(v: unknown): Subject | null {
@@ -407,32 +402,6 @@ function parseEvent(v: unknown): StreamEvent | null {
       return isInt(v.accountId)
         ? { ...base, type: v.type, accountId: v.accountId }
         : null;
-    case "account/session": {
-      const moment = Ingest.SESSION_MOMENTS.find((m) => m === v.moment);
-      const why =
-        v.why === null ? null : Ingest.SESSION_WHYS.find((w) => w === v.why);
-      return isInt(v.accountId) &&
-        isStr(v.session) &&
-        v.session !== "" &&
-        moment !== undefined &&
-        why !== undefined &&
-        (moment === "waiting" ? isInt(v.until) : v.until === null) &&
-        (v.detail === null ||
-          (isStr(v.detail) && v.detail.length <= Ingest.MAX_SESSION_DETAIL))
-        ? {
-            ...base,
-            type: v.type,
-            accountId: v.accountId,
-            session: v.session,
-            moment,
-            why,
-            until: moment === "waiting" && isInt(v.until) ? v.until : null,
-            detail: detailOf(v.detail, why),
-            // Absent from a moment its Account wrote before it said who.
-            by: moment === "ended" && isInt(v.by) ? v.by : null,
-          }
-        : null;
-    }
     case "account/run": {
       const state = RUN_STATES.find((r) => r === v.state);
       // Absent from a run its Account wrote before it said what stopped it.
@@ -612,7 +581,17 @@ function parseEvent(v: unknown): StreamEvent | null {
     case "account/plan": {
       const limits = parseLimits(v.limits);
       return isInt(v.accountId) && limits !== null
-        ? { ...base, type: v.type, accountId: v.accountId, limits }
+        ? {
+            ...base,
+            type: v.type,
+            accountId: v.accountId,
+            // A fact from before it said which plan was given names only the one in force.
+            assigned:
+              v.assigned === null || isStr(v.assigned)
+                ? v.assigned
+                : limits.plan,
+            limits,
+          }
         : null;
     }
     case "account/deletion": {
@@ -861,7 +840,13 @@ function parseEvent(v: unknown): StreamEvent | null {
     }
     case "review/removed":
       return isInt(v.repoId) && isInt(v.number)
-        ? { ...base, type: v.type, repoId: v.repoId, number: v.number }
+        ? {
+            ...base,
+            type: v.type,
+            repoId: v.repoId,
+            number: v.number,
+            purged: v.purged === true,
+          }
         : null;
     case "wiki/page":
       // Bounded here too, as review/upsert's text.
@@ -965,7 +950,6 @@ function applyEvent(
     case "account/retired":
     case "account/grant":
     case "account/chain":
-    case "account/session":
     case "account/run":
     case "account/spend":
     case "account/model":
@@ -1015,10 +999,15 @@ function applyEvent(
           name: e.name,
           at: e.createdAt ?? e.at,
         });
+      if (e.accountId === owner)
+        UsageOps.followPlan(sql, UsageOps.payerOf(context));
       return true;
     case "account/renamed":
       DirectorySql.renameAccount(sql, e.accountId, e.login);
       ListingSql.setNames(sql, e.accountId, { login: e.login });
+      // Its limits' refusals and warnings name the payer, and link its plan page.
+      if (e.accountId === owner)
+        UsageOps.followPlan(sql, UsageOps.payerOf(context));
       return true;
     case "account/profile":
       DirectorySql.setAccountName(sql, e.accountId, e.name);
@@ -1122,7 +1111,7 @@ function applyEvent(
     case "account/plan":
       // The payer's limits: only this Tenant's own account pays here.
       if (e.accountId !== context.entity.tenantId) return false;
-      UsageOps.setLimits(sql, e.limits);
+      UsageOps.assignPlan(sql, UsageOps.payerOf(context), e.assigned);
       return true;
     case "account/deletion":
       // Only an organization's own Tenant holds its mark. Everyone's role goes with it, or comes back,
@@ -1169,9 +1158,6 @@ function applyEvent(
       ReachOps.retired(context, e.accountId, Date.now());
       // And every other organization's that counts it as a member.
       ViewsOps.retired(context, e.accountId, Date.now());
-      return true;
-    case "account/session":
-      TimelineSql.insertSession(sql, e);
       return true;
     case "account/chain": {
       const was = AccessSetSql.selectLineage(sql, e.accountId);
@@ -1323,6 +1309,9 @@ function applyEvent(
       ReviewsSql.removeRepoReviews(sql, e.repoId);
       ReviewsActor.removed(sql);
       WikiTextSql.removeRepoPages(sql, e.repoId);
+      // One that moved keeps them: an agent's activity here still has rows about its deleted issues.
+      if (e.why === "repository-purged")
+        DeletedIssuesSql.removeRepo(sql, e.repoId);
       WaitingOps.closed(context, e.repoId, null);
       TenantSql.bumpEpoch(sql);
       // Its team grants went: the rows they gave go too, from the queue.
@@ -1392,6 +1381,7 @@ function applyEvent(
     case "review/upsert":
       ReviewsSql.upsertReview(sql, e.entry, e.text, e.at);
       ReviewsSql.addedPeople(sql, e.entry.repoId, e.entry.number, e.added);
+      DeletedIssuesOps.changed(context, e.entry, "restored");
       if (e.entry.state !== "open")
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);
       RetentionOps.written(context, Date.now());
@@ -1406,6 +1396,7 @@ function applyEvent(
       ReviewsSql.removeReview(sql, e.repoId, e.number);
       ReviewsActor.removed(sql);
       WaitingOps.closed(context, e.repoId, e.number);
+      DeletedIssuesOps.changed(context, e, e.purged ? "purged" : "deleted");
       return true;
     case "wiki/page":
       WikiTextSql.upsertPage(sql, e);
@@ -1477,7 +1468,9 @@ const AUTHORITY: Readonly<
  * stalls. If a type is added to parseEvent and not here, its malformed instances stall rather than
  * being refused — the safe direction, not a silent ack-past.
  */
-const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
+const KNOWN_TYPES: ReadonlySet<string> = new Set<
+  StreamEvent["type"] | "account/session"
+>([
   "account/created",
   "account/renamed",
   "account/profile",
@@ -1489,6 +1482,8 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "account/retired",
   "account/deleted",
   "account/deletion",
+  // No longer sent (githost#373): one an Account recorded before is refused, so nothing behind it,
+  // which could be a revoke, waits on it. This goes once no Account holds one.
   "account/session",
   "account/run",
   "account/spend",

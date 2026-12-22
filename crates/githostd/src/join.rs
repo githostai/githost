@@ -97,12 +97,17 @@ pub fn join(
             )
         })?;
     let account = shown(&offer.account);
+    let of = if offer.account_type == "Organization" {
+        format!("the {account} organization")
+    } else {
+        account.clone()
+    };
     let words = shown(&offer.words.join(" "));
     let until = Instant::now() + Duration::from_secs(offer.expires_in);
 
     let covers = match project {
         None => format!(
-            "This will be your computer for {account} on {site}, whichever folder you run githost-runner in."
+            "This will be your computer for {of} on {site}, whichever folder you run githost-runner in."
         ),
         Some(folder) => {
             let whose = theirs.and_then(|c| c.account.as_deref());
@@ -126,8 +131,8 @@ pub fn join(
     };
 
     eprintln!(
-        "\nThis code is for the account {account} on {site}.\n\n\
-         {covers}\n\nWhile githost-runner runs on this computer, agents from {account} can work here, in Claude \
+        "\nThis code is for {of} on {site}.\n\n\
+         {covers}\n\nWhile githost-runner runs on this computer, agents from {of} can work here, in Claude \
          Code, as you. They run commands without asking first. On {site} they work under their own \
          names, not yours. Stop githost-runner and they stop. What they do and read here is kept on \
          {site}, in their conversations. {site} is also sent the names of files they've changed and \
@@ -138,7 +143,7 @@ pub fn join(
         changes(home, trusts)
     );
     let said = yes(&format!(
-        "Let agents from {account} work on this computer ({name}) while githost-runner runs?"
+        "Let agents from {of} work on this computer ({name}) while githost-runner runs?"
     ));
     let told = http.join_answer(&offer.join, &secret, said);
     if !said {

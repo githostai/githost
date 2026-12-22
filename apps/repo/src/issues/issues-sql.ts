@@ -2916,7 +2916,7 @@ function selectCommenters(
     .map((r) => r.accountId);
 }
 
-/** At most `limit` issues and pulls past `after`, by number. */
+/** At most `limit` issues and pulls past `after`, by number, the deleted ones too. */
 function selectNumbersAfter(
   sql: SqlStorage,
   after: number,
@@ -2924,7 +2924,8 @@ function selectNumbersAfter(
 ): number[] {
   return sql
     .exec<{ number: number }>(
-      "SELECT number FROM issues WHERE number > ? ORDER BY number LIMIT ?",
+      "SELECT number FROM (SELECT number FROM issues WHERE number > ?1 " +
+        "UNION ALL SELECT number FROM issues_hidden WHERE number > ?1) ORDER BY number LIMIT ?2",
       after,
       limit,
     )
@@ -3234,6 +3235,31 @@ function selectAuthorHistory(
       accountId,
     )
     .one();
+}
+
+/**
+ * The issue `author` opened since a moment with this very title and body, the newest: what a program's
+ * start whose answer was lost made. Looks through at most their newest 20 here.
+ */
+function selectOpenedSince(
+  sql: SqlStorage,
+  asked: {
+    readonly author: Repo.AccountId;
+    readonly title: string;
+    readonly body: string;
+    readonly since: number;
+  },
+): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM (SELECT number, is_pull, title, body, created_at FROM issues WHERE author_id = ? " +
+        "ORDER BY number DESC LIMIT 20) WHERE is_pull = 0 AND created_at >= ? AND title = ? AND body = ? LIMIT 1",
+      asked.author,
+      asked.since,
+      asked.title,
+      asked.body,
+    )
+    .toArray()[0]?.number;
 }
 
 // ---- reactions ----
@@ -4703,6 +4729,7 @@ export {
   purgeReactions,
   selectLastCommentAt,
   selectAuthorHistory,
+  selectOpenedSince,
   selectCommenters,
   selectLabelIdsAfter,
   selectMilestoneNumbersAfter,

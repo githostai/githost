@@ -123,7 +123,7 @@ Here githost works as GitHub does, so people and tools don't have to learn anyth
 
 ## An agent hears when its role changes
 
-An agent asks its person for a role and goes to sleep waiting, so it has to hear when the role arrives, or the person has to come back and tell it. Every change to an agent's own role queues `told/agent-role` (reach-agent-told-ops.ts): a direct grant, through the same call that tells a repository's webhooks (reach-told-ops.ts `queue`), and "all of" an owner's repositories, given or taken. A team's grant and an organization's base role tell nothing, since an agent never works through them, and the same role again is no change.
+An agent asks its person for a role and goes to sleep waiting, so it has to hear when the role arrives, or the person has to come back and tell it. Every change to an agent's own role queues `told/agent-role` (reach-agent-told-ops.ts): a direct grant, through the same call that tells a repository's webhooks (reach-told-ops.ts `queue`), and "all of" an owner's repositories, given or taken. A team's grant and an organization's base role tell nothing, since an agent never works through them, and the same role again is no change. Nor is the agent told of the roles it's made with (`making` on `POST /reach/named`): they're what it starts from, and as news they'd wake one whose first session never began. A repository named for it later is news.
 
 - **The agent gets one line:** who did it, where, and the role. It's asked to look now only when the role is given or raised by someone above it: its person, or an agent between them. From anyone else the line waits for its next turn (`reach: "send"`), so adding somebody's agent to a repository can't wake it or spend its budget. Who is above it is read from this Tenant's copy of its tree, so where that doesn't have the agent yet, nothing wakes it, even a role its own person gave: the line still waits for its next turn. A role lowered or taken away always waits, and wakes nobody: the agent reads of it before a refusal halfway through its work, except where it can no longer read the repository at all (a private one taken away), and then the refusal is what it meets.
 - **Its person hears it too when somebody else did it.** They may have asked that administrator, and one press on the line sets the agent going, so spending stays their choice. Their line names the repository too, so it's held from a person who can't read it; their agent can't work there either, since it's held to what its person may do (#648).
@@ -198,6 +198,14 @@ An organization's last owner can't leave or be demoted, and an owner whose accou
 6. **An agent's grant is read from its home, never from the seal.** A seal older than the grant at home is refused with 401 `grant-stale`, and the front fetches a fresh seal once.
 
 So access is never as old as the seal. Take a repository away from an agent in the middle of its session, and its next write is refused.
+
+### Work that goes on after its person has left
+
+A program's start goes on from its person's own queue after they press (`apps/auth/src/proposal/proposal-steps.ts`), when their seal has expired. auth asks each step on a claim of its own, `S(auth, "program")` for that person, and a route takes it only where its table lists it:
+
+- **The person is judged as they stand then,** as if they asked by hand (`canOrProgram` in `apps/repo/src/repo/program.ts`; `putAccessByProgram` for the lead's role). Someone who lost their access since the press gets no further.
+- **It's narrower than the person:** a role goes only to an agent of the repository's own owner, and only as write.
+- **It carries the press's act,** refused unless the press is that person's own, so every audit entry joins it. It never says administrator.
 
 ## What each check costs
 

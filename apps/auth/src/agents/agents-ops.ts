@@ -729,7 +729,12 @@ async function nameRepositories(
     );
   }
   // With the list at its home, each owner gives the roles on the same seal (one owner, one call).
-  const left = await AgentsNamedOps.giveNamed(access, named, entity.accountId);
+  const left = await AgentsNamedOps.giveNamed(
+    access,
+    named,
+    entity.accountId,
+    false,
+  );
   return { ...view, ...left };
 }
 
@@ -1489,7 +1494,12 @@ async function createAgent(
   const left =
     named === null
       ? NOTHING_LEFT
-      : await AgentsNamedOps.giveNamed(access, named, made.agent.accountId);
+      : await AgentsNamedOps.giveNamed(
+          access,
+          named,
+          made.agent.accountId,
+          true,
+        );
   return body.firstToken === false
     ? { agent: made.agent, chain: made.chain, ...left }
     : withToken(made, left);
@@ -2791,6 +2801,8 @@ export {
   ACCEPTANCE_ORG_ID,
   createAcceptanceAgent,
   createAgent,
+  makeOwned,
+  requireMadeWith,
   makeByAdmin,
   parseAdminCreateBody,
   makePlaceholder,

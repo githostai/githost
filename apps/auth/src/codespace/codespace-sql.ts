@@ -11,7 +11,11 @@ import migration0005 from "../../migrations/codespace/0005-credential.sql";
 import migration0006 from "../../migrations/codespace/0006-keep.sql";
 import migration0007 from "../../migrations/codespace/0007-image.sql";
 import migration0008 from "../../migrations/codespace/0008-image-asked.sql";
+import migration0009 from "../../migrations/codespace/0009-unpushed.sql";
+import migration0010 from "../../migrations/codespace/0010-made-with.sql";
 import type { MachineSetup } from "@githost/lib/machine-setup";
+import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
+import type { Maker } from "../audit/audit-acts.ts";
 import * as Codespace from "./codespace.ts";
 
 const migrations: readonly Migration[] = [
@@ -33,12 +37,14 @@ const migrations: readonly Migration[] = [
     name: "image-asked",
     sql: migration0008,
   },
+  { aspect: "codespace", version: 9, name: "unpushed", sql: migration0009 },
+  { aspect: "codespace", version: 10, name: "made-with", sql: migration0010 },
 ];
 
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, unpushed, sandboxRefused, savedAs, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
@@ -172,13 +178,13 @@ function insert(
     readonly on: Codespace.On | null;
     readonly standingBy: boolean;
     readonly key: string | null;
-  },
+  } & Maker,
   now: number,
 ): void {
   sql.exec(
     "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, " +
-      "setupCommit, image, imageAsked, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, upAt, standingBy, madeKey) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?, ?)",
+      "setupCommit, image, imageAsked, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, upAt, standingBy, madeKey, madeWith, madeWithId) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?, ?, ?, ?)",
     c.id,
     c.number,
     c.name,
@@ -201,6 +207,8 @@ function insert(
     now,
     c.standingBy ? 1 : 0,
     c.key,
+    c.madeWith,
+    c.madeWithId,
   );
 }
 
@@ -380,25 +388,51 @@ function setStandingBy(
 }
 
 /**
- * What git said of its clone when its machine last looked. A look that found the same work as the last
- * is no change to tell the owner of its repository of.
+ * What a repository's owner may hear of its own clones there. Null unless they have work or all of them were looked
+ * at, since an owner reads none as clean.
  */
-function setGit(sql: SqlStorage, id: string, git: Codespace.Git): void {
+function gitOf(u: MachineUnpushed): Codespace.Git | null {
+  const own = u.clones.filter((c) => c.own);
+  const first = own[0];
+  const whole =
+    u.more === 0 && u.unread === 0 && !u.cut && !own.some((c) => c.unsure);
+  if (first === undefined || !(whole || own.some(hasWork))) return null;
+  return {
+    ref: first.branch,
+    ahead: own.reduce((n, c) => n + c.commits, 0),
+    behind: first.behind,
+    uncommitted: own.some((c) => c.files + c.stashes > 0),
+    at: u.at,
+  };
+}
+
+/**
+ * The work there that no remote has, as its machine last said; null: nobody knows now. A look that found the same
+ * of its own repository as the last is no change to tell that repository's owner of.
+ */
+function setUnpushed(
+  sql: SqlStorage,
+  id: string,
+  unpushed: MachineUnpushed | null,
+): void {
+  const git = unpushed === null ? null : gitOf(unpushed);
   sql.exec(
     "UPDATE Codespace SET seq = seq + (gitAhead IS NOT ?1 OR gitUncommitted IS NOT ?2), gitAhead = ?1, " +
-      "gitUncommitted = ?2, gitRef = ?3, gitBehind = ?4, gitAt = ?5 WHERE id = ?6",
-    git.ahead,
-    git.uncommitted ? 1 : 0,
-    git.ref,
-    git.behind,
-    git.at,
+      "gitUncommitted = ?2, gitRef = ?3, gitBehind = ?4, gitAt = ?5, unpushed = ?6 WHERE id = ?7 AND unpushed IS NOT ?6",
+    git?.ahead ?? null,
+    git === null ? null : git.uncommitted ? 1 : 0,
+    git?.ref ?? null,
+    git?.behind ?? null,
+    git?.at ?? null,
+    unpushed === null ? null : JSON.stringify(unpushed),
     id,
   );
 }
 
 /**
  * Whether its person may use codespaces on its repository, as the repository's owner said at `now`, and
- * whose the repository is. When access ended stays as it was first heard.
+ * whose the repository is. When access ended stays as it was first heard. The secrets it was given are the
+ * organization's that gave them, so another that comes to own the repository isn't told their names.
  */
 function setAccess(
   sql: SqlStorage,
@@ -408,6 +442,7 @@ function setAccess(
 ): void {
   sql.exec(
     "UPDATE Codespace SET seq = seq + 1, repoOwnerId = ?1, " +
+      "orgSecrets = CASE WHEN repoOwnerId = ?1 THEN orgSecrets ELSE '[]' END, " +
       "accessEndedAt = CASE WHEN ?2 THEN NULL ELSE coalesce(accessEndedAt, ?3) END " +
       "WHERE id = ?4 AND repoId IS NOT NULL AND (repoOwnerId <> ?1 OR (accessEndedAt IS NULL) <> ?2)",
     said.ownerId,
@@ -795,7 +830,7 @@ export {
   selectUntold,
   setAccess,
   setExpiry,
-  setGit,
+  setUnpushed,
   setSettings,
   setSetup,
   setSandboxRefused,

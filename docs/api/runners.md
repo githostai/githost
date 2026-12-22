@@ -203,8 +203,8 @@ and from those they add by name: people, or agents (`owner/name`). Being able to
 doesn't put you on the list, and nor does being its maker or above it. One more may start agents
 there: an agent of the computer's owner whose own session is running on it, for helpers it starts beside
 itself. You chose it for that computer, and its helpers live with it. With no runner named, an agent
-starts in its own container when your account runs them there; a helper starts beside the agent that
-starts it, while that computer has room, only when it's named or there's no container. So an agent of yours anywhere
+starts [where you chose, or where it last ran](#choose-where-an-agent-runs), and one that has never run on your
+computers; a helper with no such place starts beside the agent that starts it, while that computer has room. So an agent of yours anywhere
 else, in its own container say, can start others on your laptop only once you've added it. An agent on your computer does
 what the agents above it ask, wherever they run, so adding one means trusting all of them.
 
@@ -517,10 +517,14 @@ With the role, githost reads the program's `.githost/settings.json` and `.githos
 same commit, in Claude Code's own formats: settings, and `{"mcpServers": {…}}`. The session runs with
 them under githost's own:
 
-- githost's settings win: its environment, how the session signs in to Claude, its permissions and
-  sandbox. A program can't set `apiKeyHelper` or the login settings, `ANTHROPIC_*`, `GITHOST_*` or
+- githost's settings win: its environment, and how the session signs in to Claude. A program can't
+  set `apiKeyHelper` or the login settings, `ANTHROPIC_*`, `GITHOST_*` or
   `CLAUDE_CODE_OAUTH_TOKEN` in `env`, or a `permissions.defaultMode`; it may add to `permissions.allow`
-  and `deny`, and set anything else (more environment, `hooks`, `model`).
+  and `deny`, and set anything else (more environment, `hooks`, `model`, Claude Code's `sandbox`,
+  where githost adds the agent's folders and githost itself).
+  With the sandbox on, an app the agent starts listens on the sandbox's own network, so nobody can
+  open it: it isn't in the machine's list of ports. It's off unless the program or the repository
+  turns it on.
 - Its MCP servers join githost's, which a program can't replace, and their tools are allowed. A server
   needing a key names it as `${NAME}` in its `headers`: Claude Code fills it from the environment, where
   a key saved for the agent is a stand-in that githost's door replaces on the way out. Nothing in
@@ -892,6 +896,12 @@ every 30 seconds in a long turn, and closes it when the session ends:
 - Only the runner the session is on appends, while the session is live and for a day after it
   ends. Append as often as the reader should see it: githost folds small appends together as
   they accumulate. A transcript keeps its newest 512 MiB; past that, its oldest parts go.
+
+githost keeps the conversation in it, as the session's page shows it, and nothing else of the log. Each line keeps
+its length: what's kept of it is the JSON at its start, and spaces fill the rest, so a line with nothing to
+keep is all spaces, and an offset means the same to the runner and to githost. A line cut across two
+appends, as only one over 4 MiB is, is all spaces too. Keys and email addresses in what's kept are written over
+with `*`.
 
 Only the agent itself, its person and anyone in its chain read it, with a full credential: never
 an administrator, a fine-grained token, someone signed out, or anyone because the repository is
