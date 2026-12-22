@@ -51,6 +51,10 @@ const server = await startWorkers({
       SIGN_IN,
       process.argv[3] !== "new",
       process.env["SAVE"] === "failed",
+      // LIMIT=minutes or cost: ada's machines have reached it this month.
+      process.env["LIMIT"] === "minutes" || process.env["LIMIT"] === "cost"
+        ? process.env["LIMIT"]
+        : "none",
     ),
     mockRepo(),
   ],
