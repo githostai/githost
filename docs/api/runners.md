@@ -359,7 +359,7 @@ the last 3 minutes) with room, the most room first, else the one seen most recen
 not, since its queue holds the start until it has a place. An agent that has never run is refused when its
 owner has neither a computer nor a Claude credential, with both ways to fix it.
 
-The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
+The answer says where it went: `place` is `githost` in githost's own container, `codespace` in a person's own codespace, or `computer`, and `waits` is `offline` or `full`
 when its computer can't run it yet, else null. In a person's codespace it's `full`, `sign-in` while nobody is signed
 in to Claude there, `not-standing-by` where the person has stopped agents, or `stopped` where they stopped the codespace. A session on githost because its computer couldn't take
 it has `overflowed`, `offline` or `full`. So does one on another computer than its conversation's, which was
@@ -622,8 +622,8 @@ container came up within ten minutes, is told the same way: the session stays as
 owner's Claude limit or for a place to run, or refused a wake), `ending` says why as a person reads it:
 `{cause, why, until, detail, next}`. Otherwise it's null.
 
-- `why` is a short sentence: "ended by maya", "lost contact with its codespace", "couldn't fetch its
-  repository", "out of Claude usage" (until `until`, the same instant as the session's `waiting_until`), "no machine was free to run it". Where the session ran is named as its `place` says: "its codespace" in githost's own container (`codespace`), "its computer" on a person's (`computer`), "its machine" where `place` is `null`, as for a session from before githost kept it. It never
+- `why` is a short sentence: "ended by maya", "lost contact with its container", "couldn't fetch its
+  repository", "out of Claude usage" (until `until`, the same instant as the session's `waiting_until`), "no machine was free to run it". Where the session ran is named as its `place` says: "its container" in githost's own (`githost`), "its codespace" in a person's (`codespace`), "its computer" on theirs (`computer`), "its machine" where `place` is `null`, as for a session from before githost kept it. It never
   carries runner ids, session ids or the runner's own text.
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,

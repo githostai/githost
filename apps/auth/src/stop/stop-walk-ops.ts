@@ -28,6 +28,7 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as Machine from "../machine/machine.ts";
+import * as Ending from "../session/ending.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
@@ -868,7 +869,9 @@ function parseStands(value: unknown): Walk.Stands {
         ? null
         : {
             since: Number(ending["since"]),
-            place: ending["place"] === "codespace" ? "codespace" : "computer",
+            place: Ending.isPlace(ending["place"])
+              ? ending["place"]
+              : "computer",
           },
     working: working === true,
     outside: outside === true,

@@ -10,7 +10,7 @@ import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Credential from "../credential/credential.ts";
-import type * as Runner from "../runner/runner.ts";
+import * as Runner from "../runner/runner.ts";
 import type * as Session from "./session.ts";
 
 /** `POST /session`: start the agent's session. */
@@ -275,7 +275,8 @@ async function getLastRan(
     "/session/ran",
     null,
   );
-  return response.json<{ readonly ran: Runner.LastRan | null }>();
+  const { ran } = await response.json<{ readonly ran: unknown }>();
+  return { ran: Runner.ranFrom(ran) ?? null };
 }
 
 /** `GET /session/start-of`: what an agent's container start's codespace secrets are chosen by (auth `start-secrets`). */

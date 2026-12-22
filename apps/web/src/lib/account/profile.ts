@@ -1786,7 +1786,7 @@ export interface Acted {
   readonly left: number | null;
   readonly session: string | null;
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
-  readonly place: "computer" | "codespace" | null;
+  readonly place: Session.View["place"];
   readonly overflowed: "offline" | "full" | "removed" | null;
   readonly waits: Session.StartWaits | null;
   /** The computer or codespace it went to; null where auth doesn't say. */
