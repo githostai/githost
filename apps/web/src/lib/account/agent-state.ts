@@ -59,6 +59,11 @@ export interface AgentState {
    * else. A message starts nobody, so what's sent waits until a person starts it (githost#813).
    */
   readonly unbegun?: true;
+  /**
+   * Its start waits on its computer or codespace, or gave up waiting (`didnt`): nothing is waking, and its
+   * header says what it waits for (AgentHead's `held`).
+   */
+  readonly held?: { readonly didnt: boolean };
 }
 
 /** `mine`: the viewer may answer it. `permission`: it asks whether it may do something. `asleep`: nobody answered in time. */
@@ -272,6 +277,10 @@ export function notHeard(st: AgentState): string {
     return "Not read yet. It reads this when it carries on.";
   if (st.state === "running")
     return "Not read yet. It reads this after the step it's on.";
+  if (st.held !== undefined)
+    return st.held.didnt
+      ? "Not read yet. It reads this when it's started again."
+      : "Not read yet. It reads this once it starts.";
   // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
   if (st.state === "starting" && st.why === null)
     return "Not read yet. It's waking, and reads this as it starts.";
