@@ -1,6 +1,9 @@
 // POST /audit/sign-ins: what changed in how this person signs in, from the sign-in D1 (signin/
 // signin-changes.ts), written in their audit log as it was made: by whom, when, and before and after.
 // A change that's here already writes nothing, so a delivery cut off and sent again keeps one.
+//
+// A method taken away signs out the browsers signed in with it, in the same transaction: whoever holds
+// the other end of it isn't its person any more.
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
@@ -8,6 +11,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as CredentialSql from "../credential/credential-sql.ts";
 import type { SignInAct } from "../signin/signin-acts.ts";
 import * as AuditActs from "./audit-acts.ts";
 
@@ -136,6 +140,13 @@ function record(context: Account.Context, body: SignInChangesBody): void {
             before: c.made ? null : stateOf(c),
             after: c.made ? stateOf(c) : null,
           });
+          if (c.what === "method" && !c.made)
+            CredentialSql.deleteSessionsSignedInWith(
+              sql,
+              entity.accountId,
+              c.identity,
+              at,
+            );
         },
       );
     }

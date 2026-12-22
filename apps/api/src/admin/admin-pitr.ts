@@ -138,6 +138,9 @@ const KEPT_NARROWER =
 const NUMBERS_UNKNOWN =
   "Its storage couldn't say how far its issue numbers had got, so a new issue may take the number of one opened after that moment. Projects and notifications elsewhere may take it for the old one";
 
+const SOME_UNTOLD =
+  "Some of its forks, of the repositories with pull requests from it, or of the Projects its issues are in may still go by what it was before";
+
 /** It's another owner's, or nobody's, and couldn't be put back: what it is now, and how to finish. */
 const notPutBack = (name: string, undo: string): HttpError =>
   new HttpError({
@@ -258,6 +261,9 @@ async function postPitr(call: AdminCall): Promise<Response> {
       const notes = [
         ...(keptNarrower ? [KEPT_NARROWER] : []),
         ...(set.was === null ? [NUMBERS_UNKNOWN] : []),
+        ...(set.was === null || set.was.forks.cut || set.was.projects.cut
+          ? [SOME_UNTOLD]
+          : []),
       ];
       if (notes.length > 0) note = notes.join(". ");
     } catch (error) {

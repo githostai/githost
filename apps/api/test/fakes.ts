@@ -1017,6 +1017,8 @@ function fakeRepoPitr(s: Sent): Answer | undefined {
             : 0,
           version: 4,
           counters: { issue_numbers: 9 },
+          forks: { network: null, forks: [], heads: [], cut: false },
+          projects: { projects: [], autoAdds: [], cut: false },
         },
       } satisfies Pitr.Set,
     };
@@ -2443,6 +2445,7 @@ async function fakeTenant(
             since: Date.UTC(2026, 11, 17, 9),
             until: null,
             agents: 40,
+            asleep: null,
             login: "mona/scout",
           },
           {
@@ -2451,6 +2454,7 @@ async function fakeTenant(
             since: Date.UTC(2026, 11, 17, 10),
             until: Date.UTC(2026, 11, 17, 14),
             agents: 1,
+            asleep: true,
             login: null,
           },
         ],
@@ -4865,6 +4869,24 @@ function fakeIssues(s: Sent): Answer | undefined {
         at: 1_700_000_000_000,
       } satisfies Issues.ReactionVal,
     };
+  // The one label there is is `bug`; `only` holds a save to a new one, or to one there is.
+  if (
+    s.method === "PUT" &&
+    s.path.startsWith("/labels/") &&
+    field(s.body, "only") === (s.path === "/labels/bug" ? "new" : "existing")
+  )
+    return s.path === "/labels/bug"
+      ? {
+          status: 422,
+          body: {
+            type: "validation",
+            message: "a label named bug exists",
+            errors: [
+              { resource: "Label", field: "name", code: "already_exists" },
+            ],
+          },
+        }
+      : { status: 404, body: { message: "label not found" } };
   if (s.method === "PUT" && s.path.startsWith("/labels/"))
     return {
       status: 200,

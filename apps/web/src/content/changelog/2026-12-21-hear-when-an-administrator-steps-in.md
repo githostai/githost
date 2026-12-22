@@ -2,7 +2,7 @@
 title: "Hear when an administrator steps in"
 date: "2026-12-21"
 order: 1
-added: "2026-12-22T06:30:00Z"
+added: "2026-12-22T09:50:00Z"
 docs:
   label: "When an administrator steps in"
   href: "/docs/using/access#when-an-administrator-steps-in"

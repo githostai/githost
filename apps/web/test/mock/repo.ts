@@ -5356,6 +5356,7 @@ const TENANTS: Record<
             agents: 1,
             login: "ada",
             agent: "ledger-bot",
+            asleep: true,
           },
           {
             cause: "budget",
@@ -5365,6 +5366,7 @@ const TENANTS: Record<
             agents: 1,
             login: "ada/builder-1",
             agent: "scout",
+            asleep: true,
           },
         ],
         total: { incidents: 2, agents: 2 },

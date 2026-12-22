@@ -674,7 +674,9 @@ async function pullClosesStep(
 
 export type { ClosesMessage, ClosingRef, PullClosesMessage };
 export {
+  CLOSING_FRONTIER,
   CLOSING_PAGE,
+  CLOSING_STARTS,
   CLOSES_PER_STEP,
   CLOSING_REFS,
   CLOSING_RETRY_MAX_MS,
@@ -685,4 +687,5 @@ export {
   PULL_COMMITS_MAX,
   closesStep,
   closingReferences,
+  frontier,
 };

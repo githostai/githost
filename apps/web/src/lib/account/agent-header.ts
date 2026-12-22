@@ -430,6 +430,8 @@ export interface HeldShown {
   readonly didnt: boolean;
   /** The codespace its line names, linked where the next step is taken: its own page, on its terminal. */
   readonly place?: { readonly name: string; readonly href: string } | undefined;
+  /** It waits for room where its conversation is: whoever may start it can have it on githost now, without that. */
+  readonly elsewhere?: "githost" | undefined;
 }
 
 /**
@@ -480,9 +482,11 @@ export function heldOf(
           waits: "full",
           running: r.sessions.length,
           capacity: r.capacity,
+          back: live.resumes !== null,
         }),
         yours: false,
         didnt: false,
+        ...(live.resumes === null ? {} : { elsewhere: "githost" }),
       };
     return null;
   }

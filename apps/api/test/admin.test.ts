@@ -837,6 +837,8 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
         epoch: 0,
         version: 4,
         counters: { issue_numbers: 9 },
+        forks: { network: null, forks: [], heads: [], cut: false },
+        projects: { projects: [], autoAdds: [], cut: false },
       },
     });
     expect(w.sent[4]?.body).toEqual({

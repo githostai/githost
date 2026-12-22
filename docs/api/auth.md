@@ -339,12 +339,14 @@ and what it's granted.
 Every `/api/v3` answer to an account's credential says what that credential may do, on success and
 refusal alike, so a program finds out from any call rather than by being refused:
 
-- **`X-OAuth-Scopes`**, GitHub's header for a classic token: a person's session or full-access token
-  reaches what the person does, so it names every classic scope githost has an equivalent of:
-  `admin:org, admin:repo_hook, delete_repo, notifications, repo, user, workflow`. `gh auth status`
-  reads it. Beside it comes `X-Accepted-OAuth-Scopes`, always empty, as GitHub sends it on `/user`:
-  no route asks a full credential for a scope. A fine-grained token gets neither, as on GitHub, and
-  neither does an agent's own token: read the next header instead.
+- **`X-OAuth-Scopes`**, GitHub's header for a classic token: a token with no limits of
+  its own reaches what its account does, so it names every classic scope githost has an equivalent of:
+  `admin:org, admin:repo_hook, codespace, delete_repo, notifications, project, repo, user, workflow`,
+  and for an agent the same without `codespace`, since codespaces are people's. `gh auth status`
+  reads it, and GitHub's MCP server offers the tools it allows. It describes the token and grants
+  nothing: what an agent may do is still its [role](accounts.md#what-an-agent-may-do) in each repository. Beside it comes `X-Accepted-OAuth-Scopes`, always empty, as GitHub sends it on `/user`:
+  no route asks a full credential for a scope. A fine-grained token gets neither, as on GitHub: read
+  the next header instead. Nor does an agent that's stopped.
 - **`X-Githost-Token-Permissions`**, ours: a fine-grained token's permissions, written as GitHub
   writes `X-Accepted-GitHub-Permissions`: `contents=write,issues=read,metadata=read`. `metadata=read`
   is always there (any token sees a repository it reaches), and `agents=write` when the token

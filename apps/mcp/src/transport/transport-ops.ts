@@ -43,6 +43,7 @@ import {
   badArguments,
   failed,
   named,
+  sayingInData,
   sayingNow,
   type Tool,
   type ToolContext,
@@ -508,7 +509,9 @@ async function callTool(call: McpCall): Promise<Response> {
       const instead = await unreadable(ctx);
       if (instead !== undefined) return ok(call, { ...instead });
     }
-    const said = tool.tells === true ? sayingLeftOut(result, args) : result;
+    const said = sayingInData(
+      tool.tells === true ? sayingLeftOut(result, args) : result,
+    );
     const forPerson = isConnector(call.caller.principal);
     return ok(call, { ...(forPerson ? sayingNow(said, call.req.now) : said) });
   } catch (error) {

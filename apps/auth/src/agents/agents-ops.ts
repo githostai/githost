@@ -585,7 +585,8 @@ async function deliverStanding(
  * Whether the agent has ended, as its home is told: while it's revoked or retired, so whatever the home
  * judges without a seal (canStill: an auto-merge's enabler, its merge queue) refuses it too. A restore tells it
  * again. Retired with a session still stopping, it's told that it's stopped instead (TreeOps.retire stops it):
- * all that allows is saving its work to ended/, which its runner does last.
+ * all that allows is saving its work to ended/, which its runner does last. So is one whose last session had ended
+ * on githost's own machine with its work unsaved, while that's saved (SessionOps.reclaimFolder).
  */
 function isEnded(context: Account.Context): boolean {
   const { entity, sql } = context;
@@ -593,9 +594,15 @@ function isEnded(context: Account.Context): boolean {
   if (entity.retiredAt === null) return false;
   return (
     StopOps.markOf(context) === undefined ||
-    SessionSql.selectOpen(sql, entity.accountId) === undefined
+    (SessionSql.selectOpen(sql, entity.accountId) === undefined &&
+      !isSaving(SessionSql.selectNewestOnRunner(sql, entity.accountId)))
   );
 }
+
+/** Whether a retired agent's work is still being saved from githost's own machine, its session over (reclaimFolder). */
+const isSaving = (
+  last: ReturnType<typeof SessionSql.selectNewestOnRunner>,
+): boolean => last?.place === "githost" && last.retiredWork === "later";
 
 /**
  * Something was taken from the agent: a token ended (revoked or rotated), or it was stopped, started again,
