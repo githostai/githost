@@ -85,7 +85,6 @@ describe("a job's reports", () => {
       await withAccess(w, ({ context }) => {
         const run = CiRunsSql.selectRun(context.sql, w.repoId, r.runId);
         if (run === undefined) throw new Error("no run");
-        // Its jobs are its first attempt's, which is what its minutes are read from here.
         CiChargeOps.queueCharge(
           context,
           { ...run, triggeringActor: agent, ...over },
@@ -99,6 +98,16 @@ describe("a job's reports", () => {
       { ownerId: 77, agentId: agent.accountId, chargeKey: key, seconds: 120 },
     ]);
     expect(await told({ event: "schedule" })).toEqual([]);
+    // A schedule's run that an agent ran again is that agent's.
+    await withAccess(w, ({ context }) =>
+      context.sql.exec(
+        "UPDATE ci_checks SET attempt = 2 WHERE run_id = ?",
+        r.runId,
+      ),
+    );
+    expect(await told({ event: "schedule", attempt: 2 })).toMatchObject([
+      { agentId: agent.accountId, seconds: 120 },
+    ]);
   });
 
   it("starts a job with its own token, completes it, and settles the run, with its events", async () => {
