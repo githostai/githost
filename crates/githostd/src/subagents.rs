@@ -125,6 +125,8 @@ mod tests {
     use super::*;
     use crate::util::TestDir;
 
+    const HOME: &str = "/Users/ada";
+
     fn line(kind: &str, text: &str) -> String {
         json!({ "type": kind, "isSidechain": true, "agentId": "a", "message": {
             "content": [{ "type": "text", "text": text }]
@@ -177,9 +179,9 @@ mod tests {
     fn what_goes_is_what_goes_of_any_conversation() {
         let d = TestDir::new("subagents-told");
         let file = d.join("a.jsonl");
-        let sent = Sent::from("/Users/ada");
+        let sent = Sent::from(HOME);
         let text = "{\"type\":\"mode\"}\n".to_string()
-            + &line("user", "Look in /Users/ada/x, ask bob@example.com")
+            + &line("user", &format!("Look in {HOME}/x, ask bob@example.com"))
             + &line("assistant", "Done");
         std::fs::write(&file, &text).unwrap();
         let goes = sends("user", "Look in ~/x, ask [email]") + &sends("assistant", "Done");
@@ -201,7 +203,7 @@ mod tests {
         let said: Vec<String> = (0..10).map(|n| n.to_string()).collect();
         let whole: String = said.iter().map(|t| line("user", t)).collect();
         std::fs::write(&file, whole).unwrap();
-        let sent = Sent::from("/Users/ada");
+        let sent = Sent::from(HOME);
         let one = sends("user", "0").len();
         let goes = |start, end| {
             String::from_utf8(told_within(&file, &sent, start, end).unwrap().text).unwrap()
