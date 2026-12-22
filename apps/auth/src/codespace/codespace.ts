@@ -342,6 +342,8 @@ type CodespaceUse =
 interface CodespaceMake {
   readonly displayName: string;
   readonly count: number;
+  /** False: the one made is called exactly `displayName`, as its person typed it. Otherwise each gets a number after it. */
+  readonly numbered?: false | undefined;
   /** Null: none, an empty folder. */
   readonly repoId: number | null;
   /** A branch by name; null: the repository's default. */
@@ -723,7 +725,7 @@ function newNumber(): number {
 }
 
 /**
- * The display names of `count` made at once: the base with a number, always, from 1 ("harbor-1"), past every
+ * The display names of `count` made at once: the base with a number from 1 ("harbor-1"), past every
  * name in `taken` (the person's own codespaces'), so no two of theirs share one and each says its repository.
  * Bounded by `taken`'s size and `count`: an account keeps at most its cap of codespaces.
  */
