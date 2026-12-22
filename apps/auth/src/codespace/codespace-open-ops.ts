@@ -126,12 +126,6 @@ async function open(
 }
 
 /**
- * How often an open one asks by itself, for what ends by the clock (a token's own end): a minute. It calls
- * nothing, and what a request or a queued message ends closes as that does (ShellRelay.askAll).
- */
-const ASK_EVERY_MS = 60_000;
-
-/**
  * One call into codespace `id`'s machine for its person `p`, who may be in it: through its queue (1), on
  * a seal for them, with a WebSocket relayed here until `tokenId`, what they opened it with, ends, or it
  * isn't theirs to be in (stillOpens). `tokenId` null: a call that opens none, whose answer is never one.
@@ -165,16 +159,17 @@ async function carry(
   );
   if (answer.status !== 101 || answer.webSocket === null) return answer;
   if (tokenId === null) throw ShellRelay.unasked(answer.webSocket);
-  const ask = (): ShellRelay.Answer => {
+  // All of it is in these rows, so what a request or a queued message ends closes it as that does. A token's own
+  // end, by the clock, is seen as the queue asks each minute (relay-actor.ts), which calls nothing here.
+  const here = (): ShellRelay.Answer => {
     if (!OpenedWithOps.stands(context, tokenId, Date.now()))
       return ShellRelay.CREDENTIAL_ENDED;
     return stillOpens(context, id) ? null : ShellRelay.NOT_YOURS;
   };
   return ShellRelay.relay(answer.webSocket, {
-    ask,
-    every: ASK_EVERY_MS,
-    lasts: null,
-    here: { storage: context.storage, ask },
+    storage: context.storage,
+    here,
+    away: null,
     ended: () => undefined,
     protocol: answer.headers.get("sec-websocket-protocol") ?? protocol,
   });
