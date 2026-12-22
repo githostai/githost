@@ -722,8 +722,8 @@ describe("jobs", () => {
     });
     // a-1 running fills the place.
     expect(await take()).toBeNull();
-    // Queuing ann's stop has a-1 stopping, which frees its place: the stop goes first, though bob's
-    // start was queued earlier, and his start after it.
+    // Ann's stop goes first, though bob's start was queued earlier, and his start only once a-1 has ended: until
+    // then it runs there, and its runner would refuse another (githost/program#474).
     await ok(RN1, "POST", "/jobs", session("session"), {
       spec: {
         kind: "stop",
@@ -740,10 +740,11 @@ describe("jobs", () => {
     });
     const stop = await take();
     expect(stop?.kind).toBe("stop");
-    expect((await take())?.session).toBe("b-1");
+    expect(await take()).toBeNull();
     await ok(RN1, "POST", "/jobs/" + (stop?.id ?? "") + "/ack", runnerSeal, {
       ok: true,
     });
+    expect((await take())?.session).toBe("b-1");
     expect(await take()).toBeNull();
     await drain();
     expect(f.sent.map((m) => [m.session, m.state])).toEqual([
@@ -9468,10 +9469,14 @@ describe("the queue's other messages, within their declared rows", () => {
       native_id: "n",
     });
     await agree("the start answered");
-    // Every lease run out: each is offered again, and taken and answered in turn.
+    // Every lease run out: each is offered again, and taken and answered in turn. The retire goes back in line first:
+    // it's never taken before what its agent has waiting, and taken it would keep the one place that waits for.
     await runInDurableObject(
       stub,
       (_i: RunnerQueueDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE jobs SET state = 'queued', lease_until = NULL WHERE job_id = 'm-4'",
+        );
         state.storage.sql.exec(
           "UPDATE jobs SET lease_until = ? WHERE state = 'leased'",
           Date.now() - 1_000,
