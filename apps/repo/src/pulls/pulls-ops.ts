@@ -2011,7 +2011,7 @@ function draftsOn(
     conflict(
       "the head has moved since this diff was read: reload it and comment on the new head",
     );
-  return on;
+  return reviewOn(access, number, on);
 }
 
 /** POST /pulls/:n/reviews/:id/comments while pending: add a draft comment. Its author only. */

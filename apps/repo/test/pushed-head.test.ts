@@ -1285,4 +1285,44 @@ describe("a pending review, when somebody pushes halfway through it", () => {
       [H2, H2, H1, 422, 422],
     ]);
   });
+
+  it("takes no more drafts on a pending review whose commit was never the pull's head, but those on the head", async () => {
+    const out = await withCollab((access) => {
+      const n = world(access);
+      const person = acting(PERSON, "write");
+      PullsSql.insertPendingReview(
+        access.context.sql,
+        n,
+        person.actor,
+        "So far.",
+        H3,
+        T0 + 1,
+      );
+      const add = (commitOid: string | undefined): number => {
+        try {
+          PullsOps.addPendingComment(
+            access,
+            person,
+            n,
+            { path: "a.txt", line: 3, body: "Here.", commitOid },
+            T0 + 2,
+          );
+          return 200;
+        } catch (e) {
+          return e instanceof HttpError ? e.status : 0;
+        }
+      };
+      const added = [add(undefined), add(H3), add(H1)];
+      const sent = PullsOps.submitPending(
+        access,
+        person,
+        n,
+        "COMMENT",
+        "",
+        T0 + 3,
+      ).state;
+      return { added, sent };
+    });
+    expect(out).toEqual({ added: [422, 422, 200], sent: "COMMENTED" });
+  });
 });
