@@ -169,6 +169,9 @@ const norm = (v: string, multiple: boolean): string =>
         .join(",")
     : v.replace(/\r\n?/g, "\n").trim();
 
+/** Where a field is on the page, for a message about it to lead to. */
+export const fieldAnchor = (fieldId: number): string => `if-${String(fieldId)}`;
+
 /** What a form that wasn't saved posted, for the form drawn again to hold. */
 export interface Unsaved {
   readonly posted: Posted;
@@ -194,7 +197,7 @@ export function fieldAgain(
 
 /**
  * Set every field whose posted value differs from what the page showed (`was`), in one write.
- * Returns the names of the fields changed, or why nothing was: with `now`, because someone else
+ * Returns the names of the fields changed, or why nothing was, in a sentence: with `now`, because someone else
  * changed one of those since, and what the item holds instead.
  */
 export async function saveItemFields(
@@ -215,7 +218,8 @@ export async function saveItemFields(
     const shown = was(field.fieldId, multiple);
     if (raw === norm(shown, multiple)) continue;
     const value = valueOf(field, raw);
-    if (value !== null && "bad" in value) return { bad: `${value.bad}.` };
+    if (value !== null && "bad" in value)
+      return { bad: `${value.bad.replace(/^./, (c) => c.toUpperCase())}.` };
     values.push({ fieldId: field.fieldId, value });
     holds.push({
       fieldId: field.fieldId,
@@ -241,7 +245,7 @@ export async function saveItemFields(
     .filter((f) => fieldAgain(f, { posted, was }).theirs)
     .map((f) => f.field.name);
   return {
-    bad: `someone changed ${theirs.length === 0 ? "it" : listed(theirs)} after you opened this. What you typed is still here, with what it says now. Save again to put yours in its place.`,
+    bad: `Someone changed ${theirs.length === 0 ? "it" : listed(theirs)} after you opened this. What you typed is still here, with what it says now. Save again to put yours in its place.`,
     now,
   };
 }
