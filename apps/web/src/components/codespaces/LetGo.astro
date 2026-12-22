@@ -10,7 +10,7 @@
 import Button from "../Button.astro";
 import type { OwnCodespace } from "../../lib/account/codespaces";
 import { codespacesPath } from "../../lib/format";
-import { letAgentsWords, letGoWords, startWords } from "../../lib/held-agents";
+import { goOn, letAgentsWords, letGoWords, startWords } from "../../lib/held-agents";
 
 interface Props {
   c: OwnCodespace;
@@ -27,9 +27,10 @@ const press = c.held.count === 0 || c.accessEnded !== null || c.locked !== null 
       : null;
 ---
 {press !== null && (
-  <form method="post" action={codespacesPath()} class="cs-goes">
+  <form method="post" action={codespacesPath()} class="cs-goes" data-live-key={press.word}>
     <input type="hidden" name="name" value={c.name} />
     <input type="hidden" name="said" value={c.displayName} />
+    <input type="hidden" name="goes" value={goOn(c.held)} />
     <input type="hidden" name="letGo" value="1" />
     {press.value === "start" && up && <input type="hidden" name="up" value="1" />}
     <Button type="submit" size={size} name="action" value={press.value} aria-label={`${press.word}: ${c.displayName}`}>{press.word}</Button>

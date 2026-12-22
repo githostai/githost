@@ -2548,15 +2548,17 @@ async function listedOf(
       unavailable,
       goal: row?.goal ?? null,
       stop: reads ? (row?.stop ?? null) : null,
-      // A start held on its person names their machine and why: theirs alone (githost/program#474).
+      // A service or nobody signed in is no reader the machine is told to: 0 is nobody's id.
       asks:
-        !reads ||
-        row === undefined ||
-        (row.asks !== null &&
-          TenantClient.Listing.isHeldOn(row.asks.on) &&
-          principal?.id !== row.asks.account)
+        !reads || row === undefined
           ? null
-          : row.asks,
+          : TenantClient.Listing.asksHeardBy(
+              row.asks,
+              principal?.id ?? 0,
+              context.entity.type === "Organization"
+                ? context.entity.accountId
+                : null,
+            ),
       changedAt: row?.changedAt ?? 0,
       readyForYou: reads && (row?.readyForYou ?? false),
       path: agent.path,

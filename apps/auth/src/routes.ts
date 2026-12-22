@@ -238,11 +238,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/web-sessions",
     accepts: [principal],
     subrequests: 0,
-    // At most 100 they signed in to and a page of 10 that tokens opened, by TokenSignedIn and TokenOpened, each
-    // with its opener's row.
-    rows: { read: 300, written: 0 },
+    // At most 100 they signed in to, by TokenSignedIn; then 10 tokens, each with at most 201 of its browsers
+    // by TokenOpenedBy (an index entry and a row each), or 11 of one token's.
+    rows: { read: 4600, written: 0 },
     summary:
-      "The browsers signed in as this person (githost#762): `signedIn`, those they signed in to (the newest 100), and `opened`, a page of those their tokens opened, newest first (?after= the last answer's `next`). Each by its own id, with the user-agent and rough place of its sign-in, when it signed in and was last used, and the provider, link or token that let it in. `x-githost-session`, the asking browser's session by its hash, marks it `current`. The person alone, signed in, on a full-access token or in an app they connected; 403 anyone else, their agents and an administrator included.",
+      "The browsers signed in as this person (githost#762): `signedIn`, those they signed in to (the newest 100), and `opened`, the tokens with browsers open, 10 a page, each with how many (200 counted at most) and their last use; or with ?by=, a token's id, that token's browsers, 10 a page, newest first (?after= the last answer's `next`, either way). Each by its own id, with the user-agent and rough place of its sign-in, when it signed in and was last used, and the provider, link or token that let it in. `x-githost-session`, the asking browser's session by its hash, marks it `current`. The person alone, signed in, on a full-access token or in an app they connected; 403 anyone else, their agents and an administrator included.",
   },
   {
     aspect: "credential",
@@ -572,9 +572,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/deletion",
     accepts: [principal],
-    subrequests: 3,
+    subrequests: 5,
     summary:
-      "An owner restores a deleted organization within its window, as it was: the mark cleared in one act, as PUT's, with its copies. 404 for one that isn't deleted, or whose window has ended.",
+      "An owner restores a deleted organization within its window, as it was: the mark cleared in one act, as PUT's, with its copies, once its maker has a place for it (the directory's count 1, their cap 1). 422 `too_many_organizations` where they don't, 404 for one that isn't deleted, or whose window has ended.",
     rows: { read: 20, written: 12 },
   },
   {
@@ -2225,9 +2225,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/heard",
     accepts: [service(["auth"], "inbox/wake")],
-    subrequests: 0,
+    subrequests: 1,
     summary:
-      "The agent took its inbox (a took message), or nothing has listened for it for a while (a gone one): its session on a person's own machine wakes or sleeps by it.",
+      "The agent took its inbox (a took message), or nothing has listened for it for a while (a gone one): its session on a person's own machine wakes or sleeps by it. Or its Inbox gave up waking it for what waits (a gave-up one): it's said to have never answered, and whoever made it hears (1).",
     rows: { read: 60, written: 19 },
   },
   {
