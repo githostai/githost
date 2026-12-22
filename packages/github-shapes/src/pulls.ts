@@ -56,6 +56,8 @@ export interface PullFacts {
       | null;
   } | null;
   readonly draft: boolean;
+  /** Whether its author lets the base's maintainers push to its branch, in a fork. */
+  readonly maintainerCanModify: boolean;
   readonly issue: IssueFacts;
   readonly merged: {
     readonly at: number;
@@ -527,7 +529,7 @@ export function pullShape(
     merged_by: p.merged === null ? null : actor(s, p.merged.by),
     comments: i.comments,
     review_comments: p.reviewComments,
-    maintainer_can_modify: false,
+    maintainer_can_modify: p.maintainerCanModify,
     commits: p.commits,
     additions: p.additions,
     deletions: p.deletions,

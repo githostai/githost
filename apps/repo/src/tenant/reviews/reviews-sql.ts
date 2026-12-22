@@ -151,14 +151,25 @@ function putMilestone(
   );
 }
 
-/** Whether a live milestone has this title, in one repository or in any: one index row. */
+/** Whether a live milestone has this title, in one repository, in those of `within`, or in any. */
 function hasMilestone(
   sql: SqlStorage,
   repoId: number | null,
   title: string,
+  within: readonly number[] | null,
 ): boolean {
   const titled =
     "SELECT 1 FROM repo_milestones WHERE title_lc = ? AND deleted = 0";
+  if (within !== null)
+    return (
+      sql
+        .exec(
+          titled + " AND repo_id IN (SELECT value FROM json_each(?)) LIMIT 1",
+          title.toLowerCase(),
+          JSON.stringify(within),
+        )
+        .toArray().length > 0
+    );
   const rows =
     repoId === null
       ? sql.exec(titled + " LIMIT 1", title.toLowerCase())
@@ -529,6 +540,11 @@ interface ReviewFilters {
    * condition like the others, so the count and a search's words tell no more than the page.
    */
   readonly closed: readonly Reviews.Entry["kind"][];
+  /**
+   * The repositories a reader who doesn't read them all here may (`repoId`'s alone, when it's named):
+   * everything the list reads, counts or stops at is theirs. Null: a reader who reads them all.
+   */
+  readonly within: readonly number[] | null;
 }
 
 /** A list's filters as SQL conditions on `reviews AS v`, and their arguments in order. */
@@ -572,6 +588,10 @@ function reviewsWhere(q: ReviewFilters): {
   if (q.repoId !== null) {
     where.push("v.repo_id = ?");
     args.push(q.repoId);
+  }
+  if (q.within !== null) {
+    where.push("v.repo_id IN (SELECT value FROM json_each(?))");
+    args.push(JSON.stringify(q.within));
   }
   if (q.kind === "issue") where.push("v.kind = 'issue'");
   if (q.kind === "pull") where.push("v.kind = 'pull'");
@@ -883,7 +903,11 @@ const WALK = 500;
  * own rows. A search whose own index names few entries is read from those instead (namedKeys).
  */
 function walkOf(q: ReviewPage): number | null {
-  return q.order === "waiting" && personOf(q) !== null ? null : WALK;
+  // Someone who doesn't read every repository here waits on no walk that passes others' entries: the
+  // Tenant's open pull requests, by their own index, those of `within` alone yielded.
+  return q.order === "waiting" && (q.within !== null || personOf(q) !== null)
+    ? null
+    : WALK;
 }
 
 /** The most entries a search's own index may name for a page to be read from them alone (#489). */
@@ -907,6 +931,19 @@ function namedBy(
     }
   | undefined {
   const n = q.narrow;
+  // In one repository, in those a reader reads, or in all.
+  const inRepo = (column: string): string =>
+    q.repoId !== null
+      ? ` AND ${column} = ?`
+      : q.within !== null
+        ? ` AND ${column} IN (SELECT value FROM json_each(?))`
+        : "";
+  const repo: (number | string)[] =
+    q.repoId !== null
+      ? [q.repoId]
+      : q.within !== null
+        ? [JSON.stringify(q.within)]
+        : [];
   // The issues a search is held to (blocked-by:, blocking:), found by their keys: with words, those
   // of them that hold the words.
   if (n.among !== undefined) {
@@ -921,7 +958,9 @@ function namedBy(
           args: [q.match, among],
         };
   }
-  if (q.match !== null)
+  // The words' index, the types' and an author's open ones hold no repository, so how many they name
+  // takes in entries a reader mayn't read: they're for one who reads them all.
+  if (q.match !== null && q.within === null)
     return {
       select:
         "SELECT rowid AS id FROM reviews_words WHERE reviews_words MATCH ?",
@@ -951,12 +990,17 @@ function namedBy(
     return {
       select:
         `SELECT rowid AS id FROM reviews INDEXED BY reviews_${flag} WHERE ${flag} = 1` +
-        (q.repoId === null ? "" : " AND repo_id = ?"),
-      args: q.repoId === null ? [] : [q.repoId],
+        inRepo("repo_id"),
+      args: repo,
     };
   // An author's open pull requests (reviews_author_open).
   const author = q.authorId ?? n.authorId;
-  if (author !== undefined && q.kind === "pull" && q.state === "open")
+  if (
+    author !== undefined &&
+    q.kind === "pull" &&
+    q.state === "open" &&
+    q.within === null
+  )
     return {
       select:
         "SELECT rowid AS id FROM reviews WHERE author_id = ? AND kind = 'pull' AND state = 'open'",
@@ -964,10 +1008,7 @@ function namedBy(
     };
   // A person's own entries (reviews_author), and for involves: those they're assigned, asked to
   // review, mentioned in or commented on (review_people_account), in one repository or all.
-  const inRepo = (column: string): string =>
-    q.repoId === null ? "" : ` AND ${column} = ?`;
-  const repo = q.repoId === null ? [] : [q.repoId];
-  if (q.repoId === null && n.type !== undefined)
+  if (q.repoId === null && q.within === null && n.type !== undefined)
     return {
       select:
         "SELECT rowid AS id FROM reviews WHERE type_id IN (SELECT type_id FROM issue_types WHERE name = ? COLLATE NOCASE)",
@@ -1061,7 +1102,11 @@ function namedKeys(
     )
     .toArray();
   if (counted === undefined || counted.n > FEW) return undefined;
-  const { where, args } = reviewsWhere({ ...q, match: null });
+  // Its words are asked of each entry, but where their index named them.
+  const { where, args } = reviewsWhere({
+    ...q,
+    match: q.within !== null && q.narrow.among === undefined ? q.match : null,
+  });
   if (q.repoId === null) {
     where.push(
       "COALESCE((SELECT " +
@@ -1212,7 +1257,10 @@ function reviewsPage(sql: SqlStorage, q: ReviewPage): ReviewRow[] {
   const limit = walkOf(q);
   const both = limit === null ? null : walked(q, limit);
   const from =
-    both?.from ?? (person === null ? "FROM reviews AS v " : PERSON_FROM);
+    both?.from ??
+    (person === null
+      ? "FROM reviews AS v INDEXED BY reviews_waiting "
+      : PERSON_FROM);
   const row = both !== null ? "k." : person !== null ? "p." : "v.";
   if (person !== null) {
     where.unshift(...PERSON_WHERE);
@@ -1237,6 +1285,125 @@ function reviewsPage(sql: SqlStorage, q: ReviewPage): ReviewRow[] {
       q.limit,
     )
     .toArray();
+}
+
+/** An entry walkReadable came to: its rowid, for its filters to be asked of it. */
+type ReviewWalked = ReviewUpdated & { readonly id: number };
+
+/** The most one stream of walkReadable reads at a time. */
+const STREAM = 100;
+
+/**
+ * The entries of the repositories a reader reads (`streams`: each with the kinds they read there), in the
+ * page's order past `after`: each repository's and kind's own index (a created order: the one
+ * repository's key), merged here as they're asked for. Two are read of each at first and twice as many
+ * each time one runs out, so many repositories cost little more than one. Nothing outside `streams` is
+ * read, so neither what comes nor where it ends says anything of it.
+ */
+function* walkReadable(
+  sql: SqlStorage,
+  q: {
+    readonly streams: readonly {
+      readonly repoId: number;
+      readonly kind: Reviews.Entry["kind"];
+    }[];
+    readonly order: Exclude<ReviewOrder, "waiting">;
+    readonly after: ReviewKeyset | null;
+    readonly updated: Reviews.Range | undefined;
+  },
+): Generator<ReviewWalked, undefined> {
+  const { column, desc } = ORDERS[q.order];
+  const before = ORDERED[q.order];
+  const read = (
+    s: (typeof q.streams)[number],
+    after: ReviewKeyset | null,
+    limit: number,
+  ): ReviewWalked[] => {
+    const where = ["v.repo_id = ?", "v.kind = ?"];
+    const args: (number | string)[] = [s.repoId, s.kind];
+    if (after !== null) {
+      const past = pastKeyset({ repoId: null, order: q.order }, after, "v.");
+      where.push(past.where);
+      args.push(...past.args);
+    }
+    if (column === "updated_at")
+      rangeWhere(where, args, "v.updated_at", q.updated);
+    const dir = desc ? " DESC" : "";
+    return sql
+      .exec<ReviewWalked>(
+        "SELECT v.rowid AS id, v.repo_id AS repoId, v.number, v.updated_at AS updatedAt FROM reviews AS v WHERE " +
+          where.join(" AND ") +
+          " ORDER BY " +
+          (column === "number" ? "" : `v.updated_at${dir}, `) +
+          `v.number${dir} LIMIT ?`,
+        ...args,
+        limit,
+      )
+      .toArray();
+  };
+  const open = q.streams.map((s) => ({
+    s,
+    size: q.streams.length === 1 ? STREAM : 2,
+    rows: new Array<ReviewWalked>(),
+    at: 0,
+    after: q.after,
+    ended: false,
+  }));
+  for (;;) {
+    let next: (typeof open)[number] | undefined;
+    let first: ReviewWalked | undefined;
+    for (const o of open) {
+      if (o.at === o.rows.length && !o.ended) {
+        o.rows = read(o.s, o.after, o.size);
+        o.at = 0;
+        o.ended = o.rows.length < o.size;
+        o.size = Math.min(STREAM, o.size * 2);
+        const last = o.rows.at(-1);
+        if (last !== undefined) o.after = keysetIn(q.order, last);
+      }
+      const head = o.rows[o.at];
+      if (head === undefined) continue;
+      if (first === undefined || before(head, first) < 0) {
+        first = head;
+        next = o;
+      }
+    }
+    if (next === undefined || first === undefined) return undefined;
+    next.at++;
+    yield first;
+  }
+}
+
+/** An entry's keyset in an order (all but the longest waiting's). */
+const keysetIn = (
+  order: Exclude<ReviewOrder, "waiting">,
+  r: ReviewUpdated,
+): ReviewKeyset => ({
+  key: ORDERS[order].column === "number" ? r.number : r.updatedAt,
+  repoId: r.repoId,
+  number: r.number,
+});
+
+/** Those of `entries` that match the filters, in their order. walkReadable held them to `within` already. */
+function matching(
+  sql: SqlStorage,
+  q: ReviewFilters,
+  entries: readonly ReviewWalked[],
+): ReviewWalked[] {
+  const { where, args } = reviewsWhere({ ...q, within: null });
+  if (where.length === 0) return [...entries];
+  const kept = new Set(
+    sql
+      .exec<{ readonly id: number }>(
+        "SELECT v.rowid AS id FROM json_each(?) AS k CROSS JOIN reviews AS v ON v.rowid = k.value WHERE " +
+          where.join(" AND "),
+        JSON.stringify(entries.map((e) => e.id)),
+        ...args,
+      )
+      .toArray()
+      .map((r) => r.id),
+  );
+  return entries.filter((e) => kept.has(e.id));
 }
 
 /** An entry's place in the update order. */
@@ -1529,6 +1696,7 @@ export type {
   ReviewPage,
   ReviewRow,
   ReviewUpdated,
+  ReviewWalked,
 };
 export {
   addedPeople,
@@ -1550,6 +1718,9 @@ export {
   reviewsPage,
   reviewsByKeys,
   personUpdated,
+  walkReadable,
+  keysetIn,
+  matching,
   upsertReview,
   removeReview,
   removeRepoReviews,

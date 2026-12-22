@@ -237,6 +237,24 @@ async function listIdentitiesOf(
   return response.json<Service.IdentityList>();
 }
 
+/** `POST /service/signin/identities/:provider/:subject/keep`: a paused way in is its person's after all. */
+async function keepIdentity(
+  access: Client.ServiceAccess,
+  provider: string,
+  subject: string,
+): Promise<void> {
+  await Client.callService(
+    access,
+    "POST",
+    "/service/signin/identities/" +
+      segment(provider) +
+      "/" +
+      segment(subject) +
+      "/keep",
+    null,
+  );
+}
+
 /** `DELETE /service/signin/identities/:provider/:subject`: unlink an identity, unless it's the last way in. */
 async function unlinkIdentity(
   access: Client.ServiceAccess,
@@ -337,6 +355,7 @@ export {
   checkSiteAdmin,
   listIdentities,
   listIdentitiesOf,
+  keepIdentity,
   unlinkIdentity,
   registerAccount,
   getOAuthRequest,

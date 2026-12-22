@@ -956,7 +956,10 @@ describe("a token's name, on what's done with it (githost#112)", () => {
       via: "laptop",
     });
     const signedIn = await rawToken("person", "session", "person");
-    expect(await credentialOf(signedIn)).toEqual({ kind: "signed-in" });
+    expect(await credentialOf(signedIn)).toEqual({
+      kind: "signed-in",
+      webSession: "t-session",
+    });
   });
 
   it("stays private for a token named before names were shown, and for the one a rotation makes of it", async () => {
