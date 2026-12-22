@@ -49,11 +49,12 @@
 .confirm-facts {
   max-width: 44rem;
 }
-/* What happens to each kind of thing, a line each: scanned, so each leads with its outcome. */
+/* What happens to each kind of thing: scanned, so each leads with its outcome. One often wraps, on a phone most of all,
+   so they stand further apart than their own lines do. */
 .confirm-facts {
   display: flex;
   flex-direction: column;
-  gap: var(--space-pair);
+  gap: var(--space-parts);
   margin: 0;
   padding: 0;
   list-style: none;
