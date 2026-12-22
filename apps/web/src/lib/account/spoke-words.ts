@@ -3,7 +3,7 @@
 import { statusWords } from "../status-html.ts";
 import { whoDid } from "../format.ts";
 import { CANNOT_START } from "@githost/lib/cannot-start";
-import { heldOnWords } from "@githost/lib/held-words";
+import { asksNobody, heldOnWords } from "@githost/lib/held-words";
 
 /** The issue or pull request a status is indexed by. */
 export interface SpokeIssue {
@@ -105,11 +105,11 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
 export const isHeldStart = (asks: { readonly on: string | null }): boolean =>
   asks.on === "codespace" || asks.on === "computer";
 
-/** Whether that's for room on a machine that runs as many as it may, which nobody is asked to do anything about. */
+/** Whether that's for room, or for a codespace's setup to end, which nobody is asked to do anything about. */
 export const isForRoom = (asks: {
   readonly on: string | null;
   readonly thing: string | null;
-}): boolean => isHeldStart(asks) && asks.thing === "full";
+}): boolean => isHeldStart(asks) && asksNobody(asks.thing);
 
 /** Whether it waits on a question Claude Code has open in its session, answered there and nowhere else (githost#760). */
 export const isQuestion = (asks: { readonly on: string | null }): boolean =>
@@ -135,6 +135,7 @@ const HELD_FOR = [
   "runner",
   "sign-in",
   "limit",
+  "setup",
   "offline",
   "stopped",
   "full",
@@ -176,7 +177,10 @@ export function heldAsk(
     head: words.head,
     line: words.line,
     at:
-      mine && asks.machine !== null && reason !== undefined && reason !== "full"
+      mine &&
+      asks.machine !== null &&
+      reason !== undefined &&
+      !asksNobody(reason)
         ? {
             href:
               asks.on === "codespace"

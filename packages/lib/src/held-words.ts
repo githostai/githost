@@ -34,6 +34,8 @@ export type Held =
       readonly waking: boolean;
       readonly standingBy: boolean;
       readonly signedIn: boolean;
+      /** It's up, and still being set up: its repository, or its setup's commands. */
+      readonly settingUp?: boolean | undefined;
       /** It runs as many as it may; only said of one that's ready otherwise. */
       readonly full: boolean;
       /** They stopped it, and what this agent had under way waits until they let it go on. */
@@ -144,6 +146,11 @@ export function heldWords(h: Held): HeldWords {
       head: `Waiting for you to sign in to Claude in ${n}`,
       line: `Nobody is signed in to Claude in ${n}, or that sign-in has stopped working. Sign in from its terminal, or type githost-runner there to open the sign-in. It starts by itself then.`,
     };
+  if (h.settingUp === true)
+    return {
+      head: `Waiting for ${n} to finish setting up`,
+      line: `Waiting for ${n} to finish setting up. It starts by itself then.`,
+    };
   if (h.full)
     return {
       head: `Waiting for room in ${n}`,
@@ -153,10 +160,17 @@ export function heldWords(h: Held): HeldWords {
 }
 
 /**
+ * Whether what holds a start is nobody's to do anything about: room, which comes as another agent finishes, or a
+ * codespace's setup, which ends by itself. No list says "waiting for you" of one.
+ */
+export const asksNobody = (reason: string | null): boolean =>
+  reason === "full" || reason === "setup";
+
+/**
  * A start held on the agent's person: their codespace not ready for it, or their computer off or unable to start it. To that person
  * `name` is the machine's, with what to do; to anyone else it's null, and only that it waits on them is said, since
  * the machine and why are theirs. Their organization's computer is named to them all and is nobody's in particular
- * (`mine` false; githost#763). One that's full asks nothing of anybody, so everyone is told it's room it waits for.
+ * (`mine` false; githost#763). One that's full, or still being set up, asks nothing of anybody, so everyone is told that's what it waits for.
  */
 export function heldOnWords(h: {
   readonly on: "codespace" | "computer";
@@ -164,6 +178,7 @@ export function heldOnWords(h: {
     | "runner"
     | "sign-in"
     | "limit"
+    | "setup"
     | "offline"
     | "stopped"
     | "full"
@@ -177,6 +192,11 @@ export function heldOnWords(h: {
     return {
       head: "Waiting for room",
       line: "Waiting for room where it runs. It starts by itself when another agent there finishes or goes to sleep.",
+    };
+  if (unnamed && h.reason === "setup")
+    return {
+      head: "Waiting for its codespace to finish setting up",
+      line: "Waiting for its codespace to finish setting up. It starts by itself then.",
     };
   if (h.name === null || unnamed)
     return {
@@ -197,6 +217,7 @@ export function heldOnWords(h: {
         waking: false,
         standingBy: h.reason !== "runner",
         signedIn: h.reason !== "sign-in",
+        settingUp: h.reason === "setup",
         full: h.reason === "full",
         stopped: h.reason === "stopped",
         limited: h.reason === "limit",

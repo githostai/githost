@@ -1,5 +1,6 @@
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { Cause } from "@githost/lib/causes";
+import { asksNobody } from "@githost/lib/held-words";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Status from "../status/status.ts";
@@ -254,8 +255,8 @@ interface ListingAsks {
   readonly repoId: number | null;
   /**
    * `issue/12` or `pull/7` in that repository; null for a message. For a start held on its person (on
-   * "codespace" or "computer"), its reason: runner, sign-in, offline, stopped, full or a CannotStart; null to a
-   * reader who isn't told which machine (asksHeardBy), but for "full", which everyone is told.
+   * "codespace" or "computer"), its reason: runner, sign-in, offline, stopped, setup, full or a CannotStart; null to a
+   * reader who isn't told which machine (asksHeardBy), but for "full" and "setup", which everyone is told.
    */
   readonly thing: string | null;
   /** The machine a held start waits on: its name (the link's) and the name it shows. Null otherwise. */
@@ -292,20 +293,17 @@ function asksHeardBy(
     ? asks
     : {
         ...asks,
-        thing: asks.thing === ROOM ? ROOM : null,
+        thing: asksNobody(asks.thing) ? asks.thing : null,
         machine: null,
         machineName: null,
       };
 }
 
-/** A start held because its machine runs as many as it may (auth's MachineAsk): nobody is asked for anything. */
-const ROOM = "full";
-
-/** Whether it waits for `reader` to do or answer something: not for room, on whoever's machine it is. */
+/** Whether it waits for `reader` to do or answer something: not for room or a setup, on whoever's machine it is. */
 const asksOf = (asks: ListingAsks | null, reader: number | null): boolean =>
   asks !== null &&
   asks.account === reader &&
-  !(isHeldOn(asks.on) && asks.thing === ROOM);
+  !(isHeldOn(asks.on) && asksNobody(asks.thing));
 
 /** One agent as its owner's listing keeps it. */
 interface ListingRow {

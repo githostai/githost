@@ -506,12 +506,13 @@ interface InboundRunnerHeldAsk {
   readonly on: "codespace" | "computer";
   /**
    * Of a codespace the first three and `stopped`; of a computer the rest; of either, `full`, which asks nothing of
-   * them. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
+   * them, as `setup` doesn't: it's still being set up. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
    */
   readonly reason:
     | "runner"
     | "sign-in"
     | "limit"
+    | "setup"
     | "offline"
     | "stopped"
     | "full"
@@ -1106,6 +1107,7 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
         (reason === "runner" ||
           reason === "sign-in" ||
           reason === "limit" ||
+          reason === "setup" ||
           reason === "stopped" ||
           reason === "full")))
   );

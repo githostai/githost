@@ -92,7 +92,13 @@ export function namedOf(body: unknown, key: string): MachineNamed | undefined {
   return { name, displayName: displayName === "" ? name : displayName };
 }
 
-const CODESPACE_WAITS = ["runner", "sign-in", "stopped", "full"] as const;
+const CODESPACE_WAITS = [
+  "runner",
+  "sign-in",
+  "setup",
+  "stopped",
+  "full",
+] as const;
 const COMPUTER_WAITS = ["offline", "full"] as const;
 
 /** The `held` a 409 `starting` carries, checked; undefined when nothing holds the start, or it isn't as auth writes it. */

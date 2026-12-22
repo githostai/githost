@@ -9,6 +9,7 @@ import migration0002 from "../../../migrations/runner-queue/held/0002-stopped.sq
 import migration0003 from "../../../migrations/runner-queue/held/0003-cannot-start.sql";
 import migration0004 from "../../../migrations/runner-queue/held/0004-full.sql";
 import migration0005 from "../../../migrations/runner-queue/held/0005-limit.sql";
+import migration0006 from "../../../migrations/runner-queue/held/0006-setup.sql";
 
 const heldMigrations: readonly Migration[] = [
   { aspect: "held", version: 1, name: "tables", sql: migration0001 },
@@ -16,16 +17,18 @@ const heldMigrations: readonly Migration[] = [
   { aspect: "held", version: 3, name: "cannot-start", sql: migration0003 },
   { aspect: "held", version: 4, name: "full", sql: migration0004 },
   { aspect: "held", version: 5, name: "limit", sql: migration0005 },
+  { aspect: "held", version: 6, name: "setup", sql: migration0006 },
 ];
 
 /**
- * What holds the runner's starts: a codespace's two reasons, a limit for the month that keeps it asleep, a computer that's offline or where no agent can start
+ * What holds the runner's starts: a codespace's two reasons, or that it's still being set up, a limit for the month that keeps it asleep, a computer that's offline or where no agent can start
  * now, or either one full, which holds those that need room alone.
  */
 type HeldRunnerReason =
   | "runner"
   | "sign-in"
   | "limit"
+  | "setup"
   | "offline"
   | "full"
   | CannotStart;
@@ -37,6 +40,7 @@ const isRunnerReason = (v: unknown): v is HeldRunnerReason =>
   v === "runner" ||
   v === "sign-in" ||
   v === "limit" ||
+  v === "setup" ||
   v === "offline" ||
   v === "full" ||
   cannotStartOf(v) !== null;

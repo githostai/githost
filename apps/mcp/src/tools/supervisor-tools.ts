@@ -1142,6 +1142,12 @@ function heldWords(
         : (held.on === "codespace" ? "in " : "on ") + where) +
       ". It starts by itself when another agent there finishes or goes to sleep."
     );
+  if (held.reason === "setup")
+    return (
+      "It's waiting for " +
+      (held.machine === null ? "the codespace it goes to" : where) +
+      " to finish setting up. It starts by itself then."
+    );
   if (held.reason === "stopped")
     return (
       (yours ? "You" : who) +
