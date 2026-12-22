@@ -396,7 +396,7 @@ void describe("didntStartWords", () => {
   });
 });
 
-describe("any of a person's own codespaces", () => {
+void describe("any of a person's own codespaces", () => {
   const at = { name: "wren-1", displayName: "wren" };
   const fresh = { back: false, left: null } as const;
   const line = (now: InCodespaces | null) =>
@@ -405,7 +405,7 @@ describe("any of a person's own codespaces", () => {
     );
   const here = "/codespaces/wren-1";
 
-  it("says what a start there does now, and links the one to act on", () => {
+  void it("says what a start there does now, and links the one to act on", () => {
     const never =
       " Never on your own computer, or in a container of githost's.";
     const ready = { state: "ready", at, ...fresh } as const;
@@ -445,7 +445,7 @@ describe("any of a person's own codespaces", () => {
     });
   });
 
-  it("says where an agent goes back to, and when it can't because its person stopped agents there", () => {
+  void it("says where an agent goes back to, and when it can't because its person stopped agents there", () => {
     const back = { at, back: true, left: null } as const;
     assert.equal(
       inCodespacesWords({ state: "ready", wakes: true, ...back }),
@@ -477,7 +477,7 @@ describe("any of a person's own codespaces", () => {
     );
   });
 
-  it("says a full codespace makes room by itself", () => {
+  void it("says a full codespace makes room by itself", () => {
     assert.match(
       heldWords({
         on: "codespace",
@@ -491,12 +491,12 @@ describe("any of a person's own codespaces", () => {
     );
   });
 
-  it("isn't offered with none, or for an agent that isn't the viewer's own", () => {
+  void it("isn't offered with none, or for an agent that isn't the viewer's own", () => {
     assert.equal(line({ state: "none", ...fresh }), undefined);
     assert.equal(line(null), undefined);
   });
 
-  it("is kept as itself, and is never marked as a computer or one codespace", () => {
+  void it("is kept as itself, and is never marked as a computer or one codespace", () => {
     const held: Place.Choice = { place: "codespaces", runner: null };
     assert.deepEqual(choiceOf(whereOf(held)), held);
     assert.equal(
@@ -520,7 +520,7 @@ describe("any of a person's own codespaces", () => {
   });
 });
 
-describe("a session still where its agent no longer runs", () => {
+void describe("a session still where its agent no longer runs", () => {
   const box = { ...laptop, id: "r3", name: "githost", kind: "container" };
   const still = (
     choice: Place.Choice,
@@ -530,7 +530,7 @@ describe("a session still where its agent no longer runs", () => {
     stillThere(choice, { runner, asleep }, [studio, laptop, box], [wren]);
   const inThem = { place: "codespaces", runner: null } as const;
 
-  it("asleep on a laptop, still wakes there once codespaces are chosen", () => {
+  void it("asleep on a laptop, still wakes there once codespaces are chosen", () => {
     assert.equal(
       still(inThem, "r2"),
       "It's asleep on laptop, and still wakes there. To move it, stop it, then start it again.",
@@ -542,7 +542,7 @@ describe("a session still where its agent no longer runs", () => {
     assert.match(still(inThem, "r3") ?? "", /^It's asleep on githost,/);
   });
 
-  it("says nothing where it's within the choice", () => {
+  void it("says nothing where it's within the choice", () => {
     assert.equal(still(inThem, "cs1"), null);
     assert.equal(still({ place: "computer", runner: null }, "r2"), null);
     assert.equal(still({ place: "computer", runner: "r2" }, "r2"), null);
@@ -553,7 +553,7 @@ describe("a session still where its agent no longer runs", () => {
     );
   });
 
-  it("names a codespace, and another computer than the one chosen", () => {
+  void it("names a codespace, and another computer than the one chosen", () => {
     assert.match(
       still({ place: "githost", runner: null }, "cs1") ?? "",
       /^It's asleep in wren,/,
@@ -564,7 +564,7 @@ describe("a session still where its agent no longer runs", () => {
     );
   });
 
-  it("says nothing of a runner the viewer isn't shown", () => {
+  void it("says nothing of a runner the viewer isn't shown", () => {
     assert.equal(still(inThem, "r9"), null);
   });
 });
