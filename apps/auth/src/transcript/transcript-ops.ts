@@ -142,6 +142,8 @@ type Appending = {
   readonly earlier: boolean | undefined;
   /** The pictures looked at there may go too. */
   readonly pictures: boolean | undefined;
+  /** What subagents started there do may go too. */
+  readonly subagents: boolean | undefined;
   readonly yes: string | undefined;
 };
 
@@ -171,7 +173,13 @@ async function appendersSession(
     row.runnerOwnerId !== claims.owner
   )
     return "no-session";
-  return { row, earlier: undefined, pictures: undefined, yes: undefined };
+  return {
+    row,
+    earlier: undefined,
+    pictures: undefined,
+    subagents: undefined,
+    yes: undefined,
+  };
 }
 
 /**
@@ -216,6 +224,7 @@ async function machinesSession(
         row: kept,
         earlier: answer.earlier,
         pictures: answer.pictures,
+        subagents: answer.subagents,
         yes: answer.yes,
       };
 }
@@ -311,6 +320,7 @@ async function checkTranscript(
         ok: true,
         earlier: appending.earlier,
         pictures: appending.pictures,
+        subagents: appending.subagents,
         yes: appending.yes,
       }
     : c;
@@ -736,10 +746,20 @@ const noSubagent = (yet = false): HttpError =>
       : "What that subagent did isn't kept",
   });
 
+/** `yours`: the reader is the person whose yes it is. */
+const notChosen = (yours: boolean): HttpError =>
+  new HttpError({
+    status: 404,
+    type: yours ? Session.SUBAGENT_YOURS : Session.SUBAGENT_NOT_CHOSEN,
+    message:
+      "What that subagent did stayed on the computer it ran on, as its person hasn't said it may come to githost",
+  });
+
 /**
  * PUT /transcripts/:session/subagents/:call: what a subagent did (githost/githost#612), from its session's
  * runner, in place of what was there under the call that started it. What's stored of it is what's
- * stored of the session's own conversation (transcript-leaks.ts).
+ * stored of the session's own conversation (transcript-leaks.ts). A session on a person's own computer
+ * sends its own, only while its person's yes covers subagents, and naming that yes.
  */
 async function putSubagent(
   access: Account.ContextAccess,
@@ -747,11 +767,18 @@ async function putSubagent(
   callId: string,
   state: Session.SubagentState,
   bytes: Uint8Array,
+  yes: string | undefined,
   now: number,
 ): Promise<Session.SubagentTaken> {
   const appending = await appendersSession(access, session);
   if (typeof appending === "string") return { refused: appending };
   const { row } = appending;
+  if (Machine.onMachine(row.runner)) {
+    if (appending.subagents !== true) return { refused: "not-chosen" };
+    // Sent under a yes they've since taken back, subagents included (githost/githost#657).
+    if (yes === undefined || yes !== appending.yes)
+      return { refused: "changed" };
+  }
   const { context } = access;
   const ref = { accountId: context.entity.accountId, session };
   const refusal = (): Session.SubagentTaken | undefined => {
@@ -816,11 +843,18 @@ async function readSubagent(
       accountId: ref.accountId,
       id: session,
     });
-    // As its session sleeps or ends, its runner sends what there is: what isn't here then isn't coming. A person's
-    // own computer sends none.
+    // A person's own computer sends none unless they've said so (githost/githost#612).
+    if (
+      MachineSql.selectSubagentsGo(context.sql, ref.accountId, session) ===
+      false
+    )
+      throw notChosen(
+        AccountOps.principalOf(access)?.id === askedOf(context, session),
+      );
+    // As its session sleeps or ends, its runner, or the plugin there, sends what there is: what isn't here then
+    // isn't coming.
     throw noSubagent(
       row?.state === "running" &&
-        !Machine.onMachine(row.runner) &&
         SubagentsSql.count(context.sql, ref) < Transcript.MAX_SUBAGENTS,
     );
   }

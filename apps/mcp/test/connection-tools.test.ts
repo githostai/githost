@@ -37,6 +37,7 @@ describe("what a person's connection can call", () => {
     expect(others.map((t) => t.name).toSorted()).toEqual(
       [
         "append_picture",
+        "append_subagent",
         "append_transcript",
         "ask_for_key",
         "begin_session",
@@ -244,6 +245,52 @@ describe("what a person's connection says of stopping, in their words", () => {
     });
     expect(signIn).toContain("Nobody is signed in to Claude in harbor,");
     expect(signIn).toContain("their codespace cove");
+    // Where nobody is signed in to Claude, or that isn't known until it's up, the first answer says where to.
+    const theirs = (signedIn: boolean | null, asleep: boolean) => ({
+      on: {
+        kind: "codespace",
+        name: "harbor",
+        codespace: { name: "harbor-1-x2", asleep, signedIn },
+        others: [],
+      },
+    });
+    const page = "/codespaces/harbor-1-x2";
+    for (const [more, asleep] of [
+      [{ waits: "offline" }, true],
+      [{}, true],
+      [{}, false],
+      [{ waits: "sign-in" }, false],
+    ] as const) {
+      const none = await started("starting", {
+        ...more,
+        ...theirs(false, asleep),
+      });
+      expect(none).toContain("waits until they sign in there");
+      expect(none).toContain("Nobody is signed in to Claude in harbor,");
+      expect(none).toContain(page);
+      expect(none).not.toContain("ten minutes");
+    }
+    for (const last of [true, null]) {
+      const waking = await started("starting", {
+        waits: "offline",
+        ...theirs(last, true),
+      });
+      expect(waking).toContain("Waking harbor. It starts by itself then.");
+      expect(waking).toContain("only once it's up");
+      expect(waking).toContain(page);
+    }
+    // Up, and it has never said: a new one, likely.
+    const unsaid = await started("starting", theirs(null, false));
+    expect(unsaid).toContain("starting in their codespace harbor");
+    expect(unsaid).toContain(page);
+    expect(unsaid).not.toMatch(/Waking|as the Claude signed in there/);
+    // Full too, it says what they have to do and not only that it's full.
+    expect(
+      await started("starting", { waits: "full", ...theirs(false, false) }),
+    ).toContain("Nobody is signed in to Claude in harbor,");
+    expect(await started("starting", theirs(true, false))).toContain(
+      "as the Claude signed in there",
+    );
     // They may have chosen their codespaces and nowhere else.
     expect(signIn).not.toContain("githost's own container");
     expect(signIn).not.toContain("as the Claude signed in there");

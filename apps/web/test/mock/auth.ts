@@ -155,7 +155,7 @@ function ownCodespaces(
   });
   const folders = {
     folders: [
-      left("ada/drafter", {
+      left("ada/old-scribe", {
         loose: {
           files: 4,
           named: ["notes.md", "plan.md", "totals.csv"],
@@ -374,7 +374,7 @@ async function codespacePress(
 ): Promise<Response | undefined> {
   if (!path.startsWith("/codespaces") || path === "/codespaces/claim")
     return undefined;
-  // A retired agent's folder deleted: indexer's goes, and something in drafter's changed since she looked.
+  // A retired agent's folder deleted: indexer's goes, and something in old-scribe's changed since she looked.
   if (/^\/codespaces\/[^/]+\/machine\/clear$/.test(path))
     return new URL(request.url).searchParams.get("retired") === "ada/indexer"
       ? json(JSON.stringify({ bytes: 1_800_000_000 }))
@@ -666,6 +666,7 @@ export class AccountDomain {
         answer === "githost" || answer === "machine" ? answer : null;
       builderEarlier = answer === "githost" && body["earlier"] === true;
       builderPictures = answer === "githost" && body["pictures"] === true;
+      builderSubagents = answer === "githost" && body["subagents"] === true;
       return json(JSON.stringify(builderOnLaptop()));
     }
     // Whether builder-1 starts agents, as ada reads it: on Sonnet 5.5 and Haiku 5.5, up to high effort
@@ -1043,6 +1044,7 @@ function planRoutes(
 let builderChoice: "githost" | "machine" | null = null;
 let builderEarlier = false;
 let builderPictures = false;
+let builderSubagents = false;
 /** Whether the wrong words were just typed for the computer that answered a code. */
 let joinEnded = false;
 const builderOnLaptop = () => ({
@@ -1052,6 +1054,7 @@ const builderOnLaptop = () => ({
   choice: builderChoice,
   earlier: builderEarlier,
   pictures: builderPictures,
+  subagents: builderSubagents,
 });
 
 /** A JSON value as an object's fields; anything else, none. */
@@ -1074,21 +1077,30 @@ async function runnerRoutes(
     answer: "unasked",
     earlier: false,
     pictures: false,
+    subagents: false,
     askedAt: 1,
     answeredAt: null,
   };
-  // And one she said yes for before the question named pictures (githost#764).
+  // One she said yes for before the question named pictures (githost#764), and one before it named
+  // subagents (githost#612).
   const desktop = {
     machineId: "desktop-0001",
     name: "Ada's desktop",
     answer: "githost",
     earlier: true,
     pictures: false,
+    subagents: false,
     askedAt: 1,
     answeredAt: 2,
   };
+  const studio = {
+    ...desktop,
+    machineId: "studio-0001",
+    name: "Ada's studio",
+    pictures: true,
+  };
   if (at.name === "a101" && method === "GET" && path === "/machines")
-    return json(JSON.stringify({ machines: [laptop, desktop] }));
+    return json(JSON.stringify({ machines: [laptop, desktop, studio] }));
   if (
     at.name === "a101" &&
     method === "PUT" &&

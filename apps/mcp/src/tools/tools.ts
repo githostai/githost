@@ -38,6 +38,7 @@ import { answerGoal, goalDone, setBio, setGoal } from "./goal-tools.ts";
 import { reportUsage, session, whoami } from "./session-tools.ts";
 import {
   appendPicture,
+  appendSubagent,
   appendTranscript,
   beginSession,
   comeBack,
@@ -160,6 +161,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   endSession,
   appendTranscript,
   appendPicture,
+  appendSubagent,
   turnEnd,
   turnRest,
 ];
@@ -204,6 +206,7 @@ const AGENT_ONLY: ReadonlySet<Tool> = new Set([
   endSession,
   appendTranscript,
   appendPicture,
+  appendSubagent,
   turnEnd,
   turnRest,
   takeDelivery,
