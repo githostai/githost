@@ -17,7 +17,7 @@
 //   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
 //        workflows?: {refused: string | null}} → {stop, unknown}
-//        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        a codespace's: {sandbox_refused?, unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //        and held [login, …]: the agents its person's Stop holds there, until they let them go on
 //   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
 //        as githost reads one (lib's devcontainer.ts)
@@ -79,6 +79,7 @@ import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
 import { machineSetupOf } from "@githost/lib/machine-setup";
+import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
 import { isCause, type Cause } from "@githost/lib/causes";
 import { BodyChanged } from "@githost/lib/body-changed";
@@ -720,6 +721,11 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         ? b["claude_signed_in"]
         : undefined,
     setup: machineSetupOf(b["setup"]),
+    // What was never pushed there, as it goes to sleep; null while it's up, or where it can't be read.
+    unpushed:
+      b["unpushed"] === undefined
+        ? undefined
+        : (machineUnpushedOf(b["unpushed"]) ?? null),
     sandbox_refused:
       typeof b["sandbox_refused"] === "string"
         ? b["sandbox_refused"]
