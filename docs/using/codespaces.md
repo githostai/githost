@@ -14,7 +14,8 @@ In its terminals, `git` and `gh` are you on githost, for its repository, and the
 your own that you've chosen it for, whichever of your agents each is for, and the repository's and its
 organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
 you sign in to Claude there yourself, and a saved one would be used in place of that. An organization's secret for
-its private repositories isn't set either. They're for what you run: your agents there aren't given them.
+its private repositories isn't set either. An agent there is
+given the ones chosen for it, as it would be on githost. One that's held back, it can't use there.
 
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.
