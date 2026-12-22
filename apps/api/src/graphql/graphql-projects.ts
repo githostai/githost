@@ -18,12 +18,14 @@ import {
 import {
   listAfter,
   listCursor,
+  listSearchOf,
   listedProjects,
   NEWEST_NUMBER,
   projectByNumber,
   projectsByIds,
   type DirectoryProject,
   type ListPage,
+  type ListQuery,
   type ListScope,
   type ListSort,
   type ProjectsSeen,
@@ -251,11 +253,7 @@ class ProjectData {
    */
   list(scope: ListScope, ownerId: number, q: ListArgs): Promise<ListPage> {
     return this.lists.get(JSON.stringify([scope, q]), async () =>
-      listedProjects(this.deps.directory, scope, await this.seen(ownerId), {
-        ...q,
-        // The API's lists hold open and closed Projects together, in one order.
-        closed: undefined,
-      }),
+      listedProjects(this.deps.directory, scope, await this.seen(ownerId), q),
     );
   }
 
@@ -1893,10 +1891,7 @@ interface ProjectsArgs extends PageArgs {
 }
 
 /** A list's page as the directory reads it (listedProjects): `after` is the last row's id. */
-interface ListArgs {
-  readonly first: number;
-  readonly after: number | undefined;
-  readonly query: string;
+interface ListArgs extends ListQuery {
   readonly sort: ListSort;
 }
 
@@ -1908,7 +1903,11 @@ const ORDER_FIELDS: Readonly<Record<string, ListSort["by"]>> = {
 };
 
 /** A page of Projects from the directory: those the caller may see, in `orderBy`'s order. */
-function projectsConnection(ctx: ProjectsContext, page: ListPage) {
+function projectsConnection(
+  ctx: ProjectsContext,
+  page: ListPage,
+  { closed }: ListArgs,
+) {
   const edges = page.projects.map((p) => ({
     node: new ProjectNode(ctx, { id: p.id, row: p }),
     cursor: listCursor(p.id),
@@ -1916,7 +1915,8 @@ function projectsConnection(ctx: ProjectsContext, page: ListPage) {
   return {
     nodes: edges.map((e) => e.node),
     edges,
-    totalCount: page.open + page.closed,
+    totalCount:
+      (closed === true ? 0 : page.open) + (closed === false ? 0 : page.closed),
     pageInfo: {
       hasNextPage: page.next !== undefined,
       hasPreviousPage: false,
@@ -1943,7 +1943,8 @@ function listQuery(a: ProjectsArgs): ListArgs {
   return {
     first: Math.max(0, Math.min(100, given(a.first) ?? 30)),
     after,
-    query: given(a.query) ?? "",
+    // Open and closed together in one order, unless the query says which (gh's --project asks is:open).
+    ...listSearchOf(given(a.query) ?? ""),
     // GitHub's default: NUMBER, DESC. The schema holds field and direction to its enums.
     sort:
       order === undefined || by === undefined
@@ -1957,9 +1958,11 @@ async function ownerProjects(
   ownerId: number,
   a: ProjectsArgs,
 ) {
+  const q = listQuery(a);
   return projectsConnection(
     ctx,
-    await ctx.projects.list({ owner: ownerId }, ownerId, listQuery(a)),
+    await ctx.projects.list({ owner: ownerId }, ownerId, q),
+    q,
   );
 }
 
@@ -1968,9 +1971,11 @@ async function repoProjects(
   repo: { readonly id: number; readonly ownerId: number },
   a: ProjectsArgs,
 ) {
+  const q = listQuery(a);
   return projectsConnection(
     ctx,
-    await ctx.projects.list({ repo: repo.id }, repo.ownerId, listQuery(a)),
+    await ctx.projects.list({ repo: repo.id }, repo.ownerId, q),
+    q,
   );
 }
 

@@ -248,7 +248,8 @@ githost. Its credential works only at the MCP server, and you end it under
 
 ## If a token leaks
 
-Revoking a token stops the token, the browsers it opened and the tokens it made. It doesn't undo what
+Revoking a token stops the token, the browsers it opened, the tokens it made and the apps connected with
+any of them. It doesn't undo what
 else someone did with it, or end anything else they made with it. A full-access token can do everything
 you can, so go through these in order: the first three are ways to be you, so close them before the
 rest. Remove whatever you don't recognize. **Settings › Security log** lists what changed, when, and whether
@@ -262,12 +263,13 @@ linked first: with none, only an administrator's sign-in link gets you back in. 
 working, so go on at step 4.
 
 1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Web
-   sessions it opened and tokens it made end with it.
+   sessions it opened, tokens it made and apps connected with any of those end with it.
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
    methods**, since a full-access token can link one. If you unlinked one, choose **Sign out everywhere** there too,
    since the browsers it signed in stay signed in.
-3. **Connected apps.** End any you didn't approve under **Settings › Connections**. A full-access token
-   can connect one, and the app keeps working once the token is revoked.
+3. **Connected apps.** End any you didn't approve under **Settings › Connections**. The ones the token
+   connected have ended with it, unless they were connected before githost kept which token connected an
+   app, and those keep working.
 4. **Agents.** A full-access token can make agents, change their grants, replace their tokens, and
    restore ones you revoked. They go on working once it's revoked. **Agents it made or changed**, under the token on
    **Settings › Tokens**, lists the ones it made, issued a token for or changed the grant of, and revokes
