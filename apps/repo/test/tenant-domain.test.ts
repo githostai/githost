@@ -33,7 +33,15 @@ import type {
   SqlStorageValue,
 } from "@cloudflare/workers-types";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import type { IssuerName, Principal } from "@githost/lib/claims";
 import { AGENT_IDS, BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
@@ -1730,10 +1738,10 @@ describe("membership", () => {
       expect(await changeRole([A.person])).toBe(403);
     }
     // Taken out of the organization, it's outside, though its role and people would allow it: what it
-    // held here went with its row, and it's answered as anyone outside is (githost#609).
+    // held here went with its row, and it isn't an owner (githost#609).
     await give("admin");
     await ok(t(), "DELETE", at(A.orgAgent), as("person"));
-    expect(await changeRole([A.person])).toBe(404);
+    expect(await changeRole([A.person])).toBe(403);
   });
 
   it("grants, reads and withdraws a team's access by its slug, as GitHub's paths name it", async () => {
@@ -2227,6 +2235,8 @@ describe("membership", () => {
     await ok(t(), "PUT", own, as("person"), { role: "member" });
     expect((await told()).length).toBe(count);
     await ok(t(), "DELETE", own, as("person"));
+    // As the world was.
+    await env.directory.prepare("DELETE FROM id_blocks").run();
   });
 
   it("refuses to invite an agent to the org, since only a person's seal could accept", async () => {
@@ -2704,8 +2714,8 @@ describe("usage notices", () => {
     expect((await asked("org", as("member"), 1)).status).toBe(403);
     for (const [tenant, who, status] of [
       ["person", "agent", 403],
-      // Not a member, so there's nothing here for it to see.
-      ["org", "agent", 404],
+      // No member itself, though its person is: told what it takes, as they'd be.
+      ["org", "agent", 403],
       ["org", "orgAgent", 403],
     ] as const)
       expect([who, (await asked(tenant, as(who), null)).status]).toEqual([
@@ -6365,7 +6375,14 @@ describe("roles for an Inbox's settle", () => {
 });
 
 describe("an agent reading an org's people (#64)", () => {
-  beforeEach(buildWorld);
+  beforeEach(async () => {
+    await buildWorld();
+    await ownedBy(A.agent, A.person);
+  });
+  // As the world was.
+  afterEach(async () => {
+    await env.directory.prepare("DELETE FROM id_blocks").run();
+  });
   const t = (): string => tenantName("org");
   /** Not a member by a row of its own, whether or not the world made it one. */
   const notAMember = async (id: number) => {
@@ -6479,13 +6496,29 @@ describe("an agent reading an org's people (#64)", () => {
 
   it("lets in the agents below a member agent, while it is one and their person is, on a token for every repository", async () => {
     await notAMember(A.agent);
-    const helper = async (over: Partial<Principal> = {}): Promise<number> => {
+    const HELPER = 2 ** 41 + 77;
+    await deliver(tenantName("person"), { kind: "account", id: HELPER }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: HELPER,
+        login: "helper",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "helper",
+      },
+      standingEvent(2, HELPER, 0),
+    ]);
+    /** 200, or the refusal's type. */
+    const helper = async (over: Partial<Principal> = {}): Promise<unknown> => {
       const seal = await testSeal({
         iss: "auth",
         key: TEST_KEYS.authPrivate,
         sub: {
           ...principal("agent"),
-          id: 2 ** 41 + 77,
+          id: HELPER,
+          grantVersion: 0,
           login: "helper",
           // Another agent between them, which is no member: only one above need be.
           chain: [2 ** 41 + 76, A.agent, A.person],
@@ -6496,17 +6529,16 @@ describe("an agent reading an org's people (#64)", () => {
         "https://tenant.local/reach/members",
         { headers: { Authorization: "Bearer " + seal } },
       );
-      await res.text();
-      return res.status;
+      const body: unknown = await res.json();
+      return res.status === 200 ? 200 : field(body, "type");
     };
-    expect(await helper()).toBe(403);
+    expect(await helper()).toBe("members-only");
     await ok(t(), "PUT", "/reach/members/" + String(A.agent), as("person"), {
       role: "member",
     });
     expect(await helper()).toBe(200);
     // Every person it answers to is a member.
-    expect(await helper({ chain: [A.agent, A.stranger] })).toBe(404);
-    expect(await helper({ owner: A.stranger })).toBe(404);
+    expect(await helper({ chain: [A.agent, A.stranger] })).toBe("not-found");
     // On a token for some repositories it stays a stranger.
     expect(
       await helper({
@@ -6520,9 +6552,9 @@ describe("an agent reading an org's people (#64)", () => {
           agentsOrg: null,
         },
       }),
-    ).toBe(404);
+    ).toBe("not-found");
     await ok(t(), "DELETE", "/reach/members/" + String(A.agent), as("person"));
-    expect(await helper()).toBe(403);
+    expect(await helper()).toBe("members-only");
   });
 });
 
@@ -16581,15 +16613,14 @@ describe("the feed and reviews, as a reader sees them", () => {
       as("person"),
       { role: "read", refs: null, paths: null },
     );
-    // The whole feed stays those inside's: it doesn't read every repository (and this 404
-    // is what MCP's `agents` read as no session known, for every agent).
+    // The whole feed stays those inside's: it doesn't read every repository, and hears what would let it.
     const feed = await call(
       org,
       "GET",
       "/feed/agents?ids=" + String(A.orgAgent),
       narrowed,
     );
-    expect(feed.status).toBe(404);
+    expect(feed.status).toBe(403);
     await feed.text();
     const asked = await call(
       org,
@@ -18146,7 +18177,7 @@ describe("a person's agent in their organization, on its own seal", () => {
     ]);
     await ok(org, "PUT", "/reach/base", as("person"), { base: "read" });
     // Its person is a member and it isn't one: a collaborator, given nothing yet.
-    expect([await status(people), await status(repo)]).toEqual([404, 404]);
+    expect([await status(people), await status(repo)]).toEqual([403, 404]);
     // A member reads who's here (#64). It gives an agent no repository; being given one does.
     await ok(org, "PUT", member(mine), as("person"), { role: "member" });
     expect([await status(people), await status(repo)]).toEqual([200, 404]);

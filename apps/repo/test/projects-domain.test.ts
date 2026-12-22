@@ -1027,15 +1027,40 @@ describe("a Project", () => {
 
   it("tells an agent an owner could make a member so, of a Project the organization's members see, and of no other", async () => {
     const AGENT = 2 ** 40 + 4811;
+    await fromAuth(OWNER, "/replication/deliver", "replication", {
+      stream: { kind: "account", id: AGENT },
+      events: [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 0,
+          accountId: AGENT,
+          login: "scout",
+          kind: "Bot",
+          ownerId: OWNER,
+          name: "",
+        },
+        {
+          type: "account/standing",
+          seq: 2,
+          at: 0,
+          accountId: AGENT,
+          version: 0,
+          state: "live",
+          stopped: null,
+          given: null,
+        },
+      ],
+    });
     const seal = await testSeal({
       iss: "auth",
       key: TEST_KEYS.authPrivate,
       sub: {
         kind: "agent",
         id: AGENT,
-        login: "p4802/scout",
-        owner: MEMBER,
-        chain: [MEMBER],
+        login: "p4801/scout",
+        owner: OWNER,
+        chain: [OWNER],
         token: null,
         session: null,
         credential: { kind: "signed-in" },
@@ -1049,14 +1074,13 @@ describe("a Project", () => {
     };
     const [status, body] = await read(seal);
     expect(status).toBe(403);
-    expect(body).toContain("can make p4802/scout a member");
+    expect(body).toContain("can make p4801/scout a member");
     expect((await read(await sealOf(STRANGER)))[0]).toBe(404);
     // Kept from the members too, it isn't there for their agents either.
-    await runInDurableObject(
-      projectOf(p.id),
-      (_o, state: DurableObjectState) => {
-        state.storage.sql.exec("UPDATE project SET base_role = 'none'");
-      },
+    await ok(
+      call(projectOf(p.id), await sealOf(OWNER), "PUT", "/base-role", {
+        role: "none",
+      }),
     );
     expect((await read(seal))[0]).toBe(404);
   });
