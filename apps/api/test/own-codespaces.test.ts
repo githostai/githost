@@ -65,6 +65,7 @@ function listed(later: boolean) {
 function world(
   made: object = VAL,
   acted: { done: true } | { done: false; why: string } = { done: true },
+  directoryDown?: (sent: readonly Sent[]) => boolean,
 ) {
   const account = (s: Sent): Answer | undefined => {
     if (s.method === "GET" && s.path.startsWith("/codespaces?")) {
@@ -97,7 +98,7 @@ function world(
     s.method === "GET" && s.path === "/"
       ? { status: 200, body: REPO_VIEW }
       : undefined;
-  return fakeWorld({ account, repo });
+  return fakeWorld({ account, repo, directoryDown });
 }
 
 const codespaceCalls = (w: ReturnType<typeof fakeWorld>) =>
@@ -150,6 +151,22 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
       standingBy: false,
       key: null,
     });
+  });
+
+  it("makes none when its person can't be named, rather than one they aren't told of (githost#858)", async () => {
+    // The names are the one batch: the repository is found by a query of its own.
+    const w = world(
+      VAL,
+      { done: true },
+      (sent) => sent.at(-1)?.method === "BATCH",
+    );
+    const answer = await call(w, "POST", "/api/v3/user/codespaces", {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: { repository_id: 501 },
+    });
+    expect(answer.status).toBe(500);
+    expect(w.sent.filter((s) => s.method === "BATCH")).toHaveLength(1);
+    expect(codespaceCalls(w)).toEqual([]);
   });
 
   it("makes one on a repository by its path, and leaves whether its setup runs to the Account", async () => {
