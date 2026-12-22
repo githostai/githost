@@ -57,7 +57,12 @@ async function onAccount(
 
 const capped = (
   store: RateLimitMemory.Store,
-  caps: { core?: number; writesPerMinute?: number; writesPerHour?: number },
+  caps: {
+    core?: number;
+    web?: number;
+    writesPerMinute?: number;
+    writesPerHour?: number;
+  },
 ) =>
   RateLimitOps.setCaps(
     store,
@@ -66,6 +71,7 @@ const capped = (
       caps: {
         core: caps.core ?? null,
         graphql: null,
+        web: caps.web ?? null,
         writesPerMinute: caps.writesPerMinute ?? null,
         writesPerHour: caps.writesPerHour ?? null,
       },
@@ -143,6 +149,23 @@ describe("rate limits as time passes", () => {
       ]);
       expect(charge(1000, { resource: "web" }).refused).toBe("primary");
       expect(charge(1000).refused).toBeNull();
+    });
+  });
+
+  it("opens pages again at once when an administrator raises the limit on them", async () => {
+    await onAccount((charge, store) => {
+      charge(0, { resource: "web", cost: RateLimitOps.LIMITS.web });
+      expect(charge(1000, { resource: "web" }).refused).toBe("primary");
+      capped(store, { web: 20_000 });
+      const next = charge(2000, { resource: "web" });
+      expect([next.refused, next.web.limit, next.web.remaining]).toEqual([
+        null,
+        20_000,
+        17_999,
+      ]);
+      // Kept in its row, so it holds once the object wakes again.
+      const woken = { sql: store.sql, rate: RateLimitMemory.empty() };
+      expect(RateLimitOps.capsOf(woken, ACCOUNT)?.web).toBe(20_000);
     });
   });
 });
