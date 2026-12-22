@@ -43,6 +43,8 @@ export interface AgentState {
    * nothing moves it by itself, so it goes on when the computer is back (githost#237).
    */
   readonly lost?: Session.Lost;
+  /** Its person stopped githost-runner on its computer while it worked: it waits there, unless a press starts it elsewhere. */
+  readonly stoppedThere?: true;
 }
 
 /** Between turns: done for now, or waiting for something it started. */
@@ -372,6 +374,7 @@ export function agentState(f: AgentStateFacts): AgentState {
         ).goesOn,
         session: compact.session,
         next: "none",
+        ...(newest.asleepWhy === null ? {} : { stoppedThere: true as const }),
       };
     // Asleep with something against it isn't done for now: its last turn was refused, or it waits
     // on its Claude usage. Why is its session's to say, as its session page does.

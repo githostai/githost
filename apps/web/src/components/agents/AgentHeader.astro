@@ -281,6 +281,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {/* Its computer offline, there's nothing there to wake: the press starts it somewhere else. */}
           {state.lost !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Move it now</Button>
+            : state.stoppedThere === true
+            ? <Button type="submit" name="action" value="move" icon="play">Start it elsewhere</Button>
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
         </form>
       )}

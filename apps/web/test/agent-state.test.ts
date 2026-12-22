@@ -120,6 +120,9 @@ void test("asleep on a computer that's off, it says so and what starts it again,
     detail: "laptop was stopped by its person",
   };
   assert.equal(on(stopped, false).label, "Asleep: laptop is off");
+  // The press beside it starts it elsewhere; there's nothing to move where nothing was under way.
+  assert.equal(on(stopped, false).stoppedThere, true);
+  assert.equal(off.stoppedThere, undefined);
   // On, it's done for now; gone without a word is its own case (githost#237).
   assert.equal(on(null, true).state, "done");
   assert.equal(

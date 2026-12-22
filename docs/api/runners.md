@@ -349,9 +349,11 @@ chose](#choose-where-an-agent-runs). On its owner's computers, it goes to the on
 conversation is on, unless that one is offline and another the starter may use is online with room. An agent
 asleep because its computer went offline waits 15 minutes for it first: a start that names nowhere is
 answered with that session and `waits` `offline`, one that brings a `goal` or a `message` is refused 409
-`waits-for-computer`, and one that names a `runner` starts there at once. With `"wait": false` it doesn't wait either: it
-starts now wherever else it may, or answers 409 `waits-for-computer` where that's nowhere. The agent's list of sessions says so meanwhile, in
-`lost`: the `computer`, `since` when it's offline, and `moves_at`, null while nothing has woken the agent. Failing
+`waits-for-computer`, and one that names a `runner` starts there at once. The agent's list of sessions says so meanwhile, in
+`lost`: the `computer`, `since` when it's offline, and `moves_at`, null while nothing has woken the agent. An agent
+asleep because its person stopped `githost-runner` waits for that computer however long it takes, unless a start
+names another `runner`. A start with `"wait": false` waits for neither: it goes now wherever else the agent may run,
+or is refused 409 `waits-for-computer` where that's nowhere. Failing
 those, a helper started by an agent running on one of them starts beside it while that computer is online and
 has room; otherwise githost picks an online one (its githost-runner is connected, or called in
 the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
