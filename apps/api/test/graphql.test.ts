@@ -1688,6 +1688,104 @@ describe("POST /api/graphql", () => {
     });
   });
 
+  it("says who reacted and whether the reader did, a page of comments in one read (githost#614)", async () => {
+    const hearts = (n: number): Issues.ReactionCounts => ({
+      total: n,
+      counts: { ...COMMENT.reactions.counts, heart: n },
+    });
+    const asked: string[] = [];
+    const w = fakeWorld({
+      repo: (s) => {
+        const path = s.path.split("?")[0];
+        if (s.method !== "GET") return graphqlRepo(s);
+        if (path === "/issues/1")
+          return { status: 200, body: { ...ISSUE, reactions: hearts(3) } };
+        if (path === "/issues/1/comments")
+          return {
+            status: 200,
+            body: {
+              items: [
+                { ...COMMENT, commentId: 1, reactions: hearts(1) },
+                { ...COMMENT, commentId: 2, reactions: hearts(1) },
+                { ...COMMENT, commentId: 3, reactions: hearts(0) },
+              ],
+              next: null,
+            } satisfies Repo.Page<Issues.CommentVal>,
+          };
+        if (path !== "/issues/reactors") return graphqlRepo(s);
+        asked.push(new URL("http://x" + s.path).search);
+        const people = [{ account: 101, at: 1_700_000_000_000 }];
+        return {
+          status: 200,
+          body: {
+            items: [
+              { subject: "issue", subjectId: 1, content: "heart", people },
+              {
+                subject: "issue-comment",
+                subjectId: 2,
+                content: "heart",
+                people,
+              },
+            ],
+            mine: [
+              { subject: "issue-comment", subjectId: 2, content: "heart" },
+            ],
+          } satisfies Issues.Reactors,
+        };
+      },
+      project: graphqlProject,
+      tenant: graphqlTenant,
+    });
+    const r = await gql(
+      w,
+      "query($o:String!,$n:String!){ repository(owner:$o,name:$n){ issue(number:1){ " +
+        "reactionGroups{ content users(first:1){ totalCount nodes{ login } } reactors(first:2){ edges{ reactedAt node{ ... on User{ login } } } pageInfo{ hasNextPage } } } " +
+        "comments(first:10){ nodes{ reactionGroups{ content viewerHasReacted } } } } } }",
+      { o: "acceptance", n: "pin" },
+    );
+    bounded(r);
+    const { data, errors } = answerOf(r) as {
+      data: {
+        repository: {
+          issue: {
+            reactionGroups: { content: string }[];
+            comments: {
+              nodes: {
+                reactionGroups: {
+                  content: string;
+                  viewerHasReacted: boolean;
+                }[];
+              }[];
+            };
+          };
+        };
+      };
+      errors: unknown[];
+    };
+    expect(errors).toEqual([]);
+    const { issue } = data.repository;
+    expect(issue.reactionGroups.find((g) => g.content === "HEART")).toEqual({
+      content: "HEART",
+      users: { totalCount: 3, nodes: [{ login: "mona" }] },
+      reactors: {
+        edges: [{ reactedAt: "2023-11-14T22:13:20Z", node: { login: "mona" } }],
+        pageInfo: { hasNextPage: true },
+      },
+    });
+    expect(
+      issue.comments.nodes.map((c) =>
+        c.reactionGroups.flatMap((g) =>
+          g.viewerHasReacted ? [g.content] : [],
+        ),
+      ),
+    ).toEqual([[], ["HEART"], []]);
+    // The issue's own, and its comments' together: the one no one reacted to isn't asked about.
+    expect(asked.toSorted()).toEqual([
+      "?comments=1%2C2&most=1",
+      "?issues=1&most=2",
+    ]);
+  });
+
   it("answers an assignee's databaseId as GraphQL's Int, null for an agent's id past it (gh issue view)", async () => {
     // mona/scout, an agent made before ids were kept under 2^31: its id fails Int, so it answers null
     // and the rest of the answer stands, instead of the whole query failing as gh saw it.
@@ -3167,6 +3265,17 @@ describe("POST /api/graphql refuses before any call", () => {
       '{ repository(owner:"o",name:"r"){ issues(first:5){ nodes{ userContentEdits(first:5){ totalCount } } } } }',
     );
     expect(JSON.stringify(r.body)).toContain("RESOURCE_LIMITS_EXCEEDED");
+  });
+
+  it("more people behind a reaction than one read names, or a page past the first (githost#614)", async () => {
+    const many = await refusedBeforeCalls(
+      '{ repository(owner:"o",name:"r"){ issue(number:1){ comments(first:100){ nodes{ reactionGroups{ reactors(first:11){ nodes{ __typename } } } } } } } }',
+    );
+    expect(JSON.stringify(many.body)).toContain("RESOURCE_LIMITS_EXCEEDED");
+    const later = await refusedBeforeCalls(
+      '{ repository(owner:"o",name:"r"){ issue(number:1){ reactionGroups{ users(first:5, after:"eA"){ nodes{ login } } } } } }',
+    );
+    expect(JSON.stringify(later.body)).toContain("ask with `first` alone");
   });
 
   it("a source under a list, which would grow with the list", async () => {

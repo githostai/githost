@@ -3437,6 +3437,54 @@ function selectOwnReactions(
     .flatMap((row) => Issues.REACTIONS.filter((r) => r === row.content));
 }
 
+/** Which of these issues and comments are shown here, and whether each is a pull request's. */
+function selectReactable(
+  sql: SqlStorage,
+  subject: "issue" | "issue-comment",
+  ids: readonly number[],
+): { readonly id: number; readonly isPull: number }[] {
+  if (ids.length === 0) return [];
+  return sql
+    .exec<{ id: number; isPull: number }>(
+      subject === "issue"
+        ? "SELECT number AS id, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?)) " +
+            "AND number NOT IN (SELECT number FROM issues_hidden)"
+        : "SELECT c.comment_id AS id, i.is_pull AS isPull FROM issue_comments c JOIN issues i ON i.number = c.number " +
+            "WHERE c.comment_id IN (SELECT value FROM json_each(?)) AND c.deleted_at IS NULL " +
+            "AND c.number NOT IN (SELECT number FROM issues_hidden)",
+      JSON.stringify(ids),
+    )
+    .toArray();
+}
+
+/** Who reacted to each of `ids`: every reaction one has, with its first `most` people. */
+function selectReactors(
+  sql: SqlStorage,
+  subject: Issues.ReactionSubject,
+  ids: readonly number[],
+  most: number,
+): Issues.ReactorsVal[] {
+  if (ids.length === 0) return [];
+  return sql
+    .exec<{ id: number; content: string }>(
+      "SELECT subject_id AS id, content FROM reaction_counts WHERE subject_kind = ? " +
+        "AND subject_id IN (SELECT value FROM json_each(?)) AND n > 0",
+      subject,
+      JSON.stringify(ids),
+    )
+    .toArray()
+    .flatMap((row) =>
+      Issues.REACTIONS.filter((r) => r === row.content).map((content) => ({
+        subject,
+        subjectId: row.id,
+        content,
+        people: selectReactions(sql, subject, row.id, most, undefined, {
+          content,
+        }).items.map((r) => ({ account: r.account, at: r.at })),
+      })),
+    );
+}
+
 /** The reactions `account` left on any of `ids`: a page's comments, in one read. */
 function selectReacted(
   sql: SqlStorage,
@@ -4834,6 +4882,8 @@ export {
   selectEventData,
   selectOwnReactions,
   selectReacted,
+  selectReactable,
+  selectReactors,
   selectTimeline,
   selectTimelineWindow,
   selectLabelPicker,

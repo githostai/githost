@@ -1202,6 +1202,27 @@ async function issueTexts(
   ).json<Issues.Texts>();
 }
 
+/** `GET /issues/reactors`: who reacted to each of these issues and comments. */
+async function reactors(
+  access: CollabAccess,
+  repoId: number,
+  ask: Issues.ReactorsAsk,
+): Promise<Issues.Reactors> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/issues/reactors" +
+        query({
+          issues: ask.issues,
+          comments: ask.comments,
+          most: ask.most,
+        }),
+    )
+  ).json<Issues.Reactors>();
+}
+
 /** `GET /issues/versions`: a thing's history, newest first. */
 async function listVersions(
   access: CollabAccess,
@@ -1258,6 +1279,7 @@ export {
   issueTemplates as templates,
   finishedIssues as finished,
   issueTexts as texts,
+  reactors,
   openIssue as open,
   getIssue as get,
   readIssuePage as page,

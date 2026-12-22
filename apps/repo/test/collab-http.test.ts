@@ -593,6 +593,69 @@ describe("issues over HTTP", () => {
   });
 });
 
+describe("who reacted, for a page of issues and comments (githost#614)", () => {
+  it("names the first people behind each reaction and the caller's own, and nothing on what's gone", async () => {
+    const { stub } = await repo("public", fakes(new Map([[MEMBER, "write"]])));
+    const say = async (path: string, body: unknown) =>
+      (await call(stub, OWNER, "POST", path, body)).body;
+    await say("/issues", { title: "One" });
+    await say("/issues", { title: "Two" });
+    const comment = async (on: number) =>
+      (
+        (await say("/issues/" + String(on) + "/comments", {
+          body: "Hello",
+        })) as Issues.CommentVal
+      ).commentId;
+    const kept = await comment(1);
+    const deleted = await comment(1);
+    const hidden = await comment(2);
+    for (const path of [
+      "/issues/1",
+      "/issues/comments/" + String(kept),
+      "/issues/comments/" + String(deleted),
+      "/issues/comments/" + String(hidden),
+    ])
+      for (const who of [OWNER, MEMBER])
+        await call(stub, who, "POST", path + "/reactions", {
+          content: "heart",
+        });
+    await call(stub, MEMBER, "POST", "/issues/1/reactions", {
+      content: "eyes",
+    });
+    await call(stub, OWNER, "DELETE", "/issues/comments/" + String(deleted));
+    await call(stub, OWNER, "DELETE", "/issues/2");
+    const path =
+      "/issues/reactors?issues=1,2&comments=" +
+      [kept, deleted, hidden].join(",");
+    const read = async (who: number | null, most: number) =>
+      (await call(stub, who, "GET", path + "&most=" + String(most)))
+        .body as Issues.Reactors;
+    const all = await read(MEMBER, 10);
+    const told = all.items.map((i) => [
+      i.subject,
+      i.subjectId,
+      i.content,
+      i.people.map((p) => p.account).toSorted((a, b) => a - b),
+    ]);
+    const both = [OWNER, MEMBER].toSorted((a, b) => a - b);
+    expect(told).toHaveLength(3);
+    expect(told).toEqual(
+      expect.arrayContaining([
+        ["issue", 1, "heart", both],
+        ["issue", 1, "eyes", [MEMBER]],
+        ["issue-comment", kept, "heart", both],
+      ]),
+    );
+    expect(all.mine).toHaveLength(3);
+    const one = await read(null, 1);
+    expect(one.items.map((i) => i.people.length)).toEqual([1, 1, 1]);
+    expect(one.mine).toEqual([]);
+    expect((await call(stub, OWNER, "GET", path + "&most=1000")).status).toBe(
+      400,
+    );
+  });
+});
+
 describe("deleting an issue (githost#551)", () => {
   it("takes it out of its owner's search and lists, and a restore puts it back with its text", async () => {
     const base = fakes(new Map());
@@ -4132,6 +4195,12 @@ describe("rows at two sizes, for the routes no suite reaches", () => {
       "GET",
       "/issues/texts?numbers=" +
         Array.from({ length: 100 }, (_, i) => String(i + 1)).join(","),
+    );
+    await at(
+      "GET /issues/reactors",
+      OWNER,
+      "GET",
+      "/issues/reactors?most=10&issues=1&comments=" + String(comment),
     );
     await at(
       "GET /issues/versions",

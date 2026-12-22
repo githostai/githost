@@ -188,6 +188,65 @@ async function textsOf(
   return { texts };
 }
 
+/**
+ * GET /issues/reactors: who reacted to each issue and comment asked for that's here, judged as reading
+ * it is: an issue's by issues:read, a pull request's by pulls:read, each asked only when there's one.
+ * What the caller may not read is left out; a caller who may read none of them is refused.
+ */
+async function reactorsOf(
+  access: Repo.ContextAccess,
+  ask: Issues.ReactorsAsk,
+): Promise<Issues.Reactors> {
+  const { sql } = access.context;
+  const asked = [
+    {
+      subject: "issue" as const,
+      rows: IssuesSql.selectReactable(sql, "issue", ask.issues),
+    },
+    {
+      subject: "issue-comment" as const,
+      rows: IssuesSql.selectReactable(sql, "issue-comment", ask.comments),
+    },
+  ];
+  const all = asked.flatMap((x) => x.rows);
+  const onPulls = all.some((x) => x.isPull !== 0);
+  const actions = [
+    ...(!onPulls || all.some((x) => x.isPull === 0)
+      ? ["issues:read" as const]
+      : []),
+    ...(onPulls ? ["pulls:read" as const] : []),
+  ];
+  const items: Issues.ReactorsVal[] = [];
+  const mine: Issues.Reacted[] = [];
+  let refused: HttpError | undefined;
+  let read = false;
+  for (const action of actions)
+    try {
+      const acting = readerOf(access, await can(access, action));
+      read = true;
+      for (const { subject, rows } of asked) {
+        const ids = rows
+          .filter((x) => (x.isPull !== 0) === (action === "pulls:read"))
+          .map((x) => x.id);
+        items.push(...IssuesSql.selectReactors(sql, subject, ids, ask.most));
+        if (acting !== null)
+          mine.push(
+            ...IssuesSql.selectReacted(
+              sql,
+              subject,
+              ids,
+              acting.actor.accountId,
+            ),
+          );
+      }
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status !== 403) throw e;
+      refused = e;
+    }
+  if (!read && refused !== undefined) throw refused;
+  return { items, mine };
+}
+
 function reactionAnswer(
   acting: Issues.Acting,
   subject: Issues.ReactionSubject,
@@ -1217,6 +1276,9 @@ async function routeIssues(
     }
     case "GET /issues/texts": {
       return json(await textsOf(access, Parse.parseTextNumbers(url)));
+    }
+    case "GET /issues/reactors": {
+      return json(await reactorsOf(access, Parse.parseReactors(url)));
     }
     case "GET /issues/versions": {
       const acting = await writer(access, "issues:read");

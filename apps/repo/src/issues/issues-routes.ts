@@ -870,6 +870,16 @@ const ISSUES_ROUTES: readonly Route[] = [
   {
     aspect: "issues",
     method: "GET",
+    path: "/issues/reactors",
+    accepts: read,
+    subrequests: 2,
+    summary:
+      "Who reacted to each of `issues` and `comments` (comma-separated, at most 100 together): each reaction's first `most` people, at most 1000 for one reaction over all it's asked of, and which are the caller's own: Issues.Reactors, for a page that shows several. Judged as reading each is, an issue's by issues:read (1) and a pull request's by pulls:read (1); one the caller may not read is left out.",
+    rows: { read: 1500, written: 0 },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
     path: "/issues/versions",
     accepts: [principal, COLLAB],
     subrequests: 1,

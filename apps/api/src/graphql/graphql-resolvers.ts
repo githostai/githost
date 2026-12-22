@@ -1558,12 +1558,85 @@ const REACTIONS = [
   ["eyes", "EYES"],
 ] as const;
 
-function reactionGroups(r: Issues.ReactionCounts) {
-  return REACTIONS.map(([k, content]) => ({
-    content,
-    users: { totalCount: r.counts[k] },
-    viewerHasReacted: false,
-  }));
+/** What a reaction is on, for the read of who left it; null for what takes none (a review). */
+interface Reactable {
+  readonly ctx: GraphqlContext;
+  readonly r: GraphqlRepo;
+  readonly subject: "issue" | "issue-comment";
+  readonly id: number;
+  readonly info: GraphQLResolveInfo;
+}
+
+/** A field's place in the query, as the plan charges it: its path without the items' places. */
+function placeOf(info: GraphQLResolveInfo): string {
+  const keys: string[] = [];
+  let at: GraphQLResolveInfo["path"] | undefined = info.path;
+  while (at !== undefined) {
+    if (typeof at.key === "string") keys.unshift(at.key);
+    at = at.prev;
+  }
+  return keys.join("/");
+}
+
+/**
+ * An object's reactions: their counts, which it carries, and who left each and whether the reader
+ * did, read once for every object at this place in the query (`reactors`). One without any reads
+ * nothing.
+ */
+function reactionGroups(c: Issues.ReactionCounts, on: Reactable | null) {
+  const read = (most: number) =>
+    on === null || c.total === 0
+      ? null
+      : on.ctx.data.reactors(on.r, {
+          place: placeOf(on.info),
+          reads: on.ctx.plan.sources.filter((s) => s === "reactors").length,
+          subject: on.subject,
+          id: on.id,
+          most,
+        });
+  return REACTIONS.map(([k, content]) => {
+    const total = c.counts[k];
+    const isThis = (x: Issues.Reacted): boolean =>
+      on !== null &&
+      x.subject === on.subject &&
+      x.subjectId === on.id &&
+      x.content === k;
+    // A count alone reads nothing.
+    const people = (only: "User" | null) => (a: PageArgs) => {
+      const first = givenNumber(a.first) ?? 0;
+      const items = async () => {
+        const got = total === 0 ? null : await read(Math.max(1, first));
+        if (got === null || on === null) return [];
+        return (got.value.items.find(isThis)?.people ?? [])
+          .slice(0, first)
+          .map((p) => ({ ...p, by: accountOf(got.names, p.account) }))
+          .filter((p) => only === null || p.by.type === only)
+          .map((p, i) => ({
+            cursor: encodeCursor({ from: "", skip: i + 1 }),
+            node: new ActorNode(on.ctx, p.by),
+            reactedAt: iso(p.at),
+          }));
+      };
+      return {
+        totalCount: total,
+        nodes: async () => (await items()).map((e) => e.node),
+        edges: items,
+        pageInfo: {
+          hasNextPage: total > first,
+          hasPreviousPage: false,
+          startCursor: encodeCursor({ from: "", skip: 1 }),
+          endCursor: encodeCursor({ from: "", skip: first }),
+        },
+      };
+    };
+    return {
+      content,
+      users: people("User"),
+      reactors: people(null),
+      viewerHasReacted: async () =>
+        total > 0 && ((await read(1))?.value.mine.some(isThis) ?? false),
+    };
+  });
 }
 
 function labelOf(r: GraphqlRepo, l: Issues.LabelVal) {
@@ -1693,8 +1766,14 @@ class CommentNode {
   minimizedReason(): null {
     return null;
   }
-  reactionGroups() {
-    return reactionGroups(this.c.reactions);
+  reactionGroups(_: unknown, ctx: GraphqlContext, info: GraphQLResolveInfo) {
+    return reactionGroups(this.c.reactions, {
+      ctx,
+      r: this.r,
+      subject: "issue-comment",
+      id: this.c.commentId,
+      info,
+    });
   }
   url(): string {
     return (
@@ -1923,8 +2002,18 @@ abstract class Conversation {
       a,
     );
   }
-  async reactionGroups() {
-    return reactionGroups((await this.shared()).value.reactions);
+  async reactionGroups(
+    _: unknown,
+    ctx: GraphqlContext,
+    info: GraphQLResolveInfo,
+  ) {
+    return reactionGroups((await this.shared()).value.reactions, {
+      ctx,
+      r: this.scope,
+      subject: "issue",
+      id: this.number,
+      info,
+    });
   }
   async viewerDidAuthor(): Promise<boolean> {
     return isViewer(this.ctx, (await this.shared()).value.author);
@@ -2880,19 +2969,22 @@ class ReviewNode {
     return false;
   }
   reactionGroups() {
-    return reactionGroups({
-      total: 0,
-      counts: {
-        "+1": 0,
-        "-1": 0,
-        laugh: 0,
-        confused: 0,
-        heart: 0,
-        hooray: 0,
-        rocket: 0,
-        eyes: 0,
+    return reactionGroups(
+      {
+        total: 0,
+        counts: {
+          "+1": 0,
+          "-1": 0,
+          laugh: 0,
+          confused: 0,
+          heart: 0,
+          hooray: 0,
+          rocket: 0,
+          eyes: 0,
+        },
       },
-    });
+      null,
+    );
   }
   url(): string {
     return (
@@ -3427,18 +3519,17 @@ async function isRequired(
   name: string,
   a: IsRequiredArgs,
 ): Promise<boolean> {
-  if (pr === undefined) return false;
   const id = given(a.pullRequestId);
   const number = givenNumber(a.pullRequestNumber);
   if (
-    (id !== undefined && id !== pr.id()) ||
-    (number !== undefined && number !== pr.number)
+    (id !== undefined && id !== pr?.id()) ||
+    (number !== undefined && number !== pr?.number)
   )
     throw new GqlFail(
       "UNPROCESSABLE",
       "isRequired answers for the pull request this commit was reached from",
     );
-  return (await pr.requiredChecks()).has(name);
+  return pr !== undefined && (await pr.requiredChecks()).has(name);
 }
 
 class CheckRunNode {
