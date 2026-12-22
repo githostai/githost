@@ -3517,7 +3517,12 @@ void describe("server rendering", () => {
     const read = "/code/commit";
     const get = async (
       oid: string,
-    ): Promise<{ res: Response; first: number; page: string }> => {
+    ): Promise<{
+      res: Response;
+      first: number;
+      saidAt: number;
+      page: string;
+    }> => {
       const began = Date.now();
       const res = await fetch(`${base}/acceptance/atlas/commit/${oid}`, {
         headers: {
@@ -3529,17 +3534,20 @@ void describe("server rendering", () => {
       const text = new TextDecoder();
       let page = "";
       let first = 0;
+      let saidAt = 0;
       assert.ok(res.body !== null);
       for await (const part of res.body) {
         page += text.decode(part, { stream: true });
         if (first === 0 && page.includes("Reading what it changed…"))
           first = Date.now() - began;
+        if (saidAt === 0 && page.includes("parse: split on commas"))
+          saidAt = Date.now() - began;
       }
-      return { res, first, page };
+      return { res, first, saidAt, page };
     };
     try {
       await failRead("code", "POST", read, 3_000);
-      const { res, first, page } = await get("a1".repeat(20));
+      const { res, first, saidAt, page } = await get("a1".repeat(20));
       assert.equal(res.status, 200);
       assert.ok(
         first > 0 && first < 2_800,
@@ -3547,6 +3555,15 @@ void describe("server rendering", () => {
       );
       assert.match(res.headers.get("cache-control") ?? "", /no-transform/);
       assert.match(page, /class="commit-come"[\s\S]*parse: split on commas/);
+      // Its message comes with the line that says the rest is coming, before the commit itself.
+      assert.match(
+        page,
+        /class="cs"[\s\S]*parse: split on commas[\s\S]*class="commit-come"/,
+      );
+      assert.ok(
+        saidAt > 0 && saidAt < 2_800,
+        `said its message at ${saidAt} ms`,
+      );
       const missing = await get("0f".repeat(20));
       assert.match(missing.page, /There's no commit 0f0f/);
     } finally {
