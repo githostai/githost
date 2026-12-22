@@ -98,7 +98,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
                         </div>
                         {asksOf && (
                           <Confirm neutral={!x.passedOn} id="take" title={`Take ${held.name} from ${shown(x)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
-                            The next use of the key by {shown(x)} fails{x.passedOn && `, and so does the next use by any agent that ${shown(x)} passed the key to`}. {x.from ?? "The agent it came from"} keeps the key and can pass it to {shown(x)} again: to stop that, take the key from {x.from ?? "that agent"}. If you give {shown(x)} the key yourself, {shown(x)} keeps the key even when {x.from ?? "that agent"} loses it.
+                            The next use of the key by {shown(x)} fails{x.passedOn && `, and so does the next use by any agent that ${shown(x)} passed the key to`}. {x.from ?? "The agent it came from"} keeps the key and can pass it to {shown(x)} again: to stop that, take the key from {x.from ?? "that agent"}.
                             <Fragment slot="fields"><input type="hidden" name="agent" value={String(x.agentId)} /><input type="hidden" name="was" value={held.name} /></Fragment>
                           </Confirm>
                         )}
@@ -163,6 +163,9 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
   .kh-had > h3 { margin: 0; padding: var(--space-parts) var(--pad-inline) 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .kh-who { align-items: flex-start; }
   .kh-passed { margin-inline-start: var(--space-5); border-top: 1px solid var(--border-muted); } /* spacing: in line with the words after the mark above */
+  @media (max-width: 33.99rem) {
+    .kh-passed .set-row:has(> .set-who) > .set-row-side { margin-inline-start: calc(24px + var(--space-parts)); } /* spacing: in line with the words after the smaller mark above */
+  }
   .kh-nobody { margin: 0; padding: var(--pad-sheet); font-size: var(--text-sm); }
   .kh-nobody + .set-rows { border-top: 1px solid var(--border-muted); }
   .kh-nobody :global(.octicon) { color: var(--fg-attention); vertical-align: -0.125em; } /* spacing: scales with its text */
