@@ -498,6 +498,22 @@ function selectShownFrom(
     .map((r) => r.key);
 }
 
+/** `key`, where it's an unread thread whose newest word is `from`'s: one read by key. */
+function selectUnreadFrom(
+  sql: SqlStorage,
+  key: string,
+  from: number,
+): string | undefined {
+  return sql
+    .exec<{ readonly key: string }>(
+      "SELECT key FROM threads WHERE key = ? AND unread = 1 AND done = 0 " +
+        "AND json_extract(actor, '$.accountId') = ?",
+      key,
+      from,
+    )
+    .toArray()[0]?.key;
+}
+
 // ---- the routes ----
 
 /**
@@ -861,6 +877,7 @@ export {
   selectReadByKey as selectRead,
   selectThreadById as selectById,
   selectShownFrom as shownFrom,
+  selectUnreadFrom as unreadFrom,
   selectThreadByKey as selectByKey,
   threadsMigrations as migrations,
   withdrawThread as withdraw,

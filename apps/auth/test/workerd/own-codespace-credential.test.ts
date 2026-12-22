@@ -5,12 +5,15 @@ import { describe, expect, it } from "vitest";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
 import * as Credential from "../../src/credential/credential.ts";
+import * as StopSql from "../../src/stop/stop-sql.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   construct,
+  keeps,
   makeWorld,
   principalSeal,
+  send,
   serviceSeal,
   stubOf,
 } from "./replay.ts";
@@ -516,6 +519,102 @@ describe("a codespace's secrets", () => {
     expect(await keptNames()).toEqual([]);
   });
 
+  /** The person's agent has its live session in the codespace: its id. */
+  async function working(): Promise<string> {
+    await keeps(ACCOUNTS.person);
+    const picked = await at(
+      "person",
+      await serviceSeal("auth", "session", { for: ACCOUNTS.agent }),
+      "POST",
+      "/runners/pick",
+      { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner: null },
+    );
+    expect(picked.status).toBe(200);
+    const started = await send(SESSION_FIXTURES.start);
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    return await ofAgent((s) => {
+      const [row] = s
+        .exec<{ id: string }>("UPDATE Session SET runner = ? RETURNING id", ID)
+        .toArray();
+      if (row === undefined) throw new Error("the agent has no session");
+      return row.id;
+    });
+  }
+  const ofAgent = <R>(run: (s: DurableObjectState["storage"]["sql"]) => R) =>
+    runInDurableObject(stubOf("agent"), (_i, state) => run(state.storage.sql));
+  const forAgent = async (
+    session: string,
+    agentId: number = ACCOUNTS.agent,
+  ): Promise<unknown> => {
+    const { status, body } = await post("agent-secrets", { agentId, session });
+    expect(status, JSON.stringify(body)).toBe(200);
+    return field(body, "start");
+  };
+
+  it("for an agent there are chosen as on its own machine, for its live session in this codespace alone", async () => {
+    await world();
+    const session = await working();
+    expect(await forAgent(session)).toEqual({
+      agentId: ACCOUNTS.agent,
+      ownerId: ACCOUNTS.person,
+      personId: ACCOUNTS.person,
+      chain: [ACCOUNTS.person],
+      repo: "mona/site",
+      remoteControl: false,
+      remoteControlBy: null,
+      repoOwnerId: ACCOUNTS.org,
+    });
+    // Its repository was somebody else's when it was last asked: whose it is now, from the first start on.
+    await sql((s) =>
+      s.exec("UPDATE Codespace SET repoOwnerId = ?", ACCOUNTS.stranger),
+    );
+    expect(await forAgent(session)).toMatchObject({
+      repoOwnerId: ACCOUNTS.org,
+    });
+    expect(await forAgent("another")).toBeNull();
+    // Nobody of this person's.
+    expect(await forAgent(session, ACCOUNTS.stranger)).toBeNull();
+    await ofAgent((s) => s.exec("UPDATE Session SET runner = 'elsewhere'"));
+    expect(await forAgent(session)).toBeNull();
+  });
+
+  it("for an agent there are none once it's stopped, or its person may not be in the codespace", async () => {
+    await world();
+    const session = await working();
+    await sql((s) =>
+      s.exec("UPDATE Codespace SET lockedAt = 1, lockedWith = ''"),
+    );
+    expect(await forAgent(session)).toBeNull();
+    await sql((s) =>
+      s.exec("UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL"),
+    );
+    await ofAgent((s) => {
+      StopSql.putMark(s, ACCOUNTS.agent, {
+        at: 1,
+        by: { id: ACCOUNTS.person, login: "mona", rank: "owner" },
+        why: "test",
+      });
+    });
+    expect(await forAgent(session)).toBeNull();
+    await ofAgent((s) => {
+      s.exec("DELETE FROM StopMark");
+    });
+    expect(await forAgent(session)).not.toBeNull();
+    await set(owner(), { mayUse: false });
+    expect(await forAgent(session)).toBeNull();
+  });
+
+  it("are none, for its person or an agent, while it's locked", async () => {
+    await world();
+    await sql((s) =>
+      s.exec("UPDATE Codespace SET lockedAt = 1, lockedWith = ''"),
+    );
+    expect((await post("start-secrets", {})).body).toEqual({ start: null });
+    expect((await post("org-secrets", { names: ["A"] })).body).toEqual({
+      given: false,
+    });
+  });
+
   it("are asked for on the engine's claim for it alone", async () => {
     await world();
     for (const bearer of [
@@ -523,7 +622,7 @@ describe("a codespace's secrets", () => {
       await principalSeal("person", "session"),
       await serviceSeal("engine", "container", { for: ACCOUNTS.person }),
     ])
-      for (const path of ["start-secrets", "org-secrets"])
+      for (const path of ["start-secrets", "agent-secrets", "org-secrets"])
         expect([401, 403]).toContain(
           (
             await at("person", bearer, "POST", "/codespaces/" + path, {

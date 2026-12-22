@@ -20,7 +20,8 @@
 //!
 //! Routes (plain HTTP/1.1, one request a connection):
 //! - `GET /health`: 200.
-//! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`.
+//! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`. `names` tells this listing's names from
+//!   another's, for `/watch`; absent when it's cut short.
 //! - `GET /file?path=&offset=&length=`: a file's bytes, at most `MAX_READ`; a negative offset
 //!   counts from the end. `x-size` and `x-mtime` say the whole file's; `Content-Digest` (RFC 9530,
 //!   `sha-256=:<base64>:`) is the bytes answered's, so the reader can check what reached it.
@@ -73,7 +74,8 @@
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
-//!   `{ports: [{port, program, since}]}`, `since` when the program started. On a person's own computer,
+//!   `{ports: [{port, program, since}], stopped: [{port, program, crashed, agent}]}`, `since` when the program
+//!   started, and `stopped` the apps that ended as their `agent` last went to sleep. On a person's own computer,
 //!   only what the agent's session has listening, `since` null, and `computer`, what it's called.
 //! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
 //!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
@@ -188,6 +190,12 @@ pub trait Machine: Send + Sync {
     fn computer(&self, session: Option<&str>) -> Option<Computer> {
         let _ = session;
         None
+    }
+    /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
+    /// everybody's in a machine of githost's.
+    fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::sweep::Stopped)> {
+        let _ = session;
+        Vec::new()
     }
     /// Where what people typed and haven't saved is kept (unsaved.rs), outside `folder`.
     fn keeps(&self) -> Option<PathBuf> {
@@ -340,6 +348,7 @@ impl Door {
                 rows: 24,
                 greeting: None,
                 first: Some(Box::new(move || Some(line))),
+                ssh: None,
             })?;
         }
         Ok(people.len())
@@ -372,6 +381,12 @@ impl Door {
             searches: find::Searches::default(),
             names: find::Names::default(),
         }))
+    }
+
+    /// Answer shells opened over ssh (ssh_shell.rs), at a socket in `home`.
+    #[cfg(unix)]
+    pub fn serve_ssh_shells(&self, home: &Path) -> std::io::Result<()> {
+        crate::ssh_shell::serve(&self.terminals, home)
     }
 
     /// When the machine last showed any sign of use: an act, something printed in a terminal, a read by a
@@ -740,7 +755,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
         let (ports, computer) = door.ports(whose(&h));
-        let mut said = crate::ports::json(ports);
+        let mut said = crate::ports::json(ports, door.machine.stopped(whose(&h)));
         if let Some(name) = computer {
             said["computer"] = serde_json::json!(name);
         }
@@ -1032,6 +1047,7 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
     }
     let rd = std::fs::read_dir(&dir).map_err(|e| (500, e.to_string()))?;
     let mut entries = Vec::new();
+    let mut names = Vec::new();
     let mut truncated = false;
     for e in rd.flatten() {
         if entries.len() >= MAX_ENTRIES {
@@ -1054,6 +1070,7 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
         } else {
             "file"
         };
+        names.push((e.file_name().to_string_lossy().into_owned(), kind == "dir"));
         let mut v = serde_json::json!({
             "name": e.file_name().to_string_lossy(),
             "type": kind,
@@ -1068,7 +1085,11 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
         entries.push(v);
     }
     entries.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    Ok(serde_json::json!({ "entries": entries, "truncated": truncated }))
+    let mut listing = serde_json::json!({ "entries": entries, "truncated": truncated });
+    if !truncated {
+        listing["names"] = crate::watch::names_tag(names).into();
+    }
+    Ok(listing)
 }
 
 /// The branch a work tree has checked out, from its HEAD alone.
@@ -2186,10 +2207,14 @@ fn tunnel(
     let Some(key) = h.header("sec-websocket-key").filter(|_| upgrade) else {
         return w.write_all(&plain(426, "the tunnel is a WebSocket"));
     };
-    let env = match door.env(None) {
+    let mut env = match door.env(None) {
         Ok(env) => env,
         Err(e) => return w.write_all(&plain(503, &e)),
     };
+    // Whose shell one opened over it is (ssh_shell.rs).
+    if let Some(by) = h.header("x-githost-by") {
+        env.push((crate::ssh_shell::BY_ENV.into(), by.into()));
+    }
     let protocol = h
         .header("sec-websocket-protocol")
         .is_some_and(|p| p.split(',').any(|p| p.trim() == crate::tunnel::SUBPROTOCOL));
@@ -2347,21 +2372,32 @@ impl Pty {
         }
     }
 
-    /// Wait for the shell to end, leaving it to `reap`, so its process id stays its own until then.
-    pub fn wait(&self) {
+    /// The process group in front.
+    pub fn front(&self) -> Option<u32> {
+        use std::os::fd::AsRawFd;
+        // SAFETY: the descriptor is the pty's.
+        let front = unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) };
+        u32::try_from(front).ok().filter(|p| *p > 0)
+    }
+
+    /// Wait for the shell to end, leaving it to `reap`, so its process id stays its own until then: how it
+    /// ended, as a shell says it (`$?`).
+    pub fn wait(&self) -> i32 {
         loop {
             // SAFETY: waiting for our own child, into a siginfo of our own.
-            let r = unsafe {
+            let (r, code) = unsafe {
                 let mut info: libc::siginfo_t = std::mem::zeroed();
-                libc::waitid(
+                let r = libc::waitid(
                     libc::P_PID,
                     self.pid as libc::id_t,
                     &mut info,
                     libc::WEXITED | libc::WNOWAIT,
-                )
+                );
+                let by_signal = info.si_code != libc::CLD_EXITED;
+                (r, info.si_status() + if by_signal { 128 } else { 0 })
             };
             if r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-                return;
+                return code;
             }
         }
     }
@@ -2381,7 +2417,7 @@ impl Pty {
 
 /// The login shell to run.
 #[cfg(unix)]
-fn login_shell(env: &[(String, String)]) -> String {
+pub(crate) fn login_shell(env: &[(String, String)]) -> String {
     env.iter()
         .find(|(k, _)| k == "SHELL")
         .map(|(_, v)| v.clone())
@@ -2491,6 +2527,7 @@ fn shell(
             rows: rows.clamp(1, 1000),
             greeting: mine.then(|| machine.greeting()).flatten(),
             first: mine.then(|| Box::new(move || machine.first()) as _),
+            ssh: None,
         }
     });
     let terminal = match opened {

@@ -14,6 +14,7 @@ import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import * as CiCancelOps from "./ci-cancel-ops.ts";
 import * as CiConcurrencyOps from "./ci-concurrency-ops.ts";
+import * as CiEnvironmentOps from "./ci-environment-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
@@ -296,6 +297,15 @@ function apply(
       r,
       place === "running" ? "place" : "group",
     );
+    if (r.environment !== undefined)
+      CiEnvironmentOps.begin(
+        access.context,
+        plan,
+        run,
+        job.check,
+        r.environment,
+        now,
+      );
     if (place === "running") CiPlansSql.armPump(sql, now);
   }
   for (const key of s.cancel) {

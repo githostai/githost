@@ -56,6 +56,7 @@ async function viewOut(
               body: goal.body,
               issue: goal.issue,
               state: goal.state,
+              started: goal.started,
               state_at: iso(goal.stateAt),
               set_by: login(goal.setBy),
               set_at: iso(goal.setAt),

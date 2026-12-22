@@ -7,9 +7,12 @@
 // grant goes at a version above both this account's and the home's: the home keeps the newest
 // version, and refuses a seal below it.
 //
+// The audit log's copies are numbered too, so what's written next is numbered above any it had sent.
+//
 // Two things ask for it: the recovery itself (POST /pitr/ended), and a delivery whose answer says the
 // home has applied more than was ever sent (stream-ops.ts). Both ask once, however often they're
 // said: the epoch they mean to leave behind is named, and one already past it is left as it is.
+import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
@@ -122,7 +125,10 @@ async function startOver(
       // After the await: another may have started it over.
       if (StreamSql.selectCursor(sql).epoch > after) return;
       const now = Date.now();
-      StreamSql.startEpoch(sql, Math.max(now, after + 1));
+      const epoch = Math.max(now, after + 1);
+      StreamSql.startEpoch(sql, epoch);
+      // Before any entry is written: the home holds copies under the numbers it would take next.
+      AuditSql.numberPast(sql, epoch);
       recordStanding(context, held, now);
     });
   }

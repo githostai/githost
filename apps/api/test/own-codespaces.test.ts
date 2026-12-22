@@ -74,6 +74,8 @@ function world(
     }
     if (s.method === "POST" && s.path === "/codespaces")
       return { status: 200, body: [made] };
+    if (s.method === "PATCH" && s.path === "/codespaces/" + NAME)
+      return { status: 200, body: { ...VAL, ...Object(s.body) } };
     if (s.method === "GET" && s.path === "/codespaces/" + NAME)
       return { status: 200, body: VAL };
     if (s.method === "GET" && s.path === "/codespaces/" + NAME + "?internal=1")
@@ -269,6 +271,79 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     expect(new Set(codespaceCalls(w).map((s) => s.name))).toEqual(
       new Set(["a101"]),
     );
+  });
+
+  it("renames one of its person's own and changes its size, as gh codespace edit asks, at their own Account", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.admin.token;
+    const path = "/api/v3/user/codespaces/" + NAME;
+    const edit = (body: object) => call(w, "PATCH", path, { auth, body });
+    const both = await edit({ display_name: "quay", machine: "standard-1" });
+    expect(both.status, JSON.stringify(both.body)).toBe(200);
+    expect(both.body).toMatchObject({
+      name: NAME,
+      display_name: "quay",
+      machine: { name: "standard-1" },
+      repository: { full_name: "acceptance/pin" },
+    });
+    // What isn't given isn't sent, so it stays as it is.
+    expect((await edit({ display_name: "pier" })).body).toMatchObject({
+      display_name: "pier",
+      machine: { name: "standard-2" },
+    });
+    expect(
+      codespaceCalls(w).map((s) => [s.name, s.method + " " + s.path, s.body]),
+    ).toEqual([
+      [
+        "a101",
+        "PATCH /codespaces/" + NAME,
+        { displayName: "quay", size: "standard-1", evenIfDue: false },
+      ],
+      [
+        "a101",
+        "PATCH /codespaces/" + NAME,
+        { displayName: "pier", evenIfDue: false },
+      ],
+    ]);
+  });
+
+  it("refuses an edit that names no machine type, an agent's machine, and an agent, before asking anyone", async () => {
+    const w = world();
+    const path = "/api/v3/user/codespaces/" + NAME;
+    const auth = "Bearer " + w.accounts.admin.token;
+    const huge = { auth, body: { machine: "huge" } };
+    expect((await call(w, "PATCH", path, huge)).status).toBe(422);
+    const named = { auth, body: { display_name: "quay" } };
+    expect(
+      (await call(w, "PATCH", "/api/v3/user/codespaces/mona-scout-2t", named))
+        .status,
+    ).toBe(422);
+    const agent = {
+      auth: "Bearer " + w.accounts.agent.token,
+      body: { display_name: "quay" },
+    };
+    expect((await call(w, "PATCH", path, agent)).status).toBe(404);
+    expect(codespaceCalls(w)).toEqual([]);
+  });
+
+  it("answers machines_url with the machine types for one of its person's own, and 404 for any other", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.admin.token;
+    const one = await call(w, "GET", "/api/v3/user/codespaces/" + NAME, {
+      auth,
+    });
+    const url: unknown = Reflect.get(Object(one.body), "machines_url");
+    const machines = await call(w, "GET", new URL(String(url)).pathname, {
+      auth,
+    });
+    expect(machines.status).toBe(200);
+    const sizes = expect.arrayContaining([
+      expect.objectContaining({ name: "standard-1" }),
+      expect.objectContaining({ name: "standard-2" }),
+    ]) as unknown;
+    expect(machines.body).toMatchObject({ machines: sizes });
+    const other = "/api/v3/user/codespaces/pier-abcdefgh23456789/machines";
+    expect((await call(w, "GET", other, { auth })).status).toBe(404);
   });
 
   it("gives gh its connection on ?internal=true, never kept, and never to a fine-grained token", async () => {
