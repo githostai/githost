@@ -226,7 +226,10 @@ type RunRow = {
 
 const RUN_COLUMNS =
   "r.run_id AS runId, r.workflow_id AS workflowId, w.path AS workflowPath, w.name AS workflowName, " +
-  "w.state AS workflowState, r.run_number AS runNumber, r.attempt AS attempt, r.title AS title, r.event AS event, " +
+  "w.state AS workflowState, r.run_number AS runNumber, r.attempt AS attempt, " +
+  // The title of an issue deleted since isn't shown (githost#551).
+  "CASE WHEN r.issue IS NOT NULL AND EXISTS (SELECT 1 FROM issues_hidden h WHERE h.number = r.issue) " +
+  "THEN NULL ELSE r.title END AS title, r.event AS event, " +
   "r.head_oid AS headOid, r.head_branch AS headBranch, r.actor_id AS actorId, " +
   "r.actor_owner_id AS actorOwnerId, r.triggering_actor_id AS triggeringActorId, " +
   "r.triggering_actor_owner_id AS triggeringActorOwnerId, r.status AS status, " +
@@ -314,6 +317,8 @@ function fromRunRow(repoId: number, r: RunRow): Ci.RunVal {
 interface RunInsert {
   readonly workflowId: number;
   readonly title: string | null;
+  /** The issue whose event started it, for one an issue or a comment did. */
+  readonly issue?: number | undefined;
   readonly event: string;
   readonly headOid: Repo.Oid;
   readonly headBranch: string | null;
@@ -357,6 +362,30 @@ function selectBy(sql: SqlStorage, repoId: number, runId: number): Events.By {
   return { act: row.act, foreign: row.fork === 1 || stranger };
 }
 
+/** Whether an issue started run `runId` and is deleted: its event isn't given to anything new. */
+function isIssueDeleted(sql: SqlStorage, runId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ci_runs r JOIN issues_hidden h ON h.number = r.issue WHERE r.run_id = ?",
+        runId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Issue `issue` is deleted for good: up to `limit` of the runs it started lose its title. How many did. */
+function forgetIssue(sql: SqlStorage, issue: number, limit: number): number {
+  return sql
+    .exec(
+      "UPDATE ci_runs SET title = NULL WHERE run_id IN (SELECT run_id FROM ci_runs WHERE issue = ? " +
+        "AND title IS NOT NULL LIMIT ?) RETURNING run_id",
+      issue,
+      limit,
+    )
+    .toArray().length;
+}
+
 /** A run, its suite, and its number: the workflow's next, past any a deleted run had. */
 function insertRun(
   sql: SqlStorage,
@@ -380,9 +409,9 @@ function insertRun(
     .exec<{ runId: number }>(
       "INSERT INTO ci_runs (workflow_id, run_number, title, event, head_oid, head_branch, actor_id, " +
         "actor_owner_id, triggering_actor_id, triggering_actor_owner_id, status, suite_id, pulls, created_at, " +
-        "updated_at, started_at, act, no_secrets) VALUES (?1, (SELECT MAX(w.deleted_number, " +
+        "updated_at, started_at, act, no_secrets, issue) VALUES (?1, (SELECT MAX(w.deleted_number, " +
         "COALESCE((SELECT MAX(run_number) FROM ci_runs WHERE workflow_id = ?1), 0)) + 1 " +
-        "FROM ci_workflows w WHERE w.workflow_id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?13, ?14, ?15) " +
+        "FROM ci_workflows w WHERE w.workflow_id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?13, ?14, ?15, ?16) " +
         "RETURNING run_id AS runId",
       run.workflowId,
       run.title,
@@ -399,6 +428,7 @@ function insertRun(
       now,
       run.act,
       run.noSecrets,
+      run.issue ?? null,
     )
     .one();
   sql.exec(
@@ -1162,6 +1192,8 @@ function setApproved(
 }
 
 export {
+  forgetIssue,
+  isIssueDeleted,
   putAsks,
   selectAct,
   selectBy,

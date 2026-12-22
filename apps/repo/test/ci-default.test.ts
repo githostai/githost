@@ -15,11 +15,13 @@ import * as CiActor from "../src/ci/ci-actor.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
 import * as CiDefaultOps from "../src/ci/ci-default-ops.ts";
 import type * as Dispatch from "../src/ci/ci-dispatch.ts";
+import * as CiPlansSql from "../src/ci/ci-plans-sql.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import * as CiTargetOps from "../src/ci/ci-target-ops.ts";
 import type * as Events from "../src/events/events.ts";
 import * as RecordEvent from "../src/events/record.ts";
+import * as IssuesDelete from "../src/issues/issues-delete.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import type * as Issues from "../src/issues/issues.ts";
@@ -761,6 +763,98 @@ describe("the default branch's events", () => {
       comment: { body: "Here too" },
       issue: { number, title: "It breaks" },
     });
+  });
+
+  it("keeps nothing of an issue's words in the runs it started once it's deleted, and has them back with it (githost#551)", async () => {
+    const SECRET = "zanzibar";
+    const w = await withFiles([
+      { path: TRIAGE, content: "name: Triage\non: [issues, issue_comment]" },
+    ]);
+    await drain(w, Date.now());
+    await drive(w);
+    const number = await open(w, "The " + SECRET + " leak");
+    await withAccess(w, (a) =>
+      IssuesOps.commentOn(
+        a,
+        acting(78),
+        { number, body: SECRET + " again", mentions: [] },
+        Date.now(),
+      ),
+    );
+    await drain(w, Date.now());
+    await drive(w);
+    const issueRuns = async () =>
+      (await allRuns(w)).filter((r) => r?.event.startsWith("issue") === true);
+    const titles = async () => (await issueRuns()).map((r) => r?.title);
+    const title = "The " + SECRET + " leak";
+    expect(await titles()).toEqual([title, title]);
+    const runId = (await issueRuns())[0]?.runId ?? 0;
+    /** Runs `runId` again as its owner, or says why not. */
+    const again = () =>
+      withAccess(w, (a) => {
+        a.context.sql.exec(
+          "UPDATE ci_runs SET status = 'completed', conclusion = 'failure'",
+        );
+        // A run that ends lets go of its plan, which has its event.
+        const ran = a.context.sql
+          .exec<{ runId: number }>("SELECT run_id AS runId FROM ci_plans")
+          .toArray();
+        for (const r of ran) CiPlansSql.dropRun(a.context.sql, r.runId);
+        try {
+          CiControlOps.rerun(
+            a,
+            ownerAnswer,
+            runId,
+            { kind: "all" },
+            Date.now(),
+          );
+          return "queued";
+        } catch (error) {
+          return String(error);
+        }
+      });
+    /** The tables here with the issue's words in them, but the issue's own. */
+    const holding = () =>
+      withAccess(w, ({ context: { sql } }) =>
+        sql
+          .exec<{ name: string }>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'ci_*' ORDER BY name",
+          )
+          .toArray()
+          .map((r) => r.name)
+          .filter((name) =>
+            JSON.stringify(
+              sql.exec("SELECT * FROM " + name).toArray(),
+            ).includes(SECRET),
+          ),
+      );
+
+    await withAccess(w, (a) =>
+      IssuesDelete.deleteIssue(a, acting(OWNER), number, Date.now()),
+    );
+    expect(await titles()).toEqual([null, null]);
+    expect(await again()).toMatch(/issue that started this run was deleted/);
+    await withAccess(w, (a) =>
+      IssuesDelete.restoreIssue(a, acting(OWNER), number, Date.now()),
+    );
+    expect(await titles()).toEqual([title, title]);
+    expect(await again()).toBe("queued");
+    await withAccess(w, (a) =>
+      a.context.sql.exec(
+        "UPDATE ci_dispatches SET state = 'cancelled' WHERE rerun_of IS NOT NULL",
+      ),
+    );
+
+    await withAccess(w, (a) => {
+      IssuesDelete.deleteIssue(a, acting(OWNER), number, Date.now());
+      IssuesDelete.purgeIssue(a, number, Date.now());
+    });
+    await drain(w, Date.now() + 1_000);
+    for (let i = 0; i < 20; i++)
+      await withAccess(w, (a) => IssuesOps.sweep(a, Date.now() + 1_000));
+    expect(await titles()).toEqual([null, null]);
+    expect(await holding()).toEqual([]);
+    expect(await again()).toMatch(/issue that started this run was deleted/);
   });
 
   it("plans only the workflows judged here, and shows them queued by name", async () => {

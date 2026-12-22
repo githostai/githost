@@ -845,7 +845,8 @@ within 6 hours fails, saying why.
 - **Re-run** makes a new attempt. Re-running failed jobs runs them and the jobs that need them;
   the rest keep their results and logs. **Re-run this job**, on a job's page, does the same for
   that one job. As on GitHub, a run can be re-run for 30 days after it was made, and not while its
-  workflow is disabled.
+  workflow is disabled. One an issue or its comment started can't be re-run once that issue is
+  deleted, unless it's restored.
 - **Delete** a run that has finished with `gh run delete <id>`, or with the [API](../api/ci.md): its logs and
   artifacts go with it, and it can't be undone. It takes write access, as re-running does.
 - **Cancel** ends at once the jobs that haven't started. One that's running has 5 minutes for its

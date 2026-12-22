@@ -926,6 +926,14 @@ function withRun(planned: Plan.Run, run: Ci.RunVal): Plan.Run {
   ) as Plan.Run;
 }
 
+/** The issue whose event made this dispatch (ci-default-ops.ts), a comment's too. */
+function issueOf({ payload }: Dispatch.Body): number | undefined {
+  const issue: unknown = payload?.["issue"];
+  if (typeof issue !== "object" || issue === null) return undefined;
+  const number: unknown = Reflect.get(issue, "number");
+  return typeof number === "number" ? number : undefined;
+}
+
 /**
  * One of a dispatch's workflows starts: its run and its jobs, queued, with what the run goes on with
  * (ci_plans), in the dispatch's transaction. A re-run's is its run's next attempt. Whether there's
@@ -985,6 +993,7 @@ function registerRun(
           d.body.pr?.title ??
           d.body.headTitle ??
           (answer.title === undefined ? null : CiJobsOps.clip(answer.title)),
+        issue: issueOf(d.body),
         event: d.body.event,
         headOid: d.body.sha,
         headBranch: headBranchOf(d.body),
@@ -1497,6 +1506,7 @@ function insertQueued(
     {
       workflowId,
       title: d.body.pr?.title ?? d.body.headTitle ?? null,
+      issue: issueOf(d.body),
       event: d.body.event,
       headOid: d.body.sha,
       headBranch: headBranchOf(d.body),

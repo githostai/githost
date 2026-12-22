@@ -19,6 +19,8 @@ import migration0031 from "../../migrations/issues/0031-no-source-titles.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
+import * as CiDispatchSql from "../ci/ci-dispatch-sql.ts";
+import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesListSql from "./issues-list-sql.ts";
@@ -4217,6 +4219,11 @@ function purgeHiddenStep(
     const rows = sql.exec(statement, n, page).toArray().length;
     if (rows > 0) return { rows, bytes: 0, purged: null, more: true };
   }
+  // What the workflow runs it started kept of it.
+  const runs =
+    CiRunsSql.forgetIssue(sql, n, page) +
+    CiDispatchSql.forgetIssue(sql, n, page);
+  if (runs > 0) return { rows: runs, bytes: 0, purged: null, more: true };
   sql
     .exec(
       "UPDATE issues_hidden SET row = NULL, purge_at = NULL, purged_at = ? WHERE number = ? RETURNING number",
