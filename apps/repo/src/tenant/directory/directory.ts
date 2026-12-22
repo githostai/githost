@@ -42,11 +42,13 @@ interface RepoEntry {
   /** How many of its pull requests are open. */
   readonly openPulls: number;
   /**
-   * Whether it's archived, and whether its wiki is on, as its owner's Tenant says (OwnedEntry). A
-   * search's public repositories come from the public facts, which don't, so they leave both out.
+   * Whether it's archived, and whether its wiki and its issues are on, as its owner's Tenant says
+   * (OwnedEntry). A search's public repositories come from the public facts, which don't, so they
+   * leave these out.
    */
   readonly archived?: boolean | undefined;
   readonly hasWiki?: boolean | undefined;
+  readonly hasIssues?: boolean | undefined;
   /**
    * The reader's role by the one rule: the lowest over the principal and each link of its chain,
    * before an agent's grant narrows what it may do. Null for a service reading every repository,
@@ -61,6 +63,8 @@ interface OwnedEntry extends RepoEntry {
   readonly archived: boolean;
   /** Whether its wiki is on. */
   readonly hasWiki: boolean;
+  /** Whether its issues are on. */
+  readonly hasIssues: boolean;
 }
 
 /**
