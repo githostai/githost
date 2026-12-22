@@ -9,6 +9,7 @@ import migration0017 from "../../migrations/keys/0017-accounts.sql";
 import migration0018 from "../../migrations/keys/0018-asked.sql";
 import migration0019 from "../../migrations/keys/0019-asks.sql";
 import migration0020 from "../../migrations/keys/0020-nearer.sql";
+import migration0021 from "../../migrations/keys/0021-asks-tell.sql";
 import * as Inbound from "@githost/lib/inbound";
 import type { Shape } from "@githost/lib/known-keys";
 import { MAX_ASKS_OVER } from "./keys.ts";
@@ -23,6 +24,7 @@ const migrations: readonly Migration[] = [
   { aspect: "keys", version: 18, name: "asked", sql: migration0018 },
   { aspect: "keys", version: 19, name: "asks", sql: migration0019 },
   { aspect: "keys", version: 20, name: "nearer", sql: migration0020 },
+  { aspect: "keys", version: 21, name: "asks-tell", sql: migration0021 },
 ];
 
 type KeyRow = {
@@ -1472,16 +1474,52 @@ function selectAskOver(sql: SqlStorage, id: number): AskEnded | undefined {
   return row === undefined ? undefined : fromAskOverRow(row);
 }
 
-/** The first ask over that somebody hasn't heard of. */
-function selectUntold(sql: SqlStorage): AskEnded | undefined {
+/** An ask that's over and still to be told, and what of the telling is done. */
+interface AskUntold extends AskEnded {
+  /** How many tries have failed. */
+  readonly tries: number;
+  /** The agent that was refused has heard; somebody else hasn't. */
+  readonly agentTold: boolean;
+}
+
+/** The ask over that's to be told next. One that failed comes after those not tried yet. */
+function selectUntold(sql: SqlStorage): AskUntold | undefined {
   const row = sql
-    .exec<AskOverRow>(
+    .exec<AskOverRow & { readonly tries: number; readonly agentTold: number }>(
       "SELECT " +
         ASK_OVER_COLUMNS +
-        " FROM keys_asks_over WHERE untold = 1 ORDER BY id LIMIT 1",
+        ", tell_tries AS tries, agent_told AS agentTold" +
+        " FROM keys_asks_over WHERE untold = 1 ORDER BY tell_at, id LIMIT 1",
     )
     .toArray()[0];
-  return row === undefined ? undefined : fromAskOverRow(row);
+  if (row === undefined) return undefined;
+  const { tries, agentTold, ...ended } = row;
+  return { ...fromAskOverRow(ended), tries, agentTold: agentTold === 1 };
+}
+
+/** When the next ask over is due to be told; undefined when everybody has heard. */
+const nextUntold = (sql: SqlStorage): number | undefined =>
+  sql
+    .exec<{ at: number }>(
+      "SELECT tell_at AS at FROM keys_asks_over WHERE untold = 1 ORDER BY tell_at LIMIT 1",
+    )
+    .toArray()[0]?.at;
+
+/** Told in part, or not at all: tried again at `at`, without telling the agent twice. */
+function askTellLater(
+  sql: SqlStorage,
+  id: number,
+  at: number,
+  agentTold: boolean,
+): void {
+  sql
+    .exec(
+      "UPDATE keys_asks_over SET tell_at = ?, tell_tries = tell_tries + 1, agent_told = ? WHERE id = ? RETURNING id",
+      at,
+      agentTold ? 1 : 0,
+      id,
+    )
+    .toArray();
 }
 
 const anyUntold = (sql: SqlStorage): boolean =>
@@ -1545,6 +1583,7 @@ function closeAsks(sql: SqlStorage, at: number, because: string): void {
 
 export type {
   AskEnded,
+  AskUntold,
   HomeWord,
   LastSent,
   MirrorRow,
@@ -1571,7 +1610,9 @@ export {
   countAsks,
   countAsksBy,
   anyUntold,
+  askTellLater,
   askTold,
+  nextUntold,
   endAsk,
   selectAskLine,
   selectAskOver,

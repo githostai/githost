@@ -9,6 +9,7 @@ import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import type { Route } from "@githost/lib/route-table";
+import * as InboxClient from "../src/inbox/inbox-client.ts";
 import * as Keys from "../src/keys/keys.ts";
 import { KEYS_ROUTES } from "../src/keys/keys-routes.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
@@ -968,6 +969,32 @@ describe("an agent asks whoever it belongs to for a key", () => {
       { kind: "key/declined", name: "SHIP_SIX", because: null },
       { kind: "key/declined", name: "SHIP_SIX", because: null },
     ]);
+  });
+
+  it("is told to the agent once, and holds up no other ask, while a person can't hear", async () => {
+    await openInbox(OWNER);
+    const agent = await makeAgent(await makeRepo());
+    const heard = accountsHear(agent);
+    const [one, two] = [
+      (await askFor(agent, "SHIP_SEVEN")).body,
+      (await askFor(agent, "SHIP_EIGHT")).body,
+    ];
+    const inbox = vi
+      .spyOn(InboxClient, "deliver")
+      .mockRejectedValue(new Error("inbox unavailable"));
+    onTestFinished(() => inbox.mockRestore());
+    for (const { id } of [one, two])
+      await ok(at(OWNER, "DELETE", "/asks/" + String(id)));
+    // It never rests while somebody can't hear.
+    for (let i = 0; i < 12; i++) await runDurableObjectAlarm(keysAt(OWNER));
+    expect(heard).toMatchObject([
+      { name: "SHIP_SEVEN" },
+      { name: "SHIP_EIGHT" },
+    ]);
+    inbox.mockRestore();
+    await settle(OWNER);
+    expect(await readyFor(OWNER, 0)).toEqual([]);
+    expect(heard).toHaveLength(2);
   });
 });
 

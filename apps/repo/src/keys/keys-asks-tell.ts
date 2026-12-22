@@ -11,7 +11,8 @@
 // id; never from the agent's words, which its page shows as plain text. No line carries a value: an ask has none.
 //
 // How an ask ended is told from the keys object itself, by its alarm, since an ask can end by any giving of the key, and
-// from there it's tried again until it's heard. A yes the agent hears once it has the key, from its own account, which
+// from there it's tried again until it's heard: each ask by itself, and each of those told by itself, so one that
+// can't hear keeps nobody else from it. A yes the agent hears once it has the key, from its own account, which
 // knows whether its machine is running (keys-homes.ts, then auth's POST /session/key-given).
 //
 // The agent's home hears that it waits for them, and when it no longer does, so its page can say so.
@@ -35,8 +36,6 @@ import * as KeysSql from "./keys-sql.ts";
 
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 3_600_000;
-/** Where the tries that have failed in a row are counted. */
-const FAILED = "asks-failed";
 
 /** Where an ask stands, for its lines: a repository's, or a person's or an organization's own (`repo` null). */
 interface AskAt {
@@ -201,60 +200,82 @@ async function endWait(env: Env, scope: string, ask: Keys.Ask): Promise<void> {
   }
 }
 
-/** After a request: an alarm, when somebody waits to hear how an ask ended and none is set. */
+/** An alarm for when the next ask over is due to be told; none when everybody has heard. */
 async function ensureSending(storage: DurableObjectStorage): Promise<void> {
-  if (!KeysSql.anyUntold(storage.sql)) return;
-  // One set for a try after a failed one stands: every request would bring it forward otherwise.
-  if (storage.kv.get<number>(FAILED) === undefined)
-    await KeysHomes.by(storage, Date.now());
-  else if ((await storage.getAlarm()) === null)
-    await storage.setAlarm(Date.now());
+  const next = KeysSql.nextUntold(storage.sql);
+  if (next !== undefined)
+    await KeysHomes.by(storage, Math.max(next, Date.now()));
 }
 
-/** The alarm: tell how the first ask nobody has heard of ended, and set the next while there's another. */
+/** The alarm: tell how the next ask ended, and set the next while there's another. */
 async function sendOver(
   env: Env,
   storage: DurableObjectStorage,
   scope: string,
 ): Promise<void> {
-  const { kv, sql } = storage;
-  const ended = KeysSql.selectUntold(sql);
-  if (ended === undefined) return;
-  const { ask, over, line } = ended;
-  try {
-    // Asked before a line's place was kept, it stands until it's read.
-    if (line !== null)
-      for (const person of ask.told)
-        await deliver(env, person.id, {
-          ...deliveryOf(line, "", over.at),
-          event: "key-ask:" + scope + ":" + String(ask.id) + ":over",
-          reason: null,
-          actor: null,
-          state: { v: over.at, now: { ask: "0" }, was: {} },
-          quiet: true,
-        });
-    // Before the agent is woken, whose next rest reads it.
-    await endWait(env, scope, ask);
-    if (!over.given) await sayNo(env, scope, ask, over);
-  } catch (error) {
-    const failed = kv.get<number>(FAILED) ?? 0;
-    console.error(
-      `keys asks ${scope}: how ask ${String(ask.id)} ended wasn't told:`,
-      error,
-    );
-    kv.put(FAILED, failed + 1);
-    await KeysHomes.by(
-      storage,
-      Date.now() +
-        Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(failed, 20)),
-    );
+  const ended = KeysSql.selectUntold(storage.sql);
+  if (ended !== undefined) await tellOver(env, storage, scope, ended);
+  await ensureSending(storage);
+}
+
+/** How one ask ended, to each who hasn't heard. Whoever can't be told now is tried again, and the rest hear anyway. */
+async function tellOver(
+  env: Env,
+  storage: DurableObjectStorage,
+  scope: string,
+  { ask, over, line, tries, agentTold }: KeysSql.AskUntold,
+): Promise<void> {
+  const { sql } = storage;
+  const heard = async (
+    who: string,
+    tell: Promise<unknown>,
+  ): Promise<boolean> => {
+    try {
+      await tell;
+      return true;
+    } catch (error) {
+      console.error(
+        `keys asks ${scope}: how ask ${String(ask.id)} ended wasn't told to ${who}:`,
+        error,
+      );
+      return false;
+    }
+  };
+  // Before the agent is woken, whose next rest reads it.
+  const home = await heard("the agent's home", endWait(env, scope, ask));
+  const agent =
+    over.given ||
+    agentTold ||
+    (await heard("the agent", sayNo(env, scope, ask, over)));
+  // Asked before a line's place was kept, it stands until it's read.
+  const people = await Promise.all(
+    line === null
+      ? []
+      : ask.told.map((person) =>
+          heard(
+            "p" + String(person.id),
+            deliver(env, person.id, {
+              ...deliveryOf(line, "", over.at),
+              event: "key-ask:" + scope + ":" + String(ask.id) + ":over",
+              reason: null,
+              actor: null,
+              state: { v: over.at, now: { ask: "0" }, was: {} },
+              quiet: true,
+            }),
+          ),
+        ),
+  );
+  if (home && agent && people.every(Boolean)) {
+    storage.transactionSync(() => KeysSql.askTold(sql, ask.id));
     return;
   }
-  storage.transactionSync(() => {
-    KeysSql.askTold(sql, ask.id);
-    kv.delete(FAILED);
-  });
-  if (KeysSql.anyUntold(sql)) await KeysHomes.by(storage, Date.now());
+  KeysSql.askTellLater(
+    sql,
+    ask.id,
+    Date.now() +
+      Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(tries, 20)),
+    agent && !over.given,
+  );
 }
 
 /** To the asking agent alone, by the ask's row, through its own account, which wakes it: it may be waiting on this. */
