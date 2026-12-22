@@ -223,7 +223,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says("its badge says what stops them", /Status Folder not trusted/i);
   await says(
     "it says where new ones go",
-    /starts on githost, on your Claude credential there/,
+    /starts on githost, if you keep a Claude credential there/,
   );
   await four("runner-stopped");
   await page.getByRole("link", { name: /^Remove computer/ }).click();

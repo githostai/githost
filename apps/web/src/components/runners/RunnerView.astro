@@ -94,7 +94,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
     <div class="flash flash-attention small" role="status">
       <p><strong>{stops === null ? "githost-runner on this computer says:" : stops === "signing-in" ? "No agent starts here until the Claude sign-in that's open in its terminal is finished, or skipped." : "No agent can start here until this is fixed:"}</strong></p>
       {r.conditions.length > 0 && <ul class="rv-says">{r.conditions.map((c) => <li><TitleText text={c} /></li>)}</ul>}
-      {(stops === "claude-missing" || stops === "not-trusted") && <p>Until then, a new agent set to this computer or githost starts on githost, on {r.owner === viewer ? "your" : `${r.owner}'s`} Claude credential there. One whose last conversation is on this computer waits here.</p>}
+      {(stops === "claude-missing" || stops === "not-trusted") && <p>Until then, a new agent set to this computer or githost starts on githost, if {r.owner === viewer ? "you keep" : `${r.owner} keeps`} a Claude credential there. Without one it waits here, and so does an agent whose last conversation is on this computer.</p>}
     </div>
   )}
   {outdated.map((n) => (
