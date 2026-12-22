@@ -34,6 +34,7 @@ const USAGE = "report_usage";
 const SINCE = "status_since";
 const TURN_END = "turn_end";
 const TURN_REST = "turn_rest";
+const KEEP_TIMERS = "keep_timers";
 /** The plugin's own tools, hidden from the model: they are the plugin's, not the agent's. */
 export const HIDDEN = [
   TAKE,
@@ -51,6 +52,7 @@ export const HIDDEN = [
   "end_session",
   TURN_END,
   TURN_REST,
+  KEEP_TIMERS,
 ].map((t) => `mcp__${SERVER}__${t}`);
 /** Turns one usage report carries (githost's limit). */
 export const MAX_TURNS = 20;
@@ -1965,88 +1967,242 @@ function whatOf(w: Obj): Obj | undefined {
 /** Nudges in a row that started no tool use, past which the agent isn't nudged again. */
 export const STALLED_AFTER = 3;
 
-/** How far ahead a wake-up is looked for. One further off isn't waited for. */
-const WAKE_WITHIN_MIN = 8 * 24 * 60;
+// ---- the timers the agent sets itself: githost keeps them, as Claude Code's end with its process ----
 
-/** A cron field's values; undefined where this doesn't read it (a name, or out of its range). */
-function cronField(
-  field: string,
-  min: number,
-  max: number,
-): ReadonlySet<number> | undefined {
-  const values = new Set<number>();
-  for (const part of field.split(",")) {
-    const m = /^(?:\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/.exec(part);
-    if (m === null) return undefined;
-    const step = Number(m[3] ?? 1);
-    const from = Number(m[1] ?? min);
-    // `5/15` runs on from 5; a plain 5 is itself.
-    const to = Number(
-      m[2] ?? (m[1] === undefined || m[3] !== undefined ? max : from),
-    );
-    if (step < 1 || from < min || to > max) return undefined;
-    for (let v = from; v <= to; v += step) values.add(v);
-  }
-  return values;
+/** A timer Claude Code holds: what it says, its schedule as a cron and in words, and when it's next due. */
+export interface HeldTimer {
+  readonly id: string;
+  readonly words: string;
+  readonly cron: string;
+  readonly every: string;
+  readonly repeats: boolean;
+  readonly dueAt: number;
 }
 
-/**
- * When a five-field cron schedule next fires after `now`, in this computer's time, as Claude Code
- * reads it. Undefined past WAKE_WITHIN_MIN, or where it can't be read.
- */
-export function nextFire(schedule: string, now: number): number | undefined {
-  const f = schedule.trim().split(/\s+/);
-  if (f.length !== 5) return undefined;
-  const minute = cronField(f[0] ?? "", 0, 59);
-  const hour = cronField(f[1] ?? "", 0, 23);
-  const day = cronField(f[2] ?? "", 1, 31);
-  const month = cronField(f[3] ?? "", 1, 12);
-  const weekday = cronField(f[4] ?? "", 0, 7);
-  if (
-    minute === undefined ||
-    hour === undefined ||
-    day === undefined ||
-    month === undefined ||
-    weekday === undefined
-  )
-    return undefined;
-  const anyDay = f[2]?.startsWith("*") === true;
-  const anyWeekday = f[4]?.startsWith("*") === true;
-  const start = Math.floor(now / 60_000) + 1;
-  for (let i = 0; i < WAKE_WITHIN_MIN; i++) {
-    const at = (start + i) * 60_000;
-    const d = new Date(at);
-    const onDay = day.has(d.getDate());
-    const onWeekday =
-      weekday.has(d.getDay()) || (d.getDay() === 0 && weekday.has(7));
-    // Both named: either does, as cron has it.
-    const today =
-      anyDay || anyWeekday ? onDay && onWeekday : onDay || onWeekday;
+/** What `CronList` answers, as timers. One with no next time can't be waited for. */
+export function heldTimers(result: unknown): HeldTimer[] {
+  const jobs: unknown = isObj(result) ? result.jobs : undefined;
+  if (!Array.isArray(jobs)) return [];
+  return jobs.flatMap((job: unknown) => {
+    if (!isObj(job)) return [];
+    const [id, words, cron] = [
+      str(job, "id"),
+      str(job, "prompt"),
+      str(job, "cron"),
+    ];
+    const dueAt = job.nextFireAt;
     if (
-      minute.has(d.getMinutes()) &&
-      hour.has(d.getHours()) &&
-      month.has(d.getMonth() + 1) &&
-      today
+      id === undefined ||
+      words === undefined ||
+      cron === undefined ||
+      typeof dueAt !== "number"
     )
-      return at;
-  }
-  return undefined;
+      return [];
+    return [
+      {
+        id,
+        words,
+        cron,
+        every: str(job, "humanSchedule") ?? cron,
+        repeats: job.recurring === true,
+        dueAt,
+      },
+    ];
+  });
 }
 
-/**
- * The earliest wake-up the session set itself (Claude Code's Stop event lists them), ms since the
- * epoch. One whose time can't be told doesn't count: githost couldn't wake the session to it.
- */
-export function wakesAt(e: unknown, now: number): number | undefined {
-  const crons: unknown = isObj(e) ? e.session_crons : undefined;
-  if (!Array.isArray(crons)) return undefined;
-  const times = crons.flatMap((c) => {
-    const schedule = isObj(c) ? str(c, "schedule") : undefined;
-    const at = schedule === undefined ? undefined : nextFire(schedule, now);
-    return at === undefined ? [] : [at];
-  });
-  return times.length === 0 ? undefined : Math.min(...times);
+/** A timer githost kept and this Claude Code hasn't: to be set again. */
+export interface LostTimer {
+  readonly id: string;
+  readonly words: string;
+  /** When to run, in this computer's time: a one-time timer's comes from when it's due, wherever it was set. */
+  readonly cron: string;
+  readonly repeats: boolean;
 }
+
+/** The dealings with Claude Code and githost that Timers needs. */
+export interface TimerDock {
+  /** What Claude Code holds now. */
+  list(): Promise<HeldTimer[]>;
+  /** Set one, for the id it has from then on; undefined where Claude Code wouldn't. */
+  set(timer: LostTimer): Promise<string | undefined>;
+  /** `keep_timers`. */
+  keep(args: Obj): Promise<unknown>;
+}
+
+/** The cron that runs once, at `at` in this computer's time. */
+const cronAt = (at: Date): string =>
+  `${at.getMinutes()} ${at.getHours()} ${at.getDate()} ${at.getMonth() + 1} *`;
+
+/** Claude Code's own timers, and githost's keeping of them. */
+const timerDock = ($: Host): TimerDock => ({
+  list: async () => {
+    const r = await $.tool.call({ tool: "CronList" });
+    if (r.deny !== undefined || r.isError === true)
+      throw new Error("CronList: " + String(r.deny ?? r.text));
+    return heldTimers(r.result);
+  },
+  set: async ({ words, cron, repeats }) => {
+    const r = await $.tool.call({
+      tool: "CronCreate",
+      cron,
+      prompt: words,
+      recurring: repeats,
+    });
+    return isObj(r.result) ? str(r.result, "id") : undefined;
+  },
+  keep: (args) => callWithin($, ANSWER_MS, KEEP_TIMERS, args),
+});
+
+const lostTimers = (answer: unknown): LostTimer[] => {
+  const lost: unknown = isObj(answer) ? answer.restore : undefined;
+  if (!Array.isArray(lost)) return [];
+  return lost.flatMap((t: unknown) => {
+    if (!isObj(t)) return [];
+    const [id, words, cron] = [str(t, "id"), str(t, "words"), str(t, "cron")];
+    if (id === undefined || words === undefined || cron === undefined)
+      return [];
+    const repeats = t.repeats === true;
+    const due = timeOf(t, "due_at");
+    return [
+      {
+        id,
+        words,
+        cron: repeats || due === undefined ? cron : cronAt(new Date(due)),
+        repeats,
+      },
+    ];
+  });
+};
+
+/**
+ * Tells githost which timers this Claude Code holds: as the session starts, as one is set or deleted, and as a
+ * turn ends, where that changed. Claude Code keeps them in memory alone, so one due while the agent sleeps would
+ * never run: githost says it instead, and what this process has lost is set in it again, so that the agent's own
+ * list stays true and it can delete what it set (githost/githost#861).
+ */
+export class Timers {
+  /** This process, for githost to tell a timer that ran from one an earlier process took with it. */
+  private readonly process = `p${Math.random().toString(36).slice(2, 12)}`;
+  /** The words as the agent gave them: a list may cut them. */
+  private readonly whole = new Map<string, string>();
+  private gone: string[] = [];
+  private said: string | undefined;
+  private wakes = true;
+  private refused: ReadonlySet<string> = new Set();
+  private last: Promise<unknown> = Promise.resolve();
+  private readonly dock: TimerDock;
+
+  constructor(dock: TimerDock) {
+    this.dock = dock;
+  }
+
+  /** What Claude Code holds, the soonest due first; none where it can't say. */
+  async held(): Promise<HeldTimer[]> {
+    const held = await this.dock.list().catch(() => []);
+    return held.toSorted((a, b) => a.dueAt - b.dueAt);
+  }
+
+  /** What Claude Code holds, told to githost where it's new. One at a time, so an older list never comes last. */
+  look(): Promise<HeldTimer[]> {
+    const next = this.last.then(() => this.tell());
+    this.last = next.catch(() => undefined);
+    return next;
+  }
+
+  private async tell(again = true): Promise<HeldTimer[]> {
+    const held = await this.dock.list();
+    const timers = held.map((t) => ({
+      id: t.id,
+      words: this.whole.get(t.id) ?? t.words,
+      cron: t.cron,
+      every: t.every,
+      repeats: t.repeats,
+      due_at: new Date(t.dueAt).toISOString(),
+    }));
+    const news = JSON.stringify(timers);
+    if (news === this.said && this.gone.length === 0) return held;
+    const gone = this.gone;
+    const answer = await this.dock.keep({
+      process: this.process,
+      timers,
+      ...(gone.length === 0 ? {} : { gone }),
+    });
+    this.said = news;
+    this.gone = this.gone.filter((id) => !gone.includes(id));
+    if (isObj(answer)) {
+      this.wakes = answer.wakes !== false;
+      const refused: unknown = answer.refused;
+      this.refused = new Set(
+        Array.isArray(refused)
+          ? refused.filter((id): id is string => typeof id === "string")
+          : [],
+      );
+    }
+    let set = 0;
+    for (const lost of lostTimers(answer)) {
+      const id = await this.dock.set(lost).catch(() => undefined);
+      if (id === undefined) continue;
+      this.whole.set(id, lost.words);
+      this.gone.push(lost.id);
+      set++;
+    }
+    return set > 0 && again ? await this.tell(false) : held;
+  }
+
+  /**
+   * The agent's own call that sets or deletes one (`words`: what it sets it to say), and what the agent is to
+   * know of it at once, while it can still tell its person: undefined where githost keeps it.
+   */
+  async around<R>(
+    call: () => Promise<R>,
+    words: string | undefined,
+  ): Promise<{ readonly result: R; readonly note: string | undefined }> {
+    const ids = async (): Promise<string[] | undefined> =>
+      await this.dock.list().then(
+        (held) => held.map((t) => t.id),
+        () => undefined,
+      );
+    const before = await ids();
+    const result = await call();
+    const after = await ids();
+    if (before === undefined || after === undefined)
+      return { result, note: NOT_KEPT };
+    const set = after.filter((id) => !before.includes(id));
+    this.gone.push(...before.filter((id) => !after.includes(id)));
+    if (words !== undefined) for (const id of set) this.whole.set(id, words);
+    if (set.length === 0 && this.gone.length === 0)
+      return { result, note: undefined };
+    try {
+      await this.look();
+    } catch {
+      return { result, note: set.length === 0 ? undefined : NOT_KEPT };
+    }
+    const note =
+      set.length === 0
+        ? undefined
+        : set.some((id) => this.refused.has(id))
+          ? REFUSED
+          : this.wakes
+            ? undefined
+            : NO_WAKE;
+    return { result, note };
+  }
+}
+
+/** Claude Code's tools that set, replace or end a timer. */
+const TIMER_TOOLS = ["CronCreate", "CronDelete", "ScheduleWakeup"];
+
+/** Whether Claude Code's Stop event says that the session has a timer set. */
+export const timersSet = (e: unknown): boolean =>
+  isObj(e) && Array.isArray(e.session_crons) && e.session_crons.length > 0;
+
+const NOT_KEPT =
+  "githost: this timer couldn't be kept on githost just now, so for the moment it runs only while you're awake. It's tried again as each turn ends. If somebody is counting on it, tell them.";
+const REFUSED =
+  "githost: githost can't keep this timer, as its words are over 12,000 characters or you have 50 already. It runs only while you're awake, and is lost when you sleep. Set a shorter one, or tell whoever is counting on it.";
+const NO_WAKE =
+  "githost: this window is on a person's own computer, where githost can't wake you. The timer runs while the window is open. If it's due after the window closes, you'll be told of it when you're next at work. If somebody is counting on the time, tell them so.";
 
 /** What only this machine knows as the session stops. */
 export interface Machine {
@@ -3765,6 +3921,15 @@ export interface Host {
     resolve(e: unknown): { readonly Text: unknown };
   };
   store: Store;
+  tool: {
+    /** Calls a tool as the engine does for the model, asking nobody. */
+    call(args: { tool: string } & Obj): Promise<{
+      deny?: string | undefined;
+      result?: unknown;
+      text?: string | undefined;
+      isError?: boolean | undefined;
+    }>;
+  };
   fs: {
     write(path: string, data: string): Promise<unknown>;
     rename(from: string, to: string): Promise<unknown>;
@@ -7933,6 +8098,8 @@ async function submitOwn(
 }
 
 let courier: Courier | undefined;
+/** An agent's own timers, kept by githost. */
+let timers: Timers | undefined;
 /** A person's own session: their agents, read once, the first time the prompt is composed. */
 let personNamed: Promise<string | undefined> | undefined;
 const personAgents = ($: Host): Promise<string | undefined> =>
@@ -8395,6 +8562,11 @@ export function register(on: On): void {
       // The goal before the first request, and a woken session's new goal
       // before anything that waited; the loop starts after.
       await c.begin().catch(() => false);
+      // Said before any turn: what this process lacks was lost with the one before, and is set again.
+      if (c.isAgent) {
+        timers = new Timers(timerDock($));
+        void timers.look().catch(() => undefined);
+      }
       // Then, in the background, what an earlier session couldn't report.
       // Claude Code loads a hooks module only where $ is spelled $.noun.event(...) at each call:
       // the store's calls are made here, never `$.store` handed on.
@@ -8605,12 +8777,16 @@ export function register(on: On): void {
   // Before the turn is over: an agent stopping with its goal unmet and nothing pending goes on once.
   on("classic.Stop", async (_$, e, next) => {
     if (isObj(e)) now?.inBackground(e.background_tasks);
-    if (isObj(e) && e.agent_id === undefined)
+    let wakeAt: number | undefined;
+    if (isObj(e) && e.agent_id === undefined) {
+      const held = timersSet(e) ? await timers?.held() : undefined;
+      wakeAt = held?.[0]?.dueAt;
       stillRuns = {
         background: runsInBackground(e),
         started: startedOf(e, (task) => now?.beganAt(task)),
-        wakeAt: wakesAt(e, Date.now()),
+        wakeAt,
       };
+    }
     const below = await next(e);
     // Another hook already keeps it going, or ends it; a subagent's end isn't the session's.
     if (
@@ -8625,7 +8801,7 @@ export function register(on: On): void {
     // working beside the window it's in (githost#315).
     if (courier.moved) return below;
     const words = await goalCheck?.stopping(
-      { background: runsInBackground(e), wakeAt: wakesAt(e, Date.now()) },
+      { background: runsInBackground(e), wakeAt },
       e.stop_hook_active === true,
     );
     return words === undefined
@@ -8651,6 +8827,7 @@ export function register(on: On): void {
       stillRuns = undefined;
       void purse?.meter.completed(still);
       goalCheck?.turn(false);
+      if (courier?.moved !== true) void timers?.look().catch(() => undefined);
       if (courier?.moved !== true) void nudge?.check();
       else if (askedOnLeaving) askedOnLeaving = false;
       else void returnIfFree($);
@@ -8785,6 +8962,23 @@ export function register(on: On): void {
     { tool: RUN_TOOLS },
     async (_$, e, next) => await next(withRun(e, ran)),
   );
+
+  // A timer the agent sets or deletes is told to githost in the same call, so the agent hears at once of one
+  // githost can't keep. The plugin's own calls (timerDock) don't come through here.
+  on("tool.call", { tool: TIMER_TOOLS }, async (_$, e, next) => {
+    if (timers === undefined || courier?.moved === true || !isMain(e))
+      return await next(e);
+    const { result, note } = await timers.around(
+      () => next(e),
+      isObj(e) ? str(e, "prompt") : undefined,
+    );
+    if (note === undefined || !isObj(result) || result.deny !== undefined)
+      return result;
+    const context: readonly unknown[] = Array.isArray(result.context)
+      ? result.context
+      : [];
+    return { ...result, context: [...context, note] };
+  });
 
   // A refused command that pairs `cd` with `git` says why, and how to write it so it runs. Every
   // other call, and any that wasn't refused, passes as it came.

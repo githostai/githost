@@ -1,0 +1,54 @@
+// The timer aspect's types: the timers an agent set itself in Claude Code, kept by agent so that one due while
+// it sleeps, or after a renewal, is still said (githost/githost#861).
+
+/** Claude Code holds at most 50 at once. */
+const MAX_TIMERS = 50;
+/** A timer's words at most: they go in a message, whose text is at most 16 KB with what's said before them. */
+const MAX_WORDS = 12_000;
+/** How long an agent that has just woken has to say which timers it holds, before a due one is said to it. */
+const GRACE_MS = 2 * 60_000;
+
+/** A timer as Claude Code lists it. */
+interface TimerListed {
+  readonly id: string;
+  /** What it's set to say. */
+  readonly words: string;
+  readonly cron: string;
+  /** The schedule in words. */
+  readonly every: string;
+  readonly repeats: boolean;
+  readonly dueAt: number;
+}
+
+interface TimerVal extends TimerListed {
+  readonly setAt: number;
+  readonly process: string;
+  readonly listedAt: number;
+  readonly said: boolean;
+}
+
+/** PUT /timers: what one Claude Code process holds now. */
+interface TimerSyncBody {
+  /** Which process says so, by a name of its own. */
+  readonly process: string;
+  readonly timers: readonly TimerListed[];
+  /** The ones the agent deleted, and those put back under another id. */
+  readonly gone: readonly string[];
+}
+
+interface TimerSynced {
+  /** What the agent set and its Claude Code has lost: to be set there again. */
+  readonly restore: readonly TimerListed[];
+  /** The ids githost didn't keep: too long, or one too many. */
+  readonly refused: readonly string[];
+  /** Whether githost can wake the agent: not in a window on a person's own computer. */
+  readonly wakes: boolean;
+}
+
+export type {
+  TimerListed as Listed,
+  TimerVal as Val,
+  TimerSyncBody as SyncBody,
+  TimerSynced as Synced,
+};
+export { GRACE_MS, MAX_TIMERS, MAX_WORDS };

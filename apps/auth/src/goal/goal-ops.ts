@@ -870,7 +870,7 @@ const verdictSaid = (verdict: Goal.Verdict): string =>
 
 // ---- What a supervisor hears
 
-/** Queue a message about the goal. Call it in the transaction of the act it tells. */
+/** Queue a message about the goal, or the agent's to itself (timer-ops.ts). Call it in the transaction of the act it tells. */
 function enqueueMessage(
   context: Account.Context,
   message: Omit<GoalActor.GoalMessage, "type" | "id" | "attempt">,
@@ -1004,6 +1004,7 @@ function tryAgain(
 }
 
 export {
+  enqueueMessage,
   lookAgain,
   call,
   claim,

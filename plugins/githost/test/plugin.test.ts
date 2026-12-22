@@ -86,6 +86,7 @@ import {
   startStub,
   type Stub,
   type StubLine,
+  noTimers,
 } from "./stub.ts";
 
 /** Claude Code's `$.store`, in memory. */
@@ -145,6 +146,7 @@ class Session {
 function host(stub: Stub, session: Session, logs: string[] = []): Host {
   let n = 0;
   return {
+    tool: noTimers,
     // Nothing here names a journal (GITHOST_UNCOUNTED), so nothing is written.
     fs: {
       write: async () => undefined,
@@ -3569,6 +3571,7 @@ void describe("in Claude Code", () => {
       "session.start",
       "tool.call",
       "tool.call",
+      "tool.call",
       "tool.offer",
       "tool.run",
       "tool.run",
@@ -3621,6 +3624,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__end_session",
       "mcp__githost__turn_end",
       "mcp__githost__turn_rest",
+      "mcp__githost__keep_timers",
     ]);
 
     const s = await startStub();
@@ -3883,6 +3887,7 @@ void describe("in Claude Code", () => {
       const said: string[] = [];
       const ticks: (() => unknown)[] = [];
       const h: Host = {
+        tool: noTimers,
         // Nothing here names a journal (GITHOST_UNCOUNTED), so nothing is written.
         fs: {
           write: async () => undefined,

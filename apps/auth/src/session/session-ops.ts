@@ -114,6 +114,7 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type { Ingest } from "@githost/repo/tenant";
+import * as TimerOps from "../timer/timer-ops.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import * as Machine from "../machine/machine.ts";
@@ -7912,7 +7913,7 @@ async function wakeFromQueue(
 }
 
 /**
- * Keep a session's rest, and the wake it asked for in place of any it asked for before. The same rest
+ * Keep a session's rest, and the look it asked for in place of any it asked for before. The same rest
  * said again is the one it has: since when it began, and no row written. Said again after whoever it asked
  * wrote back, it's a new one: it asks them again. Call it in a transaction.
  */
@@ -7940,15 +7941,6 @@ function keepRest(
       of.lookAt,
     ]);
   if (before !== null && same(before) === same(rest)) return;
-  const wake = (wakeAt: number) =>
-    ({ type: "session/rested", session: live.id, wakeAt }) as const;
-  const was = before?.wakeAt ?? null;
-  if (was !== null && was !== rest.wakeAt) QueueSql.delete(sql, wake(was));
-  if (rest.wakeAt !== null)
-    QueueSql.enqueue(sql, wake(rest.wakeAt), {
-      priority: Queue.PRIORITY_FOREGROUND,
-      scheduled: rest.wakeAt,
-    });
   const look = (at: number) =>
     ({ type: "goal/look", session: live.id, at }) as const;
   const looked = before?.lookAt ?? null;
@@ -7962,7 +7954,7 @@ function keepRest(
   setRest(context, live, rest);
 }
 
-/** Wake an asleep session now for what its rest asked (`at`: its wakeAt or lookAt), as session/rested does. */
+/** Wake an asleep session now for what its rest asked (`at`: its lookAt), as session/rested does. */
 function enqueueRestedWake(
   context: Account.Context,
   live: Session.Ref,
@@ -7976,8 +7968,8 @@ function enqueueRestedWake(
 }
 
 /**
- * The time a session asked to be woken at has come (session/rested): woken if it's asleep, since the
- * harness's own timer died with its process. Running, that timer does it; on its owner's Claude limit,
+ * What a session rested on has stopped counting (session/rested): woken if it's asleep, for the line that asks it
+ * to look at its goal again. Running, it takes that line itself; on its owner's Claude limit,
  * the limit's reset does (session/waited).
  */
 async function tellRested(
@@ -7999,7 +7991,7 @@ async function tellRested(
     live.state !== "asleep" ||
     (live.waitsUntil !== null && live.waitsUntil > now) ||
     StopOps.markOf(context) !== undefined ||
-    (rest?.wakeAt !== message.wakeAt && rest?.lookAt !== message.wakeAt)
+    rest?.lookAt !== message.wakeAt
   )
     return;
   if ((await wakeFromQueue(context, live, "session/rested")) !== "later")
@@ -8224,6 +8216,9 @@ async function sessionMoved(
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: until },
       );
     if (again !== null) lookAfterTry(context, ref.id, again);
+    // Its Claude Code is gone, and a timer of its own that came due before it ran is still to be said.
+    if (after?.state === "asleep" || after?.state === "ended")
+      TimerOps.lookAfter(context, now);
     // Its machine stopped under its turn: woken to carry on, unless something holds it (tellCut).
     if (after?.state === "asleep" && until === null && body.cut !== undefined)
       QueueSql.enqueue(
@@ -10017,6 +10012,7 @@ export type {
 export {
   LOST_WHY,
   goneComputer,
+  beforeItsPerson,
   busy,
   endSeals,
   forbidden,

@@ -93,6 +93,8 @@ import * as ShellRelay from "../session/shell-relay.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
+import * as TimerDomain from "../timer/timer-domain.ts";
+import * as TimerSql from "../timer/timer-sql.ts";
 import * as StopDomain from "../stop/stop-domain.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
@@ -135,6 +137,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...StopSql.migrations,
   ...RepoStandsSql.migrations,
   ...GoalSql.migrations,
+  ...TimerSql.migrations,
   ...TranscriptSql.migrations,
   ...MachineSql.migrations,
   ...TreeSql.migrations,
@@ -824,6 +827,8 @@ class AccountDomain extends DurableObject<Env> {
         return await StopDomain.postTold(access, request);
       case "DELETE /stop":
         return await SessionDomain.deleteStop(access);
+      case "PUT /timers":
+        return await TimerDomain.putTimers(access, request);
       case "GET /goal":
         return await GoalDomain.getGoal(access);
       case "PUT /goal":

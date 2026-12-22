@@ -1,0 +1,263 @@
+// The timers an agent set itself (githost/githost#861). Claude Code holds them in memory alone, so they end with
+// its process, as when the agent sleeps. githost keeps each, and one that comes due with no process to run it is
+// said to the agent as its own message: its Inbox wakes it, and holds the message through a stop, a spent budget
+// or a Claude limit as it does any other. While a process that holds it runs, Claude Code runs it, and githost
+// says nothing.
+import { HttpError } from "@githost/lib/http-error";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import type * as Account from "../account/account.ts";
+import * as AccountOps from "../account/account-ops.ts";
+import * as GoalOps from "../goal/goal-ops.ts";
+import * as Machine from "../machine/machine.ts";
+import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
+import * as SessionOps from "../session/session-ops.ts";
+import * as SessionSql from "../session/session-sql.ts";
+import * as Timer from "./timer.ts";
+import * as TimerSql from "./timer-sql.ts";
+
+const invalid = (message: string): HttpError =>
+  new HttpError({ status: 422, type: "invalid", message });
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** An id or a process's name. */
+const isName = (v: unknown): v is string =>
+  typeof v === "string" && /^[\w.-]{1,64}$/.test(v);
+
+/** The most a cron expression, or a schedule in words, runs to. */
+const MAX_SCHEDULE = 200;
+
+function parseListed(value: unknown): Timer.Listed {
+  const { id, words, cron, every, repeats, dueAt } = isRecord(value)
+    ? value
+    : {};
+  if (
+    !isName(id) ||
+    typeof words !== "string" ||
+    typeof cron !== "string" ||
+    cron.length > MAX_SCHEDULE ||
+    typeof every !== "string" ||
+    typeof repeats !== "boolean" ||
+    typeof dueAt !== "number" ||
+    !Number.isSafeInteger(dueAt) ||
+    dueAt < 0
+  )
+    throw invalid("timers: each {id, words, cron, every, repeats, dueAt}");
+  return {
+    id,
+    words,
+    cron,
+    every: every.slice(0, MAX_SCHEDULE),
+    repeats,
+    dueAt,
+  };
+}
+
+/** PUT /timers's body. */
+function parseSyncBody(body: unknown): Timer.SyncBody {
+  const { process, timers, gone } = isRecord(body) ? body : {};
+  if (!isName(process)) throw invalid("process: a short name");
+  const listed: unknown = timers;
+  const ended: unknown = gone ?? [];
+  // Twice as many as are kept, so that one too many is refused by name and not with all the rest.
+  const most = 2 * Timer.MAX_TIMERS;
+  if (!Array.isArray(listed) || listed.length > most)
+    throw invalid("timers: at most " + String(most));
+  if (!Array.isArray(ended) || ended.length > most || !ended.every(isName))
+    throw invalid("gone: the ids of at most " + String(most));
+  return { process, timers: listed.map(parseListed), gone: ended };
+}
+
+/** Look at them when the next is due. One waiting for no later covers it. */
+function schedule(context: Account.Context, at: number): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "timer/look" },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
+  );
+}
+
+/** The next one due that nobody has said yet. */
+function scheduleNext(
+  context: Account.Context,
+  timers: readonly Timer.Val[],
+  now: number,
+): void {
+  const due = timers.flatMap((t) =>
+    t.said || t.dueAt <= now ? [] : [t.dueAt],
+  );
+  if (due.length > 0) schedule(context, Math.min(...due));
+}
+
+/** What the agent reads when githost says one: its own words last, whole. */
+const wordsOf = (timer: Timer.Val): string =>
+  "Your timer is due" +
+  (timer.repeats
+    ? " (" +
+      timer.every +
+      "). It goes on, and is said once for all the rounds that passed while you couldn't run."
+    : ".") +
+  " What you set it to say:\n\n" +
+  timer.words;
+
+/** Say one to the agent, once for the round it's due: kept if it repeats, else gone. In a transaction. */
+function say(context: Account.Context, timer: Timer.Val): void {
+  const self = context.entity.accountId;
+  GoalOps.enqueueMessage(context, {
+    to: self,
+    from: self,
+    at: timer.dueAt,
+    text: wordsOf(timer),
+  });
+  if (timer.repeats) TimerSql.put(context.sql, { ...timer, said: true });
+  else TimerSql.remove(context.sql, timer.id);
+}
+
+/**
+ * The ones that are still the agent's own to hear. Set before somebody took it over, one goes: its words
+ * were said under the person before, and the conversation it's from isn't theirs to read (githost#835).
+ */
+function standing(context: Account.Context): readonly Timer.Val[] {
+  const all = TimerSql.selectAll(context.sql);
+  if (all.length === 0) return all;
+  const over = context.entity.retiredAt !== null;
+  return all.filter((timer) => {
+    if (!over && !SessionOps.beforeItsPerson(context, timer.setAt)) return true;
+    TimerSql.remove(context.sql, timer.id);
+    return false;
+  });
+}
+
+/**
+ * PUT /timers: what the agent's Claude Code holds now, as its session starts, as a timer is set or deleted, and
+ * as a turn ends. One it no longer lists was run or deleted where the same process listed it before, unless it
+ * repeats, since Claude Code ends those by itself after a time and its person was told of no end. Listed by an
+ * earlier process, it was lost with that: said now if it came due, and to be set again where it's still to come.
+ */
+function sync(
+  access: Account.ContextAccess,
+  body: Timer.SyncBody,
+  now: number,
+): Timer.Synced {
+  AccountOps.requireSelf(access);
+  const { context } = access;
+  const { sql } = context;
+  const live = SessionSql.selectLive(sql, context.entity.accountId);
+  const restore: Timer.Listed[] = [];
+  const refused: string[] = [];
+  context.storage.transactionSync(() => {
+    const listed = new Map(body.timers.map((t) => [t.id, t]));
+    const gone = new Set(body.gone);
+    const kept = new Set<string>();
+    for (const timer of standing(context)) {
+      const is = listed.get(timer.id);
+      listed.delete(timer.id);
+      const same = timer.process === body.process;
+      if (gone.has(timer.id) || (is === undefined && same && !timer.repeats)) {
+        TimerSql.remove(sql, timer.id);
+        continue;
+      }
+      // A round that came due with nothing running to say it.
+      const missed = !timer.said && timer.dueAt <= now && !same;
+      if (is === undefined) {
+        if (missed) say(context, timer);
+        if (missed && !timer.repeats) continue;
+        kept.add(timer.id);
+        // One due in a moment is said by githost: set again now, it could come due before it's set.
+        if (timer.repeats || timer.dueAt > now + Timer.GRACE_MS)
+          restore.push(timer);
+        continue;
+      }
+      if (missed && is.dueAt > timer.dueAt) {
+        say(context, timer);
+        if (!timer.repeats) continue;
+      }
+      kept.add(timer.id);
+      // A one-time timer that's due and not run yet can be listed for its next match, a year away.
+      const dueAt =
+        !timer.repeats && timer.dueAt <= now ? timer.dueAt : is.dueAt;
+      const said = (timer.said || missed) && dueAt <= timer.dueAt;
+      if (
+        same &&
+        dueAt === timer.dueAt &&
+        said === timer.said &&
+        timer.listedAt >= (live?.since ?? 0)
+      )
+        continue;
+      TimerSql.put(sql, {
+        ...timer,
+        dueAt,
+        said,
+        process: body.process,
+        listedAt: now,
+      });
+    }
+    for (const timer of listed.values()) {
+      if (gone.has(timer.id)) continue;
+      if (
+        kept.size >= Timer.MAX_TIMERS ||
+        timer.words.length > Timer.MAX_WORDS
+      ) {
+        refused.push(timer.id);
+        continue;
+      }
+      kept.add(timer.id);
+      TimerSql.put(sql, {
+        ...timer,
+        setAt: now,
+        process: body.process,
+        listedAt: now,
+        said: false,
+      });
+    }
+    scheduleNext(context, TimerSql.selectAll(sql), now);
+  });
+  return {
+    restore,
+    refused,
+    wakes: live !== undefined && !Machine.onMachine(live.runner),
+  };
+}
+
+/**
+ * timer/look: say each that's due, but for one the running Claude Code holds, which runs it itself. An agent
+ * that has only just woken has a moment to say what it holds.
+ */
+function look(context: Account.Context, now: number): void {
+  const { sql, entity } = context;
+  context.storage.transactionSync(() => {
+    const live = SessionSql.selectLive(sql, entity.accountId);
+    const due = standing(context).filter((t) => !t.said && t.dueAt <= now);
+    // The repository it works in is deleted: left asleep, it goes on once that's restored, and hears then (sync).
+    if (
+      due.length > 0 &&
+      live?.state === "asleep" &&
+      RepoStandsSql.holdsBack(sql, live.id)
+    )
+      return;
+    for (const timer of due) {
+      if (live?.state === "running") {
+        if (timer.listedAt >= live.since) continue;
+        if (now < live.since + Timer.GRACE_MS) {
+          schedule(context, live.since + Timer.GRACE_MS);
+          continue;
+        }
+      }
+      say(context, timer);
+    }
+    scheduleNext(context, TimerSql.selectAll(sql), now);
+  });
+}
+
+/**
+ * The session went to sleep, or ended: what came due as it ran and wasn't run is to be said. In the
+ * transaction of the move.
+ */
+function lookAfter(context: Account.Context, now: number): void {
+  if (TimerSql.selectAll(context.sql).some((t) => !t.said && t.dueAt <= now))
+    schedule(context, now);
+}
+
+export { look, lookAfter, parseSyncBody, sync };

@@ -1850,6 +1850,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 3, written: 0 },
   },
   {
+    aspect: "timer",
+    method: "PUT",
+    path: "/timers",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 0,
+    // Every timer it has (50 at most) read, and each said or written; an ordinary turn's end writes none.
+    rows: { read: 120, written: 210 },
+    summary:
+      "{process, timers: [{id, words, cron, every, repeats, dueAt}], gone?}: the agent itself, with the timers its Claude Code holds now. githost keeps them, and says one due while no Claude Code holds it as a message from the agent to itself (timer/look, goal/message). {restore, refused, wakes}: what its Claude Code has lost and should be set again, the ids githost didn't keep, and whether githost can wake it.",
+  },
+  {
     aspect: "goal",
     method: "GET",
     path: "/goal",
@@ -1910,7 +1921,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; wakeAt is when a timer of its own is next due, for whoever reads it (PUT /timers wakes it); at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {
