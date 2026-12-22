@@ -4546,6 +4546,70 @@ const CASES: readonly Case[] = [
   },
   {
     method: "POST",
+    route: "/api/runner/secrets/key",
+    name: "a key just given to an agent at work in a person's codespace, where another has its name: verify, its queue, auth, whose the key's repository is, and both keys' objects",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/machine"
+            ? {
+                status: 200,
+                body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+              }
+            : s.path === "/codespaces/agent-secrets"
+              ? {
+                  status: 200,
+                  body: {
+                    start: {
+                      agentId: 7,
+                      ownerId: 101,
+                      personId: 101,
+                      chain: [101],
+                      repo: "acceptance/pin",
+                      remoteControl: false,
+                      remoteControlBy: null,
+                      repoOwnerId: 1,
+                    },
+                  },
+                }
+              : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
+        keys: (s) => ({
+          status: 200,
+          body: {
+            keys: [
+              {
+                key: s.name + ".1",
+                name: "SHIP_KEY",
+                hosts: ["api.example.com"],
+                shape: { prefix: "", length: 40, alphabet: "base62" },
+              },
+            ],
+            more: false,
+            left: [],
+          },
+        }),
+      });
+      const r = await call(w, "POST", "/api/runner/secrets/key", {
+        auth: "Bearer v2.engine-claim.signature",
+        headers: {
+          "x-githost-owner": "101",
+          "x-githost-codespace": "runner-c",
+        },
+        body: {
+          session: "s-1",
+          repoId: 501,
+          key: "r501.1",
+          instead: "a101.1",
+        },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
+    method: "POST",
     route: "/api/runner/session-keys/use",
     name: "a saved key's use by an agent's session in a person's codespace: verify, its queue, auth, whose the key's repository is, and its keys object",
     exact: true,
@@ -6593,6 +6657,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
       "POST /api/runner/secrets": 50,
+      "POST /api/runner/secrets/key": 6,
       "POST /api/runner/secrets/use": 22,
       "POST /api/runner/session-keys/use": 5,
       "PUT /api/runner/claude-login": 3,

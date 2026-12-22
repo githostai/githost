@@ -1457,6 +1457,15 @@ pub fn exports(vars: &[(String, String)]) -> String {
         .collect()
 }
 
+/// The file an agent's commands read as each runs in a container (`write_sourced`).
+const SECRETS_NOW: &str = "secrets-now.sh";
+
+/// A line that runs what `file` has in it as it's run, and is no failure when the file is gone.
+fn sourcing(file: &Path) -> String {
+    let quoted = file.display().to_string().replace('\'', "'\\''");
+    format!("if [ -r '{quoted}' ]; then . '{quoted}'; fi\n")
+}
+
 /// Why a job isn't answered (its result's `unanswered`, which only the record sees): this githostd was
 /// told to stop while the job waited for a clone. Any answer is the last word to githost, which would
 /// take an agent as retired and delete its saved folder in time, its work never pushed. Unanswered, the
@@ -3221,10 +3230,89 @@ impl Runner {
             .collect()
     }
 
-    /// In a person's codespace, what the agent whose session it is was given of its own secrets.
+    /// What the agent whose session it is was given here since the machine started: in a person's codespace
+    /// all of its own secrets, and on its own machine the saved keys given to it while it runs (`set_key`).
     fn given_to(&self, session: &str) -> Vec<(String, String)> {
         let given = self.given.lock().unwrap_or_else(PoisonError::into_inner);
-        given.get(session).cloned().unwrap_or_default()
+        given
+            .get(self.given_as(session))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Where `given` has them: by session in a codespace, and on an agent's own machine for whatever session it
+    /// runs, since nothing asks again there.
+    fn given_as<'a>(&self, session: &'a str) -> &'a str {
+        if self.cfg.codespace() { session } else { "" }
+    }
+
+    /// A saved key the agent was just given, set for each command it runs from here (githost#757): its stand-in,
+    /// in the file its commands read as they start (`files`). What it began before doesn't have it.
+    fn set_key(&self, job: &Job) -> Res<serde_json::Value> {
+        const WITHIN: Duration = Duration::from_secs(20);
+        let key = job
+            .key
+            .as_ref()
+            .filter(|k| crate::secrets::valid(&k.name))
+            .ok_or("a key job names the key")?;
+        let session = job.session.as_deref().unwrap_or_default();
+        let s = self
+            .with_state(|st| st.sessions.get(session).cloned())
+            .ok_or("no such session here")?;
+        if self.cfg.container.is_none() || crate::secrets::reserved(&key.name, &[]) {
+            return Err(format!("{} can't be set here", key.name));
+        }
+        let given = self.api.agent_key(session, key, WITHIN)?;
+        let Some(stand_in) = given.stand_in else {
+            let why = given.not_set.unwrap_or_default();
+            return Ok(
+                json!({ "ok": false, "key": why, "error": format!("{} isn't set", key.name) }),
+            );
+        };
+        // From its start, or a job taken twice. Only what's here says so: an answer can be lost on its way.
+        let there = (key.name.clone(), stand_in.clone());
+        if self.secrets.contains(&there) || self.given_to(session).contains(&there) {
+            return Ok(json!({ "ok": true, "key": "already", "hosts": given.hosts }));
+        }
+        {
+            let mut all = self.given.lock().unwrap_or_else(PoisonError::into_inner);
+            let mine = all.entry(self.given_as(session).to_string()).or_default();
+            mine.retain(|(k, _)| *k != key.name);
+            mine.push((key.name.clone(), stand_in));
+        }
+        // Not there: it hasn't been launched here, and its launch writes it.
+        if let Some(dir) = self.secrets_there(&s) {
+            self.write_sourced(&s, &dir)?;
+        }
+        Ok(json!({ "ok": true, "key": "set", "hosts": given.hosts }))
+    }
+
+    /// The second of the two files an agent's commands read in a container, in `dir`, with what it's given now
+    /// (`files`).
+    fn write_sourced(&self, s: &Session, dir: &Path) -> Res<PathBuf> {
+        let mut sourced = self.sign_in_secrets();
+        // Held until it's written, so a launch and a key given at once don't leave it without the key.
+        let all = self.given.lock().unwrap_or_else(PoisonError::into_inner);
+        sourced.extend(
+            all.get(self.given_as(&s.session))
+                .cloned()
+                .unwrap_or_default(),
+        );
+        let now = dir.join(SECRETS_NOW);
+        crate::util::write_private(&now, exports(&sourced).as_bytes())
+            .map_err(|e| format!("the session's secrets file: {e}"))?;
+        Ok(now)
+    }
+
+    /// The folder its launch wrote its secrets' files in (`secrets_dir`, which would make it anew), if it has.
+    fn secrets_there(&self, s: &Session) -> Option<PathBuf> {
+        let key = s.files_of.as_deref().unwrap_or(&s.session);
+        [
+            shm_root(&self.home).join(key),
+            crate::config::session_tmp(&self.home, key),
+        ]
+        .into_iter()
+        .find(|d| d.join(SECRETS_NOW).is_file())
     }
 
     /// In a person's codespace, ask githost for the agent's own secrets, at each launch: the machine
@@ -3232,9 +3320,9 @@ impl Runner {
     /// that can't be read fails the launch, as a machine of its own wouldn't start: asked again for
     /// `within` first, as that machine's start is. Answers those it isn't given there. Before the launch, and
     /// before what it's told is noted, since how long it takes to begin is counted from then (`stuck`).
-    fn agents_secrets(&self, s: &Session, within: Duration) -> Res<Vec<crate::secrets::Left>> {
+    fn agents_secrets(&self, s: &Session, within: Duration) -> Res<crate::secrets::Told> {
         if !self.cfg.codespace() {
-            return Ok(crate::secrets::left());
+            return Ok(crate::secrets::told());
         }
         // Nor does a codespace going to sleep wait for it (`rest`).
         let live =
@@ -3246,7 +3334,7 @@ impl Runner {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(s.session.clone(), given);
-        Ok(answer.left)
+        Ok(answer.told)
     }
 
     /// `prompt`, and in a new conversation what to do about a codespace's repository whose history couldn't be
@@ -3263,18 +3351,18 @@ impl Runner {
 
     /// `prompt`, with what it isn't given of its secrets when its conversation hasn't been told. Told
     /// only with something else to say: a launch with no words of its own leaves it for the next.
-    fn telling_left(&self, s: &Session, prompt: String, left: &[crate::secrets::Left]) -> String {
+    fn telling_secrets(&self, s: &Session, prompt: String, told: &crate::secrets::Told) -> String {
         if prompt.is_empty() {
             return prompt;
         }
-        let names: Vec<String> = left.iter().map(|l| l.name.clone()).collect();
+        let names = told.names();
         let new = self.transcript_path(s).is_none();
         let before = self.with_state(|st| {
             st.sessions
                 .get_mut(&s.session)
                 .map(|x| std::mem::replace(&mut x.secrets_left, names.clone()))
         });
-        match crate::secrets::left_words(left) {
+        match told.words() {
             Some(words) if new || before.as_ref() != Some(&names) => {
                 format!("{prompt}\n\n{words}")
             }
@@ -3683,12 +3771,24 @@ impl Runner {
         // the daemon's environment is everybody's.
         let mut sourced = self.sign_in_secrets();
         sourced.extend(self.given_to(&s.session));
-        let f = self.secrets_dir(s, &tmp).join("secrets.sh");
-        if sourced.is_empty() {
-            let _ = std::fs::remove_file(&f);
+        // In a container the file is there from the first launch, whatever it has, and reads another each
+        // time: a key given to the agent while it works goes in that one. Claude Code may keep what it read
+        // of the first, so that one never changes.
+        let secrets = self.secrets_dir(s, &tmp);
+        let f = secrets.join("secrets.sh");
+        let written = |f: &Path, text: &str| {
+            crate::util::write_private(f, text.as_bytes())
+                .map_err(|e| format!("the session's secrets file: {e}"))
+        };
+        if self.cfg.container.is_some() {
+            let now = self.write_sourced(s, &secrets)?;
+            written(&f, &sourcing(&now))?;
+        } else if !sourced.is_empty() {
+            written(&f, &exports(&sourced))?;
         } else {
-            crate::util::write_private(&f, exports(&sourced).as_bytes())
-                .map_err(|e| format!("the session's secrets file: {e}"))?;
+            let _ = std::fs::remove_file(&f);
+        }
+        if self.cfg.container.is_some() || !sourced.is_empty() {
             env.insert("CLAUDE_ENV_FILE".into(), f.display().to_string().into());
         }
         // Whether Claude Code's sandbox is on is the person's setting, as in their own sessions, or in an
@@ -3875,8 +3975,8 @@ impl Runner {
         Ok(d)
     }
 
-    /// `left`: which of its secrets it isn't given (`agents_secrets`).
-    fn launch(&self, s: &Session, prompt: String, left: &[crate::secrets::Left]) -> Res<Launch> {
+    /// `told`: what it's told of its secrets (`agents_secrets`).
+    fn launch(&self, s: &Session, prompt: String, told: &crate::secrets::Told) -> Res<Launch> {
         // Launched again: a stop from before is no longer what its process being gone would mean,
         // and no turn of this launch has ended yet.
         let size = self
@@ -3949,7 +4049,7 @@ impl Runner {
         }
         // Last, once nothing above can fail: what's marked as told has been.
         let prompt = self.telling_history(s, prompt);
-        let prompt = self.telling_left(s, prompt, left);
+        let prompt = self.telling_secrets(s, prompt, told);
         Ok(Launch {
             workdir: s.workdir.clone(),
             prompt,
@@ -4389,8 +4489,9 @@ impl Runner {
         }
     }
 
-    /// `githost-runner retry-setup`: the setup that failed, or ran without its history, run again for its person, or for the agent whose
-    /// session's nonce this is, with that one's own access. Says each step, then how it ended; true once set up.
+    /// `githost-runner retry-setup`: the setup that failed, or ran without its history, run again for its person,
+    /// or for the agent whose session's nonce this is, with that one's own access. Says each step, then how it
+    /// ended; true once set up.
     pub fn retry_setup(&self, nonce: Option<&str>, say: &dyn Fn(&str)) -> bool {
         use crate::own_codespace::Setup;
         let run = || -> Res<bool> {
@@ -4943,7 +5044,7 @@ impl Runner {
         for s in &running {
             match self
                 .agents_secrets(s, SECRETS_WAIT_TICK)
-                .and_then(|left| self.launch(s, String::new(), &left))
+                .and_then(|told| self.launch(s, String::new(), &told))
                 .and_then(|l| self.claude.wake(&s.native, &l))
             {
                 Ok(native) => self.with_state(|st| {
@@ -5140,8 +5241,8 @@ impl Runner {
         if s.agent.budget && !plugin {
             return Err("it has a budget, and nothing would count what it spends".into());
         }
-        let left = self.agents_secrets(&s, SECRETS_WAIT_TICK)?;
-        let l = self.launch(&s, told, &left)?;
+        let secrets = self.agents_secrets(&s, SECRETS_WAIT_TICK)?;
+        let l = self.launch(&s, told, &secrets)?;
         // Again, as it's launched: what its last process wrote as it ended isn't this one's.
         self.told(&s.session, &w.text, true);
         let native = if there {
@@ -5938,6 +6039,7 @@ impl Runner {
             "retire" => self.retire(job),
             "save" => self.save_left(job),
             "remove" => self.remove(job),
+            "key" => self.set_key(job),
             "open" => self.open_visit(job),
             k => Err(format!("this runner doesn't know job kind {k:?}")),
         };
@@ -6062,8 +6164,12 @@ impl Runner {
             self.token_for(&session)?;
             self.keep_devcontainer(job, &workdir);
             let (behind, note) = self.plan_behind(&s, &job.repos)?;
-            let left = self.agents_secrets(&s, SECRETS_WAIT)?;
-            let l = self.launch(&s, self.telling(&session, self.prompt(job)) + &note, &left)?;
+            let secrets = self.agents_secrets(&s, SECRETS_WAIT)?;
+            let l = self.launch(
+                &s,
+                self.telling(&session, self.prompt(job)) + &note,
+                &secrets,
+            )?;
             record(
                 &self.home,
                 json!({ "session": session, "launching": "claude --bg" }),
@@ -6992,8 +7098,12 @@ impl Runner {
             self.token_for(&session)?;
             self.keep_devcontainer(job, &workdir);
             let (behind, note) = self.plan_behind(&s, &job.repos)?;
-            let left = self.agents_secrets(&s, SECRETS_WAIT)?;
-            let mut l = self.launch(&s, self.telling(&session, self.prompt(job)) + &note, &left)?;
+            let secrets = self.agents_secrets(&s, SECRETS_WAIT)?;
+            let mut l = self.launch(
+                &s,
+                self.telling(&session, self.prompt(job)) + &note,
+                &secrets,
+            )?;
             l.rechosen = rechosen;
             let native = self.claude.wake(&s.native, &l)?;
             self.leave_behind(&session, behind);
@@ -7110,7 +7220,7 @@ impl Runner {
         self.at_capacity_besides(&session)?;
         self.check_disk()?;
         self.token_for(&session)?;
-        let left = self.agents_secrets(&s, SECRETS_WAIT)?;
+        let secrets = self.agents_secrets(&s, SECRETS_WAIT)?;
         // Said after what's unheard is noted: it's worked out again at each wake, never repeated.
         let (behind, waiting) = self.plan_behind(&s, &[])?;
         // A copy that never took a turn (a wake with nothing to say makes one) wrote no file, and
@@ -7173,7 +7283,7 @@ impl Runner {
         if never_spoke {
             s.native.session_id = crate::util::uuid();
         }
-        let l = self.launch(&s, told.trim_start().to_string(), &left)?;
+        let l = self.launch(&s, told.trim_start().to_string(), &secrets)?;
         let began = now();
         let native = if never_spoke {
             self.claude.start(&l)?
@@ -11736,11 +11846,12 @@ mod tests {
             .unwrap()
         };
         // A session not under Remote Control runs first in this container start.
-        let _ = r.launch(&session(false), String::new(), &[]);
+        let _ = r.launch(&session(false), String::new(), &crate::secrets::told());
         assert!(r.login.lock().unwrap().others);
         // Then its owner turns Remote Control on: refused here, down the spent path.
         assert_eq!(
-            r.launch(&session(true), String::new(), &[]).err(),
+            r.launch(&session(true), String::new(), &crate::secrets::told())
+                .err(),
             Some(SPENT.to_string())
         );
         let job: Job = serde_json::from_value(json!({
@@ -11874,6 +11985,30 @@ mod tests {
         let (sp, _) = r.files(&s).unwrap();
         let settings: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
+        // In a container its commands read a second file as each runs, there with nothing in it yet.
+        let envf = PathBuf::from(settings["env"]["CLAUDE_ENV_FILE"].as_str().unwrap());
+        let read = || {
+            let out = std::process::Command::new("sh")
+                .arg("-ec")
+                .arg(format!(". '{}'; echo \"$LATER\"", envf.display()))
+                .env_remove("LATER")
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(read(), "\n");
+        let now = envf.with_file_name(SECRETS_NOW);
+        let there = r.secrets_there(&s).unwrap();
+        assert_eq!(there, envf.parent().unwrap());
+        let later = vec![("LATER".into(), "it's here".into())];
+        r.given.lock().unwrap().insert("s1".into(), later);
+        assert_eq!(r.write_sourced(&s, &there).unwrap(), now);
+        assert_eq!(read(), "it's here\n");
+        r.given.lock().unwrap().clear();
+        std::fs::remove_file(&now).unwrap();
+        assert_eq!(read(), "\n");
+        assert!(r.secrets_there(&s).is_none());
         for k in ["DB_URL", "GH_TOKEN"] {
             assert_eq!(settings["env"][k], "", "{k}");
         }
@@ -12143,7 +12278,8 @@ mod tests {
         // A session under Remote Control held the login; its owner turned it off, and it wakes.
         held(&r);
         assert_eq!(
-            r.launch(&session, String::new(), &[]).err(),
+            r.launch(&session, String::new(), &crate::secrets::told())
+                .err(),
             Some(SPENT.to_string())
         );
         // The file was gone before the launch returned, and nothing is held.
@@ -12199,7 +12335,8 @@ mod tests {
             }))
             .unwrap();
             assert_ne!(
-                r.launch(&session, String::new(), &[]).err(),
+                r.launch(&session, String::new(), &crate::secrets::told())
+                    .err(),
                 Some(SPENT.to_string())
             );
             let job: Job = serde_json::from_value(json!({

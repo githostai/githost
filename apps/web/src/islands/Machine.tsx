@@ -97,7 +97,7 @@ interface Props {
   codespaceName?: string | undefined;
 }
 
-/** A limit reached for the month, on a codespace that's still running. */
+/** A limit reached for the month, on one's own codespace whose page is open. */
 const LimitNote = ({ words }: { words: LimitWords }): ReactNode => (
   <p className="mc-note mc-limit">
     {words.line} {words.who}
@@ -333,8 +333,36 @@ export default function Machine(props: Props): ReactNode {
     return () => window.clearInterval(t);
   }, [waits, arrive]);
 
+  // One's own that a month's limit keeps asleep: the page hears when it lifts, and offers to start it then.
+  const atLimit =
+    state.kind === "refused" &&
+    state.refusal.kind === "limit" &&
+    whose.codespace !== undefined;
+  const { limit: limited, lifted } = useLimit(
+    atLimit ? whose.codespace : undefined,
+    props.limited,
+    atLimit ? "asleep" : "up",
+  );
+
   if (state.kind === "open")
-    return <Open {...props} {...state.opened} onShut={onShut} />;
+    return (
+      <Open {...props} {...state.opened} limited={limited} onShut={onShut} />
+    );
+  /** Why it isn't open. With the limit lifted, it's only not running. */
+  const refusal: MachineRefusal | undefined =
+    state.kind !== "refused"
+      ? undefined
+      : atLimit && lifted
+        ? { kind: "not-yours" }
+        : state.refusal;
+  const limitSaid =
+    refusal?.kind !== "limit" || limited === undefined
+      ? undefined
+      : limitWords(limited, {
+          as: "asleep",
+          name: short,
+          ...(wakes.current > 1 ? { again: true } : {}),
+        });
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
   // After a crash they're as of its last save, which the page says once it's open (workspace/CrashLine.tsx).
@@ -390,7 +418,7 @@ export default function Machine(props: Props): ReactNode {
               ? "running"
               : state.kind !== "refused"
                 ? "starting"
-                : state.refusal.kind === "limit"
+                : refusal?.kind === "limit"
                   ? "asleep"
                   : "not running"}
           </span>
@@ -409,14 +437,8 @@ export default function Machine(props: Props): ReactNode {
             cloning={state.kind === "cloning"}
             down={state.kind === "refused"}
             limit={
-              state.kind === "refused" && state.refusal.kind === "limit"
-                ? props.limited === undefined
-                  ? { line: state.refusal.line, link: null, who: null }
-                  : limitWords(props.limited, {
-                      as: "asleep",
-                      name: short,
-                      ...(wakes.current > 1 ? { again: true } : {}),
-                    })
+              refusal?.kind === "limit"
+                ? (limitSaid ?? { line: refusal.line, link: null, who: null })
                 : undefined
             }
             onStart={() => void wake(false)}
@@ -482,7 +504,7 @@ export default function Machine(props: Props): ReactNode {
       </section>
     );
   }
-  const r = state.refusal;
+  const r = refusal ?? state.refusal;
   const locked = props.locked;
   const computerName =
     r.kind === "offline" && r.computer !== undefined
@@ -642,7 +664,25 @@ export default function Machine(props: Props): ReactNode {
           </div>
         </>
       )}
-      {r.kind === "limit" && (
+      {r.kind === "limit" && limitSaid !== undefined && (
+        <>
+          <h1 id="mc-refused-h">This month's limit is reached</h1>
+          <p>
+            {limitSaid.line} {limitSaid.who}
+          </p>
+          <div className="mc-acts">
+            {limitSaid.link !== null && (
+              <a className="btn btn-primary" href={limitSaid.link.href}>
+                {limitSaid.link.text}
+              </a>
+            )}
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
+      {r.kind === "limit" && limitSaid === undefined && (
         <>
           <h1 id="mc-refused-h">
             {short}'s machine can't open until a limit is lifted
@@ -1220,12 +1260,21 @@ function Open({
     arrivedOn,
     onShut,
   );
-  const limited = useLimit(whose.codespace, limitedFirst, limit !== null);
-  /** What a cost limit does to this codespace: it has stopped it, or will. */
-  const limitedAs: Limited =
-    limit === null || limit.stopped
-      ? { as: "asleep", name: codespaceName ?? short }
-      : { as: "running", sleepsAt: limit.stopsAt };
+  const { limit: limited, lifted } = useLimit(
+    whose.codespace,
+    limitedFirst,
+    up.kind === "down" ? "asleep" : limit !== null ? "stopping" : "up",
+  );
+  /** One's own that a month's limit keeps asleep: there's nothing to start until it lifts. */
+  const kept =
+    whose.codespace !== undefined &&
+    up.kind === "down" &&
+    !lifted &&
+    (limited !== undefined || limit !== null);
+  /** What a limit does to this codespace: it keeps it asleep, or stops it at a time that's known, or lets it go on. */
+  const limitedAs: Limited = kept
+    ? { as: "asleep", name: codespaceName ?? short }
+    : { as: "running", sleepsAt: limit?.stopsAt ?? null };
   const here = useWhoIsHere(
     whose.codespace,
     agents,
@@ -1342,9 +1391,11 @@ function Open({
                 : "last seen running"
             : up.kind === "starting" || up.kind === "offline"
               ? up.kind
-              : limit?.stopped === true
-                ? "stopped"
-                : "not running"}
+              : kept
+                ? "asleep"
+                : limit?.stopped === true
+                  ? "stopped"
+                  : "not running"}
         </span>
         {!isOwn(whose) && following.line}
         {whose.codespace !== undefined && (
@@ -1357,15 +1408,15 @@ function Open({
         )}
       </div>
       <div role="status">
-        {limit !== null && whose.codespace !== undefined && (
-          <LimitNote
-            words={
-              limited?.kind === "cost"
-                ? limitWords(limited, limitedAs)
-                : reachedWhileOpen(limit.at, limitedAs)
-            }
-          />
-        )}
+        {whose.codespace !== undefined &&
+          (kept || up.kind === "up") &&
+          (limit !== null && limited?.kind !== "cost" ? (
+            <LimitNote words={reachedWhileOpen(limit.at, limitedAs)} />
+          ) : (
+            limited !== undefined && (
+              <LimitNote words={limitWords(limited, limitedAs)} />
+            )
+          ))}
         {limit !== null && whose.codespace === undefined && (
           <p className="mc-note mc-limit">
             <b>This month's machine time is used up.</b>{" "}
@@ -1375,18 +1426,14 @@ function Open({
             It can open again when the month turns, or when the limit is raised.
           </p>
         )}
-        {limit === null && up.kind === "up" && limited !== undefined && (
-          <LimitNote
-            words={limitWords(limited, { as: "running", sleepsAt: null })}
-          />
-        )}
         {stale !== undefined && <p className="mc-note">{stale}</p>}
         {up.kind === "offline" && <WentOffline computer={up.computer} />}
         {up.kind === "up" && on.moved && (
           <Moved short={short} to={on.computer} />
         )}
         {(up.kind === "down" || up.kind === "starting") &&
-          limit?.stopped !== true && (
+          !kept &&
+          (whose.codespace !== undefined || limit?.stopped !== true) && (
             <WentDown
               whose={whose}
               short={codespaceName ?? short}

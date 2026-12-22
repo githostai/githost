@@ -2054,7 +2054,14 @@ async function answer(
       { ...body, ownerId: asked.ownerId, mayPassOn: true },
       now,
     );
-    storage.transactionSync(() => KeysSql.deleteAsk(sql, id));
+    storage.transactionSync(() => {
+      KeysSql.deleteAsk(sql, id);
+      KeysSql.sayAsked(
+        sql,
+        { number: held.number, agentId: asked.agentId },
+        asked.ownerId,
+      );
+    });
     return { key: view, ask: asked };
   }
   if (body.value === null)
@@ -2112,6 +2119,7 @@ async function answer(
       until: body.until,
       mayPassOn: true,
     });
+    KeysSql.sayAsked(sql, { number, agentId: asked.agentId }, asked.ownerId);
     KeysSql.deleteAsk(sql, id);
     return {
       key: viewOf(context, key, KeysSql.selectUsers(sql, { number })),
