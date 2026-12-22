@@ -1732,7 +1732,8 @@ jobs:
         r.html.includes("&lt;img src=x onerror=alert(1)&gt;"),
         "the comment shows as text",
       );
-      // The commit's own page draws its diff the same way: highlighted, and as text.
+      // The commit's own page draws its diff the same way, as text, and doesn't wait for colors that aren't
+      // ready: what it asks for then has them all.
       const [tip] = await api<{ sha: string }[]>(
         "GET",
         "/api/v3/repos/acceptance/atlas/commits?sha=web-hl&per_page=1",
@@ -1740,13 +1741,25 @@ jobs:
       const sha = tip?.sha;
       expect(sha !== undefined, "no web-hl tip");
       const c = await b.get(`/acceptance/atlas/commit/${sha}`);
+      const colors = await b.get(`/acceptance/atlas/commit/${sha}/colors`);
+      const inColor = (html: string): boolean =>
+        /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/.test(
+          html,
+        );
       expect(
         c.status === 200 &&
-          /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/.test(
-            c.html,
-          ) &&
-          !c.html.includes("<script>alert(1)"),
-        `the commit page's diff isn't highlighted as text: ${c.status}`,
+          !c.html.includes("<script>alert(1)") &&
+          (inColor(c.html) ||
+            c.html.includes(
+              `data-colors="/acceptance/atlas/commit/${sha}/colors"`,
+            )),
+        `the commit page's diff is neither highlighted nor says where its colors are: ${c.status}`,
+      );
+      expect(
+        colors.status === 200 &&
+          inColor(colors.html) &&
+          !colors.html.includes("<script>alert(1)"),
+        `the commit's colors aren't its diff, highlighted as text: ${colors.status}`,
       );
     },
   );
