@@ -29,6 +29,7 @@ import * as RecordEvent from "../events/record.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ProjectItemsOps from "../project-items/project-items-ops.ts";
 import type * as Events from "../events/events.ts";
+import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { rank, type Role } from "../repo/actions.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
@@ -644,9 +645,15 @@ function setState(
         ? "issues.closed"
         : "issues.reopened",
     now,
-    closing && change.mergedAs !== undefined
-      ? { merged: true, commitOid: change.mergedAs }
-      : {},
+    {
+      ...(closing && change.mergedAs !== undefined
+        ? { merged: true, commitOid: change.mergedAs }
+        : {}),
+      // Closing it, or opening it again, is an answer too, with no word written.
+      ...(acting === null
+        ? {}
+        : heardBy(access, acting, row.number, []).payload),
+    },
   );
   // The issues here whose last open blocker this was (githost#640) are told it, a page at a time
   // from the queue (issues-deps.ts unblockedStep): one message here, however many it unblocks.
@@ -1249,6 +1256,51 @@ interface CommentPost {
   readonly asks?: true | undefined;
 }
 
+/** Whom an act asks to look now, as its row keeps it and as its event's payload says it. */
+interface Heard {
+  readonly reach: Issues.ReachChoices;
+  /**
+   * `reach`, where it asks anyone, and `answers`: the agents it answers, who hear it though its author
+   * can't write here (events/record.ts heardAs).
+   */
+  readonly payload: Events.Def["payload"];
+}
+
+/**
+ * Whom someone's words on an issue or pull request, or their closing it, ask to look now
+ * (issues-reach.ts): those they mention, and the agents waiting there for their answer. Call it in the
+ * write's transaction.
+ */
+function heardBy(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  number: number,
+  mentions: readonly Repo.AccountId[],
+): Heard {
+  const writes = atLeast(acting, "write");
+  const answers = IssuesSql.answerAskers(
+    access.context.sql,
+    number,
+    acting.actor.accountId,
+    !writes,
+  );
+  const reach = IssuesReach.judgeReach(mentions, writes, answers);
+  const told = IssuesReach.payloadReach(reach);
+  return {
+    reach,
+    payload: {
+      ...(told === undefined ? {} : { reach: told }),
+      ...(answers.length === 0 ? {} : { answers }),
+    },
+  };
+}
+
+/** A mod's comment: those its hook may wake look now, and everyone else hears it at their next pause. */
+function modHeard(now: readonly Repo.AccountId[]): Heard {
+  const reach = IssuesReach.judgeReach(now, true);
+  return { reach, payload: { reach: IssuesReach.waitingReach(reach) } };
+}
+
 /** POST /issues/:n/comments. A locked conversation takes comments only from write access up. */
 function commentOn(
   access: Repo.ContextAccess,
@@ -1264,10 +1316,10 @@ function commentOn(
     if (row.locked !== 0 && !atLeast(acting, "write"))
       forbidden("this conversation is locked");
     // A mod's comment says whom its hook may wake (waitingReach); anyone else's asks only from a writer.
-    const reach =
+    const { reach, payload } =
       post.now !== undefined
-        ? IssuesReach.judgeReach(post.now, true)
-        : IssuesReach.judgeReach(post.mentions, atLeast(acting, "write"));
+        ? modHeard(post.now)
+        : heardBy(access, acting, post.number, post.mentions);
     const comment = IssuesSql.insertComment(
       context.sql,
       context.entity.repoId,
@@ -1281,6 +1333,14 @@ function commentOn(
       },
     );
     IssuesSql.insertMentions(context.sql, post.number, post.mentions);
+    if (isAgentId(acting.actor.accountId))
+      IssuesSql.setAsked(
+        context.sql,
+        post.number,
+        acting.actor.accountId,
+        post.mentions,
+        post.asks === true,
+      );
     IssuesXref.outgoing(
       context,
       acting,
@@ -1298,7 +1358,6 @@ function commentOn(
       commentsDelta: 1,
       updatedAt: now,
     });
-    const told = IssuesReach.payloadReach(reach);
     emit(
       access,
       acting,
@@ -1310,11 +1369,7 @@ function commentOn(
         ...(post.asks === true ? { asks: true } : {}),
         // How each mentioned agent hears it, for notify: {"<account id>": "now" | "send"}.
         // A mod's says how everyone else does too.
-        ...(post.now !== undefined
-          ? { reach: IssuesReach.waitingReach(reach) }
-          : told === undefined
-            ? {}
-            : { reach: told }),
+        ...payload,
       },
       now,
       post.mentions,
@@ -2568,6 +2623,7 @@ export {
   emit,
   thingSubject,
   atLeast,
+  heardBy,
   labelIssue,
   assignIssue,
   lockIssue,

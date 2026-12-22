@@ -29,6 +29,7 @@ import milestoneCounts from "../migrations/issues/0028-milestone-counts.sql";
 
 const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "read");
+const AGENT_ID = 1_073_741_900;
 const other = acting(OTHER, "read");
 
 describe("issues: opening", () => {
@@ -1508,6 +1509,57 @@ describe("issues: a comment's reach", () => {
       { text: "@a @b look", truncated: false },
       { text: "🙂".repeat(280), truncated: true },
     ]);
+  });
+
+  it("asks an agent waiting for someone's answer to look now when they write there, naming no one", async () => {
+    const bot = acting(AGENT_ID, "write", OWNER);
+    const out = await withCollab((access) => {
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "T" }, mentions: [] },
+        T0,
+      ).number;
+      let at = T0;
+      const says = (
+        who: Issues.Acting,
+        mentions: readonly number[] = [],
+        asks?: true,
+      ): readonly number[] =>
+        (
+          IssuesOps.commentOn(
+            access,
+            who,
+            { number: n, body: "words", mentions, asks },
+            (at += 1),
+          ).reach ?? []
+        ).map((r) => r.accountId);
+      says(bot, [OWNER], true);
+      const first = { other: says(person), letMeCheck: says(owner) };
+      const answer = says(owner);
+      says(bot);
+      const after = says(owner);
+      // Writing there while it still waits leaves the question open; naming them without asking ends it.
+      says(bot, [OWNER], true);
+      says(bot);
+      const still = says(owner);
+      says(bot, [OWNER], true);
+      says(bot, [OWNER]);
+      const thanks = says(owner);
+      // Someone who can't write here, asked: once a question.
+      says(bot, [PERSON], true);
+      const reader = [says(person), says(person)];
+      return { ...first, answer, after, still, thanks, reader };
+    });
+    expect(out).toEqual({
+      other: [],
+      letMeCheck: [AGENT_ID],
+      answer: [AGENT_ID],
+      after: [],
+      still: [AGENT_ID],
+      thanks: [],
+      reader: [[AGENT_ID], []],
+    });
   });
 });
 
