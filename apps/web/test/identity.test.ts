@@ -98,9 +98,11 @@ const page = (
   method = "GET",
   token = false,
   transfer = false,
+  fetchMode: string | null = "navigate",
 ) => ({
   token,
   transfer,
+  fetchMode,
   cookie,
   ip,
   method,
@@ -143,7 +145,7 @@ void test("a session: one verify at its account, for repo and auth, charging a p
     body: {
       aud: ["repo", "auth"],
       rid: "rid-1",
-      meter: pageMeter("GET"),
+      meter: { resource: "web", cost: 1, write: false, conditional: false },
       page: true,
     },
   });
@@ -278,6 +280,17 @@ void test("a 401 that isn't auth's word on the credential keeps the cookie, and 
   }
 });
 
+void test("what an open page asks for by itself isn't a page somebody opened", () => {
+  const byPage = (mode: string | null, method = "GET") =>
+    pageMeter(method, false, mode).byPage;
+  assert.equal(byPage("navigate"), undefined);
+  // A script that leaves the header out gets no larger allowance for it.
+  assert.equal(byPage(null), undefined);
+  for (const mode of ["same-origin", "cors", "no-cors"])
+    assert.equal(byPage(mode), true, mode);
+  assert.equal(byPage("cors", "POST"), undefined);
+});
+
 void test("over the account's own limit: a 429 with verify's Retry-After", async () => {
   const limited: Credential.Verified = {
     ...sessionAnswer(false),
@@ -294,9 +307,26 @@ void test("over the account's own limit: a 429 with verify's Retry-After", async
   const w = world(() => Response.json(limited));
   assert.deepEqual(await identify(page(mint("s", 101)), w.deps), {
     kind: "limited",
-    by: "account",
+    by: "pages",
     retryAfter: 17,
   });
+  // A form's writes, and a browser a token opened, say so: the page's words differ.
+  const writes = world(() =>
+    Response.json({ ...limited, rate: { ...limited.rate, resource: "core" } }),
+  );
+  const posted = await identify(
+    page(mint("s", 101), undefined, "POST"),
+    writes.deps,
+  );
+  assert.equal(posted.kind === "limited" && posted.by, "writes");
+  const opened = world(() =>
+    Response.json({
+      ...limited,
+      viewer: { siteAdmin: false, signedIn: true, openedBy: "t1" },
+    }),
+  );
+  const byToken = await identify(page(mint("s", 101)), opened.deps);
+  assert.equal(byToken.kind === "limited" && byToken.by, "tokens");
 });
 
 void test("a refused cookie is charged to the address and dropped", async () => {
