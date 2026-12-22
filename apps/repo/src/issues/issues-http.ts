@@ -15,7 +15,7 @@ import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import { actingOf, actingWithJob, authorOf, readerOf } from "../repo/acting.ts";
+import { actingOf, actingWithJob, readerOf } from "../repo/acting.ts";
 import type { Action } from "../repo/actions.ts";
 import { allows, can, canNow } from "../repo/can.ts";
 import { canOrProgram, programPerson } from "../repo/program.ts";
@@ -404,7 +404,7 @@ async function routeIssues(
     case "POST /issues": {
       const body = await readBody(request);
       const open = Parse.parseIssueOpen(body);
-      const sending = await SendsOps.sending(body, [
+      const sending = await SendsOps.sending(access, body, [
         open.create.title,
         open.create.body ?? "",
       ]);
@@ -1011,7 +1011,7 @@ async function routeIssues(
       const posting = await readBody(request);
       const { body, mentions, teams } = Parse.parseText(posting);
       const asks = Parse.optBool(Parse.record(posting)["asks"], "asks");
-      const sending = await SendsOps.sending(posting, body);
+      const sending = await SendsOps.sending(access, posting, body);
       const acting = await writerOrJob(
         access,
         issueAction("issues:write", "pulls:write"),
@@ -1081,9 +1081,15 @@ async function routeIssues(
       });
     }
     case "POST /sends/:id/settle": {
-      const { accountId } = authorOf(await can(access, "metadata:read"));
+      // Never a CI job's: it writes, on a permission every job's token has.
+      const { actor } = await writer(access, "metadata:read");
       return json(
-        SendsOps.settle(access.context, accountId, params["id"] ?? "", now),
+        SendsOps.settle(
+          access.context,
+          actor.accountId,
+          params["id"] ?? "",
+          now,
+        ),
       );
     }
     case "POST /mentions/heard": {
