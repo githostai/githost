@@ -248,8 +248,8 @@ githost. Its credential works only at the MCP server, and you end it under
 
 ## If a token leaks
 
-Revoking a token stops the token, the browsers it opened, the tokens it made and the apps connected with
-any of them. It doesn't undo what
+Revoking a token stops the token, the browsers it opened, the tokens it made, and the apps connected and
+codespaces made with any of them. It doesn't undo what
 else someone did with it, or end anything else they made with it. A full-access token can do everything
 you can, so go through these in order: the first three are ways to be you, so close them before the
 rest. Remove whatever you don't recognize. **Settings › Security log** lists what changed, when, and whether
@@ -278,8 +278,9 @@ working, so go on at step 4.
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Runners**,
    and in each organization's settings: a computer receives the session tokens of the agents it runs.
-   Look through your **Codespaces** page and delete any you don't recognize, including ones a connected app
-   made. Neither revoking the token nor ending the app's connection removes them.
+   The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
+   through that page and delete any you don't recognize, including ones a connected app made, which go on after its
+   connection ends. [Start the rest](codespaces.md#when-the-token-that-made-one-is-revoked) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
