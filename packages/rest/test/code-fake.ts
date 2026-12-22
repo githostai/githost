@@ -208,6 +208,21 @@ export const README = "# Kiosk\n";
 /** A commit of the log after HEAD: the i-th, its id made of i. */
 const nth = (i: number): string => i.toString(16).padStart(40, "0");
 
+/** When the newest of DATED was committed; each one after it is an hour older. */
+export const NEWEST = Date.UTC(2026, 11, 20);
+const HOUR = 3_600_000;
+
+/** The branch `dated`: 600 commits, newest first, an hour apart; every hundredth is Mona's, from the first. */
+const DATED = Array.from({ length: 600 }, (_, i) => {
+  const by =
+    i % 100 === 0
+      ? SIGNATURE
+      : { name: "Kai", email: "kai@example.com", at: 0 };
+  const { stats: _s, files: _f, ...one } = COMMIT;
+  const sig = { ...by, at: NEWEST - i * HOUR };
+  return { ...one, oid: nth(i + 1), author: sig, committer: sig };
+});
+
 /** Bytes as RepoService streams them: `x-githost-oid` says they're bytes, not a refusal. */
 function bytes(text: string, oid: string, size: number): Response {
   return new Response(text, {
@@ -347,7 +362,7 @@ export function codeHandler(
   // No ref is the default branch, main, as the Repo object reads it.
   if (
     method !== "POST" ||
-    (ref !== undefined && ref !== "main" && ref !== HEAD)
+    (ref !== undefined && ref !== "main" && ref !== HEAD && ref !== "dated")
   )
     return { ok: false, status: 404, value: { error: "unknown ref" } };
   if (action === "commit") return { ok: true, value: COMMIT };
@@ -378,6 +393,45 @@ export function codeHandler(
     totalFiles: _n,
     ...one
   } = COMMIT;
+  if (ref === "dated") {
+    // As the engine's history filters it, four hundred commits a request; its cursor is where it goes on from.
+    const by = (key: string, email: string): boolean => {
+      const asked = named[key];
+      return (
+        !Array.isArray(asked) ||
+        asked.some((a: unknown) => {
+          const [from = "", to] = String(a).split("*");
+          return to === undefined
+            ? email === from
+            : email.startsWith(from) && email.endsWith(to);
+        })
+      );
+    };
+    const from = Number(named["cursor"] ?? 0);
+    const commits: typeof DATED = [];
+    let skipped = Number(named["skip"] ?? 0);
+    let at = from;
+    for (; at < Math.min(from + 400, DATED.length); at++) {
+      const c = DATED[at];
+      if (c === undefined || commits.length === Number(named["limit"])) break;
+      const fits =
+        c.committer.at >= Number(named["since"] ?? 0) &&
+        c.committer.at <= Number(named["until"] ?? Infinity) &&
+        by("authors", c.author.email) &&
+        by("committers", c.committer.email);
+      if (fits && skipped > 0) skipped--;
+      else if (fits) commits.push(c);
+    }
+    return {
+      ok: true,
+      value: {
+        commits,
+        next: at < DATED.length ? String(at) : null,
+        scanned: at - from,
+        skipped,
+      },
+    };
+  }
   if (action === "log") {
     // Seven commits: HEAD, then the i-th; `after` resumes past the one it names.
     const all = [

@@ -7,6 +7,7 @@
 import { repoByName } from "@githost/directory/read";
 import * as SearchClient from "@githost/repo/search-client";
 import { signedIn } from "@githost/rest/names";
+import { timeAsked } from "@githost/rest/body";
 import * as Code from "@githost/rest/code";
 import { linkHeader } from "@githost/github-shapes/paging";
 import * as Commits from "@githost/rest/commits";
@@ -439,6 +440,10 @@ async function listCommits(
     perPage,
     page: countOf(call.url, "page") ?? 1,
     cursor: q.get("after") ?? undefined,
+    since: timeAsked(q.get("since"), "since"),
+    until: timeAsked(q.get("until"), "until"),
+    author: q.get("author") ?? undefined,
+    committer: q.get("committer") ?? undefined,
   });
   return pageResponse(deps.origin, call.url, page);
 }

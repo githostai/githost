@@ -262,10 +262,20 @@ describe("revoking and restoring an agent", () => {
       (await call(agentStub(id), "person", "POST", "/revoke")).status,
     ).toBe(200);
     expect(await lastState()).toBe("ended");
+    // Its Inbox isn't told whom it answers to as it's revoked, which would hold up revoking the agents below.
+    const chains = async (): Promise<number> => {
+      for (let i = 0; i < 8; i++)
+        if (!(await runDurableObjectAlarm(agentStub(id)))) break;
+      return (await sentTo(env.InboxDomain, "i" + String(id))).filter(
+        (s) => s.path === "/chain",
+      ).length;
+    };
+    expect(await chains()).toBe(0);
     expect(
       (await call(agentStub(id), "person", "POST", "/restore")).status,
     ).toBe(200);
     expect(await lastState()).toBe("live");
+    expect(await chains()).toBe(1);
     // Retired, its home is told that too: an organization's agent leaves its members by it.
     const retired = async () =>
       (await told()).filter(
@@ -559,7 +569,7 @@ describe("revoking and restoring an agent", () => {
         subject: {
           type: "AccountNotice",
           title:
-            "mona adopted octo-org/deployer: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read. octo-org/deployer was at work on a computer, so githost stopped octo-org/deployer there. octo-org/deployer's folder is still on that computer. This token of octo-org/deployer's has ended: first",
+            "mona took over octo-org/deployer. octo-org/deployer answers to mona now, and you can't read octo-org/deployer's conversations anymore. Your own messages with octo-org/deployer are still yours to read. octo-org/deployer was at work on a computer, so githost stopped octo-org/deployer there. octo-org/deployer's folder is still on that computer. This token of octo-org/deployer's has ended: first",
           url: "/agents/octo-org/deployer",
         },
       }),

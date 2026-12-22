@@ -47,6 +47,26 @@ function hearChain(sql: SqlStorage, c: Inbox.Chain): void {
     .toArray();
 }
 
+/**
+ * auth says who the agent answers to now: the chain held is put right, and none is made. An agent that has never called
+ * holds none, which is what lets a message begin it (threads-ops.ts, githost#813).
+ */
+function correctChain(sql: SqlStorage, c: Inbox.Chain): void {
+  const chain = JSON.stringify(c.chain);
+  sql
+    .exec(
+      "UPDATE chain SET owner = ?, chain = ?, version = ? " +
+        "WHERE id = 1 AND version <= ? AND (owner != ? OR chain != ?) RETURNING id",
+      c.owner,
+      chain,
+      c.version,
+      c.version,
+      c.owner,
+      chain,
+    )
+    .toArray();
+}
+
 /** The chain as the Tenant's roles take it: everyone above the agent, its owner last. */
 const linksOf = (chain: Inbox.Chain): readonly number[] => [
   ...chain.chain.filter((id) => id !== chain.owner),
@@ -55,6 +75,7 @@ const linksOf = (chain: Inbox.Chain): readonly number[] => [
 
 export {
   linksOf,
+  correctChain as correct,
   chainMigrations as migrations,
   hearChain as hear,
   selectChain as select,

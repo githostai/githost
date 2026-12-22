@@ -869,13 +869,21 @@ export interface CodeActions {
     };
     answer: CodeListedCommit[];
   };
-  /** History of a path, a page at a time: `next` is an opaque cursor. */
+  /** History, of a `path` unless it's empty, a page at a time: `next` is an opaque cursor. */
   history: {
     params: {
       ref?: string;
       path: string;
       limit?: number;
       cursor?: string;
+      /** With no cursor: how many of what it finds to pass over first (`skipped`: those it didn't get to). */
+      skip?: number | undefined;
+      /** Only commits made at or after `since`, and at or before `until`: epoch ms. */
+      since?: number | undefined;
+      until?: number | undefined;
+      /** Only those by one of these addresses, in lowercase; a `*` stands for anything. */
+      authors?: readonly string[] | undefined;
+      committers?: readonly string[] | undefined;
       /** Say of each commit how it came to be here (`came`). */
       whose?: boolean;
     };

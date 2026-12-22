@@ -595,15 +595,22 @@ pub(crate) mod tests {
             r
         }
         pub(crate) fn git(&self, args: &[&str]) -> String {
+            self.git_as(args, "alice@example", None)
+        }
+        /// The same by `email`, at `at` (unix seconds) when it's given.
+        pub(crate) fn git_as(&self, args: &[&str], email: &str, at: Option<i64>) -> String {
+            let when = at.map(|at| format!("{at} +0000"));
+            let dates = when.iter().flat_map(|w| [("GIT_AUTHOR_DATE", w), ("GIT_COMMITTER_DATE", w)]);
             let out = Command::new("git")
                 .args(args)
                 .current_dir(&self.dir)
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 .env("GIT_AUTHOR_NAME", "alice")
-                .env("GIT_AUTHOR_EMAIL", "alice@example")
+                .env("GIT_AUTHOR_EMAIL", email)
                 .env("GIT_COMMITTER_NAME", "alice")
-                .env("GIT_COMMITTER_EMAIL", "alice@example")
+                .env("GIT_COMMITTER_EMAIL", email)
+                .envs(dates)
                 .output()
                 .unwrap();
             assert!(

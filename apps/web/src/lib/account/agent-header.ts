@@ -23,6 +23,7 @@ import {
   restingSince,
   type AgentState,
   MONTHLY,
+  UNAVAILABLE,
 } from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
 import type { RestShown } from "./rest-words";
@@ -277,7 +278,7 @@ export function headerOf(
       : unavailable
         ? {
             state: "none",
-            label: "Not available",
+            label: UNAVAILABLE,
             at: null,
             live: false,
             by: null,
