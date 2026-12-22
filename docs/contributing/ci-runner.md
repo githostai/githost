@@ -148,6 +148,10 @@ job that waits for someone holds nobody else up and has no machine. It stays `wa
   run, and each time the gate looks again. A change of the rules sets the jobs waiting there back to unapproved and
   steps their runs, in its own transaction. Deleting the environment fails them: the next job to name it makes it
   afresh, and it would ask for nothing.
+- **They're read once more as the job leaves for a machine** (`ci-reviews-again.ts`), since it may queue long after it
+  met them: behind another deployment in its group, for one of the payer's places, or for a computer that's offline. If
+  they've changed, it goes back to wait, gives back what it held, and its reviewers are asked again. Looking then takes
+  a few rows of one job. Finding every queued job when a rule changes would have no bound.
 - **They hold for a run that isn't trusted too.** It gets no secrets, but its job may run on someone's own computer,
   which can reach things.
 - **Who may approve is Repo's to say** (`whyNot`): one of the reviewers, with a role here. An agent counts only if it's

@@ -32,7 +32,10 @@ function pageOf(plan: Plans.Run, jobId: number): string {
   );
 }
 
-/** Job `job`'s turn has come, and it deploys to `to`. In the step's transaction. */
+/**
+ * Job `job`'s turn has come, and it deploys to `to`: the environment, made now if there was none.
+ * Undefined for a run that records nothing. In the step's transaction.
+ */
 function begin(
   context: Repo.Context,
   plan: Plans.Run,
@@ -40,14 +43,15 @@ function begin(
   job: Ci.CheckVal,
   to: Plan.Deploys,
   now: number,
-): void {
-  if (!plan.trusted) return;
+): Deployments.EnvironmentVal | undefined {
+  if (!plan.trusted) return undefined;
   const { sql, entity } = context;
   const { repoId } = entity;
-  const { name } = DeploymentsSql.ensureEnvironment(sql, repoId, to.name, now);
+  const made = DeploymentsSql.ensureEnvironment(sql, repoId, to.name, now);
+  const { name } = made;
   if (!to.deployment) {
     CiRunsSql.setEnvironment(sql, job.checkId, name, null);
-    return;
+    return made;
   }
   const creator = run.triggeringActor;
   const { deploymentId } = DeploymentsSql.insertDeployment(sql, {
@@ -80,6 +84,40 @@ function begin(
       autoInactive: true,
     },
     creator,
+    now,
+  );
+  return made;
+}
+
+/**
+ * Job `job` never went, and its environment's rules are to be met again: the deployment it had is over,
+ * and it's given another as it goes. In the caller's transaction.
+ */
+function takenBack(
+  context: Repo.Context,
+  run: Ci.RunVal,
+  job: Ci.CheckVal,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  const id = job.environment?.deploymentId ?? null;
+  const d = id === null ? undefined : DeploymentsSql.selectDeployment(sql, id);
+  CiRunsSql.setEnvironment(sql, job.checkId, null, null);
+  if (d === undefined) return;
+  addStatus(
+    sql,
+    entity.repoId,
+    d.deploymentId,
+    {
+      state: "inactive",
+      description: "Never started: the environment's rules changed",
+      environment: d.environment,
+      targetUrl: d.logUrl,
+      logUrl: d.logUrl,
+      environmentUrl: "",
+      autoInactive: true,
+    },
+    run.triggeringActor,
     now,
   );
 }
@@ -153,4 +191,4 @@ function moved(
   );
 }
 
-export { begin, moved };
+export { begin, moved, takenBack };

@@ -2260,10 +2260,15 @@ describe("the record of who changed whether a repository can be reached", () => 
         AuditSql.act(
           state.storage,
           { actor: Audit.NOBODY, now: 1, homes: [] },
-          () =>
+          () => {
             q.exec(
               "INSERT INTO ci_secrets (name, value, created_at, updated_at) VALUES ('DEPLOY', 'sealed', 1, 1)",
-            ),
+            );
+            q.exec(
+              "INSERT INTO ci_environment_secrets (environment_id, environment, name, value, created_at, updated_at) " +
+                "VALUES (1, 'production', 'DEPLOY', 'sealed', 1, 1)",
+            );
+          },
         );
         q.exec(
           "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
@@ -2282,7 +2287,7 @@ describe("the record of who changed whether a repository can be reached", () => 
     expect((await left(66)).status).toBe(403);
     expect(await (await left(OWNER)).json()).toEqual({
       hooks: 1,
-      secrets: 1,
+      secrets: 2,
       variables: 1,
       bypassRules: 1,
     });

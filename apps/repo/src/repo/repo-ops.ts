@@ -1028,7 +1028,7 @@ async function leftBehind(
   const { sql } = access.context;
   return {
     hooks: WebhooksSql.count(sql),
-    secrets: CiSecretsSql.countSecrets(sql),
+    secrets: CiSecretsSql.countSecrets(sql) + CiReviewsSql.countAllSecrets(sql),
     variables: CiSecretsSql.countVariables(sql),
     bypassRules: ProtectionSql.countBypass(sql),
   };

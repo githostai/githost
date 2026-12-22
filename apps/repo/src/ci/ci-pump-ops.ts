@@ -42,6 +42,7 @@ import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import { messageOf, retryDelay } from "./ci-retry.ts";
+import * as CiReviewsAgain from "./ci-reviews-again.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
 import * as CiStopOps from "./ci-stop-ops.ts";
@@ -368,6 +369,11 @@ async function start(
       });
       return;
     }
+    // Its environment's rules may have changed while it queued, or while its secrets were opened.
+    if (!CiReviewsAgain.mayLeave(accessOf(context), job.jobId, now)) {
+      await endKeys(context, job.jobId);
+      return;
+    }
     // Before the call: whatever comes of it, there may be a container to stop.
     CiPlansSql.setSent(sql, job.jobId, now, now + RESEND_MS);
     sent = await ports.jobs.start(req);
@@ -434,7 +440,7 @@ async function jobFor(
     ? await CiSecretsOps.secretsFor(context, job.secrets)
     : {};
   // Its environment's, by the job's own names, over any other of the name. Its rules were met before it
-  // came this far (ci-reviews-ops.ts), and a run that's given none of the repository's gets none of these.
+  // came this far (ci-reviews-ops.ts), and are looked at once more after this, and a run that's given none of the repository's gets none of these.
   const deploys =
     plan.trusted && job.environment !== undefined
       ? await CiEnvironmentSecretsOps.secretsFor(context, job.environment)
@@ -602,6 +608,7 @@ async function startOnComputer(
     });
     return;
   }
+  if (!CiReviewsAgain.mayLeave(accessOf(context), job.jobId, now)) return;
   // Before the call: only this computer may take it from now, and the next job tries another first.
   storage.transactionSync(() => {
     CiPlansSql.setComputer(sql, job.jobId, {
@@ -778,6 +785,19 @@ async function takeOnComputer(
     passOn(context, jobId, runnerId, now);
     throw notSent();
   }
+  // Sent to a computer that was offline, it may have waited long for it.
+  if (
+    job.phase === "starting" &&
+    !CiReviewsAgain.mayLeave(accessOf(context), jobId, now)
+  )
+    throw new HttpError({
+      status: 409,
+      type: "conflict",
+      message:
+        "job " +
+        String(jobId) +
+        " waits again: its environment's rules changed",
+    });
   if (req === undefined || !CiPlansSql.heard(sql, jobId, now))
     throw new HttpError({
       status: 409,

@@ -155,7 +155,7 @@ Whoever started the run, a person or an agent, hears it, and can put it right an
 in 30 days fails.
 
 - **An approval is for one job, once,** at the run's commit. Re-run it, and it asks again. Changing the environment's
-  rules asks again too.
+  rules asks again too, until the job has started: one that's approved and queued behind another goes back to wait.
 - **An agent approves only as itself,** when it's named. Naming its person, or a team that person is on, doesn't
   name it, and it never approves a run that it or an agent above or below it started.
 - **Keep what the deployment needs in the environment's secrets.** Anyone who can change a workflow can take

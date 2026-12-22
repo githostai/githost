@@ -115,6 +115,29 @@ function leave(
   );
 }
 
+/**
+ * A job that had gone is back before its environment, and whoever approved it is asked again; `gone`: the
+ * environment it met was deleted, so it fails as those that waited there did.
+ */
+function askAgain(
+  sql: SqlStorage,
+  job: Pick<Ci.Review, "jobId" | "runId" | "environmentId" | "environment">,
+  gone: boolean,
+  now: number,
+): void {
+  sql.exec(
+    "INSERT INTO ci_reviews (job_id, run_id, environment_id, environment, asked_at, state) VALUES (?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT (job_id) DO UPDATE SET state = excluded.state, by_id = NULL, by_owner_id = NULL, " +
+      "by_act = NULL, note = '', decided_at = NULL",
+    job.jobId,
+    job.runId,
+    job.environmentId,
+    job.environment,
+    now,
+    gone ? "dropped" : "waiting",
+  );
+}
+
 /** Whether any job of run `runId` waits at an environment. */
 const waitsIn = (sql: SqlStorage, runId: number): boolean =>
   sql
@@ -264,6 +287,12 @@ const countSecrets = (sql: SqlStorage, environmentId: number): number =>
     )
     .one().n;
 
+/** Every environment's together. */
+const countAllSecrets = (sql: SqlStorage): number =>
+  sql
+    .exec<{ n: number }>("SELECT count(*) AS n FROM ci_environment_secrets")
+    .one().n;
+
 function putSecret(
   sql: SqlStorage,
   to: { readonly environmentId: number; readonly name: string },
@@ -316,6 +345,8 @@ function deleteSecrets(
 
 export type { AskVal as Ask };
 export {
+  askAgain,
+  countAllSecrets,
   countSecrets,
   countWaiting,
   decide,

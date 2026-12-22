@@ -295,6 +295,117 @@ describe("an environment with a reviewer", () => {
   });
 });
 
+describe("rules that change once a job has met them", () => {
+  const group = { group: "deploy", cancelInProgress: false };
+  const REVIEWED = { reviewers: [account(REVIEWER)] };
+
+  /** `ship`, approved, behind another run that holds its group; and that run's job. */
+  const behind = async () => {
+    const w = await world();
+    w.roles.set(OWNER, "admin");
+    for (const id of [REVIEWER, OTHER]) w.roles.set(id, "read");
+    const environment = await rules(w, REVIEWED);
+    w.files = [workflow({ jobs: { long: { concurrency: group } } })];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    const long = (await jobsNow(w))["long"]?.id ?? 0;
+    w.files = [
+      workflow({
+        jobs: { ship: { environment: production, concurrency: group } },
+      }),
+    ];
+    await pushed(w, "refs/heads/main", A, B);
+    await drive(w);
+    expect((await review(w, environment, "approved")).status).toBe(200);
+    await drive(w);
+    expect(await waitsFor(w, "ship")).toMatchObject({ for: "group" });
+    const first = async () => {
+      await ends(w, long, "success");
+      await drive(w);
+    };
+    return { w, environment, first };
+  };
+  const states = (w: World) =>
+    withAccess(w, ({ context }) =>
+      context.sql
+        .exec<{ state: string }>(
+          "SELECT state FROM deployment_statuses ORDER BY status_id",
+        )
+        .toArray()
+        .map((r) => r.state),
+    );
+
+  it("hold it again when its group lets it go, and ask whoever approves now", async () => {
+    const { w, environment, first } = await behind();
+    await rules(w, { reviewers: [account(OTHER)] });
+    await first();
+    expect(sentKeys(w)).toEqual(["long"]);
+    expect(await waitsFor(w, "ship")).toMatchObject({ for: "review" });
+    expect(await states(w)).toEqual(["queued", "inactive"]);
+    // It gave its group's place back: another run's job isn't held by one that waits for a person.
+    expect(
+      await withAccess(w, ({ context }) =>
+        context.sql.exec("SELECT id FROM ci_concurrency").toArray(),
+      ),
+    ).toEqual([]);
+    expect((await review(w, environment, "approved")).status).toBe(403);
+    expect((await review(w, environment, "approved", OTHER)).status).toBe(200);
+    await drive(w);
+    expect(sentKeys(w)).toEqual(["long", "ship"]);
+    expect(await states(w)).toEqual(["queued", "inactive", "queued"]);
+  });
+
+  it("let it go when they're as they were", async () => {
+    const { w, first } = await behind();
+    await rules(w, REVIEWED);
+    await first();
+    expect(sentKeys(w)).toEqual(["long", "ship"]);
+  });
+
+  it("fail it when its ref may not deploy any more", async () => {
+    const { w, first } = await behind();
+    await rules(w, {
+      ...REVIEWED,
+      refs: {
+        next: 2,
+        policies: [{ id: 1, name: "release/*", type: "branch" }],
+      },
+    });
+    await first();
+    expect(sentKeys(w)).toEqual(["long"]);
+    expect((await jobsNow(w))["ship"]?.conclusion).toBe("failure");
+  });
+
+  it("fail it when the environment is deleted", async () => {
+    const { w, first } = await behind();
+    expect(
+      (await call(w, "DELETE", "/environments/production")).status,
+    ).toBeLessThan(300);
+    await first();
+    expect(sentKeys(w)).toEqual(["long"]);
+    expect((await jobsNow(w))["ship"]?.conclusion).toBe("failure");
+  });
+
+  it("hold one that waited for a machine, under rules there weren't any of", async () => {
+    const w = await world();
+    w.roles.set(OWNER, "admin");
+    w.roles.set(REVIEWER, "read");
+    w.places = 0;
+    w.files = [workflow({ jobs: { ship: { environment: production } } })];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    expect(await waitsFor(w, "ship")).toMatchObject({ for: "place" });
+    const environment = await rules(w, REVIEWED);
+    w.places = 20;
+    await drive(w, Date.now() + 10 * MINUTE);
+    expect(sentKeys(w)).toEqual([]);
+    expect(await waitsFor(w, "ship")).toMatchObject({ for: "review" });
+    await review(w, environment, "approved");
+    await drive(w, Date.now() + 10 * MINUTE);
+    expect(sentKeys(w)).toEqual(["ship"]);
+  });
+});
+
 describe("an environment's other rules", () => {
   it("holds a job for its time", async () => {
     const { w } = await ready({ waitMinutes: 10 });

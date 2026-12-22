@@ -49,7 +49,11 @@ interface PlansJobDef {
 
 /** The environment whose rules a job met, and the secrets it names there; "all" as `secrets`. */
 interface PlansEnvironment {
-  readonly id: number;
+  readonly name: string;
+  /** Undefined where there was none of the name, and so no rules. */
+  readonly id: number | undefined;
+  /** The rules it met, as JSON; undefined with the id. */
+  readonly rules: string | undefined;
   readonly secrets: readonly string[] | "all";
 }
 
@@ -77,6 +81,7 @@ interface PlansJob extends PlansJobDef {
 type PlansOutputs = { readonly [name: string]: string };
 
 export type {
+  PlansEnvironment as Environment,
   PlansPhase as Phase,
   PlansRun as Run,
   PlansJobDef as JobDef,

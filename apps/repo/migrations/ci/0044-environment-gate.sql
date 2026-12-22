@@ -31,8 +31,12 @@ CREATE TRIGGER audit_ci_environment_secrets_ad AFTER DELETE ON ci_environment_se
     json_object('name', old.name, 'for', 'actions', 'environment', old.environment, 'updatedAt', old.updated_at), NULL FROM repo;
 END;
 
--- The environment whose rules a job met, and the secrets it names there, by its own names.
+-- The environment whose rules a job met, with those rules as they were, so they're looked at again as it
+-- leaves for a machine (ci-reviews-again.ts), and the secrets it names there, by its own names. The id is
+-- null where there was no environment of the name.
+ALTER TABLE ci_job_plans ADD COLUMN environment TEXT;
 ALTER TABLE ci_job_plans ADD COLUMN environment_id INTEGER;
+ALTER TABLE ci_job_plans ADD COLUMN environment_rules TEXT;
 ALTER TABLE ci_job_plans ADD COLUMN environment_secrets TEXT;
 
 -- A job at its environment's rules: one row, so an approval is for that job of that attempt, at the

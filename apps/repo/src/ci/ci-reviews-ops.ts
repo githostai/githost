@@ -3,7 +3,8 @@
 //
 // A job the planner says is ready stays `waiting` while its rules hold it, with a row in ci_reviews: it
 // has no place in a concurrency group and no machine, and every step of its run says it's ready again.
-// So the rules are looked at as they stand when it goes, never as they stood when it was asked about. An
+// So the rules are looked at as they stand when it goes, never as they stood when it was asked about, and
+// again as it leaves for a machine, since it may queue long in between (ci-reviews-again.ts). An
 // approval is one job's (so one attempt's, at the run's commit), and is used up as it goes. Each run
 // waiting on time is stepped again when that's up (`until`).
 //
@@ -43,7 +44,11 @@ const no = (message: string): never => {
 
 /** What a job at its environment is told: go on, wait (looked at again at `until`), or why it can't. */
 type ReviewsGate =
-  | { readonly kind: "go"; readonly environmentId: number | undefined }
+  | {
+      readonly kind: "go";
+      /** Undefined where there's none of the name. */
+      readonly environment: Deployments.EnvironmentVal | undefined;
+    }
   | { readonly kind: "wait"; readonly until: number }
   | { readonly kind: "refused"; readonly why: string };
 
@@ -116,7 +121,7 @@ function gate(
   const env = DeploymentsSql.selectEnvironment(sql, name);
   const go = (): ReviewsGate => {
     CiReviewsSql.leave(sql, jobId, "passed");
-    return { kind: "go", environmentId: env?.environmentId };
+    return { kind: "go", environment: env };
   };
   if (env === undefined) return go();
   const why = refRefused(sql, env, refOf(plan));
@@ -163,6 +168,26 @@ function gate(
   const until = at.askedAt + waitMinutes * MINUTE;
   return now < until ? { kind: "wait", until } : go();
 }
+
+/** Whether what let `job` go would let it go now: the same environment, with the same rules, for its ref. */
+function stands(
+  sql: Repo.Context["sql"],
+  plan: Plans.Run,
+  { name, id, rules }: Plans.Environment,
+): boolean {
+  const env = DeploymentsSql.selectEnvironment(sql, name);
+  // It met no rules, since there was no environment: one made since may have some.
+  if (id === undefined) return env === undefined;
+  return (
+    env?.environmentId === id &&
+    JSON.stringify(env.rules) === rules &&
+    refRefused(sql, env, refOf(plan)) === undefined
+  );
+}
+
+/** Whether the environment a job met has been deleted, whatever has its name now. */
+const gone = (sql: Repo.Context["sql"], to: Plans.Environment): boolean =>
+  DeploymentsSql.selectEnvironment(sql, to.name)?.environmentId !== to.id;
 
 // ---- who may approve ----
 
@@ -389,8 +414,10 @@ export {
   UNREVIEWED_MS,
   decide,
   gate,
+  gone,
   list,
   parseDecision,
   rulesChanged,
+  stands,
   whyNot,
 };

@@ -103,14 +103,16 @@ function remove(
 }
 
 /** The secrets a job names of the environment whose rules it met, opened. */
-const secretsFor = (
+const secretsFor = async (
   context: Repo.Context,
-  { id, secrets }: NonNullable<Plans.Job["environment"]>,
+  { id, secrets }: Plans.Environment,
 ): Promise<Readonly<Record<string, string>>> =>
-  CiSecretsOps.openedOf(
-    context,
-    CiReviewsSql.selectSealed(context.sql, id, MAX_SECRETS),
-    secrets,
-  );
+  id === undefined
+    ? {}
+    : CiSecretsOps.openedOf(
+        context,
+        CiReviewsSql.selectSealed(context.sql, id, MAX_SECRETS),
+        secrets,
+      );
 
 export { get, list, put, remove, secretsFor };

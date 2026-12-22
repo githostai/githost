@@ -17,6 +17,7 @@ import * as CiCancelOps from "./ci-cancel-ops.ts";
 import * as CiConcurrencyOps from "./ci-concurrency-ops.ts";
 import * as CiEnvironmentOps from "./ci-environment-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
+import type * as Deployments from "../deployments/deployments.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import { messageOf, readOnly, retryDelay } from "./ci-retry.ts";
@@ -268,7 +269,7 @@ function apply(
     )
       continue;
     const { checkId } = job.check;
-    let environmentId: number | undefined;
+    let met: Deployments.EnvironmentVal | undefined;
     if (r.environment !== undefined) {
       const at = CiReviewsOps.gate(sql, plan, checkId, r.environment.name, now);
       if (at.kind === "refused") {
@@ -288,7 +289,7 @@ function apply(
         CiPlansSql.ensureStep(sql, runId, at.until);
         continue;
       }
-      environmentId = at.environmentId;
+      met = at.environment;
     }
     const g = r.concurrency;
     const wrong = g === undefined ? null : CiConcurrencyOps.wrongGroup(g);
@@ -315,14 +316,8 @@ function apply(
             now,
           );
     if (place === "cancelled") continue;
-    CiPlansSql.setReady(
-      sql,
-      checkId,
-      r,
-      environmentId,
-      place === "running" ? "place" : "group",
-    );
-    if (r.environment !== undefined)
+    const made =
+      r.environment &&
       CiEnvironmentOps.begin(
         access.context,
         plan,
@@ -331,6 +326,18 @@ function apply(
         r.environment,
         now,
       );
+    const env = met ?? made;
+    CiPlansSql.setReady(
+      sql,
+      checkId,
+      r,
+      r.environment && {
+        name: r.environment.name,
+        id: env?.environmentId,
+        rules: env && JSON.stringify(env.rules),
+      },
+      place === "running" ? "place" : "group",
+    );
     if (place === "running") CiPlansSql.armPump(sql, now);
   }
   for (const key of s.cancel) {
