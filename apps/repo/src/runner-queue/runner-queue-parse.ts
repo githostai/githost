@@ -346,6 +346,7 @@ function specOf(v: unknown): JobSpec {
     goal: goalOf(v.goal),
     message: optStr(v, "message"),
     moved_from: movedFromOf(v.moved_from),
+    stopped_on: movedFromOf(v.stopped_on),
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
     transcripts: v.transcripts === false ? false : undefined,
