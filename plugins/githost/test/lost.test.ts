@@ -266,6 +266,22 @@ void describe("what's lost, while Claude Code hasn't written the conversation", 
     assert.deepEqual(await ask([summary, row(1)]), [ring(10)]);
   });
 
+  void test("a copy's file with only its first turn says no more than none", async () => {
+    const first = {
+      type: "user",
+      timestamp: at(601),
+      message: { content: "" },
+    };
+    assert.equal(await ask([summary, "go on"], fileOf([first])), undefined);
+    assert.equal(await ask(undefined, fileOf([first])), undefined);
+    assert.deepEqual(await ask([row(10)], fileOf([first])), []);
+    // Begun anew with nothing before it: all of it went with the conversation it replaced.
+    assert.deepEqual(await ask(["Begin."], fileOf([first])), [
+      ring(10),
+      ring(1),
+    ]);
+  });
+
   void test("all of it, when the conversation holds none", async () => {
     assert.deepEqual(await ask(["Begin."]), [ring(10), ring(1)]);
   });

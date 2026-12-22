@@ -1550,14 +1550,14 @@ void describe("delivery, against githost's wire", () => {
     assert.deepEqual(lines, [DEAF_LINE]);
     const deaf = await c.beside();
     assert.equal(deaf?.text, DEAF_TEXT);
-    await deaf?.commit();
+    await deaf.commit();
     assert.equal(await c.beside(), undefined);
     down = false;
     await pass(2);
     assert.deepEqual(lines, [DEAF_LINE, undefined]);
     const over = await c.beside();
     assert.equal(over?.text, HEARS_TEXT);
-    await over?.commit();
+    await over.commit();
     assert.equal(await c.beside(), undefined);
     // One the model never heard of isn't said to be over.
     down = true;

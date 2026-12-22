@@ -2521,11 +2521,15 @@ export async function lostNow(
   const held = await port.held().catch(() => undefined);
   const known = new Set([...shown, ...(held ?? []).flatMap(ringsIn)]);
   const lost = await lostLines(acked, file, known, started);
-  if (lost.length === 0 || file !== undefined) return lost;
+  if (lost.length === 0) return lost;
+  // A file from before this session started has the earlier conversation. One begun since may have only
+  // the first turn of a copy, and says no more than none.
+  const began = file === undefined ? undefined : await beganAt(file);
+  if (began !== undefined && began < started - ACK_ORDER_MS) return lost;
   if (held === undefined) return undefined;
   // Summarized, with none of them since: they may be in what the summary replaced, which only a file has.
   if (
-    !acked.some((a) => known.has(a.line)) &&
+    lost.length === new Set(acked.map((a) => a.line)).size &&
     held.some((m) => m.includes(SUMMARIZED))
   )
     return undefined;
