@@ -2,6 +2,7 @@
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
 import { whoDid } from "../format.ts";
+import { CANNOT_START } from "@githost/lib/cannot-start";
 import { heldOnWords } from "@githost/lib/held-words";
 
 /** The issue or pull request a status is indexed by. */
@@ -103,6 +104,16 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
 export const isHeldStart = (asks: { readonly on: string | null }): boolean =>
   asks.on === "codespace" || asks.on === "computer";
 
+/** Whether it waits on a question Claude Code has open in its session, answered there and nowhere else (githost#760). */
+export const isQuestion = (asks: { readonly on: string | null }): boolean =>
+  asks.on === "session";
+
+/** Such a question as a list says it to whoever may answer; `asleep`: nobody did in time, and a message brings it back. */
+export const questionLine = (asleep: boolean): string =>
+  asleep
+    ? "It asked you a question in its session, nobody answered, and it went to sleep. Write to it and it goes on."
+    : "It has a question open for you in its session, and waits until you answer.";
+
 /** The machine a listing row's held start names, as a `Spoke` has it. */
 export const machineOf = (x: {
   readonly machine: string | null;
@@ -113,7 +124,13 @@ export const machineOf = (x: {
     : { name: x.machine, displayName: x.machineName ?? x.machine };
 
 /** Why a start is held (auth's MachineAsk). */
-const HELD_FOR = ["runner", "sign-in", "offline", "stopped"] as const;
+const HELD_FOR = [
+  "runner",
+  "sign-in",
+  "offline",
+  "stopped",
+  ...CANNOT_START,
+] as const;
 
 /** A held start as a list says it: `at` is where the viewer goes to move it, null where it isn't theirs to. */
 export interface HeldAsk {
@@ -220,6 +237,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   }
   if (a.asks !== null && isHeldStart(a.asks))
     return "It's waiting to start. It reads this once it has.";
+  if (a.asks !== null && isQuestion(a.asks) && !a.asleep)
+    return "It's waiting for an answer in its session. It reads this after that.";
   if (a.starting) return "It's starting. It reads this once it has.";
   if (a.working) return "It reads this after the step it's on.";
   if (a.waiting)

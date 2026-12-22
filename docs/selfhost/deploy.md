@@ -182,7 +182,7 @@ The instance's secrets folder files (`githost-system.<env>.env` holds its keys) 
 once you no longer need what they open.
 
 The container images stay: they're the account's, shared by every instance in it
-([What you need](#what-you-need)). [Deleting old images](#deleting-old-images) clears the ones nothing uses any more.
+([What you need](#what-you-need)). [Deleting old images](#deleting-old-images) clears the ones nothing uses anymore.
 
 ## Deleting old images
 
@@ -230,8 +230,27 @@ node scripts/trial/up.ts --host trial.example.com --prefix trial
 
 It deploys the checkout with a sign-in provider of its own, at `signin.<host>`, so there's nothing to register with GitHub or
 Google, and claims the administrator, `operator`. Anyone with the provider's passphrase can sign in as anyone, so keep the
-trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. [Remove it](#removing-an-instance) when
-you're done, which takes the sign-in provider too, then delete the folder.
+trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial.
+
+- **Before it goes up:** the trial shares the account's images, its registry and Cloudflare's limit on API calls with the
+  instance people use, so don't put one up, or load it, during a deploy. Tell whoever deploys that instance when it goes up
+  and when it's gone.
+- **To build no images,** deploy a commit whose images the registry has already, such as the one the instance people use
+  runs. At any other commit, Docker builds what's missing here, which takes several GB of disk. `deploy.out` in the trial's
+  folder says which images it's building.
+- **If it stops on a TLS handshake failure,** the certificate for its new hostname hasn't been made yet. Wait a few minutes
+  and run the same command again.
+- **To see what it used,** run `scripts/trial/usage.ts` ([Cost](#what-an-instance-used)). For each of the trial's Workers, it
+  also has how requests ended (`success`, or such as `exceededMemory` or `exceededResources`) and the most memory in use at
+  the end of one. A [push hook](#push-hooks-run-in-the-worker-loader) runs in a Dynamic Worker of its own, so don't take
+  `<prefix>-hooks`' memory for the hook's. Cloudflare's figures run a few minutes behind.
+- **When you're done,** [remove it](#removing-an-instance), which takes the sign-in provider too. Then list what it has once
+  more, with `--remove` and no `--confirm`. That should find nothing. A Worker you put beside it yourself under another
+  prefix isn't in that list. Delete the folder last.
+
+To see an instance as people far from it do, give a new trial `--directory-in` with one of D1's location hints (`wnam`, `enam`,
+`weur`, `eeur`, `apac` or `oc`). Its directory's primary goes there, so a reader here is answered by
+[a read replica](#read-replicas).
 
 To rehearse [giving an instance another's address](#giving-an-instance-another-ones-address), put up two trials and let the
 second one's sign-in work at the first one's address too: `--also-at <the first one's host>`. `--saved-keys-from <folder>`
@@ -557,28 +576,69 @@ rates, and $0.002 for each distinct Dynamic Worker a day, past 1,000 a month. On
 
 An instance costs what it uses at Cloudflare's prices (Workers Paid, December 2026):
 
-| Item                              | Included / month | Then                                                              |
-| --------------------------------- | ---------------- | ----------------------------------------------------------------- |
-| Workers plan                      |                  | $5 / month minimum                                                |
-| Worker requests                   | 10 M             | $0.30 / M                                                         |
-| Worker CPU                        | 30 M CPU-ms      | $0.02 / M CPU-ms                                                  |
-| DO requests                       | 1 M              | $0.15 / M                                                         |
-| DO duration                       | 400,000 GB-s     | $12.50 / M GB-s                                                   |
-| DO SQLite rows read / written     | 25 B / 50 M      | $0.001 / M, $1.00 / M                                             |
-| DO storage                        | 5 GB-month       | $0.20 / GB-month                                                  |
-| R2 storage                        | 10 GB-month      | $0.015 / GB-month ($0.0185 for new subscriptions from 2027-01-01) |
-| R2 Class A (put, multipart parts) | 1 M              | $4.50 / M                                                         |
-| R2 Class B (get, head)            | 10 M             | $0.36 / M                                                         |
-| R2 egress                         |                  | free                                                              |
-| Container memory                  | 25 GiB-hours     | $0.0000025 / GiB-s ($0.009 / GiB-hour)                            |
-| Container CPU (active use only)   | 375 vCPU-minutes | $0.000020 / vCPU-s ($0.072 / vCPU-hour)                           |
-| Container disk                    | 200 GB-hours     | $0.00000007 / GB-s                                                |
-| Container egress (NA/EU)          | 1 TB             | $0.025 / GB                                                       |
+| Item                                 | Included / month    | Then                                                              |
+| ------------------------------------ | ------------------- | ----------------------------------------------------------------- |
+| Workers plan                         |                     | $5 / month minimum                                                |
+| Worker requests                      | 10 M                | $0.30 / M                                                         |
+| Worker CPU                           | 30 M CPU-ms         | $0.02 / M CPU-ms                                                  |
+| DO requests                          | 1 M                 | $0.15 / M                                                         |
+| DO duration                          | 400,000 GB-s        | $12.50 / M GB-s                                                   |
+| DO SQLite rows read / written        | 25 B / 50 M         | $0.001 / M, $1.00 / M                                             |
+| DO storage                           | 5 GB-month          | $0.20 / GB-month                                                  |
+| R2 storage                           | 10 GB-month         | $0.015 / GB-month ($0.0185 for new subscriptions from 2027-01-01) |
+| R2 Class A (put, multipart parts)    | 1 M                 | $4.50 / M                                                         |
+| R2 Class B (get, head)               | 10 M                | $0.36 / M                                                         |
+| R2 egress                            |                     | free                                                              |
+| D1 rows read / written               | 25 B / 50 M         | $0.001 / M, $1.00 / M                                             |
+| D1 storage                           | 5 GB                | $0.75 / GB-month                                                  |
+| Queue operations                     | 1 M                 | $0.40 / M                                                         |
+| KV reads / writes, lists and deletes | 10 M / 1 M of each  | $0.50 / M, $5.00 / M                                              |
+| Workers Logs taken in / kept         | 50 GB / 10 GB-month | $0.25 / GB, $0.10 / GB-month                                      |
+| Container memory                     | 25 GiB-hours        | $0.0000025 / GiB-s ($0.009 / GiB-hour)                            |
+| Container CPU (active use only)      | 375 vCPU-minutes    | $0.000020 / vCPU-s ($0.072 / vCPU-hour)                           |
+| Container disk                       | 200 GB-hours        | $0.00000007 / GB-s                                                |
+| Container egress (NA/EU)             | 1 TB                | $0.025 / GB                                                       |
 
-**Container memory is what drives the cost.** A Container is billed for its memory while it's awake,
-busy or not: a `standard-2` costs about $0.055 an hour for memory, plus CPU while it works. Ten
-`standard-2` engines kept awake all month would cost about $400. The idle time and the size are what
-you can change.
+### What an instance used
+
+A small instance fits in the plan's $5 a month. These are measured on a trial instance, at the prices above and
+**before** what the plan includes:
+
+|                                                                     | Used   | At that rate all month |
+| ------------------------------------------------------------------- | ------ | ---------------------- |
+| **Standing idle,** 12 hours                                         | $0.002 | $0.12                  |
+| **20 agents at work,** 30 minutes, and the hour of tidying up after | $0.91  |                        |
+
+**Idle** means that nobody used it. It still answered about 3,500 requests, nearly all from scanners looking for files
+such as `.env`, which any public address draws. Its Containers were asleep the whole time, so they cost nothing.
+
+**At work,** each agent went round as fast as it could: push a branch, fetch, open an issue, comment, list the
+issues and connect to MCP, and every third time also clone and race the others to push `main`. They made 4,226 rounds
+on one repository. 4,658 pushes landed, 981 lost the race and were refused, as they should be, and nothing failed. That's
+about **$0.22 for a thousand rounds**:
+
+| What                                            | Cost  | Share |
+| ----------------------------------------------- | ----- | ----- |
+| Durable Object rows written                     | $0.66 | 72%   |
+| Containers (the engine, repacking)              | $0.07 | 8%    |
+| R2 operations                                   | $0.07 | 8%    |
+| Worker requests and CPU                         | $0.06 | 6%    |
+| Durable Object requests, duration and rows read | $0.05 | 6%    |
+
+All of it was within what the plan includes. The closest to running out was Container memory, at 26% of a month's.
+
+**What it leaves out:** storage (1.7 GB in R2 at most) and logs. The agents ran on a computer of their own, so
+**agents and CI jobs that run in Containers aren't in these figures**. A Container is billed for its memory while it's
+awake, busy or not: a `standard-2` costs about $0.055 an hour for memory, as much as 250 of the rounds above, plus CPU
+while it works. Ten kept awake all month would cost about $400. The idle time and the size are what you can change.
+
+**How it was taken:** in December 2026 at 5d1c048b727, with read replicas on, from Cloudflare's own usage analytics. To take
+it again, put up [a trial](#a-trial-instance) with `--acceptance`, leave it alone, load it, and read each stretch:
+
+```sh
+node scripts/trial/load.ts --host trial.example.com --dir ~/.config/githost/trial --agents 20 --minutes 30
+CF_ANALYTICS_TOKEN=… node scripts/trial/usage.ts --host trial.example.com --prefix trial --from <time> --to <time>
+```
 
 ## Plans and limits (off by default)
 

@@ -157,8 +157,7 @@ void describe("secret-use", () => {
       revoked
         ? {
             may: false,
-            message:
-              "CLOUDFLARE_API_TOKEN isn't given to this machine any more",
+            message: "CLOUDFLARE_API_TOKEN isn't given to this machine anymore",
           }
         : { may: true, box: "b1.box", place: PLACE };
     const t = 2_000_000;
@@ -181,7 +180,7 @@ void describe("secret-use", () => {
     );
     assert.deepEqual(no, {
       may: false,
-      message: "CLOUDFLARE_API_TOKEN isn't given to this machine any more",
+      message: "CLOUDFLARE_API_TOKEN isn't given to this machine anymore",
     });
   });
 

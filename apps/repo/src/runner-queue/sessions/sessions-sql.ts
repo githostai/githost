@@ -1,10 +1,12 @@
 // The sessions aspect's tables: the queue's view of the sessions on its runner, and the agents'
 // folders the runner last reported. Only this module writes them.
+import type { SessionAsking } from "@githost/lib/session-asking";
 import type { Cause } from "@githost/lib/causes";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0004 from "../../../migrations/runner-queue/sessions/0004-tables.sql";
 import migration0005 from "../../../migrations/runner-queue/sessions/0005-link.sql";
 import migration0006 from "../../../migrations/runner-queue/sessions/0006-cause.sql";
+import asking0001 from "../../../migrations/runner-queue/session-asking/0001-asking.sql";
 import { ranOnOf, type RanOn } from "@githost/lib/agent-model";
 import type { Migration } from "@githost/lib/migrate";
 import {
@@ -17,6 +19,14 @@ const sessionsMigrations: readonly Migration[] = [
   { aspect: "sessions", version: 4, name: "tables", sql: migration0004 },
   { aspect: "sessions", version: 5, name: "link", sql: migration0005 },
   { aspect: "sessions", version: 6, name: "cause", sql: migration0006 },
+];
+
+/**
+ * What a session's question is kept in, here and in the outbox's moves: an aspect of its own, after both, since
+ * an object's record of theirs may hold a higher number than any file here.
+ */
+const askingMigrations: readonly Migration[] = [
+  { aspect: "session-asking", version: 1, name: "asking", sql: asking0001 },
 ];
 
 /** Most sessions not ended on one runner (live ones, and those starting or stopping). */
@@ -45,12 +55,14 @@ type SessionRow = {
   readonly remoteControlLink: string | null;
   /** What its newest answer really ran on, as kept (a RanOn's JSON); null until a turn said. */
   readonly ran: string | null;
+  /** The question Claude Code has open in it, as kept (a SessionAsking's JSON); null for none. */
+  readonly asking: string | null;
 };
 
 const COLUMNS =
   "session_id AS id, agent_id AS agentId, agent_login AS agentLogin, state, " +
   "native_id AS nativeId, since, why, cause, cuts, limit_waits AS limitWaits, " +
-  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran";
+  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, asking";
 
 const view = (r: SessionRow): RunnerQueue.QueueSession => ({
   id: r.id,
@@ -188,6 +200,25 @@ function setRemoteControlLink(
     .toArray()[0];
 }
 
+/** Note the question Claude Code has open in it, or that none is: the session, only when that's new to it. */
+function setAsking(
+  sql: SqlStorage,
+  id: string,
+  asking: SessionAsking | null,
+): SessionRow | undefined {
+  const said = asking === null ? null : JSON.stringify(asking);
+  return sql
+    .exec<SessionRow>(
+      "UPDATE sessions SET asking = ? " +
+        "WHERE session_id = ? AND asking IS NOT ? RETURNING " +
+        COLUMNS,
+      said,
+      id,
+      said,
+    )
+    .toArray()[0];
+}
+
 /** A link's state, as a row keeps it. */
 function linkOfRow(link: string | null): RemoteControlLink | null {
   return link === null ? null : (remoteControlLinkOf(JSON.parse(link)) ?? null);
@@ -310,6 +341,8 @@ function selectFolders(sql: SqlStorage): FolderRow[] {
 
 export type { SessionRow };
 export {
+  askingMigrations,
+  setAsking,
   changes,
   linkOfRow,
   ranOfRow,

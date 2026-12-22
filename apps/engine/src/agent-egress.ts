@@ -39,6 +39,11 @@ const RUNNER_CALLS: Door.Place["calls"] = [
   ["POST", /^\/api\/runner\/report$/],
   ["POST", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:state|token)$/],
   ["PUT", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:transcript|changes)$/],
+  // A picture its agent looked at (githost#764).
+  [
+    "PUT",
+    /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript\/pictures\/[0-9a-f]{64}$/,
+  ],
 ];
 /**
  * A codespace's as well: what it's opened on and its devcontainer.json as it is now, for its setup, and what its

@@ -249,6 +249,14 @@ function tenantPort(env: Env): Tenant.Port {
         { slugs, actorId, after },
       );
     },
+    async teamMembers(orgId, ids, after) {
+      const ref = { tenantId: orgId };
+      return TenantClient.expandTeams(
+        await tenantAccess(env, ref, "teams"),
+        ref,
+        { ids, after },
+      );
+    },
     async approvers(tenantId, repoId, except, ownerId) {
       const ref = { tenantId };
       const answer = await TenantClient.approvers(

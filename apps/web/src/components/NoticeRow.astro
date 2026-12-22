@@ -71,7 +71,7 @@ const icon: IconName = isPeopleNews(t.subject) ? "person" : (ICON[t.subject.type
  */
 const ASKS: Record<string, string> = {
   review_requested: "Review requested",
-  approval_requested: "Waits for your approval to run",
+  approval_requested: "Waits for your approval",
   mention: "Mentioned you",
   team_mention: "Mentioned your team",
   assign: "Assigned to you",
@@ -159,9 +159,10 @@ const at = t.updated_at === null ? 0 : Date.parse(t.updated_at);
 /**
  * Ready for you from someone (a review, a mention, an assignment): said as /agents says it, the
  * sender, the verb, then the item ("builder-7 requested your review on Fix sign-in"), with the same
- * button (lib/ready.ts), so the two lists read alike.
+ * button (lib/ready.ts), so the two lists read alike. A run's own line says what waits in its title ("Deploy
+ * to production: Fix sign-in"), so it goes first.
  */
-const kind = t.tier === "ready_for_you" && t.actor !== null && t.repository !== null ? readyKindOf(t.reason) : undefined;
+const kind = t.tier === "ready_for_you" && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(t.reason) : undefined;
 /** An issue template's assignment is the template's, on an issue its sender only filed (githost#711). */
 const template = kind === "assign" ? t.actor?.template : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */

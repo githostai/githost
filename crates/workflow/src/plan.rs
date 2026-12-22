@@ -292,27 +292,39 @@ pub struct Ready {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Deploys {
     pub name: String,
     /// Whether that's recorded as a deployment.
     pub deployment: bool,
+    /// The secrets the job names, by its own names: the environment's reach it directly, whatever a call
+    /// passes on.
+    pub secrets: Vec<String>,
+    /// It reads secrets in a way that names none: it needs every one the environment has.
+    pub all_secrets: bool,
 }
 
 /// Which workflows an event starts, each with its jobs.
 pub fn start(i: &StartIn) -> StartOut {
     let mut out = StartOut::default();
+    let skipped = i.only.is_none() && asks_to_skip(&i.event.event, &i.commit);
     for f in &i.files {
         if i.only.as_ref().is_some_and(|only| !only.contains(&f.path)) {
             continue;
         }
         let wf = match crate::parse(&f.path, &f.content) {
             Ok(wf) => wf,
+            Err(_) if skipped => continue,
             Err(e) => {
                 out.runs.push(failed(&f.path, &f.path, format!("Invalid workflow file: {}\n{e}", f.path)));
                 continue;
             }
         };
         if i.only.is_none() {
+            if skipped {
+                out.others.push(other(&wf));
+                continue;
+            }
             if !i.changed_read && filter::needs_paths(&wf.on, &i.event.event) {
                 // Whether its other filters already rule it out, the changed files can't change that.
                 if fires(&wf, &i.event, None) {
@@ -332,6 +344,25 @@ pub fn start(i: &StartIn) -> StartOut {
         });
     }
     out
+}
+
+/// Whether the head commit's message says to start nothing. As on GitHub, only a push and a pull request
+/// heed it, `pull_request_target` doesn't, and a run somebody asks for (`only`) starts all the same.
+fn asks_to_skip(event: &str, commit: &Value) -> bool {
+    const WORDS: [&str; 5] = ["[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]"];
+    if !matches!(event, "push" | "pull_request") {
+        return false;
+    }
+    let Some(message) = commit.get("message").and_then(Value::as_str) else {
+        return false;
+    };
+    if WORDS.iter().any(|w| message.contains(w)) {
+        return true;
+    }
+    // Or the trailer `skip-checks: true`, the last of them, which a blank line sets apart.
+    let mut lines = message.trim_end().lines().rev();
+    let last = lines.next().and_then(|l| l.trim().strip_prefix("skip-checks:"));
+    last.is_some_and(|v| v.trim() == "true") && lines.any(|l| l.trim().is_empty())
 }
 
 fn other(wf: &Workflow) -> Other {
@@ -758,7 +789,7 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
         Err(e) => return wrong(format!("jobs.{}.{e}", job.id)),
     };
     let environment = match job.environment.as_ref().map(|e| e.eval(&scope)).transpose() {
-        Ok(e) => e.flatten().map(|(name, deployment)| Deploys { name, deployment }),
+        Ok(e) => e.flatten(),
         Err(e) => return wrong(format!("jobs.{}.{e}", job.id)),
     };
     let continues = match job.continue_on_error.as_ref().map(|v| expr::eval_deep(v, &scope)).transpose() {
@@ -766,6 +797,7 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
         Err(e) => return wrong(format!("jobs.{}.continue-on-error: {e}", job.id)),
     };
     let (names, all_secrets) = secrets(wf, job, &scope);
+    let environment = environment.map(|(name, deployment)| Deploys { name, deployment, secrets: names.iter().cloned().collect(), all_secrets });
     let (names, all_secrets) = match &now.call {
         Some(c) => passed_on(names, all_secrets, c),
         None => (names, all_secrets),

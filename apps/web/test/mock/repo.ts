@@ -2803,6 +2803,7 @@ export class RepoDomain {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       });
     }
@@ -2918,6 +2919,7 @@ export class RepoDomain {
         canMerge: !conflict && p.number !== 2,
         canAutoMerge: true,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       });
     }
@@ -4302,7 +4304,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       last: null,
     },
     asks: null,
-    wroteBack: null,
+    wroteBack: { account: ADA, at: now - H },
     status: {
       id: 41,
       text: "Large files stream now. I asked for more budget for ledger-bot. Next is acceptance/atlas#3.",
@@ -5430,7 +5432,12 @@ const TENANTS: Record<
         },
         led: {
           agents: [
-            started(BUILDER, "builder-1", at, { creatorId: 101, held }),
+            // Whom it asked has written back, and it hasn't gone on yet (githost#666).
+            started(BUILDER, "builder-1", at, {
+              creatorId: 101,
+              held,
+              wroteBack: { account: ADA, at },
+            }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
               spend: {
@@ -6259,6 +6266,7 @@ export class InboxDomain {
                   url: "https://githost.test/settings/runners/computers/laptop-0001",
                 },
                 reason: "transcript_ask",
+                by: null,
                 mentions: [],
               },
             ],
@@ -6279,6 +6287,7 @@ export class InboxDomain {
                   url: "/repos/7/pulls/4",
                 },
                 reason: "mention",
+                by: BUILDER,
                 mentions: [
                   {
                     by: BUILDER,
@@ -6588,6 +6597,7 @@ export class RunnerQueueDomain {
         diskFree: 120e9,
         conditions: [],
         claudeSignedIn: null,
+        cannotStart: null,
         // The laptop's githost-runner was upgraded but not started again, and its Claude Code is old; the
         // rack hasn't said what it runs.
         runnerVersion: this.name === "rr1" ? "0.1.0" : null,

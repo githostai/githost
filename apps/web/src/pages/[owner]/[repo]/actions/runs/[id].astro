@@ -2,7 +2,8 @@
 // A workflow run: its state, what started it, its jobs as a graph of stages (a job waits for
 // the jobs it `needs`), and for writers re-run / re-run failed / cancel, or approve a fork's run
 // that waits for them. Earlier attempts with ?attempt=<n>. On repo's CI client (lib/ci/read.ts): the repository (2), the run, a page of
-// its jobs and its artifacts (3), the people they name (1). A writer's re-run, cancel or approval is one more call.
+// its jobs and its artifacts (3), the people they name (1), and for a run that deploys, what waits for
+// approval and what would go out (5, lib/repo/environments.ts runReviews). A writer's re-run, cancel or approval is one more call.
 // Once the attempt shown is complete, its logs as one ZIP (runs/[id]/logs.ts, built on the first
 // download); each job's page links its raw log.
 //
@@ -24,11 +25,13 @@ import Layout from "../../../../../layouts/Layout.astro";
 import type { CiJob } from "../../../../../lib/api";
 import { actionsPath, artifactPath, bytes, ciApiPath, ciState, ciWord, settledSteps, commitPath, environmentPath, jobPath, ms, runPath, took as tookOf, DIDNT_START, repoParam } from "../../../../../lib/format";
 import { viewerCan } from "../../../../../lib/can";
-import { flash, load } from "../../../../../lib/page";
+import { flash, load, loadFound } from "../../../../../lib/page";
 import Counter from "../../../../../components/Counter.astro";
 import Pagination from "../../../../../components/Pagination.astro";
 import { withParam } from "../../../../../lib/paging";
-import { controlRun, runPage, type RunControl } from "../../../../../lib/ci/read";
+import { controlRun, deploys, runPage, type RunControl } from "../../../../../lib/ci/read";
+import { decideReviews, runReviews } from "../../../../../lib/repo/environments";
+import RunReviews from "../../../../../components/repo/RunReviews.astro";
 import { readRepo } from "../../../../../lib/repo/read";
 import { HttpError } from "@githost/lib/http-error";
 import { repoPage } from "../../../../../lib/repo/page";
@@ -52,6 +55,20 @@ if (Astro.request.method === "POST") {
   const action = String(form.get("action") ?? "");
   const runN = /^\d+$/.test(id) ? Number(id) : null;
   const say = (key: "done" | "failed", text: string) => Astro.redirect(`${here}?${new URLSearchParams({ [key]: text })}`, 303);
+  // Jobs that wait at an environment, those the page showed: approved, or rejected with why.
+  if (runN !== null && (action === "approve-deployment" || action === "reject-deployment")) {
+    const state = action === "approve-deployment" ? "approved" : "rejected";
+    const where = String(form.get("where") ?? "its environment");
+    try {
+      const repo = await readRepo(Astro.locals.services, name);
+      if (repo.moved) return say("failed", "This repository moved: try again from its new name.");
+      await decideReviews(Astro.locals.services, repo.repoId, runN, { environments: [Number(form.get("environment"))], jobs: form.getAll("job").map(Number), state, note: String(form.get("note") ?? "") });
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return say("failed", e.status === 403 ? `You can't approve it: ${e.message}.` : `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}. Someone may have settled it already.`);
+    }
+    return say("done", state === "approved" ? `Approved. It deploys to ${where} next.` : `Rejected. Nothing went out to ${where}.`);
+  }
   if (runN === null || (action !== "rerun" && action !== "rerun-failed" && action !== "cancel" && action !== "approve")) return say("failed", "Unknown action.");
   try {
     const repo = await readRepo(Astro.locals.services, name);
@@ -76,6 +93,9 @@ const jobsCursor = Astro.url.searchParams.get("jobs_cursor") ?? undefined;
 const data = await load(Astro, () => runPage(Astro.locals.services, found.repoId, runId, attemptQ !== undefined && attemptQ >= 1 ? attemptQ : undefined, jobsCursor, Astro.locals.me !== null));
 if (data instanceof Response) return data;
 const { run, jobs, heldFor } = data;
+// What waits at its environments, and what was approved or rejected: for a run that deploys.
+const reviews = deploys(run, jobs) ? await loadFound(Astro, "This run's approvals", () => runReviews(Astro.locals.services, found, runId, run.head_sha)) : null;
+if (reviews instanceof Response) return reviews;
 const attempt = attemptQ && attemptQ >= 1 && attemptQ < run.run_attempt ? attemptQ : undefined;
 const note = flash(Astro.url);
 
@@ -192,6 +212,9 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
           : <Flash variant="danger" title={run.rerun_waiting.state === "refused" ? "The re-run was refused." : "The re-run couldn't be sent."}>{run.rerun_waiting.error ?? "githost gave no reason."}</Flash>
       )}
       </div>
+    </div>
+    <div class="stack-lg" data-live-part="reviews">
+      {reviews !== null && attempt === undefined && <RunReviews repo={name} here={here} reviews={reviews} jobs={jobs} head={run.head_sha} viewer={me?.name} />}
     </div>
     <div class="stack-lg" data-live-part="jobs">
     <section aria-labelledby="jobs-h" class="stack">

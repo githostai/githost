@@ -50,6 +50,40 @@ export interface AgentState {
   readonly lost?: Session.Lost;
   /** Its person stopped githost-runner on its computer while it worked: that computer, where it waits unless a press starts it elsewhere. */
   readonly stoppedOn?: string;
+  /** A question open in its session holds it (githost#760): in the header's line, with the way to answer it. */
+  readonly question?: OpenQuestion;
+}
+
+/** `mine`: the viewer may answer it. `permission`: it asks whether it may do something. `asleep`: nobody answered in time. */
+export interface OpenQuestion {
+  readonly mine: boolean;
+  readonly permission: boolean;
+  readonly asleep: boolean;
+}
+
+/**
+ * The question open in session `s`, as the viewer meets it: only the person who may answer it is told its kind, so
+ * a kind says it's theirs. One it fell asleep on is theirs alone to hear of: anyone's message wakes it.
+ */
+function questionOf(
+  s: Pick<AgentSession, "state" | "asking"> | undefined,
+): OpenQuestion | null {
+  if (s === undefined || s.asking === null) return null;
+  const mine = s.asking.for !== null;
+  const asleep = s.state === "asleep";
+  return (s.state === "running" || asleep) && (mine || !asleep)
+    ? { mine, permission: s.asking.for === "permission prompt", asleep }
+    : null;
+}
+
+/** What holds it, as its header says it; `person` may answer, null where the page doesn't know them. */
+export function questionWords(q: OpenQuestion, person: string | null): string {
+  if (!q.mine)
+    return `It waits until ${person ?? "its person"} answers a question in its session.`;
+  const what = q.permission ? "for your permission" : "you a question";
+  return q.asleep
+    ? `It asked ${what}, nobody answered, and it went to sleep. Write to it and it goes on.`
+    : `It's asking ${what} in its session, and waits until you answer there.`;
 }
 
 /** The causes that wait for the month to turn, or for the limit to be raised. */
@@ -220,6 +254,8 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
  * one (the "On" card, the stream), so they agree.
  */
 export function notHeard(st: AgentState): string {
+  if (st.question !== undefined && !st.question.asleep)
+    return `Not read yet. It reads this once ${st.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (st.unheard !== undefined)
     return "Not read yet: nothing is taking its messages.";
   if (st.limited === true)
@@ -339,6 +375,21 @@ export function agentState(f: AgentStateFacts): AgentState {
         compact.state === "unheard")
         ? "Working"
         : undefined;
+    // A question open in its session: it isn't at work, whatever its turn says, nor failing to hear.
+    const question =
+      !out && newest?.id === compact.session ? questionOf(newest) : null;
+    if (question !== null)
+      return {
+        state: "asking",
+        label: question.mine ? "Waiting for you" : "Waiting for an answer",
+        at: newest?.asking?.since ?? null,
+        live: true,
+        by: null,
+        why: null,
+        session: compact.session,
+        next: "none",
+        question,
+      };
     // Resting with something it started still going (a background task, a wake it set): not done for now,
     // since it goes on by itself when that finishes (githost#470).
     const started =
@@ -519,13 +570,13 @@ export function agentState(f: AgentStateFacts): AgentState {
     state:
       e.cause === "budget"
         ? "exhausted"
-        : e.cause === "stop-unconfirmed"
+        : e.cause === "stop-unconfirmed" || e.cause === "repo-deleted"
           ? "none"
           : "failed",
     label:
       e.cause === "budget"
         ? undefined
-        : e.cause === "stop-unconfirmed"
+        : e.cause === "stop-unconfirmed" || e.cause === "repo-deleted"
           ? "Session ended"
           : "Failed",
     at: newest.endedAt,

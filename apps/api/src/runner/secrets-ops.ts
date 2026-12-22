@@ -502,7 +502,7 @@ async function useSecret(
       may: false,
       message:
         name +
-        " isn't given to this machine any more: whoever works here no longer writes the repository it's kept for",
+        " isn't given to this machine anymore: whoever works here no longer writes the repository it's kept for",
     };
   return await CodespacesClient.useFor(resolved.keys, level.scope, {
     ...queryAt(resolved, level.level),

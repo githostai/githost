@@ -367,6 +367,8 @@ export function waitsFor(
       : `${h.short} reads it once it's funded.`;
   if (h.state.unheard !== undefined)
     return `${h.short} isn't getting messages now, so it waits.`;
+  if (h.state.question !== undefined && !h.state.question.asleep)
+    return `${h.short} reads this once ${h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.computer} is back, or when it starts somewhere else.`;
   if (!h.stateKnown || h.state.why !== null) return null;
@@ -409,7 +411,7 @@ export const tabsUnder = (
 /** What the header reads of a runner: whether it's on, how full, and whose. */
 export type HeaderRunner = Pick<
   Runner,
-  "id" | "name" | "kind" | "online" | "capacity" | "owner"
+  "id" | "name" | "kind" | "online" | "capacity" | "owner" | "cannotStart"
 > & {
   readonly sessions: readonly unknown[];
 };
@@ -426,7 +428,7 @@ export interface HeldShown {
 }
 
 /**
- * Whether its start waits on a computer that's off or full, from the runners the page already read
+ * Whether its start waits on a computer that's off, full or where no agent can start now, from the runners the page already read
  * (githost#666): its live session starting, not yet taken, on one of its owner's computers. Or whether its last
  * start gave up, never taken (repo's runner queue, `never-taken`). A codespace's held start comes from its
  * person's ask instead (askedOf).
@@ -449,6 +451,17 @@ export function heldOf(
           on: "computer",
           name: r.name,
           waits: "offline",
+          mine,
+        }),
+        yours: mine,
+        didnt: false,
+      };
+    if (r.cannotStart !== null)
+      return {
+        words: heldWords({
+          on: "computer",
+          name: r.name,
+          waits: r.cannotStart,
           mine,
         }),
         yours: mine,

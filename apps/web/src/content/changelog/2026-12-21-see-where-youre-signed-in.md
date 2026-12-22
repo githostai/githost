@@ -1,8 +1,8 @@
 ---
 title: "See where you're signed in"
-date: "2026-12-21"
-order: 1
-added: "2026-12-22T05:19:41Z"
+date: "2026-12-22"
+order: 7
+added: "2026-12-22T08:14:32Z"
 docs:
   label: "Where you're signed in"
   href: "/docs/using/access#where-youre-signed-in"

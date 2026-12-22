@@ -19,6 +19,7 @@ import migration0040 from "../../migrations/ci/0040-called.sql";
 import migration0041 from "../../migrations/ci/0041-lends.sql";
 import migration0042 from "../../migrations/ci/0042-run-issue.sql";
 import migration0043 from "../../migrations/ci/0043-environments.sql";
+import migration0044 from "../../migrations/ci/0044-environment-gate.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -52,6 +53,7 @@ const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 41, name: "lends", sql: migration0041 },
   { aspect: "ci", version: 42, name: "run-issue", sql: migration0042 },
   { aspect: "ci", version: 43, name: "environments", sql: migration0043 },
+  { aspect: "ci", version: 44, name: "environment-gate", sql: migration0044 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -135,6 +137,8 @@ type CheckRow = {
   readonly environment: string | null;
   readonly environmentUrl: string | null;
   readonly deploymentId: number | null;
+  /** Its row before its environment's rules: `<state> <environment>`. */
+  readonly review: string | null;
 };
 
 const CHECK_COLUMNS =
@@ -152,7 +156,10 @@ const CHECK_COLUMNS =
   "(SELECT s.bytes FROM ci_summaries s WHERE s.job_id = c.check_id) AS summaryBytes, " +
   "p.phase AS phase, p.tries AS tries, p.error AS startError, p.computer_asks IS NOT NULL AS onComputer, " +
   "CASE WHEN c.status = 'queued' THEN (SELECT n.held FROM ci_plans n WHERE n.run_id = p.run_id) END AS held, " +
-  "p.computer_name AS computerName, p.computer_asks AS computerAsks";
+  "p.computer_name AS computerName, p.computer_asks AS computerAsks, " +
+  // Read only for a job before its turn, so a list of finished jobs costs nothing for it.
+  "CASE WHEN c.status = 'queued' AND p.phase = 'waiting' THEN " +
+  "(SELECT v.state || ' ' || v.environment FROM ci_reviews v WHERE v.job_id = c.check_id) END AS review";
 
 /**
  * A job's run and workflow, for its workflowName and runEvent (null for an app's check run), and its
@@ -202,10 +209,16 @@ function waitOf(r: CheckRow): Ci.Wait | null {
     for: what,
     tries: r.tries ?? 0,
     error: r.startError,
+    environment: null,
   });
   switch (r.phase) {
-    case "waiting":
-      return on(r.held === 1 ? "group" : "jobs");
+    case "waiting": {
+      const [, state, environment] =
+        /^(waiting|approved) (.*)$/s.exec(r.review ?? "") ?? [];
+      return environment === undefined
+        ? on(r.held === 1 ? "group" : "jobs")
+        : { ...on(state === "waiting" ? "review" : "timer"), environment };
+    }
     case "group":
     case "place":
       return on(r.phase);

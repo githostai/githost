@@ -261,6 +261,7 @@ async function decideCounted(
             states: b.agents.map(() => "could" as const),
           }),
           expandTeams: async () => ({ members: [], next: null }),
+          teamMembers: async () => ({ members: [], next: null }),
           approvers: () => Promise.resolve([]),
           owns: async () => false,
           issueTypes: async () => [],
@@ -730,6 +731,16 @@ describe("can: a codespace's keep, once its person's access ended", () => {
     credential: { kind: "keep", codespace: "cs-1", repo },
     session: null,
   });
+  /** What saves a retired agent's work in its person's codespace: no repository is its own. */
+  const retired = (): ClaimsPrincipal => ({
+    ...keep(),
+    credential: {
+      kind: "keep",
+      codespace: "cs-1",
+      repo: null,
+      agent: "u22/fixer",
+    },
+  });
   const at = (
     action: Action,
     params: Params,
@@ -808,6 +819,43 @@ describe("can: a codespace's keep, once its person's access ended", () => {
     expect(await at("contents:read", {}, other, writer)).toMatchObject({
       ok: false,
     });
+  });
+
+  it("saves a retired agent's work only where its person may push now, in every repository", async () => {
+    // The codespace's own repository too, where the keep above needs no role.
+    expect(
+      await at("contents:write", push(REF, { create: true }), retired()),
+    ).toMatchObject({ ok: false });
+    expect(await at("contents:write", {}, retired())).toMatchObject({
+      ok: false,
+    });
+    expect(
+      await at("contents:write", push(REF, { create: true }), retired(), {
+        role: "read",
+      }),
+    ).toMatchObject({ ok: false });
+    expect(
+      await at(
+        "contents:write",
+        push(REF, { create: true }),
+        retired(),
+        writer,
+      ),
+    ).toMatchObject({ ok: true, role: "write" });
+    for (const params of [
+      push(REF),
+      push(REF, { create: true, delete: true }),
+      push("refs/heads/main", { create: true }),
+      push("refs/heads/ended/u22/other/20261221T000000Z", { create: true }),
+    ])
+      expect(
+        await at("contents:write", params, retired(), writer),
+        JSON.stringify(params),
+      ).toMatchObject({ ok: false });
+    for (const action of ["contents:read", "metadata:read"] as const)
+      expect(await at(action, {}, retired(), writer), action).toMatchObject({
+        ok: false,
+      });
   });
 });
 
@@ -1901,6 +1949,7 @@ describe("can: path grants", () => {
               states: b.agents.map(() => "could" as const),
             }),
             expandTeams: async () => ({ members: [], next: null }),
+            teamMembers: async () => ({ members: [], next: null }),
             approvers: () => Promise.resolve([]),
             owns: async () => false,
             issueTypes: async () => [],

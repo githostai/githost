@@ -5,9 +5,10 @@
 // again after the put, since another append may have landed meanwhile; a loser's object goes to the
 // gone list. A reader gets a page: the part holding `from`, read from R2 from there (1).
 //
-// Retention: a transcript goes when its session's record is let go (past KEEP_SESSIONS) or its days
-// pass after its session ends; its parts' keys, and those of parts dropped past MAX_BYTES, are
-// deleted from R2 after GONE_GRACE_MS by the transcript/retention message (one batched delete).
+// Retention: a transcript is kept for good (githost#765), whatever became of its session's row, unless its
+// program set a number of days, counted from its session's end, or a person deletes it. The keys of what
+// goes, and of parts dropped past MAX_BYTES, are deleted from R2 after GONE_GRACE_MS by the
+// transcript/retention message (one batched delete).
 //
 // Merging, on the actor queue: an append that leaves MERGE_AT small parts at a
 // transcript's end marks it due, and queues the one transcript/merge message. A merge folds the
@@ -63,7 +64,7 @@ const deleted = (): HttpError =>
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
 
-/** A new session's transcript is kept `days`: 0 none, null the default. In the start's transaction. */
+/** A new session's transcript is kept `days`: 0 none, null for good. In the start's transaction. */
 function begin(
   context: Account.Context,
   session: string,
@@ -234,12 +235,11 @@ function goesOn(
   });
   if (t !== undefined && (t.deletedAt !== null || t.finalAt !== null))
     return false;
-  const days =
-    t?.keepDays !== undefined && t.keepDays !== null && t.keepDays > 0
-      ? t.keepDays
-      : Transcript.TRANSCRIPT_DAYS;
+  const days = t?.keepDays ?? 0;
   return (
-    session.endedAt === null || now - session.endedAt < days * Transcript.DAY_MS
+    session.endedAt === null ||
+    days === 0 ||
+    now - session.endedAt < days * Transcript.DAY_MS
   );
 }
 
@@ -463,6 +463,18 @@ async function appendTranscript(
   });
 }
 
+/** Whose computer the session ran on, a past one's too; undefined for a runner's. */
+function askedOf(
+  context: Account.Context,
+  session: string,
+): number | undefined {
+  const { accountId } = context.entity;
+  return (
+    MachineSql.selectSessionMachine(context.sql, accountId, session)?.askedId ??
+    SessionSql.selectPastAsked(context.sql, { accountId, id: session })
+  );
+}
+
 /**
  * Who may read its transcripts: the agent itself, its person owner, or its chain (still a member,
  * 1), and no one else: not a site administrator, not an organization's owner outside the
@@ -474,7 +486,7 @@ async function appendTranscript(
  * none. One that goes on with a conversation from before counts as from before: its transcript may
  * hold what was said then, or a summary of it.
  * The one exception is the person asked about this session's computer (its SessionMachine row's
- * askedId), with a full credential, for an organization's agent only and while they're still a member
+ * askedId, or its SessionPast's), with a full credential, for an organization's agent only and while they're still a member
  * of it (1): they read this session only, whatever the adoption (it came off their own computer). A
  * person's agent has no such exception: its owner is the one asked, and nobody else reads it by that.
  */
@@ -496,8 +508,7 @@ async function requireReader(
     !own &&
     orgOwned &&
     principal.kind === "user" &&
-    MachineSql.selectSessionMachine(context.sql, accountId, session)
-      ?.askedId === principal.id
+    askedOf(context, session) === principal.id
   ) {
     const { member } = await AccountOps.orgStandingOf(
       access,
@@ -586,8 +597,6 @@ async function putChanges(
       JSON.stringify(clones),
       now,
     );
-    // It may have made the row of a session that has ended, which goes when its days pass.
-    if (endedAt !== null) scheduleAfterChange(context);
   });
   return { at: now };
 }
@@ -616,8 +625,8 @@ const lowerHex = (bytes: ArrayBuffer): string =>
 /**
  * PUT /transcripts/:session/pictures/:sha256: a picture the agent looked at (githost/githost#764), from
  * its session's runner, before the line that names it. The same one again changes only when it was last
- * looked at. Past MAX_PICTURES the agent's oldest goes. A session on a person's own computer can't send
- * one yet: nobody there has been asked about pictures.
+ * looked at. Past MAX_PICTURES the agent's oldest goes. A session on a person's own computer sends its
+ * own, only while its person's yes covers pictures, and naming that yes.
  */
 async function putPicture(
   access: Account.ContextAccess,
@@ -793,8 +802,7 @@ async function readTranscript(
 
 /**
  * Have the retention pass run when it's next due (not before `notBefore`), for a change to when a
- * transcript goes or to the gone list. It reads every transcript kept. Call it in the transaction of
- * the change.
+ * transcript goes or to the gone list. Call it in the transaction of the change.
  */
 function scheduleAfterChange(context: Account.Context, notBefore = 0): void {
   const { sql } = context;
@@ -808,9 +816,36 @@ function scheduleAfterChange(context: Account.Context, notBefore = 0): void {
 }
 
 /**
- * The same for a change to the gone list alone, which moves no transcript's own time: the transcripts
- * kept aren't read. The pass finds both when it runs.
+ * The session ended at `endedAt`, so its transcript goes its days after, if its program set any. In the
+ * transaction of the end.
  */
+function sessionEnded(
+  context: Account.Context,
+  session: string,
+  endedAt: number,
+): void {
+  const ref = { accountId: context.entity.accountId, session };
+  if (TranscriptSql.setEnded(context.sql, ref, endedAt))
+    scheduleAfterChange(context);
+}
+
+/** An ended session goes on again, and its transcript isn't due to go while it does. */
+function sessionReopened(context: Account.Context, session: string): void {
+  const ref = { accountId: context.entity.accountId, session };
+  TranscriptSql.setEnded(context.sql, ref, null);
+}
+
+/** A start that never reached its runner: the row that said how long to keep its transcript goes. */
+function forgetUnstarted(context: Account.Context, session: string): void {
+  TranscriptSql.dropTranscript(
+    context.sql,
+    { accountId: context.entity.accountId, session },
+    Date.now() + Transcript.GONE_GRACE_MS,
+    Transcript.MOVE_PER_PASS,
+  );
+}
+
+/** The same for a change to the gone list alone, which moves no transcript's own time. */
 function scheduleGone(context: Account.Context): void {
   const dueAt = TranscriptSql.nextGone(context.sql, context.entity.accountId);
   if (dueAt !== null) schedulePass(context, dueAt);
@@ -1333,6 +1368,9 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 }
 
 export {
+  sessionEnded,
+  sessionReopened,
+  forgetUnstarted,
   putPicture,
   readPicture,
   putChanges,

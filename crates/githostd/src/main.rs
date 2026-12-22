@@ -41,6 +41,7 @@
 use githostd::cli::{self, Asked, INTERNAL};
 use githostd::util::Real;
 use githostd::{api, config, helper, runner};
+use githostd::{say, warn};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -200,7 +201,7 @@ fn die(m: impl std::fmt::Display) -> ! {
     } else {
         "."
     };
-    eprintln!("githost-runner: {}{end}", m.trim_end());
+    warn!("githost-runner: {}{end}", m.trim_end());
     std::process::exit(2)
 }
 
@@ -250,22 +251,22 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             })
             .collect();
         match (without_saving, saved.is_empty()) {
-            (true, _) => println!("stopped {agent}'s session"),
+            (true, _) => say!("stopped {agent}'s session"),
             (false, true) => {
-                println!("ended {agent}'s session: its repositories had nothing left to push")
+                say!("ended {agent}'s session: its repositories had nothing left to push")
             }
-            (false, false) => println!(
+            (false, false) => say!(
                 "ended {agent}'s session, and saved its unpushed work: {}",
                 saved.join(", ")
             ),
         }
     }
     if !without_saving && !left.unsaved.is_empty() {
-        eprintln!("\nNot leaving: some of the agents' work isn't saved to githost.");
+        warn!("\nNot leaving: some of the agents' work isn't saved to githost.");
         for u in &left.unsaved {
-            eprintln!("  - {u}");
+            warn!("  - {u}");
         }
-        eprintln!(
+        warn!(
             "\nThis computer is still on githost, and nothing of githost-runner's was taken off it. Push \
              that work to githost from each folder above, then run {} again. Or run \
              {} to leave it where it is and go anyway.",
@@ -275,7 +276,7 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         stay(lock);
     }
     if let Err(e) = &left.told {
-        eprintln!(
+        warn!(
             "githost-runner: githost didn't hear that these sessions ended ({e}); taking the computer \
              off ends them there too"
         );
@@ -283,14 +284,14 @@ fn leave(home: &std::path::Path, without_saving: bool) {
 
     let off = api::Client::new(&host, &token).leave();
     match &off {
-        Ok(true) => println!("took this computer off {host}"),
+        Ok(true) => say!("took this computer off {host}"),
         Ok(false) => {
-            println!("this computer was already off {host}")
+            say!("this computer was already off {host}")
         }
         Err(e) if !without_saving => {
             let leave = config::command(home, "leave");
             let without = config::command(home, "leave --without-saving");
-            eprintln!(
+            warn!(
                 "\nNot leaving: couldn't take this computer off githost ({e}).\nIts sessions are \
                  ended, and nothing of githost-runner's was taken off it. Run {leave} again once \
                  {host} can be reached. Or run {without}, which leaves \
@@ -298,7 +299,7 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             );
             stay(lock);
         }
-        Err(e) => eprintln!("githost-runner: couldn't take this computer off githost ({e})"),
+        Err(e) => warn!("githost-runner: couldn't take this computer off githost ({e})"),
     }
 
     // What githostd put on the computer, but the agents' folders.
@@ -310,17 +311,17 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         std::time::Duration::from_secs(5),
         std::time::Duration::from_secs(30),
     ) {
-        Ok(githostd::trust::Forgotten::Gone) if ours => println!(
+        Ok(githostd::trust::Forgotten::Gone) if ours => say!(
             "Claude Code no longer trusts {} or keeps anything about the folders in it (in {})",
             root.display(),
             state.display()
         ),
-        Ok(githostd::trust::Forgotten::Gone) => println!(
+        Ok(githostd::trust::Forgotten::Gone) => say!(
             "Claude Code no longer trusts {} or the folders in it (in {})",
             root.display(),
             state.display()
         ),
-        Ok(githostd::trust::Forgotten::PutBack) => eprintln!(
+        Ok(githostd::trust::Forgotten::PutBack) => warn!(
             "githost-runner: Claude Code still trusts {}: another Claude Code open here keeps putting that \
              back. To take it out, close every Claude Code, then delete the folder's entry, and any for \
              folders in it, from `projects` in {}",
@@ -328,14 +329,14 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             state.display()
         ),
         Ok(githostd::trust::Forgotten::Nothing) => {}
-        Err(e) => eprintln!(
+        Err(e) => warn!(
             "githost-runner: couldn't take {} out of Claude Code's settings: {e}",
             root.display()
         ),
     }
     // Its copy of the person's file goes too, unless that file no longer reads.
     if let Err(e) = githostd::trust::drop_backup(&state) {
-        eprintln!("githost-runner: {e}");
+        warn!("githost-runner: {e}");
     }
     // All it kept here but the agents' folders and its log: its settings and credential, what helpers
     // found it by, its copy of the plugin, its scratch space and its lock.
@@ -357,25 +358,25 @@ fn leave(home: &std::path::Path, without_saving: bool) {
     if config::beside(home).is_empty() {
         let _ = std::fs::remove_dir_all(config::everyones(home).join("tmp"));
     }
-    println!(
+    say!(
         "removed this computer's githost credential and settings from {}",
         home.display()
     );
 
     if off.is_err() {
-        println!(
+        say!(
             "\ngithost still lists this computer, and its credential works until it's removed \
              there: remove it at {computers}."
         );
     }
     // Where, never a command: the agents' folder is the person's to set, and may be one of their own.
     if !left.only_here.is_empty() {
-        println!("\nNot saved to githost, so only this computer has:");
+        say!("\nNot saved to githost, so only this computer has:");
         for l in &left.only_here {
-            println!("  - {l}");
+            say!("  - {l}");
         }
     }
-    println!(
+    say!(
         "\nThe agents' folders are still in {}, and githost-runner's log in {}. {} Delete them once you've \
          kept what you want.",
         root.display(),
@@ -449,11 +450,11 @@ const HOW_TO_JOIN: &str = "Choose Add a computer at https://githost.ai/settings/
 fn say_whats_left(left: &[String]) {
     match left {
         [] => {}
-        [one] => println!("\nOne thing left before an agent can work here: {one}."),
+        [one] => say!("\nOne thing left before an agent can work here: {one}."),
         more => {
-            println!("\nBefore an agent can work here:");
+            say!("\nBefore an agent can work here:");
             for l in more {
-                println!("- {l}.");
+                say!("- {l}.");
             }
         }
     }
@@ -469,22 +470,28 @@ fn signed_out(cfg: &config::Config) -> bool {
     githostd::claude_code::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env))
 }
 
-/// Nobody is signed in to Claude Code: its own sign-in, opened here at the person's terminal, and then
-/// githost-runner goes on. Skipped (Ctrl-C), not finished, or with no terminal to open it at, it says it
-/// found none and goes on all the same: they may sign in while it runs.
-fn sign_in(cfg: &config::Config) {
+/// Nobody is signed in to Claude Code: its own sign-in, opened here at the person's terminal, while githost
+/// hears that this computer waits for it. Skipped (Ctrl-C), not finished, or with no terminal to open it at,
+/// it says it found none and goes on all the same: they may sign in while it runs.
+fn sign_in(r: &std::sync::Arc<runner::Runner>, cfg: &config::Config) {
     use std::io::IsTerminal;
     if !signed_out(cfg) {
         return;
     }
-    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-        match githostd::sign_in::open(&cfg.claude) {
-            Err(e) => eprintln!("githost-runner: running {}: {e}", cfg.claude),
-            Ok(()) if !signed_out(cfg) => return,
-            Ok(()) => {}
-        }
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        say!("{NO_SIGN_IN_FOUND}\n");
+        return;
     }
-    println!("{NO_SIGN_IN_FOUND}\n");
+    let cfg = cfg.clone();
+    r.signs_in(move |r| {
+        let over = || r.ending() || STOP.load(Ordering::Relaxed);
+        if let Err(e) = githostd::sign_in::open(&cfg.claude, over) {
+            warn!("githost-runner: running {}: {e}", cfg.claude);
+        }
+        if !over() && signed_out(&cfg) {
+            say!("{NO_SIGN_IN_FOUND}\n");
+        }
+    });
 }
 
 /// `githostd run`, and `githostd container` in the container githost started for one agent.
@@ -502,13 +509,10 @@ fn run(home: PathBuf, in_container: bool) {
     };
     let token = config::runner_token(&home, in_container).unwrap_or_else(|e| die(e));
     let said_as = joined.clone();
-    if let Some(cfg) = &joined {
-        sign_in(cfg);
-    }
     let (cfg, memory) = if let Some(mut cfg) = joined {
         if let Some(dir) = &cfg.plugin_dir {
             // Someone who set it before githostd carried a plugin would go on with an old one.
-            eprintln!(
+            warn!(
                 "githost-runner: using githost's plugin in {}, which config.json names, not the one githost-runner carries",
                 dir.display()
             );
@@ -533,19 +537,26 @@ fn run(home: PathBuf, in_container: bool) {
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
     on_stop();
+    if let Some(cfg) = &said_as {
+        sign_in(&r, cfg);
+    }
     // Said once githost has heard this computer, so the page says the same as soon as it's said here.
     if let Some(cfg) = &said_as {
         let said = std::sync::Arc::new(AtomicBool::new(false));
         let (lines, s) = (running_as(&home, cfg), said.clone());
         r.when_heard(move || {
             s.store(true, Ordering::SeqCst);
-            println!("{lines}");
+            say!("{lines}");
         });
         let site = cfg.host().trim_start_matches("https://").to_string();
+        let r = r.clone();
         std::thread::spawn(move || {
+            while r.signing_in() {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
             std::thread::sleep(std::time::Duration::from_secs(15));
             if !said.load(Ordering::SeqCst) && !STOP.load(Ordering::Relaxed) {
-                println!("Still connecting to {site}. Your agents can work here once it says so.");
+                say!("Still connecting to {site}. Your agents can work here once it says so.");
             }
         });
     }
@@ -555,7 +566,7 @@ fn run(home: PathBuf, in_container: bool) {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         if !in_container {
-            println!("Stopping githost-runner, and the agents at work here with it…");
+            say!("Stopping githost-runner, and the agents at work here with it…");
         }
         r2.stop_by_signal();
     });
@@ -586,7 +597,7 @@ fn run(home: PathBuf, in_container: bool) {
 /// console, and waits for it, ending as it ends. Whatever runs it sees one program running throughout.
 /// A stop reaches both (the console's Ctrl-C goes to every process on it).
 fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
-    println!(
+    say!(
         "{} Upgraded from {} to {}, and going on.",
         githostd::util::clock(),
         githostd::util::version(),
@@ -647,7 +658,7 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             };
             if !githostd::helper::answers(&s, std::time::Duration::from_secs(10)) {
                 // What the agent reads, and tells its person: no prefix to say who's speaking.
-                eprintln!(
+                warn!(
                     "githost-runner has stopped on this computer, so this session can't do anything until \
                      someone runs `githost-runner` there again. End your turn here."
                 );
@@ -692,7 +703,7 @@ fn join(
     // A codespace is on githost from the start, as its person's, with its githost-runner at this home.
     #[cfg(unix)]
     if githostd::standing_by::answers(&config::home(None, false)) {
-        println!("This codespace is already on githost, for you. Run githost-runner.");
+        say!("This codespace is already on githost, for you. Run githost-runner.");
         return;
     }
     let host = host.unwrap_or_else(|| "https://githost.ai".into());
@@ -736,13 +747,13 @@ fn join(
     say_whats_left(&left);
     // Going on running, below, opens Claude's sign-in itself.
     if checked && !trust && signed_out(&cfg) {
-        println!("\n{NO_SIGN_IN_FOUND}");
+        say!("\n{NO_SIGN_IN_FOUND}");
     }
     if trust {
         println!();
         run(home.to_path_buf(), false);
     } else {
-        println!("Then run it: githost-runner");
+        say!("Then run it: githost-runner");
     }
 }
 
@@ -757,17 +768,17 @@ fn status(home: &std::path::Path) {
         .map(|n| format!("{n}, "))
         .unwrap_or_default();
     match &cfg.project {
-        Some(p) => println!(
+        Some(p) => say!(
             "{name}for {account}, for {} · its settings in {}",
             githostd::trust::shown(p),
             githostd::trust::shown(home)
         ),
-        None => println!(
+        None => say!(
             "{name}for {account} · its settings in {}",
             githostd::trust::shown(home)
         ),
     }
-    println!(
+    say!(
         "githost {} · capacity {} · {} free under {}",
         cfg.host(),
         cfg.capacity,
@@ -775,7 +786,7 @@ fn status(home: &std::path::Path) {
         root.display()
     );
     for s in st.sessions.values() {
-        println!(
+        say!(
             "  {:<24} {:<8} session {} · {} · {}",
             s.agent.login,
             s.state,
@@ -785,7 +796,7 @@ fn status(home: &std::path::Path) {
         );
     }
     for (login, f) in &st.ended {
-        println!(
+        say!(
             "  {:<24} ended    {} · {} · work {}",
             login,
             f.workdir.display(),
@@ -798,8 +809,8 @@ fn status(home: &std::path::Path) {
 /// What a person who stopped it is told: that its agents stopped with it, or which didn't.
 fn said_stopped(home: &std::path::Path) {
     match runner::State::saved(home).still_running(home) {
-        Some(said) => println!("\n{said}"),
-        None => println!(
+        Some(said) => say!("\n{said}"),
+        None => say!(
             "githost-runner stopped. Agents can't work on this computer until you run \
              {} again; those that were at work here carry on then.",
             config::command(home, "")
@@ -818,7 +829,7 @@ fn main() {
         .cloned()
     {
         if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
-            println!(
+            say!(
                 "githost-runner {cmd}: githost-runner runs this itself. `githost-runner --help` has yours"
             );
             return;
@@ -836,8 +847,8 @@ fn main() {
     let joining = matches!(typed.asked, Asked::Join { .. });
     let home = whole(config::chosen(typed.home, &here, joining));
     match typed.asked {
-        Asked::Help(text) => println!("{text}"),
-        Asked::Version => println!("{}", githostd::util::USER_AGENT.replace('/', " ")),
+        Asked::Help(text) => say!("{text}"),
+        Asked::Version => say!("{}", githostd::util::USER_AGENT.replace('/', " ")),
         Asked::Join { code, host, trust } => join(&home, &here, code, host, trust),
         Asked::Run => {
             // In a codespace one is running already: this one stands by in front of it.
@@ -857,7 +868,7 @@ fn main() {
             }
             // On a computer, whoever types this wants to set the computer up.
             let cfg = joined(&home);
-            println!(
+            say!(
                 "This computer is already set up{}. Run {}.",
                 cfg.account
                     .map(|a| format!(", for {a}"))

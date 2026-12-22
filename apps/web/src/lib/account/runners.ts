@@ -140,6 +140,7 @@ function runnerOf(
     diskFree: null,
     conditions: [...v.conditions],
     claudeSignedIn: v.claudeSignedIn,
+    cannotStart: v.cannotStart,
     runnerVersion: null,
     runnerInstalledVersion: null,
     claudeCodeVersion: null,
@@ -332,6 +333,7 @@ export async function loadRunner(
     diskFree: view.runner.diskFree,
     conditions: [...view.runner.conditions],
     claudeSignedIn: view.runner.claudeSignedIn,
+    cannotStart: view.runner.cannotStart,
     runnerVersion: view.runner.runnerVersion,
     runnerInstalledVersion: view.runner.runnerInstalledVersion,
     claudeCodeVersion: view.runner.claudeCodeVersion,
@@ -415,7 +417,7 @@ async function changeAllowed(
     done:
       change === "added"
         ? `${who} can start agents on this computer.`
-        : `${who} can't start agents on this computer any more.`,
+        : `${who} can't start agents on this computer anymore.`,
   };
 }
 

@@ -63,6 +63,8 @@
 //!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
 //! - `GET /unpushed`: in a person's codespace, the work in every clone there that no remote has, looked at now
 //!   (left_here.rs). Somebody asks before they delete it, so it's no visit either.
+//! - `PUT /clear?retired=<login>&looked=`: no body. In a person's codespace, delete the folder that retired agent
+//!   left, as it was at `looked` (ms). `{bytes}` freed, or 409 `changed`, `not-retired` or `busy`, 404 `no-folder`.
 //! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
 //!   Holding it is no use of the machine, and nor is a GET with `auto=1` (a search aside), which a page sends
 //!   by itself on news.
@@ -231,6 +233,12 @@ pub trait Machine: Send + Sync {
         let _ = ask;
         None
     }
+    /// Delete the folder a retired `agent` left, as it was at `looked`. None where the machine isn't a
+    /// person's codespace: on their computer, githost-runner deletes none (githost#778).
+    fn clear(&self, agent: &str, looked: i64) -> Option<Cleared> {
+        let _ = (agent, looked);
+        None
+    }
     /// The agent's session a person steps into: `session` as githost names it, or the newest. Err
     /// says why there's none to step into.
     fn agent(&self, session: Option<&str>) -> Result<Agent, String> {
@@ -297,6 +305,9 @@ impl Used {
         }
     }
 }
+
+/// What became of clearing a retired agent's folder (`Machine::clear`): a refusal's status, type and words.
+pub type Cleared = Result<serde_json::Value, (u16, &'static str, String)>;
 
 /// What githost asks of a person's codespace itself (`Machine::asked`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -733,6 +744,20 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if h.path == "/health" {
         return w.write_all(&plain(200, "ok"));
     }
+    if (h.method.as_str(), h.path.as_str()) == ("PUT", "/clear") {
+        let agent = h.param("retired").unwrap_or("");
+        let Some(looked) = h.param("looked").and_then(|v| v.parse::<i64>().ok()) else {
+            return w.write_all(&plain(
+                400,
+                "looked is when the folder was looked at, in ms",
+            ));
+        };
+        return w.write_all(&match door.machine.clear(agent, looked) {
+            None => plain(404, "this machine isn't a codespace of someone's own"),
+            Some(Ok(v)) => json_answer(&v),
+            Some(Err((status, why, text))) => typed(status, why, &text),
+        });
+    }
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/used") {
         return w.write_all(&json_answer(&serde_json::json!({
             "acted_secs": door.last_act().elapsed().as_secs(),
@@ -843,7 +868,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 Ok(Saved::Changed { now, beside }) => {
                     let mut why = match now {
                         Some(_) => "not saved: the file has changed since you opened it",
-                        None => "not saved: the file isn't there any more",
+                        None => "not saved: the file isn't there anymore",
                     }
                     .to_string();
                     if let Some(name) = beside {
@@ -2747,6 +2772,13 @@ mod tests {
                     OfCodespace::Unpushed => Ok(crate::left_here::not_looked(1)),
                 })
             }
+            fn clear(&self, agent: &str, looked: i64) -> Option<Cleared> {
+                Some(if (agent, looked) == ("ann/fay", 5) {
+                    Ok(serde_json::json!({ "bytes": 7 }))
+                } else {
+                    Err((409, "changed", "it changed".into()))
+                })
+            }
         }
         let d = tmp("machine");
         let (_, agents) = door_on(&d);
@@ -2761,6 +2793,21 @@ mod tests {
         // Only through githost, which has the key.
         assert_ne!(ask(port, &rest.replace("k3y", "no"), b"").0, 503);
         assert_eq!(door.last_activity(), before, "githost asking isn't a visit");
+        let clear = |port, query: &str| {
+            let head =
+                format!("PUT /clear?{query} HTTP/1.1\r\nHost: x\r\nx-githost-door: k3y\r\n\r\n");
+            let (status, _, body) = ask(port, &head, b"");
+            (status, String::from_utf8(body).unwrap())
+        };
+        let (status, said) = clear(port, "retired=ann%2Ffay&looked=5");
+        assert_eq!((status, said.as_str()), (200, r#"{"bytes":7}"#));
+        let (status, said) = clear(port, "retired=ann%2Ffay&looked=4");
+        assert!(
+            status == 409 && said.contains(r#""type":"changed""#),
+            "{said}"
+        );
+        assert_eq!(clear(port, "retired=ann%2Ffay").0, 400);
+        assert_eq!(clear(agents, "retired=ann%2Ffay&looked=5").0, 404);
         let _ = std::fs::remove_dir_all(&d);
     }
 

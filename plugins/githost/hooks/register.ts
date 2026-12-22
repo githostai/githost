@@ -77,6 +77,8 @@ const TICK_MS = 1000;
 const MAX_ACK_TRIES = 5;
 /** The longest pause after failures (githost unreachable, not connected yet), in ticks. */
 const MAX_BACKOFF_TICKS = 60;
+/** The same while Claude Code isn't connected to githost: a try goes nowhere then, and costs nothing. */
+const CUT_OFF_BACKOFF_TICKS = 4;
 
 // ---- the wire (githost's take_delivery / ack_delivery) ----
 
@@ -2201,6 +2203,12 @@ export class GoalCheck {
   private left: Machine = { background: false };
   private usedTool = false;
   private toolless = 0;
+  /** Its last turn ended while githost couldn't be asked about its goal, and hasn't been since (githost#777). */
+  private unasked = false;
+  /** It's being asked now. */
+  private asking = false;
+  /** Told when that changes, for a runner to know as the session sleeps. */
+  onUnasked: ((unasked: boolean) => void) | undefined;
   /** What waits on the agent that this session has been told of here, each by its page and when it was asked. */
   private readonly named = new Set<string>();
   private readonly ask: (args: Obj) => Promise<unknown>;
@@ -2241,7 +2249,10 @@ export class GoalCheck {
       end = parseTurnEnd(
         await this.ask(nudged ? { nudged: { used_tool: usedTool } } : {}),
       );
-    } catch {
+      this.owes(false);
+    } catch (err) {
+      // githost's own no is an answer. Anything else is asked again once it can be (heard).
+      this.owes(!(err instanceof Refused));
       return undefined;
     }
     if (end === undefined) return undefined;
@@ -2293,6 +2304,37 @@ export class GoalCheck {
       as,
       ...(as === "waiting" ? waitingOn(end, machine) : {}),
     }).catch(() => undefined);
+  }
+
+  /** `unasked`, said where it's new. */
+  private owes(unasked: boolean): void {
+    if (this.unasked === unasked) return;
+    this.unasked = unasked;
+    this.onUnasked?.(unasked);
+  }
+
+  /** A session before this one slept with its goal still to be asked about: this one asks (heard). */
+  leftUnasked(): void {
+    this.unasked = true;
+  }
+
+  /**
+   * githost answers: where the last turn ended while it didn't, the goal is looked at now, or the agent
+   * would stay stopped short of it (githost#777). With a turn under way, that turn's end asks.
+   */
+  async heard(
+    submit: (text: string) => Promise<string | undefined>,
+  ): Promise<void> {
+    if (!this.unasked || this.running || this.asking) return;
+    this.asking = true;
+    try {
+      await this.look(submit);
+      this.owes(false);
+    } catch (err) {
+      this.owes(!(err instanceof Refused));
+    } finally {
+      this.asking = false;
+    }
   }
 
   /** A turn of the main conversation starts, or is over. */
@@ -2668,9 +2710,24 @@ const notConnected = (err: unknown): boolean =>
  * connected at all, a slow machine may still be getting there, so that waits as long as the line does.
  */
 export const CUT_OFF_MS = 60_000;
-/** What a runner reads in the file it named (`GITHOST_CUT_OFF`): when this began, or null once it's over. */
+/** What a runner reads in the file it named (`GITHOST_CUT_OFF`). */
 export interface CutOffNote {
+  /** When Claude Code gave up on githost's server, or null while it hasn't. */
   readonly since: number | null;
+  /**
+   * The last turn ended while githost couldn't be asked about its goal, and it hasn't been since: a session
+   * that sleeps so is woken once, and asks then (githost#777).
+   */
+  readonly goal_unasked: boolean;
+}
+/** Whether the note a session before this one left (`text`) says its goal is still to be asked about. */
+export function leftUnasked(text: string): boolean {
+  try {
+    const v: unknown = JSON.parse(text);
+    return isObj(v) && v.goal_unasked === true;
+  } catch {
+    return false;
+  }
 }
 /** The same for the model, once, beside its next prompt: silence would read as nobody having written. */
 export const DEAF_TEXT =
@@ -2731,6 +2788,8 @@ export class Courier {
   private goalsSaid = 0;
   /** githost asks the agent to look at the goal it has (GoalCheck.look). */
   lookAgain: (() => Promise<void>) | undefined;
+  /** githost has answered a take: what it couldn't be asked meanwhile can be now. */
+  onHeard: (() => Promise<void>) | undefined;
   private busy = false;
   private failures = 0;
   private skip = 0;
@@ -2767,7 +2826,7 @@ export class Courier {
   /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
   onDeaf: ((line: string | undefined) => void) | undefined;
   /** Tells a runner Claude Code has lost githost's server, as only a new process connects again (githost#775). */
-  onCutOff: ((note: CutOffNote) => void) | undefined;
+  onCutOff: ((since: number | null) => void) | undefined;
   /** A take has worked since this copy started, so Claude Code was connected. */
   private took = false;
   /** The runner's been told, and not yet that it's over. */
@@ -2811,12 +2870,19 @@ export class Courier {
       if (this.session === undefined)
         throw new Unread(undefined, { cause: this.unreadFor });
       const missed = !this.rechecked && !(await this.recheck());
-      const answer = await this.port.take(WAIT_S, this.live);
+      // After a failure it doesn't wait for something to come: that it's answered is news by itself, and the
+      // person may just have reconnected (githost#775).
+      const answer = await this.port.take(
+        this.failures > 0 ? 0 : WAIT_S,
+        this.live,
+      );
       this.failures = 0;
       this.hears();
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
         this.rechecked = true;
       if (isMoved(answer)) return this.leave();
+      // Not in a window the agent has left: what it couldn't ask is still owed there if it comes back.
+      void this.onHeard?.().catch(() => undefined);
       const d = parseDelivery(answer);
       if (d === undefined)
         this.warn(
@@ -2829,7 +2895,10 @@ export class Courier {
       // off, doubling to a minute, and try again.
       const cutOff = notConnected(err instanceof Unread ? err.cause : err);
       this.failures++;
-      this.skip = Math.min(MAX_BACKOFF_TICKS, 2 ** this.failures);
+      this.skip = Math.min(
+        cutOff ? CUT_OFF_BACKOFF_TICKS : MAX_BACKOFF_TICKS,
+        2 ** this.failures,
+      );
       if (this.failures === 3)
         this.warn(
           "unreachable",
@@ -2842,10 +2911,12 @@ export class Courier {
       if (
         cutOff &&
         !this.saidCutOff &&
-        this.now() - this.failingSince >= (this.took ? CUT_OFF_MS : DEAF_MS)
+        this.now() - this.failingSince >=
+          // Its session read here is proof as good as a take, which may not have come back yet.
+          (this.took || this.session !== undefined ? CUT_OFF_MS : DEAF_MS)
       ) {
         this.saidCutOff = true;
-        this.onCutOff?.({ since: this.now() });
+        this.onCutOff?.(this.now());
       }
       // Said again where the reason changes: only one of them is the person's to put right.
       const line = cutOff ? CUT_OFF_LINE : DEAF_LINE;
@@ -2867,7 +2938,7 @@ export class Courier {
   private hears(): void {
     this.failingSince = undefined;
     // At the first too: a copy of this plugin before a reload may have said it was cut off.
-    if (!this.took || this.saidCutOff) this.onCutOff?.({ since: null });
+    if (!this.took || this.saidCutOff) this.onCutOff?.(null);
     this.took = true;
     this.saidCutOff = false;
     if (this.deaf === undefined) return;
@@ -3325,6 +3396,8 @@ export class Courier {
     this.forPerson = true;
     this.session = null;
     this.inbox.clear();
+    // githost answered: a line that it couldn't be reached goes.
+    this.hears();
     this.warn("person", PERSON_SAID);
   }
 
@@ -7002,6 +7075,7 @@ function shipFrom(
   shipping = undefined;
   ran = undefined;
   unreached = false;
+  neverReached = false;
   refusedBegin = undefined;
   beginning = (async () => {
     const s = await beginHere($, start, again, given);
@@ -7022,6 +7096,9 @@ function shipFrom(
   })().catch((error: unknown) => {
     if (open !== start) return;
     unreached = true;
+    // The courier says that githost can't be reached, and it's begun as soon as it can.
+    neverReached = notConnected(error);
+    if (neverReached) return;
     $.ui.log(
       "transcript not being sent: its run couldn't begin on githost, which is tried again at each turn's end: " +
         String(error),
@@ -7154,6 +7231,8 @@ let open: Start | undefined;
 /** Its run being begun, and whether githost couldn't be reached for it, so a turn's end tries again. */
 let beginning: Promise<void> = Promise.resolve();
 let unreached = false;
+/** The same, as Claude Code wasn't connected to githost: begun again once it is. */
+let neverReached = false;
 /** Why githost last refused this window's run, said where a person typed to bring the agent back. */
 let refusedBegin: string | undefined;
 /** The run the open conversation began (spentIn): null where it begins none, undefined until known. */
@@ -7470,9 +7549,18 @@ export function register(on: On): void {
         );
       // Where a runner reads that only a new process will reach githost again.
       const cutOff = (await $.env.get("GITHOST_CUT_OFF")) ?? "";
+      let unasked = false;
+      let sayUnasked: ((unasked: boolean) => void) | undefined;
       if (cutOff !== "") {
+        unasked = await $.fs.read(cutOff, { as: "bytes" }).then(
+          (read) => leftUnasked(new TextDecoder().decode(bytesOf(read))),
+          () => false,
+        );
         const { say } = newestIn<CutOffNote>($, cutOff);
-        c.onCutOff = (note) => void say(note);
+        let note: CutOffNote = { since: null, goal_unasked: unasked };
+        c.onCutOff = (since) => void say((note = { ...note, since }));
+        sayUnasked = (goal_unasked) =>
+          void say((note = { ...note, goal_unasked }));
       }
       // Where a runner on a person's machine reads whether it may send what's said.
       const rules = (await $.env.get("GITHOST_DATA_RULES")) ?? "";
@@ -7560,8 +7648,14 @@ export function register(on: On): void {
         (args) => callWithin($, ANSWER_MS, TURN_REST, args),
       );
       const check = goalCheck;
+      check.onUnasked = sayUnasked;
+      if (unasked) check.leftUnasked();
       c.lookAgain = () =>
         check.look(async (text) => (await submitOwn($, text)).drop);
+      c.onHeard = () => {
+        if (neverReached) void shipFrom($, open, true);
+        return check.heard(async (text) => (await submitOwn($, text)).drop);
+      };
       c.dropMachinery = (await $.env.get("GITHOST_MACHINERY")) !== "keep";
       $.clock.every(TICK_MS, () => {
         void rulesSaid?.look();

@@ -183,7 +183,10 @@ interface AccountRunEvent extends StreamEventBase {
   readonly asks: number | null;
   /** Since when it has asked; null with `asks`. */
   readonly asksAt: number | null;
-  /** What it asked on (message, mention, review…), and where: a repository and `issue/12` or `pull/7`. Null with `asks`. */
+  /**
+   * What it asked on (message, mention, review…), and where: a repository and `issue/12` or `pull/7`. A question
+   * Claude Code has open in its session is on `session`, a `question` (githost#760). Null with `asks`.
+   */
   readonly asksOn: string | null;
   readonly asksRepo: number | null;
   readonly asksThing: string | null;
@@ -309,6 +312,11 @@ interface RepoCreatedEvent extends StreamEventBase {
    * itself (its first createdAt), not as a new repository. Absent: the event's `at`.
    */
   readonly createdAt?: number | undefined;
+  /**
+   * It was restored or recovered: if it was gone from here, the agents that stopped with it are told
+   * (repo-stands-actor.ts).
+   */
+  readonly restored?: true | undefined;
 }
 
 /**

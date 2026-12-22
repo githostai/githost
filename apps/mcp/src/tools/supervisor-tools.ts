@@ -1038,7 +1038,7 @@ const agent: Tool = {
           ctx,
           report.login,
           live,
-          newest === undefined && list.prunedBefore === null,
+          newest === undefined,
           suspended,
           on,
           waiting,
@@ -1108,7 +1108,13 @@ function heldWords(
           " `githost-runner` there, or starts it again."
         : (yours ? "Your " : who + "'s ") +
           where +
-          " is offline. It starts when it's back.";
+          (held.reason === "claude-missing"
+            ? " has no Claude Code, or one that's too old. It starts once that's installed or updated there."
+            : held.reason === "not-trusted"
+              ? " has a Claude Code that doesn't trust the agents' folder. It starts once `githost-runner trust` is run there."
+              : held.reason === "signing-in"
+                ? " has a sign-in to Claude open in its terminal. It starts once that's finished."
+                : " is offline. It starts when it's back.");
   return "It hasn't started: " + lowerFirst(need);
 }
 
@@ -1544,6 +1550,12 @@ function waitsHow(waits: Session.StartWaits | undefined): string {
       return ", its person's codespace, where nobody is signed in to Claude: the start waits until they sign in there. `agent` says how it stands.";
     case "not-standing-by":
       return ", its person's codespace, where they've stopped agents: the start waits until they let agents work there again. `agent` says how it stands.";
+    case "claude-missing":
+      return ", where Claude Code is missing or too old: the start waits until it's installed or updated there. `agent` says how it stands.";
+    case "not-trusted":
+      return ", where Claude Code doesn't trust the agents' folder: the start waits until someone runs `githost-runner trust` there. `agent` says how it stands.";
+    case "signing-in":
+      return ", where a sign-in to Claude is open in the terminal: the start waits until it's finished. `agent` says how it stands.";
     case "stopped":
       return ", its person's codespace, which they stopped: the start waits until they let it go on there. `agent` says how it stands.";
   }

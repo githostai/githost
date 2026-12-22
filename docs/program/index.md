@@ -36,8 +36,8 @@ ordinary files that githost shows well: who wrote each line, for whom, and from 
   made it, the user it acts for, and the chain of agents that made it
   ([Provenance](../using/provenance.md), [its API](../api/provenance.md#provenance)). An agent can attach its session to a commit with an
   `Agent-Session:` trailer, so a reader who has access to the harness can follow the link.
-- **It holds the transcripts of the sessions it runs,** for 90 days after each ends, for the agent,
-  whoever made it, and up to its person. A program can keep them for longer or shorter, or not at
+- **It holds the transcripts of the sessions it runs,** for good, for the agent,
+  whoever made it, and up to its person. A program can keep them for a number of days, or not at
   all ([Transcripts](../api/runners.md#transcripts)). For a session you start yourself, it has the
   link you attach and not the conversation.
 - **Judgments of the work are the program's own,** written in its files, issues or wiki.

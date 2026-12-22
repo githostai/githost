@@ -28,16 +28,20 @@ const group = (
       html_url: `https://githost.test/acme/shop/${page}`,
     },
     ready_since: null,
+    by: null,
     mention: null,
   })),
   more,
 });
 
 void test("each ask says what it is, and opens where it's answered", () => {
-  const { lines } = readyOf({
-    groups: [group("review", ["pull/3"]), group("mention", ["pull/4"])],
-    more: false,
-  });
+  const { lines } = readyOf(
+    {
+      groups: [group("review", ["pull/3"]), group("mention", ["pull/4"])],
+      more: false,
+    },
+    "ada",
+  );
   assert.deepEqual(
     lines.map((l) => [l.act, l.words, l.repo, l.href]),
     [
@@ -52,39 +56,91 @@ void test("each ask says what it is, and opens where it's answered", () => {
   );
 });
 
+void test("each ask says who asked, when that's known and it wasn't the reader", () => {
+  const words = (kind: ReadyGroupShape["kind"], by: string | null) => {
+    const g = group(kind, ["pull/3"]);
+    const asks = g.asks.map((a) => ({ ...a, by }));
+    return readyOf({ groups: [{ ...g, asks }], more: false }, "ada").lines[0]
+      ?.words;
+  };
+  assert.equal(words("review", "mara"), "mara asks for your review");
+  // An agent by its own name, as everywhere on Home.
+  assert.equal(
+    words("changes", "mara/scout"),
+    "scout asked for changes on your pull request",
+  );
+  assert.equal(words("approved", "mara"), "mara approved your pull request");
+  assert.equal(words("approval", "mara"), "a run to approve, from mara");
+  assert.equal(
+    words("changes", null),
+    "changes requested on your pull request",
+  );
+  assert.equal(words("assigned", "ada"), "assigned to you");
+});
+
+void test("a mention whose words are shown isn't said to be theirs twice", () => {
+  const g = group("mention", ["pull/4"]);
+  const said = (quote: string | null) =>
+    readyOf(
+      {
+        groups: [
+          {
+            ...g,
+            asks: g.asks.map((a) => ({
+              ...a,
+              by: "mara",
+              mention: quote === null ? null : { author: "mara", quote },
+            })),
+          },
+        ],
+        more: false,
+      },
+      "ada",
+    ).lines[0]?.words;
+  assert.equal(said("@ada look"), "mentions you");
+  assert.equal(said(null), "mara mentions you");
+});
+
 void test("more is said wherever more waits, and never how many", () => {
   const one = [group("review", ["pull/3"])];
-  assert.equal(readyOf({ groups: one, more: false }).more, false);
-  assert.equal(readyOf({ groups: one, more: true }).more, true);
+  assert.equal(readyOf({ groups: one, more: false }, "ada").more, false);
+  assert.equal(readyOf({ groups: one, more: true }, "ada").more, true);
   assert.equal(
-    readyOf({ groups: [group("review", ["pull/3"], true)], more: false }).more,
+    readyOf({ groups: [group("review", ["pull/3"], true)], more: false }, "ada")
+      .more,
     true,
   );
 });
 
 void test("what's gone wrong is Home's first part, never a line here", () => {
-  const { lines } = readyOf({
-    groups: [group("failed", ["x"]), group("build", ["actions/runs/1"])],
-    more: false,
-  });
+  const { lines } = readyOf(
+    {
+      groups: [group("failed", ["x"]), group("build", ["actions/runs/1"])],
+      more: false,
+    },
+    "ada",
+  );
   assert.deepEqual(lines, []);
 });
 
 void test("an ask whose repository couldn't be checked is said as unread, never an empty line", () => {
   const g = group("mention", ["pull/4"]);
-  const got = readyOf({
-    groups: [
-      {
-        ...g,
-        repository: null,
-        asks: g.asks.map((a) => ({
-          ...a,
-          subject: { ...a.subject, title: "" },
-        })),
-      },
-    ],
-    more: false,
-  });
+  const got = readyOf(
+    {
+      groups: [
+        {
+          ...g,
+          repository: null,
+          asks: g.asks.map((a) => ({
+            ...a,
+            subject: { ...a.subject, title: "" },
+          })),
+        },
+      ],
+      more: false,
+    },
+    "ada",
+  );
   assert.deepEqual([got.lines, got.partial], [[], true]);
 });
 

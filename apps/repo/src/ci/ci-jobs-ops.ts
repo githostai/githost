@@ -19,6 +19,8 @@ import * as CiEnvironmentOps from "./ci-environment-ops.ts";
 import * as CiOps from "./ci-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
+import * as CiReviewsSql from "./ci-reviews-sql.ts";
+import * as CiReviewsTell from "./ci-reviews-tell.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiSql from "./ci-sql.ts";
 
@@ -227,9 +229,13 @@ function unchanged(job: Ci.CheckVal, report: Ci.JobReport): boolean {
 /**
  * A run's state from its jobs' (GitHub's): completed when all are, with the worst conclusion first
  * (action_required, failure, timed_out, cancelled), skipped when every job was, else success;
- * otherwise in progress once any job left the queue.
+ * otherwise in progress while a job runs, waiting while none does and one waits at its environment
+ * (`waits`), and in progress still once any job left the queue.
  */
-function rollup(jobs: readonly CiRunsSql.JobState[]): CiRunsSql.JobState {
+function rollup(
+  jobs: readonly CiRunsSql.JobState[],
+  waits = false,
+): CiRunsSql.JobState {
   if (jobs.length > 0 && jobs.every((j) => j.status === "completed")) {
     const cs = new Set(jobs.map((j) => j.conclusion));
     for (const worst of [
@@ -246,6 +252,10 @@ function rollup(jobs: readonly CiRunsSql.JobState[]): CiRunsSql.JobState {
         : "success",
     };
   }
+  const runs = jobs.some(
+    (j) => j.status !== "queued" && j.status !== "completed",
+  );
+  if (waits && !runs) return { status: "waiting", conclusion: null };
   return {
     status: jobs.some((j) => j.status !== "queued") ? "in_progress" : "queued",
     conclusion: null,
@@ -607,10 +617,19 @@ function settleRun(
   const { sql } = context;
   const { runId } = run;
   const states = CiRunsSql.selectJobStates(sql, runId, run.attempt);
-  const state = rollup(states);
+  const state = rollup(states, CiReviewsSql.waitsIn(sql, runId));
   if (state.status !== run.status || state.conclusion !== run.conclusion) {
     CiRunsSql.updateRunState(sql, runId, state, now);
-    if (state.status !== run.status && state.status !== "queued") {
+    // GitHub's events say a run went and that it ended: not that it waits at an environment, nor that it
+    // goes on after.
+    const said =
+      state.status === "completed" ||
+      (state.status === "in_progress" &&
+        !(
+          run.status === "waiting" &&
+          states.some((j) => j.status === "completed")
+        ));
+    if (state.status !== run.status && said) {
       const actor = run.triggeringActor;
       const by = CiRunsSql.selectBy(sql, context.entity.repoId, runId);
       const payload = {
@@ -652,12 +671,13 @@ function settleRun(
         );
     }
   }
+  CiReviewsTell.tell(context, run, now);
   return states.length;
 }
 
 /**
  * A job's new state (putJob) and its run's (settleRun), in its caller's transaction. A run's state
- * moves only when a job of a queued run leaves the queue, or a job completes (rollup), so a report of
+ * moves only when a job of a queued or waiting run leaves the queue, or a job completes (rollup), so a report of
  * steps, or a start in a run already going, doesn't read the run's jobs again: a 256-job run's
  * reports would each read all 256.
  */
@@ -671,7 +691,9 @@ function writeJob(
   putJob(access, before, run, report, now);
   if (
     report.status !== before.status &&
-    (run.status === "queued" || report.status === "completed")
+    (run.status === "queued" ||
+      run.status === "waiting" ||
+      report.status === "completed")
   )
     settleRun(access, run, now);
 }

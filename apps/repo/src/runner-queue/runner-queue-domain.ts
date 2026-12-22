@@ -95,6 +95,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...OutboxSql.cutMigrations,
   ...OutboxSql.stopMigrations,
   ...OutboxSql.causeMigrations,
+  ...SessionsSql.askingMigrations,
+  ...OutboxSql.workMigrations,
   ...BootSql.migrations,
   ...CodespaceSql.migrations,
   ...HeldSql.migrations,
@@ -509,6 +511,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
               JobsSql.busy(context.sql) -
               JobsSql.countWaiting(context.sql, context.entity.capacity),
           ),
+          cannotStart: StandingBy.cannotStart(context),
         };
         return json(placement);
       }
@@ -542,7 +545,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           storage.transactionSync(() => {
             // It asked for work, so its container is up: the boot is settled.
             BootSql.settle(context.sql);
-            CodespaceOps.isUp(context);
+            CodespaceOps.isUp(context, now);
             // What its person's Account asked it to keep goes first, and once: it's cleared as it's handed.
             const keep = CodespaceSql.selectKeep(context.sql);
             if (keep !== undefined) CodespaceSql.setKeep(context.sql, null);
@@ -610,14 +613,20 @@ class RunnerQueueDomain extends DurableObject<Env> {
       case "POST /report": {
         const report = Parse.parseReport(await readObject(request));
         const room = context.entity.capacity;
+        const couldNot = StandingBy.cannotStart(context) !== null;
         const out = storage.transactionSync(() =>
           SessionsOps.reconcile(context, report, now),
         );
         const chose =
           report.standing_by !== undefined &&
           StandingBy.choose(context, report.standing_by);
-        // A session that moved, or more room (the computer's own number went up), may let a job go.
-        if (out.moved.length > 0 || context.entity.capacity > room)
+        // A session that moved, more room (the computer's own number went up), or what stopped every start
+        // there put right, may let a job go.
+        if (
+          out.moved.length > 0 ||
+          context.entity.capacity > room ||
+          (couldNot && StandingBy.cannotStart(context) === null)
+        )
           LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           if (await MachineOps.noteReport(context, report, now, chose)) {

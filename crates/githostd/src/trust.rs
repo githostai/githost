@@ -11,6 +11,7 @@
 //! wrong. `leave` takes back what the agents' folders brought into the file (the trust, and what
 //! Claude Code kept there about each agent's sessions), then deletes the copy.
 
+use crate::say;
 use crate::util::Real;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -323,12 +324,12 @@ pub fn trust_root(root: &Path) -> Result<(), String> {
     let root = root.real().map_err(|e| e.to_string())?;
     let file = state_file();
     match trust(&file, &root)? {
-        Outcome::Already => println!(
+        Outcome::Already => say!(
             "Claude Code already trusts {} (in {})",
             root.display(),
             file.display()
         ),
-        Outcome::Trusted { backup } => println!(
+        Outcome::Trusted { backup } => say!(
             "Claude Code now trusts the agents' folder, {}, which it needs before a session can start there.{}",
             root.display(),
             backup

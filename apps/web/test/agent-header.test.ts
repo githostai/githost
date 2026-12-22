@@ -124,6 +124,7 @@ const endedSession: AgentSession = {
   ran: null,
   remoteControlUrl: null,
   remoteControlLink: null,
+  asking: null,
 };
 
 /** That agent as ada sees it. */
@@ -257,6 +258,7 @@ const laptop: HeaderRunner = {
   name: "laptop",
   kind: "local",
   online: false,
+  cannotStart: null,
   capacity: 2,
   owner: "ada",
   sessions: [],
@@ -291,6 +293,15 @@ void test("a start queued on its person's own computer that's off waits for them
     full.words.line,
     /^Waiting for room on laptop: 2 of 2 are running/,
   );
+  // On, with room, but no agent can start there: its person's to put right.
+  const cannot = heldOf(
+    queued,
+    queued,
+    [{ ...laptop, online: true, cannotStart: "claude-missing" }],
+    "ada",
+  );
+  assert.equal(cannot?.yours, true);
+  assert.equal(cannot.words.head, "Waiting for Claude Code on laptop");
   // On, with room: it's only starting.
   assert.equal(
     heldOf(queued, queued, [{ ...laptop, online: true }], "ada"),

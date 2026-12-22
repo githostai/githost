@@ -336,6 +336,15 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     line: "Nobody is signed in to Claude in garden, or that sign-in has stopped working. Sign in from its terminal, or type githost-runner there to open the sign-in. It starts by itself then.",
     at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
   });
+  // Theirs to put right; to somebody else, the same computer says only what's wrong (githost#639).
+  assert.equal(
+    heldAsk(held("computer", "signing-in"), 7)?.head,
+    "Waiting for you to sign in to Claude on garden",
+  );
+  assert.equal(
+    heldAsk(held("computer", "signing-in"), 8)?.head,
+    "Waiting for garden",
+  );
   assert.equal(
     heldAsk(held("codespace", "runner"), 7)?.head,
     "Waiting for you to run githost-runner in garden",
@@ -417,4 +426,23 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
     waitsOnYou({ ...goal("says_done", true), retired: true }, 7),
     null,
   );
+});
+
+void test("a question open in its session waits for whoever may answer it, and a message is read after that (githost#760)", () => {
+  const asks = {
+    id: 1,
+    since: 5,
+    on: "session",
+    repoId: null,
+    thing: "question",
+    machine: null,
+  };
+  const open: Spoke = { ...of, asks };
+  assert.equal(asksYou(open, 1), true);
+  assert.equal(asksYou(open, 2), false);
+  // Never words for a start held on a machine, nor one it asked in a message.
+  assert.equal(heldAsk(asks, 1), null);
+  assert.match(whenRead(open, "ada"), /reads this after that/);
+  // One it fell asleep on is over: a message brings it back.
+  assert.match(whenRead({ ...open, asleep: true }, "ada"), /brings it back/);
 });

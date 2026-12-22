@@ -1,0 +1,112 @@
+---
+/**
+ * A run's jobs that wait at an environment (githost#579), on its page: which jobs, who can approve them,
+ * and what would go out, against what's there now; with Approve and Reject for whoever can. Then who
+ * approved or rejected what. A form names the jobs it showed, so it never settles one that came since.
+ * The page owns the POST; a note being written holds off the page's refresh (lib/live-page.ts filling).
+ */
+import Button from "../Button.astro";
+import Oid from "../Oid.astro";
+import Time from "../Time.astro";
+import Who from "../Who.astro";
+import type { CiJob } from "../../lib/api";
+import { oneOfThem, waitFor, youFirst } from "../../lib/environment-words";
+import { commitPath, comparePath, jobPath, plural, subject } from "../../lib/format";
+import type { RunReviews, WaitingAt } from "../../lib/repo/environments";
+
+interface Props {
+  repo: string;
+  /** The run's page. */
+  here: string;
+  reviews: RunReviews;
+  jobs: readonly CiJob[];
+  /** The run's commit. */
+  head: string;
+  /** The reader's login; undefined signed out. */
+  viewer: string | undefined;
+}
+const { repo, here, reviews, jobs, head, viewer } = Astro.props;
+const jobName = (id: number): string => jobs.find((j) => j.id === id)?.name ?? `job ${id}`;
+const waitsForSomeone = (w: WaitingAt) => w.rules.reviewers.length > 0 && w.jobs.some((j) => !j.approved);
+const until = (w: WaitingAt) => Math.min(...w.jobs.map((j) => j.askedAt)) + w.rules.waitMinutes * 60_000;
+const who = (w: WaitingAt) => {
+  const names = w.rules.reviewers.map((r) => (r.kind === "account" ? r.user.login : r.name));
+  return oneOfThem(w.whyNot === null ? youFirst(names, viewer) : names);
+};
+---
+{reviews.waiting.map((w) => {
+  const asks = waitsForSomeone(w);
+  const out = w.goesOut;
+  const open = w.jobs.filter((j) => !j.approved);
+  return (
+    <section class="panel rr" aria-labelledby={`rr-${w.environmentId}`} data-live-key={`review-${w.environmentId}-${w.jobs.map((j) => `${j.id}${j.approved ? "a" : ""}`).join("-")}`}>
+      <h2 id={`rr-${w.environmentId}`}>{asks && w.whyNot === null ? `Approve what goes to ${w.name}?` : `Waiting to go to ${w.name}`}</h2>
+      <p>
+        {w.jobs.map((j, i) => <>{i > 0 && ", "}<a href={jobPath(repo, j.id)}>{jobName(j.id)}</a></>)} {w.jobs.length === 1 ? "waits" : "wait"}
+        {asks ? <> for {who(w)} to approve.</> : <> until <Time at={until(w)} format="day-time" />, as {w.name} asks.</>}
+        {asks && w.rules.waitMinutes > 0 && ` Approved, it still waits until ${waitFor(w.rules.waitMinutes)} after it was ready.`}
+      </p>
+      <div class="rr-out">
+        {out.kind === "first" ? (
+          <p>Nothing has been deployed there yet, so all of <Oid oid={head} href={commitPath(repo, head)} /> goes out.</p>
+        ) : out.kind === "unknown" ? (
+          <p class="ink-links"><a href={comparePath(repo, out.from, head)}>See what would change there</a>.</p>
+        ) : out.ahead === 0 && out.behind === 0 ? (
+          <p>The commit that's there now, <Oid oid={head} href={commitPath(repo, head)} />, again.</p>
+        ) : (
+          <>
+            <p>
+              {out.ahead > 0 && <><strong>{plural(out.ahead, "commit")}</strong> would go out, since <Oid oid={out.from} href={commitPath(repo, out.from)} /> went <Time at={out.at} />.</>}
+              {out.behind > 0 && <> <strong>{plural(out.behind, "commit")}</strong> {out.behind === 1 ? "that's" : "that are"} there now would be taken back.</>}
+            </p>
+            {out.commits.length > 0 && (
+              <ul class="rr-commits">
+                {out.commits.map((c) => <li><Oid oid={c.oid} href={commitPath(repo, c.oid)} /> <span>{subject(c.message)}</span></li>)}
+              </ul>
+            )}
+            <p class="ink-links"><a href={comparePath(repo, out.from, head)}>See every change</a></p>
+          </>
+        )}
+      </div>
+      {asks && (w.whyNot === null ? (
+        <form method="post" action={here} class="stack">
+          <input type="hidden" name="environment" value={w.environmentId} />
+          <input type="hidden" name="where" value={w.name} />
+          {open.map((j) => <input type="hidden" name="job" value={j.id} />)}
+          <div class="field">
+            <label for={`rr-note-${w.environmentId}`}>Note</label>
+            <textarea id={`rr-note-${w.environmentId}`} name="note" rows="2" maxlength="2000" aria-describedby={`rr-hint-${w.environmentId}`}></textarea>
+            <span class="hint" id={`rr-hint-${w.environmentId}`}>If you reject it, say why: whoever started the run reads it.</span>
+          </div>
+          <div class="rr-act">
+            <Button type="submit" variant="primary" icon="check" name="action" value="approve-deployment">Approve</Button>
+            <Button type="submit" variant="outline-danger" icon="x" name="action" value="reject-deployment">Reject</Button>
+          </div>
+        </form>
+      ) : viewer !== undefined && <p class="small muted">You can't approve it: {w.whyNot}.</p>)}
+    </section>
+  );
+})}
+{reviews.decided.length > 0 && (
+  <ul class="rr-done" aria-label="Approvals">
+    {reviews.decided.map((d) => (
+      <li>
+        <p class="small"><Who name={d.by.login} kind={d.by.type} size={16} /> {d.rejected ? "rejected" : "approved"} <a href={jobPath(repo, d.jobId)}>{jobName(d.jobId)}</a> going to {d.environment} <span class="muted"><Time at={d.at} /></span></p>
+        {d.note !== "" && <blockquote class="rr-note">{d.note}</blockquote>}
+      </li>
+    ))}
+  </ul>
+)}
+<style>
+  .rr { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-parts); }
+  .rr h2 { margin: 0; padding: 0; }
+  .rr p { margin: 0; overflow-wrap: anywhere; }
+  .rr-out { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .rr-commits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
+  .rr-commits li { display: flex; gap: var(--space-inline); align-items: baseline; }
+  .rr-commits span { min-width: 0; overflow-wrap: anywhere; }
+  .rr-act { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+  .rr-done { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
+  .rr-done p { margin: 0; }
+  .rr-note { margin: var(--space-pair) 0 0; padding-inline-start: var(--space-parts); border-inline-start: 2px solid var(--border-default); white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

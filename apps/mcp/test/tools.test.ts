@@ -487,6 +487,7 @@ const WHO: Account.WhoAmI = {
     runnerOwnerId: 101,
     harness: "claude-code",
     place: null,
+    retiredWork: null,
     state: "running",
     since: Date.UTC(2026, 11, 3),
     startedAt: Date.UTC(2026, 11, 3),
@@ -508,6 +509,7 @@ const WHO: Account.WhoAmI = {
     remoteControl: false,
     remoteControlUrl: null,
     remoteControlLink: null,
+    asking: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -544,6 +546,7 @@ const SCOUT_SESSION: Session.View = {
   runnerOwnerId: 101,
   harness: "claude-code",
   place: null,
+  retiredWork: null,
   state: "running",
   since: Date.UTC(2026, 11, 3),
   startedAt: Date.UTC(2026, 11, 3),
@@ -565,6 +568,7 @@ const SCOUT_SESSION: Session.View = {
   remoteControl: false,
   remoteControlUrl: null,
   remoteControlLink: null,
+  asking: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -731,7 +735,6 @@ function accountAnswer(s: Sent): Answer {
         yourLogin: false,
         held: null,
         lost: null,
-        prunedBefore: null,
       } satisfies Session.List,
     };
   if (s.path === "/session" && s.method === "DELETE")
@@ -1198,6 +1201,7 @@ function repoAnswer(s: Sent): Answer {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       } satisfies Merge.MergeBox,
     };
@@ -5354,7 +5358,6 @@ describe("the supervisor tools", () => {
                 yourLogin: false,
                 held: null,
                 lost: null,
-                prunedBefore: null,
               } satisfies Session.List,
             };
           return accountAnswer(s);
@@ -5433,7 +5436,6 @@ describe("the supervisor tools", () => {
                   yourLogin: false,
                   held: null,
                   lost: null,
-                  prunedBefore: null,
                 } satisfies Session.List,
               }
             : accountAnswer(s),
@@ -5500,7 +5502,6 @@ describe("the supervisor tools", () => {
                   yourLogin: false,
                   held,
                   lost: null,
-                  prunedBefore: null,
                 } satisfies Session.List,
               }
             : accountAnswer(s),
