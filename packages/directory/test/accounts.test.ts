@@ -523,8 +523,11 @@ void describe("accounts' writes", () => {
       "acme/builder:Bot",
     ]);
     assert.deepEqual(await assignable(w.reads, []), []);
+    // The most a repository's object lists: 500 who can be assigned, and 100 who can only be asked to review.
+    const most = Array.from({ length: 592 }, (_, i) => 5_000 + i);
+    assert.equal((await assignable(w.reads, [...ids, ...most])).length, 4);
     assert.throws(
-      () => assignableQuery(new Array<number>(501).fill(1)),
+      () => assignableQuery(new Array<number>(601).fill(1)),
       RangeError,
     );
     assert.throws(() => assignableQuery([1], "", 101), RangeError);

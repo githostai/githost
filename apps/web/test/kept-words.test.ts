@@ -273,6 +273,19 @@ void test("an error page drops the words; a form drawn again with them keeps the
   );
 });
 
+void test("only githost's own failure leaves it unknown whether it was saved", async () => {
+  const unknown = async (res: Response | null, error?: unknown) =>
+    (await refusalOf(res, error, from, fields))?.unknown;
+  assert.equal(await unknown(page("", 500)), true);
+  assert.equal(await unknown(null, new Error("x")), true);
+  assert.equal(await unknown(page("", 403)), false);
+  assert.equal(await unknown(to("/a/b/issues/1?failed=Too+long.")), false);
+  assert.equal(
+    (await refusalOf(page("", 503), undefined, from, fields, true))?.unknown,
+    false,
+  );
+});
+
 void test("words that are all quotes and brackets aren't taken as shown", () => {
   const marks = wordsOf([["body", '<>\n""']])?.fields ?? [];
   assert.equal(showsWords("<h1>No</h1>", marks), false);

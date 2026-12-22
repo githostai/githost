@@ -614,7 +614,10 @@ void describe("an agent's transcript, read from outside its chain", () => {
         `${base}/api/runner/sessions/${of}/transcript?offset=0`,
         {
           method: "PUT",
-          headers: { Authorization: "Bearer " + String(asRunner.token) },
+          headers: {
+            Authorization: "Bearer " + String(asRunner.token),
+            ...stated(transcriptText()),
+          },
           body: transcriptText(),
         },
       );
@@ -717,7 +720,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
     await did(rex, "POST", `/api/v3/users/${helper}/adopt`);
     for (let i = 0; ; i++) {
       const r = await ask(asSam(), "/api/v3/user/notices?all=true");
-      if (r.text.includes(`${STRANGER} adopted ${org}/helper`)) break;
+      if (r.text.includes(`${STRANGER} took over ${org}/helper`)) break;
       ok(i < 100, "its maker was never told: " + r.text.slice(0, 500));
       await new Promise((res) => setTimeout(res, 200));
     }

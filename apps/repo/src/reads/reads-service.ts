@@ -377,6 +377,8 @@ async function mergedPage<T, R>(
     readonly narrow: Reviews.Narrow | null;
     /** Search only: its qualifiers. */
     readonly search?: Directory.SearchNarrow | undefined;
+    /** Repositories only: which of them. */
+    readonly repos?: Directory.ReposNarrow | undefined;
     /** Search only: the account `search.owner` names, whose Tenant alone is read. */
     readonly ownerId?: number | undefined;
   },
@@ -442,7 +444,9 @@ async function mergedPage<T, R>(
           ? ReviewsNarrow.narrowText(q.narrow)
           : q.search !== undefined
             ? DirectoryNarrow.searchText(q.search)
-            : null,
+            : q.repos !== undefined
+              ? DirectoryNarrow.reposText(q.repos)
+              : null,
       sources,
     },
   );
@@ -919,7 +923,8 @@ async function eventsAnswer(
 /**
  * `GET /reads/assignable`: the repository by name from the directory, its Tenant's assignable ids
  * on the reader's seal (the Tenant refuses a reader who can't see it, as 404), then the directory's
- * names for them by login prefix. An agent's repository lives in its person's Tenant.
+ * names for them by login prefix. An agent's repository lives in its person's Tenant. Asked for reviewers
+ * too, the same calls name both lists: the directory's are one batch.
  */
 async function assignablePage(
   env: Env,
@@ -934,16 +939,28 @@ async function assignablePage(
         repo.ownerId,
       )?.ownerId ?? notFound())
     : repo.ownerId;
-  const { ids, more } = await TenantClient.assignable(
+  const { ids, readers, teams, more } = await TenantClient.assignable(
     {
       TenantDomain: env.TenantDomain,
       token: await onSeal(env, reader, "reads"),
     },
     { tenantId },
     repo.id,
+    q.reviewersQ !== undefined,
+  );
+  const [assignees, reviewers] = await DirectoryRead.assignableLists(
+    directory,
+    [
+      { ids, prefix: q.q },
+      ...(q.reviewersQ === undefined
+        ? []
+        : [{ ids: [...ids, ...readers], prefix: q.reviewersQ }]),
+    ],
+    q.limit,
   );
   return {
-    assignees: await DirectoryRead.assignable(directory, ids, q.q, q.limit),
+    assignees: assignees ?? [],
+    ...(reviewers === undefined ? {} : { reviewers, teams }),
     more,
   };
 }
@@ -1339,10 +1356,18 @@ async function childPages(
                 actorId: body.actorId,
                 narrow:
                   body.narrow === null ||
+                  body.kind === "repos" ||
                   body.kind === "search" ||
                   body.kind === "wikis"
                     ? null
                     : ReviewsNarrow.narrowOf(new URLSearchParams(body.narrow)),
+                ...(body.narrow !== null && body.kind === "repos"
+                  ? {
+                      repos: DirectoryNarrow.reposNarrowOf(
+                        new URLSearchParams(body.narrow),
+                      ),
+                    }
+                  : {}),
                 ...(body.narrow !== null && body.kind === "search"
                   ? {
                       search: DirectoryNarrow.searchNarrowOf(
@@ -1475,9 +1500,10 @@ function sourcesBodyOf(v: unknown): Reads.SourcesBody {
     kind !== "reviews" &&
     kind !== "waiting" &&
     kind !== "search" &&
-    kind !== "wikis"
+    kind !== "wikis" &&
+    kind !== "repos"
   )
-    return contract("narrow narrows reviews, search and wikis only");
+    return contract("narrow doesn't narrow events");
   const order = bodyOrderOf(Reflect.get(v, "order"));
   if (order !== undefined && kind !== "repos")
     return contract("order orders repositories only");
@@ -1894,6 +1920,7 @@ async function routeReadsService(
           repoId: null,
           actorId: null,
           narrow: null,
+          repos: DirectoryNarrow.reposNarrowOf(url.searchParams),
         },
         reposKind(order),
       );
@@ -2061,6 +2088,7 @@ async function routeReadsService(
           owner,
           name,
           q: url.searchParams.get("q") ?? "",
+          reviewersQ: url.searchParams.get("reviewers") ?? undefined,
           limit: limitOf(url),
         }),
       );

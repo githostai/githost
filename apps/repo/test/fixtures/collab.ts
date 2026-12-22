@@ -408,6 +408,7 @@ const COLLAB_FIXTURES = {
       autoMerge: null,
       canMerge: false,
       canAutoMerge: false,
+      suggestUpdate: false,
       codeOwners: null,
       doneWith: null,
     },

@@ -1675,11 +1675,14 @@ class TenantDomain extends DurableObject<Env> {
         // A principal (api's org routes by slug) must be inside, as for the teams list.
         if (TenantAuth.isPrincipal(access)) TenantAuth.requireInside(access);
         const body = await readObject(request);
-        if (isIds(body.ids))
-          return json(ReachOps.teamsWhich(context, { ids: body.ids }));
-        if (!isStrs(body.slugs))
+        const { ids, slugs, opens } = body;
+        const asked = isIds(ids) ? { ids } : isStrs(slugs) ? { slugs } : null;
+        if (asked === null)
           return contract("slugs must be a list of slugs, or ids of ids");
-        return json(ReachOps.teamsWhich(context, { slugs: body.slugs }));
+        if (opens === undefined)
+          return json(ReachOps.teamsWhich(context, asked));
+        if (!isId(opens)) return contract("opens must be a repository");
+        return json(ReachOps.teamsThatOpen(access, asked, opens));
       }
       case "POST /reach/teams/expand": {
         const body = await readObject(request);
@@ -2093,7 +2096,11 @@ class TenantDomain extends DurableObject<Env> {
         );
       case "GET /reach/assignable":
         return json(
-          ReachOps.assignable(access, requiredIntParam(url, "repoId")),
+          ReachOps.assignable(
+            access,
+            requiredIntParam(url, "repoId"),
+            url.searchParams.get("reviews") === "1",
+          ),
         );
       case "GET /reach/people": {
         const answer: PeopleAnswer = await ReachOps.people(access, {
@@ -2493,7 +2500,12 @@ class TenantDomain extends DurableObject<Env> {
           await FeedOps.pull(context, TenantAuth.readerOf(access), {
             kind,
             cursor: cursorParam(url),
-            ...(kind === "repos" ? { order: repoOrderOf(url) } : {}),
+            ...(kind === "repos"
+              ? {
+                  order: repoOrderOf(url),
+                  repos: DirectoryNarrow.reposNarrowOf(url.searchParams),
+                }
+              : {}),
             limit: limitParam(
               url,
               kind === "repos"

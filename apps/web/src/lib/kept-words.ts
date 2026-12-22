@@ -102,6 +102,8 @@ export interface Kept {
   readonly back: string;
   readonly status: number;
   readonly signedOut: boolean;
+  /** githost failed partway, so it may have been saved all the same (Refusal.unknown). */
+  readonly unknown?: boolean | undefined;
   /** It was stopped before it was posted (pages/-/sent.astro): nothing went wrong. */
   readonly stopped?: true;
   /** A comment into its writer's own pending review (Sending.draft): it's added there, not posted. */
@@ -299,6 +301,8 @@ export interface Refusal {
   back: string;
   status: number;
   signedOut: boolean;
+  /** githost failed partway, so it may have been saved all the same. */
+  unknown: boolean;
 }
 
 /**
@@ -320,6 +324,7 @@ export async function refusalOf(
       back,
       status: 503,
       signedOut: false,
+      unknown: false,
     };
   const because = (status: number): Refusal => ({
     why:
@@ -331,10 +336,11 @@ export async function refusalOf(
             ? "You've sent a lot in a short time, so this wasn't saved. Wait a minute, then send it again."
             : status < 500
               ? "This wasn't saved."
-              : "Something went wrong, and this may not have been saved. Look at the page in another tab before you send it again.",
+              : "Something went wrong on our side, and part or all of this may have been saved. Look before you send it again.",
     back,
     status,
     signedOut: false,
+    unknown: status >= 500,
   });
   if (res === null) return because(statusOf(error));
   if (res.status >= 400) {
@@ -353,6 +359,7 @@ export async function refusalOf(
       back,
       status: 401,
       signedOut: true,
+      unknown: false,
     };
   const why = to.searchParams.get("failed");
   // With `done` beside it, part of it was saved: sending it all again would save that part twice.
@@ -363,5 +370,6 @@ export async function refusalOf(
     back: to.pathname + to.search + to.hash,
     status: 422,
     signedOut: false,
+    unknown: false,
   };
 }

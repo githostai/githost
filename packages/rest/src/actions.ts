@@ -7,12 +7,7 @@
 // list filtered by `actor` asks the directory for the login (1), and one under a workflow named by
 // its file asks the Repo for the workflows (1). Each action: the repository (1), the Repo (1).
 
-import {
-  accountByLogin,
-  agentsByLogins,
-  repoByName,
-  type DirectoryRepo,
-} from "@githost/directory/read";
+import { repoByName, type DirectoryRepo } from "@githost/directory/read";
 import { jobShape, runShape, workflowShape } from "@githost/github-shapes/ci";
 import type { Shaping } from "@githost/github-shapes/people";
 import type { Account } from "@githost/github-shapes/users";
@@ -31,8 +26,9 @@ import type * as Ci from "@githost/repo/ci";
 import { HttpError } from "@githost/lib/http-error";
 import { invalid } from "./body.ts";
 import type { Deps } from "./deps.ts";
-import { namesOf, notFound } from "./names.ts";
+import { actorNamed, namesOf, notFound } from "./names.ts";
 import { cursorOf, keyOf, spanOf, type PageQuery } from "./page.ts";
+import { datesOf } from "./search-query.ts";
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
@@ -187,13 +183,16 @@ export interface RunFilters {
   readonly event?: string | undefined;
   readonly status?: string | undefined;
   readonly head_sha?: string | undefined;
+  /** GitHub's dates: `2026-12-01`, `>=2026-12-01`, `2026-12-01..2026-12-07`. */
+  readonly created?: string | undefined;
+  readonly check_suite_id?: string | undefined;
 }
 
 /**
  * `GET /repos/:owner/:repo/actions/runs` and `…/actions/workflows/:workflow_id/runs`: workflow runs,
  * newest first, `{total_count, workflow_runs}`, filtered by actor, branch, event, status (a status
- * or a conclusion) and head_sha. total_count is the Repo's count, which it keeps for one filter or
- * none. Calls: the repository (1); an actor's login (1); a workflow by file name (1); the Repo's
+ * or a conclusion), head_sha, created and check_suite_id. total_count is the Repo's count, which it keeps for one filter or
+ * none, and never for a time. Calls: the repository (1); an actor's login (1); a workflow by file name (1); the Repo's
  * page (1; actions:read); the people's names (1).
  */
 export async function listRuns(
@@ -213,21 +212,23 @@ export async function listRuns(
     !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(f.head_sha)
   )
     throw invalid("head_sha must be a commit's full SHA");
+  const created = f.created === undefined ? undefined : datesOf(f.created);
+  if (f.created !== undefined && created === undefined)
+    throw invalid(
+      "created must be a date or a range of them, such as >=2026-12-01 or 2026-12-01..2026-12-07",
+    );
+  if (
+    f.check_suite_id !== undefined &&
+    !/^[1-9]\d{0,14}$/.test(f.check_suite_id)
+  )
+    throw invalid("check_suite_id must be a check suite's id");
   const d = await repoNamed(deps, owner, name);
   let actorId: number | undefined;
   if (f.actor !== undefined) {
-    // An agent's login is owner/name and lives with the agents; a person's or an org's, with the
-    // accounts. A retired agent's runs are still its own.
-    const login = f.actor.toLowerCase();
-    const account = login.includes("/")
-      ? (await agentsByLogins(deps.directory, [login], "retired-too")).get(
-          login,
-        )
-      : await accountByLogin(deps.directory, login);
     // No such account started no runs.
-    if (account === undefined)
+    actorId = await actorNamed(deps, f.actor);
+    if (actorId === undefined)
       return { body: { total_count: 0, workflow_runs: [] }, next: null };
-    actorId = account.id;
   }
   const workflowId =
     workflow === undefined
@@ -240,6 +241,10 @@ export async function listRuns(
     status,
     headOid: f.head_sha,
     actorId,
+    createdFrom: created?.min ?? undefined,
+    createdTo: created?.max ?? undefined,
+    suiteId:
+      f.check_suite_id === undefined ? undefined : Number(f.check_suite_id),
     cursor: keyOf(q, "ci"),
     limit,
     skip,
