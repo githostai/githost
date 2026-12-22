@@ -117,7 +117,9 @@ that were deleted and can still be undeleted among them. `200` `[{"name", "full_
 One account's profile: `{"login", "id", "type", "name", "bio", "owner",
 "siteAdmin", "rateLimit" (users and agents), "revoked",
 "createdAt", "identities"}`. `identities`: a user's linked sign-in identities, `[{"provider",
-"issuer", "subject", "email", "createdAt", "lastUsedAt"}]` (empty for agents and organizations).
+"issuer", "subject", "email", "createdAt", "lastUsedAt", "standing"}]` (empty for agents and organizations).
+`standing` is `good`; `paused`, when what it was linked from leaked, so nobody signs in with it until its person keeps it;
+or `leaked`, the same, but it still works because they have no other.
 Never a token, session or secret.
 
 ### Why an administrator steps in

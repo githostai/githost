@@ -34,6 +34,8 @@ export const SIGNIN_ERRORS: Record<string, string> = {
   linked_full:
     "You've linked as many sign-in methods as an account may have. Unlink one first.",
   busy: "Too many attempts from here. Wait a minute, then try again.",
+  paused:
+    "That sign-in method is paused, because it was linked from a token or browser that later leaked. Sign in another way, then keep or unlink it under Settings › Sign-in methods. If you can't, ask an administrator for a sign-in link.",
   agent_code:
     "That agent's sign-in link was used already, has expired, or its session has stopped. Ask for a new one.",
 };

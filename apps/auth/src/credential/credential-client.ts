@@ -2,6 +2,7 @@
 // One function per route in routes.ts, each one subrequest. The caller passes the credential the
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
+import type * as Lineage from "../lineage/lineage.ts";
 import type * as Agents from "../agents/agents.ts";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
@@ -408,20 +409,51 @@ async function listTokenAgents(
   return response.json<Credential.TokenAgents>();
 }
 
-/** `GET /tokens/:tokenId/line` (S(auth, sign-in)): a token and what it came from; 401 once it has ended. */
-async function readTokenLine(
+/** `GET /line` (S(auth, sign-in)): what's made on a token, in a browser or both came from; 401 once either has ended. */
+async function readLine(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  tokenId: string,
+  on: Lineage.Source,
 ): Promise<Credential.TokenLine> {
   const response = await Client.callAccount(
     access,
     ref,
     "GET",
-    "/tokens/" + segment(tokenId) + "/line",
+    "/line" + query({ token: on.madeWithId, webSession: on.webSession }),
     null,
   );
   return response.json<Credential.TokenLine>();
+}
+
+/** `POST /session/line`: the same for the web session `access.token` is, on its own text; 401 once it's signed out. */
+async function readSessionLine(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<Credential.TokenLine> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/line",
+    null,
+  );
+  return response.json<Credential.TokenLine>();
+}
+
+/** `POST /leaked/asked` (S(auth, sign-in)): which of `ids` leaked at this account. */
+async function askLeaked(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Credential.LeakedAsked,
+): Promise<Credential.LeakedAsked> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/leaked/asked",
+    { json: body },
+  );
+  return response.json<Credential.LeakedAsked>();
 }
 
 /** `POST /tokens/:tokenId/agents`: record an agent a token is issuing a token for (auth `tree`), and when that token ends. */
@@ -521,7 +553,9 @@ export {
   getApp,
   listTokenAgents,
   linkStands,
-  readTokenLine,
+  readLine,
+  readSessionLine,
+  askLeaked,
   addTokenAgent,
   tellEnding,
   forgetEnding,

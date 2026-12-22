@@ -48,6 +48,16 @@ interface ForksPort {
     caller: Principal | null,
   ): Promise<Forks.Lent | "refused" | "unreadable">;
   /**
+   * Whether the parent has an open pull request from this fork's branch whose author lets its maintainers
+   * push there, and `ask.caller` is one (its `forks/maintained`). "gone" once it isn't live.
+   */
+  maintained(
+    parentId: number,
+    ask: Forks.MaintainedAsk,
+  ): Promise<Forks.Maintained | "gone">;
+  /** The parent's open pull requests that let its maintainers push to fork `forkId` (its `forks/allowed`). "gone" once it isn't live. */
+  allowed(parentId: number, forkId: number): Promise<Forks.Allowed | "gone">;
+  /**
    * Tell fork `forkId` that this repository was deleted, restored or purged: "gone" when there's no such
    * repository (purged, or not made yet).
    */

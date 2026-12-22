@@ -37,6 +37,7 @@ describe("what a person's connection can call", () => {
     expect(others.map((t) => t.name).toSorted()).toEqual(
       [
         "append_picture",
+        "append_subagent",
         "append_transcript",
         "ask_for_key",
         "begin_session",

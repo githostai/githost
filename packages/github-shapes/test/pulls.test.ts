@@ -74,6 +74,7 @@ const draftPull: PullFacts = {
   head: { ref: "wrap-header", oid: OID_B, repoId: 1001, goneAt: null },
   base: { ref: "main", oid: OID_A, repoId: 1001 },
   draft: true,
+  maintainerCanModify: true,
   issue: pullIssue(2, "open", AGENT),
   merged: null,
   mergeable: "clean",
@@ -479,7 +480,7 @@ void describe("review comments and threads", () => {
     );
     assert.equal(reply.in_reply_to_id, 5);
     assert.equal(reply.thread_id, 5);
-    assert.equal(reply.subject_type, "file");
+    assert.equal(reply.subject_type, "line");
     assert.equal(reply.thread_resolved, true);
   });
 

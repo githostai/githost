@@ -26,6 +26,7 @@ const UNASKED: Machine.Asked = {
   answer: "unasked",
   earlier: false,
   pictures: false,
+  subagents: false,
   yes: undefined,
 };
 
@@ -65,10 +66,10 @@ function parseAskBody(body: unknown): Machine.AskBody {
   return { machine: parseRef(body["machine"]) };
 }
 
-/** `earlier` or `pictures`, where a body may say it: absent is false. */
+/** What a yes covers besides, where a body may say it: absent is false. */
 function flagOf(
   body: Record<string, unknown>,
-  name: "earlier" | "pictures",
+  name: "earlier" | "pictures" | "subagents",
 ): boolean {
   const value = body[name];
   if (value !== undefined && typeof value !== "boolean")
@@ -77,7 +78,8 @@ function flagOf(
 }
 
 function parseAnswerBody(body: unknown): Machine.AnswerBody {
-  if (!isObj(body)) throw invalid("The body is {answer, earlier, pictures}");
+  if (!isObj(body))
+    throw invalid("The body is {answer, earlier, pictures, subagents}");
   const { answer } = body;
   if (answer !== "githost" && answer !== "machine")
     throw invalid("`answer` is `githost` or `machine`");
@@ -85,6 +87,7 @@ function parseAnswerBody(body: unknown): Machine.AnswerBody {
     answer,
     earlier: flagOf(body, "earlier"),
     pictures: flagOf(body, "pictures"),
+    subagents: flagOf(body, "subagents"),
   };
 }
 
@@ -129,6 +132,7 @@ function askMachine(
     answer: kept.answer,
     earlier: kept.earlier,
     pictures: kept.pictures,
+    subagents: kept.subagents,
     yes:
       kept.answer === "githost"
         ? (MachineSql.selectMark(context.sql, accountId, kept.machineId) ??
@@ -183,7 +187,7 @@ function askedOf(access: Account.ContextAccess, agent: Account.BotDef): number {
 
 /**
  * That person's answer for the machine's transcripts, and whether what was said before a yes, and the
- * pictures looked at after it, go too: their choice for this agent alone where they gave one, else asked of their own object now (1 call, which keeps the machine as unasked the
+ * pictures looked at and what subagents do after it, go too: their choice for this agent alone where they gave one, else asked of their own object now (1 call, which keeps the machine as unasked the
  * first time); kept beside the agent's sessions there. For an organization's agent they're asked
  * only while they're a member of it (its Tenant says, 1): someone who left answers for nothing
  * there, their choice included, and nothing more goes up from their machine.
@@ -207,6 +211,7 @@ async function askPerson(
     machine.id,
     askedId,
     heard.answer,
+    heard.subagents,
   );
   return heard;
 }
@@ -232,6 +237,7 @@ async function answerOf(
           answer: c.answer,
           earlier: c.earlier,
           pictures: c.pictures,
+          subagents: c.subagents,
           yes: c.answer === "githost" ? c.mark : undefined,
         };
   const chosen = own(choice());
@@ -300,6 +306,7 @@ function answerMachine(
       body.answer,
       body.earlier,
       body.pictures,
+      body.subagents,
       now,
     );
     if (before.answer === "unasked") queueAsk(context, before, false, now);
@@ -376,14 +383,16 @@ async function setChoice(
     return kept;
   };
   const before = shown();
-  const answer =
-    body.answer ??
-    (
-      await askAt(access, agent, askedId, {
-        id: machineId,
-        name: before.name,
-      })
-    ).answer;
+  const follows: Pick<Machine.Asked, "answer" | "subagents"> =
+    body.answer === null
+      ? await askAt(access, agent, askedId, {
+          id: machineId,
+          name: before.name,
+        })
+      : {
+          answer: body.answer,
+          subagents: body.answer === "githost" && body.subagents,
+        };
   context.storage.transactionSync(() => {
     MachineSql.setChoice(
       context.sql,
@@ -393,6 +402,7 @@ async function setChoice(
       body.answer,
       body.earlier,
       body.pictures,
+      body.subagents,
       now,
     );
     MachineSql.setMachineAnswer(
@@ -400,7 +410,8 @@ async function setChoice(
       agent.accountId,
       machineId,
       askedId,
-      answer,
+      follows.answer,
+      follows.subagents,
     );
   });
   return shown();
@@ -408,7 +419,7 @@ async function setChoice(
 
 function parseChoiceBody(body: unknown): Machine.ChoiceBody {
   if (!isObj(body) || !("answer" in body))
-    throw invalid("The body is {answer, earlier, pictures}");
+    throw invalid("The body is {answer, earlier, pictures, subagents}");
   const { answer } = body;
   if (answer !== "githost" && answer !== "machine" && answer !== null)
     throw invalid("`answer` is `githost`, `machine`, or null");
@@ -416,6 +427,7 @@ function parseChoiceBody(body: unknown): Machine.ChoiceBody {
     answer,
     earlier: flagOf(body, "earlier"),
     pictures: flagOf(body, "pictures"),
+    subagents: flagOf(body, "subagents"),
   };
 }
 

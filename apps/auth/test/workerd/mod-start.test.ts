@@ -97,6 +97,13 @@ async function answers(): Promise<unknown[]> {
     .map((s) => s.body);
 }
 
+/** The session an answer names. */
+function sessionOf(answer: unknown): unknown {
+  return typeof answer === "object" && answer !== null && "session" in answer
+    ? answer.session
+    : undefined;
+}
+
 /** The jobs r1's queue was sent, once the agent's own queue has queued what it had (session/prepare). */
 async function jobs(): Promise<unknown[]> {
   await runDurableObjectAlarm(env.AccountDomain.getByName("a" + String(AGENT)));
@@ -275,17 +282,37 @@ describe("a mod's start", () => {
     );
   });
 
-  it("starts nothing beside a live session", async () => {
+  it("starts nothing beside a live session, and answers with it, so its agent is told", async () => {
     await world();
     await budget(false);
     await ModStartQueue.modStartOne(env, message());
     await ModStartQueue.modStartOne(env, message({ key: "r977.6" }));
-    expect((await answers())[1]).toEqual({
+    const [first, second] = await answers();
+    expect(second).toEqual({
       key: "r977.6",
-      session: null,
-      why: "mona/scout is already running, and a mod starts only an agent that isn't",
+      session: sessionOf(first),
+      why: "mona/scout is already at work",
     });
     expect(await jobs()).toHaveLength(1);
+  });
+
+  it("wakes one held for want of a budget once it has one, and answers with it, so it's told", async () => {
+    await world();
+    await budget(false);
+    await ModStartQueue.modStartOne(env, message());
+    await inAccount(AGENT, ({ sql }) => {
+      sql.exec(
+        "UPDATE Session SET state = 'asleep', stopCause = 'budget', wakeRefused = 'no budget' WHERE accountId = ?",
+        AGENT,
+      );
+    });
+    await ModStartQueue.modStartOne(env, message({ key: "r977.6" }));
+    const [first, second] = await answers();
+    expect(second).toEqual({
+      key: "r977.6",
+      session: sessionOf(first),
+      why: "mona/scout is already at work",
+    });
   });
 
   it("lifts no stop", async () => {
