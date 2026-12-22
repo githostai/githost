@@ -2,6 +2,8 @@
 // has to stay on the page: the press keeps the plan and queues the first step, and each step queues the next.
 //   repository  made, unless it's one they have (1)
 //   files       AGENTS.md and the roles, committed where there are none (1)
+//   pull        or, where the default branch takes changes only by pull request, opened as one (1)
+//   merged      then read now and then until somebody merges it: a start never does (1)
 //   issue       their words, as they said them (whom they name 1, the issue 1)
 //   lead        the agent, its budget and place, at the repository's owner (1)
 //   role        the lead's, on the repository (1)
@@ -32,6 +34,7 @@ import { candidates } from "@githost/lib/text-names";
 import * as CommitsClient from "@githost/repo/commits-client";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as RepoService from "@githost/repo/repo-service-client";
+import * as StartsClient from "@githost/repo/starts-client";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as SessionClient from "../session/session-client.ts";
@@ -45,9 +48,12 @@ import {
   agentsFile,
   firstMessage,
   LEAD_ROLE,
+  pullWords,
   ROLE_FILES,
   titleFrom,
 } from "./proposal-words.ts";
+
+const MINUTE = 60_000;
 
 /** The start's next step. `act`: the press it follows from, so one left from an earlier press does nothing. */
 interface ProposalMessage {
@@ -58,6 +64,16 @@ interface ProposalMessage {
   readonly attempt: number;
 }
 
+/**
+ * How long until its pull request is read again, by how long it has waited: soon while somebody may be merging it, and
+ * hourly once it's a review that takes days. A page open on the start asks sooner (proposal-ops.ts press).
+ */
+const askAgainMs = (waited: number): number =>
+  waited < 10 * MINUTE
+    ? MINUTE
+    : waited < 24 * 60 * MINUTE
+      ? 5 * MINUTE
+      : 60 * MINUTE;
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 60_000;
 /** Tries of one step before the start stops: about four minutes of them, while somebody may be watching. */
@@ -91,6 +107,8 @@ const passing = (error: unknown): boolean =>
 const whyOf = (e: HttpError): string =>
   (e.errors?.[0]?.message ?? e.message).replace(/\.$/, "");
 
+const FILES_MESSAGE = "Start a program: what it's for, and how its agents work";
+
 /** Micro-dollars as a person reads them: "$20", "$12.50". */
 function amountWords(micro: number): string {
   const usd = micro / 1_000_000;
@@ -116,6 +134,18 @@ function queue(
     { type: "proposal/step", ...step },
     // Its person is looking at the page.
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
+  );
+}
+
+/** Run the step a waiting start has queued now, not when it was due. The same message, so there's still one. */
+function askNow(
+  context: Account.Context,
+  { id, act }: Pick<ProposalMessage, "id" | "act">,
+): void {
+  QueueSql.ensure<ProposalMessage>(
+    context.sql,
+    { type: "proposal/step", id, act, attempt: 0 },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
   );
 }
 
@@ -150,6 +180,15 @@ async function step(
     if (context.entity.revokedAt !== null)
       throw new Refused("form", "Your account can't start anything now");
     const made = await next(context, going);
+    if ("waited" in made) {
+      context.storage.transactionSync(() => {
+        const now = Date.now();
+        ProposalSql.keep(context.sql, accountId, id, now);
+        const again = now + askAgainMs(made.waited);
+        queue(context, { id, act, attempt: 0 }, again);
+      });
+      return;
+    }
     context.storage.transactionSync(() => {
       const now = Date.now();
       ProposalSql.record(
@@ -202,16 +241,25 @@ async function step(
   }
 }
 
+/** Its pull request is open still, and has been for so many milliseconds. */
+interface Waiting {
+  readonly waited: number;
+}
+
 /** The first thing the start hasn't made: made, and answered to be written down. */
 async function next(
   context: Account.Context,
   going: Going,
-): Promise<Proposal.Made> {
+): Promise<Proposal.Made | Waiting> {
   const { plan, made } = going;
   const repoId = made.repoId ?? plan.repository.repoId;
   if (repoId === null) return { repoId: await makeRepository(context, going) };
+  if (made.pull !== undefined && made.commit === undefined)
+    return await merged(context, going, repoId, made.pull);
+  if (made.byPull === true && made.commit === undefined)
+    return { repoId, pull: await openPull(context, going, repoId) };
   if (made.commit === undefined)
-    return { repoId, commit: await writeFiles(context, going, repoId) };
+    return { repoId, ...(await writeFiles(context, going, repoId)) };
   if (made.issue === undefined)
     return { issue: await openIssue(context, going, repoId) };
   if (made.agentId === undefined)
@@ -304,28 +352,34 @@ async function makeRepository(
   }
 }
 
+/** One of the start's files, as it writes it. */
+function textOf(
+  context: Account.Context,
+  plan: Proposal.Plan,
+  path: string,
+): string {
+  if (path === AGENTS_FILE)
+    return agentsFile({
+      name: plan.repository.name,
+      person: context.entity.login,
+      words: plan.words,
+      understood: plan.understood ?? "",
+    });
+  const role = ROLE_FILES.find((r) => path.endsWith(`/${r}.md`));
+  if (role === undefined)
+    throw new Refused("files", "A start has nothing to write in " + path);
+  return ROLES[role];
+}
+
 /** The files, committed where there are none, in one commit; "none" when they're all there. */
 async function writeFiles(
   context: Account.Context,
   going: Going,
   repoId: number,
-): Promise<string> {
+): Promise<Pick<Proposal.Made, "commit" | "byPull">> {
   const { plan } = going;
-  if (plan.files.length === 0) return "none";
+  if (plan.files.length === 0) return { commit: "none" };
   const { again } = asking(context, going, ["files", repoId]);
-  const text = (path: string): string => {
-    if (path === AGENTS_FILE)
-      return agentsFile({
-        name: plan.repository.name,
-        person: context.entity.login,
-        words: plan.words,
-        understood: plan.understood ?? "",
-      });
-    const role = ROLE_FILES.find((r) => path.endsWith(`/${r}.md`));
-    if (role === undefined)
-      throw new Refused("files", "A start has nothing to write in " + path);
-    return ROLES[role];
-  };
   const full = fullName(plan);
   try {
     const { commit } = await CommitsClient.commitFiles(
@@ -335,33 +389,111 @@ async function writeFiles(
       },
       repoId,
       {
-        message: "Start a program: what it's for, and how its agents work",
+        message: FILES_MESSAGE,
         // null: only where no file is, checked as it's committed.
         edits: plan.files.map((path) => ({
           path,
-          content: text(path),
+          content: textOf(context, plan, path),
           base: null,
         })),
       },
     );
-    return commit;
+    return { commit };
   } catch (error) {
     if (!(error instanceof HttpError) || passing(error)) throw error;
     // In a repository this start made, files with other text are an earlier try's, from before the words were
     // changed. They stay as they are, and the start goes on: the issue has the words as they are now, and
     // the lead is told to put AGENTS.md right (startLead).
     if (again && plan.repository.repoId === null && error.type === "changed")
-      return "none";
-    if (error.code === "branch_protected")
-      throw new Refused(
-        "files",
-        `The files couldn't be added to ${full}, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, then go on from here`,
-      );
+      return { commit: "none" };
+    if (error.code === "branch_protected") return { byPull: true };
     throw new Refused(
       "files",
       `The files couldn't be added to ${full}: ${whyOf(error)}`,
     );
   }
+}
+
+/** The files as a pull request, or the one an earlier try opened: its branch is this start's own. */
+async function openPull(
+  context: Account.Context,
+  going: Going,
+  repoId: number,
+): Promise<number> {
+  const { id, plan } = going;
+  asking(context, going, ["pull", repoId]);
+  try {
+    const { number } = await StartsClient.openPull(
+      {
+        RepoDomain: context.env.RepoDomain,
+        token: await seal(context, "repo"),
+      },
+      repoId,
+      {
+        branch: "githost/start-" + id,
+        message: FILES_MESSAGE,
+        ...pullWords({
+          person: context.entity.login,
+          lead: plan.repository.owner + "/" + plan.lead,
+          words: plan.words,
+          files: plan.files,
+        }),
+        files: plan.files.map((path) => ({
+          path,
+          text: textOf(context, plan, path),
+        })),
+      },
+    );
+    return number;
+  } catch (error) {
+    if (!(error instanceof HttpError) || passing(error)) throw error;
+    throw new Refused(
+      "files",
+      `${fullName(plan)}'s default branch takes changes only by pull request, and one couldn't be opened: ${whyOf(error)}`,
+    );
+  }
+}
+
+/** Whether somebody has merged it: what was merged is what the start goes on from, whoever changed it first. */
+async function merged(
+  context: Account.Context,
+  going: Going,
+  repoId: number,
+  pull: number,
+): Promise<Proposal.Made | Waiting> {
+  const { at } = asking(context, going, ["merged", repoId, pull]);
+  const named = `${fullName(going.plan)}#${String(pull)}`;
+  let stands: Awaited<ReturnType<typeof StartsClient.readPull>>;
+  try {
+    stands = await StartsClient.readPull(
+      {
+        RepoDomain: context.env.RepoDomain,
+        token: await seal(context, "repo"),
+      },
+      repoId,
+      pull,
+      LEAD_ROLE,
+    );
+  } catch (error) {
+    if (!(error instanceof HttpError) || passing(error)) throw error;
+    // Not a word on whether it was merged: they may have lost access, or the repository may be gone.
+    throw new Refused(
+      "unread",
+      `githost can't see whether ${named} was merged, because you can't read it now: ${whyOf(error)}`,
+    );
+  }
+  if (stands.state === "open") return { waited: Date.now() - at };
+  if (stands.state === "closed")
+    throw new Refused(
+      "closed",
+      `${named} was closed${stands.by === null ? "" : ` by ${stands.by}`} without being merged, so nothing was started`,
+    );
+  if (stands.wrong !== null)
+    throw new Refused(
+      "files",
+      `${named} is merged, but your lead can't start from it: ${stands.wrong.replace(/\.$/, "")}. Put that right on the default branch, then go on from here`,
+    );
+  return { commit: stands.commit };
 }
 
 /** Their words as an issue. */
@@ -498,4 +630,4 @@ async function startLead(
 }
 
 export type { ProposalMessage as Message };
-export { STEP_COST, queue, step };
+export { STEP_COST, askNow, queue, step };

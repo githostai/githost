@@ -233,6 +233,23 @@ function toolResult(
   };
 }
 
+/** A time as githost's answers write one. */
+const A_TIME = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/**
+ * An answer to a person's chat that holds a time also says what time it is: a chat may not know, and told only
+ * "2026-12-22T04:55:42Z", Claude said "04:55 UTC on 22 December" to somebody whose evening it was (githost#583).
+ */
+function sayingNow(result: ToolResult, now: number): ToolResult {
+  if (!result.content.some((c) => A_TIME.test(c.text))) return result;
+  const said = `It's ${new Date(now).toISOString()} now. Times here are UTC, which isn't how this person reads a clock: say how long ago or how far off each is.`;
+  return {
+    ...result,
+    content: [...result.content, { type: "text", text: said }],
+    structuredContent: { ...result.structuredContent, now: said },
+  };
+}
+
 /** Arguments that can't be used: a tool error the model can act on, with no call made. */
 function badArguments(message: string): ToolResult {
   return toolResult(true, { error: message }, message);
@@ -451,6 +468,7 @@ export {
   fitResult,
   int,
   object,
+  sayingNow,
   str,
   toolResult,
 };

@@ -26,6 +26,8 @@ void test("low: what's left, and about how long at its pace, while it works", ()
   // Not running, it isn't spending; and without a pace there's nothing to go by.
   assert.equal(lowWords(budget({}), false), "$12.00 left");
   assert.equal(lowWords(budget({ low: { perHour: 0 } }), true), "$12.00 left");
+  // Under a cent is still something.
+  assert.equal(lowWords(budget({ headroom: 0.006 }), false), "<$0.01 left");
 });
 
 void test("not low, or spent: nothing", () => {

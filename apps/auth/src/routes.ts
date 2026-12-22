@@ -234,6 +234,29 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "credential",
+    method: "GET",
+    path: "/web-sessions",
+    accepts: [principal],
+    subrequests: 0,
+    // At most 100 they signed in to and a page of 10 that tokens opened, by TokenSignedIn and TokenOpened, each
+    // with its opener's row.
+    rows: { read: 300, written: 0 },
+    summary:
+      "The browsers signed in as this person (githost#762): `signedIn`, those they signed in to (the newest 100), and `opened`, a page of those their tokens opened, newest first (?after= the last answer's `next`). Each by its own id, with the user-agent and rough place of its sign-in, when it signed in and was last used, and the provider, link or token that let it in. `x-githost-session`, the asking browser's session by its hash, marks it `current`. The person alone, signed in, on a full-access token or in an app they connected; 403 anyone else, their agents and an administrator included.",
+  },
+  {
+    aspect: "credential",
+    method: "DELETE",
+    path: "/web-sessions/:id",
+    accepts: [principal],
+    subrequests: 0,
+    // The session's row and its audit entry, with the copy for its home.
+    rows: { read: 30, written: 22 },
+    summary:
+      "Sign one of this person's browsers out: its web session goes, and nothing else ends. In their audit log. Who may is who GET /web-sessions answers; 404 `not-signed-in` for one that isn't theirs or has signed out.",
+  },
+  {
+    aspect: "credential",
     method: "DELETE",
     path: "/credentials",
     // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its
@@ -1504,6 +1527,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 4 },
     summary:
       "{ask, version}: change what's asked. 409 `proposal-changed` when it isn't at that version, 409 `proposal-pressed` once started.",
+  },
+  {
+    aspect: "proposal",
+    method: "DELETE",
+    path: "/proposals/:id",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 10, written: 4 },
+    summary:
+      "Given up: whoever may press it, themselves. What its start made stays theirs. 409 `proposal-pressed` while its steps are going, unless it waits for its pull request, and once it's started.",
   },
   {
     aspect: "proposal",
