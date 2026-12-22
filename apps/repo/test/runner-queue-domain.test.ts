@@ -4565,14 +4565,19 @@ describe("a person's own codespace", () => {
   const report = (body: Record<string, unknown> = {}) =>
     ok(CS, "POST", "/report", seal, { sessions: [], folders: [], ...body });
   /** One op in its machine, on auth's seal for `acts`, asked by `by`. */
-  const enter = (op: string, acts: number, by: number | null) =>
+  const enter = (
+    op: string,
+    acts: number,
+    by: number | null,
+    headers: Readonly<Record<string, string>> = {},
+  ) =>
     call(
       CS,
       op === "ls" ? "GET" : "POST",
       "/machine/" + op,
       acting("machine", acts),
       null,
-      by === null ? {} : { "x-githost-by": String(by) },
+      by === null ? headers : { ...headers, "x-githost-by": String(by) },
     );
 
   /** Run whatever the queue holds as if `ms` had passed since it was queued. */
@@ -6446,6 +6451,75 @@ describe("a person's own codespace", () => {
         agentId: 901,
         ask: { on: "codespace", reason: "access-ended" },
       });
+    });
+
+    /** Its person's access ends with agent 901 at work, whose Account then has it woken for what was cut off. */
+    /** Auth's own stop, once what was there is kept: nobody pressed it. */
+    const shutKept = () =>
+      enter("down", A.person, A.person, { "x-githost-shut": "access-ended" });
+    const accessEnded = async (f: Fakes): Promise<Fakes> => {
+      await putOk({ locked: true, shut: "access-ended" });
+      await shutKept();
+      await gone();
+      await ask(wake("a-1", 901));
+      await later(0);
+      return f;
+    };
+
+    it("goes on by itself with what its person's access ending cut off, once that's back (githost#851)", async () => {
+      const f = await accessEnded(await running());
+      const boots = f.boots.length;
+      await later(60 * 60_000);
+      expect(f.boots).toHaveLength(boots);
+      await putOk({ locked: false });
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
+      expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+    });
+
+    it("leaves what its person stopped before their access ended as they left it", async () => {
+      const f = await running();
+      await enter("down", A.person, A.person);
+      await gone();
+      await ask(wake("a-1", 901));
+      await later(0);
+      // Up to have its work kept, and stopped once it is.
+      await putOk({ locked: true, shut: "access-ended" });
+      await shutKept();
+      await gone();
+      await later(0);
+      const boots = f.boots.length;
+      await putOk({ locked: false });
+      await later(60_000);
+      expect(f.boots).toHaveLength(boots);
+      expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "stopped" } });
+    });
+
+    it("goes on too where access is back before that stop is heard", async () => {
+      const f = await running();
+      await putOk({ locked: true, shut: "access-ended" });
+      await putOk({ locked: false });
+      await shutKept();
+      await gone();
+      await ask(wake("a-1", 901));
+      const boots = f.boots.length;
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
+      expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+    });
+
+    it("leaves what its person stopped while their access was ended as they left it", async () => {
+      const f = await running();
+      await putOk({ locked: true, shut: "access-ended" });
+      await enter("down", A.person, A.person);
+      await gone();
+      await ask(wake("a-1", 901));
+      await later(0);
+      const boots = f.boots.length;
+      await putOk({ locked: false });
+      await later(60_000);
+      expect(f.boots).toHaveLength(boots);
+      expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "stopped" } });
     });
 
     it("comes up for what githost keeps of it", async () => {

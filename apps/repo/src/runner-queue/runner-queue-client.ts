@@ -410,6 +410,7 @@ async function machineCall(
     "if-none-match",
     "if-match",
     "x-githost-find",
+    "x-githost-shut",
   ]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);

@@ -45,6 +45,7 @@ function want(context: Ctx.Context, now: number): void {
  * Whether it's locked, as its person's Account says each time it says anything. Locked, nobody waits for it to
  * come up, and the ends that wait for its machine wait on, but for the stops of what isn't running (boot-actor.ts).
  * Unlocked, each has its bound from now, as if it had just been asked. `shut`: why, which a start held there says.
+ * What was stopped as its person's access ended goes on (`stopFor`).
  */
 function setLocked(
   context: Ctx.Context,
@@ -58,9 +59,50 @@ function setLocked(
     if (CodespaceSql.select(sql)?.locked === locked) return;
     CodespaceSql.setLocked(sql, locked, now);
     if (locked) unwant(context);
-    else UnansweredActor.queueOverdue(context, now);
+    else {
+      UnansweredActor.queueOverdue(context, now);
+      goOn(context);
+    }
     BootActor.queueAsk(context, now);
   });
+}
+
+/**
+ * In the caller's transaction: unlocked, what its person's access ending stopped goes on, since nobody chose that. What
+ * their own Stop held before it stays held, and that Stop stands.
+ */
+function goOn(context: Ctx.Context): void {
+  const { sql } = context;
+  const { shutStop, stoppedAt } = CodespaceSql.select(sql) ?? {};
+  if (shutStop === undefined || shutStop === null) return;
+  if (stoppedAt === shutStop) CodespaceSql.setStopped(sql, null);
+  CodespaceSql.setShutStop(sql, null);
+  JobsSql.letGoFrom(sql, shutStop);
+  HeldOps.queueSweep(context);
+}
+
+/**
+ * In the caller's transaction: it's being stopped now. Answers when what that holds is held from. `pressed`: somebody
+ * chose it, so it stands whatever their access does. Otherwise their access ended: remembered apart (`goOn`), beside
+ * one they made before. Undefined: it's back already, so nothing is held and what's there goes on in its next machine.
+ */
+function stopFor(
+  context: Ctx.Context,
+  now: number,
+  pressed: boolean,
+): number | undefined {
+  const { sql } = context;
+  if (pressed) {
+    CodespaceSql.setStopped(sql, now);
+    CodespaceSql.setShutStop(sql, null);
+    return now;
+  }
+  if (!StandingBy.isLocked(context)) return undefined;
+  const row = CodespaceSql.select(sql);
+  const at = row?.shutStop ?? now;
+  if (row?.shutStop !== at) CodespaceSql.setShutStop(sql, at);
+  if ((row?.stoppedAt ?? null) === null) CodespaceSql.setStopped(sql, at);
+  return at;
 }
 
 /**
@@ -184,13 +226,18 @@ function ready(context: Ctx.Context, now: number): void {
  * Before its machine is asked to stop: nobody waits for it any more, and what's under way there is held, with
  * what comes for its agents until its person brings it up (`asked`). Whether there's a machine to ask: one that waits for a place has none, and says it's shut (1 send).
  */
-async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
+async function stopping(
+  context: Ctx.Context,
+  now: number,
+  pressed: boolean,
+): Promise<boolean> {
   context.storage.transactionSync(() => {
     CodespaceSql.setWanted(context.sql, null);
     CodespaceSql.setCrashes(context.sql, null);
-    CodespaceSql.setStopped(context.sql, now);
+    const from = stopFor(context, now, pressed);
     MachineOps.noteStopping(context);
-    if (JobsSql.holdOpen(context.sql, now) > 0) HeldOps.queueSweep(context);
+    if (from !== undefined && JobsSql.holdOpen(context.sql, from) > 0)
+      HeldOps.queueSweep(context);
     BootSql.settle(context.sql);
     // Before it's asked, so its end can't come first.
     if (
