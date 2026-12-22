@@ -542,6 +542,8 @@ export interface AgentProfile {
   readonly lost: Session.Lost | null;
   /** It has never had a session here, one since let go included. */
   readonly neverRan: boolean;
+  /** Nothing shows it was ever at work, here or anywhere else (auth's `begun`). */
+  readonly unbegun: boolean;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
   readonly retired: AgentRetired | null;
   /**
@@ -1440,6 +1442,7 @@ async function profileOf(
     machineHeld: list?.held ?? null,
     lost: list?.lost ?? null,
     neverRan: list !== null && list.sessions.length === 0,
+    unbegun: list !== null && !list.begun,
     unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null

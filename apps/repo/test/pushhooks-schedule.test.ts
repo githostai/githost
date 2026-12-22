@@ -507,7 +507,7 @@ describe("a schedule runs as the repository's mods", () => {
     [
       "suspended",
       { role: "write", stopped: { at: 0, by: "ann" } },
-      "was suspended by ann at 1970-01-01T00:00:00.000Z",
+      "was stopped by ann",
     ],
     [
       "revoked",

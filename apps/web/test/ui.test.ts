@@ -1941,6 +1941,23 @@ void describe("server rendering", () => {
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
   });
 
+  void test("an agent nobody has started says, before you write to it, that sending starts it (githost#813)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    for (const at of ["/agents/ada/tern", "/agents/ada/tern/messages"]) {
+      const res = await fetch(`${base}${at}`, { headers });
+      assert.equal(res.status, 200, at);
+      const html = await res.text();
+      assert.match(
+        html,
+        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it\./,
+      );
+      assert.match(
+        html,
+        /Not read yet\. It reads this once it(?:'|&#39;)s started\./,
+      );
+    }
+  });
+
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
