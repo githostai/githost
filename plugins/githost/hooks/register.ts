@@ -3601,14 +3601,14 @@ const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
 
 /**
- * Whether a call failed because this githost doesn't have the tool: in githost's words, or in Claude
- * Code's, which refuses a tool the server didn't list before githost hears of it (githost#758). The
- * plugin is installed from main and can be ahead of the githost it talks to, so a tool that isn't there
- * yet may cost only what that tool does. `readSession` doesn't ask this: its answer lasts the whole
- * session, and it hasn't been seen whether Claude Code says the same before it has the server's list.
+ * Whether githost itself said it doesn't have the tool. Claude Code seldom lets it: it refuses a tool
+ * the server didn't list before githost hears, as `$.mcp.call: no connected MCP tool "<tool>" on a
+ * server named "githost"` (seen with 2.1.354, githost#758). That isn't matched here, as it may also be
+ * what it says while githost isn't connected yet. So a call that may be missing has to be harmless
+ * however it fails, as `recheck` is.
  */
 export const lacksTool = (err: unknown): boolean =>
-  /unknown tool|no tool "[^"]*" on a server named/i.test(String(err));
+  /unknown tool/i.test(String(err));
 
 /**
  * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude
@@ -6886,8 +6886,9 @@ async function comeBack($: Host): Promise<void> {
 const BACK = "come_back";
 let returning = false;
 /**
- * Whether leaving asked already, in place of the next turn's end, so a left window costs at most one
- * call a turn.
+ * Whether leaving asked already in the turn that's running, in place of that turn's end, so a left
+ * window costs at most one call a turn. Left between turns, the next turn's end still asks: it may be
+ * hours later, and what held the agent gone by then.
  */
 let askedOnLeaving = false;
 
@@ -7055,13 +7056,13 @@ export function register(on: On): void {
     if (courier === undefined) {
       const c = new Courier(port($));
       courier = c;
-      // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
       c.onDeaf = (line) => {
         waitingLine = line;
         $.ui.invalidate("ui.render");
       };
+      // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
       c.onLeft = () => {
-        askedOnLeaving = true;
+        askedOnLeaving = turning;
         void returnIfFree($);
       };
       const start = await startHere($).catch(() => undefined);

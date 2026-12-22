@@ -6,12 +6,15 @@
 // token and an agent are refused.
 import { actsAsPerson } from "@githost/lib/claims";
 import * as Audit from "@githost/lib/audit";
+import { noCodespaceWords } from "@githost/lib/held-words";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import { reservedAgentName, validAgentName } from "../account/names.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
+import * as InCodespaces from "../place/in-codespaces.ts";
 import * as PlaceOps from "../place/place-ops.ts";
+import * as RunnerOps from "../runner/runner-ops.ts";
 import { signInRequired } from "../route-guard.ts";
 import * as Proposal from "./proposal.ts";
 import * as ProposalSql from "./proposal-sql.ts";
@@ -334,6 +337,36 @@ function change(
 }
 
 /**
+ * Whether the lead has somewhere to run, asked before anything is made: its first session is the start's last step, and
+ * a place refused there leaves a repository, an issue and a lead with nowhere to work. A place that would only have the
+ * session wait is fine. An organization's computers are its own object's to judge, as the lead is made.
+ */
+function requireSomewhere(
+  access: Account.ContextAccess,
+  { place, repository }: Proposal.Plan,
+): void {
+  const { context } = access;
+  const { accountId } = context.entity;
+  if (repository.ownerId !== accountId) {
+    if (place.place === "codespaces")
+      throw invalid(
+        "Codespaces are a person's own, and an organization's agents don't run in them. Choose where else it runs",
+      );
+    return;
+  }
+  PlaceOps.requirePlaceable(access, place, accountId);
+  if (place.place !== "codespaces") return;
+  // As the lead's own first start would be sent (runner-ops.ts pickCodespace).
+  const to = InCodespaces.standing(RunnerOps.codespacesOf(context));
+  if (to.state === "none" || to.state === "not-standing-by")
+    throw new HttpError({
+      status: 422,
+      type: "no-codespace",
+      message: noCodespaceWords(to.state === "none" ? null : to.at.displayName),
+    });
+}
+
+/**
  * PUT /proposals/:id/plan: the press, and pressing again. The first freezes the plan. A later one may
  * change what hasn't been made yet, such as a name that was taken. It queues the steps, in the transaction that
  * keeps the plan; one whose steps are going already, or are done, is answered as it is.
@@ -388,6 +421,7 @@ function press(
           "This start has already made " + what + ", so that can't change here",
         );
     }
+    if (p.made.agentId === undefined) requireSomewhere(access, plan);
     const started = ProposalSql.press(
       context.sql,
       accountId,
