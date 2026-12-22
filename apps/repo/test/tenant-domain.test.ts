@@ -8225,7 +8225,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     expect(await asks(A.stranger)).toEqual(["0", "0"]);
     expect(await asks(A.person)).toEqual(["1"]);
     // Nobody answered the agent's: it runs out, and stops asking.
-    await drainOrg(true);
+    for (let i = 0; i < 4; i += 1) await drainOrg(true);
     expect(await asks(A.person)).toEqual(["0"]);
   });
 
