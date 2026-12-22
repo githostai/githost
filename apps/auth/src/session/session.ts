@@ -444,7 +444,7 @@ interface SessionStartBody {
 }
 
 /**
- * What an agent may start agents on, from its grant (#236): model names matched exactly, and the most
+ * What an agent may start agents on (#236): model names matched exactly, and the most
  * effort; null in either: any.
  */
 interface SessionModelLimit {
@@ -524,13 +524,6 @@ interface SessionReach {
   readonly creatorId: number | null;
   /** Its chain, creator first. */
   readonly chain: readonly number[];
-  /** What its grant keeps its work to, whatever its role somewhere; null: no grant limits it. */
-  readonly grant: {
-    /** Repository ids, every one it reaches, or an organization's agent's: where it has a role, whatever its list. */
-    readonly repos: readonly number[] | "all" | "roles";
-    readonly refs: readonly string[] | null;
-    readonly paths: readonly string[] | null;
-  } | null;
   /** Its live session's state and goal, and whether it's on a person's own machine; null when none is live. */
   readonly session: {
     readonly state: SessionState;
@@ -638,13 +631,16 @@ interface SessionById extends SessionDetail {
   } | null;
 }
 
-/** A starting session held on its person, as a list of its sessions says it (session-ops' heldOf). */
+/**
+ * A starting session held on its person, or on its organization's computer, as a list of its sessions says
+ * it (session-ops' heldOf).
+ */
 interface SessionListHeld {
-  /** The person, by account id. */
+  /** The person, or the organization whose computer it is, by account id. */
   readonly person: number;
   readonly on: "codespace" | "computer";
   readonly reason: MachineAskReason;
-  /** Which codespace or computer: to that person alone, null to anyone else. */
+  /** Which codespace or computer: a person's to them alone, null to anyone else; an organization's to all. */
   readonly machine: {
     readonly name: string;
     readonly displayName: string;
@@ -1042,6 +1038,8 @@ type TranscriptCheck =
   | {
       readonly ok: true;
       readonly earlier?: boolean | undefined;
+      /** The pictures its agent looks at there may go too (githost/githost#764). */
+      readonly pictures?: boolean | undefined;
       readonly yes?: string | undefined;
     }
   | { readonly have: number }
@@ -1597,7 +1595,7 @@ const MAX_MACHINE_NAME = 200;
  * or asleep, since a session that can't run can't ask anything itself.
  */
 interface SessionMachineAsk {
-  /** The person, by account id. */
+  /** The person, or the organization whose computer it is, by account id. */
   readonly account: number;
   readonly on: "codespace" | "computer";
   readonly reason: MachineAskReason;

@@ -156,12 +156,10 @@ async function getDeliveries(
 ): Promise<Response> {
   const id = Webhooks.idOf(hookId);
   const deps = await depsOf(call, READ_METER);
-  const page = await Webhooks.listDeliveries(
-    deps,
-    whose,
-    id,
-    pageQueryOf(call.url, "cursor"),
-  );
+  const page = await Webhooks.listDeliveries(deps, whose, id, {
+    ...pageQueryOf(call.url, "cursor"),
+    status: call.url.searchParams.get("status") ?? undefined,
+  });
   return pageResponse(deps.origin, call.url, page, "cursor");
 }
 

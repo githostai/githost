@@ -10,6 +10,7 @@ import type { Excerpt } from "../../events/excerpt.ts";
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import type * as Directory from "../directory/directory.ts";
 import type * as Listing from "../listing/listing.ts";
+import type { Given } from "@githost/lib/agent-roles";
 import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
@@ -126,24 +127,25 @@ interface AccountRetiredEvent extends StreamEventBase {
 }
 
 /**
- * An agent's grant, whole, with its version: delivered to the agent's
- * home Tenant at the agent's construction (version 0) and on the same call as every change. Every
- * narrowing (a grant narrowed or revoked, an agent token revoked, the agent stopped) bumps the
- * version, so a seal with an older one is refused on the next request (401 grant-stale).
+ * Whether an agent may act, with its version: delivered to its home Tenant at its construction (version 0)
+ * and on the same call as every change. Everything that takes something away (an agent token revoked, the
+ * agent stopped, revoked or retired) bumps the version, so a seal with an older one is refused on the next
+ * request (401 grant-stale). What it may do where is its roles' to say.
  */
-interface AccountGrantEvent extends StreamEventBase {
-  readonly type: "account/grant";
+interface AccountStandingEvent extends StreamEventBase {
+  readonly type: "account/standing";
   /** The agent. */
   readonly accountId: number;
   readonly version: number;
   /**
-   * The limit its owner set; null: unrestricted. "unreadable" when the event's grant is off its
-   * shape or past a cap: its version is still kept, so the agent is refused (no-grant) rather than
-   * left with the older, wider grant (fail closed).
+   * "ended" while it's revoked or retired. "denied" when the event is off its shape: its version is still
+   * kept, so the agent is refused (no-grant) rather than left able to act (fail closed).
    */
-  readonly grant: Reach.AgentGrant | null | "unreadable";
-  /** The agent's stop, while one stands (auth's src/stop/). One off its shape makes the grant unreadable. */
+  readonly state: Reach.AgentState;
+  /** Its stop, while one stands (auth's src/stop/). */
   readonly stopped: Reach.AgentStop | null;
+  /** What it's given here as it's made, on its first alone; null: nothing. */
+  readonly given: Given | null;
 }
 
 /**
@@ -292,7 +294,7 @@ type AccountEvent =
   | AccountCapsEvent
   | AccountRevokedEvent
   | AccountRetiredEvent
-  | AccountGrantEvent;
+  | AccountStandingEvent;
 
 // A repository's facts (the Repo's stream; the types Tenant applies).
 
@@ -386,6 +388,8 @@ interface RepoFactsEvent extends StreamEventBase {
   readonly hasWiki?: boolean;
   /** Whether its issues are on, for its owner's lists. Absent as `archived` is. */
   readonly hasIssues?: boolean;
+  /** Whether it's a template, for its owner's lists. Absent as `archived` is. */
+  readonly isTemplate?: boolean;
 }
 
 /** Whether the default branch passes its checks, as it stands after a change. Each replaces the last. */
@@ -586,7 +590,7 @@ interface DeliverBody {
   /** In seq order, not necessarily contiguous: each past the Tenant's last ack is applied, the rest skipped. */
   readonly events: readonly StreamEvent[];
   /**
-   * An agent's newest grant, where a backlog keeps it out of `events`: what it takes away applies now,
+   * An agent's newest standing, where a backlog keeps it out of `events`: what it takes away applies now,
    * and the rest in its turn (ingest-ops.ts narrowAhead).
    */
   readonly ahead?: StreamEvent | undefined;
@@ -620,7 +624,7 @@ export type {
   AccountPlanEvent,
   AccountRevokedEvent,
   AccountRetiredEvent,
-  AccountGrantEvent,
+  AccountStandingEvent,
   RepoEvent,
   RepoCreatedEvent,
   RepoMadeEvent,

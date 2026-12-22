@@ -490,12 +490,6 @@ interface CredentialVerified {
   readonly rate: Rate.State | null;
   /** What a web session's row says of it; null for every other kind. */
   readonly viewer: CredentialViewer | null;
-  /**
-   * The permissions an agent's grant gives it, whichever credential it presents; absent for anyone else, and
-   * for an agent no grant limits. Beside the seal and never in it: it's for telling the agent what it may do
-   * (api's X-Githost-Token-Permissions). What decides is the grant itself, read at its home on each call.
-   */
-  readonly grantScopes?: Readonly<Record<string, "read" | "write">> | undefined;
 }
 
 /**
@@ -664,7 +658,7 @@ interface CredentialIssueBody extends CredentialTokenCreateBody {
   readonly origin: TokenOrigin | null;
 }
 
-/** An agent a token, or a connected app, made, issued a token for or changed the grant of, and when it first did. A type, so it is a row. */
+/** An agent a token, or a connected app, made or issued a token for, and when it first did. A type, so it is a row. */
 type CredentialTokenAgent = {
   readonly agentId: number;
   readonly at: number;
@@ -693,7 +687,7 @@ interface CredentialTokenLine {
   readonly tokens: readonly string[];
 }
 
-/** POST /tokens/:tokenId/agents: the agent the token made, issued a token for or changed the grant of. */
+/** POST /tokens/:tokenId/agents: the agent the token made or issued a token for. */
 /** The warnings before an agent's tokens run out: a week before, and the day before. */
 type CredentialEndingWarning = "week" | "day";
 
@@ -773,6 +767,11 @@ interface CredentialTokenAgentBody {
   readonly agentId: number;
 }
 
+/** POST /tokens/:tokenId/agents's answer: when the token ends, as it stands now; null: never. */
+interface CredentialTokenAgentAdded {
+  readonly endsAt: number | null;
+}
+
 /**
  * POST /tokens/:tokenId/runners's body (githost#549): the computer collecting its credential on a yes
  * said with this token, by its owner, its id and its name.
@@ -849,7 +848,7 @@ type CredentialBrowserVal = {
   readonly expiresAt: number;
   /** The agent's own token that made it, for a browser no session made; else null. */
   readonly token: string | null;
-  /** With `token`: the agent's grant version when the code was made, which its browser keeps. */
+  /** With `token`: the agent's version when the code was made, which its browser keeps. */
   readonly grantVersion: number | null;
 };
 
@@ -947,6 +946,7 @@ export type {
   CredentialTokenAgents as TokenAgents,
   CredentialTokenLine as TokenLine,
   CredentialApp as App,
+  CredentialTokenAgentAdded as TokenAgentAdded,
   CredentialTokenAgentBody as TokenAgentBody,
   CredentialMadeWithEnded as MadeWithEnded,
   CredentialMadeWithBody as MadeWithBody,

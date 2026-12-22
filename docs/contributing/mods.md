@@ -19,7 +19,7 @@ order: 16
 
 ## What happens
 
-**On a push,** `pre-receive` hooks run before the branch moves, while the person pushing waits. The hooks already on the default branch judge the push, never the ones it brings.
+**On a push,** `pre-receive` hooks run before the branch moves, while the person pushing waits. The hooks already on the default branch judge the push, never the ones it brings. In a private or internal repository they don't judge work saved under `ended/`: it's kept there so it isn't lost, and a branch or merge made from it is judged as any other. In a public one they do, since anyone can read a save.
 
 **After anything else,** the write that changed something queues a message in the same transaction, if a hook could hear it:
 

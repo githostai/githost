@@ -5,7 +5,7 @@
 //   pull        or, where the default branch takes changes only by pull request, opened as one (1)
 //   merged      then read now and then until somebody merges it: a start never does (1)
 //   issue       their words, as they said them (whom they name 1, the issue 1)
-//   lead        the agent, its budget, grant and place, at the repository's owner (1)
+//   lead        the agent, its budget and place, at the repository's owner (1)
 //   role        the lead's, on the repository (1)
 //   session     its first, at the lead (1)
 //
@@ -17,7 +17,7 @@
 // - the repository: RepoService answers the one the same press made, by the act in its audit log;
 // - the files: each only where none is, and the same commit again is answered as made;
 // - the issue: the Repo answers the one with the same words by the same person since the step was first asked;
-// - the lead: its owner's object answers the one with the same maker, grant and budget since then;
+// - the lead: its owner's object answers the one with the same maker, role and budget since then;
 // - its role and place are puts, and its session is kept at the lead by this start's id.
 //
 // A refusal stops the start, with why, for its person to put right and press again. Anything else is tried
@@ -528,7 +528,7 @@ async function openIssue(
   return issue.number;
 }
 
-/** The lead, with its budget, its grant and where it runs. */
+/** The lead, with its budget, its role and where it runs. */
 async function makeLead(
   context: Account.Context,
   going: Going,

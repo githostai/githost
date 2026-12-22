@@ -7,7 +7,7 @@
 
 //
 // A route a principal calls may be acting for an agent, so its bound counts one read of the agent's
-// grant version at its home Tenant (`GET /reach/grants/:accountId`; 401
+// grant version at its home Tenant (`GET /reach/standings/:accountId`; 401
 // grant-stale on an older seal). A Tenant that is the agent's home reads its own row instead.
 //
 // A route that changes who may do what also tells up to TOLD_AT_ONCE repositories to forget the
@@ -140,7 +140,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, service(["auth"], "list")],
     subrequests: 1,
     summary:
-      "Repositories in GitHub's orders (?sort=name|created|updated|pushed&direction=&ownerId=&privacy=public|private&fork=true|false&cursor=&limit=, ≤100), by a keyset on (key, repoId): what a principal reaches by the one rule, within an agent's grant and the token, each with the reader's role; public ones signed out; all of them for Account acting for an id.",
+      "Repositories in GitHub's orders (?sort=name|created|updated|pushed&direction=&ownerId=&privacy=public|private&fork=true|false&template=true&cursor=&limit=, ≤100), by a keyset on (key, repoId): what a principal reaches by the one rule, within an agent's grant and the token, each with the reader's role; public ones signed out; all of them for Account acting for an id.",
     rows: { read: 30, written: 0 },
   },
   {
@@ -260,7 +260,7 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 1,
     summary:
-      "{role, epoch} for ?repoId=&accountId=&chain= (≤8 ids): the lowest role over the principal and each link, with an agent's grant and its version (one read at its home Tenant, &homeId=, when that isn't this one). 400 chain-too-long; 403 no-grant for an agent whose home holds none.",
+      "{role, epoch} for ?repoId=&accountId=&chain= (≤8 ids): the lowest role over the principal and each link, with an agent's standing and its version (one read at its home Tenant, &homeId=, when that isn't this one). 400 chain-too-long; 403 no-grant for an agent whose home holds none.",
     // The role reads the same however many teams the person is on (removals-paged.test.ts). Listing
     // their teams, for branch protection and code owners, reads a row each, two while a deleted team's
     // rows are going, to teamsOf's 100: 16 read on one team, 55 on 40.
@@ -283,11 +283,11 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
-    path: "/reach/grants/:accountId",
+    path: "/reach/standings/:accountId",
     accepts: [service(["repo"], "authorize"), service(["auth"], "replication")],
     subrequests: 0,
     summary:
-      "An agent homed here: its grant and the grant's version, so a Domain acting for it refuses an older seal (401 grant-stale) and applies the grant. 404 for any other account, and for an agent whose grant hasn't arrived (the caller refuses it: fail closed). The agent's own account reads the version held here as it starts its stream over.",
+      "An agent homed here: its standing and version, so a Domain acting for it refuses an older seal (401 grant-stale). 404 for any other account, and for an agent whose grant hasn't arrived (the caller refuses it: fail closed). The agent's own account reads the version held here as it starts its stream over.",
     rows: { read: 20, written: 0 },
   },
   {
@@ -297,8 +297,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize")],
     subrequests: 1,
     summary:
-      "May an agent use a repository's keys now: ?repoId=&accountId=&homeId= to Reach.KeyStanding. Its grant and every agent's above it, at its home (1 when that isn't this one), then everyone's role here.",
-    // Measured 17 read at 5 and 120 of everything, the agent homed here: its grant and its chain's,
+      "May an agent use a repository's keys now: ?repoId=&accountId=&homeId= to Reach.KeyStanding. Whether it and every agent above it may act, at its home (1 when that isn't this one), then everyone's role here.",
+    // Measured 17 read at 5 and 120 of everything, the agent homed here: its standing and its chain's,
     // then its role over the chain. None grows with what the Tenant holds.
     rows: { read: 25, written: 0 },
   },
@@ -309,8 +309,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:
-      "key-standing's half at the agent's home: Reach.KeyGrant. An agent not homed here, or stopped, or with no grant or chain kept, may not.",
-    // Measured 7 read at 5 and 120 of everything: the agent, its chain and each agent's grant in it (≤8).
+      "key-standing's half at the agent's home: Reach.KeyGrant. An agent not homed here, or stopped, or with no standing or chain kept, may not.",
+    // Measured 7 read at 5 and 120 of everything: the agent, its chain and each agent's standing in it (≤8).
     rows: { read: 20, written: 0 },
   },
   {
@@ -463,7 +463,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 4 + TOLD_AT_ONCE,
     summary:
-      "Change a member's role, or invite an account that isn't one (pending until it accepts; an org owner). An agent the org or the caller owns joins at once, as a member only: its owner is read from the directory when it isn't known here (≤1). An owner's demotion asks the directory whether another owner can act (1), and clears the member's source at their home in the request (1). Refuses last-owner (none of the others can act: their accounts are revoked) and not-a-user.",
+      "Change a member's role, or invite an account that isn't one (pending until it accepts; an org owner). An agent of the org's or of a member's joins at once, as a member only, and its person is told where somebody else did it: its owner is read from the directory when it isn't known here (≤1); 422 not-a-member where they aren't one. An owner's demotion asks the directory whether another owner can act (1), and clears the member's source at their home in the request (1). Refuses last-owner (none of the others can act: their accounts are revoked) and not-a-user.",
     // Measured 41 read and 19 written changing a role, at 5 and 120 of everything. Inviting an account
     // counts the live invitations through invitations_live, as POST /reach/invitations does: 271 read
     // with 240 live, and 1,000 at most.
@@ -492,7 +492,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Remove a member (an org owner, or the member leaving), their places on teams and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
+      "Remove a member (an org owner, the member leaving, or an agent's person), their places on teams and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
     // A person's places on teams and their rows go after, from the queue (reach/withdrawn), refused by the
     // mark of their leaving meanwhile. Measured 66 read and 21 written for a member on no team, 51 and 21
     // for one on every team, at 5 and 120 of everything alike, and 61 and 18 for an agent, on no team
@@ -822,7 +822,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory twice, once for them all: the agent's home, and its path.
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
-      "{repos ≤100, role, agentId, making} on the seal of the person making the agent: each repository here that its grant names, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing; making true tells the agent nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}], open: [the public ones]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
+      "{repos ≤100 or \"all\", role, agentId, making} on the seal of the agent's person, or of an owner of its organization: each repository here, or \"all\" of this owner's as PUT /reach/agents/:accountId/all gives it, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
     // Rows: 61 R / 24 W for one, 5,110 R / 2,103 W for a hundred (reach-rows.test.ts), and a quarter more.
     rows: {
       read: 30,
@@ -857,12 +857,16 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "PUT",
     path: "/reach/access/:repoId/:accountId",
-    accepts: [principal, service(["auth"], "program")],
-    // The directory twice: an agent's home, and its path where this Tenant doesn't hold its tree; then
-    // its home, for its grant.
-    subrequests: 3 + TOLD_AT_ONCE,
+    // mcp's set_access: an agent gives or takes what one below it may do. auth's: a program's start gives its lead write.
+    accepts: [
+      principal,
+      service(["mcp"], "access"),
+      service(["auth"], "program"),
+    ],
+    // The directory twice: an agent's home, and its path where this Tenant doesn't hold its tree.
+    subrequests: 2 + TOLD_AT_ONCE,
     summary:
-      "A direct grant (a repository admin): an agent, an org member, or a change to a person's grant; a person new to it is invited instead (422). An agent whose grant doesn't name the repository, or gives an organization's own agent less, is refused too (422 `outside-grant`, `above-grant`). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there. Or a program's start, for its person, who owns this account or organization: write, for its own agent alone, `cause` the press.",
+      "A direct grant (a repository admin): an agent, an org member, an agent below the caller's own, at most at the caller's own role (githost#734), or a change to a person's grant; a person new to it is invited instead (422). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent that reaches nothing past it and who isn't an admin there. Or a program's start, for its person, who owns this account or organization: write, for its own agent alone, `cause` the press.",
     // Measured 50 read and 18 written giving an organization's agent a repository, 56 and 19 changing a
     // person's grant, at 5 and 120 of everything; the system suites' costliest was 55 and 33 whole
     // (2026-12-19): an agent's role is judged on its makers and its person, and kept with its path.
@@ -894,7 +898,8 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "DELETE",
     path: "/reach/access/:repoId/:accountId",
-    accepts: [principal],
+    // mcp's set_access: an agent gives or takes what one below it may do.
+    accepts: [principal, service(["mcp"], "access")],
     // The directory once for an agent's path where neither its row nor this Tenant holds it.
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
@@ -915,6 +920,17 @@ const TENANT_ROUTES: readonly Route[] = [
     // About 29 read and 13 written a repository (one of them the mark clock, for each row's time),
     // and the last page reads each row its maker has. Measured 807 for a page of 25.
     rows: { read: 850, written: 400 },
+  },
+  {
+    aspect: "reach",
+    method: "POST",
+    path: "/reach/agents/:accountId/within",
+    accepts: [service(["auth"], "reach")],
+    subrequests: 0,
+    summary:
+      "At an agent's home, before a token that manages its organization's agents is given the agent's own: {scopes, repos} to {within}, whether every role the agent holds is one that token could give, and none is at another owner's.",
+    // One statement that stops at the first past it, over its rows here; at most every one.
+    rows: { read: 700, written: 0 },
   },
   {
     aspect: "reach",
@@ -968,7 +984,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:
-      "Whom a run held for approval tells (?repoId=&except=): the people who administer the repository, by id, at most 20, never an organization or an agent, nor `except` (whose change it is).",
+      "Whom a run held for approval tells (?repoId=&except=&owner=): the people who administer the repository, by id, at most 20, never an organization or an agent, nor `except` (whose change it is). And whom a deleted private fork tells of itself: `owner` is its owner then, since a deleted repository isn't listed here.",
     // Five sources of at most 20 each (reach-sql.ts administrators), the repository's row and its owner's.
     rows: { read: 120, written: 0 },
   },
@@ -1359,7 +1375,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary: "Delete one and its deliveries (an owner in person). 204.",
-    rows: { read: KEEP_DELIVERIES + 60, written: KEEP_DELIVERIES + 30 },
+    rows: { read: 2 * KEEP_DELIVERIES + 60, written: 2 * KEEP_DELIVERIES + 30 },
   },
   {
     aspect: "org-hooks",
@@ -1377,7 +1393,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "A page of its deliveries, newest first (an owner): ?limit and ?cursor. Repo.Page of Webhooks.DeliverySummary, each with its repository.",
+      "A page of its deliveries, newest first (an owner): ?limit, ?cursor and ?status (success or failure). Repo.Page of Webhooks.DeliverySummary, each with its repository.",
     rows: { read: 120, written: 0 },
   },
   {
@@ -1418,7 +1434,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "For the delivery consumer: record what a delivery saw (Webhooks.DeliveryResult). 201 with its id, or 204 when the hook has gone.",
-    rows: { read: 52, written: 7 },
+    rows: { read: 80, written: 7 },
   },
   // blocks (GitHub's /user/blocks and /orgs/{org}/blocks, githost#363): the account itself, or the org's owners
   {
@@ -1864,7 +1880,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted. An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
+      "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted; `every`, an agent's role on every repository of the home's, new ones included (null: none). An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
     rows: { read: 20, written: 0 },
   },
   {

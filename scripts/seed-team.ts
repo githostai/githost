@@ -43,7 +43,7 @@ const ORG = "harbor";
 const HOST = `${ORG}/host`;
 const PROGRAM = `${ORG}/program`;
 const TRIALS = `${ORG}/trials`;
-/** Not in any agent's grant: only mara reads it. */
+/** No agent has a role there: only mara reads it. */
 const BOOKS = `${ORG}/books`;
 const REPOS = [HOST, PROGRAM, TRIALS];
 /** Five messages and their answers in one morning, one to an agent eight deep (below). */
@@ -1085,14 +1085,9 @@ const statusAt = (name: string) => {
 // The agents, top down.
 TEAM.forEach((m, i) =>
   at(1400 - i * 12, `make ${m.name}`, async () => {
-    const grant: J = {
-      permissions: {
-        contents: "write",
-        issues: "write",
-        pull_requests: "write",
-        checks: "write",
-      },
+    const given: J = {
       repositories: REPOS,
+      role: "write",
       ...(m.budget > 0
         ? { budget_usd: m.budget * (settles(m) ? MADE_WITH : 1) }
         : {}),
@@ -1102,12 +1097,12 @@ TEAM.forEach((m, i) =>
         ? await call("POST", `/api/v3/orgs/${ORG}/agents`, maraToken, {
             name: m.name,
             display_name: m.display,
-            grant,
+            ...given,
           })
         : await call("POST", "/api/v3/user/agents", tok(m.by), {
             name: m.name,
             display_name: m.display,
-            grant,
+            ...given,
           });
     const name = typeof made.login === "string" ? made.login : login(m.name);
     agentIds.set(name, idOf(made));
@@ -1874,15 +1869,9 @@ const makeCrewmate = async (
       : ["/api/v3/user/agents", tok(by)];
   const made = await call("POST", path, token, {
     name,
-    grant: {
-      permissions: {
-        contents: "write",
-        issues: "write",
-        pull_requests: "write",
-      },
-      repositories: REPOS,
-      budget_usd: budget,
-    },
+    repositories: REPOS,
+    role: "write",
+    budget_usd: budget,
     may_start: leads,
   });
   const full = typeof made.login === "string" ? made.login : login(name);
@@ -2347,6 +2336,16 @@ function held(): void {
       runner: hers,
     });
   });
+  // And one on the organization's laptop, which is off too: it waits for that, and for nobody (githost#763).
+  at(12, "make reef-build", () => makeCrewmate("reef-build", P, 6, false));
+  at(11, "start reef-build on the organization's laptop, off", async () => {
+    await call(
+      "POST",
+      `/api/v3/users/${login("reef-build")}/sessions`,
+      maraToken,
+      { runner: out.laptop },
+    );
+  });
 }
 if (MORNING) held();
 
@@ -2474,7 +2473,7 @@ at(6, "runner-cloud asks mara", async () => {
   }
 });
 
-// The other repositories the statuses name. harbor/books is outside every agent's grant, so a status that names its
+// The other repositories the statuses name. No agent has a role in harbor/books, so a status that names its
 // issue names something most readers can't see.
 at(1100, "issues in harbor/program and harbor/books", async () => {
   for (const title of [
@@ -2643,7 +2642,7 @@ for (let n = 0; n < trialCount; n++) {
         body: `A fresh agent's trial run: ${on}. Scratch; nothing here is meant to merge.`,
       },
     )) as J & { head: { sha: string } };
-    // lead runs the checks: an idle agent's grant has none.
+    // lead runs the checks: an idle agent runs none.
     if (n % 5 === 4)
       await checkRun(
         TRIALS,

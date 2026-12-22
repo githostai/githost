@@ -212,7 +212,7 @@ function deleteWebSession(access: Account.ContextAccess, id: string): Response {
 /**
  * DELETE /credentials: a person's every token, session and connected app ends; the account stays.
  * The person themselves (signing out everywhere) or a site administrator (whose own Account says so,
- * 1). An agent's tokens end at /tokens, each one narrowing its grant.
+ * 1). An agent's tokens end at /tokens, each one within its roles.
  */
 async function deleteCredentials(
   access: Account.ContextAccess,
@@ -314,13 +314,13 @@ async function postTokens(
     now,
   );
   if (body.full) throw CredentialOps.fullIsMadeInASession();
-  await recordGiven(access);
+  const end = await recordGiven(access);
   return AccountOps.json(
     await CredentialOps.createToken(
       access.context,
       body,
       now,
-      CredentialOps.giverOf(access),
+      CredentialOps.giverOf(access, end),
       false,
     ),
     201,
@@ -330,9 +330,12 @@ async function postTokens(
 /**
  * Record at the caller's Account (1) that the token they're on gives this agent one, before it's given,
  * so they find it once they revoke theirs (GET /tokens/:tokenId/agents, and the revoke's audit entry).
- * Nothing for an agent's own, which its account's line has, nor for a caller on no token.
+ * Nothing for an agent's own, which its account's line has, nor for a caller on no token. Answers when
+ * their token ends, as it stands there now (giverOf's `asked`); null: never, or nothing was recorded.
  */
-async function recordGiven(access: Account.ContextAccess): Promise<void> {
+async function recordGiven(
+  access: Account.ContextAccess,
+): Promise<number | null> {
   const principal = AccountOps.principalOf(access);
   const tokenId = AgentsOps.tokenUsed(access);
   if (
@@ -341,8 +344,8 @@ async function recordGiven(access: Account.ContextAccess): Promise<void> {
     tokenId === null ||
     AccountOps.isSelf(access)
   )
-    return;
-  await AgentsOps.recordTokenAgent(
+    return null;
+  return await AgentsOps.recordTokenAgent(
     access,
     principal.id,
     tokenId,
@@ -383,7 +386,7 @@ async function deleteToken(
       AuditActs.actorOf(access),
     )
   )
-    await AgentsOps.deliverGrantChange(access, "The token is revoked");
+    await AgentsOps.deliverStanding(access, "The token is revoked");
   return new Response(null, { status: 204 });
 }
 
@@ -416,7 +419,7 @@ async function postLeaked(
     Date.now(),
   );
   if (grantChanged)
-    await AgentsOps.deliverGrantChange(access, "The leaked token is revoked");
+    await AgentsOps.deliverStanding(access, "The leaked token is revoked");
   return AccountOps.json({ revoked, unknown, computers });
 }
 
@@ -426,7 +429,7 @@ async function postLeaked(
  * they made here by `at` end. At the top of its chain, a former owner still runs it as any member does,
  * so nothing changes here; when they left, the organization stops it too, and its session with it
  * (SessionOps.stopCreatorLeft). A demotion's end a page at a time: {more: true} while there may be
- * others. Its grant version goes up and reaches its home Tenant (1) when either
+ * others. Its version goes up and reaches its home Tenant (1) when either
  * changed anything.
  */
 async function postTokensMadeBy(
@@ -454,7 +457,7 @@ async function postTokensMadeBy(
       () => SessionOps.stopCreatorLeft(access.context, memberId, now),
     );
   if (bumped || stopped)
-    await AgentsOps.deliverGrantChange(
+    await AgentsOps.deliverStanding(
       access,
       stopped
         ? "The person it worked for left the organization"
@@ -592,7 +595,8 @@ async function postTokenRunner(
 
 /**
  * POST /tokens/:tokenId/agents `{agentId}`: auth recording, for this account, an agent its token is
- * about to be issued a token for (`S(auth, tree)`). A repeat changes nothing; 401 once the token has ended.
+ * about to be issued a token for (`S(auth, tree)`), answering when the token ends, as it stands now: what
+ * it gives ends by then. A repeat changes nothing; 401 once the token has ended.
  */
 async function postTokenAgent(
   access: Account.ContextAccess,
@@ -613,10 +617,9 @@ async function postTokenAgent(
     throw invalid("agentId: an account id");
   const now = Date.now();
   // Its seal outlasts its revoke by up to a minute: it gives nothing in that time.
-  if (CredentialOps.isEnded(context, tokenId, now))
-    throw CredentialOps.badCredentials();
+  const endsAt = CredentialOps.endToGive(context, tokenId, now);
   CredentialSql.insertTokenAgent(context.sql, tokenId, agentId, now);
-  return new Response(null, { status: 204 });
+  return AccountOps.json({ endsAt } satisfies Credential.TokenAgentAdded);
 }
 
 const isTime = (value: unknown): value is number =>
@@ -772,7 +775,7 @@ async function postTokensMadeWith(
 
 /** A rotation's grant change that its home didn't take: queued already; logged, not answered. */
 function logUndelivered(error: unknown): void {
-  console.error("token rotated; its grant change is queued", error);
+  console.error("token rotated; its change is queued", error);
 }
 
 /** Whether the credential asking is the token `tokenId` of this account itself. */
@@ -789,7 +792,7 @@ function isItself(access: Account.ContextAccess, tokenId: string): boolean {
  * PATCH /tokens/:tokenId (githost#548): a live personal token's name, limits or an earlier end. Asked
  * as making one is (the account itself, its person owner, an owner of its organization or an
  * administrator, on a full credential; a person's by them), or by the token itself, which may only
- * narrow, rename itself or end sooner (403 for more). An agent's: its grant version goes up and
+ * narrow, rename itself or end sooner (403 for more). An agent's: its version goes up and
  * reaches its home Tenant before this answers.
  */
 async function patchToken(
@@ -822,8 +825,7 @@ async function patchToken(
     AuditActs.actorOf(access),
     itself,
   );
-  if (bumped)
-    await AgentsOps.deliverGrantChange(access, "The token is changed");
+  if (bumped) await AgentsOps.deliverStanding(access, "The token is changed");
   return AccountOps.json(view);
 }
 
@@ -858,18 +860,18 @@ async function postTokenRotate(
       message:
         "A token can't renew itself to a new end: renew it signed in, or with another full-access token",
     });
-  await recordGiven(access);
+  const end = await recordGiven(access);
   const { rotated, bumped } = await CredentialOps.rotateToken(
     access.context,
     tokenId,
     now,
-    CredentialOps.giverOf(access),
+    CredentialOps.giverOf(access, end),
     AccountOps.isSelf(access),
     expires,
   );
   // The new token is shown either way: a 503 here would lose it, and the old one is already over.
   if (bumped)
-    await AgentsOps.deliverGrantChange(access, "The token is rotated").catch(
+    await AgentsOps.deliverStanding(access, "The token is rotated").catch(
       logUndelivered,
     );
   return AccountOps.json(rotated, 201);

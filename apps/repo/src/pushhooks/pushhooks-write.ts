@@ -63,8 +63,9 @@ function writeJudged(
   ref: string,
   defaultRef: string,
   paths: readonly string[] | null,
+  isPublic: boolean,
 ): boolean {
-  if (!PushHooksJudge.judged(ref)) return false;
+  if (!PushHooksJudge.judged(ref, isPublic)) return false;
   if (
     ref === defaultRef &&
     (paths === null ||
@@ -122,7 +123,11 @@ async function judgeWrite(
   const now = Date.now();
   const reg = PushHooksSql.selectRegistration(context.sql);
   const defaultRef = "refs/heads/" + context.entity.defaultBranch;
-  if (w.given == null && !writeJudged(reg, w.ref, defaultRef, w.paths ?? null))
+  const isPublic = context.entity.visibility === "public";
+  if (
+    w.given == null &&
+    !writeJudged(reg, w.ref, defaultRef, w.paths ?? null, isPublic)
+  )
     return { verdict: null };
   const failed = (why: string): WriteJudged => ({
     refused: `githost refused ${w.ref}:\n  the hooks couldn't read this change (${why}); try again`,
@@ -145,6 +150,7 @@ async function judgeWrite(
     pusher: { name: agent, kind: subject.kind === "agent" ? "agent" : "user" },
     admin: w.admin,
     skip: false,
+    isPublic,
     registering: PushHooksSql.selectRegistering(context.sql, now),
   });
   if (!new Map(verdict.refused).has(w.ref)) return { verdict };

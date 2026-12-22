@@ -249,7 +249,7 @@ an issue, `"issues.labeled"` that one.
   it saying which hook started it, what happened, and who did it. If that came in a push, it says the person brought it, not wrote it, since a commit's author line can name
   anyone. A hook starts at most one agent each time it runs. githost starts it only when all of these
   hold:
-  - whoever set the hook off can push here: someone whose role lets them write, on a token or grant
+  - whoever set the hook off can push here: someone whose role lets them write, on a token
     without `contents: write`, is heard by every hook, but sets off no start;
   - whoever put `register.ts` in place could start the agent by hand, with the credential they put it in place
     with: signed in, an agent's session, or a full-access token;
@@ -276,8 +276,8 @@ an issue, `"issues.labeled"` that one.
   the repository.
 
   So make the agent without starting it: **New agent** under **Settings › Agents**, or
-  `POST /api/v3/user/agents` ([Agents](agents.md#create-an-agent)) with `"budget_usd"` in its
-  grant (or [later](agents.md#budgets), `POST /api/v3/users/<agent>/budget`).
+  `POST /api/v3/user/agents` ([Agents](agents.md#create-an-agent)) with `"budget_usd"`
+  (or [later](agents.md#budgets), `POST /api/v3/users/<agent>/budget`).
   `start_agent` (the MCP tool) both makes an agent and starts it, and the mod's start is then
   refused while that session lives.
 
@@ -520,7 +520,7 @@ Each comment and notice names them, and so does each run.
 
 - **Landing it is what approves it.** It doesn't matter who wrote the file, or whose pull request it
   came in: until someone who can write here merges it, nothing in it runs. So read it first, as you would
-  a change to a workflow. A token or an agent's grant needs `workflows: write` to push or merge one.
+  a change to a workflow. A fine-grained token needs `workflows: write` to push or merge one.
 - **Its hooks go on when they lose access here,** and so do its comments and notices, since they're the
   repository's own, as a workflow goes on when whoever added it leaves. Only the starts stop. To stop a
   mod, take it out of `register.ts`; to stop what it writes, leave that out of `permissions`.
@@ -637,7 +637,7 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **Whether it calls addresses outside githost.** If any mod does, the top of the page says that mods here may send
   what they see to any public https address.
 - **A run still waiting or running,** with when it was set off.
-- **A run that stopped partway,** however old, since githost won't run it again and someone may need to finish its work.
+- **A run that stopped partway,** however old, and on what, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
 
 If you can write in the repository, the page also lists [the secrets its mods may send](#send-a-secret), each with
@@ -649,17 +649,23 @@ stays, and only an administrator can let the mods send it again.
 Every change to a branch, however it arrives, is judged as a `git push` of it would be: the same
 hooks, the same limits, recorded the same way.
 
-| How the branch moves                                                                                               | How a refusal reaches you                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `git push`                                                                                                         | git's `remote:` lines, and the ref rejected                                                                                                         |
-| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web   | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
-| A pull request merged through the API, GraphQL or the web                                                          | 422 with the lines; nothing merges                                                                                                                  |
-| Auto-merge                                                                                                         | once on the pull request's timeline (`auto_merge_refused`, with the lines); it stays on and tries again when the head, the base or the rules change |
-| The merge queue                                                                                                    | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
-| A suggestion applied to a pull request, a branch deleted through the API, a fork's branch synced from its upstream | 422 with the lines                                                                                                                                  |
+The one exception is work githost saves under `ended/`, such as what an agent hadn't pushed when it
+stopped. In a private or internal repository it's kept whatever the hooks say, so nobody loses work to a
+rule about what a branch may hold. A branch or a merge made from it is judged in full. In a public repository
+the hooks judge it like any branch, because anyone can read it. Everywhere, a githost token in it is
+refused as in any push, unless push protection is off.
+
+| How the branch moves                                                                                                                        | How a refusal reaches you                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git push`                                                                                                                                  | git's `remote:` lines, and the ref rejected                                                                                                         |
+| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web                            | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
+| A pull request merged through the API, GraphQL or the web                                                                                   | 422 with the lines; nothing merges                                                                                                                  |
+| Auto-merge                                                                                                                                  | once on the pull request's timeline (`auto_merge_refused`, with the lines); it stays on and tries again when the head, the base or the rules change |
+| The merge queue                                                                                                                             | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
+| A branch made, moved, deleted or restored through the API, a suggestion applied to a pull request, a fork's branch synced from its upstream | 422 with the lines                                                                                                                                  |
 
 A pull request opened by pushing to `refs/for/…` is judged when it merges. One that changes the hooks
-goes through the merge queue like any other, and its hooks are registered when it merges. Imports, a new fork's first copy, restores and tags aren't judged.
+goes through the merge queue like any other, and its hooks are registered when it merges. Imports, a new fork's first copy and tags aren't judged.
 
 ## An example: keep a folder's files
 
@@ -756,7 +762,7 @@ suggestion applied or a fork's sync.
 - **Protecting the branch is the sure way to hold a rule.** On an unprotected branch, a mod binds only
   people who leave it alone, unless it also refuses changes to itself. [Protection](access.md#protect-a-branch)
   that asks for a pull request and a review asks it of `register.ts` too.
-- **A [path grant](../api/auth.md#path-grants) still holds.** A writer limited to some folders
+- **A [path limit](../api/auth.md#path-limits) still holds.** A writer limited to some folders
   changes the hooks only if those folders take in `.githost/`.
 - **A CI job can't change `register.ts`,** on any branch, as it can't change a workflow: its token would
   leave behind code that outlives the run.

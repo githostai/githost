@@ -59,7 +59,7 @@ type AuditWhy =
   | "withdrawn-above"
   /** What an agent another agent made was given of its maker's roles, at its making (docs/contributing/access.md). */
   | "made-by-agent"
-  /** The rows an organization's agent's grant names, as it was made or its grant replaced. */
+  /** The roles an organization's agent was made with. Older entries: those its grant named, as that changed. */
   | "granted"
   | "repository-purged"
   | "repository-transferred"
@@ -69,6 +69,8 @@ type AuditWhy =
   | "codespace-kept"
   /** A wiki following the repository it belongs to, whose own log says who changed it. */
   | "with-repository"
+  /** A private fork, deleted, brought back or purged with the repository it was forked from (githost#628). */
+  | "with-parent"
   | "key-deleted"
   /** An agent whose maker was shut out, and is gone. */
   | "maker-shut-out"

@@ -2,6 +2,7 @@
 // One function per route in routes.ts, each one subrequest. The caller passes the credential the
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
+import type { Given } from "@githost/lib/agent-roles";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
@@ -23,7 +24,7 @@ async function resolveAgent(
   return response.json<Agents.Key>();
 }
 
-/** `GET /tree`: the agent's place in its tree; its grant and narrowings only for the near. */
+/** `GET /tree`: the agent's place in its tree. */
 async function getTree(
   access: Client.AccountAccess,
   ref: Account.Ref,
@@ -32,75 +33,50 @@ async function getTree(
   return response.json<Agents.Tree>();
 }
 
-/** `GET /grant`: the agent's grant and its version, and what it covers (AgentsOps.coverOf). */
-async function getGrant(
+/** `GET /starts`: whether the agent may start agents, and on which models and effort. */
+async function getStarts(
   access: Client.AccountAccess,
   ref: Account.Ref,
-): Promise<Agents.GrantAnswer> {
-  const response = await Client.callAccount(access, ref, "GET", "/grant", null);
-  return response.json<Agents.GrantAnswer>();
-}
-
-/** `PUT /grant`: set the agent's grant, wider or narrower, on the version read (409 `grant-changed`); answers once its home Tenant has the new version. */
-async function setGrant(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-  body: Agents.GrantBody,
-): Promise<Agents.GrantView> {
-  const response = await Client.callAccount(access, ref, "PUT", "/grant", {
-    json: body,
-  });
-  return response.json<Agents.GrantView>();
-}
-
-/**
- * `POST /grant/repositories`: one repository more in the list the agent's grant keeps it to, on the seal of
- * whoever may set its grant; as it stands where it needs nothing. Its other limits, and the agents below, stay.
- */
-async function addGrantRepository(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-  repoId: number,
-): Promise<Agents.GrantView> {
+): Promise<Agents.Starts> {
   const response = await Client.callAccount(
     access,
     ref,
-    "POST",
-    "/grant/repositories",
-    { json: { repoId } },
+    "GET",
+    "/starts",
+    null,
   );
-  return response.json<Agents.GrantView>();
+  return response.json<Agents.Starts>();
+}
+
+/** `PUT /starts`: the same, set; what's left out stays. */
+async function setStarts(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Agents.StartsBody,
+): Promise<Agents.Starts> {
+  const response = await Client.callAccount(access, ref, "PUT", "/starts", {
+    json: body,
+  });
+  return response.json<Agents.Starts>();
 }
 
 /**
- * `POST /grant/named`: one owner's repositories named for an agent that's made, checked, added to its grant and
- * given, on the seal of whoever may set its grant (githost#648).
+ * `POST /repositories`: one owner's repositories, or all of them, given to an agent that's made, at one role, on
+ * the seal of whoever manages it (githost#648).
  */
-async function nameRepositories(
+async function giveRepositories(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  repos: readonly number[],
+  given: Given,
 ): Promise<Agents.NamedView> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
-    "/grant/named",
-    { json: { repos } },
+    "/repositories",
+    { json: given },
   );
   return response.json<Agents.NamedView>();
-}
-
-/** `PUT /may-start`: whether the agent may make and start agents (githost#530). */
-async function setMayStart(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-  mayStart: boolean,
-): Promise<{ readonly mayStart: boolean }> {
-  const response = await Client.callAccount(access, ref, "PUT", "/may-start", {
-    json: { mayStart },
-  });
-  return response.json<{ readonly mayStart: boolean }>();
 }
 
 /** `POST /agents`: create an owned agent; its first token is shown once. */
@@ -349,17 +325,6 @@ async function cancelMaking(
   );
 }
 
-/** `POST /tree/narrow`: a creator's narrower grant reaches the child (auth `tree`, for the creator). */
-async function narrowAgent(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-  body: Agents.NarrowBody,
-): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/tree/narrow", {
-    json: body,
-  });
-}
-
 /** `POST /tree/rechain`: a retiring creator moves its child up (auth `tree`, for the creator). */
 async function rechainAgent(
   access: Client.AccountAccess,
@@ -431,11 +396,9 @@ export {
   memberLeft,
   getTree,
   resolveAgent,
-  getGrant,
-  addGrantRepository,
-  nameRepositories,
-  setGrant,
-  setMayStart,
+  getStarts,
+  setStarts,
+  giveRepositories,
   createAcceptanceAgent,
   createAgent,
   createAgentWithoutToken,
@@ -443,7 +406,6 @@ export {
   listAgents,
   revokeAccount,
   markAgentListed,
-  narrowAgent,
   rechainAgent,
   replaceAgentTokens,
   restoreAgent,

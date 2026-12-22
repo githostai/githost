@@ -136,7 +136,8 @@ all.
   not standing by, or not signed in to Claude), or their computer where the page has no runners, comes from the hold
   its sessions' list carries (auth's `held`, chosen as its home's row is), so the two agree (`agent-header.ts`
   askedOf). To that person it's **Waiting for you** with settings-pages' words; to anyone else above it, a plain
-  **Waiting** on them, never the machine or why, which auth tells that person alone.
+  **Waiting** on them, never the machine or why, which auth tells that person alone. An organization's
+  computer is named to them all, as a plain **Waiting**.
 - **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
   "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person
   or its chain does that (githost#279), and Start it again beside it does the same. Stopped, out of budget or failed
@@ -155,17 +156,21 @@ all.
   right-to-left character as its code (`\u202E`), so a name can't pass as another.
 - **Its role** shows only to someone who reads the repository it comes from, and to anyone else the page says nothing of
   it. It links the file at the commit it was read at, so one renamed or deleted since still opens.
-- **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
-  asked for. It leads with the two things a person decides, where it works and whether it starts agents, each with its
-  limits; everything else it can and can't do is behind a disclosure, so the page never reads as a list of permissions.
-  - Only whoever chooses its grant is offered a change (auth's `may.grant`). An agent that may set it within a person's
-    choice isn't.
-  - Every change goes through `grant-change.ts`: the grant as it was read, with one thing changed, and its version. What
-    the page has no control for, a limit on branches or models say, goes back as it was.
-  - A person's save holds every agent below to the whole grant, whichever way it changed, so the form says so, and saving
-    what's so already sends nothing.
-  - A save that hasn't reached the agent's home yet (auth's 503 `grant-undelivered`) pauses it till it does. The page
-    says so only for an agent that was running when the form was drawn; for one that wasn't, the pause is nothing to it.
+- **What it may do** (`MayDo.astro`, from `lib/account/may-do.ts`) is its role in each repository and whether it starts
+  agents, on what. Nothing else decides it
+  ([the rules](../api/accounts.md#what-an-agent-may-do)), so the page says nothing else but what follows from those: that
+  write reaches every file, workflow files and hooks included, and that it reads what's public, as anyone can.
+  - Its roles are the first page of its Repositories tab's read and its switch comes with the page's own, so the
+    section costs no call. Whoever reads one and not the other sees only that part.
+  - "Works in the repositories below" is said only when the list is all of them. Otherwise it's "Works in the
+    repositories it was added to", which doesn't say that there's one the reader can't see.
+  - Whoever manages it (auth's `may.manages`) adds a repository there, which gives it write, and takes one away after a
+    confirmation in place. Another role, or a limit to some branches or folders, is chosen on the repository's
+    Collaborators page.
+  - Its switch is offered to whoever may turn it (`may.startSwitch`), who isn't always the same person.
+  - Taking a repository away takes it from the agents below too, so the confirmation says so when there are any.
+    Adding it again gives it back to this agent alone.
+  - A repository that can't be added is said beside its name, with what was typed kept, and the others are still added.
   - While a form on the page is open, its button is the one primary there, and the message box's Send goes quiet.
 - **Its transcripts** shows only to the person whose computer it ran on in their own Claude Code
   (`ItsTranscripts.astro`), one row for each such computer, from the page read's `machines` part, so it costs no call.

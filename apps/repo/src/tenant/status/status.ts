@@ -235,7 +235,7 @@ interface StatusAround {
 /** A page of what the agents beside one said, unjudged as StatusAround is. */
 interface StatusBeside extends StatusList {
   /**
-   * The agent's grant and token read issues. Without it, what was said about an issue is for the
+   * The agent's token reads issues. Without it, what was said about an issue is for the
    * agent only where the repository is public.
    */
   readonly readsIssues: boolean;

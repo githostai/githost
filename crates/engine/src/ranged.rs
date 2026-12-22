@@ -1823,6 +1823,59 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// A repository started from a template takes its files and none of its history: a commit of its
+    /// own for each branch, with that branch's tree, and nothing only an earlier commit reached.
+    #[test]
+    fn a_fresh_adopt_takes_the_files_and_not_the_history() {
+        let root = scratch("fresh");
+        let (src, pack, tip) = repository(&root, 60, &["--delta-base-offset"]);
+        let file = |p: &Path| std::fs::read(p).unwrap();
+        let (url, log, stored) = gateway(HashMap::from([("f/old.pack".to_owned(), file(&pack)), ("f/old.idx".to_owned(), file(&pack.with_extension("idx")))]));
+        let earlier = line(&src, &["rev-parse", &format!("{tip}~7")], b"");
+        let mut colds = 0;
+        let mut adopt = |key: &str, max: Option<u64>, without: &[&str]| {
+            colds += 1;
+            let cfg = Cfg { data: root.join(format!("data-{colds}")), ..crate::upload_tests::cfg(&url) };
+            let fresh = serde_json::json!({"name": "Ada", "email": "ada@example.com", "time": 1_700_000_000, "message": "Initial commit", "without": without});
+            let body = serde_json::json!({"source": "f", "from": ["f/old.pack"], "packs": [], "head": [tip, earlier], "have": [], "key": key, "maxBytes": max, "fresh": fresh});
+            crate::forks::adopt(&cfg, "r", body.to_string().as_bytes()).unwrap()
+        };
+        // Paths its maker may not write, none of them there.
+        let v = adopt("r/new.pack", None, &["noise", "noise.bin/x", "docs/growing.txt"]);
+        let made: Vec<String> = v["fresh"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_owned()).collect();
+        assert_eq!(made.len(), 2, "{v}");
+        // A repository with only that pack holds all of it, as git reads it.
+        let got = root.join("got");
+        std::fs::create_dir_all(&got).unwrap();
+        git(&got, &["init", "-q", "--bare"], b"");
+        git(&got, &["index-pack", "--strict", "--stdin"], &lock(&stored)["r/new.pack"]);
+        for (new, old) in made.iter().zip([&tip, &earlier]) {
+            assert_eq!(line(&got, &["rev-parse", &format!("{new}^{{tree}}")], b""), line(&src, &["rev-parse", &format!("{old}^{{tree}}")], b""));
+            assert_eq!(line(&got, &["log", "--format=%an <%ae> %at %cn %s%P", new], b""), "Ada <ada@example.com> 1700000000 Ada Initial commit");
+            git(&got, &["fsck", "--strict", new], b"");
+        }
+        let sorted = |out: String| {
+            let mut ids: Vec<String> = out.lines().map(str::to_owned).collect();
+            ids.sort();
+            ids
+        };
+        let all = sorted(line(&got, &["cat-file", "--batch-all-objects", "--batch-check=%(objectname)"], b""));
+        assert_eq!(all, sorted(line(&got, &["rev-list", "--objects", "--no-object-names", &made[0], &made[1]], b"")));
+        // Two commits, their two trees, the file's two versions and the one both share.
+        assert_eq!((all.len(), v["objects"].as_u64()), (7, Some(7)));
+        let gets = lock(&log).clone();
+        assert!(!gets.iter().any(|l| l.starts_with("GET") && l.contains(".pack whole")), "{gets:?}");
+        // Past the limit, nothing is stored and no commit is named.
+        let v = adopt("r/large.pack", Some(v["bytes"].as_u64().unwrap() - 1), &[]);
+        assert_eq!((v["tooLarge"].as_bool(), v["fresh"].as_array().map(Vec::len)), (Some(true), Some(0)), "{v}");
+        assert!(!lock(&stored).keys().any(|k| k.starts_with("r/large.")));
+        // One that is there: nothing is stored, and it's named.
+        let v = adopt("r/held.pack", None, &["docs/", "noise.bin"]);
+        assert_eq!((v["held"].as_str(), v["objects"].as_u64()), (Some("noise.bin"), Some(0)), "{v}");
+        assert!(!lock(&stored).keys().any(|k| k.starts_with("r/held.")));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A pack copied entry by entry from ranges keeps its deltas, offset and reference alike, the
     /// last entry's end included, and is what git reads.
     #[test]

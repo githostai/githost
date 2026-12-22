@@ -136,6 +136,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "window-ended": "as a deleted repository's 90 days ended",
   "codespace-kept": "as it had been asleep for as long as its person keeps one",
   "with-repository": "with the repository it belongs to",
+  "with-parent": "with the repository it was forked from",
   "maker-shut-out": "as its maker was shut out",
   "maker-left": "as its maker left the organization",
   "maker-demoted": "as its maker is no longer an owner of the organization",
@@ -287,14 +288,19 @@ const GOAL_STATE: Readonly<Record<string, string>> = {
   done: "done",
   cleared: "cleared",
 };
-/** A grant's own words for a field, where another kind's differ: a choice's effort is what it runs at. */
-const GRANT_FIELD: Readonly<Record<string, string>> = {
+/** What says which models an agent may start others on: its switch, and its grant in entries from before roles decided. */
+const STARTS_ON: ReadonlySet<string> = new Set(["may-start", "grant"]);
+/** Their own words for a field, where another kind's differ: a choice's effort is what it runs at. */
+const STARTS_FIELD: Readonly<Record<string, string>> = {
   models: "Can start agents on",
   effort: "Starts agents at most at",
 };
 const fieldName = (k: string, what = ""): string => {
-  const own =
-    what === "grant" ? GRANT_FIELD : what === "mods" ? MODS_FIELD : {};
+  const own = STARTS_ON.has(what)
+    ? STARTS_FIELD
+    : what === "mods"
+      ? MODS_FIELD
+      : {};
   const known =
     own[k] ??
     (what === "secret" && k === "visibility" ? "Repositories" : FIELD[k]);
@@ -360,8 +366,8 @@ function valueWords(
   named: (id: number) => string,
   what = "",
 ): AuditValue {
-  // What a grant lets its agent start agents on: any, left out; models by their names.
-  if (what === "grant" && (k === "models" || k === "effort")) {
+  // What an agent may start others on: any, left out; models by their names.
+  if (STARTS_ON.has(what) && (k === "models" || k === "effort")) {
     if (v === undefined || v === null) return "any";
     if (Array.isArray(v))
       return v.length === 0
@@ -768,7 +774,9 @@ function sentenceOf(
         return `${r.on}'s budget was ${made ? "set" : "changed"}, and who did it wasn't kept`;
       return `${by} ${made ? "set" : "changed"} ${r.on}'s budget`;
     case "may-start":
-      return `${by} changed whether ${r.on} may start agents`;
+      return before?.["mayStart"] === after?.["mayStart"]
+        ? `${by} changed what ${r.on} may start agents on`
+        : `${by} changed whether ${r.on} may start agents`;
     case "shut-out":
       return made
         ? `${by} shut ${who} out of ${r.on}`

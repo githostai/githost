@@ -276,7 +276,7 @@ async function main(system: System): Promise<void> {
       expect(token.status === 422, `a token: ${String(token.status)}`);
       const agent = await send("POST", "/user/agents", pia.token, {
         name: "limited",
-        grant: { permissions: { contents: "read" } },
+        refs: ["bot/**"],
       });
       expect(agent.status === 422, `an agent: ${String(agent.status)}`);
     },

@@ -26,14 +26,14 @@ const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
 const name = found.detail.name;
 const role = !viewerCan(found.detail, "members:admin");
-/** Repo's 403: a role that may, held through a grant or sign-in that may not (an agent without secrets, say). */
+/** Repo's 403: a role that may, held through a sign-in that may not (a token without secrets, say). */
 const refusedBy = (e: unknown): boolean => e instanceof HttpError && e.status === 403;
 let refused = false;
 let shut = role;
 const here = repoSettingsPath(name, "mirror");
 const refusedWords =
   Astro.locals.me?.kind === "agent"
-    ? `You can manage ${name}, but you weren't given its secrets, and its mirror pushes with one. Whoever made you can start you with a grant that includes them.`
+    ? `You can manage ${name}, but its mirror pushes with a secret, and the token you're using can't manage those. Use one that includes them.`
     : `This sign-in can't manage ${name}'s secrets, and its mirror pushes with one. A token made in Settings › Tokens with secrets can, or sign in yourself.`;
 const isPublic = found.detail.visibility === "public";
 
