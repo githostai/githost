@@ -825,6 +825,10 @@ const CALLS = {
       "harbor-0123456789abcdef",
       "ght1.x.y",
     ),
+  "POST /codespaces/save": (
+    f: Fixture<{ readonly codespace: string; readonly agent: string }, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.saveCredential(account(f, sent), refOf(f), f.body),
   "GET /codespaces/held/:id": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.heldIn(account(f, sent), refOf(f), arg(f, 0)),
   "POST /codespaces/owner-stop": (f: AnyFixture, sent: Sent[]) =>

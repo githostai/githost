@@ -2832,7 +2832,7 @@ describe("an agent revoked or retired while its session runs", () => {
 
   it("asks again a day after a try that left some of it, and is done once it's saved", async () => {
     const { id } = await retiredAsleep();
-    const kept = (result: "failed" | "kept"): readonly Inbound.KeptWork[] => [
+    const kept = (result: "failed" | "nothing"): readonly Inbound.KeptWork[] => [
       {
         repo: "work",
         repository: "mona/work",
