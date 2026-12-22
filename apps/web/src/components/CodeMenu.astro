@@ -26,15 +26,17 @@ interface Props {
   tarGz: string;
   zip: string;
   open?: boolean;
+  /** On a template, whose one main action is "Use this template" in the header. */
+  quiet?: boolean;
   class?: string;
 }
-const { repo, branch, url, tarGz, zip, open = false, class: cls } = Astro.props;
+const { repo, branch, url, tarGz, zip, open = false, quiet = false, class: cls } = Astro.props;
 const { me } = Astro.locals;
 // Only a person has codespaces; somebody signed out is asked to sign in on the way.
 const offered = me === null || me.kind === "user";
 ---
 {/* The page's main action, as GitHub's Code button is: primary, with its icon, beside the picker. */}
-<Menu label="Code" caret align="end" summaryClass="btn btn-sm btn-primary" class:list={["code-menu", cls]} open={open}>
+<Menu label="Code" caret align="end" summaryClass={quiet ? "btn btn-sm" : "btn btn-sm btn-primary"} class:list={["code-menu", cls]} open={open}>
   <Fragment slot="summary"><Icon name="code" />Code</Fragment>
   <div class="clone-panel">
     <p class="menu-title">Clone</p>

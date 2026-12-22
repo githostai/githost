@@ -33,7 +33,7 @@ import { actOnOwn, ownCodespaces, putBack, type CodespaceAct, type OwnCodespace 
 import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
-import { NOBODY_HELD } from "../../lib/held-agents";
+import { NOBODY_HELD, whoWentOn } from "../../lib/held-agents";
 import { flash } from "../../lib/page";
 import { backWords } from "../../lib/sign-out-words";
 import { keyAt, keyLinks } from "../../lib/paging";
@@ -93,7 +93,7 @@ const letIn = note?.kind === "ok" ? q.get("let") : null;
 const wentOn = (c: OwnCodespace): string | undefined =>
   c.name === letIn && (c.state === "Available" || c.state === "Queued" || c.state === "Starting")
     ? // Named as the line above names them, once they aren't held any more.
-      (/(?:^|, and )([^,]+ (?:goes|go) on)(?: in |\.$)/.exec(note?.text ?? "")?.[1] ?? "The agents you stopped here go on")
+      whoWentOn(note?.text ?? "")
     : undefined;
 const rows = page.rows.map((c) => (wentOn(c) !== undefined ? { ...c, held: NOBODY_HELD } : c));
 /**

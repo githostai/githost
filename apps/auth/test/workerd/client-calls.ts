@@ -1134,8 +1134,6 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.sessionMoved(access, ref, f.body);
   },
-  "POST /session/retell": (f: AnyFixture, sent: Sent[]) =>
-    SessionClient.retellStanding(account(f, sent), refOf(f)),
   "POST /runner/link": (
     f: Fixture<Inbound.RunnerLinkMessage, unknown>,
     sent: Sent[],

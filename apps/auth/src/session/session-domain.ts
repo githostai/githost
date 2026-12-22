@@ -474,12 +474,6 @@ async function postCovered(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await SessionOps.covered(access));
 }
 
-/** POST /session/retell: the agent's standing told again, as it stands (githost#200). */
-function postRetell(access: Account.ContextAccess): Response {
-  SessionOps.retellStanding(access);
-  return new Response(null, { status: 204 });
-}
-
 /** POST /session/heard. */
 async function postHeard(
   access: Account.ContextAccess,
@@ -526,7 +520,6 @@ export {
   getToken,
   postCovered,
   postHeard,
-  postRetell,
   postAssign,
   postProgram,
   postMod,

@@ -233,6 +233,7 @@ const call = (c: Repo.Context) => ({
   forId: null,
   repo: { owner: "acme", name: "commits" },
   pull: null,
+  access: { context: c, claims: undefined, iss: undefined },
 });
 
 /** The oids' numbers a search found, in order. */

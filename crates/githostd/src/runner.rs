@@ -306,6 +306,9 @@ pub struct EndedFolder {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    /// The agent was retired: it never comes back to its folder, which its person may delete (`clear`).
+    #[serde(default)]
+    pub retired: bool,
 }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
@@ -1343,9 +1346,6 @@ const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's c
 /// Why githost gives a codespace's person no credential, in words.
 fn persons_refusal(why: &str, by: Option<&str>) -> String {
     match (why, by) {
-        ("no-repository", _) => {
-            "this codespace's repository is gone, or you can no longer read it".into()
-        }
         ("no-access", _) => "you no longer have access to this codespace's repository".into(),
         ("not-allowed", Some(by)) => format!("{by} doesn't allow codespaces on this repository"),
         ("not-allowed", None) => "the repository's owner doesn't allow codespaces on it".into(),
@@ -1482,6 +1482,22 @@ impl crate::machine_door::Machine for OnDoor {
                 OfCodespace::Unpushed => return Ok(r.unpushed_here()),
             }
             Ok(r.codespace_state())
+        })
+    }
+    fn clear(&self, agent: &str, looked: i64) -> Option<crate::machine_door::Cleared> {
+        let r = &self.0;
+        r.cfg.codespace().then(|| {
+            let cleared = r.clear(agent, looked);
+            // The folder's row goes with the next report, so that's now.
+            if cleared.is_ok() {
+                let r = r.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = r.report() {
+                        record(&r.home, json!({ "warning": format!("report: {e}") }));
+                    }
+                });
+            }
+            cleared
         })
     }
     fn agent(&self, session: Option<&str>) -> Res<crate::machine_door::Agent> {
@@ -5628,6 +5644,7 @@ impl Runner {
                             plugin: false,
                             model: None,
                             effort: None,
+                            retired: false,
                         }),
                     );
                 });
@@ -6890,6 +6907,11 @@ impl Runner {
             v["note"] = json!("no folder on this runner");
             return Ok(v);
         };
+        self.with_state(|st| {
+            if let Some(f) = st.ended.get_mut(login) {
+                f.retired = true;
+            }
+        });
         if !f.kept {
             v["ok"] = json!(false);
             v["error"] = json!(format!(
@@ -6931,6 +6953,62 @@ impl Runner {
             json!({ "reclaimed": f.workdir, "bytes": bytes, "agent": login, "why": "retired" }),
         );
         Ok(v)
+    }
+
+    /// In a person's codespace: delete the folder a retired agent left, which they saw as it was at `looked`
+    /// (milliseconds, a report's look). Nothing goes if anything in it has changed since: they said yes to
+    /// something else (githost#778).
+    fn clear(
+        &self,
+        login: &str,
+        looked: i64,
+    ) -> Result<serde_json::Value, (u16, &'static str, String)> {
+        let lock = self.agent_lock(login);
+        let Ok(_one) = lock.try_lock() else {
+            return Err((
+                409,
+                "busy",
+                format!("{login} is being ended here: try again in a moment"),
+            ));
+        };
+        let (works, folder) = {
+            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            (
+                st.sessions.values().any(|s| s.agent.login == login),
+                st.ended.get(login).cloned(),
+            )
+        };
+        let Some(f) = folder.filter(|f| f.workdir.is_dir()) else {
+            return Err(if works {
+                (409, "not-retired", format!("{login} works here"))
+            } else {
+                (404, "no-folder", format!("{login} left no folder here"))
+            });
+        };
+        if works || !f.retired {
+            return Err((
+                409,
+                "not-retired",
+                format!("{login} isn't retired here yet, and may come back to its folder"),
+            ));
+        }
+        if disk::changed_since(&f.workdir, looked) {
+            return Err((
+                409,
+                "changed",
+                format!("something in {login}'s folder has changed since it was looked at"),
+            ));
+        }
+        let bytes = disk::remove(&self.root(), &f.workdir).map_err(|e| (500, "failed", e))?;
+        self.with_state(|st| {
+            st.ended.remove(login);
+            st.ended_at.remove(login);
+        });
+        record(
+            &self.home,
+            json!({ "reclaimed": f.workdir, "bytes": bytes, "agent": login, "why": "deleted by its person" }),
+        );
+        Ok(json!({ "bytes": bytes }))
     }
 
     /// A closed codespace's work (program#474): githost woke it from its saved disk for this alone.
@@ -7234,6 +7312,7 @@ impl Runner {
                     plugin: s.has_plugin(),
                     model: s.agent.model.clone(),
                     effort: s.agent.effort.clone(),
+                    retired: false,
                 },
             );
         });
@@ -11558,6 +11637,51 @@ mod tests {
             three.contains("githost can't stop them while githost-runner is stopped. To end them,"),
             "{three}"
         );
+    }
+
+    #[test]
+    fn a_retired_agents_folder_goes_only_as_its_person_saw_it() {
+        let home = std::env::temp_dir().join(format!("githostd-clear-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let r = Runner::new(home.clone(), Config::default(), "t", None);
+        let folder = r.root().join("ann/fay");
+        std::fs::create_dir_all(folder.join("notes")).unwrap();
+        std::fs::write(folder.join("notes/a.txt"), "1").unwrap();
+        r.with_state(|st| {
+            let left = serde_json::from_value(json!({ "workdir": folder, "at": 1, "kept": true }));
+            st.ended.insert("ann/fay".into(), left.unwrap());
+        });
+        let looked = || {
+            std::thread::sleep(Duration::from_millis(20));
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64
+        };
+        let why = |login: &str, at: i64| r.clear(login, at).unwrap_err().1;
+        // Stopped, it may come back to it.
+        assert_eq!(why("ann/fay", looked()), "not-retired");
+        assert_eq!(why("ann/nobody", looked()), "no-folder");
+        let retire: Job = serde_json::from_value(json!({
+            "id": "j", "kind": "retire", "agent": { "login": "ann/fay", "name": "fay", "email": "f@x.example" }
+        }))
+        .unwrap();
+        assert_eq!(r.retire(&retire).unwrap()["ok"], true);
+        assert!(folder.join("notes/a.txt").exists());
+
+        // Something in it changed after they looked, even where it kept an older date.
+        let saw = looked();
+        std::fs::write(home.join("old"), "2").unwrap();
+        let old = std::fs::File::options().write(true).open(home.join("old"));
+        old.unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        std::fs::rename(home.join("old"), folder.join("notes/b.txt")).unwrap();
+        assert_eq!(why("ann/fay", saw), "changed");
+        assert!(folder.join("notes/a.txt").exists());
+
+        r.clear("ann/fay", looked()).unwrap();
+        assert!(!folder.exists());
+        assert_eq!(why("ann/fay", looked()), "no-folder");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

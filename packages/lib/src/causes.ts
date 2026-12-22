@@ -179,6 +179,12 @@ const HELD_ON_PERSON = {
     `is in ${on}, where agents can't run until its person allows it: it reads this then`,
   "computer-offline": (on: string) =>
     `is on ${on}, which is offline: it reads this once that's back`,
+  "computer-claude-missing": (on: string) =>
+    `is on ${on}, where Claude Code is missing or too old: it reads this once that's put right`,
+  "computer-not-trusted": (on: string) =>
+    `is on ${on}, where Claude Code doesn't trust the agents' folder yet: it reads this once it does`,
+  "computer-signing-in": (on: string) =>
+    `is on ${on}, where a sign-in to Claude is under way: it reads this once that's done`,
 } as const satisfies Record<string, (on: string) => string>;
 
 type HeldOnPerson = keyof typeof HELD_ON_PERSON;
@@ -194,7 +200,7 @@ const isHeldOnPerson = (v: string): v is HeldOnPerson =>
 function waitWords(cause: string, on?: string): string | undefined {
   if (isHeldOnPerson(cause))
     return HELD_ON_PERSON[cause](
-      on ?? (cause === "computer-offline" ? "a computer" : "a codespace"),
+      on ?? (cause.startsWith("computer-") ? "a computer" : "a codespace"),
     );
   if (!isCause(cause))
     return "isn't running: it reads this when it's started again";

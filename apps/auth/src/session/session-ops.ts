@@ -29,6 +29,7 @@ import {
   type HeldOnPerson,
 } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
+import { cannotStartOf } from "@githost/lib/cannot-start";
 import {
   CLAUDE_CODE_SMALL_MODEL,
   DEFAULT_RUNS_ON,
@@ -628,14 +629,13 @@ function compactNow(context: Account.Context): Session.Compact {
  * the listed mark is set, and the one session/listed message queued if it wasn't. SessionState is
  * written only when it's told or a mark changes. Call it in the transaction of the change, or from
  * session/told for a runner's move (sessionMoved). Whether its home is told, which queues the stream's
- * delivery. `always`: its home is told its run as it stands, changed or not; `copies`, and so are its
- * Inbox and the directory why a message would wait (retellStanding).
+ * delivery. `always`: its home is told its run as it stands, changed or not.
  */
 function recompact(
   context: Account.Context,
   /** A session of the agent as the change left it: the open one when it's live (SessionSql.isLive). */
   known?: Session.Val,
-  always?: boolean | "copies",
+  always?: boolean,
 ): boolean {
   const { sql } = context;
   const accountId = context.entity.accountId;
@@ -667,7 +667,6 @@ function recompact(
     row,
     waitsOf(context, stopped, marked, standing(ask, open)),
     marked,
-    always === "copies",
   );
   // No session for a Remote Control link to be of, or none wanted: the line that said it was down is
   // over. Not at a sleep, or one that can't come up would be news again after each wake.
@@ -683,7 +682,6 @@ function recompact(
   // Why its run isn't working changes without a move when a sleeping session's wake is refused.
   const told =
     always === true ||
-    always === "copies" ||
     row.toldState === null ||
     ends ||
     moved ||
@@ -753,6 +751,9 @@ const HELD_WHY: Readonly<Record<Session.MachineAskReason, HeldOnPerson>> = {
   "sign-in": "codespace-sign-in",
   runner: "codespace-runner",
   offline: "computer-offline",
+  "claude-missing": "computer-claude-missing",
+  "not-trusted": "computer-not-trusted",
+  "signing-in": "computer-signing-in",
 };
 
 /**
@@ -765,11 +766,9 @@ function tellWaitsIfChanged(
   row: Session.StateRow,
   { why: waits, on }: Waits,
   marked: boolean,
-  /** Told as it stands, changed or not: an operator's retell (retellStanding). */
-  always: boolean,
 ): void {
   if (context.entity.type !== "Bot") return;
-  if (!always && waits === row.toldWaits) return;
+  if (waits === row.toldWaits) return;
   const now = Date.now();
   SessionSql.setToldWaits(context.sql, context.entity.accountId, waits);
   // Someone stopped it: nobody is asked for money for it any more.
@@ -788,25 +787,12 @@ function tellWaitsIfChanged(
   // from the directory it resolves the name in. What changes as it works (its budget, its computer) doesn't
   // go there: that would be a write to the one shared database for every agent's sleep.
   const stoppedNow = waits === "stopped";
-  if (always || stoppedNow !== (row.toldWaits === "stopped"))
+  if (stoppedNow !== (row.toldWaits === "stopped"))
     QueueSql.enqueue(
       context.sql,
       { type: "session/stop-mark", stopped: stoppedNow, at: now },
       { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
     );
-}
-
-/**
- * POST /session/retell (api `standing`, for a site administrator): the agent's run told its home, and
- * why a message to it would wait told its Inbox, as they stand, changed or not. How an operator makes
- * those copies again, as after a deploy that added one (githost#200): nothing else changes.
- */
-function retellStanding(access: Account.ContextAccess): void {
-  const { context } = access;
-  if (context.entity.type !== "Bot") return;
-  context.storage.transactionSync(() =>
-    recompact(context, undefined, "copies"),
-  );
 }
 
 /** The run its home knows of before it's told one: none, on no computer. */
@@ -3713,7 +3699,9 @@ const busy = (): HttpError =>
  * The owner's pick of a runner for this agent's start (1 call): the one named, its container, or one
  * of the owner's computers that `by` may start agents on; 422, with what to do about it, when there's
  * none, or the one named won't take `by`. An agent that runs on a computer or else on githost goes there
- * when the computer is off or full, as the computer's own queue says (2 calls more).
+ * when the computer is off or full, as the computer's own queue says (2 calls more), or can't start any agent
+ * now. Then one whose conversation is there waits for it instead, and so does any while somebody is signing in
+ * to Claude there: both are usually put right in minutes (githost#639).
  */
 async function pickRunner(
   access: Account.ContextAccess,
@@ -3864,6 +3852,11 @@ async function pickRunner(
   if (picked.overflows === true) {
     const short = await shortOf(access, id);
     if (short === undefined) return { id, container, on, ...moved };
+    if (
+      short === "signing-in" ||
+      (cannotStartOf(short) !== null && ask.resumes === id)
+    )
+      return { id, container, waits: short, on };
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
@@ -3884,6 +3877,8 @@ async function pickRunner(
     return { id, container, waits: picked.waits, on, ...moved };
   if (picked.wakes !== undefined) return { id, container, on, ...moved };
   if (!picked.online) return { id, container, waits: "offline", on };
+  if (picked.cannotStart !== null)
+    return { id, container, waits: picked.cannotStart, on };
   return picked.live >= picked.capacity
     ? { id, container, waits: "full", on }
     : { id, container, on, ...moved };
@@ -3896,7 +3891,7 @@ function placeWords(place: Place.Place, computer: string | null): string {
   if (place === "codespaces") return "in its person's codespaces";
   return place === "computer"
     ? on
-    : `${on}, or on githost when that's off or full`;
+    : `${on}, or on githost when that's off, full or can't start agents`;
 }
 
 /** Why a computer can't take a start now, as its own queue says (1 call); undefined when it can. */
@@ -3907,6 +3902,7 @@ async function shortOf(
   const queue = await runnerQueueAccess(access, "session");
   const now = await RunnerQueueClient.placement(queue, { runnerId });
   if (!now.online) return "offline";
+  if (now.cannotStart !== null) return now.cannotStart;
   return now.room === 0 ? "full" : undefined;
 }
 
@@ -9431,7 +9427,6 @@ export {
   tellLeft,
   tellWaits,
   markStopped,
-  retellStanding,
   tellStop,
   tellCut,
   tellWaited,

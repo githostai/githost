@@ -350,7 +350,6 @@ describe("the engine's call for a container", () => {
       body: { token: "ghm_x", expires_at: 3600, login: "mona" },
     });
     for (const none of [
-      { token: null, why: "no-repository" },
       { token: null, why: "no-access" },
       { token: null, why: "not-allowed", by: null },
     ])
