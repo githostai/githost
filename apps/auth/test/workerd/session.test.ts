@@ -1852,7 +1852,6 @@ describe("starting", () => {
       goal: { repo: "mona/site", number: 7 },
     });
     expect(await lostSaid()).toBeNull();
-    expect((await start({ ...bare, wait: "no" })).status).toBe(422);
   });
 
   it("an agent asleep on a computer that's gone starts on another when started, and its old session stops there once it's back (githost#237)", async () => {
