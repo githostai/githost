@@ -3,6 +3,7 @@
 // used, with the tool's answer folded under it. Pure: the session page renders it on the server and
 // the Transcript island goes on from where that stopped.
 import { asWritten } from "./as-written.ts";
+import { bytes as bytesSaid } from "./format.ts";
 
 type Json = Record<string, unknown>;
 
@@ -736,6 +737,13 @@ export function parse(
           text: "That's the end of what was sent later.",
         });
       // githost-runner's own (crates/githostd runner.rs went_back_line).
+      else if (typeof o.left_out === "number")
+        rows.push({
+          kind: "note",
+          n: here,
+          at,
+          text: `This is too long to keep whole: ${bytesSaid(o.left_out)} is left out here.`,
+        });
       else if (typeof o.back === "string")
         rows.push({ kind: "back", n: here, at, to: t(o.back) });
       else if (typeof o.note === "string")

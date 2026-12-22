@@ -2465,7 +2465,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 10, written: 0 },
     summary:
-      "What the subagent a call started did: its conversation as JSON lines, streamed from R2 (1), with how it ended in `x-githost-subagent-state` (finished, cut-off), to whoever may read the session's transcript, checked the same way (1). 404 where it isn't kept: it's still working, or nothing sent it.",
+      "What the subagent a call started did: its conversation as JSON lines, streamed from R2 (1), with how it ended in `x-githost-subagent-state` (finished, cut-off), to whoever may read the session's transcript, checked the same way (1). 404 where it isn't kept, `subagent-not-yet` while its session runs and may still send it.",
   },
   {
     aspect: "transcript",

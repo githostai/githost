@@ -4,7 +4,7 @@
 import type * as Budget from "@githost/auth/budget";
 import * as Ending from "@githost/auth/ending";
 import * as BudgetClient from "@githost/auth/budget-client";
-import type * as Session from "@githost/auth/session";
+import * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
 import {
   agentsByLogins,
@@ -160,6 +160,50 @@ export async function transcriptPicture(
       picture,
     );
   });
+}
+
+/** What a subagent of session `session` did: its conversation's lines, and how it ended. */
+export interface SubagentRead {
+  readonly text: string;
+  readonly state: Session.SubagentState;
+}
+
+/**
+ * What the subagent that call `call` started did, in agent `login`'s session; `not-yet` while it's still working,
+ * `none` where it isn't kept.
+ */
+export async function subagentRead(
+  s: Services,
+  login: string,
+  session: string,
+  call: string,
+): Promise<SubagentRead | "not-yet" | "none"> {
+  const agent = await agentNamed(s, login, "retired-too");
+  try {
+    const held = await s.withSeal(async (on) => {
+      s.budget.spend("auth subagent");
+      return SessionClient.getSubagent(
+        {
+          AccountDomain: (await s.env()).AccountDomain,
+          token: on ?? undefined,
+        },
+        { accountId: agent.id },
+        session,
+        call,
+      );
+    });
+    return {
+      text: await held.text(),
+      state:
+        held.headers.get(Session.SUBAGENT_STATE) === "finished"
+          ? "finished"
+          : "cut-off",
+    };
+  } catch (e) {
+    if (!(e instanceof HttpError) || (e.status !== 404 && e.status !== 410))
+      throw e;
+    return e.type === Session.SUBAGENT_NOT_YET ? "not-yet" : "none";
+  }
 }
 
 /** The agent's Account, on the viewer's seal. */

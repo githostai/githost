@@ -1157,6 +1157,8 @@ type SubagentTaken =
 
 /** The header that says, of what a subagent did, how it ended. */
 const SUBAGENT_STATE = "x-githost-subagent-state";
+/** Its 404's type where it may still come: the subagent hasn't finished. */
+const SUBAGENT_NOT_YET = "subagent-not-yet";
 
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
@@ -2002,6 +2004,7 @@ export {
   MAX_REST_ON,
   NO_SESSION,
   SUBAGENT_STATE,
+  SUBAGENT_NOT_YET,
   fromSessionRow as fromRow,
   goalKey,
   goalRepo,
