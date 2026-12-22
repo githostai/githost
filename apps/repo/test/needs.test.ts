@@ -560,9 +560,12 @@ describe("how a person's agents stand", () => {
       await say(ORG, at(i), stoppedBy("budget", `account:${String(LEAD)}`));
     }
     expect(await group(ADA)).toEqual([["stuck", "budget", 30, LEAD, LEAD]]);
-    // One whose money is the person's own: they no longer share who can put it right.
+    // One whose money is the person's own is apart from those that wait for the lead, and still says so.
     await say(ORG, at(0), stoppedBy("budget", `account:${String(ADA)}`));
-    expect(await group(ADA)).toEqual([["stuck", "budget", 30, null, null]]);
+    expect(await group(ADA)).toEqual([
+      ["stuck", "budget", 29, LEAD, LEAD],
+      ["stuck", "budget", 1, ADA, null],
+    ]);
     // Started again, retired, and handed to somebody else, who hears of theirs.
     await say(ORG, at(0), run({ state: "running" }));
     await say(ORG, at(1), { type: "account/deleted" });
@@ -573,6 +576,27 @@ describe("how a person's agents stand", () => {
     for (let i = 3; i < 30; i++)
       await say(ORG, at(i), run({ state: "running" }));
     expect(await group(ADA)).toEqual([]);
+  });
+
+  it("groups those that wait by their lead, and never has more groups than a telling may", () => {
+    const of = (n: number, over: Partial<Needs.Group>): Needs.Group[] =>
+      Array.from({ length: n }, (_, i) => ({
+        need: "stuck",
+        cause: "budget",
+        count: 1,
+        since: 1,
+        firstUntil: null,
+        lastUntil: null,
+        about: null,
+        lead: i + 1,
+        ...over,
+      }));
+    expect(Needs.groupsOf(of(3, {}))).toHaveLength(3);
+    // What goes on by itself is one line, whoever made them.
+    expect(Needs.groupsOf(of(3, { need: "waits" }))).toHaveLength(1);
+    expect(Needs.groupsOf(of(Needs.MAX_COUNTED, {}))).toMatchObject([
+      { count: Needs.MAX_COUNTED, lead: null },
+    ]);
   });
 
   it("doesn't say who else funds an agent, only that its budget is spent", async () => {

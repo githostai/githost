@@ -642,7 +642,7 @@ const nameOfRunner = (id: string) => codespaces.find((c) => c.id === id)?.displa
 const liveOn = live === undefined ? undefined : nameOfRunner(live.runner);
 // What it hadn't pushed when it was stopped or retired: whether that's saved, and where it is (githost#780).
 const workLeft = a?.retired?.work ?? a?.halt?.work ?? null;
-const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null);
+const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null, "it", retired !== null);
 const workAt = workLeft === null ? null : sessionPath(login, workLeft.session);
 // What an earlier session left in a codespace it no longer runs in, and the one place that settles it: the codespace
 // to start, for its person, or that session for why it couldn't be saved.

@@ -173,8 +173,11 @@ interface LifePorts {
     monitor(): Promise<void>;
     setInactivityTimeout(ms: number): Promise<void>;
   };
-  /** Start it (container-start.ts), returning once the platform has taken the start. */
-  readonly start: (what: LifeStart) => Promise<void>;
+  /**
+   * Start it (container-start.ts), returning once the platform has taken the start. `handed` is called as it's
+   * handed over, with everything it starts with ready.
+   */
+  readonly start: (what: LifeStart, handed: () => void) => Promise<void>;
   /** It's gone: the next start starts another (StartOnce.forget). */
   readonly forget: () => void;
   readonly read: () => LifeRecord | undefined;
@@ -326,6 +329,7 @@ class ContainerLife {
 
   async #boot(of: AgentGithost.MachineOf): Promise<LifeBooted> {
     const ports = this.#ports;
+    const askedAt = ports.now();
     const before = ports.read();
     if (ports.container.running && before?.up === true) {
       // Somebody wants a codespace that's up: as clear an act as there is.
@@ -416,6 +420,7 @@ class ContainerLife {
     // changes nothing, where one not written would leave a container nobody checks.
     ports.write(record);
     await ports.alarmAt(ports.now() + CHECK_MS);
+    const handed = { at: record.at };
     try {
       await ports.start(
         "agentId" in of
@@ -425,6 +430,9 @@ class ContainerLife {
               finishing: view.stoppedAt !== null || view.retiredAt !== null,
             }
           : { of },
+        () => {
+          handed.at = ports.now();
+        },
       );
       await ports.container.setInactivityTimeout(INACTIVE_MS);
     } catch (error) {
@@ -440,6 +448,17 @@ class ContainerLife {
         : { kind: "retry", message: why };
     }
     this.#watch(record.start);
+    // Which part of a slow start was githost's and which the platform's, in ms: checking that it may run, getting
+    // ready what it starts with, and the platform taking it. The machine's own first line says when it was up.
+    console.log(
+      JSON.stringify({
+        event: "container-started",
+        ...AgentGithost.saidOf(of),
+        checked: record.at - askedAt,
+        prepared: handed.at - record.at,
+        taken: ports.now() - handed.at,
+      }),
+    );
     return { kind: "up", failed };
   }
 
