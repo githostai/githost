@@ -6191,6 +6191,7 @@ async function sessionToken(
   if (Session.mayHoldToken(agent, row, now))
     return await CredentialOps.mintSessionToken(context, { session, now });
   return row.retiredWork === "later" &&
+    row.place === "codespace" &&
     agent.retiredAt !== null &&
     agent.revokedAt === null
     ? await saveToken(access, agent, row)

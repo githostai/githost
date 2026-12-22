@@ -2744,6 +2744,11 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await standingTold()).not.toMatchObject({ state: "ended" });
     const token = text(await runnersToken(id), "token");
     expect(await stands(token)).toBe(true);
+    // Whatever stop is on record, its token says it's only for saving.
+    await inAccount(AGENT, (c) => {
+      const session = SessionSql.select(c.sql, { accountId: AGENT, id });
+      expect(Session.endingSince(session)).toBe(session?.since);
+    });
     const kept = [
       {
         repo: "work",
@@ -2784,6 +2789,14 @@ describe("an agent revoked or retired while its session runs", () => {
       ).toEqual([
         { scheduled: (agent?.retiredAt ?? 0) + Session.LAST_HOUR_MS },
       ]);
+      // Its hour up, its token is over before that's told: not a codespace's kind of saving.
+      AccountSql.update(c.sql, {
+        accountId: AGENT,
+        retiredAt: (agent?.retiredAt ?? 0) - Session.LAST_HOUR_MS,
+      });
+    });
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
+    await inAccount(AGENT, async (c) => {
       await SessionOps.tellRetire(c, { session: id, over: true });
     });
     await runDurableObjectAlarm(stubOf("agent"));

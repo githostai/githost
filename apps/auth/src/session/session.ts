@@ -1758,9 +1758,12 @@ function mayHoldToken(
  * Since when `session` is ending, or null while it isn't: a stopping session (stopped, or left on a
  * computer it was moved off) still holds its token until endsBy, but that token may only save its work
  * (credential-ops signPrincipal: a seal `stopped`, `ending`), as the agent goes on in its next session.
+ * So does one that has ended, whose token stands again only to save (savesAfterEnd).
  */
 function endingSince(session: SessionVal | undefined): number | null {
-  return session?.state === "stopping" ? session.since : null;
+  return session?.state === "stopping" || session?.state === "ended"
+    ? session.since
+    : null;
 }
 
 /**
