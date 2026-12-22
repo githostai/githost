@@ -1451,7 +1451,10 @@ impl crate::machine_door::Machine for OnDoor {
         self.0.own.as_ref().is_some_and(|o| o.cloning())
     }
     fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
-        self.0.apps_stopped(session)
+        self.0.of_door_sessions(session, |s| s.apps_stopped)
+    }
+    fn commands_stopped(&self, session: Option<&str>) -> Vec<(String, CommandStopped)> {
+        self.0.of_door_sessions(session, |s| s.commands_stopped)
     }
     fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
         if !self.0.own.as_ref()?.cloning() {
@@ -1936,6 +1939,15 @@ const COMMAND_STOPPED: &str =
 /// The most of a command that's told, in characters.
 const COMMAND_SAID: usize = 300;
 
+/// A command as it's told: all of it, or its beginning.
+pub(crate) fn command_said(command: &str) -> String {
+    let mut said: String = command.chars().take(COMMAND_SAID).collect();
+    if said.len() < command.len() {
+        said.push('…');
+    }
+    said
+}
+
 /// What an agent is told of the commands it had left running, stopped as it was put to sleep (program#474). It was
 /// waiting for their end, so nothing else would tell it; and told only that they stopped, it would run them again.
 /// `own`: on a person's own computer, where one may go on for as long as a place for an agent is free.
@@ -1944,11 +1956,7 @@ fn commands_stopped(stopped: &[CommandStopped], own: bool) -> String {
         let ran = spell_ran(c.stopped - c.started);
         match &c.command {
             Some(command) => {
-                let mut said: String = command.chars().take(COMMAND_SAID).collect();
-                if said.len() < command.len() {
-                    said.push('…');
-                }
-                format!("after {ran}:\n{said}")
+                format!("after {ran}:\n{}", command_said(command))
             }
             None => format!("after {ran}."),
         }
@@ -3063,9 +3071,14 @@ impl Runner {
         }
     }
 
-    /// The apps that stopped with their agents, each with the agent's login: on a person's own computer those of
-    /// the session the door was opened for, and in a machine of githost's everybody's there, as its ports are.
-    fn apps_stopped(&self, asked: Option<&str>) -> Vec<(String, sweep::Stopped)> {
+    /// What `of` says of the sessions the door shows, such as the apps that stopped with their agents, each with the
+    /// agent's login: on a person's own computer those of the session the door was opened for, and in a machine of
+    /// githost's everybody's there, as its ports are.
+    fn of_door_sessions<T>(
+        &self,
+        asked: Option<&str>,
+        of: impl Fn(Session) -> Vec<T>,
+    ) -> Vec<(String, T)> {
         let one = if self.cfg.container.is_none() {
             match self.door_owner(asked) {
                 Ok(Some(s)) => Some(s.session),
@@ -3078,8 +3091,8 @@ impl Runner {
             .into_iter()
             .filter(|s| one.as_ref().is_none_or(|o| *o == s.session))
             .flat_map(|s| {
-                let login = s.agent.login;
-                s.apps_stopped.into_iter().map(move |a| (login.clone(), a))
+                let login = s.agent.login.clone();
+                of(s).into_iter().map(move |a| (login.clone(), a))
             })
             .collect()
     }

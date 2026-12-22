@@ -68,7 +68,12 @@ import { tunnelAccountOf } from "@githost/auth/tunnel-token";
 import { isOwnName } from "@githost/rest/own-codespaces";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
-import type { MachinePort, MachinePorts, StoppedApp } from "./machine-view";
+import type {
+  MachinePort,
+  MachinePorts,
+  StoppedApp,
+  StoppedCommand,
+} from "./machine-view";
 import { appOrigin, appsApart } from "@githost/lib/app-address";
 import type { DirectoryAgent } from "@githost/directory/read";
 import { codespaceName } from "@githost/rest/codespaces";
@@ -223,6 +228,7 @@ async function withAddresses(
     readonly ports: readonly Omit<MachinePort, "address">[];
     // A githostd from before it said so (a codespace not started since the deploy, a computer not updated).
     readonly stopped?: readonly StoppedApp[];
+    readonly commands?: readonly StoppedCommand[];
     readonly computer?: string;
   };
   const answer: MachinePorts = {
@@ -233,6 +239,7 @@ async function withAddresses(
       address: address(p.port),
     })),
     stopped: door.stopped ?? [],
+    commands: door.commands ?? [],
     codespace,
     computer: door.computer ?? null,
   };

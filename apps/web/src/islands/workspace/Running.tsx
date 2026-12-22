@@ -5,16 +5,20 @@
 // their phone. `gh codespace` doesn't reach one (404), so it isn't offered. It opens for its person alone.
 // An app that stopped as its agent went to sleep stays here, marked stopped, until it runs again or the agent's next stop:
 // pressing it says so, and Start it again writes to the agent in the person's name, which wakes it (1621).
+// A command its agent left running that was stopped at its limit is marked the same way until the agent is woken. It has
+// no Start it again: run as it was, it would be stopped the same way (1728).
 // It asks `/-/machine/ports` by itself (`auto=1`, nobody in it), less and less while nothing changes, and only
 // while the page is in front (usePaced.ts). An agent's app in a walled session isn't seen by the
 // machine, so it isn't here, and nothing says so (program#474, 1407 to 1411).
 import { type ReactNode, useCallback, useRef, useState } from "react";
+import { duration } from "../../lib/format";
 import { refusedMs } from "../../lib/live-page";
 import {
   machineUrl,
   type MachinePort,
   type MachinePorts,
   type StoppedApp,
+  type StoppedCommand,
   type Whose,
 } from "../../lib/machine-view";
 import { reason } from "./machine-calls.ts";
@@ -57,10 +61,32 @@ function portsOf(v: unknown): MachinePorts {
         : [];
     },
   );
+  const cut = field(v, "commands");
+  const commands = (Array.isArray(cut) ? cut : []).flatMap(
+    (c: unknown): StoppedCommand[] => {
+      const command = field(c, "command");
+      const started = field(c, "started");
+      const ended = field(c, "stopped");
+      const agent = field(c, "agent");
+      return typeof started === "number" &&
+        typeof ended === "number" &&
+        typeof agent === "string"
+        ? [
+            {
+              command: typeof command === "string" ? command : null,
+              started,
+              stopped: ended,
+              agent,
+            },
+          ]
+        : [];
+    },
+  );
   const computer = field(v, "computer");
   return {
     ports,
     stopped,
+    commands,
     codespace: typeof codespace === "string" ? codespace : "",
     computer: typeof computer === "string" ? computer : null,
   };
@@ -74,6 +100,40 @@ export interface ShowApp {
 }
 
 const keyOf = (a: StoppedApp): string => `${a.agent} ${String(a.port)}`;
+
+const keyOfCommand = (c: StoppedCommand): string =>
+  `${c.agent} ${String(c.started)} ${c.command ?? ""}`;
+
+/** A command that was stopped at its limit: how long it ran, and that its agent waits for a word. */
+function Cut({
+  command: c,
+  own,
+}: {
+  command: StoppedCommand;
+  /** On a person's own computer, where one goes on for longer while there's room for another agent. */
+  own: boolean;
+}): ReactNode {
+  const short = c.agent.split("/").at(-1) ?? c.agent;
+  return (
+    <div className="ws-fwd">
+      <p>
+        {c.command === null ? (
+          `A command ${short} left running`
+        ) : (
+          <code className="ws-cut">{c.command}</code>
+        )}{" "}
+        was stopped when {short} went to sleep. It had run for{" "}
+        {duration((c.stopped - c.started) * 1000)}.{" "}
+        {own
+          ? "After two hours, a command an agent leaves running is stopped if another agent could need the room."
+          : "Two hours is the longest a command may run after its agent has finished."}
+      </p>
+      <p>
+        <a href={`/agents/${c.agent}`}>Write to {short}</a> and it goes on.
+      </p>
+    </div>
+  );
+}
 
 /** An app that stopped: why, and the press that asks its agent for it. Pressed once, it says so until the app is back. */
 function Again({
@@ -160,11 +220,12 @@ export function Running({
   const [seen, setSeen] = useState<MachinePorts>({
     ports: [],
     stopped: [],
+    commands: [],
     codespace: "",
     computer: null,
   });
-  /** The port whose way to forward is open. */
-  const [open, setOpen] = useState<number>();
+  /** The port whose way to forward is open, or the command that was stopped, by `keyOfCommand`. */
+  const [open, setOpen] = useState<number | string>();
   const [copied, setCopied] = useState(false);
   /** Those whose agents were asked to start them again, by `keyOf`, and what githost said of it. */
   const [asked, setAsked] = useState<ReadonlyMap<string, string>>(new Map());
@@ -196,6 +257,7 @@ export function Running({
   );
   const forwarding = apps.find((p) => p.port === open && p.address === null);
   const gone = seen.stopped.find((a) => a.port === open);
+  const cut = seen.commands.find((c) => keyOfCommand(c) === open);
   const command =
     forwarding === undefined
       ? ""
@@ -263,6 +325,26 @@ export function Running({
           <span>stopped</span>
         </button>
       ))}
+      {seen.commands.map((c) => {
+        const key = keyOfCommand(c);
+        return (
+          <button
+            key={key}
+            type="button"
+            className="ws-app ws-app-gone"
+            aria-expanded={open === key}
+            onClick={() => setOpen((was) => (was === key ? undefined : key))}
+          >
+            {c.command === null ? (
+              <span className="ws-app-what">a command</span>
+            ) : (
+              <span className="ws-app-what ws-app-cmd">{c.command}</span>
+            )}
+            <span>stopped</span>
+          </button>
+        );
+      })}
+      {cut !== undefined && <Cut command={cut} own={seen.computer !== null} />}
       {gone !== undefined && (
         <Again
           key={keyOf(gone)}

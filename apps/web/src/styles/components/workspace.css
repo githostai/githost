@@ -1061,6 +1061,8 @@
   gap: var(--space-inline);
   min-width: 0;
   overflow-x: auto;
+  /* One that takes room covers half of what's in a line this low, and takes its presses. */
+  scrollbar-width: none;
 }
 .ws-running:empty {
   display: none;
@@ -1102,6 +1104,17 @@
 }
 .ws-app-what {
   color: var(--fg-muted);
+}
+.ws-app-cmd {
+  max-width: 16rem;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-cut {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
 }
 .ws-app-port {
   font-family: var(--font-mono);

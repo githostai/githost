@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
+use crate::runner::CommandStopped;
 use crate::sweep::Stopped;
 
 /// One port something listens on.
@@ -453,8 +454,22 @@ pub fn is_githosts(port: u16) -> bool {
 }
 
 /// The ports as the door says them: `{ports: [{port, program, since}], stopped: [{port, program, crashed,
-/// agent}]}`. What stopped is left out once anything listens on its port again.
-pub fn json(ports: Vec<Listening>, stopped: Vec<(String, Stopped)>) -> serde_json::Value {
+/// agent}], commands: [{command, started, stopped, agent}]}`. An app that stopped is left out once anything listens on
+/// its port again, and a command that was stopped at its limit once its agent is woken (runner.rs).
+pub fn json(
+    ports: Vec<Listening>,
+    stopped: Vec<(String, Stopped)>,
+    commands: Vec<(String, CommandStopped)>,
+) -> serde_json::Value {
+    let commands: Vec<serde_json::Value> = commands
+        .into_iter()
+        .map(|(agent, c)| {
+            serde_json::json!({
+                "command": c.command.as_deref().map(crate::runner::command_said),
+                "started": c.started, "stopped": c.stopped, "agent": agent
+            })
+        })
+        .collect();
     let stopped: Vec<serde_json::Value> = stopped
         .into_iter()
         .filter(|(_, s)| !ports.iter().any(|l| l.port == s.port))
@@ -468,7 +483,7 @@ pub fn json(ports: Vec<Listening>, stopped: Vec<(String, Stopped)>) -> serde_jso
         .into_iter()
         .map(|l| serde_json::json!({ "port": l.port, "program": l.program, "since": l.since }))
         .collect();
-    serde_json::json!({ "ports": ports, "stopped": stopped })
+    serde_json::json!({ "ports": ports, "stopped": stopped, "commands": commands })
 }
 
 #[cfg(test)]
@@ -559,13 +574,32 @@ mod tests {
         let whose = |g: &[Stopped]| -> Vec<(String, Stopped)> {
             g.iter().map(|s| ("ada/scout".into(), s.clone())).collect()
         };
-        let said = json(vec![app(8080, Some("node"))], whose(&gone));
+        let said = json(vec![app(8080, Some("node"))], whose(&gone), vec![]);
         assert_eq!(
             said["stopped"],
             serde_json::json!([{ "port": 5173, "program": "node vite", "crashed": false, "agent": "ada/scout" }])
         );
-        let said = json(vec![app(5173, Some("node vite"))], whose(&gone));
+        let said = json(vec![app(5173, Some("node vite"))], whose(&gone), vec![]);
         assert_eq!(said["stopped"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_command_stopped_at_its_limit_is_said_with_whose_it_was() {
+        let one = |command: Option<String>| {
+            let c = CommandStopped {
+                command,
+                started: 100,
+                stopped: 7300,
+            };
+            json(vec![], vec![], vec![("ada/scout".into(), c)])["commands"][0].clone()
+        };
+        assert_eq!(
+            one(Some("make world".into())),
+            serde_json::json!({ "command": "make world", "started": 100, "stopped": 7300, "agent": "ada/scout" })
+        );
+        assert!(one(None)["command"].is_null());
+        let long = one(Some("é".repeat(5000)));
+        assert_eq!(long["command"].as_str().unwrap().chars().count(), 301);
     }
 
     #[test]
