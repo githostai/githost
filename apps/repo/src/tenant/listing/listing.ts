@@ -345,16 +345,23 @@ interface ListingQuery {
   /**
    * `tree`: path order; `changed`: newest change first; `status`: the live ones, and the
    * retired that said something, the one that spoke last first; `incident`: those one incident counts;
-   * `machine`: those with a machine, by id (a person's codespaces).
+   * `machine`: those with a machine, by id (a person's codespaces); `stopped`: the live ones that ran here,
+   * or were stopped, and aren't at work, newest change first.
    */
-  readonly sort: "tree" | "changed" | "status" | "incident" | "machine";
+  readonly sort:
+    | "tree"
+    | "changed"
+    | "status"
+    | "incident"
+    | "machine"
+    | "stopped";
   /** The incident whose agents these are: `incident` order only, and required there. */
   readonly incident: Pick<ListingIncident, "cause" | "about"> | null;
   /** Those below this agent (by id or name), without it. Tree order only. */
   readonly below: number | string | null;
   /** Only those ready for their owner. Changed order only. */
   readonly ready: boolean;
-  /** The live ones this agent (by id or name) made itself. Status order only. */
+  /** The live ones this agent (by id or name) made itself. Status and stopped order only. */
   readonly creator: number | string | null;
   /** Only machines last started for this repository, by id. Machine order only. */
   readonly repo: number | null;

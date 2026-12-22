@@ -355,7 +355,7 @@ async function writeFiles(
     if (error.code === "branch_protected")
       throw new Refused(
         "files",
-        `The files couldn't be added to ${full}, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, or add the files by pull request, then go on from here`,
+        `The files couldn't be added to ${full}, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, then go on from here`,
       );
     throw new Refused(
       "files",

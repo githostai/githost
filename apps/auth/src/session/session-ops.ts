@@ -4905,7 +4905,7 @@ async function carryMachine(
       return Response.json(
         {
           type: "in-codespace",
-          message: "It works in a codespace of yours, and opens there",
+          message: `It works in your codespace ${theirs.displayName}, and opens there`,
           codespace: {
             name: theirs.name,
             displayName: theirs.displayName,
@@ -5195,8 +5195,8 @@ async function portsOpen(
 
 /**
  * What listens in a machine, from its door's answer to `ports` (an agent's or a person's own codespace's,
- * `whose` its Account, for the log): none while it's starting or not running; a 403 passed on; anything else
- * logged and 502.
+ * `whose` its Account, for the log): none while it's starting or not running; a 403 passed on, and which
+ * codespace of the caller's own it works in, where the ports are; anything else logged and 502.
  */
 async function portsAnswered(
   res: Response,
@@ -5208,9 +5208,13 @@ async function portsAnswered(
     return said.ports.slice(0, MAX_PORTS).flatMap(openPortOf);
   // Starting, or not running: nothing listens there yet.
   if (said.type === "not-running" || said.type === "starting") return [];
-  if (res.status === 403 && typeof said.message === "string")
+  if (
+    (res.status === 403 ||
+      (res.status === 409 && said.type === "in-codespace")) &&
+    typeof said.message === "string"
+  )
     throw new HttpError({
-      status: 403,
+      status: res.status,
       type: typeof said.type === "string" ? said.type : "forbidden",
       message: said.message,
     });
