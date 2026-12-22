@@ -26,6 +26,8 @@ export type Held =
       readonly signedIn: boolean;
       /** It runs as many as it may; only said of one that's ready otherwise. */
       readonly full: boolean;
+      /** They stopped it, and what this agent had under way waits until they let it go on. */
+      readonly stopped?: boolean | undefined;
     };
 
 /** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
@@ -68,6 +70,11 @@ export function heldWords(h: Held): HeldWords {
           head: `Waiting for room on ${n}`,
           line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
         };
+  if (h.stopped === true)
+    return {
+      head: `Waiting for you to let it go on in ${n}`,
+      line: `${n} was put to sleep, so it waits for you there. Let it go on from Your codespaces, or write to it.`,
+    };
   if (h.waking)
     return {
       head: `Waking ${n}`,

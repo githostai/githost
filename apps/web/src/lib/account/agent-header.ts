@@ -458,6 +458,7 @@ export function askedOf(
           standingBy: held.reason !== "runner",
           signedIn: held.reason !== "sign-in",
           full: false,
+          stopped: held.reason === "stopped",
         });
   return {
     words,
