@@ -322,8 +322,8 @@ pub struct Memory {
     skip: Vec<PathBuf>,
     /// The only files and folders under the root that are kept, where not all of it is ([`Memory::only`]).
     only: Option<Vec<PathBuf>>,
-    /// The file a save reads before the others: githostd's own record ([`Memory::record_first`]).
-    first: Option<String>,
+    /// Which files a save reads before the others: githostd's own records ([`Memory::records_first`]).
+    first: fn(&str) -> bool,
     store: std::sync::Arc<dyn Store>,
     last: Manifest,
     /// Clones (their folders, relative to the root) a restore left for [`Behind`] that aren't back
@@ -794,7 +794,7 @@ impl Memory {
             root: root.into(),
             skip,
             only: None,
-            first: None,
+            first: |_| false,
             store: std::sync::Arc::from(store),
             pending: std::sync::Arc::default(),
             last: Manifest::default(),
@@ -812,10 +812,11 @@ impl Memory {
         self.only = Some(these);
     }
 
-    /// Read githostd's record before anything else in a save. It says how much of each conversation githost
-    /// has, so saved after one that grew meanwhile, it would point past that conversation's end.
-    pub fn record_first(mut self, record: &Path) -> Memory {
-        self.first = self.rel(record);
+    /// Read githostd's records before anything else in a save: the files whose path under the root `is_record`
+    /// says. They say how much of each conversation githost has and which of it stays, so saved after one that
+    /// grew meanwhile, they would point past that conversation's end.
+    pub fn records_first(mut self, is_record: fn(&str) -> bool) -> Memory {
+        self.first = is_record;
         self
     }
 
@@ -1240,9 +1241,8 @@ impl Memory {
         // What saves that failed sent goes in a manifest, or is deleted, though nothing changed since.
         let mut shape_changed =
             found.len() + carried.len() != self.last.entries.len() || !self.sent_packs.is_empty();
-        let first = |rel: &String| self.first.as_ref() == Some(rel);
         let mut found: Vec<(&String, &fs::Metadata)> = found.iter().collect();
-        found.sort_by_key(|(rel, _)| !first(rel));
+        found.sort_by_key(|(rel, _)| !(self.first)(rel));
         let sending = (|| -> Res<()> {
             for (rel, m) in found.iter().copied() {
                 let path = self.root.join(rel);
@@ -1832,7 +1832,7 @@ mod tests {
         let kept = |d: &Path| {
             let mut m = Memory::new(d, vec![], Box::new(store.clone()));
             m.only(vec![d.join(talk), d.join("record.json")]);
-            m.record_first(&d.join("record.json"))
+            m.records_first(|rel| rel == "record.json")
         };
         kept(&a).save().unwrap();
 

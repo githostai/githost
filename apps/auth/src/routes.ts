@@ -2447,6 +2447,30 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "transcript",
+    method: "GET",
+    path: "/transcripts/:session/pictures/:sha256",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "A picture the session's agent looked at, streamed from R2 (1), to whoever may read its transcript, checked the same way (1). 404 where it isn't kept: an agent keeps its last 200.",
+  },
+  {
+    aspect: "transcript",
+    method: "PUT",
+    path: "/transcripts/:session/pictures/:sha256",
+    accepts: [runner, principal, service(FRONTS, "session")],
+    // The R2 put; before it, for a machine's session, its person still in the organization (1) and their
+    // answer (1).
+    subrequests: 3,
+    // Its row and its index, its transcript's row, and the oldest let go: 10 written at its most
+    // (transcript-pictures.test.ts). It reads the agent's MAX_PICTURES by that index, from the code.
+    rows: { read: 230, written: 12 },
+    summary:
+      "A picture the session's agent looked at, its bytes the body and their SHA-256 its name, put in R2 (1), at most 4 MiB: from the session's runner. The same one again puts nothing. Past the agent's last 200, its oldest goes. Refused as the transcript's other parts are, and `not-a-picture` where the first bytes are no PNG, JPEG, GIF or WebP.",
+  },
+  {
+    aspect: "transcript",
     method: "DELETE",
     path: "/transcripts/:session",
     accepts: [principal, service(FRONTS, "session")],

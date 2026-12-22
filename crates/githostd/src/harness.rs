@@ -75,6 +75,9 @@ pub struct Row {
     pub state: Option<String>,
     #[serde(default)]
     pub status: Option<String>,
+    /// What it waits on somebody for, while `status` is `waiting`: `permission prompt`, `input needed`.
+    #[serde(default)]
+    pub waiting_for: Option<String>,
     #[serde(default)]
     pub pid: Option<i64>,
     #[serde(default)]
@@ -93,6 +96,13 @@ impl Row {
         self.kind.as_deref() == Some("interactive")
     }
 
+    /// What Claude Code is asking somebody in this session, in its own words for the kind, while the question is
+    /// open. Its terminal shows it, and stopping the session loses it.
+    pub fn asks(&self) -> Option<&str> {
+        (self.status.as_deref() == Some("waiting"))
+            .then(|| self.waiting_for.as_deref().unwrap_or("input needed"))
+    }
+
     /// Whether the session, its transcript quiet for `quiet` seconds, may be put to sleep after
     /// `after` of them. Never in a turn: even on a long tool call the harness says `busy` or
     /// `working`.
@@ -101,10 +111,11 @@ impl Row {
     /// session said, and `working` there can mean it's waiting on something it started (a build, a
     /// timer), which sleep would end, or that the reading failed. So that holds sleep off for
     /// `WAITING_SECS` and no longer: a session nobody can wake from outside would keep its
-    /// container, and its cost, for good.
-    pub fn may_sleep(&self, quiet: i64, after: i64) -> bool {
+    /// container, and its cost, for good. An open question holds it off for `asked`.
+    pub fn may_sleep(&self, quiet: i64, after: i64, asked: i64) -> bool {
         match (self.status.as_deref(), self.state.as_deref()) {
             (Some("busy"), _) => false,
+            (Some("waiting"), _) => quiet >= after.max(asked),
             (Some("idle"), Some("working")) => quiet >= after.max(WAITING_SECS),
             (_, Some("working")) => false,
             _ => quiet >= after,
@@ -114,6 +125,10 @@ impl Row {
 
 /// How long a session that isn't in a turn, but is read as still waiting on something, is left up.
 pub const WAITING_SECS: i64 = 30 * 60;
+
+/// How long an open question is left for its person on their own computer. Nobody pays for the time there, and
+/// an answer from a phone that evening still counts.
+pub const ASKING_SECS: i64 = 12 * 60 * 60;
 
 pub struct Claude {
     pub program: String,
@@ -1192,15 +1207,31 @@ mod tests {
 
     #[test]
     fn sleeps_when_quiet_and_never_in_a_turn() {
-        assert!(row(Some("idle"), Some("done")).may_sleep(120, 120));
-        assert!(!row(Some("idle"), Some("done")).may_sleep(119, 120));
-        assert!(row(None, Some("done")).may_sleep(120, 120));
-        assert!(!row(Some("busy"), Some("working")).may_sleep(100_000, 120));
-        assert!(!row(Some("busy"), Some("done")).may_sleep(100_000, 120));
-        assert!(!row(None, Some("working")).may_sleep(100_000, 120));
+        assert!(row(Some("idle"), Some("done")).may_sleep(120, 120, 0));
+        assert!(!row(Some("idle"), Some("done")).may_sleep(119, 120, 0));
+        assert!(row(None, Some("done")).may_sleep(120, 120, 0));
+        assert!(!row(Some("busy"), Some("working")).may_sleep(100_000, 120, 0));
+        assert!(!row(Some("busy"), Some("done")).may_sleep(100_000, 120, 0));
+        assert!(!row(None, Some("working")).may_sleep(100_000, 120, 0));
         // Out of a turn, but read as still working: left for a while, not for good.
-        assert!(!row(Some("idle"), Some("working")).may_sleep(WAITING_SECS - 1, 120));
-        assert!(row(Some("idle"), Some("working")).may_sleep(WAITING_SECS, 120));
+        assert!(!row(Some("idle"), Some("working")).may_sleep(WAITING_SECS - 1, 120, 0));
+        assert!(row(Some("idle"), Some("working")).may_sleep(WAITING_SECS, 120, 0));
+        // With a question open: as long as it's left for its person, or the idle time where that's longer.
+        let asks = row(Some("waiting"), Some("blocked"));
+        assert!(!asks.may_sleep(ASKING_SECS - 1, 120, ASKING_SECS));
+        assert!(asks.may_sleep(ASKING_SECS, 120, ASKING_SECS));
+        assert!(!asks.may_sleep(WAITING_SECS, WAITING_SECS + 1, WAITING_SECS));
+    }
+
+    #[test]
+    fn a_question_is_open_while_claude_code_says_it_waits() {
+        let row = |s: &str| serde_json::from_str::<Row>(s).unwrap();
+        let open =
+            row(r#"{"status":"waiting","waitingFor":"permission prompt","state":"blocked"}"#);
+        assert_eq!(open.asks(), Some("permission prompt"));
+        assert_eq!(row(r#"{"status":"waiting"}"#).asks(), Some("input needed"));
+        // A turn that ended on words to somebody is idle.
+        assert_eq!(row(r#"{"status":"idle","state":"blocked"}"#).asks(), None);
     }
 
     #[test]

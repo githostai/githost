@@ -204,8 +204,12 @@ made it. A page holds 4 MB of it, and links what comes next, its latest words an
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
+When the agent looks at a picture, such as a screenshot of your app, the picture is there too. So you can ask it to show you
+what it built. githost keeps the last 200 pictures each agent looked at. Keys are written over in a transcript's text, and
+can't be in a picture: a key that shows on the screen is in its screenshot.
+
 **Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
-for everyone. What the agent was asked to do and the messages sent to it stay, with when the session began
+for everyone, and the pictures in it. What the agent was asked to do and the messages sent to it stay, with when the session began
 and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
 of its transcript is kept. The people who can read a transcript are the ones who can delete it:
 
@@ -262,8 +266,9 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
   command that brings it to your own computer, with Copy. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
-  An app stops when its agent goes to sleep. It stays there marked **stopped**, and pressing it offers **Start it
-  again**, which writes to the agent for you.
+  An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
+  turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
+  it again**, which writes to the agent for you.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
@@ -381,8 +386,8 @@ as far as your Claude Code settings let them.
    asks whether they may, and shows three words. They work there as you, in Claude Code, and run commands without asking
    first, unless your Claude Code settings there say to ask. On githost they work under their own names, not yours. The page moves on by itself, or choose
    **I've run the command**, and shows three words too: say yes only if they're the same. It reads the answer from its input,
-   however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer
-   is kept on githost in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many
+   however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer,
+   pictures included, is kept on githost in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many
    lines changed. Both are for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
