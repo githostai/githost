@@ -368,7 +368,7 @@ describe("Repo's /codespaces", () => {
       calls: null,
     });
     const put = (token: string, body: unknown) =>
-      call(r, token, "PUT", "/secrets/DEPLOY", body);
+      call(r, token, "PUT", "/secrets/ANTHROPIC_AUTH_TOKEN", body);
     const held = place(["api.example.com", "b.example.com"]);
     const narrower = place(["api.example.com"]);
     expect(
@@ -389,9 +389,9 @@ describe("Repo's /codespaces", () => {
       await sealed(r, owner, "another"),
     ])
       expect((await put(writer, body)).status, JSON.stringify(body)).toBe(403);
-    expect((await call(r, writer, "DELETE", "/secrets/DEPLOY")).status).toBe(
-      403,
-    );
+    expect(
+      (await call(r, writer, "DELETE", "/secrets/ANTHROPIC_AUTH_TOKEN")).status,
+    ).toBe(403);
     expect((await put(owner, { where: narrower })).status).toBe(200);
     for (const where of [place(["other.example.net"]), held, null]) {
       const refused = await put(owner, { where });

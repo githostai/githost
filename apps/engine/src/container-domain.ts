@@ -260,9 +260,10 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     });
     const life = new ContainerLife.ContainerLife({
       container,
-      start: (what) =>
+      start: (what, handed) =>
         this.starts.ready(container, {
           name: "ContainerDomain",
+          started: handed,
           out: {
             // The owner's sign-in is given to an agent's container alone (agent-login.ts).
             hosts:

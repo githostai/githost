@@ -153,13 +153,13 @@ describe("an account's codespace secrets over REST", () => {
     const put = await call(
       w,
       "PUT",
-      "/api/v3/user/codespaces/secrets/CF_TOKEN",
+      "/api/v3/user/codespaces/secrets/ANTHROPIC_AUTH_TOKEN",
       {
         auth,
         body: {
           encrypted_value: "made-up",
           key_id: "1",
-          held_back: { hosts: ["api.cloudflare.com"] },
+          held_back: { hosts: ["gateway.example.com"] },
           selected_agent_ids: [],
         },
       },
@@ -168,7 +168,7 @@ describe("an account's codespace secrets over REST", () => {
     const sent = w.sent.find((s) => s.to === "keys" && s.method === "PUT");
     expect(sent?.body).toMatchObject({
       place: {
-        hosts: ["api.cloudflare.com"],
+        hosts: ["gateway.example.com"],
         headers: [{ header: "authorization", how: "bearer" }],
         calls: null,
       },
@@ -177,7 +177,7 @@ describe("an account's codespace secrets over REST", () => {
     const org = await call(
       w,
       "PUT",
-      "/api/v3/orgs/octo-org/codespaces/secrets/CF_TOKEN",
+      "/api/v3/orgs/octo-org/codespaces/secrets/ANTHROPIC_AUTH_TOKEN",
       {
         auth,
         body: { encrypted_value: "made-up", key_id: "1", agents: "all" },
