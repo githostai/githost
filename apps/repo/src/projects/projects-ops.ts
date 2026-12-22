@@ -1834,13 +1834,18 @@ async function item(ctx: ProjectContext, itemId: number): Promise<WithItem> {
   return withItem(ctx, itemId, readable);
 }
 
+/** Whose facts, and the epoch its Repo told them under, where it did (Projects.FactsTold). */
+interface FactsOf extends Projects.ItemAdd {
+  readonly epoch?: number | undefined;
+}
+
 /**
  * An issue's or pull request's facts, from its Repo's answer and the directory's logins: with
  * `ownerId`, the repository's owner is named in the same read, so a transfer reaches the copy.
  */
 async function factsOf(
   ctx: ProjectContext,
-  add: Projects.ItemAdd,
+  add: FactsOf,
   issue: Issues.Val,
   extras: Projects.ContentExtras,
   ownerId?: number,
@@ -1864,7 +1869,7 @@ async function factsOf(
 
 /** The facts an item copies, its people named from `named` (factsOf's, or a batch's one read). */
 function factsNamed(
-  add: Projects.ItemAdd,
+  add: FactsOf,
   issue: Issues.Val,
   extras: Projects.ContentExtras,
   named: ReadonlyMap<number, Projects.ProjectPerson>,
@@ -1913,6 +1918,7 @@ function factsNamed(
     createdAt: issue.createdAt,
     updatedAt: issue.updatedAt,
     closedAt: issue.closedAt,
+    ...(add.epoch === undefined || add.epoch === 0 ? {} : { epoch: add.epoch }),
   };
 }
 
@@ -2223,6 +2229,7 @@ async function contentChanged(
           : Projects.contentFacts(before.content)?.owner) ?? notFound(),
       repo: told.repo,
       number: told.issue.number,
+      epoch: told.epoch,
     },
     told.issue,
     told.extras,
@@ -2248,9 +2255,20 @@ async function contentChanged(
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
   const was = Projects.contentFacts(now.content) ?? notFound();
+  // Another issue under its number, its own gone with the recovery of a repository that couldn't say how far
+  // its numbers had got: this item isn't its. The Repo forgets it, and it can be added again.
+  if (was.createdAt !== facts.createdAt) {
+    ctx.storage.transactionSync(() => {
+      ProjectsSql.setAside(ctx.sql, repoId, number, told.readAt);
+    });
+    await recount(ctx);
+    return notFound();
+  }
   // Told before the state this copy has: the Project's own write took a newer one (restated) while the
-  // telling was on its way, and the Repo tells that one next.
-  if (facts.updatedAt < was.updatedAt)
+  // telling was on its way, and the Repo tells that one next. One recovered to an earlier moment tells
+  // older states that stand now, under a higher epoch.
+  const newer = told.epoch - (was.epoch ?? 0);
+  if (newer < 0 || (newer === 0 && facts.updatedAt < was.updatedAt))
     return { itemId: now.itemId, status: statusOf(ctx, now.itemId) };
   // Already as told (the Project's own write put it there): the item hasn't changed, so what a page
   // read of it still holds.
@@ -2310,6 +2328,43 @@ async function contentDeleted(
   });
   // Each time it's told, so one that failed here is counted when it's told again.
   await recount(ctx);
+}
+
+/**
+ * What this Project holds from a repository that went back to an earlier moment (PUT /items/held), which
+ * tells it each of those again (project-items-ops.ts settleStep). One made after that moment isn't there
+ * any more: its item is kept as a deleted issue's is, unless it's another issue's by now. The
+ * directory's counts, where any left: 1 subrequest.
+ */
+async function held(
+  ctx: ProjectContext,
+  ask: Projects.HeldAsk,
+): Promise<Projects.HeldAnswer> {
+  projectOf(ctx);
+  const { repoId, after, aside, readAt } = ask;
+  countItems(aside.length);
+  ctx.storage.transactionSync(() => {
+    for (const { number, createdAt } of aside) {
+      const now = ProjectsSql.itemMade(ctx.sql, repoId, number);
+      if (now === createdAt)
+        ProjectsSql.setAside(ctx.sql, repoId, number, readAt);
+    }
+  });
+  if (aside.length > 0) await recount(ctx);
+  if (after === null) return { items: [], next: null };
+  const items = ProjectsSql.selectHeld(
+    ctx.sql,
+    repoId,
+    after,
+    Projects.HELD_PAGE,
+  );
+  return {
+    items,
+    next:
+      items.length === Projects.HELD_PAGE
+        ? (items.at(-1)?.number ?? null)
+        : null,
+  };
 }
 
 /**
@@ -2776,7 +2831,7 @@ async function offered(
   if (owner === undefined) return none;
   const facts = await factsOf(
     ctx,
-    { repoId: told.repoId, owner, repo: told.repo, number },
+    { repoId: told.repoId, owner, repo: told.repo, number, epoch: told.epoch },
     told.issue,
     told.extras,
     told.ownerId,
@@ -5355,6 +5410,7 @@ export {
   archive,
   contentChanged,
   contentDeleted,
+  held,
   create,
   createField,
   deleteField,

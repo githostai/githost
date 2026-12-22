@@ -476,6 +476,25 @@ function parseFactsTold(b: Json): Projects.FactsTold {
     issue,
     extras: extrasOf(b["extras"]),
     readAt: id(b["readAt"], "readAt"),
+    epoch: b["epoch"] === 0 ? 0 : id(b["epoch"], "epoch"),
+  };
+}
+
+function parseHeldAsk(b: Json): Projects.HeldAsk {
+  const aside = listOf(b["aside"], "aside");
+  if (aside.length > Projects.HELD_ASIDE)
+    return contract(
+      "aside is at most " + String(Projects.HELD_ASIDE) + " issues",
+    );
+  const after = b["after"];
+  return {
+    repoId: id(b["repoId"], "repoId"),
+    after: after === null || after === 0 ? after : id(after, "after"),
+    aside: aside.map((a) => ({
+      number: id(a["number"], "aside.number"),
+      createdAt: id(a["createdAt"], "aside.createdAt"),
+    })),
+    readAt: id(b["readAt"], "readAt"),
   };
 }
 
@@ -1343,6 +1362,7 @@ export {
   parseValuesSet,
   parseFactsTold,
   parseDeletedTold,
+  parseHeldAsk,
   parseItemAdd,
   parseItemsAdd,
   parseItemPatch,
