@@ -266,11 +266,13 @@ export default async function walk(w: Walk): Promise<void> {
     check(
       `${n}: Cancel puts the page back, with nothing taken`,
       (await page.locator("main .confirm").count()) === 0 &&
-        (await links("confirm=")).some(
-          (h) =>
-            new URL(h, page.url()).searchParams.get("confirm") ===
-            ask.searchParams.get("confirm"),
-        ),
+        (ask.searchParams.has("confirm")
+          ? (await links("confirm=")).some(
+              (h) =>
+                new URL(h, page.url()).searchParams.get("confirm") ===
+                ask.searchParams.get("confirm"),
+            )
+          : (await links("confirm=workflows-")).length === 0),
       page.url(),
     );
   }
