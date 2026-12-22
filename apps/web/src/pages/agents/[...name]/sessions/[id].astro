@@ -20,7 +20,7 @@ import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
-import { asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
+import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { placesOf } from "../../../../lib/account/profile";
 import NotPushed from "../../../../components/agents/NotPushed.astro";
@@ -226,7 +226,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           {asleep && !s.queued && (offThere
             ? <span>{offWords(off ?? "").goesOn}.</span>
             : s.asleepWhy === null && closedThere(s)
-            ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
+            ? <span>{CLOSED_THERE}.</span>
             : s.asleepWhy === null
             // Beside what the header says it waits for, never "nothing to do".
             ? <span>{inHeader && head.resting !== null ? "" : "Nothing for it to do now. "}A comment, a message or an assignment wakes it.</span>
@@ -392,7 +392,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-md { grid-column: 2; min-width: 0; }
   .tx-plain { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-talk); line-height: var(--lh-talk); }
   .tx-from .tx-md { padding: var(--pad-row); background: var(--bg-canvas); border: 1px solid var(--border-surface); border-radius: var(--radius-container); box-shadow: var(--shadow-card); }
-  .tx-brief-goal { display: grid; gap: var(--space-pair); margin-bottom: var(--space-inline); }
+  .tx-brief-goal { grid-column: 2; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-pair); margin-bottom: var(--space-inline); }
+  .tx-brief-goal > .tx-md { grid-column: 1; }
   .tx-brief-label { font-size: var(--text-sm); color: var(--fg-muted); }
   .tx-disc { display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-full); color: var(--fg-muted); background: var(--bg-neutral); flex: none; }
   .tx-disc.tone-done { color: var(--fg-done); background: var(--bg-done-subtle); }
@@ -468,8 +469,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx .jump-latest .btn { pointer-events: auto; box-shadow: var(--shadow-overlay); }
   @media (max-width: 37.49rem) {
     /* On a phone the words take the width: the mark stays in the head, the body starts under it. */
-    .tx-md, .tx-fold { grid-column: 1 / -1; }
-    .tx-fold > .tx-md { grid-column: 1; }
+    .tx-md, .tx-fold, .tx-brief-goal { grid-column: 1 / -1; }
+    .tx-fold > .tx-md, .tx-brief-goal > .tx-md { grid-column: 1; }
     .tx-from .tx-md { padding: var(--space-parts); }
     .tx-steps, .tx-note, .tx-bar { padding-left: 0; }
   }

@@ -16,6 +16,7 @@ import * as LeakedOps from "./leaked-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as EndingSql from "./ending-sql.ts";
 import * as CredentialSql from "./credential-sql.ts";
+import * as WebSessionsOps from "./web-sessions-ops.ts";
 
 const badCredentials = (): HttpError =>
   new HttpError({
@@ -78,12 +79,28 @@ async function postVerifyFront(
   );
 }
 
+/**
+ * A sign-in's body, which says where it came from. None is a sign-in all the same, as from a web of the
+ * version before while githost is upgraded.
+ */
+async function signInBody(request: Request): Promise<unknown> {
+  const text = await request.text();
+  return text === ""
+    ? undefined
+    : await AccountOps.readJson(new Response(text));
+}
+
 /** POST /sessions: sign in with a full personal token. */
-async function postSessions(access: Account.ContextAccess): Promise<Response> {
+async function postSessions(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const credential = credentialOf(access);
   return AccountOps.json(
     await CredentialOps.signIn(
       access.context,
-      credentialOf(access),
+      credential,
+      WebSessionsOps.parseFrom(await signInBody(request)),
       Date.now(),
     ),
     201,
@@ -93,7 +110,9 @@ async function postSessions(access: Account.ContextAccess): Promise<Response> {
 /** POST /sessions/oidc: a session for the person auth's sign-in resolved to this account. */
 async function postSessionsOidc(
   access: Account.ContextAccess,
+  request: Request,
 ): Promise<Response> {
+  const signedInAs = WebSessionsOps.parseSignedInAs(await signInBody(request));
   const { entity } = access.context;
   if (entity.type !== "User")
     throw new HttpError({
@@ -108,7 +127,12 @@ async function postSessionsOidc(
       message: "The account is revoked",
     });
   return AccountOps.json(
-    await CredentialOps.openSession(access.context, null, Date.now()),
+    await CredentialOps.openSession(
+      access.context,
+      null,
+      signedInAs,
+      Date.now(),
+    ),
     201,
   );
 }
@@ -146,6 +170,41 @@ async function deleteSessionCurrent(
   access: Account.ContextAccess,
 ): Promise<Response> {
   await CredentialOps.endSession(access.context, credentialOf(access));
+  return new Response(null, { status: 204 });
+}
+
+/** The person themselves, asking about their own browsers: 403 for anyone else, their agents included. */
+function requireOwnBrowsers(access: Account.ContextAccess): void {
+  if (!AccountOps.isSelf(access) || access.context.entity.type !== "User")
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only the person sees the browsers they're signed in on",
+    });
+  AccountOps.requirePerson(access, "The browsers you're signed in on");
+}
+
+/** GET /web-sessions?after=: the browsers signed in as this person. */
+function getWebSessions(
+  access: Account.ContextAccess,
+  request: Request,
+  params: URLSearchParams,
+): Response {
+  requireOwnBrowsers(access);
+  return AccountOps.json(
+    WebSessionsOps.list(
+      access.context,
+      request.headers.get(Credential.SESSION_HEADER),
+      params.get("after"),
+      Date.now(),
+    ),
+  );
+}
+
+/** DELETE /web-sessions/:id: sign one browser out, and nothing else. */
+function deleteWebSession(access: Account.ContextAccess, id: string): Response {
+  requireOwnBrowsers(access);
+  WebSessionsOps.end(access, id, Date.now());
   return new Response(null, { status: 204 });
 }
 
@@ -819,6 +878,8 @@ export {
   postTokenRunner,
   deleteCredentials,
   deleteSessionCurrent,
+  getWebSessions,
+  deleteWebSession,
   deleteToken,
   deleteTokensEnding,
   getApp,

@@ -319,8 +319,14 @@ export async function message(
   s: Services,
   to: Sender,
   text: string,
-  /** When the page it's written on was drawn, where that page shows what `to` had sent the viewer. */
-  shownAt?: number,
+  /**
+   * What the page it's written on shows of what `to` had sent the viewer: all of it, by when the page
+   * was drawn (`shownAt`), or one message, by its id (`answers`). That much is read (githost#730).
+   */
+  seen: {
+    readonly shownAt?: number | undefined;
+    readonly answers?: string | undefined;
+  } = {},
 ): Promise<string | undefined> {
   const dir = await s.directory();
   s.budget.spend("directory account by login");
@@ -336,7 +342,7 @@ export async function message(
       message: "Not Found",
     });
   const sent = await onInbox(s, "inbox message", (a) =>
-    InboxClient.message(a, { accountId }, { text, repoId: null, shownAt }),
+    InboxClient.message(a, { accountId }, { text, repoId: null, ...seen }),
   );
   return sent.waits === undefined
     ? undefined

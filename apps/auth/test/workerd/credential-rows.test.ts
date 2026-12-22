@@ -296,7 +296,48 @@ const MEASURED: readonly {
   { f: CREDENTIAL_FIXTURES.theTokensALeavingMemberMadeEnd, token: "t1" },
   { f: CREDENTIAL_FIXTURES.aLeakedHashThatNamesNothingIsCounted, token: "t1" },
   { f: AGENTS_FIXTURES.replaceTokens, token: "t1" },
+  { f: CREDENTIAL_FIXTURES.aPersonListsTheirBrowsers, token: "t1" },
+  {
+    f: {
+      ...CREDENTIAL_FIXTURES.aPersonListsTheirBrowsers,
+      name: "a person signs one of their browsers out",
+      method: "DELETE",
+      route: "/web-sessions/:id",
+      path: "/web-sessions/one-browser",
+      status: 204,
+    },
+    token: "t1",
+    before: oneBrowser,
+  },
 ];
+
+/** One browser of the person's, to sign out. */
+async function oneBrowser(): Promise<void> {
+  await runInDurableObject(stubOf("person"), (_instance, state) => {
+    const now = Date.now();
+    AuditSql.act(state.storage, { actor: NOBODY, now }, () => {
+      CredentialSql.insert(state.storage.sql, {
+        accountId: ACCOUNTS.person,
+        tokenId: "one-browser",
+        kind: "s",
+        name: "",
+        hash: "one-browser",
+        full: true,
+        permissions: {},
+        repositories: "all",
+        refs: null,
+        paths: null,
+        agentsOrg: null,
+        expiresAt: now + 86_400_000,
+        openedBy: null,
+        madeBy: null,
+        madeWith: null,
+        ownHands: false,
+        createdAt: 500,
+      });
+    });
+  });
+}
 
 describe("the token routes' rows, beside a few and beside many", () => {
   for (const { f, token, before } of MEASURED)
@@ -311,6 +352,7 @@ describe("the token routes' rows, beside a few and beside many", () => {
 describe("the routes that find an account's web sessions read them by their index", () => {
   const routes: readonly AnyFixture[] = [
     CREDENTIAL_FIXTURES.aPersonSignsOutEverywhere,
+    CREDENTIAL_FIXTURES.aPersonListsTheirBrowsers,
     AGENTS_FIXTURES.replaceTokens,
     {
       ...revoked,
@@ -341,7 +383,9 @@ describe("the routes that find an account's web sessions read them by their inde
       );
       expect(sessions.length, "it finds web sessions").toBeGreaterThan(0);
       for (const { query, plan } of sessions)
-        expect(plan, query).toMatch(/USING (COVERING )?INDEX TokenSession/);
+        expect(plan, query).toMatch(
+          /USING (COVERING )?INDEX Token(Session|SignedIn|Opened) /,
+        );
       for (const { query, plan } of plans)
         expect(plan, query).not.toMatch(/SCAN Token\b(?! USING)/);
     });
