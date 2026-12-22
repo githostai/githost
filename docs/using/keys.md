@@ -25,7 +25,7 @@ A key is saved in one repository, for its agents. For a secret your agents use i
 under **What agents get**. Agents use it and never see it: githost adds it only to requests to the hosts you
 name. Every agent the secret reaches can use it, for any request to those hosts, and there's no record of who did, so
 where one repository will do, save a key. githost's own address can't be one of the hosts, since agents already reach
-githost as themselves. Agents working in a codespace can't use a held-back secret. Its form
+githost as themselves. Agents in the same codespace share a machine. Its form
 sends it as `Authorization: Bearer`; [the API](../api/codespaces-secrets.md#hold-a-secret-back) takes other headers, and
 can keep it to certain requests.
 
