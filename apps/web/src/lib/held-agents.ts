@@ -54,5 +54,12 @@ export const startWords = (held: HeldAgents): string => goesOn("Start", held);
 export const letGoWords = (held: HeldAgents): string =>
   `Let ${who(held)} go on`;
 
+/**
+ * Asleep, and agents were stopped there too: letting them go on starts it, which costs, so the press says that first
+ * and the line that answers it says agents may work there again.
+ */
+export const startLetWords = (held: HeldAgents): string =>
+  `Start, and let ${who(held)} go on`;
+
 export const letAgentsWords = (held: HeldAgents): string =>
   goesOn("Let agents work here", held);

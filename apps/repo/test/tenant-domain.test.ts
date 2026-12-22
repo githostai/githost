@@ -5153,7 +5153,7 @@ describe("lists", () => {
         [A.orgAgent, "send"],
       ]);
       expect(taken[0]?.lines[0]?.title).toMatch(
-        / removed your role in [^ ]+, so you can't change anything there any more\.$/,
+        / removed your role in [^ ]+, so you can't change anything there anymore\.$/,
       );
       // Still named, and still its own role's, so it reaches an agent that no longer reads there.
       expect(taken[0]?.lines[0]).toMatchObject({
@@ -5176,7 +5176,7 @@ describe("lists", () => {
       });
       expect(all[0]?.lines[0]?.repo).toBeNull();
       expect(all[0]?.lines[0]?.title).toMatch(
-        / removed your role in all of .+'s repositories, so you can't change anything there any more\.$/,
+        / removed your role in all of .+'s repositories, so you can't change anything there anymore\.$/,
       );
       // Given by somebody else (an administrator who isn't above it): it waits for its next turn, and its
       // person is told, by the agent's name.

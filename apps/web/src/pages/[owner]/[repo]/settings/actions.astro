@@ -69,18 +69,18 @@ if (Astro.request.method === "POST") {
     if (action === "pull-target" && admin) {
       const allowed = posted.get("allowed") === "1";
       await setPullTarget(services, found.repoId, allowed);
-      return Astro.redirect(withQ({ done: allowed ? "pull_request_target is allowed. Pull requests from now on run it." : "pull_request_target isn't allowed any more." }), 303);
+      return Astro.redirect(withQ({ done: allowed ? "pull_request_target is allowed. Pull requests from now on run it." : "pull_request_target isn't allowed anymore." }), 303);
     }
     if (action === "lends" && admin) {
       const allowed = posted.get("allowed") === "1";
       await setLends(services, found.repoId, allowed);
-      return Astro.redirect(withQ({ done: allowed ? `${name.split("/")[0]}'s other repositories can call these workflows.` : "Other repositories can't call these workflows any more. Runs already going aren't affected." }), 303);
+      return Astro.redirect(withQ({ done: allowed ? `${name.split("/")[0]}'s other repositories can call these workflows.` : "Other repositories can't call these workflows anymore. Runs already going aren't affected." }), 303);
     }
     if (action === "computer-withdraw" && admin) {
       const runnerId = String(posted.get("runner") ?? "");
       const computer = String(posted.get("computer") ?? "") || "The computer";
       await withdrawComputer(services, found.repoId, runnerId);
-      return Astro.redirect(withQ({ done: `${computer} won't run this repository's workflow jobs any more.` }), 303);
+      return Astro.redirect(withQ({ done: `${computer} won't run this repository's workflow jobs anymore.` }), 303);
     }
     if (action === "delete") {
       await deleteVariable(services, found.repoId, to);

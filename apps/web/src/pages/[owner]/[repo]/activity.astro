@@ -63,7 +63,7 @@ if (Astro.request.method === "POST") {
       repoActivityPath(name, ref, {
         before,
         all,
-        ...(removed ? { done: "Removed. Its commits stop being served once storage is rewritten without them, which has started." } : { failed: "Not removed: this tip isn't kept any more." }),
+        ...(removed ? { done: "Removed. Its commits stop being served once storage is rewritten without them, which has started." } : { failed: "Not removed: this tip isn't kept anymore." }),
       }),
       303,
     );

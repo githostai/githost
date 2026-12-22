@@ -479,7 +479,9 @@ function refusalOf(
 ): string | undefined {
   if (adopted.held !== null) {
     const answer = paths.check([adopted.held], true);
-    return answer.ok ? "the template can't be copied here" : answer.reason;
+    return answer.ok
+      ? "the template can't be copied here"
+      : `it was started by a token or an agent that may not change ${adopted.held}`;
   }
   if (adopted.headMissing)
     return "the template's files aren't there any longer: try again to take them as they are now";

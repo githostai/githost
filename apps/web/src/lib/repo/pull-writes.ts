@@ -11,6 +11,7 @@ import * as MergeQueueClient from "@githost/repo/merge-queue-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import type { LineComment, PullWrites } from "../collab-forms";
 import type { Services } from "../services/request";
+import { deleteBranch } from "./branch-writes";
 import { accountIds, onRepo } from "./collab";
 
 /** A merge refused for its conflicts, with their paths when the merge box names them. */
@@ -324,6 +325,21 @@ export function repoPullWrites(
           ...(expected !== undefined ? { expected } : {}),
         }),
       ).catch((e: unknown) => updateRefused(e, method));
+    },
+    deleteHead: async () => {
+      // Asked again here: a push since the page was drawn has work the merge didn't.
+      const { doneWith } = await onRepo(s, "repo merge box", (a) =>
+        MergeClient.readMergeBox(a, repoId, number),
+      );
+      if (doneWith === null)
+        throw new HttpError({
+          status: 409,
+          type: "conflict",
+          message:
+            "The branch wasn't deleted: it's gone already, it has changed since it was merged, or something still needs it",
+        });
+      await deleteBranch(s, repoId, doneWith);
+      return doneWith;
     },
     dequeue: async (queued) => {
       if (queued)

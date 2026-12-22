@@ -79,7 +79,7 @@ function keys(s: Sent): Answer | undefined {
       body:
         s.name === "r501"
           ? { may: true, box: "b1.held", place: PLACE }
-          : { may: false, message: "MINE isn't held back any more" },
+          : { may: false, message: "MINE isn't held back anymore" },
     };
   if (s.path !== "/codespaces/start") return undefined;
   const by: Record<string, unknown[]> = {
@@ -614,7 +614,7 @@ describe("a held-back secret's use at the key door", () => {
     });
     expect(r.body).toEqual({
       may: false,
-      message: "MINE isn't held back any more",
+      message: "MINE isn't held back anymore",
     });
     const bad = await call(w, "POST", USE, {
       auth: CLAIM,

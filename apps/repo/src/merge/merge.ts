@@ -209,6 +209,11 @@ interface MergeBox {
   readonly canAutoMerge: boolean;
   /** The change's code owners at the pull's head and the base's tip; null while unknown. */
   readonly codeOwners: Owners | null;
+  /**
+   * Merged, its head branch while the caller may delete it with nothing lost: here, still as it was
+   * merged, and no other open pull request's. A short name; null otherwise.
+   */
+  readonly doneWith: string | null;
 }
 
 /** PUT /pulls/:n/merge: how, and the head the caller saw (GitHub's `sha`), refused when it moved. */

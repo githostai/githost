@@ -77,7 +77,7 @@ async function botMay(
   const { sql } = access.context;
   const registration = PushHooksSql.selectRegistration(sql);
   if (registration === null)
-    return { refused: "register.ts isn't here any more" };
+    return { refused: "register.ts isn't here anymore" };
   const landing = ActsSql.select(sql, h.landing);
   if (landing.accountId === null) return { refused: UNKNOWN_LANDER };
   const mods: CanMods = {

@@ -58,6 +58,7 @@
     "./agent-roles": "./src/agent-roles.ts",
     "./start-limits": "./src/start-limits.ts",
     "./end-day": "./src/end-day.ts",
+    "./agent-folders": "./src/agent-folders.ts",
     "./key-names": "./src/key-names.ts",
     "./app-address": "./src/app-address.ts",
     "./port-grant": "./src/port-grant.ts",
