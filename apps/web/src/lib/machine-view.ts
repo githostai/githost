@@ -38,15 +38,6 @@ export interface StandIn {
   readonly unpushed: boolean;
 }
 
-/**
- * What a codespace's repository asks to run on, while it runs on githost's standard image instead
- * (program#491): an image githost doesn't have, or one it would have to build.
- */
-export type ImageMissing =
-  | { readonly by: "image"; readonly image: string }
-  | { readonly by: "build" }
-  | { readonly by: "dockerComposeFile" };
-
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
@@ -224,27 +215,62 @@ export interface MachinePorts {
   readonly codespace: string;
 }
 
-/** A call to a machine, from the page: `/-/machine/<op>?agent=…&…`, or `?codespace=…` for a person's own. */
-/** Whose machine a page reaches: an agent's, by its `owner/name`, or a person's own codespace, by its name. */
+/**
+ * Whose machine a page reaches: an agent's, by its `owner/name`, or a person's own codespace, by its name. With
+ * `as`, an agent's place in that codespace, by its session there: the agent's own folder, and shells that work as it.
+ */
 export type Whose =
-  | { readonly agent: string; readonly codespace?: never }
-  | { readonly codespace: string; readonly agent?: never };
+  | { readonly agent: string; readonly codespace?: never; readonly as?: never }
+  | {
+      readonly codespace: string;
+      readonly as?: string | undefined;
+      readonly agent?: never;
+    };
+
+/** Whether it's a person's own files and terminals, and no agent's. */
+export const isOwn = (whose: Whose): boolean =>
+  whose.agent === undefined && whose.as === undefined;
 
 /** What a page calls the machine: an agent's is "tide's machine", and a person's own codespace is its name. */
 export const placeOf = (whose: Whose, short: string): string =>
-  whose.agent === undefined ? short : `${short}'s machine`;
+  whose.agent !== undefined
+    ? `${short}'s machine`
+    : whose.as !== undefined
+      ? "your codespace"
+      : short;
 
 /** What a page calls the folder there: "tide's folder", or a person's own codespace by its name. */
 export const folderOf = (whose: Whose, short: string): string =>
-  whose.agent === undefined ? short : `${short}'s folder`;
+  isOwn(whose) ? short : `${short}'s folder`;
 
-/** One string for each machine, for what a page keeps of it in the browser. */
+/** One string for each folder, for what a page keeps of it in the browser. */
 export const whoseKey = (whose: Whose): string =>
-  whose.agent ?? `codespace:${whose.codespace}`;
+  whose.agent ??
+  `codespace:${whose.codespace}${whose.as === undefined ? "" : `:${whose.as}`}`;
 
+/** An agent at work in a person's own codespace, as its page shows it. */
+export interface AgentThere {
+  readonly session: string;
+  readonly login: string;
+  readonly name: string;
+  /** Its session's, not whether it's in the middle of something, which its place says. */
+  readonly state: "starting" | "awake" | "asleep" | "stopping";
+  /** Its mark, drawn for day and night (lib/critters). */
+  readonly mark: { readonly day: string; readonly night: string };
+}
+
+/**
+ * An agent's place in a codespace of one's own, by the agent's `owner/name`: its session ends and it stays, and it
+ * has one live session at most (auth's SessionOneLive), so a link kept for a week still opens whatever it's doing.
+ */
+export const placeInCodespace = (codespace: string, login: string): string =>
+  `/codespaces/${encodeURIComponent(codespace)}?agent=${login.split("/").map(encodeURIComponent).join("/")}`;
+
+/** A call to a machine, from the page: `/-/machine/<op>?agent=…&…`, or `?codespace=…` for a person's own. */
 export function machineUrl(
   whose: Whose,
   op:
+    | "agents"
     | "ls"
     | "file"
     | "draft"
@@ -263,7 +289,14 @@ export function machineUrl(
     | "wake",
   query: Readonly<Record<string, string>> = {},
 ): string {
-  return `/-/machine/${op}?${new URLSearchParams({ ...whose, ...query }).toString()}`;
+  const at: Record<string, string> =
+    whose.agent !== undefined
+      ? { agent: whose.agent }
+      : {
+          codespace: whose.codespace,
+          ...(whose.as === undefined ? {} : { as: whose.as }),
+        };
+  return `/-/machine/${op}?${new URLSearchParams({ ...at, ...query }).toString()}`;
 }
 
 /**

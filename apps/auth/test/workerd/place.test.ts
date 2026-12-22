@@ -237,6 +237,8 @@ describe("choosing where an agent runs", () => {
           retentionMinutes: 60,
           standingBy: false,
           key: null,
+          madeWith: "signed-in",
+          madeWithId: null,
         },
         Date.now(),
       );
@@ -818,6 +820,8 @@ const harbor = async (is: {
         retentionMinutes: 60,
         standingBy: is.standingBy,
         key: null,
+        madeWith: "signed-in",
+        madeWithId: null,
       },
       Date.now(),
     );

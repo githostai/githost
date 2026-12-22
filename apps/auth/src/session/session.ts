@@ -769,6 +769,8 @@ interface SessionWakeCheckBody {
   readonly count?: number | undefined;
   /** The newest its owner, or someone in its chain, addressed to it: what starts it again once canceled. */
   readonly asked?: Inbound.WakeAsked | undefined;
+  /** When the newest of what waits happened; absent: judged as new. */
+  readonly newest?: number | undefined;
   readonly at: number;
 }
 
@@ -805,10 +807,17 @@ type SessionWakeCheck =
       /**
        * `running`: nothing takes its deliveries, so it's marked unheard; never woken twice.
        * `waiting`: asleep on its owner's Claude limit, until githost wakes it when that resets.
+       * `tried`: asleep on what waits already, having never taken it (causes.ts needsNews).
        * `started`: its session was canceled, and a new one goes on with the conversation: its start
        * queues its own runner's job.
        */
-      readonly why: "no-session" | "budget" | "running" | "waiting" | "started";
+      readonly why:
+        | "no-session"
+        | "budget"
+        | "running"
+        | "waiting"
+        | "tried"
+        | "started";
     };
 
 /** POST /session/covered's answer: whether a budget with something left covers the agent. */

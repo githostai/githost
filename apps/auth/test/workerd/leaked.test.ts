@@ -215,11 +215,12 @@ describe("POST /credential/leaked, a connector token", () => {
           redirectUri: "https://client.example/cb",
           resource: "https://mcp.example/",
           scope: "repo",
-          acts: "",
           createdAt: now,
           endsAt: now + 3_600_000,
           lastUsedAt: now,
           revokedAt: null,
+          madeWith: "signed-in",
+          madeWithId: null,
         };
         AuditSql.act(state.storage, { actor: NOBODY, now }, () =>
           ConnectorSql.insertGrant(state.storage.sql, grant),

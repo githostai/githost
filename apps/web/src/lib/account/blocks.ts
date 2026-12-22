@@ -13,6 +13,7 @@ import {
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
+import { orgPeoplePath, repoSettingsPath } from "../format";
 import type { Services } from "../services/request";
 
 /** Someone blocked, named. */
@@ -100,44 +101,95 @@ async function blockable(
   return { id: found.id, login: found.login };
 }
 
+/** What came of a Blocked users form: where to go next, or why it was refused, with what was typed. */
+export type BlockOutcome =
+  | { readonly to: string }
+  | {
+      readonly refused: string;
+      /** Where what stands in the way is taken away. */
+      readonly fix: { readonly href: string; readonly label: string } | null;
+      readonly typed: string;
+    };
+
+/** Whose list it is: its account, its page, and its login (an organization's, or the viewer's own). */
+export interface BlockList {
+  readonly tenantId: number;
+  readonly here: string;
+  readonly login: string;
+  readonly org: boolean;
+}
+
+/** Why `login` couldn't be blocked, by name, and where what stands in the way is taken away. */
+function standing(
+  list: BlockList,
+  login: string,
+  e: HttpError,
+): Pick<Extract<BlockOutcome, { refused: string }>, "refused" | "fix"> {
+  const at = e.errors?.[0];
+  if (e.type !== "has-standing" || at === undefined)
+    return { refused: `${e.message}.`, fix: null };
+  if (at.resource === "Member")
+    return {
+      refused: `${login} is a member of ${list.login}. Remove them first, then block them.`,
+      fix: { href: orgPeoplePath(list.login), label: `${list.login}'s people` },
+    };
+  if (at.field === "")
+    return {
+      refused: `${login} may reach every repository ${list.org ? `${list.login} has` : "you have"}. Take that away first, then block them.`,
+      fix: null,
+    };
+  const repo = `${list.login}/${at.field}`;
+  return {
+    refused: `${login} has a role on ${repo}. Remove it first, then block them.`,
+    fix: {
+      href: repoSettingsPath(repo, "access"),
+      label: `Who can reach ${at.field}`,
+    },
+  };
+}
+
 /**
- * A Blocked users form posted to `here` for `tenantId`: block a login (`action=block`, `login`) or unblock
- * one (`action=unblock`, `id`, `login`). Where to go next: `here` saying what was done, or, refused, saying
- * why with what was typed kept in `login`.
+ * A Blocked users form posted to `list`: block a login (`action=block`, `login`) or unblock one
+ * (`action=unblock`, `id`, `login`).
  */
 export async function blockPost(
   s: Services,
-  tenantId: number,
-  here: string,
+  list: BlockList,
   form: FormData,
-): Promise<string> {
+): Promise<BlockOutcome> {
+  const { tenantId, here } = list;
   const action = form.get("action");
   const login = form.get("login");
   const typed = typeof login === "string" ? login.trim() : "";
-  const back = (q: Record<string, string>): string =>
-    `${here}?${new URLSearchParams(q).toString()}`;
+  const done = (text: string): BlockOutcome => ({
+    to: `${here}?${new URLSearchParams({ done: text }).toString()}`,
+  });
+  // As the directory spells it, once it's found.
+  let named = typed;
   try {
     if (action === "unblock") {
       const id = Number(form.get("id") ?? "");
-      if (!Number.isSafeInteger(id) || id <= 0) return here;
+      if (!Number.isSafeInteger(id) || id <= 0) return { to: here };
       await onTenant(s, "tenant unblock", (t) =>
         Tenant.deleteBlock(t, { tenantId }, id),
       );
-      return back({ done: `Unblocked ${typed}.` });
+      return done(`Unblocked ${typed}.`);
     }
-    if (action !== "block") return here;
-    if (typed === "") return back({ failed: "Say whom to block." });
+    if (action !== "block") return { to: here };
+    if (typed === "")
+      return { refused: "Say whom to block.", fix: null, typed };
     const who = await blockable(s, typed.replace(/^@/, ""));
     if (typeof who === "string")
-      return back({ failed: `${who}.`, login: typed });
+      return { refused: `${who}.`, fix: null, typed };
+    named = who.login;
     await onTenant(s, "tenant block", (t) =>
       Tenant.putBlock(t, { tenantId }, who.id),
     );
-    return back({
-      done: `Blocked ${who.login}. They can still read what they could, and change nothing here.`,
-    });
+    return done(
+      `Blocked ${who.login}. They can still read what they could, and change nothing here.`,
+    );
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    return back({ failed: `${e.message}.`, login: typed });
+    return { ...standing(list, named, e), typed };
   }
 }
