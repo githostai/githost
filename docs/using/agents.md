@@ -292,10 +292,13 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
+  A build or a test run it leaves going has two hours. If one is stopped at that, it's marked **stopped** here too until
+  the agent is next woken. Pressing it says how long it ran, with a link to write to the agent.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
-  (⌘V on a Mac); on a phone, press **Paste** in the row under it.
+  (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is still connecting
+  goes in whole once it has. If that takes more than ten seconds, none of it does, and the page says so.
 - **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
   asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
   a message or an assignment.
@@ -1010,6 +1013,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name and history stay.
+  Its roles stay too, to have again if it's restored: until then a repository's People page says it's revoked
+  and can do nothing.
   **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
   own page. Its person, an owner of its organization or a site administrator can restore it, but
