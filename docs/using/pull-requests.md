@@ -70,7 +70,7 @@ Later pushes to the file leave a comment on the whole of it in place. It's marke
 request no longer changes that file.
 
 Comments on lines can carry a ` ```suggestion ` block, which anyone who can push to the pull request's branch can
-apply as a commit.
+apply as a commit. The comment then says which commit it went in as.
 Once a conversation on a line or a file is settled, the pull request's author, or anyone who can write to the
 repository, can press **Resolve conversation**: it folds away behind a line saying who resolved it,
 and **Unresolve** brings it back.

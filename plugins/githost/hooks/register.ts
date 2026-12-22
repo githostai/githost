@@ -5076,6 +5076,9 @@ const MACHINERY =
 const DELIVERED = /^githost(?::| (?:delivery|goal|role|budget) )/;
 /** githost's own words in a hook's feedback, as the page knows them (its githostSaid). */
 const HOOK_SAID = /^(?:[A-Za-z]+ hook feedback:\n)?githost:/;
+/** What Claude Code 2.1.355 puts around a message to a subagent that had finished: the words are between. */
+const TOLD_MORE =
+  /^The coordinator sent a message while you were working:\n([\s\S]*?)(?:\n\nAddress this before completing your current task\.)?$/;
 /** What says, in the page's row, that something was kept here. */
 const KEPT_REMINDER = "<system-reminder></system-reminder>";
 const KEPT_OUTPUT = "<bash-stdout></bash-stdout>";
@@ -5161,6 +5164,10 @@ function partOf(b: unknown, named: Named): object | undefined {
   return undefined;
 }
 
+/** Whether the conversation that started a subagent said this to it, by Claude Code's `origin`. */
+const fromCoordinator = (said: Record<string, unknown>): boolean =>
+  isObj(said.origin) && said.origin.kind === "coordinator";
+
 /**
  * What leaves of a line of Claude Code's file: what githost's session page shows of it, and nothing
  * else (apps/web/src/lib/transcript.ts; test/transcript.test.ts has the page read both the same).
@@ -5203,6 +5210,15 @@ function conversation(
   let content: object[] = parts;
   if (type === "user") {
     if (answers.length > 0) content = answers;
+    // What a subagent was told more, once it had finished: a line of Claude Code's own, with those words in it.
+    else if (line.isSidechain === true && fromCoordinator(line))
+      content = parts.flatMap((p) => {
+        const text =
+          "text" in p && typeof p.text === "string"
+            ? toldIn(TOLD_MORE.exec(p.text)?.[1] ?? p.text)
+            : "";
+        return text === "" ? [] : [{ type: "text", text }];
+      });
     // Claude Code's own words to the model, but for githost's own among them, which the page shows.
     else if (line.isMeta === true) {
       content = parts.filter((p) => isObj(p) && p.type === "text");
@@ -5893,9 +5909,14 @@ function answersWith(line: unknown, reports: Set<string>): boolean {
     )
   );
 }
-/** What the person told the main conversation, which Claude Code also writes in a subagent's file: not the subagent's. */
-const forwarded = (line: unknown): boolean =>
-  isObj(line) && isObj(line.attachment) && "forwardedIntent" in line.attachment;
+/**
+ * What's attached in a subagent's file and wasn't said to it: Claude Code also writes there what the person
+ * typed in the main conversation, which may be from before their yes. Only what says it's to the subagent goes.
+ */
+const notToldIt = (line: unknown): boolean =>
+  isObj(line) &&
+  line.type === "attachment" &&
+  !(isObj(line.attachment) && fromCoordinator(line.attachment));
 
 /** A Late block of `s`'s begun and not ended: the next thing in githost's copy is its. */
 const underWay = (s: Sent): boolean => {
@@ -6975,7 +6996,7 @@ export class Shipper {
           room = SUBAGENT_START;
           held = leftOut = 0;
         }
-        if (!begun || !(writtenAt(line) >= made.at) || forwarded(line))
+        if (!begun || !(writtenAt(line) >= made.at) || notToldIt(line))
           continue;
         const goes = conversation(line);
         if (goes === undefined) continue;
@@ -8005,6 +8026,69 @@ function isImageHead(head: Uint8Array): boolean {
   );
 }
 
+/** The images a call gives; undefined for none. A session that began before `images` did sends text. */
+function imagesGiven(input: unknown): unknown[] | undefined {
+  if (!isObj(input)) return undefined;
+  const given =
+    typeof input.images === "string" ? parsedLine(input.images) : input.images;
+  return Array.isArray(given) ? given : undefined;
+}
+
+/** Whether a call names an image by its file, for the plugin to read. */
+export const namesImageFile = (input: unknown): boolean =>
+  imagesGiven(input)?.some((i) => isObj(i) && typeof i.path === "string") ===
+  true;
+
+/**
+ * An allowed call that names image files, sent to githost by the plugin with their bytes, and
+ * answered with what githost said: its result as the model would have read it, or its error.
+ */
+export async function sendWithImages(
+  $: {
+    fs: Pick<Host["fs"], "read" | "stat">;
+    mcp: Pick<Host["mcp"], "call">;
+  },
+  e: unknown,
+): Promise<
+  | { result: unknown; content: { type: "text"; text: string }[] }
+  | { deny: string }
+> {
+  const sent = await withImageFiles($, e);
+  if ("deny" in sent) return sent;
+  if (!isObj(sent.input) || typeof sent.input.tool !== "string")
+    return { deny: "githost: this call can't be read." };
+  // What Claude Code keeps beside the tool's own arguments stays here.
+  const {
+    tool,
+    tool_use_id: _id,
+    agentId: _agent,
+    requestMeta: _meta,
+    consent: _consent,
+    ...args
+  } = sent.input;
+  try {
+    const r = await $.mcp.call(
+      SERVER,
+      tool.slice(`mcp__${SERVER}__`.length),
+      args,
+    );
+    const content = r.content.flatMap(({ type, text }) =>
+      type === "text" && text !== undefined
+        ? [{ type: "text" as const, text }]
+        : [],
+    );
+    const said = content.map((c) => c.text).join("\n");
+    if (r.isError)
+      return { deny: said === "" ? "githost refused this call." : said };
+    return { result: r.structuredContent ?? said, content };
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    return {
+      deny: `githost didn't answer, so this may or may not have been sent; look before you send it again. (${why})`,
+    };
+  }
+}
+
 /**
  * A githost call's input with each image named by `path` read from this disk and sent as its bytes
  * (`content_base64`), its `alt` kept; or why not, said so the agent can act on it. Only a file that
@@ -8015,13 +8099,8 @@ export async function withImageFiles(
   $: { fs: Pick<Host["fs"], "read" | "stat"> },
   input: unknown,
 ): Promise<{ input: unknown } | { deny: string }> {
-  if (!isObj(input)) return { input };
-  // A session that began before `images` did sends the list as text.
-  const given =
-    typeof input.images === "string" ? parsedLine(input.images) : input.images;
-  if (!Array.isArray(given)) return { input };
-  const images: unknown[] = given;
-  if (!images.some((i) => isObj(i) && typeof i.path === "string"))
+  const images = imagesGiven(input);
+  if (!isObj(input) || images === undefined || !namesImageFile(input))
     return { input };
   const bytesOf = (r: string | { base64: string }) =>
     typeof r === "string" ? r : r.base64;
@@ -8555,10 +8634,11 @@ export function register(on: On): void {
   on("tool.offer", { tool: HIDDEN }, async () => ({ isOffered: false }));
 
   // An image an agent names by its file goes to githost as its bytes, in the same call (githost#482).
-  on("tool.call", { tool: IMAGE_TOOLS }, async ($, e, next) => {
-    const sent = await withImageFiles($, e);
-    return "deny" in sent ? sent : await next(sent.input);
-  });
+  // `tool.run` comes once the call is allowed, so whoever is asked sees the file's name, not its bytes,
+  // and nothing is read before they say yes. A call is pinned by then, so the plugin sends it itself.
+  on("tool.run", { tool: IMAGE_TOOLS }, async ($, e, next) =>
+    namesImageFile(e) ? await sendWithImages($, e) : await next(e),
+  );
 
   // A branch change says which window's run it came from (githost#315).
   on(

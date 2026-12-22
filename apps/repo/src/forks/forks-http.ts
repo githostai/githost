@@ -8,6 +8,7 @@ import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
 import * as Parse from "../issues/issues-parse.ts";
+import * as PullsApplied from "../pulls/pulls-applied.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Merge from "../merge/merge.ts";
 import { parseUpdateBranch } from "../merge/merge-http.ts";
@@ -91,7 +92,7 @@ const OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 /** POST /forks/synchronized's body, or 400. */
 function parseSynchronized(body: Record<string, unknown>): Forks.Synchronized {
-  const { head, ref, before, after, forced, act } = body;
+  const { head, ref, before, after, forced, act, applies } = body;
   if (
     !isId(head) ||
     typeof ref !== "string" ||
@@ -102,11 +103,21 @@ function parseSynchronized(body: Record<string, unknown>): Forks.Synchronized {
     typeof forced !== "boolean"
   )
     return Parse.contract(
-      "synchronized takes {head, ref, before, after, forced, act}",
+      "synchronized takes {head, ref, before, after, forced, act, applies?}",
     );
   const told = Acts.parseTold(act);
   if (told === undefined) return Parse.contract("act must be a list of acts");
-  return { head, ref, before, after, forced, act: told };
+  return {
+    head,
+    ref,
+    before,
+    after,
+    forced,
+    act: told,
+    ...(applies === undefined
+      ? {}
+      : { applies: PullsApplied.parseApplies(applies) }),
+  };
 }
 
 /** POST /forks/parent-told's body, or 400. */

@@ -329,7 +329,8 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Computers**,
-   and in each organization's settings: a computer receives the session tokens of the agents it runs.
+   and in each organization's settings: a computer that runs agents with githost-runner receives their session tokens. One listed
+   only for its transcripts holds no access of its own, and removing it takes nobody's access away: step 4 does that.
    The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
    through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-you-sign-out-everywhere-or-revoke-a-token) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each

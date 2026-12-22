@@ -7527,7 +7527,7 @@ mod fill_tests {
 
     /// A commit's page on a cold cache is read by range, nothing filled, word for word as the filled
     /// cache answers it: edits, a new directory, a deletion, a rename, a mode change, a symlink, a
-    /// directory become a file, a root commit. One not here, and one past COMMIT_FILES, fill.
+    /// directory become a file, a root commit, more than a few files. One not here, and one past MAX_CHANGES, fill.
     #[test]
     fn a_commit_on_a_cold_cache_reads_by_range() {
         let root = std::env::temp_dir().join(format!("commit-by-range-{}", std::process::id()));
@@ -7565,7 +7565,12 @@ mod fill_tests {
         for i in 0..120 {
             std::fs::write(src.join(format!("new/many{i}.txt")), format!("{i}\n")).unwrap();
         }
-        let many = commit("past COMMIT_FILES");
+        let many = commit("many");
+        std::fs::create_dir(src.join("most")).unwrap();
+        for i in 0..=api::MAX_CHANGES {
+            std::fs::write(src.join(format!("most/{i}.txt")), "").unwrap();
+        }
+        let most = commit("past MAX_CHANGES");
         git(&src, &["repack", "-adq"]);
         let pack = std::fs::read_dir(src.join(".git/objects/pack")).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "pack")).unwrap();
         std::fs::copy(&pack, remote.join("r_p0.pack")).unwrap();
@@ -7574,13 +7579,13 @@ mod fill_tests {
         let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
         let keys = vec!["r/p0.pack".to_owned()];
         let mut cold = Vec::new();
-        for (id, hl) in [(&first, false), (&edits, true), (&renamed, false), (&mode, false), (&swapped, true)] {
+        for (id, hl) in [(&first, false), (&edits, true), (&renamed, false), (&mode, false), (&swapped, true), (&many, false)] {
             let o = serde_json::json!({"oid": id, "hl": hl});
             let Some(api::Out::Json(200, v)) = by_range::read(&cfg, "r", "commit", &o, &keys).unwrap() else { panic!("{id} not answered by range") };
             cold.push((o, v));
         }
         assert!(!cached(&cfg, "r", "r/p0.pack"), "a commit filled the cache");
-        assert!(by_range::read(&cfg, "r", "commit", &serde_json::json!({"oid": many}), &keys).unwrap().is_none(), "a commit past COMMIT_FILES fills");
+        assert!(by_range::read(&cfg, "r", "commit", &serde_json::json!({"oid": most}), &keys).unwrap().is_none(), "a commit past MAX_CHANGES fills");
         assert!(by_range::read(&cfg, "r", "commit", &serde_json::json!({"oid": "1".repeat(40)}), &keys).unwrap().is_none(), "one not here fills, to be answered there");
         let view = View::of(&cfg, "r", &keys).unwrap();
         let g = api::open(view.dir()).unwrap();
