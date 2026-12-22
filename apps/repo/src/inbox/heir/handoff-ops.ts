@@ -120,6 +120,8 @@ function deliveriesOf(
     // The heir was the last of several: the line doesn't say it was their own.
     actor: actor?.accountId === heirId ? null : actor,
     retiredMentionId: row.retiredMentionId ?? accountId,
+    // And says when it was written, which may be days ago (githost#741).
+    retiredMentionAt: row.retiredMentionAt ?? row.at,
     watch: null,
     state: { v: part.v, now: part.now, was: part.was },
     look: false,
@@ -149,6 +151,9 @@ async function passMessage(
     message: { text, repoId: null },
     meantFor: d.retiredMentionId ?? context.entity.accountId,
     id,
+    ...(d.retiredMentionAt === undefined
+      ? {}
+      : { written: d.retiredMentionAt }),
   });
 }
 

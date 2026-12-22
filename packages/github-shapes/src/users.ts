@@ -16,6 +16,8 @@ export interface Account {
   readonly createdAt?: number | null | undefined;
   /** A Bot's owner (our `agent_owner`); undefined for others. */
   readonly owner?: AgentOwner | null | undefined;
+  /** A Bot someone has stopped: it reads nothing until it's started again (githost#200). */
+  readonly stopped?: true | undefined;
 }
 
 /** Our `agent_owner`: a Bot's owner, `{login, type}` (type null when not known). */

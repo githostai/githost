@@ -84,7 +84,7 @@ import Icon from "../Icon.astro";
   type Drag = { withs: HTMLElement[]; order: HTMLElement[]; item: HTMLElement; board: HTMLElement; from: Spot; ghost: HTMLElement | null; barred: boolean; dx: number; dy: number; keyboard: boolean };
   let drag: Drag | null = null;
   let pending = 0;
-  let deferred: { doc: Document; url: string } | null = null;
+  let deferred: { doc: Document; url: string; refill: (() => void) | null } | null = null;
   let queue: Promise<void> = Promise.resolve();
 
   /** Whether a lifted card may go into `list`: the same board, and its own lane unless lanes take drops. */
@@ -299,11 +299,7 @@ import Icon from "../Icon.astro";
     document.querySelectorAll(".is-over").forEach((e) => e.classList.remove("is-over"));
     drag = null;
     stopScroll();
-    if (deferred !== null && pending === 0) {
-      const d = deferred;
-      deferred = null;
-      swap(d.doc, d.url, null);
-    }
+    letIn();
   }
 
   function putBack(d: Drag) {
@@ -700,20 +696,24 @@ import Icon from "../Icon.astro";
         if (note !== null) note.hidden = true;
         then.undo?.();
         // An earlier write's answer, held back for this one, is how the view stands.
-        if (pending === 0 && drag === null && deferred !== null) {
-          const d = deferred;
-          deferred = null;
-          swap(d.doc, d.url, null);
-        }
+        letIn();
         return unsaved(answer, body, then);
       }
       const flash = doc.querySelector("[data-pj-flash] .flash");
       // A conflict or refusal swaps at once, so the card visibly goes back.
       const kept = flash !== null && (flash.classList.contains("flash-attention") || flash.classList.contains("flash-danger"));
       if (kept && drag !== null) cancel();
-      if (kept || (pending === 0 && drag === null)) swap(doc, url, then.focus);
-      else deferred = { doc, url };
-      if (kept) then.refill?.();
+      if (typing()) {
+        // What happened is said now; the view waits until they've finished typing in it.
+        then.item?.classList.remove("saving");
+        if (note !== null) note.hidden = true;
+        const said = doc.querySelector("[data-pj-flash]");
+        if (kept && said !== null) document.querySelector("[data-pj-flash]")?.replaceWith(floated(document.adoptNode(said)));
+        deferred = { doc, url, refill: kept ? then.refill : null };
+      } else if (kept || (pending === 0 && drag === null)) {
+        swap(doc, url, then.focus);
+        if (kept) then.refill?.();
+      } else deferred = { doc, url, refill: null };
       say(flash?.textContent?.replace(/\s+/g, " ").replace(/\s*Undo\s*$/, "").trim() ?? "Saved.");
     });
   }
@@ -725,17 +725,21 @@ import Icon from "../Icon.astro";
   function unsaved(answer: Response | null, body: URLSearchParams, then: Then) {
     const here = location.pathname + location.search;
     const lost = lostSave(answer, here);
-    const again = then.again && lost.href === here;
-    say(lost.why);
+    const again = then.again;
+    const signedOut = lost.href !== here;
+    const why = signedOut ? `Your session ended, so this wasn't saved. Sign in, in a new tab, then come back to this one${again ? " and try again" : ""}.` : lost.why;
+    say(why);
     const made = document.querySelector<HTMLTemplateElement>("#pj-unsaved")?.content.cloneNode(true);
     const place = document.querySelector("[data-pj-flash]");
     if (!(made instanceof DocumentFragment) || place === null) return;
     const said = made.querySelector("[data-why]");
-    if (said !== null) said.textContent = lost.why;
+    if (said !== null) said.textContent = why;
     const retry = made.querySelector<HTMLButtonElement>("[data-again]");
     const step = made.querySelector<HTMLAnchorElement>("[data-step]");
-    if (again) step?.remove();
-    else retry?.remove();
+    if (again && !signedOut) step?.remove();
+    if (!again) retry?.remove();
+    // Signing in happens in a tab of its own, so what was typed is still here to try again.
+    if (signedOut) step?.setAttribute("target", "_blank");
     if (step !== null) {
       step.textContent = lost.step;
       step.href = lost.href;
@@ -751,11 +755,58 @@ import Icon from "../Icon.astro";
     place.replaceChildren(made);
   }
 
+  /**
+   * Whether something in the view is half typed, or a multi-select half ticked: drawn anew, it would
+   * go from under their hands (githost/program#448).
+   */
+  function typing(): boolean {
+    const a = document.activeElement;
+    if (a instanceof HTMLInputElement && a.type !== "checkbox" && !a.readOnly && a.closest("[data-pj-board]") !== null && (a.value !== a.defaultValue || a.validity.badInput)) return true;
+    const list = document.querySelector("[data-pj-board] .pjm-list:popover-open");
+    return list !== null && [...list.querySelectorAll<HTMLInputElement>("input[type=checkbox]")].some((b) => b.checked !== b.defaultChecked);
+  }
+
+  /** The answer that waited, drawn once nothing is on its way, carried or half typed. */
+  function letIn() {
+    if (deferred === null || pending > 0 || drag !== null || pressing || typing()) return;
+    const d = deferred;
+    deferred = null;
+    swap(d.doc, d.url, null);
+    d.refill?.();
+  }
+  // Leaving what was typed lets it in: after its own write, if it makes one, has begun, and after the
+  // press that left it has reached what was pressed.
+  let pressing = false;
+  const soon = () => window.setTimeout(letIn, 0);
+  document.addEventListener("focusout", soon);
+  document.addEventListener("toggle", soon, true);
+  document.addEventListener("pointerdown", () => (pressing = true), true);
+  for (const type of ["pointerup", "pointercancel"])
+    document.addEventListener(type, () => {
+      pressing = false;
+      soon();
+    }, true);
+
+  /** An outcome drawn for a page's load, to float over the one it's put in, and leave focus where it is. */
+  function floated<T extends Element>(flash: T): T {
+    flash.querySelector("[data-focus-on-load]")?.removeAttribute("data-focus-on-load");
+    flash.setAttribute("data-float", "");
+    return flash;
+  }
+
+  /** New items' titles typed and not added yet, by the place each is for. */
+  const unadded = () =>
+    [...document.querySelectorAll<HTMLDetailsElement>("[data-pj-add]")].flatMap((d) => {
+      const i = d.querySelector<HTMLInputElement>("input[name=title]");
+      return i === null || i.readOnly || i.value === "" ? [] : [{ slot: d.dataset.pjAdd, open: d.open, value: i.value }];
+    });
+
   /** The view, its count of items, and the outcome above it, as the answer drew them; focus where the person was. */
   function swap(doc: Document, url: string, focus: (() => void) | null) {
     // Each box stays where it was scrolled to: on a phone, the column that was dropped on.
     const boxes = () => [...document.querySelectorAll<HTMLElement>(".pj-cols, .pj-lanes, .pj-table-wrap")];
     const at = boxes().map((b) => [b.scrollLeft, b.scrollTop] as const);
+    const titles = unadded();
     for (const sel of ["[data-pj-board]", "[data-pj-flash]", ".pj-shown"]) {
       const now = document.querySelector(sel);
       const next = doc.querySelector(sel);
@@ -763,10 +814,17 @@ import Icon from "../Icon.astro";
     }
     const drawn = boxes();
     if (drawn.length === at.length) drawn.forEach((b, i) => { b.scrollLeft = at[i]?.[0] ?? 0; b.scrollTop = at[i]?.[1] ?? 0; });
+    for (const t of titles) {
+      const d = [...document.querySelectorAll<HTMLDetailsElement>("[data-pj-add]")].find((x) => x.dataset.pjAdd === t.slot);
+      const i = d?.querySelector<HTMLInputElement>("input[name=title]");
+      if (d === undefined || i == null) continue;
+      d.open = t.open;
+      i.value = t.value;
+    }
     // The answer's flash was drawn to take focus on load: here, focus stays with the person's work.
     // It floats (ProjectFlash), so the view doesn't move under them.
-    document.querySelector("[data-pj-flash] [data-focus-on-load]")?.removeAttribute("data-focus-on-load");
-    document.querySelector("[data-pj-flash]")?.setAttribute("data-float", "");
+    const flash = document.querySelector("[data-pj-flash]");
+    if (flash !== null) floated(flash);
     unmark(url);
     // A table that edits like a spreadsheet (TableKeys) takes its keys back on the new cells.
     document.dispatchEvent(new CustomEvent("pj:swapped"));
@@ -840,6 +898,12 @@ import Icon from "../Icon.astro";
         const select = form.querySelector("select");
         if (select !== null) paint(select);
       };
+      // Changed again before this one's answer is drawn, the next write is over this one.
+      for (const [k, v] of body)
+        if (k.startsWith("value:")) {
+          const was = form.querySelector<HTMLInputElement>(`input[name="was:${k.slice(6)}"]`);
+          if (was !== null) was.value = v;
+        }
       say("Saving…");
     } else if (op === "paste") {
       // The cells are where they were: TableKeys puts the keys back on them (pj:swapped).

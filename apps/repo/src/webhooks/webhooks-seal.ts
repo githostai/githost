@@ -1,5 +1,5 @@
 // A webhook's secret at rest: AES-GCM under a key derived by HKDF from DATA_KEYS for this one use,
-// bound to the repository, as `s1.<kid>.<base64url of iv and ciphertext>`. Sealed with the ring's
+// bound to the object that keeps it (its repository, or its organization), as `s1.<kid>.<base64url of iv and ciphertext>`. Sealed with the ring's
 // first key; opened with whichever key its kid names, so the ring rotates without a rewrite. The
 // secret is opened only to sign a delivery, inside the Domain: it never leaves it.
 
@@ -75,8 +75,11 @@ function ringOf(text: string, use: string): Promise<readonly SealKey[]> {
   return ring;
 }
 
-const boundTo = (repoId: number): Uint8Array<ArrayBuffer> =>
-  encoder.encode("r" + String(repoId));
+/** Whose secret it is: a repository's id, or another object's name (`t12`, an organization's). */
+type Holder = number | string;
+
+const boundTo = (of: Holder): Uint8Array<ArrayBuffer> =>
+  encoder.encode(typeof of === "number" ? "r" + String(of) : of);
 
 function b64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
@@ -96,10 +99,10 @@ function unb64url(s: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
-/** `secret` sealed for `repoId`. Throws when DATA_KEYS has no key: a secret is never kept in clear. */
+/** `secret` sealed for `of`. Throws when DATA_KEYS has no key: a secret is never kept in clear. */
 async function sealSecret(
   keys: string,
-  repoId: number,
+  of: Holder,
   secret: string,
   use: string = WEBHOOK_USE,
 ): Promise<string> {
@@ -108,7 +111,7 @@ async function sealSecret(
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const sealed = new Uint8Array(
     await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: boundTo(repoId) },
+      { name: "AES-GCM", iv, additionalData: boundTo(of) },
       first.key,
       encoder.encode(secret),
     ),
@@ -119,10 +122,10 @@ async function sealSecret(
   return SEALED + first.kid + "." + b64url(out);
 }
 
-/** The secret `sealed` holds, or null when no key of DATA_KEYS opens it for `repoId`. */
+/** The secret `sealed` holds, or null when no key of DATA_KEYS opens it for `of`. */
 async function openSecret(
   keys: string,
-  repoId: number,
+  of: Holder,
   sealed: string,
   use: string = WEBHOOK_USE,
 ): Promise<string | null> {
@@ -138,7 +141,7 @@ async function openSecret(
         {
           name: "AES-GCM",
           iv: bytes.slice(0, 12),
-          additionalData: boundTo(repoId),
+          additionalData: boundTo(of),
         },
         key.key,
         bytes.slice(12),

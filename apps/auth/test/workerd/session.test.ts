@@ -5,6 +5,8 @@
 // pages; the owner told where it runs; usage let go with pruned sessions; the queue consumers; and
 // each route's calls counted against its row in routes.ts.
 import { reads } from "@githost/directory/d1";
+import { putAgent } from "@githost/directory/accounts";
+import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type {
   DurableObjectNamespace,
   Message,
@@ -1492,6 +1494,57 @@ describe("starting", () => {
     expect(resumed.body).toMatchObject({ resumes: first, runner: "r1" });
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "resume", resumes: first, native_id: "n-" + first },
+    });
+    // What the first took in was the refused one's to answer for: it's this one's now (githost#742).
+    const next = { to: field(resumed.body, "id") };
+    expect(await leftTold()).toMatchObject([
+      { sessionId: first, next: { to: refused } },
+      { sessionId: first, next },
+      { sessionId: refused, next },
+    ]);
+  });
+
+  /** What the agent's Inbox was told of a session another went on from, oldest first. */
+  const leftTold = async (): Promise<unknown[]> => {
+    await runDurableObjectAlarm(stubOf("agent"));
+    return (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+      .filter((x) => x.path === "/left")
+      .map((x) => x.body);
+  };
+
+  it("a new conversation is given what was taken in since githost's last copy, the resumed one's before it included", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    await call(AGENT, await seal("person"), "DELETE", "/session", null);
+    await move(moveOf(first, 2, "ended", { why: "stopped" }));
+    const SAID_AT = Date.UTC(2026, 11, 21, 12);
+    await inAccount(AGENT, (c) =>
+      c.sql
+        .exec(
+          "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, lastSaidAt) VALUES (?, ?, 10, 0, 1, ?) " +
+            "ON CONFLICT DO UPDATE SET bytes = 10, parts = 1, lastSaidAt = excluded.lastSaidAt RETURNING session",
+          AGENT,
+          first,
+          SAID_AT,
+        )
+        .toArray(),
+    );
+    // It went on with that conversation, and its computer was gone before githost had any more of it.
+    const second = await started({ resume: true });
+    await move(moveOf(second, 1, "running"));
+    await laptopReplaced();
+    await move(
+      moveOf(second, 2, "ended", {
+        why: "its computer was removed",
+        incident: "computer-removed:r1",
+      }),
+    );
+    const next = await start({ resume: true, goal: null });
+    expect(next.body).toMatchObject({ runner: "r3", resumes: null });
+    expect((await leftTold()).at(-1)).toMatchObject({
+      sessionId: second,
+      next: { since: SAID_AT - 2 * 60_000 },
     });
   });
 
@@ -6304,6 +6357,47 @@ describe("the wake check", () => {
     );
     expect(retold.status).toBe(204);
     expect(await waitsTold()).toEqual(["budget", "budget"]);
+  });
+
+  it("stopped and started again, says so in the directory, where a comment that mentions it reads it (githost#200)", async () => {
+    await world();
+    const writer = {
+      reads: reads(env.directory),
+      expected: DIRECTORY_MIGRATIONS,
+    };
+    await putAgent(
+      writer,
+      { id: AGENT, ownerId: ACCOUNTS.person, name: "scout" },
+      1,
+    );
+    const stopped = async (): Promise<unknown> => {
+      await runDurableObjectAlarm(stubOf("agent"));
+      return (
+        await env.directory
+          .prepare("SELECT stopped FROM agents WHERE id = ?")
+          .bind(AGENT)
+          .first<{ stopped: number }>()
+      )?.stopped;
+    };
+    const press = async (method: "PUT" | "DELETE"): Promise<void> => {
+      const done = await call(
+        AGENT,
+        await seal("person"),
+        method,
+        "/stop",
+        null,
+      );
+      expect(done.status, JSON.stringify(done.body)).toBeLessThan(300);
+    };
+    await started();
+    expect(await stopped()).toBe(0);
+    await press("PUT");
+    expect(await stopped()).toBe(1);
+    // Let go on, it's still not running: a message waits until it's started.
+    await press("DELETE");
+    expect(await stopped()).toBe(1);
+    await started();
+    expect(await stopped()).toBe(0);
   });
 
   it("marks a session unheard when its runner sends a turn its plugin never reported, until the plugin reports", async () => {
