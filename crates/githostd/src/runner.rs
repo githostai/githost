@@ -2089,6 +2089,10 @@ fn held(cause: Cause) -> Option<String> {
     ))
 }
 
+/// What a session is said to wait for (`note_asking`) where nobody is signed in to Claude on its computer, beside
+/// Claude Code's own kinds of question.
+const SIGN_IN: &str = "sign-in";
+
 /// How githost says a codespace's sign-in ended under a session (repo's cut-ops.ts SIGNED_OUT).
 const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
 
@@ -5756,6 +5760,17 @@ impl Runner {
         });
     }
 
+    /// Whether the session, up on a person's own computer, can do nothing until somebody signs in to Claude there:
+    /// Claude refused its last turn for that, and Claude Code doesn't say anybody has signed in since. It's left
+    /// up (`tick`), as they may be signing in in this very session, so githost hears what it waits for.
+    fn wants_sign_in(&self, s: &Session) -> bool {
+        self.on_own_computer()
+            && self.signed_in_now() != Some(true)
+            && self
+                .ended_without_answer(s)
+                .is_some_and(|t| t.cause == Cause::Credential)
+    }
+
     /// A running session whose process is gone, put to sleep or dead: what's left of it swept, what
     /// its plugin couldn't report settled, its transcript uploaded, and githost told it's asleep.
     /// Called with the agent's lock held.
@@ -8510,7 +8525,8 @@ impl Runner {
                     && alive
                     && let Some(r) = row
                 {
-                    self.note_asking(&s, r.asks());
+                    let sign_in = !in_turn && !beginning && self.wants_sign_in(&s);
+                    self.note_asking(&s, r.asks().or(sign_in.then_some(SIGN_IN)));
                     if in_turn {
                         self.up_since
                             .lock()
@@ -8929,7 +8945,10 @@ impl Runner {
                 if let Some(r) = &s.ran {
                     v["ran"] = json!(r);
                 }
-                if let Some(a) = &s.asking {
+                // Asleep for want of a sign-in, that's its stop's cause, and no question it slept on.
+                if let Some(a) = &s.asking
+                    && (st == "running" || a.kind != SIGN_IN)
+                {
                     v["asking"] = json!(a);
                 }
                 if self.cfg.container.is_some()
@@ -12874,6 +12893,12 @@ mod tests {
         h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
         assert_eq!(said(), open);
         h.r.note_asking(&h.session(), None);
+        assert_eq!(said(), json!(null));
+        // A sign-in is waited for only while it's up: asleep, its stop's cause says it.
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "running".into());
+        h.r.note_asking(&h.session(), Some(SIGN_IN));
+        assert_eq!(said()["for"], "sign-in");
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
         assert_eq!(said(), json!(null));
     }
 
