@@ -244,17 +244,21 @@ pub struct Sshd {
 }
 
 impl Sshd {
-    /// What runs in it now: each command's process, or login shell's. sshd has a process for each connection, which
-    /// starts them as sessions of their own.
+    /// What runs in it now: each command's process, or login shell's. sshd has processes of its own for each
+    /// connection, one started by another (`sshd-session`), and the last of those starts it.
     pub fn running(&self) -> Vec<u32> {
-        let of = |pid| crate::ports::started_by(pid);
-        self.child
-            .id()
-            .map(of)
-            .unwrap_or_default()
-            .into_iter()
-            .flat_map(of)
-            .collect()
+        let mut its: Vec<u32> = self.child.id().into_iter().collect();
+        let mut found = Vec::new();
+        while let Some(pid) = its.pop() {
+            for (child, name) in crate::ports::started_by(pid) {
+                if name.starts_with("sshd") {
+                    its.push(child);
+                } else {
+                    found.push(child);
+                }
+            }
+        }
+        found
     }
 }
 

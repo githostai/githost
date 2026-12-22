@@ -143,13 +143,15 @@ fn stat(pid: u32) -> Option<Stat> {
     stat_of(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
-/// The processes `pid` started that haven't ended.
-pub fn started_by(pid: u32) -> Vec<u32> {
+/// The processes `pid` started that haven't ended, each with its program's name.
+pub fn started_by(pid: u32) -> Vec<(u32, String)> {
     std::fs::read_dir("/proc")
         .into_iter()
         .flatten()
         .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
-        .filter(|p| stat(*p).is_some_and(|s| s.parent == pid && !s.dead))
+        .filter_map(|p| Some((p, stat(p)?)))
+        .filter(|(_, s)| s.parent == pid && !s.dead)
+        .map(|(p, s)| (p, s.name))
         .collect()
 }
 
