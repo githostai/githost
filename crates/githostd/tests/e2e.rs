@@ -372,8 +372,8 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         "{row}"
     );
     assert_eq!(row["flags"]["noChrome"], true);
-    // On a person's computer, with no mode set, it's started in Claude Code's auto mode.
-    assert_eq!(row["flags"]["permissionMode"], "auto");
+    // The person's own settings say, or Claude Code's default: a mode given here would win over both.
+    assert!(row["flags"].get("permissionMode").is_none(), "{row}");
 
     // Asleep: what it left running was stopped, with a record.
     let swept = recorded(&r, |v| v["state"] == "asleep");

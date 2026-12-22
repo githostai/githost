@@ -1996,16 +1996,10 @@ impl Runner {
         } else {
             (taken, Vec::new())
         };
-        // On a person's computer and in their codespace, the mode they set, or Claude Code's `auto`,
-        // where its classifier decides what runs with nobody there to ask.
-        let permission_mode = match (cfg.persons(), &cfg.permission_mode) {
-            (true, None) => Some("auto".to_string()),
-            (_, mode) => mode.clone(),
-        };
         let claude = Claude {
             program: cfg.claude.clone(),
             plugin_dir: cfg.plugin_dir.clone(),
-            permission_mode,
+            permission_mode: cfg.permission_mode.clone(),
             model: cfg.model.clone(),
             effort: cfg.effort.clone(),
             setting_sources: cfg.setting_sources.clone(),
@@ -9838,7 +9832,8 @@ mod tests {
             "{hooks}"
         );
         assert!(!sp.with_file_name("walls.json").exists());
-        assert_eq!(r.claude.permission_mode.as_deref(), Some("auto"));
+        // One given here would win over the person's own.
+        assert_eq!(r.claude.permission_mode, None);
         // The model to go on with is given where githost says one, and gives way to the repository's own.
         assert!(v.get("fallbackModel").is_none(), "{v}");
         let mut s = s;
