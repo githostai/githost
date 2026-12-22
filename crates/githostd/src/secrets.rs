@@ -113,7 +113,7 @@ pub struct OfAgent {
 }
 
 /// A secret chosen for an agent that it isn't given in a person's codespace, and why, as githost
-/// says it: `held-back` or `other-owner`.
+/// says it: `held-back`, `other-owner` or `unreadable`.
 #[derive(serde::Deserialize)]
 pub struct Left {
     pub name: String,
@@ -123,23 +123,26 @@ pub struct Left {
 /// What an agent is told of the secrets it isn't given, so it doesn't look for them or take one for
 /// missing by mistake. None when it has them all.
 pub fn left_words(left: &[Left]) -> Option<String> {
-    let of = |held: bool| {
+    let of = |why: &[&str]| {
         let names: Vec<String> = left
             .iter()
-            .filter(|l| (l.why == "held-back") == held)
+            .filter(|l| why.contains(&l.why.as_str()))
             .map(|l| format!("`{}`", l.name))
             .collect();
         (!names.is_empty()).then(|| names.join(", "))
     };
-    let held = of(true).map(|names| {
+    let held = of(&["held-back"]).map(|names| {
         format!("Held back, which agents in a person's codespace can't use yet: {names}.")
     });
-    let elsewhere = of(false).map(|names| {
+    let elsewhere = of(&["other-owner"]).map(|names| {
         format!(
             "Of a repository or an organization whose owner isn't this codespace's repository's, so not given here: {names}."
         )
     });
-    let said: Vec<String> = held.into_iter().chain(elsewhere).collect();
+    let unread = of(&["unreadable"]).map(|names| {
+        format!("These couldn't be read to set them, so setting them again may help: {names}.")
+    });
+    let said: Vec<String> = [held, elsewhere, unread].into_iter().flatten().collect();
     (!said.is_empty()).then(|| {
         format!(
             "Some secrets chosen for you aren't set in this codespace. {}",
@@ -180,11 +183,13 @@ mod tests {
                 left("NPM_TOKEN", "held-back"),
                 left("ORG", "other-owner"),
                 left("PYPI", "held-back"),
+                left("OLD", "unreadable"),
             ])
             .unwrap(),
             "Some secrets chosen for you aren't set in this codespace. Held back, which agents in a \
              person's codespace can't use yet: `NPM_TOKEN`, `PYPI`. Of a repository or an \
-             organization whose owner isn't this codespace's repository's, so not given here: `ORG`."
+             organization whose owner isn't this codespace's repository's, so not given here: `ORG`. \
+             These couldn't be read to set them, so setting them again may help: `OLD`."
         );
     }
 
