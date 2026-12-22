@@ -625,15 +625,13 @@ async function keyThere(
   };
   const heldAt = async (scope: string): Promise<readonly Keys.Held[]> => {
     const at = Number(scope.slice(1));
-    const { keys: held } = await StartKeys.keysAgain(
-      scope.startsWith("r")
-        ? KeysClient.held(keys, { repoId: at })
-        : KeysClient.held(
-            keys,
-            { accountId: at },
-            { repoId, homeId: start.ownerId, among: [] },
-          ),
-    );
+    const { keys: held } = await (scope.startsWith("r")
+      ? KeysClient.held(keys, { repoId: at })
+      : KeysClient.held(
+          keys,
+          { accountId: at },
+          { repoId, homeId: start.ownerId, among: [] },
+        ));
     return held;
   };
   const here = await heldAt(id.scope);
