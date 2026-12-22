@@ -16,9 +16,9 @@ const GIT_SERVICE_ROUTES: readonly Route[] = [
     path: "/git/refs",
     whileStopped: true,
     accepts: GIT_ANY,
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "The advertisement (RefsRequest → RefsResult | Refused): the directory D1, then RepoDomain /git/refs.",
+      "The advertisement (RefsRequest → RefsResult | Refused): the directory D1, then RepoDomain /git/refs, and beside it who may know of the repository (1: the facts, or its owner's Tenant).",
   },
   {
     aspect: "git",
@@ -26,9 +26,9 @@ const GIT_SERVICE_ROUTES: readonly Route[] = [
     path: "/git/fetch",
     whileStopped: true,
     accepts: [service(["git"], "fetch")],
-    subrequests: 4 + COVER_UNFOLLOWED + FOLLOW_SUBREQUESTS,
+    subrequests: 5 + COVER_UNFOLLOWED + FOLLOW_SUBREQUESTS,
     summary:
-      "A fetch (framed FetchHead → NDJSON FetchLines, then the pack): the directory D1, RepoDomain /git/fetch's plan; for a clone that waits for its cover, the cover's flight followed until its first byte (COVER_UNFOLLOWED: its opens, its R2 looks, part 0 and the part fetched ahead) and, when it ends before that byte, RepoDomain's plan again (1); then the engine: EngineService concat of the stored packs (1), which, with a clone's tail beyond its cover (EngineService asks EngineDomain for it), may fail or miss its deadline before its first byte and leave the clone to the build below; or, with no tail to be had or none planned, the build's head on a reader or EngineDomain, its spill to the second reader and its tries after a cut together (HEAD_CALLS), then the flight followed: the follow's opens (FOLLOW_OPENS), its reader asked of RepoDomain's /git/still-reads at each of READ_CHECKS_MS, one R2 GET a part (PARTS_MAX) and R2 HEADs once the engine forgets it (PART_LOOKS). Fixed in @githost/engine/flights, whatever the pack.",
+      "A fetch (framed FetchHead → NDJSON FetchLines, then the pack): the directory D1, RepoDomain /git/fetch's plan, and beside it who may know of the repository (1); for a clone that waits for its cover, the cover's flight followed until its first byte (COVER_UNFOLLOWED: its opens, its R2 looks, part 0 and the part fetched ahead) and, when it ends before that byte, RepoDomain's plan again (1); then the engine: EngineService concat of the stored packs (1), which, with a clone's tail beyond its cover (EngineService asks EngineDomain for it), may fail or miss its deadline before its first byte and leave the clone to the build below; or, with no tail to be had or none planned, the build's head on a reader or EngineDomain, its spill to the second reader and its tries after a cut together (HEAD_CALLS), then the flight followed: the follow's opens (FOLLOW_OPENS), its reader asked of RepoDomain's /git/still-reads at each of READ_CHECKS_MS, one R2 GET a part (PARTS_MAX) and R2 HEADs once the engine forgets it (PART_LOOKS). Fixed in @githost/engine/flights, whatever the pack.",
   },
   {
     aspect: "git",
@@ -36,9 +36,9 @@ const GIT_SERVICE_ROUTES: readonly Route[] = [
     path: "/git/receive",
     whileStopped: true,
     accepts: [service(["git"], "push")],
-    subrequests: 43,
+    subrequests: 44,
     summary:
-      "A push (framed ReceiveHead, then the pack → one ReceiveLine): the directory D1 (1), RepoDomain /git/receive/start (1); a pack of at most 256 KiB is held, a larger one staged: RepoDomain /git/receive/stage (1), its 5 MiB parts to R2 (at most 20 under git's 100 MB body cap, MAX_PUSH_BODY) and the complete, or the abort (1); EngineDomain receive-pack, up to 3 times after a cut (3); push hooks, the leaf's /register and /push (≤ 2); RepoDomain /git/receive/commit (1). When a pack it was checked against was rewritten meanwhile, the engine, the hooks and the commit again (6), at most twice (RECEIVE_CHECKS). 43 at most, whatever the repository.",
+      "A push (framed ReceiveHead, then the pack → one ReceiveLine): the directory D1 (1), RepoDomain /git/receive/start (1), and beside it who may know of the repository (1); a pack of at most 256 KiB is held, a larger one staged: RepoDomain /git/receive/stage (1), its 5 MiB parts to R2 (at most 20 under git's 100 MB body cap, MAX_PUSH_BODY) and the complete, or the abort (1); EngineDomain receive-pack, up to 3 times after a cut (3); push hooks, the leaf's /register and /push (≤ 2); RepoDomain /git/receive/commit (1). When a pack it was checked against was rewritten meanwhile, the engine, the hooks and the commit again (6), at most twice (RECEIVE_CHECKS). 44 at most, whatever the repository.",
   },
 ];
 
@@ -88,9 +88,9 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     path: "/git/receive/start",
     whileStopped: true,
     accepts: [service(["git"], "push")],
-    subrequests: 2,
+    subrequests: 5,
     summary:
-      "A push's start (ReceiveStart → ReceiveStarted): write and each ref authorized (the Tenant's role once), the bytes reserved, the receive opened (and a page of expired ones swept), and the push granted.",
+      "A push's start (ReceiveStart → ReceiveStarted): write and each ref authorized (the Tenant's role once; for someone a pull request lets push to a fork's one branch, its parent asked 1 and its author's access ≤2), the bytes reserved, the receive opened (and a page of expired ones swept), and the push granted.",
     // The grant names every pack listed, read once since the last write to the list.
     rows: { read: 10 + LISTED_MOST, written: 9 },
   },

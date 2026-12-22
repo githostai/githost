@@ -1,8 +1,7 @@
 ---
 /**
- * The form that saves a key: its name, the key, where it goes, who gets it (the slot), what it's for and what
- * it may be used for. First comes what whoever has a key can answer. A
- * refusal shows it again with everything but the key, which githost doesn't keep until it's saved.
+ * The form that saves a key: its name, the key, where it goes and what it may be used for there, then who gets it
+ * (the slot) and what it's for. A refusal shows it again with everything but the key, which githost doesn't keep until it's saved.
  *
  * @example <KeyNew list={list} typed={typed} problems={problems} taken={undefined}><WhoGets … /></KeyNew>
  */
@@ -36,7 +35,7 @@ const focus = firstProblem(problems);
     <KeyFields typed={typed} problems={problems} focus={focus}>
       <slot />
       <div class="field">
-        <label for="key-about">What it's for</label>
+        <label for="key-about">What it's for <span class="key-optional">(optional)</span></label>
         <input id="key-about" name="about" type="text" maxlength="200" autocomplete="off" value={typed.about} aria-describedby="key-about-hint" />
         <span class="hint" id="key-about-hint">So whoever finds it here later knows.</span>
       </div>

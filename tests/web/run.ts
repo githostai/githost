@@ -10756,7 +10756,10 @@ jobs:
           made.html,
         );
       const tok = secret?.[1] ?? secret?.[2];
-      expect(tok?.startsWith("ghp_") === true, "the new token isn't shown");
+      expect(
+        tok?.startsWith("github_pat_") === true,
+        "the new token isn't shown",
+      );
       const as = (path: string) =>
         fetch(`${BASE}${path}`, {
           headers: { authorization: `Bearer ${tok}` },
@@ -10838,7 +10841,7 @@ jobs:
           })
         ).html,
       );
-      expect(narrow.startsWith("ghp_"), "no fine-grained token");
+      expect(narrow.startsWith("github_pat_"), "no fine-grained token");
       const agents = "/api/v3/orgs/e2e-full/agents";
       const refused = await as(narrow, agents, { name: "narrow-made" });
       expect(refused.status === 403, `fine-grained: ${refused.status}`);
@@ -11209,7 +11212,8 @@ jobs:
       };
       const check = await me.post(page, form);
       expect(
-        check.html.includes('id="check-h"') && !check.html.includes("ghp_"),
+        check.html.includes('id="check-h"') &&
+          !check.html.includes('id="new-token"'),
         `not read back first: ${check.status}`,
       );
       let v = await audit(`${page} (check)`, check.html);
@@ -11217,7 +11221,7 @@ jobs:
       const shown = await me.post(page, { ...form, checked: "1" });
       const byPage =
         /id="new-token"[^>]*value="([^"]+)"/.exec(shown.html)?.[1] ?? "";
-      expect(byPage.startsWith("ghp_"), `no token: ${shown.status}`);
+      expect(byPage.startsWith("github_pat_"), `no token: ${shown.status}`);
       const paged = await as(byPage, "POST", agents, {
         name: "paged",
         ...works,
@@ -17998,6 +18002,34 @@ jobs:
       await asked("/orgs/guild/settings/secrets/actions/new", 200, [guild]);
       await asked(`${atlas}/settings/secrets/actions`, 200);
       await asked(`${atlas}/settings/secrets/codespaces/new`, 200);
+      // A person's keys and an organization's: the list, a save, and the key with the form that gives it
+      // open and who can have that agent use it (the most the page reads).
+      for (const [list, needs] of [
+        ["/settings/keys", [adaBot]],
+        ["/orgs/guild/settings/keys", [adaBot, guild]],
+      ] as const)
+        await at(list, needs, async () => {
+          const got = (await b.get(list)).status;
+          expect(got === 200, `${list}: ${String(got)}, not 200`);
+          const saved = await b.post(`${list}/new`, {
+            name: "TIDE_KEY",
+            about: "",
+            key: `made-up-${randomBytes(12).toString("hex")}`,
+            hosts: "api.example.com",
+            how: "bearer",
+            header: "",
+            use: "any",
+            requests: "",
+          });
+          const key = (saved.location ?? "").split("?")[0] ?? "";
+          expect(
+            saved.status === 303 && key.startsWith(`${list}/`),
+            `${list}/new: ${String(saved.status)} ${saved.location ?? ""}`,
+          );
+          const reach = `${key}?give=1&to=ada%2Fada-bot&reach=1`;
+          const giving = (await b.get(reach)).status;
+          expect(giving === 200, `${reach}: ${String(giving)}, not 200`);
+        });
       // An environment with rules, and a reviewer nobody has: the save's reads, then the page's.
       const staging = `${atlas}/settings/environments/staging`;
       await asked(`${staging}/secrets/new`, 200);

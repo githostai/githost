@@ -29,7 +29,6 @@ const AREAS: Readonly<Record<Area, readonly ReadPermission[]>> = {
   refs: ["contents"],
   releases: ["contents"],
   record: ["contents"],
-  overlap: ["contents"],
   provenance: ["contents"],
   issues: ["issues"],
   pulls: ["pull_requests"],

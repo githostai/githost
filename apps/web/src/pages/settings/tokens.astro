@@ -463,7 +463,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
       </div>
       <div class="set-sheet">
         {tokens.length === 0 ? (
-          <p class="set-empty"><Icon name="key" /> No tokens yet. Generate one for each place that needs access, so you can revoke one without breaking the others.</p>
+          <p class="set-empty"><Icon name="id-badge" /> No tokens yet. Generate one for each place that needs access, so you can revoke one without breaking the others.</p>
         ) : (
           <ul class="set-rows" aria-labelledby="tokens-h">
             {tokens.map((t) => {
@@ -473,7 +473,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                 <li class:list={["token-row", { dead }]}>
                   <div class="set-row">
                     <div class="set-who">
-                      <span class="set-icon" aria-hidden="true"><Icon name="key" /></span>
+                      <span class="set-icon" aria-hidden="true"><Icon name="id-badge" /></span>
                       <div class="set-row-main">
                         <p class="set-row-h"><span class="token-name">{t.name}</span>{t.fullAccess && <> <Label size="sm" variant={dead ? "default" : "attention"}>Full access</Label></>} {t.revokedAt ? <Label size="sm" variant="danger">Revoked</Label> : expired ? <Label size="sm" variant="attention">Expired</Label> : null}</p>
                         <dl class="set-facts">

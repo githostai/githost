@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type KeyHolder, passedText, whoHas } from "../src/lib/keys-held.ts";
+import {
+  type KeyHolder,
+  type KeyRepository,
+  passedText,
+  whoHas,
+} from "../src/lib/keys-held.ts";
 
 const NOW = 1_000_000;
 const agent = (agentId: number, until: number | null): KeyHolder => ({
@@ -15,12 +20,15 @@ const agent = (agentId: number, until: number | null): KeyHolder => ({
   passedTo: [],
   instead: [],
 });
-const repository = (agents: number) => ({
+const repository = (agents: number | null, x: Partial<KeyRepository> = {}) => ({
   repoId: 9,
   name: "ada/atlas",
   from: "ada",
   fromViewer: true,
+  until: null,
+  ours: true,
   agents,
+  ...x,
 });
 
 void test("whoHas: a key given to nobody", () => {
@@ -55,6 +63,14 @@ void test("whoHas: a repository where no agent can write gives it to nobody", ()
     whoHas({ agents: [], repositories: [repository(3)] }, NOW).nobody,
     false,
   );
+});
+
+void test("whoHas: a repository gives it to nobody once its time ran out or it moved away, and may where agents weren't counted", () => {
+  const nobody = (r: KeyRepository) =>
+    whoHas({ agents: [], repositories: [r] }, NOW).nobody;
+  assert.equal(nobody(repository(3, { until: NOW })), true);
+  assert.equal(nobody(repository(3, { ours: false })), true);
+  assert.equal(nobody(repository(null)), false);
 });
 
 void test("passedText: names a few, counts more, and counts when one's name is gone", () => {
