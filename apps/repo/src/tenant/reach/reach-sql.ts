@@ -1937,6 +1937,21 @@ function hasAccess(sql: SqlStorage, accountId: number): boolean {
   );
 }
 
+/** The name of one repository the account holds a direct grant on here; undefined for none. */
+function selectAccessName(
+  sql: SqlStorage,
+  accountId: number,
+): string | undefined {
+  return sql
+    .exec<{ readonly name: string }>(
+      "SELECT r.name FROM access a JOIN repos r ON r.repo_id = a.repo_id WHERE a.account_id = ? AND " +
+        stands("a") +
+        " LIMIT 1",
+      accountId,
+    )
+    .toArray()[0]?.name;
+}
+
 function selectAccess(
   sql: SqlStorage,
   repoId: number,
@@ -3247,6 +3262,7 @@ export {
   teamsAmong,
   ownsHere,
   hasAccess,
+  selectAccessName,
   standingAfter,
   putTeamGrant,
   selectTeamGrant,

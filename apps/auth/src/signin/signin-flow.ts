@@ -38,6 +38,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Oidc from "./oidc.ts";
 import * as Providers from "./providers.ts";
 import { randomToken, seal, sha256b64url, unseal } from "./seal.ts";
+import { tokenLine } from "./signin-line.ts";
 import * as SignInOps from "./signin-ops.ts";
 
 const FLOW_COOKIE = "githost_signin";
@@ -239,10 +240,10 @@ function same(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** The person a browser is signed in as, and whether they signed in themselves (not with a token). */
+/** The person a browser is signed in as, and the full-access token that opened it; null where they signed in. */
 interface SessionPerson {
   readonly accountId: number;
-  readonly signedIn: boolean;
+  readonly openedBy: string | null;
 }
 
 /**
@@ -266,7 +267,7 @@ async function sessionPerson(
     return verified.kind === "s" && verified.principal.type === "User"
       ? {
           accountId: verified.principal.accountId,
-          signedIn: verified.viewer?.signedIn === true,
+          openedBy: verified.viewer?.openedBy ?? null,
         }
       : undefined;
   } catch (error) {
@@ -567,7 +568,6 @@ async function start(
       return redirect(
         "/signin?next=" + encodeURIComponent("/settings/sign-in"),
       );
-    if (!person.signedIn) return redirect(errorPage("link", "token_session"));
     accountId = person.accountId;
   }
   const flow: Flow = {
@@ -667,13 +667,14 @@ async function callback(
     const person = await sessionPerson(access, request);
     if (person === undefined || person.accountId !== flow.accountId)
       return redirect(errorPage("link", "session"), [done]);
-    // Again here: the browser may hold another of their sessions by now.
-    if (!person.signedIn)
-      return redirect(errorPage("link", "token_session"), [done]);
+    const { accountId, openedBy } = person;
+    const madeWith =
+      openedBy === null ? null : await tokenLine(access, accountId, openedBy);
     const refused = await SignInOps.link(
       signin,
-      person.accountId,
+      accountId,
       external,
+      madeWith,
       now,
     );
     return redirect(

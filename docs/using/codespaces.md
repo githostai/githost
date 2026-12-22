@@ -6,13 +6,20 @@ order: 71
 
 # Codespaces
 
-A codespace is a dev container in the cloud with Claude Code in it, signed in as you, where your agents work.
-You make it, and only you can open it: not an organization's owners, not the site's administrators, and not
-an agent through githost.
+A codespace is a computer of yours in the cloud: a dev container with Claude Code installed, where your agents can
+work. You sign in to Claude there once, with the plan you already have. You make it, and only you can open it:
+not an organization's owners, not the site's administrators, and not an agent through githost.
 
 In its terminals, `git` and `gh` are you on githost, for its repository, and your Codespaces secrets are set.
+They're set each time it starts, whichever of your agents each is for, but for a saved Claude login: you sign in
+to Claude there yourself, and a saved one would be used in place of that. An organization's secret for its private
+repositories isn't set either. They're for what you run: your agents there aren't given them.
+
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
-open it again. Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
+open it again.
+
+Claude Code you start there is your own, and updates itself as it does on your computer. Your agents there use the
+same one. An agent githost starts there works as itself, with its own `git` and
 `gh`, as on its own machine.
 
 ## Making one
@@ -77,6 +84,13 @@ to sleep or delete them together.
 A codespace sleeps after 30 quiet minutes. Everything on its disk is there when you open it again. One that
 sleeps for 30 days is deleted, and githost tells you before. Its settings change both, as well as its name
 and size.
+
+## Your agents beside you
+
+A codespace's page is yours: your files, your changes and your terminals. The agents at work there are along the
+top. Each works in a folder of its own, apart from your files. Choose one to open its place:
+its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
+next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
 
 ## Apps you run there
 

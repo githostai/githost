@@ -51,7 +51,8 @@ const isId = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 /**
- * POST /codespaces/may-write, on api's `codespaces-start` claim for an agent: may it write here as it stands,
+ * POST /codespaces/may-write, on api's `codespaces-start` claim for an agent, or for a person in a codespace of
+ * their own (`ownerId` null, no chain): may it write here as it stands,
  * its chain capping its role (canNow). A refusal (403 or 404) is no; anything else throws, so a
  * start that can't be told gets nothing of this repository's.
  */
@@ -64,16 +65,20 @@ async function mayWrite(
     throw new HttpError({
       status: 401,
       type: "unauthenticated",
-      message: "This route takes a claim for an agent",
+      message: "This route takes a claim for an account",
     });
   const ownerId = body["ownerId"];
   const chain = body["chain"];
-  if (!isId(ownerId) || !Array.isArray(chain) || !chain.every(isId))
+  if (
+    (ownerId !== null && !isId(ownerId)) ||
+    !Array.isArray(chain) ||
+    !chain.every(isId)
+  )
     throw new HttpError({
       status: 400,
       type: "contract",
       message:
-        "ownerId is an account's id, and chain those of the accounts above it",
+        "ownerId is an account's id, or null for a person, and chain those of the accounts above it",
     });
   try {
     await Can.canNow(
