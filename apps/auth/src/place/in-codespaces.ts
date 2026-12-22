@@ -60,20 +60,30 @@ function waitsIn(c: Candidate): Waits | undefined {
   return roomIn(c) <= 0 ? "full" : undefined;
 }
 
+/** Ids of the codespaces someone stopped, for a start their person doesn't make: it would wait there for them. */
+type Stopped = ReadonlySet<string>;
+
+/** Their own start: it brings up one they stopped as it does one asleep. */
+const NONE_STOPPED: Stopped = new Set();
+
 /** Lower goes first: what starts now, then what waits for an agent to finish, then what waits for a person. */
-const rankOf = (c: Candidate): number => {
+const rankOf = (c: Candidate, stopped: Stopped): number => {
   const waits = waitsIn(c);
+  if (stopped.has(c.id) && (waits === undefined || waits === "full")) return 3;
   // One that hasn't said is likely new and not signed in to, so it comes after those that have.
   if (waits === undefined) return c.signedIn === true ? 0 : 1;
-  return waits === "full" ? 2 : waits === "sign-in" ? 3 : 4;
+  return waits === "full" ? 2 : waits === "sign-in" ? 4 : 5;
 };
 
 /** The first a start goes to: by rank, up before asleep, the most room, so agents spread; then the lower id. */
-const first = (codespaces: readonly Candidate[]): Candidate | undefined =>
+const first = (
+  codespaces: readonly Candidate[],
+  stopped: Stopped,
+): Candidate | undefined =>
   codespaces.toSorted(
     (x, y) =>
       [
-        rankOf(x) - rankOf(y),
+        rankOf(x, stopped) - rankOf(y, stopped),
         Number(isUp(y)) - Number(isUp(x)),
         roomIn(y) - roomIn(x),
       ].find((by) => by !== 0) ?? (x.id < y.id ? -1 : 1),
@@ -87,8 +97,11 @@ function standsAt(c: Candidate): InCodespaces {
 }
 
 /** How a start of an agent that never ran in one stands. */
-function standing(codespaces: readonly Candidate[]): InCodespaces {
-  const to = first(codespaces);
+function standing(
+  codespaces: readonly Candidate[],
+  stopped: Stopped = NONE_STOPPED,
+): InCodespaces {
+  const to = first(codespaces, stopped);
   return to === undefined ? { state: "none" } : standsAt(to);
 }
 
@@ -102,13 +115,14 @@ function forAgent(
   codespaces: readonly Candidate[],
   conversation: string | null,
   asked: boolean,
+  stopped: Stopped = NONE_STOPPED,
 ): ForAgent {
   const own = codespaces.find((c) => c.id === conversation);
   if (own === undefined)
-    return { ...standing(codespaces), back: false, left: null };
+    return { ...standing(codespaces, stopped), back: false, left: null };
   if (own.standingBy || !asked)
     return { ...standsAt(own), back: true, left: null };
-  return { ...standing(codespaces), back: false, left: atOf(own) };
+  return { ...standing(codespaces, stopped), back: false, left: atOf(own) };
 }
 
 export type { At, Candidate, ForAgent, InCodespaces as Standing, Waits };

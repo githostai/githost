@@ -4309,6 +4309,20 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
     expect(got.numbers).toEqual(numbers);
   });
 
+  it.each([
+    // What gh's --project sends, for a Project's name to be found among the open ones (#204).
+    ["is:open", [4, 2, 1]],
+    ["is:closed", [3]],
+    ["is:open board", [1]],
+    ["road IS:CLOSED", [3]],
+    ["road is:open", []],
+    ["is:private", [2]],
+  ] as const)("reads query %s as GitHub does", async (query, numbers) => {
+    const got = await listed(world(), `first: 10, query: "${query}"`);
+    expect(got.numbers).toEqual(numbers);
+    expect(got.total).toBe(numbers.length);
+  });
+
   it("pages forward with no Project repeated or lost, in any order", async () => {
     for (const [order, all] of [
       ["", [4, 3, 2, 1]],

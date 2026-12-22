@@ -127,7 +127,9 @@ const pressFor = (q: Quiet): string => (q.failed ? (q.why === null ? "" : `. ${q
 const waiting = page.waiting.count;
 const one = waiting === 1 && !page.waiting.more;
 /** A link to open shows only in one that's up. Those asleep say how to get theirs. */
-const next = tiles.some((c) => c.standing === "sign_in") ? (one ? " Open the link in it, and paste the code back." : " Open the link in each, and paste the code back.") : "";
+const open = tiles.filter((c) => c.standing === "sign_in").length;
+const which = one ? "it" : open === waiting && !page.waiting.more ? "each" : open === 1 ? "the one that's awake" : "each one that's awake";
+const next = open > 0 ? ` Open the link in ${which}, and paste the code back.` : "";
 const lead =
   waiting > 0
     ? `${plural(waiting, "codespace")}${page.waiting.more ? "+" : ""} ${one ? "is" : "are"} waiting for you to sign in to Claude.${next}`
