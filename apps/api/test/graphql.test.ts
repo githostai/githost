@@ -5864,7 +5864,7 @@ describe("a repository's refs (#396: branches and tags by name)", () => {
 describe("what gh's --json asks of a repository, a merged pull request and an issue (#204)", () => {
   // gh repo view --json, each field with the selection gh gives it.
   const VIEWED =
-    "archivedAt deleteBranchOnMerge homepageUrl isEmpty forkCount watchers{totalCount} viewerSubscription viewerCanAdminister isInOrganization isTemplate templateRepository{id,name,owner{id,login}} isMirror mirrorUrl hasDiscussionsEnabled stargazerCount viewerHasStarred licenseInfo{key,name,nickname} primaryLanguage{name} repositoryTopics(first:100){nodes{topic{name}}}";
+    "archivedAt deleteBranchOnMerge allowUpdateBranch homepageUrl isEmpty forkCount watchers{totalCount} viewerSubscription viewerCanAdminister isInOrganization isTemplate templateRepository{id,name,owner{id,login}} isMirror mirrorUrl hasDiscussionsEnabled stargazerCount viewerHasStarred licenseInfo{key,name,nickname} primaryLanguage{name} repositoryTopics(first:100){nodes{topic{name}}}";
   const held: Repo.View = {
     ...REPO_VIEW,
     repo: {
@@ -5899,6 +5899,7 @@ describe("what gh's --json asks of a repository, a merged pull request and an is
         repository: {
           archivedAt: "1970-01-01T00:00:01Z",
           deleteBranchOnMerge: true,
+          allowUpdateBranch: false,
           homepageUrl: "https://pin.test",
           isEmpty: false,
           forkCount: 3,
