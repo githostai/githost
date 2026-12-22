@@ -152,6 +152,44 @@ void describe("what a conversation lost", () => {
     );
   });
 
+  void test("nothing from a summarized conversation: its file keeps what the summary replaced", async () => {
+    const file = fileOf([
+      given(1),
+      given(10),
+      { type: "system", subtype: "compact_boundary", timestamp: at(15) },
+      {
+        type: "user",
+        isCompactSummary: true,
+        timestamp: at(15),
+        message: { content: "This session is being continued: two issues." },
+      },
+      reply(16),
+    ]);
+    assert.deepEqual(
+      await lostLines([10, 1].map(acked), file, none, later),
+      [],
+    );
+    // What came after the save, though, is gone from a summarized one as from any other.
+    assert.deepEqual(
+      await lostLines([20, 10, 1].map(acked), file, none, later),
+      [ring(20)],
+    );
+  });
+
+  void test("nothing from a copy Claude Code went on in, which has the lines under another session's name", async () => {
+    const copied = fileOf(
+      [given(1), reply(1), given(10)].map((l) => ({
+        ...l,
+        sessionId: "another",
+      })),
+    );
+    // The copy is made as this session starts; its lines keep their own times.
+    assert.deepEqual(
+      await lostLines([10, 1].map(acked), copied, none, T0 + 30 * MINUTE),
+      [],
+    );
+  });
+
   void test("a long conversation is read from its end, only as far as it takes", async () => {
     const big = "x".repeat(1024 * 1024);
     const file = fileOf([
