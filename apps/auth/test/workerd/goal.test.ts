@@ -1,6 +1,7 @@
 // An agent's goal at its own object: set with no session and by whom, followed by its live session and
 // the next start, claimed by the agent and called by whoever set it or someone above them; a call
 // overruled only from above; a goal called done not taken up again; and each act's rows.
+import * as ChainSince from "@githost/lib/chain-since";
 import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
@@ -651,6 +652,26 @@ describe("an agent's goal", () => {
         message: body,
         job: body,
       });
+    });
+
+    it("taken over by somebody else, it tells their brief, and none from before them", async () => {
+      await set();
+      await inAgent((c) => {
+        c.sql.exec(
+          "INSERT OR REPLACE INTO ChainSince (accountId, since) VALUES (?, ?)",
+          AGENT,
+          ChainSince.encode(
+            new Map([
+              [ACCOUNTS.person, (GoalSql.select(c.sql, AGENT)?.setAt ?? 0) + 1],
+            ]),
+          ),
+        );
+      });
+      expect(await begin()).toMatchObject({ message: null, job: undefined });
+      await ended();
+      const body = "Mine now: only the web.";
+      await set({ ...WORDS, body });
+      expect(await begin()).toMatchObject({ message: body, job: body });
     });
 
     it("with no brief, nothing is added", async () => {

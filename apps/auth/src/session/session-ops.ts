@@ -1908,16 +1908,20 @@ function beganUnderAnother(
   context: Account.Context,
   session: Session.Val,
 ): boolean {
-  const { sql, entity } = context;
-  const person = chainOf(context).at(-1);
-  const from = SessionSql.selectFrom(sql, {
-    accountId: entity.accountId,
+  const from = SessionSql.selectFrom(context.sql, {
+    accountId: context.entity.accountId,
     id: session.id,
   });
+  return from !== undefined && beforeItsPerson(context, from);
+}
+
+/** Whether `at` was before the person the agent answers to now was above it. */
+function beforeItsPerson(context: Account.Context, at: number): boolean {
+  const { sql, entity } = context;
+  const person = chainOf(context).at(-1);
   return (
     person !== undefined &&
-    from !== undefined &&
-    from <
+    at <
       ChainSince.sinceOf(AgentsSql.selectSince(sql, entity.accountId), person)
   );
 }
@@ -2467,10 +2471,10 @@ async function startAs(
           ? null
           : Goal.briefOf(agentGoal.body, context.entity.login);
   // Set before this start, its goal says only a sentence by itself: its brief goes too, to a conversation that
-  // hasn't been told it, but not to one that's somebody else's now (githost#831).
+  // hasn't been told it, unless it's from before somebody else took the agent over (githost#831).
   const brief =
     itsGoal === undefined ||
-    theirs ||
+    beforeItsPerson(context, itsGoal.setAt) ||
     tellsNotYet ||
     toldBefore !== null ||
     (resumes !== undefined && heardSince(resumes, itsGoal.setAt))
