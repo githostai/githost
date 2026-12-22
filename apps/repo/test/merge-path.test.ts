@@ -590,7 +590,7 @@ describe("MergePath", () => {
     // Its base's tip and a head here: made from their trees alone.
     expect(await hiddenMark(false)).toEqual([]);
     // A fork's head is no root here, and what's carried was looked for in every listed pack.
-    expect(await hiddenMark(true)).toEqual([PacksSql.UNKNOWN_TIP]);
+    expect(await hiddenMark(true)).toEqual([PacksSql.MOVED_TIP]);
   });
 
   it("refuses a fork's pull past the object limit before any merge: mergeability's carry answers 422", async () => {
@@ -1472,8 +1472,8 @@ describe("MergePath", () => {
       };
     });
     expect(out.visible).toEqual([]);
-    expect(out.gone).toEqual([PacksSql.UNKNOWN_TIP]);
-    expect(out.carried).toEqual([PacksSql.UNKNOWN_TIP]);
+    expect(out.gone).toEqual([PacksSql.MOVED_TIP]);
+    expect(out.carried).toEqual([PacksSql.MOVED_TIP]);
   });
 
   it("a queue's group ref names its enqueuer in the ref log, as its landing does (githost#18)", async () => {

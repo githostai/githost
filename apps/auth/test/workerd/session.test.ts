@@ -9261,6 +9261,14 @@ describe("the owner's list", () => {
       { ask: { ...ask, reason: "offline" } },
     );
     expect(refused.status).toBe(422);
+    // Full: whoever writes to it hears that it waits for room, and everyone who reads its sessions (githost#763).
+    await held({ ...ask, reason: "full" });
+    expect(await lastRun()).toMatchObject({ asksThing: "full" });
+    expect((await waitsTold()).at(-1)).toBe("codespace-full");
+    expect(await heldIn("agent")).toMatchObject({
+      reason: "full",
+      machine: null,
+    });
     // Freed: nobody.
     await held(null);
     expect(await lastRun()).toMatchObject({ state: "starting", asks: null });

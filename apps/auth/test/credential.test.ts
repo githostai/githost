@@ -11,7 +11,7 @@ const SECRET = "A".repeat(43);
 
 void describe("verifiable", () => {
   void it("takes personal, session, connector-access and agent-session tokens", () => {
-    for (const prefix of ["ghp_", "gho_", "ghu_", "gha_"]) {
+    for (const prefix of ["ghp_", "github_pat_", "gho_", "ghu_", "gha_"]) {
       const parsed = Credential.verifiable(prefix + SECRET + ".1.101");
       assert.notEqual(parsed, null, prefix);
       assert.equal(parsed?.accountId, 101);
@@ -30,6 +30,8 @@ void describe("verifiable", () => {
       "ghc_" + SECRET + ".1.101",
       // a version this release doesn't mint
       "ghp_" + SECRET + ".2.101",
+      // GitHub's own fine-grained token
+      "github_pat_" + "A".repeat(22) + "_" + "b".repeat(59),
       // not a token, and an id past the safe range
       "",
       "ghp_" + SECRET + ".1.99999999999999999",

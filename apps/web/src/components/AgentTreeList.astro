@@ -5,7 +5,7 @@
  *
  * A guide line drops from each agent's own mark, unbroken across rows of any height, and turns into
  * each agent it started with a rounded elbow; it ends at the last. Each row: the mark, whose shape
- * says the state (filled: working; ring: idle; square: stopped), the name, and the state in words
+ * says the state (filled: working; ring: resting; square: stopped), the name, and the state in words
  * whenever it isn't working; the figures (landed, spend) in a right column that lines up at every
  * depth; under them what the agent last said, in its own words. Names wrap and never truncate; where
  * the list is narrower than 18rem (its own width, so a sidebar and a phone alike) the figures go
@@ -60,7 +60,7 @@ function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean |
     case "running": return { mark: "working", word: null, alarm: false };
     case "starting": return { mark: "working", word: "starting", alarm: false };
     case "waiting": return { mark: "idle", word: (a.waits?.held ?? null) !== null ? "waiting" : "waiting for a place", alarm: false };
-    case "asleep": return { mark: "idle", word: "idle", alarm: false };
+    case "asleep": return { mark: "idle", word: "resting", alarm: false };
     case "stopping": return { mark: "idle", word: "stopping", alarm: false };
     case "none": return { mark: s.why !== null ? "stopped" : "idle", word: s.why !== null ? "stopped" : "not running", alarm: s.why !== null };
     case "unavailable": return { mark: "chosen", word: "not available", alarm: false };

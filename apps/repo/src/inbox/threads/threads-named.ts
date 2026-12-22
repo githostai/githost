@@ -1,16 +1,14 @@
 // What a thread may show of the repositories it names, asked as it's read. A thread was told to
 // someone who read its repository then, and that can change. A thread whose repository its reader
-// can't read now is left out, and done, so the count follows (GitHub drops it too). One whose
+// can't read now is left out, and the count follows; one addressed to them that they hadn't read is told
+// again if they can read it within a week (SlotsOps.setAside). One whose
 // repository couldn't be checked just then shows its type and nothing of what it says, and is asked
 // about again on the next read. A public issue elsewhere that referenced it shows what it wrote only
 // while its own repository can be read.
-import * as AsksSql from "../asks/asks-sql.ts";
 import type * as Ctx from "../inbox-context.ts";
 import type * as Inbox from "../inbox.ts";
 import { accessAmong, type Access } from "../readable-ops.ts";
 import * as SlotsOps from "../slots/slots-ops.ts";
-import * as SlotsSql from "../slots/slots-sql.ts";
-import * as ThreadsSql from "./threads-sql.ts";
 
 /** Where a subject with no page to open is read (github-shapes' INBOX_PAGE). */
 const NO_PAGE = "/notifications";
@@ -89,29 +87,24 @@ function hide(
 }
 
 /**
- * Threads a read is done with at most: a thread's row, its slot and its asks, with their index entries,
+ * Threads a read sets aside at most: a thread's row, its slot and its asks, with their index entries,
  * are about 8 rows written, so a page's reads stay within the list's ceiling (GET /threads, 80 written).
- * The rest are left out all the same, and done by a later read.
+ * The rest are left out all the same, and set aside by a later read.
  */
-const FORGET_AT_ONCE = 10;
+const ASIDE_AT_ONCE = 10;
 
-/** Done with the threads the reader can't read now, as a delivery is: they're never shown again. */
-function forget(context: Ctx.Context, threadIds: readonly number[]): void {
+/** The threads the reader can't read now leave the list, as a delivery's do (SlotsOps.setAside). */
+function setAside(context: Ctx.Context, threadIds: readonly number[]): void {
   if (threadIds.length === 0) return;
-  const { sql } = context;
   context.storage.transactionSync(() => {
-    for (const threadId of threadIds.slice(0, FORGET_AT_ONCE)) {
-      const key = ThreadsSql.done(sql, threadId);
-      if (key === undefined) continue;
-      SlotsSql.drop(sql, key);
-      AsksSql.forget(sql, key);
-    }
+    for (const threadId of threadIds.slice(0, ASIDE_AT_ONCE))
+      SlotsOps.setAside(context, threadId, context.ports.now());
   });
 }
 
 /**
  * One thread, as its reader may see it now: the directory's Tenants, then at most ten calls. Null
- * when its repository can't be read now (and it's done).
+ * when its repository can't be read now (and it's set aside).
  */
 async function namedThread(
   context: Ctx.Context,
@@ -119,13 +112,13 @@ async function namedThread(
 ): Promise<Inbox.Thread | null> {
   const { access } = await accessAmong(context, [reposOf(t)]);
   const shown = hide(t, access);
-  if (shown === null) forget(context, [t.threadId]);
+  if (shown === null) setAside(context, [t.threadId]);
   return shown;
 }
 
 /**
- * A page of threads, each as its reader may see it now, without those it can't read now (and done
- * with them), so a page may be short. It ends before the thread that would take an eleventh Tenant
+ * A page of threads, each as its reader may see it now, without those it can't read now (set
+ * aside), so a page may be short. It ends before the thread that would take an eleventh Tenant
  * call, and `next` goes on from the last thread it looked at.
  */
 async function namedPage(
@@ -145,7 +138,7 @@ async function namedPage(
     if (s === null) gone.push(t.threadId);
     else shown.push(s);
   }
-  forget(context, gone);
+  setAside(context, gone);
   return {
     ...page,
     threads: shown,

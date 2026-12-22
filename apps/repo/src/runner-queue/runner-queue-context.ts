@@ -182,6 +182,8 @@ interface RunnerQueueContext {
 interface RunnerQueueHeld {
   /** What holds its starts, as held_state has it; undefined until first read. Only held/ writes it. */
   reason: HeldSql.RunnerReason | null | undefined;
+  /** Whether a start waited for room when last looked, and SQLite's total_changes then. */
+  full: { readonly waits: boolean; readonly changes: number } | undefined;
   /** A start was held or released since the send was last queued. */
   untold: boolean;
   /** When the runner last called its queue itself, ms: it's in touch then, whatever its socket. */

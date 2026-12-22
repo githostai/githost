@@ -369,6 +369,9 @@ async function editRepo(
     );
     if (current.visibility !== after.visibility)
       SwapHold.giveWay(context.sql, now);
+    const isPublic = after.visibility === "public";
+    if ((current.visibility === "public") !== isPublic)
+      ReclaimOps.noteVisibility(context.sql, isPublic, now);
     // Public no longer: the beacon's kept "public" purged once this commits (repo-actor.ts), its
     // wiki's too. A public one's wiki turned off: the wiki's alone.
     if (current.visibility === "public") {
