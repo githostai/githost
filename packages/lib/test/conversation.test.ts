@@ -55,6 +55,33 @@ void describe("the conversation in a transcript, kept in place", () => {
     assert.equal(keep(l + l, true), blank(l) + l);
   });
 
+  void it("keeps the shortest line there is of each kind of words", () => {
+    const user = (content: unknown): string =>
+      line({ type: "user", timestamp: "t", message: { content } });
+    for (const short of [
+      user("hi"),
+      user([{ type: "text", text: "hi" }]),
+      user([{ type: "tool_result", tool_use_id: "t", content: "hi" }]),
+      said("hi"),
+    ])
+      assert.equal(keep(short), short);
+    const hook = line({
+      type: "user",
+      isMeta: true,
+      hookText: true,
+      message: { content: "githost: go on" },
+    });
+    assert.equal(keep(hook), hook);
+    const role = line({
+      type: "user",
+      message: { role: "user", content: "hi" },
+    });
+    assert.equal(
+      keep(role).trimEnd(),
+      line({ type: "user", message: { content: "hi" } }).trimEnd(),
+    );
+  });
+
   void it("keeps nothing of a line that would be longer written out again", () => {
     // Both marks are closed, which the text wasn't, in a line with nothing else to take out.
     const l = line({
