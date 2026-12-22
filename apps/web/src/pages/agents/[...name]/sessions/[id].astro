@@ -439,8 +439,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-pre { margin: 0 0 var(--space-inline); padding: var(--space-inline) var(--space-parts); max-height: 24rem; overflow: auto; background: var(--bg-inset); border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-default); }
   .tx-pics { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline); margin-top: var(--space-inline); }
   .tx-pic { display: block; max-width: 100%; border: 1px solid var(--border-muted); border-radius: var(--radius-control); overflow: hidden; }
-  .tx-pic img { display: block; max-width: 100%; height: auto; object-fit: cover; object-position: top; background: var(--bg-inset); }
-  .tx-pic-box img { object-fit: contain; } /* its line gives no size, so its place is a square, before it loads and after */
+  .tx-pic img { display: block; max-width: 100%; height: auto; object-fit: contain; background: var(--bg-inset); }
+  .tx-pic-top img { object-fit: cover; object-position: top; } /* too tall to show whole: its full width, from the top */
   .tx-pic-none { flex-basis: 100%; font-size: var(--text-meta); color: var(--fg-muted); }
   .tx-more { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .tx-thought { margin: 0; white-space: pre-wrap; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }

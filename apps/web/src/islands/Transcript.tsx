@@ -587,7 +587,7 @@ function PictureView({
   const scale = Math.min(1, box / high, (2 * box) / width);
   return (
     <a
-      className={`tx-pic${of.size === null ? " tx-pic-box" : ""}${alone ? " tx-pic-alone" : ""}`}
+      className={`tx-pic${high < height ? " tx-pic-top" : ""}${alone ? " tx-pic-alone" : ""}`}
       style={{ "--own": `${width}px` } as React.CSSProperties}
       href={src}
     >
