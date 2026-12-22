@@ -486,6 +486,46 @@ describe("rate limits", () => {
     expect(lines.join("\n")).not.toContain(w.accounts.agent.token);
   });
 
+  it("logs what a request asked for that githost lacks, and never a value it sent", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.agent.token;
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    const graphql = (query: string, variables = {}) =>
+      call(w, "POST", "/api/graphql", { auth, body: { query, variables } });
+    try {
+      await call(w, "GET", "/api/v3/nothing/here", { auth });
+      await call(w, "GET", PIN, { auth });
+      await graphql("{ viewer { login shoeSize } }");
+      await graphql('{ node(id: "x", hush: "s3cret") { id } }');
+      await graphql(
+        "mutation($i: AddCommentInput!) { addComment(input: $i) { clientMutationId } }",
+        { i: { subjectId: "s3cret", body: "s3cret", tone: "s3cret" } },
+      );
+      await graphql(
+        "query($f: String!) { node(id: $f) { ... on Issue { id } } }",
+        { f: ["s3cret"] },
+      );
+      await graphql("{ viewer { login } }");
+    } finally {
+      log.mockRestore();
+    }
+    expect(
+      lines.map((l) => (JSON.parse(l) as { unserved: unknown }).unserved),
+    ).toEqual([
+      ["no route"],
+      null,
+      ['Cannot query field "shoeSize" on type "User"'],
+      ['Unknown argument "hush" on field "Query.node"'],
+      ['type "AddCommentInput" not to include unknown field "tone"'],
+      ["invalid"],
+      null,
+    ]);
+    expect(lines.join("\n")).not.toContain("s3cret");
+  });
+
   it("refuses past the primary limit 403, the owner's shared one 403 and the secondary 429, in GitHub's words", async () => {
     for (const [refused, status, message] of [
       ["primary", 403, /^API rate limit exceeded for user ID \d+\./],
