@@ -8,6 +8,7 @@
 // throws denies its agent (fails closed) or, where it can't, stalls the stream as before (AUTHORITY).
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
+import { WIKI_PAGE_TEXT } from "@githost/directory/wiki-pages";
 import { causeOfWire } from "@githost/lib/causes";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Audit from "@githost/lib/audit";
@@ -884,7 +885,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             repoId: v.repoId,
             path: v.path,
             title: v.title,
-            text: v.text.slice(0, SEARCH_TEXT),
+            text: v.text.slice(0, WIKI_PAGE_TEXT),
             updatedAt: v.updatedAt,
             updatedBy: v.updatedBy,
           }
