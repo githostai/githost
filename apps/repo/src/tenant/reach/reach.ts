@@ -649,6 +649,8 @@ interface Source {
   readonly kind: "owner" | "org" | "team" | "direct" | "all";
   /** The team's slug, for `team` only. */
   readonly team?: string;
+  /** For `org` only: they own it. A member's base role can be Admin too, so the role doesn't say. */
+  readonly owns?: true;
   readonly role: Role;
 }
 

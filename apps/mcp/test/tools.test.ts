@@ -748,6 +748,7 @@ function accountAnswer(s: Sent): Answer {
         chosen: { model: null, effort: null },
         yourLogin: false,
         begun: true,
+        afresh: false,
         held: null,
         lost: null,
       } satisfies Session.List,
@@ -5733,6 +5734,7 @@ describe("the supervisor tools", () => {
                 chosen: { model: null, effort: null },
                 yourLogin: false,
                 begun: true,
+                afresh: false,
                 held: null,
                 lost: null,
               } satisfies Session.List,
@@ -5812,6 +5814,7 @@ describe("the supervisor tools", () => {
                   chosen: { model: null, effort: null },
                   yourLogin: false,
                   begun: true,
+                  afresh: false,
                   held: null,
                   lost: null,
                 } satisfies Session.List,
@@ -5879,6 +5882,7 @@ describe("the supervisor tools", () => {
                   chosen: { model: null, effort: null },
                   yourLogin: false,
                   begun: true,
+                  afresh: false,
                   held,
                   lost: null,
                 } satisfies Session.List,
@@ -5903,7 +5907,7 @@ describe("the supervisor tools", () => {
       since,
     });
     expect(yours.text).toContain(
-      "It hasn't started: you haven't signed in to Claude in your codespace garden yet.",
+      "It hasn't started: nobody is signed in to Claude in your codespace garden, or that sign-in has stopped working. It starts once you sign in there.",
     );
     expect(yours.text).toMatch(
       /terminal is on its page: \S+\/codespaces\/garden-x1/,
@@ -5957,7 +5961,7 @@ describe("the supervisor tools", () => {
     });
     expect(theirs.text).not.toContain("garden");
     expect(theirs.text).toMatch(
-      /It hasn't started: .+ hasn't signed in to Claude/,
+      /It hasn't started: nobody is signed in to Claude .+ signs in there/,
     );
   });
 
@@ -6393,6 +6397,45 @@ describe("the supervisor tools", () => {
       error: "it can't have your key NPM_TOKEN: you may not pass it on",
     });
     expect(bad.calls.some((c) => c.path === "/session")).toBe(false);
+  });
+
+  it("start_agent names the place a start went to, and what it waits for there", async () => {
+    const said = async (more: object): Promise<string> => {
+      const w = making(undefined, {
+        status: 202,
+        body: {
+          id: "s1",
+          state: "starting",
+          runner: "be96bf6fa6684cd9",
+          resumes: null,
+          pending: ["job"],
+          ...more,
+        },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "start_agent", {
+        agent: "worker",
+        new: NEW,
+      });
+      return String(at(r.body, "result", "content", 0, "text"));
+    };
+    const on = (kind: string, name: string | null) => ({
+      on: { kind, name, others: [] },
+    });
+    expect(
+      await said({ ...on("computer", "walk-050"), waits: "claude-missing" }),
+    ).toContain(
+      "worker is starting on walk-050, where Claude Code is missing or too old: the start waits",
+    );
+    expect(
+      await said({ ...on("computer", "walk-050"), waits: "offline" }),
+    ).toContain("is starting on walk-050, which is off: the start waits");
+    expect(await said(on("githost", null))).toContain(
+      "is starting in githost's own container and runs when",
+    );
+    // A start asked again may say only its runner.
+    expect(await said({})).toContain(
+      "is starting on runner be96bf6fa6684cd9 and runs when",
+    );
   });
 
   it("start_agent says so when the agent was made but didn't start", async () => {

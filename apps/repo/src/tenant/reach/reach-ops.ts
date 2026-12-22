@@ -3101,7 +3101,8 @@ function personHere(
   if (isOwner) sources.push({ kind: "owner", role: "admin" });
   if (orgOwned && !trimmed) {
     const m = ReachSql.selectMember(sql, accountId);
-    if (m?.role === "owner") sources.push({ kind: "org", role: "admin" });
+    if (m?.role === "owner")
+      sources.push({ kind: "org", owns: true, role: "admin" });
     else if (m !== undefined && base !== null)
       sources.push({ kind: "org", role: base });
     for (const t of ReachSql.teamSources(sql, repoId, accountId, PEOPLE_TEAMS))

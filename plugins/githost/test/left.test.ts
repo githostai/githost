@@ -10,8 +10,12 @@ import {
   backText,
   type Host,
   heldWhere,
+  endedLine,
   endedText,
+  hereAgainText,
   leftText,
+  logged,
+  movedText,
   register,
 } from "../hooks/register.ts";
 
@@ -31,6 +35,15 @@ void test("a left window asks once a turn whether anything else holds the agent,
   });
   const calls: { tool: string; args: Record<string, unknown> }[] = [];
   const loops: (() => unknown)[] = [];
+  // What the window's person reads.
+  const read: string[] = [];
+  const reads = (...lines: string[]): void => {
+    assert.deepEqual(
+      read.filter((l) => l.includes("builder-7")),
+      lines.map(logged),
+    );
+    read.length = 0;
+  };
   // What githost holds: this window's generation, and whether another session holds the agent.
   let live = 3;
   let elsewhere = false;
@@ -135,7 +148,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
       sleep: (ms: number) => new Promise((ok) => setTimeout(ok, ms).unref()),
     },
     ui: {
-      log: () => undefined,
+      log: (t: string) => void read.push(t),
       invalidate: () => undefined,
       resolve: () => ({ Text: "Text" }),
     },
@@ -197,6 +210,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
     heldWhere({ place: "githost", state: "asleep", since: 0 }, 3 * HOUR),
     "a session in githost's own container (asleep for 3 hours)",
   );
+  reads(movedText("builder-7", where, true));
   const left = await turn();
   assert.ok(
     left.some((c) =>
@@ -241,6 +255,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
     "the model hears it's back",
   );
   assert.equal(count("come_back"), 5, "held here again, it asks nothing more");
+  reads(hereAgainText("builder-7"));
 
   // Left while a turn runs: asking as it leaves stands in for that turn's end.
   await fire("turn.start");
@@ -257,6 +272,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await tick();
   const now = takes().at(-1);
   assert.equal(now, live, "back again");
+  reads(movedText("builder-7", where, true), hereAgainText("builder-7"));
 
   // Its session is ended from githost: takes go on as if nothing had happened, and its turn's end hears.
   const nudged = await fire("classic.Stop", {});
@@ -289,6 +305,34 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await tick();
   assert.equal(takes().at(-1), live, "it's live here again");
   assert.notEqual(live, now);
+  reads(movedText("builder-7", where, true), hereAgainText("builder-7"));
+
+  // What replaced it has ended by the time it hears: it's back at once, and nobody is told it was gone.
+  endedThere = true;
+  await fire("turn.start");
+  await fire("classic.Stop", {});
+  endedThere = false;
+  await fire("turn.complete");
+  await settle();
+  await tick();
+  assert.equal(takes().at(-1), live, "back within the turn");
+  reads();
+  const quiet = await turn();
+  assert.ok(!quiet.some((c) => c.includes("live session")));
+
+  // githost can't say where it went: its person is told only that it left, and once.
+  endedThere = true;
+  knowsComeBack = false;
+  await fire("turn.start");
+  await fire("classic.Stop", {});
+  await fire("turn.complete");
+  await settle();
+  await turn();
+  reads(movedText("builder-7"));
+  endedThere = false;
+  knowsComeBack = true;
+  await turn();
+  reads(hereAgainText("builder-7"));
 
   // Somebody ends this window's session on githost: it stays left, and the model hears who ended it.
   endedThere = true;
@@ -297,6 +341,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await fire("classic.Stop", {});
   await fire("turn.complete");
   await settle();
+  reads(endedLine("builder-7", "pia"));
   const said = await turn();
   assert.ok(
     said.some((c) =>
@@ -308,4 +353,5 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await turn();
   await tick();
   assert.equal(takes().length, taken, "it takes nothing, however many turns");
+  reads();
 });

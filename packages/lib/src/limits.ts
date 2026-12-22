@@ -5,6 +5,7 @@
 /** Each limit, by the name it has always had. */
 type LimitName =
   | "AnonLimiter"
+  | "SignInLimiter"
   | "PageLimiter"
   | "RawLimiter"
   | "VerifyLimiter"
@@ -24,6 +25,15 @@ const LIMITS: Readonly<Record<LimitName, Limit>> = {
   // download presents that auth refuses, and archives and release downloads. 60 a minute, where
   // GitHub allows 60 an hour.
   AnonLimiter: { limit: 60, periodMs: 60_000 },
+  // An address's steps of signing in, whether they work or not, and the other public endpoints auth
+  // serves: gh's device flow, an OAuth client's request, Stripe's events. A sign-in takes two or three, and an
+  // office or a phone network shares an address, so it's as many as a stranger's page views. Counted apart
+  // from the API's anonymous calls, so a script making those can't keep the people beside it from signing in.
+  // The shortest thing to guess here is gh's short code: 20^8 of them,
+  // each living 15 minutes, so 9,000 guesses at most from one address, about 1 in 2.8 million for each
+  // live code. A right guess lets the guesser deny that gh, or sign it in as themselves, never as its
+  // owner. Everything else here is 32 random bytes, or a setup's claim code of at least 32 characters.
+  SignInLimiter: { limit: 600, periodMs: 60_000 },
   // A stranger's page views: a repository's pages, profiles, Projects and the sign-in pages, read
   // signed out. Phones on a carrier's network, an office or a classroom put many readers behind one
   // address, and at 60 a minute a dozen of them reading a public Agents tab together were turned

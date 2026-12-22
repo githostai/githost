@@ -87,6 +87,7 @@ import {
   requestLine,
   settleRate,
 } from "./rest/rate-http.ts";
+import { noteNoRoute } from "./rest/unserved.ts";
 import { answerStranger } from "./rest/strangers.ts";
 import * as KeyOps from "./runner/key-ops.ts";
 import * as RunnerOps from "./runner/runner-ops.ts";
@@ -2794,7 +2795,8 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
         error instanceof HttpError &&
         (error.status === 404 || error.status === 405) &&
         rateOf(routing.request) === undefined
-      )
+      ) {
+        noteNoRoute(routing.request);
         await RestOps.callerOf(
           {
             env: routing.env,
@@ -2804,6 +2806,7 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
           },
           RestOps.READ_METER,
         );
+      }
       throw error;
     }
   }

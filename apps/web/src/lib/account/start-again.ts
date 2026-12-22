@@ -65,7 +65,7 @@ export async function startAgain(
   }
   return {
     started: true,
-    text: `${short} is starting again, from where it was.`,
+    text: `${short} is starting again.`,
   };
 }
 
