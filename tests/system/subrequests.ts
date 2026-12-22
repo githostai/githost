@@ -118,6 +118,16 @@ const TABLES: Readonly<Record<Role, Table>> = {
   ports: { routes: [Ports.ROUTES] },
 };
 
+/** One queued message an alarm ran, as the drain noted it (lib row-meter-part.ts). */
+export interface MessageRun {
+  readonly type: string;
+  readonly from: number;
+  /** Null: it never ended. */
+  readonly to: number | null;
+  /** The most calls it may make: its type's `cost`, and its own lookups' retry. */
+  readonly cost: number;
+}
+
 /** One invocation the serve made, with the subrequests it made. */
 export interface Invocation {
   /** The Worker's local name, `githost-<role>`. */
@@ -138,6 +148,8 @@ export interface Invocation {
   readonly calls: readonly string[];
   /** When each of `calls` started, in the trace's ms. */
   readonly callsAt: readonly number[];
+  /** The queued messages it ran, for an alarm: each one's own calls are held to its cost. */
+  readonly messages?: readonly MessageRun[] | undefined;
   /** When it started, and ended (null while running), in the trace's ms. */
   readonly start: number;
   readonly end: number | null;
@@ -189,7 +201,9 @@ SELECT i.span_id AS id, i.service AS worker, i.name AS name,
                  substr(json_extract(c.attributes, '$.objectId'), 1, 12), '') || '~' || c.start_ms, ' ') FROM spans c
          WHERE c.trace_id = i.trace_id AND c.parent_id = i.span_id
            AND c.name NOT LIKE 'durable_object_storage%'
-           AND c.name <> 'rows') AS calls
+           AND c.name <> 'rows') AS calls,
+       (SELECT json_extract(r.attributes, '$."rows.parts"') FROM spans r
+         WHERE r.trace_id = i.trace_id AND r.parent_id = i.span_id AND r.name = 'rows' LIMIT 1) AS parts
 FROM spans i
 WHERE json_extract(i.attributes, '$."faas.trigger"') IS NOT NULL
 ORDER BY i.start_ms`;
@@ -255,6 +269,7 @@ export async function countSubrequests(base: string): Promise<Count> {
       subrequests: calls.length,
       calls,
       callsAt,
+      messages: messagesOf(r.parts),
       start: r.start,
       end: r.duration === null ? null : r.start + r.duration,
     };
@@ -280,6 +295,50 @@ function ranBeside(inv: Invocation, all: Iterable<Invocation>): string {
         `${o.name} ${o.url === null ? "" : new URL(o.url).pathname}: ${String(o.subrequests)} in ${String(o.spans)} spans${o.trace === inv.trace ? ", same trace" : ""}`,
     )
     .join("; ");
+}
+
+/** The messages in a `rows` span's parts: those the drain noted with a cost. */
+function messagesOf(parts: string | null): MessageRun[] {
+  if (parts === null) return [];
+  const all: unknown = JSON.parse(parts);
+  return Object.entries(Object(all) as Record<string, unknown>).flatMap(
+    ([label, part]) => {
+      const runs: unknown = Reflect.get(Object(part), "calls");
+      return !Array.isArray(runs)
+        ? []
+        : runs.map((run: unknown) => {
+            const to: unknown = Reflect.get(Object(run), "to");
+            return {
+              type: label.replace(/^message /, ""),
+              from: Number(Reflect.get(Object(run), "from")),
+              to: typeof to === "number" ? to : null,
+              cost: Number(Reflect.get(Object(run), "cost")),
+            };
+          });
+    },
+  );
+}
+
+/**
+ * The messages of an alarm that made more calls than their type's cost. An alarm runs one at a time, so a call that
+ * began while one ran is its own; one that began in the ms it ended is the next one's. The trace may leave out some of
+ * an alarm's calls, never add one, so what's found here is real.
+ */
+function overCost(alarm: Invocation): Excess[] {
+  return (alarm.messages ?? []).flatMap((m) => {
+    const made = alarm.callsAt.filter(
+      (t) => t >= m.from && (m.to === null || t < m.to),
+    ).length;
+    return made <= m.cost
+      ? []
+      : [
+          {
+            invocation: alarm,
+            bound: m.cost,
+            by: `the cost ${m.type}'s policy declares; that message made ${String(made)}`,
+          },
+        ];
+  });
 }
 
 /** Hold each invocation to its bound: the count's judgment, apart from reading the trace. */
@@ -314,6 +373,7 @@ export function holdCount(invocations: readonly Invocation[]): Count {
     held.set(inv, { bound, by });
   }
   const alarms = invocations.filter((i) => i.name === "alarm" && held.has(i));
+  for (const alarm of alarms) over.push(...overCost(alarm));
   for (const [inv, { bound, by }] of held) {
     // An alarm's calls are its own: the trace never parents a request's under it. Beside means an
     // alarm of the same Worker, not of the same object: workerd mis-parents only within one
@@ -419,6 +479,7 @@ function rowsOf(body: unknown):
       start: number;
       duration: number | null;
       calls: string | null;
+      parts: string | null;
     }[]
   | undefined {
   const result: unknown =
@@ -452,6 +513,7 @@ function rowsOf(body: unknown):
         start: num(row[at("start")]) ?? 0,
         duration: num(row[at("duration")]),
         calls: str(row[at("calls")]),
+        parts: str(row[at("parts")]),
       },
     ];
   });
