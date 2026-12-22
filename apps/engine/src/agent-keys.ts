@@ -95,25 +95,34 @@ const isStrings = (v: unknown): v is readonly string[] =>
  */
 type KeyCaller =
   | { readonly kind: "agent"; readonly of: AgentGithost.Of }
+  /** A person's own codespace, whose held-back Codespaces secrets it may use; it has no saved keys. */
+  | { readonly kind: "codespace"; readonly of: AgentGithost.CodespaceOf }
   | { readonly kind: "job"; readonly repoId: number; readonly jobId: number }
   /** A repository's mirror: githost's own push from its engine container (crates/engine push.rs). */
   | { readonly kind: "mirror"; readonly repoId: number };
+
+/** Those with saved keys. */
+type SavedKeyCaller = Exclude<KeyCaller, { readonly kind: "codespace" }>;
 
 /** The caller a stand-in is made for, whole: another's is worth nothing. */
 const callerOf = (caller: KeyCaller): string =>
   caller.kind === "agent"
     ? "agent/" + String(caller.of.agentId)
-    : caller.kind === "mirror"
-      ? "mirror/" + String(caller.repoId)
-      : "job/" + String(caller.repoId) + "/" + String(caller.jobId);
+    : caller.kind === "codespace"
+      ? "codespace/" + caller.of.runnerId
+      : caller.kind === "mirror"
+        ? "mirror/" + String(caller.repoId)
+        : "job/" + String(caller.repoId) + "/" + String(caller.jobId);
 
 /** For the record and the logs. */
 const whoOf = (caller: KeyCaller): string =>
   caller.kind === "agent"
     ? "agent " + String(caller.of.agentId)
-    : caller.kind === "mirror"
-      ? "the mirror of repository " + String(caller.repoId)
-      : "job " + String(caller.repoId) + "/" + String(caller.jobId);
+    : caller.kind === "codespace"
+      ? "codespace " + caller.of.runnerId
+      : caller.kind === "mirror"
+        ? "the mirror of repository " + String(caller.repoId)
+        : "job " + String(caller.repoId) + "/" + String(caller.jobId);
 
 /**
  * The headers of a call about the caller's keys: the engine's claim, for a minute. For an agent, for the
@@ -122,7 +131,7 @@ const whoOf = (caller: KeyCaller): string =>
  */
 async function keyClaim(
   githost: AgentGithost.Githost,
-  caller: KeyCaller,
+  caller: SavedKeyCaller,
 ): Promise<Readonly<Record<string, string>>> {
   const key = await importSigningKey(githost.serviceKeys, {
     iss: "engine",
@@ -150,7 +159,7 @@ async function keyClaim(
 
 async function askApi(
   githost: AgentGithost.Githost,
-  caller: KeyCaller,
+  caller: SavedKeyCaller,
   path: string,
   body?: unknown,
 ): Promise<unknown> {
@@ -373,7 +382,7 @@ function verdictOf(v: unknown): KeyEgress.Answer {
 
 /**
  * May the caller use this key for this call now: one use, asked by itself. A job is named in the body. A held-back
- * codespace secret's stand-in (`<scope>:<NAME>`) is an agent's only, asked by secret-use.ts of
+ * codespace secret's stand-in (`<scope>:<NAME>`) is an agent's or a codespace's only, asked by secret-use.ts of
  * /api/runner/secrets/use on the container's own claim, with its answer cached for seconds.
  */
 async function askUse(
@@ -382,10 +391,11 @@ async function askUse(
   question: KeyEgress.Question,
 ): Promise<KeyEgress.Answer> {
   if (SecretUse.isSecretId(question.key)) {
-    if (caller.kind !== "agent")
+    if (caller.kind !== "agent" && caller.kind !== "codespace")
       return {
         may: false,
-        message: "a held-back secret is an agent's machine's only",
+        message:
+          "a held-back secret is an agent's machine's or a codespace's only",
       };
     const { of } = caller;
     return await SecretUse.askSecretUse(of, question, async (secret) => {
@@ -403,6 +413,8 @@ async function askUse(
       return await response.json();
     });
   }
+  if (caller.kind === "codespace")
+    return { may: false, message: "a codespace has no saved keys" };
   const answer = await askApi(
     githost,
     caller,
@@ -527,6 +539,7 @@ export {
   together,
   keyDoor,
   MAX_HOSTS,
+  NONE,
   TRUST_ENV,
   agentKeys,
   askUse,
