@@ -102,6 +102,18 @@ function tellRetired(
     tellOf(context, { ...s, why: o.why, cause: o.cause }, o, now);
 }
 
+/** What became of what an agent left here as it went on somewhere else, said of its session, which has ended. */
+function tellSaved(
+  context: Ctx.Context,
+  id: string,
+  o: Pick<MoveOptions, "kept" | "work">,
+  now: number,
+): void {
+  const s = SessionsSql.selectSession(context.sql, id);
+  if (s?.state === "ended")
+    tellOf(context, { ...s, why: null, cause: null }, o, now);
+}
+
 /**
  * A session a person's stop moved to stopping (quietly, as every stop githost asks for): told to its
  * agent's Account all the same, with who asked, since that Account didn't ask (jobs-ops.ts stopAll).
@@ -517,6 +529,7 @@ export {
   saySleepsWhy,
   sessionState,
   tellRetired,
+  tellSaved,
   tellStopping,
   withHeard,
 };

@@ -475,7 +475,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           BootActor.queueAsk(context, now);
           if (["start", "resume", "fresh"].includes(enqueued.spec.kind))
             UntakenActor.queueDeadline(context, queued.jobId, now);
-          if (["stop", "retire"].includes(enqueued.spec.kind))
+          if (["stop", "retire", "save"].includes(enqueued.spec.kind))
             UnansweredActor.queueBound(context, queued.jobId, now);
           if (context.entity.kind !== "codespace") return queued;
           return {

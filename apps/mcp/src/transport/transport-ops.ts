@@ -36,7 +36,11 @@ import * as SessionClient from "../session/session-client.ts";
 import * as Session from "../session/session.ts";
 import { LISTEN_METHOD, listenStream, wantsTools } from "./listen.ts";
 import * as Listing from "./listing.ts";
-import { noRepository, reads as readsRepo } from "../tools/collab-kit.ts";
+import {
+  MAYBE_POSTED,
+  noRepository,
+  reads as readsRepo,
+} from "../tools/collab-kit.ts";
 import { diskImage } from "../tools/image-kit.ts";
 import { ALL_TOOLS, callableBy, describe, toolsFor } from "../tools/tools.ts";
 import type { ClientKind } from "../tools/tools.ts";
@@ -560,12 +564,16 @@ async function callTool(call: McpCall): Promise<Response> {
       );
     // A Domain's refusal (an unavailable one included) is the tool's answer, for the model to act on.
     const refusal = refusalOf(error);
-    const instead = await unreadable(
-      call,
-      ctx,
-      tool,
-      isUnanswered(error) && byRepo(error),
-    );
+    // One that may have been posted says how to find out: asking a silent repository would lose that.
+    const instead =
+      refusal?.type === MAYBE_POSTED
+        ? undefined
+        : await unreadable(
+            call,
+            ctx,
+            tool,
+            isUnanswered(error) && byRepo(error),
+          );
     if (instead !== undefined) return ok(call, { ...instead });
     if (refusal !== undefined)
       return ok(call, {

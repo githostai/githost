@@ -2200,7 +2200,11 @@ class TenantDomain extends DurableObject<Env> {
           contract("among is repositories' ids");
         // The agent the claim is for, and no other.
         return json(
-          ViewsOps.agentWrites(context, TenantAuth.startingId(access), among),
+          ViewsOps.agentWrites(
+            context,
+            TenantAuth.claimedAgentId(access),
+            among,
+          ),
         );
       }
       case "GET /views/public":

@@ -286,9 +286,12 @@ function list(
       DirectorySql.selectRepo(context.sql, q.repoId)?.visibility === "public")
       ? {}
       : { withheld: closed.map(EventPermissions.neededForEntry) };
-  const rank = DirectoryOps.readerRank(reader, q.repoId !== null);
-  const granted = DirectoryOps.readerGrants(reader);
+  // A repository or an owner that's named is one a visitor may read too, as the directory has it.
+  const visits = q.repoId !== null || q.narrow?.ownerId !== undefined;
+  const rank = DirectoryOps.readerRank(reader, visits);
   const readable = readableFor(context, reader, q, rank, kinds, closed);
+  // The repositories a page is held to are within a token's already, or public where a visitor's are read.
+  const granted = readable === null ? DirectoryOps.readerGrants(reader) : null;
   const within = readable?.repos.map((r) => r.repoId) ?? null;
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
   const narrow = q.narrow ?? {};
@@ -400,7 +403,7 @@ function list(
           number: r.number,
         };
         if (DirectoryOps.readerSees(r, granted))
-          listed.push(entryOf(reader, r));
+          listed.push(listedFor(reader, r));
         if (listed.length === q.limit) break;
       }
     }
@@ -439,7 +442,7 @@ function list(
       for (const r of rows) {
         i++;
         after = { key: r.updatedAt, repoId: r.repoId, number: r.number };
-        if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
+        if (DirectoryOps.readerSees(r, granted)) out.push(listedFor(reader, r));
         if (out.length === q.limit) break;
       }
     }
@@ -471,7 +474,7 @@ function list(
         self,
         rank,
         keys: page.keys,
-      }).map((r) => entryOf(reader, r)),
+      }).map((r) => listedFor(reader, r)),
       cursor: page.next === null ? null : cursorOf(page.next, order),
       ...(page.matched === undefined
         ? {}
@@ -513,7 +516,7 @@ function list(
         repoId: r.repoId,
         number: r.number,
       };
-      if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
+      if (DirectoryOps.readerSees(r, granted)) out.push(listedFor(reader, r));
       if (out.length === q.limit) break;
     }
     if (end !== undefined && out.length < q.limit) after = end;
@@ -547,6 +550,20 @@ function list(
     ...(short || partial ? { incomplete: true as const } : {}),
     ...withheld,
   };
+}
+
+/** An entry as the reader's: a visitor's (no role) in a public repository their token leaves out. */
+function listedFor(
+  reader: Directory.Reader,
+  r: ReviewsSql.ReviewRow,
+): Reviews.Listed {
+  const granted = DirectoryOps.readerGrants(reader);
+  return entryOf(
+    granted === null || granted.includes(r.repoId)
+      ? reader
+      : { kind: "public" },
+    r,
+  );
 }
 
 /** The repositories a page takes entries from, for a reader who doesn't read every one here. */
@@ -584,6 +601,7 @@ function readableFor(
         : granted === null || granted.includes(q.repoId)
           ? [q.repoId]
           : [],
+    orPublic: q.repoId === null && q.narrow?.ownerId !== undefined,
     archived: archived === "any" ? null : archived,
     publicOnly: kinds.every((k) => closed.includes(k)),
     limit: MAX_READABLE + 1,
