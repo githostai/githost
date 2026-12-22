@@ -5222,6 +5222,60 @@ describe("a sign-in Claude turned away", () => {
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     expect(again.body).toMatchObject({ id, again: false });
   });
+
+  it("is its person's to save again where it was saved, on Remote Control in githost's own container", async () => {
+    await world();
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("kept", { kept: true });
+        await state.storage.put("down", false);
+      },
+    );
+    const id = await started({ runner: "githost", remoteControl: true });
+    const runner = text(await newest(), "runner");
+    await move(moveOf(id, 1, "running", { runner }));
+    await move(
+      moveOf(id, 2, "asleep", {
+        runner,
+        why: "failed: its last turn failed: Login expired · Please run /login",
+        cause: "credential",
+      }),
+    );
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      stopCause: "sign-in-refused",
+    });
+    const said = JSON.stringify(
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
+    );
+    expect(said).toContain(
+      "the Claude sign-in you saved for Remote Control isn't working. Save a new one, and it goes on by itself",
+    );
+    expect(said).toContain("/settings/codespaces");
+    const again = await start();
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, again: false });
+  });
+
+  it("is signed in again on the computer itself, Remote Control or not", async () => {
+    await world();
+    const id = await started({ remoteControl: true });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: its last turn failed: Login expired · Please run /login",
+        cause: "credential",
+      }),
+    );
+    expect(await newest()).toMatchObject({ stopCause: "credential" });
+    const said = JSON.stringify(
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
+    );
+    expect(said).toContain("can't use your Claude login");
+    expect(said).toContain("/settings/runners");
+    expect(said).not.toContain("/settings/codespaces");
+  });
 });
 
 describe("a turn githost refused for want of a Claude secret", () => {
@@ -5325,7 +5379,7 @@ describe("a Claude secret its person saved (githost#744)", () => {
     return id;
   };
 
-  it.each(["no-key", "key-refused", "credential"] as const)(
+  it.each(["no-key", "key-refused", "sign-in-refused", "credential"] as const)(
     "wakes the session asleep for %s, by whoever saved it, once however often it's told",
     async (cause) => {
       const id = await asleep(cause);
@@ -7126,14 +7180,15 @@ describe("a session's run, for its supervisors", () => {
     await answersTo(ACCOUNTS.stranger);
     expect(await opens()).toBe("/agents/mona/scout?tab=sessions&start=1");
     await answersTo(ACCOUNTS.person);
-    // Under Remote Control it's their own login, kept as their own secret.
+    // Remote Control changes nothing on a person's own computer: it runs on the sign-in there. The one saved for it is
+    // for githost's own container ("a sign-in Claude turned away", above).
     await inAccount(AGENT, (c) => {
       SessionSql.setRemoteControl(c.sql, AGENT, {
         by: ACCOUNTS.person,
         at: Date.now(),
       });
     });
-    expect(await opens()).toBe("/settings/codespaces");
+    expect(await opens()).toBe("/settings/runners");
   });
 
   it("is a stop, which whoever answers for it hears of only when nothing confirmed it ended", async () => {

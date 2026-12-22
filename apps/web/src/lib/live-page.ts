@@ -176,6 +176,34 @@ export function movedOn(shown: Document, read: Document): Element | undefined {
   );
 }
 
+/** What a list's row is known by: its own id, or that of the entry it holds. */
+const rowId = (row: Element): string =>
+  row.id !== "" ? row.id : (row.firstElementChild?.id ?? "");
+
+/**
+ * The lines a conversation has gained since it was shown (`data-live-line`, in a list marked `data-live-adds`), added
+ * at its end: what became of the thing itself, so it doesn't end at "added this to the merge queue" above a box that
+ * says it was taken out. What people wrote meanwhile isn't slipped in while somebody reads; it's there at the next load.
+ */
+function addLines(shown: Document, from: Element): void {
+  for (const list of shown.querySelectorAll("[data-live-adds]")) {
+    const name = list.getAttribute("data-live-adds");
+    const next = [...from.querySelectorAll("[data-live-adds]")].find(
+      (l) => l.getAttribute("data-live-adds") === name,
+    );
+    if (next === undefined) continue;
+    const have = new Set([...list.children].map(rowId));
+    have.delete("");
+    const rows = [...next.children];
+    const last = rows.findLastIndex((r) => have.has(rowId(r)));
+    // Nothing in common: a longer conversation has moved on past all that's shown.
+    if (last === -1 && have.size > 0) continue;
+    for (const row of rows.slice(last + 1))
+      if (row.hasAttribute("data-live-line"))
+        list.append(shown.importNode(row, true));
+  }
+}
+
 /**
  * The page as just read, written into the one shown. A part only one of them has is left for the
  * next load. Returns whether the page is still moving (`data-live` on it), or null when what came
@@ -191,5 +219,6 @@ export function update(shown: Document, read: Document): boolean | null {
     );
     if (next !== undefined && !filling(part)) become(part, next);
   }
+  addLines(shown, from);
   return from.hasAttribute("data-live");
 }
