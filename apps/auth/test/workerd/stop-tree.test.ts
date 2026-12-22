@@ -12,6 +12,7 @@ import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
+import * as Session from "../../src/session/session.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as StopOps from "../../src/stop/stop-ops.ts";
 import * as StopSql from "../../src/stop/stop-sql.ts";
@@ -1018,6 +1019,60 @@ describe("stopping an agent with everyone under it", () => {
       });
     },
   );
+
+  it("taken over by someone who can't start agents on its machine, stays asleep saying so, tells them, and goes on once they can (#835)", async () => {
+    const { id, session, move, wake, open, take } = await heldByAnother();
+    await move(2, "asleep");
+    const allowed = await within(ACCOUNTS.org, (c) =>
+      c.sql
+        .exec<{ addedBy: number; addedAt: number }>(
+          "DELETE FROM RunnerAllowed WHERE accountId = ? AND allowedId = ? RETURNING addedBy, addedAt",
+          ACCOUNTS.org,
+          ACCOUNTS.stranger,
+        )
+        .toArray(),
+    );
+    expect(allowed).toHaveLength(1);
+    await take();
+    expect(await wake(ACCOUNTS.org)).toEqual({
+      wake: false,
+      why: "no-session",
+    });
+    expect(await open()).toMatchObject({
+      id: session,
+      state: "asleep",
+      stopCause: "not-theirs",
+    });
+    const told = await within(id, (c) =>
+      Session.owedOf(SessionSql.selectState(c.sql, id)?.owed ?? null),
+    );
+    expect(told).toMatchObject([
+      {
+        to: ACCOUNTS.stranger,
+        kind: "wake-refused",
+        title: expect.stringContaining(
+          "you can't start agents on the machine it was on",
+        ),
+      },
+    ]);
+    await within(ACCOUNTS.org, (c) => {
+      c.sql
+        .exec(
+          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, ?) RETURNING runnerId",
+          ACCOUNTS.org,
+          ACCOUNTS.stranger,
+          ACCOUNTS.person,
+          Date.now(),
+        )
+        .toArray();
+    });
+    expect(await wake(ACCOUNTS.org)).toEqual({ wake: false, why: "started" });
+    expect(await open()).toMatchObject({
+      state: "starting",
+      renews: session,
+      startedBy: ACCOUNTS.stranger,
+    });
+  });
 
   it("taken over after a cancel, starts as whoever it answers to now, though whoever started it is still there (#835)", async () => {
     const { id, move, wake, open, take } = await heldByAnother();

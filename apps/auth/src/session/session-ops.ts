@@ -9183,8 +9183,8 @@ async function wakeCheck(
 /**
  * Something wakes an agent that somebody took over while it slept, or was at work: it begins afresh in the same
  * folder, as Renew… does, since whoever it answers to now can't read the conversation it had (githost#835). It
- * starts as the person who took it over, whatever woke it. A refusal leaves it asleep, and what waits waits for
- * the next wake. Calls: that person's login (1) and standing (1), and the start's own.
+ * starts as the person who took it over, whatever woke it. A refusal leaves it asleep, with why (afreshRefused), and
+ * what waits waits for the next wake. Calls: that person's login (1) and standing (1), and the start's own.
  */
 async function renewTakenOver(
   access: Account.ContextAccess,
@@ -9241,11 +9241,49 @@ async function renewTakenOver(
     });
     return { wake: false, why: "started" };
   } catch (error) {
-    if (!isFinalRefusal(error)) throw error;
-    return not(
-      (error instanceof HttpError ? error.type : undefined) ?? "refused",
-    );
+    if (!(error instanceof HttpError) || !isFinalRefusal(error)) throw error;
+    // It came up meanwhile: nothing refused it.
+    if (error.type !== "busy") afreshRefused(context, live, error, now);
+    return not(error.type ?? "refused");
   }
+}
+
+/** Why a start that found no machine for its starter leaves an agent asleep, by its refusal (runner's pick-refused.ts). */
+const NO_MACHINE_CAUSE: Readonly<Record<string, Cause>> = {
+  "no-codespace": "not-theirs",
+  "not-allowed": "not-theirs",
+  "wrong-runner": "not-theirs",
+  "no-container": "no-key",
+  "no-computer": "computer-removed",
+};
+
+/** `live`, taken over while it slept, couldn't begin afresh: its page says why, and whoever answers for it hears (1). */
+function afreshRefused(
+  context: Account.Context,
+  live: Session.Val,
+  error: HttpError,
+  now: number,
+): void {
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const cause =
+    NO_MACHINE_CAUSE[error.type ?? ""] ??
+    (isCause(error.type)
+      ? error.type
+      : Ending.causeOfRefusal(error.message, null));
+  context.storage.transactionSync(() => {
+    const still = SessionSql.selectLive(context.sql, agent.accountId);
+    if (still?.id !== live.id || still.state !== "asleep") return;
+    SessionSql.setWakeRefused(context.sql, still, error.message, cause);
+    recompact(context);
+    oweWakeRefused(
+      context,
+      agent,
+      still.id,
+      { cause, detail: error.message },
+      now,
+    );
+  });
 }
 
 /**

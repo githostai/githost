@@ -97,6 +97,10 @@ const OWN: Readonly<Record<string, readonly [string, string]>> = {
     "stopped: there's no Claude secret for it to use",
     "stopped: there's no Claude secret for them to use",
   ],
+  "not-theirs": [
+    "can't start: its machine isn't one you can start agents on",
+    "can't start: their machines aren't ones you can start agents on",
+  ],
   "wake-refused": [
     "stopped, and couldn't be woken",
     "stopped, and couldn't be woken",
