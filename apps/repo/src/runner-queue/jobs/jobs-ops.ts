@@ -976,8 +976,8 @@ function settleWaited(context: Ctx.Context, now: number): boolean {
   const at = waitedUntil(row);
   if (row === undefined || row.locked || at === 0) return false;
   if (now - at < STOP_BOUND_MS) return false;
-  // Asleep again, they wait for its next start, and githostd answers for them there.
-  if (MachineOps.isResting(context)) return false;
+  // Down again, or not up yet: they wait for its githostd, and have their bound from when it asks for work.
+  if (row.upAt === null || MachineOps.isResting(context)) return false;
   const waited = JobsSql.selectEndsBefore(context.sql, at, ENDS_PAGE);
   for (const job of waited) settleOverdue(context, job, now);
   return waited.length === ENDS_PAGE;

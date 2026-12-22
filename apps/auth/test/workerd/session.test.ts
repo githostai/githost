@@ -2834,11 +2834,14 @@ describe("an agent revoked or retired while its session runs", () => {
     await personSql("UPDATE Codespace SET madeWithId = 'made'");
     const { person } = ACCOUNTS;
     for (const lock of [
-      (sql: SqlStorage) => CodespaceSql.lockAll(sql, Date.now()),
-      (sql: SqlStorage) => CodespaceSql.lock(sql, person, ["made"], Date.now()),
+      CodespaceSql.lockAll,
+      (sql: Parameters<typeof CodespaceSql.lockAll>[0], now: number) =>
+        CodespaceSql.lock(sql, person, ["made"], now),
     ]) {
       const locked = await runInDurableObject(stubOf("person"), (_i, state) =>
-        state.storage.transactionSync(() => lock(state.storage.sql)),
+        state.storage.transactionSync(() =>
+          lock(state.storage.sql, Date.now()),
+        ),
       );
       expect(locked).toEqual(["r1"]);
       await personSql(
@@ -2954,6 +2957,11 @@ describe("an agent revoked or retired while its session runs", () => {
       });
     await refusedAs(403, "forbidden");
     expect(await newest()).toMatchObject({ savesLater: true });
+    // Asked again a day on.
+    expect(await retires()).toHaveLength(1);
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("DELETE FROM actor_queue WHERE type = 'session/retire'");
+    });
     await refusedAs(409, "revoked");
     expect(await newest()).toMatchObject({
       savesLater: false,

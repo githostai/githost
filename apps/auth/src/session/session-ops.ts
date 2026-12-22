@@ -4458,12 +4458,12 @@ async function tellRetire(
   } catch (error) {
     done = isFinalRefusal(error);
     // Its codespace is gone, and what was only there with it. Refused for anything else, the work is there still.
-    if (
-      session.savesLater &&
-      error instanceof HttpError &&
-      error.type === "revoked"
-    )
-      SessionSql.clearSavesLater(context.sql, session, GONE_UNSAVED_WHY);
+    if (done && session.savesLater)
+      context.storage.transactionSync(() => {
+        if (error instanceof HttpError && error.type === "revoked")
+          SessionSql.clearSavesLater(context.sql, session, GONE_UNSAVED_WHY);
+        else askSaved(context, session, Date.now() + SAVE_AGAIN_MS);
+      });
     console.error(
       done ? "session/retire: refused" : "session/retire: failed",
       error,
