@@ -83,6 +83,12 @@ interface CiApproval {
   readonly at: Repo.Millis;
 }
 
+/** A called workflow of another repository: `uses` as its caller wrote it, and the commit its ref named. */
+interface CiCalledFrom {
+  readonly uses: string;
+  readonly commit: Repo.Oid;
+}
+
 interface RunRef extends Repo.Ref {
   readonly runId: number;
 }
@@ -112,6 +118,8 @@ interface RunVal extends RunRef, Repo.Versioned {
   readonly approved: CiApproval | null;
   /** Why its latest attempt's jobs get no secrets and a read-only token; null when they have both. */
   readonly noSecrets: string | null;
+  /** The reusable workflows its latest attempt calls in repositories on github.com, and the commits they were read at. */
+  readonly called: readonly CiCalledFrom[];
   readonly dispatch: CiDispatchState | null;
   /** The pulls whose head this run is for (numbers). */
   readonly pulls: readonly number[];
@@ -680,6 +688,7 @@ interface CiWorkflowDispatched {
 
 export type {
   CiCancelWhy as CancelWhy,
+  CiCalledFrom as CalledFrom,
   CiWait as Wait,
   CiRanOn as RanOn,
   WorkflowState,
