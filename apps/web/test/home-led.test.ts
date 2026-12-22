@@ -203,20 +203,36 @@ void test("one that stopped says why, and whether someone chose it; one at work 
   );
   assert.deepEqual(
     one({ stop: { at: 3, by: "ines", why: "on hold" } })?.stopped,
-    { why: "by ines: on hold", chosen: true, since: 3, until: null },
+    {
+      why: "by ines: on hold",
+      chosen: true,
+      since: 3,
+      until: null,
+      act: null,
+      budget: null,
+    },
   );
   assert.deepEqual(one({ spend: BROKE })?.stopped, {
     why: "its budget is spent",
     chosen: false,
     since: 4,
     until: null,
+    act: "fund",
+    budget: 5,
   });
   // Out of Claude usage, it goes on by itself: when is what its person wants to know (githost#470).
   assert.deepEqual(
     one({
       incident: { cause: "limit", about: "account:1", since: 4, until: 90 },
     })?.stopped,
-    { why: "out of Claude usage", chosen: false, since: 4, until: 90 },
+    {
+      why: "out of Claude usage",
+      chosen: false,
+      since: 4,
+      until: 90,
+      act: null,
+      budget: null,
+    },
   );
 });
 

@@ -4,6 +4,8 @@
 // (auth's /signin/<provider> flow, intent "link", which comes back here with ?linked= or ?error=),
 // or unlink one (DELETE /service/signin/identities/…; never the last: auth refuses with 409, so
 // nobody locks themselves out). A browser their full-access token opened does both, as one they signed in to does.
+// One added from a token or a browser that leaked says so, and is paused while they have another: they unlink it,
+// or keep it (POST …/keep) as theirs after all.
 //
 // Then the browsers they're signed in on (components/SignedInOn.astro), each signed out by itself.
 //
@@ -73,6 +75,20 @@ if (Astro.request.method === "POST") {
   const subject = String(form.get("subject") ?? "");
   /** The account as the question named it, for the note after (the page's own words, never stored). */
   const named = String(form.get("named") ?? "").slice(0, 200);
+  if (form.get("action") === "keep") {
+    try {
+      services.budget.spend("auth keep identity");
+      await ServiceClient.keepIdentity(await access(), provider, subject);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      const failed =
+        e.type === "came-from-leaked"
+          ? "This browser was signed in with something that leaked, so it can't say which sign-in methods are yours. Sign out, sign in with one you trust, then keep this one."
+          : `It's still paused. That didn't work: ${e.message}.`;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed })}`, 303);
+    }
+    return Astro.redirect(`${here}?${new URLSearchParams({ done: `Kept ${named === "" ? "that account" : named}. You can sign in with it again.` })}`, 303);
+  }
   try {
     services.budget.spend("auth unlink identity");
     await ServiceClient.unlinkIdentity(await access(), provider, subject);
@@ -106,12 +122,15 @@ const note = flash(Astro.url);
 const linked = q.get("linked");
 const linkedName = info.providers.find((p) => p.id === linked)?.name ?? linked;
 const err = errorText(q.get("error"));
-const confirm = q.get("confirm") === "unlink" ? identities.find((i) => i.provider === q.get("provider") && i.subject === q.get("subject")) : undefined;
+const asked = identities.find((i) => i.provider === q.get("provider") && i.subject === q.get("subject"));
+const confirm = q.get("confirm") === "unlink" ? asked : undefined;
+/** The paused one they're asked about keeping: only a paused one can be kept. */
+const keeping = q.get("confirm") === "keep" && asked?.standing === "paused" ? asked : undefined;
 const leaving = q.get("confirm") === "sign-out-everywhere";
 /** What it would do to their codespaces; undefined with none. */
 const stops = leaving ? stopsWords(await signOutStops(services)) : undefined;
 /** Whether a linked account here can sign them in again once their tokens have ended. */
-const wayBack = identities.some((i) => i.enabled);
+const wayBack = identities.some((i) => i.enabled && i.standing !== "paused");
 /** Whether they're a stand-in, whom no sign-in link can be made for: asked only where one would be the way back. */
 const own = leaving && !wayBack ? await viewerAccount(services) : null;
 const standIn = own !== null && isWhole(own) && own.standIn;
@@ -142,16 +161,19 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
                   <div class="set-who">
                     <span class="set-icon"><ProviderMark id={i.provider} size={16} /></span>
                     <div class="set-row-main">
-                      <p class="set-row-h"><span class="set-name">{i.providerName}</span>{!i.enabled && <> <Label size="sm" variant="attention">No longer enabled here</Label></>}</p>
+                      <p class="set-row-h"><span class="set-name">{i.providerName}</span>{!i.enabled && <> <Label size="sm" variant="attention">No longer enabled here</Label></>}{i.standing === "paused" && <> <Label size="sm" variant="danger">Paused</Label></>}{i.standing === "leaked" && <> <Label size="sm" variant="danger">Check this one</Label></>}</p>
                       <dl class="set-facts">
                         <div><dt>Account</dt><dd>{describe(i)}</dd></div>
                         <div><dt>Linked</dt><dd><Time at={i.createdAt} format="long" /></dd></div>
                         <div><dt>Last used</dt><dd>{i.lastUsedAt ? <Time at={i.lastUsedAt} /> : "Never"}</dd></div>
                       </dl>
+                      {i.standing === "paused" && <p class="si-why">It was linked from a token or browser of yours that later leaked, so nobody can sign in with it. If you didn't link it, unlink it. If you did, keep it.</p>}
+                      {i.standing === "leaked" && <p class="si-why">It was linked from a token or browser of yours that later leaked. It still works, because you have no other to sign in with. If you didn't link it, link an account of your own, then unlink this one.</p>}
                     </div>
                   </div>
-                  {confirm !== i && (
+                  {confirm !== i && keeping !== i && (
                     <div class="set-row-side">
+                      {i.standing === "paused" && <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "keep", provider: i.provider, subject: i.subject })}#keep`} aria-label={`Keep ${i.providerName} (${describe(i)})`}>Keep…</Button>}
                       {identities.length > 1 ? (
                         <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "unlink", provider: i.provider, subject: i.subject })}#unlink`} aria-label={`Unlink ${i.providerName} (${describe(i)})`}>Unlink…</Button>
                       ) : (
@@ -160,6 +182,16 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
                     </div>
                   )}
                 </div>
+                {keeping === i && (
+                  <Confirm neutral id="keep" title={`Keep ${describe(i)}?`} action={here} value="keep" confirm={`Keep ${describe(i)}`} cancel={here}>
+                    Only if this {i.providerName} account is yours and you linked it: whoever has it can sign in as you.
+                    <Fragment slot="fields">
+                      <input type="hidden" name="provider" value={i.provider} />
+                      <input type="hidden" name="subject" value={i.subject} />
+                      <input type="hidden" name="named" value={describe(i)} />
+                    </Fragment>
+                  </Confirm>
+                )}
                 {confirm === i && (
                   <Confirm id="unlink" title={`Unlink ${describe(i)}?`} action={here} value="unlink" confirm={`Unlink ${describe(i)}`} cancel={here}>
                     You won't be able to sign in with this {i.providerName} account until you link it again. Every browser signed in with it is signed out, this one too if it's how you signed in here.
@@ -223,6 +255,10 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
 <style>
   /* Why there's no Unlink: a fact about this one, in ink. */
   .si-only {
+    font-size: var(--text-sm);
+  }
+  .si-why {
+    margin: var(--space-inline) 0 0;
     font-size: var(--text-sm);
   }
   .si-link {

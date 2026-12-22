@@ -222,8 +222,12 @@ what it built. githost keeps the last 200 pictures each agent looked at. Where i
 step to see what the subagent did, once it has finished. Keys are written over in a transcript's text, and
 can't be in a picture: a key that shows on the screen is in its screenshot.
 
+Claude sometimes hands part of a job to helpers it starts, called subagents. <a id="what-its-subagents-did"></a>What each one did is
+kept beside the transcript once it has finished, in words: its pictures are named and not kept. A very long one is kept without its middle, and
+says so. githost keeps up to 200 for each session.
+
 **Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
-for everyone, and the pictures in it. What the agent was asked to do and the messages sent to it stay, with when the session began
+for everyone, with the pictures in it and what its subagents did. What the agent was asked to do and the messages sent to it stay, with when the session began
 and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
 of its transcript is kept. The people who can read a transcript are the ones who can delete it:
 
@@ -241,8 +245,8 @@ While a computer waits for your answer, it asks in your Notifications, and Home 
 A yes sends what's said from then on. A conversation already under way goes from your next message, and its page
 says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
 you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes after your next message to the agent, at the
-end of each conversation's page, marked as sent later. The pictures your agent looks at go too, from your next message on, and never
-the ones in earlier conversations. If you said yes before githost asked about pictures, only the words go, until you choose **Send pictures too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+end of each conversation's page, marked as sent later. The pictures your agent looks at go too, and what its [subagents](#what-its-subagents-did) do, from your next message on, and never
+from earlier conversations. If you said yes before githost asked about these, they stay on your computer until you choose **Send pictures and subagents' work too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its machine
