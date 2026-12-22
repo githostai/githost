@@ -62,6 +62,7 @@ import * as GoalSql from "../goal/goal-sql.ts";
 import * as GoalToldOps from "../goal/goal-told-ops.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
+import { reasonOf } from "@githost/lib/reason";
 import * as QueueSql from "@githost/lib/queue-sql";
 import {
   remoteControlLinkOf,
@@ -448,7 +449,7 @@ async function requireMayRun(
   if (AccountOps.isPersonOwner(access)) return principal;
   if (await AccountOps.isChainMember(access, chainOf(context)))
     return principal;
-  if (await AccountOps.isSiteAdmin(access)) return principal;
+  if (await AccountOps.letInAsAdmin(access)) return principal;
   throw notFound();
 }
 
@@ -745,7 +746,12 @@ function waitsOf(
         };
   }
   return {
-    why: HELD_WHY[held.reason],
+    why:
+      held.reason !== "full"
+        ? HELD_WHY[held.reason]
+        : held.on === "computer"
+          ? "computer-full"
+          : "codespace-full",
     on: { machine: held.runner.displayName, personId: held.account },
   };
 }
@@ -757,7 +763,9 @@ interface Waits {
 }
 
 /** A hold on a person as what's said to whoever writes to the agent names it (waitWords). */
-const HELD_WHY: Readonly<Record<Session.MachineAskReason, HeldOnPerson>> = {
+const HELD_WHY: Readonly<
+  Record<Exclude<Session.MachineAskReason, "full">, HeldOnPerson>
+> = {
   stopped: "codespace-stopped",
   "sign-in": "codespace-sign-in",
   runner: "codespace-runner",
@@ -1313,7 +1321,7 @@ function activityMoved(
 
 /**
  * The check after a turn's end (session/resting): if the session is still between turns and has been
- * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's done for now. The session's own
+ * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's resting. The session's own
  * page said so already. Between turns for less, the check waits again until that's lasted; in a turn,
  * or past it in its state, it's nothing.
  */
@@ -4057,6 +4065,7 @@ async function stopAgent(
   const open = SessionSql.selectOpen(context.sql, agent.accountId);
   // Past the hour (its tokens are done), it's ended here, as when the runner has nothing to stop.
   const overdue = open !== undefined && Session.isOverdue(open, now);
+  access.admitted.reason ??= reasonOf(params.why);
   const changed = AuditActs.byCaller(access, now, () => {
     const stopped = StopOps.putStop(context, by, params.why, now);
     const stopping = open !== undefined && open.state !== "stopping";
@@ -8301,6 +8310,7 @@ async function goOnAfterStop(
     context,
     caller: { kind: "anonymous" },
     rid,
+    admitted: { onlyAsAdmin: false, reason: undefined },
   };
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };
@@ -8531,7 +8541,7 @@ async function covered(
 /**
  * POST /session/heard with `gaveUp`: its Inbox woke it for what waits as often as it tries, and nothing
  * took it (githost#280). Asleep again after each, it was never up long enough to be marked unheard
- * (lookUnheard), so its page would say it's done for now, and nobody would know. It's asleep as one that
+ * (lookUnheard), so its page would say it's resting, and nobody would know. It's asleep as one that
  * never answered (causes.ts `unanswered`), and whoever made it hears (1). Not where its sleep has a reason of
  * its own, which was said already, nor while a wake for it is still on its way.
  * `at`: when its Inbox gave up.
@@ -9006,7 +9016,7 @@ const isFinalRefusal = (error: unknown): boolean =>
 /**
  * The session/listed message, at the agent: tell its owner its compact state and the computer its live
  * session is on (computerOf), as they stand when this runs (1), for the owner's RunnerPlacement alone: its
- * state for the owner's lists is the home Tenant's (account/run, account/spend, account/grant). Must
+ * state for the owner's lists is the home Tenant's (account/run, account/spend, account/standing). Must
  * not be lost: the listed mark stays set until the owner has the generation
  * this told, so a push that fails stays pending. The mark clears only when the PUT landed (or was
  * refused for good, as a 404 for an owner that doesn't list it) and the generation is still the one

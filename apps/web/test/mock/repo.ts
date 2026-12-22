@@ -1486,6 +1486,13 @@ export default {
         : legacyCode(action, body.params);
     if (body.repo.owner !== "acceptance" || body.repo.name !== "atlas")
       return json({ refused: "not-found", message: "repository not found" });
+    // The test's switch for atlas's code (`__fail` on the object "code"): an answer this many ms late, or a
+    // status under 600 (githost#796).
+    const told = FAILING.get(`code POST /code/${action}`);
+    if (told !== undefined && told >= 600)
+      await new Promise((r) => setTimeout(r, told));
+    else if (told !== undefined)
+      return json({ type: "unavailable", message: "Failing, as asked" }, told);
     if (action === "archive") return archive(body.params);
     return action === "blob" ? blob(body.params) : code(action, body.params);
   },
@@ -2515,9 +2522,11 @@ export class RepoDomain {
   /** Which repository this object is: `r7` is atlas, `r8` empty-repo (no refs, no collab), `r9`
    * hopper's private diary, which refuses the viewer as a stranger's private repository does. */
   readonly atlas: boolean;
-  readonly empty: boolean;
+  empty: boolean;
   readonly hidden: boolean;
   readonly notes: boolean;
+  /** `r15` is acceptance/tides, `r16` hopper's private letters: they don't answer, until told to (`__answer`). */
+  silent: boolean;
   /** `r13` is legacy, its history pushed in one go. */
   readonly legacy: boolean;
   /** `r11` is ada's deleted old-notes, `r12` the org's deleted retired. */
@@ -2527,11 +2536,19 @@ export class RepoDomain {
     this.empty = ctx.id.name === "r8";
     this.hidden = ctx.id.name === "r9";
     this.notes = ctx.id.name === "r10";
+    this.silent = ctx.id.name === "r15" || ctx.id.name === "r16";
     this.legacy = ctx.id.name === "r13";
     this.deleted =
       ctx.id.name === "r11" || ctx.id.name === "r12" ? ctx.id.name : null;
   }
   async fetch(request: Request): Promise<Response> {
+    // The test's switch: it answers again, as an empty repository.
+    if (new URL(request.url).pathname === "/__answer") {
+      this.silent = false;
+      this.empty = true;
+      return new Response(null, { status: 204 });
+    }
+    if (this.silent) return new Promise((r) => setTimeout(r, 60_000));
     if (this.hidden)
       return json({ type: "not-found", message: "Not Found" }, 404);
     if (this.empty) return emptyRepo(request);
@@ -4423,6 +4440,30 @@ const SPOKEN: readonly Listing.Listed[] = [
       machineName: null,
     },
   }),
+  // Asleep since Claude refused the key it runs on: a new one wakes it (githost#470).
+  teamRow(2 ** 40 + 41, "tide-reader", 0, {
+    saidAt: now - 96 * H,
+    run: {
+      state: "asleep",
+      since: now - 4 * H,
+      session: "s6",
+      resting: null,
+      cause: "key-refused",
+      last: null,
+    },
+    incident: {
+      cause: "key-refused",
+      about: `account:${String(2 ** 40 + 41)}`,
+      since: now - 4 * H,
+      until: null,
+    },
+    status: {
+      id: 9,
+      text: "Reading the tide tables.",
+      issue: null,
+      at: now - 96 * H,
+    },
+  }),
 ];
 
 /**
@@ -5926,7 +5967,8 @@ export class TenantDomain {
   }
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    // The test's switch: {method, path, status}, a status of null putting the read back.
+    // The test's switch: {method, path, status}, a status of null putting the read back, and 0 leaving it
+    // unanswered; method ANY with path * is every read.
     if (url.pathname === "/__fail" && request.method === "PUT") {
       const b: unknown = await request.json();
       const { method, path, status } = b as {
@@ -5939,9 +5981,11 @@ export class TenantDomain {
       else FAILING.set(key, status);
       return new Response(null, { status: 204 });
     }
-    const failing = FAILING.get(
-      `${this.name} ${request.method} ${url.pathname}`,
-    );
+    const failing =
+      FAILING.get(`${this.name} ${request.method} ${url.pathname}`) ??
+      FAILING.get(`${this.name} ANY *`);
+    // 0: it doesn't answer (githost#787).
+    if (failing === 0) return new Promise((r) => setTimeout(r, 60_000));
     if (failing !== undefined)
       return json(
         {
@@ -5955,6 +5999,19 @@ export class TenantDomain {
         },
         failing,
       );
+    // Whom the reader is to an owner, and what of theirs they read: ada, everything of the org's and nothing
+    // of hopper's; a stranger, nothing.
+    if (request.method === "POST" && url.pathname === "/projects/standing") {
+      const { repos } = (await request.json()) as { repos: number[] };
+      const reads =
+        request.headers.get("authorization") !== null && this.name !== "t103";
+      return json({
+        standing: reads ? "member" : "outside",
+        readable: reads ? repos : [],
+        unasked: [],
+        cap: null,
+      });
+    }
     if (
       request.method === "GET" &&
       url.pathname === "/agents/home" &&
@@ -6712,6 +6769,7 @@ function ownAuditPage(
     projects: [],
     repository: null,
     signIn: null,
+    reason: null,
     ...more,
     entry: {
       v: 1,
@@ -6954,6 +7012,7 @@ function auditPage(now: number): Audit.Page {
     seq,
     origin: null,
     signIn: null,
+    reason: null,
     names: [
       { id: 101, name: "ada" },
       { id: 103, name: "hopper" },

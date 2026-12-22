@@ -197,4 +197,4 @@ async function routeMerge(
   }
 }
 
-export { ownsMergePath, routeMerge, parseAutoMerge };
+export { ownsMergePath, parseAutoMerge, parseUpdateBranch, routeMerge };

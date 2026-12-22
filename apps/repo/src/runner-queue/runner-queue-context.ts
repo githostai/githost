@@ -55,6 +55,11 @@ type RunnerQueueBooted =
       readonly cause?: Cause | undefined;
     };
 
+/** Its container has ended for good. `ran`: the end of its run, when nobody has said it yet. */
+interface RunnerQueueForgotten {
+  readonly ran: RunnerQueue.Ran | undefined;
+}
+
 /**
  * What the queue reaches outside itself, each one subrequest. The Worker wires them from env
  * (runner-queue-ports.ts); a test sets fakes before the first call.
@@ -62,8 +67,8 @@ type RunnerQueueBooted =
 interface RunnerQueuePorts {
   /** Have this runner's container up. It answers, and never throws. */
   boot(runner: RunnerQueueBoot): Promise<RunnerQueueBooted>;
-  /** End its container for good and delete its saved folder; whether the engine took it. Never throws. */
-  forget(runner: RunnerQueueBoot): Promise<boolean>;
+  /** End its container for good and delete its saved folder; undefined: the engine didn't take it. Never throws. */
+  forget(runner: RunnerQueueBoot): Promise<RunnerQueueForgotten | undefined>;
   /** Have a codespace that's up go by its new idle limit; whether the engine took it. Never throws. */
   idle(runner: RunnerQueueBoot): Promise<boolean>;
   /**
@@ -177,6 +182,8 @@ interface RunnerQueueContext {
 interface RunnerQueueHeld {
   /** What holds its starts, as held_state has it; undefined until first read. Only held/ writes it. */
   reason: HeldSql.RunnerReason | null | undefined;
+  /** Whether a start waited for room when last looked, and SQLite's total_changes then. */
+  full: { readonly waits: boolean; readonly changes: number } | undefined;
   /** A start was held or released since the send was last queued. */
   untold: boolean;
   /** When the runner last called its queue itself, ms: it's in touch then, whatever its socket. */
@@ -191,6 +198,7 @@ interface RunnerQueueContextAccess {
 export type {
   RunnerQueueBoot as Boot,
   RunnerQueueBooted as Booted,
+  RunnerQueueForgotten as Forgotten,
   RunnerQueueContext as Context,
   RunnerQueueHeld as Held,
   RunnerQueueContextAccess as ContextAccess,

@@ -1,0 +1,68 @@
+---
+// Part of githost didn't answer this page (githost#787; lib/unanswered.ts): said calmly, by name, to whoever
+// may know what it is (lib/unanswered-reader.ts), and the page opens by itself once it can. The middleware
+// rewrites here (lib/caught-page.ts), so the address stays the one asked for.
+//
+// `account`: it's the reader's own account that's silent. Nobody's name can be read then, so the header
+// has no account in it, and the page says that they're still signed in.
+//
+// The script asks again in the background and loads the page once something else comes back, less and less
+// often, and not from a tab nobody's looking at. Without script the browser asks at an even pace.
+import Button from "../../components/Button.astro";
+import ErrorState from "../../components/ErrorState.astro";
+import Layout from "../../layouts/Layout.astro";
+import { dashboardPath } from "../../lib/format";
+import { UNANSWERED_RELOAD_S } from "../../lib/unanswered";
+Astro.response.status = 503;
+Astro.response.headers.set("retry-after", String(UNANSWERED_RELOAD_S));
+Astro.response.headers.set("cache-control", "no-store");
+const { name, account } = Astro.locals.silent ?? { name: null, account: false };
+const title = account ? "Your account isn't answering right now" : name === null ? "This page isn't answering right now" : `${name} isn't answering right now`;
+const here = Astro.url.pathname + Astro.url.search;
+const home = Astro.locals.me !== null && Astro.url.pathname !== dashboardPath();
+---
+<Layout title="Not answering">
+  <ErrorState status={503} {title} icon="history">
+    <p>{account ? "githost can't reach the place it's kept. You're still signed in, and nothing is lost." : "githost can't reach the place it's kept. Nothing is lost."} This usually lasts a few minutes.</p>
+    <p role="status" data-unanswered>This page opens by itself as soon as it can.</p>
+    <Fragment slot="actions"><Button variant="primary" href={here}>Try now</Button>{home && <Button href={dashboardPath()}>Go home</Button>}</Fragment>
+  </ErrorState>
+  <noscript><meta http-equiv="refresh" content={String(UNANSWERED_RELOAD_S * 2)} /></noscript>
+</Layout>
+<script>
+  import { againIn } from "../../lib/unanswered";
+  import { refusedMs } from "../../lib/live-page";
+  if (document.querySelector("[data-unanswered]") !== null) {
+    let asked = 0;
+    let timer = 0;
+    let asking = false;
+    const ask = async (): Promise<void> => {
+      if (document.hidden || asking) return;
+      asking = true;
+      let wait = againIn(asked++);
+      try {
+        const res = await fetch(location.href, { credentials: "same-origin" });
+        // Anything but this page, or a limit, is the page they asked for, or where it leads now.
+        if (res.status !== 503 && res.status !== 429) {
+          location.reload();
+          return;
+        }
+        if (res.status === 429) wait = refusedMs(res.headers.get("retry-after"));
+        void res.body?.cancel();
+      } catch {
+        // Offline: asked again in its turn.
+      } finally {
+        asking = false;
+      }
+      next(wait);
+    };
+    const next = (ms: number): void => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void ask(), ms);
+    };
+    next(againIn(asked++));
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) next(1_000);
+    });
+  }
+</script>
