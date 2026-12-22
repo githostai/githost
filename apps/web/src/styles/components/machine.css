@@ -1267,7 +1267,8 @@ tr.ch-del {
   .mc-others {
     display: none;
   }
-  .mc-strip > .fl:not(:has(.fl-w:empty)) {
+  .mc-strip > .fl:not(:has(.fl-w:empty)),
+  .mc-strip > .fl:has(> .fl-write) {
     order: 3;
     flex-basis: 100%;
   }
@@ -1481,6 +1482,9 @@ tr.ch-del {
   .mc[data-doing="thinking"] :is(.ws-face, .fr-face) > .mark {
     animation: none;
   }
+}
+.fl-w:empty:has(~ .fl-write) {
+  display: none;
 }
 /* On a phone the box is behind this; beside the files it's in view. */
 @media (min-width: 48rem) {
