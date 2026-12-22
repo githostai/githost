@@ -4320,6 +4320,7 @@ const CASES: readonly Case[] = [
                   status: 200,
                   body: {
                     name: "harbor",
+                    page: "https://githost.example/codespaces/harbor-1x",
                     git: { name: "Mara", email: "9+mara@noreply.example" },
                     on: { repoId: 501, ref: "main" },
                     refused: null,
