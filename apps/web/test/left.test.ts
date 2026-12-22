@@ -10,6 +10,7 @@ import {
 } from "../src/lib/account/left-words.ts";
 
 const row = (over: Partial<LeftRow> = {}): LeftRow => ({
+  id: 1,
   folder: "site",
   repository: "mona/site",
   hidden: false,

@@ -10,7 +10,7 @@ const leftAt = (s: Services, accountId: number): Promise<Left.Page> =>
   onAccount(s, "auth left", (a) => LeftClient.view(a, { accountId }));
 
 /** One's ZIP, its bytes as they come (2). */
-const openLeft = async (s: Services, login: string, folder: string) => {
+const openLeft = async (s: Services, login: string, id: number) => {
   const agent = await agentNamed(s, login, "retired-too");
   return await s.withSeal(async (on) => {
     s.budget.spend("auth left open");
@@ -18,7 +18,7 @@ const openLeft = async (s: Services, login: string, folder: string) => {
     return await LeftClient.open(
       { AccountDomain, token: on ?? undefined },
       { accountId: agent.id },
-      folder,
+      id,
     );
   });
 };
@@ -27,11 +27,11 @@ const openLeft = async (s: Services, login: string, folder: string) => {
 const deleteLeft = async (
   s: Services,
   login: string,
-  folder: string,
+  id: number,
 ): Promise<void> => {
   const agent = await agentNamed(s, login, "retired-too");
   await onAccount(s, "auth left delete", (a) =>
-    LeftClient.remove(a, { accountId: agent.id }, folder),
+    LeftClient.remove(a, { accountId: agent.id }, id),
   );
 };
 

@@ -1473,37 +1473,37 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 130, written: 0 },
     summary:
-      "What a retired agent's own machine at githost couldn't save (githost#780): {left, more}, at most 8, each with why, its size, when it goes, and whether the caller may download it. A repository they can't read is `hidden`, unnamed. The directory's account of its owner (1), whether its people are still in the organization (1), and which repositories the caller may read, asked of their own object (1).",
+      "What a retired agent's own machine at githost couldn't save (githost#780): {left, more}, at most 8, each with why, its size, when it goes, and whether the caller may have it; nothing to anyone but the agent's people and its owner. A repository they can't read is `hidden`, unnamed. The directory's account of its owner (1), whether its people are still in the organization (1), and which repositories the caller may read, asked of their own object (1).",
   },
   {
     aspect: "left",
     method: "GET",
-    path: "/left/:folder",
+    path: "/left/:id",
     accepts: [principal],
     subrequests: 4,
     rows: { read: 40, written: 0 },
     summary:
-      "One of those as a ZIP, its bytes passed through: a repository's for who retired the agent or the person it answers to while they may read it, or for its owner where neither can; the files in no repository for the person it answers to, or its organization's owners once they've left. 404 for anyone else, an agent and a fine-grained token's 403. Who may, as GET /left (3), and the agent's RunnerQueue (1).",
+      "One of those as a ZIP, its bytes passed through: a repository's for who retired the agent or the person it answers to while they may read it, and where neither could, for its owner if the agent is that account's own; anything else for the person it answers to, or its organization's owners once they've left. 404 for anyone else; an agent and a fine-grained token, 403. Who may, as GET /left (3), and the agent's RunnerQueue (1).",
   },
   {
     aspect: "left",
     method: "DELETE",
-    path: "/left/:folder",
+    path: "/left/:id",
     accepts: [principal],
     subrequests: 5,
     rows: { read: 170, written: 5 },
     summary:
-      "Delete one for good: whoever may download it, and nobody else. As GET /left/:folder, then its RunnerQueue (2: the download, and the agent's saved folder once it was the last).",
+      "Delete one for good: whoever may download it, and nobody else. As GET /left/:id, then its RunnerQueue (2: the download, and the agent's saved folder once it was the last).",
   },
   {
     aspect: "left",
     method: "POST",
     path: "/left/reads",
     accepts: [service(["auth"], "left")],
-    subrequests: 32,
+    subrequests: 16,
     rows: { read: 10, written: 0 },
     summary:
-      "At a person's object: what they have of each of {repositories: [{name, owner}]} (at most 8), `owns`, `reads` or `none`: asked of the repository as them (the directory 1, the Repo 1), and whether they own the account it's in (the directory 1, the organization's Tenant 1), for one asked as its `owner` or one that's gone.",
+      "At a person's object: what they have of each of {repositories} (names, at most 8), `reads`, `none` or `gone`: the directory (1) and the repository, asked as them (1), for each.",
   },
   {
     aspect: "left",
@@ -1513,7 +1513,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 20, written: 9 },
     summary:
-      "At a repository's owner, or a retired agent's organization: work of its couldn't be saved and nobody of the agent's can open it. {agent, repository, at}. A notice, delivered to the account's people by its queue.",
+      "At a retired agent's organization: work of its couldn't be saved, and only the organization's owners can open it. {agent, repository, at}. A notice, delivered to the account's people by its queue.",
   },
   {
     aspect: "place",

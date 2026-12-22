@@ -111,6 +111,7 @@ async function receiveAccountMessage(
     case "left/tell":
     case "left/line":
     case "left/drop":
+    case "left/forget":
       return await LeftActor.receive(access, message);
     case "machine/ask":
       return await MachineActor.receive(access, message);

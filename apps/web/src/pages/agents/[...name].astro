@@ -445,7 +445,7 @@ if (Astro.request.method === "POST") {
   }
   // A retired agent's work githost couldn't save, deleted for good (components/agents/LeftWork.astro, githost#780).
   if (action === "delete-left") {
-    const of = String(form.get("of") ?? "");
+    const of = Number(form.get("of") ?? "");
     try {
       await deleteLeft(s, name, of);
       return Astro.redirect(`${here}?${new URLSearchParams({ done: "Deleted for good." })}`, 303);

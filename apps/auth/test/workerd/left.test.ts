@@ -103,13 +103,21 @@ async function readable(yes: boolean): Promise<void> {
   );
 }
 
+/** One's id, by its folder; one there isn't, for any other. */
+async function idOf(folder: string): Promise<number> {
+  return (await rows()).find((l) => l.folder === folder)?.id ?? 999;
+}
+
+/** `path`: `/left`, or `/left/` and a folder, asked for by its id as a page does. */
 async function ask(
   as: FixtureAccount,
   method: "GET" | "DELETE",
   path: string,
   token: "session" | "full" | "fine-grained" = "session",
 ): Promise<{ status: number; text: string }> {
-  const response = await stubOf("agent").fetch("https://auth" + path, {
+  const folder = decodeURIComponent(path.slice("/left/".length));
+  const at = path === "/left" ? path : "/left/" + String(await idOf(folder));
+  const response = await stubOf("agent").fetch("https://auth" + at, {
     method,
     headers: { Authorization: "Bearer " + (await principalSeal(as, token)) },
   });
@@ -236,10 +244,7 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
     );
     expect((await page("person")).left.map((l) => l.may)).toEqual([true, true]);
     // A public repository: the stranger reads it, and may still have nothing.
-    expect((await page("stranger")).left).toMatchObject([
-      { may: false, who: "mona", repository: "mona/r501" },
-      { may: false, who: "mona" },
-    ]);
+    expect(await page("stranger")).toEqual({ left: [], more: 0 });
     for (const folder of ["site", "%2Ffiles", "none"])
       for (const method of ["GET", "DELETE"] as const)
         expect((await ask("stranger", method, "/left/" + folder)).status).toBe(
@@ -263,17 +268,36 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
     expect((await ask("person", "GET", "/left/site")).status).toBe(200);
   });
 
-  it("hides a repository its reader can't read, and names nothing of it", async () => {
-    await noted([kept("site", { download: zip(0) })]);
-    await readable(false);
-    const [row] = (await page("stranger")).left;
-    expect(row).toMatchObject({
-      hidden: true,
-      folder: "",
-      repository: null,
-      why: null,
-      may: false,
+  it("is no administrator's for having retired it", async () => {
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE TreeState SET retiredById = ? WHERE id = 1",
+        ACCOUNTS.admin,
+      );
     });
+    await noted([kept("site", { download: zip(0) })]);
+    expect((await rows())[0]?.openTo).toEqual([ACCOUNTS.person]);
+    expect((await ask("admin", "GET", "/left/site")).status).toBe(404);
+    expect(await page("admin")).toEqual({ left: [], more: 0 });
+  });
+
+  it("is its person's where the remote names a repository none of them can read, and nobody else hears", async () => {
+    await noted([kept("site", { repository: "hubot/typo", download: zip(0) })]);
+    expect((await rows())[0]).toMatchObject({
+      openTo: [],
+      ours: false,
+      passedTo: ACCOUNTS.person,
+      openToLogin: "mona",
+    });
+    expect((await lines("person"))[0]).toContain("to hubot/typo");
+    expect((await page("person")).left).toMatchObject([
+      { may: true, hidden: false, repository: "hubot/typo" },
+    ]);
+    expect((await ask("person", "GET", "/left/site")).status).toBe(200);
+    expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger))).length,
+    ).toBe(0);
   });
 
   it("goes for good when deleted, its folder with the last, and its line is over", async () => {
@@ -323,6 +347,26 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
     expect((await ask("person", "GET", "/left/site")).status).toBe(404);
     expect((await ask("person", "DELETE", "/left/site")).status).toBe(204);
     expect(await asked()).toEqual(["DELETE /left"]);
+  });
+
+  it("can be deleted when its machine never came up to say, a folder named '.'", async () => {
+    for (let i = 0; i < Left.MAX_TRIES; i++) await noted(null);
+    expect((await page("person")).left).toMatchObject([
+      { folder: ".", may: true, bytes: null },
+    ]);
+    expect((await ask("person", "DELETE", "/left/.")).status).toBe(204);
+    expect(await rows()).toEqual([]);
+  });
+
+  it("deletes the folder of one that never ran, and tells nobody", async () => {
+    await inAccount("agent", (c) => {
+      c.storage.transactionSync(() => {
+        LeftOps.queueForget(c, "r1");
+      });
+    });
+    await settled();
+    expect(await asked()).toEqual(["DELETE /left"]);
+    expect(await lines("person")).toEqual([]);
   });
 
   it("counts a machine that never answers, and forgets that once it does", async () => {
@@ -381,42 +425,49 @@ describe("an organization's agent", () => {
     expect((await ask("admin", "GET", "/left/%2Ffiles")).status).toBe(200);
   });
 
-  it("is the repository's owner's alone where its person can't read it, public or not", async () => {
-    await env.directory
+  /** `r501` is `owner`'s from here. */
+  const ownedBy = (owner: "org" | "stranger"): Promise<unknown> =>
+    env.directory
       .prepare("UPDATE repos SET owner_id = ? WHERE id = ? RETURNING id")
-      .bind(ACCOUNTS.org, SITE)
+      .bind(ACCOUNTS[owner], SITE)
       .all();
+  const notices = (at: FixtureAccount): Promise<readonly unknown[]> =>
+    inAccount(at, (c) =>
+      c.sql.exec("SELECT noticeKey, url FROM Notice").toArray(),
+    );
+
+  it("is its owners' alone where its person can't read its own repository, public or not", async () => {
+    await ownedBy("org");
     await readable(false);
     await noted([
       kept("site", { repository: "octo-org/r501", download: zip(0) }),
     ]);
     expect((await rows())[0]).toMatchObject({
       openTo: [],
+      ours: true,
+      passedTo: null,
       openToLogin: "octo-org",
     });
-    const notices = await inAccount("org", (c) =>
-      c.sql.exec("SELECT noticeKey, title, url FROM Notice").toArray(),
-    );
-    expect(notices).toMatchObject([
+    expect(await notices("org")).toEqual([
       {
         noticeKey: "left:mona/scout:octo-org/r501",
         url: "/agents/mona/scout",
       },
     ]);
     expect((await lines("person"))[0]).toContain("octo-org can download it");
-    await readable(true);
+    expect((await page("person")).left).toMatchObject([
+      { hidden: true, folder: "", repository: null, why: null, may: false },
+    ]);
     expect((await ask("admin", "GET", "/left/site")).status).toBe(200);
-    // It's public now: anyone reads the repository, and no one but its owner has the agent's work.
-    expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
-    expect((await ask("stranger", "DELETE", "/left/site")).status).toBe(404);
-    expect((await page("stranger")).left).toMatchObject([{ may: false }]);
+    // Public now: a stranger reads the repository, and has nothing of the agent's.
+    await readable(true);
+    for (const method of ["GET", "DELETE"] as const)
+      expect((await ask("stranger", method, "/left/site")).status).toBe(404);
+    expect(await page("stranger")).toEqual({ left: [], more: 0 });
   });
 
-  it("passes a repository's to its owner once its person has left, and to nobody who can only read it", async () => {
-    await env.directory
-      .prepare("UPDATE repos SET owner_id = ? WHERE id = ? RETURNING id")
-      .bind(ACCOUNTS.org, SITE)
-      .all();
+  it("passes its own repository's to its owners once its person has left", async () => {
+    await ownedBy("org");
     await noted([
       kept("site", { repository: "octo-org/r501", download: zip(0) }),
     ]);
@@ -425,5 +476,71 @@ describe("an organization's agent", () => {
     expect((await ask("admin", "GET", "/left/site")).status).toBe(200);
     expect((await ask("person", "GET", "/left/site")).status).toBe(404);
     expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
+  });
+
+  it("never gives work for somebody else's public repository to them, its person having left", async () => {
+    await ownedBy("stranger");
+    await setMembers("org", ["admin"], []);
+    await noted([kept("site", { repository: "hubot/r501", download: zip(0) })]);
+    expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
+    expect(await notices("stranger")).toEqual([]);
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger))).length,
+    ).toBe(0);
+    expect((await ask("admin", "GET", "/left/site")).status).toBe(200);
+    expect(await notices("org")).toHaveLength(1);
+  });
+
+  it("doesn't take another account for its owner's because it has the login its remote names", async () => {
+    // The organization was renamed, and its old login is somebody else's now.
+    await env.directory.batch([
+      env.directory
+        .prepare(
+          "UPDATE accounts SET login = ?, login_lc = ? WHERE id = ? RETURNING id",
+        )
+        .bind("octo-new", "octo-new", ACCOUNTS.org),
+      env.directory
+        .prepare(
+          "UPDATE accounts SET login = ?, login_lc = ? WHERE id = ? RETURNING id",
+        )
+        .bind("octo-org", "octo-org", ACCOUNTS.stranger),
+    ]);
+    try {
+      await readable(false);
+      await setMembers("org", ["admin"], []);
+      await noted([
+        kept("site", { repository: "octo-org/r501", download: zip(0) }),
+      ]);
+      expect((await rows())[0]).toMatchObject({ openTo: [], ours: false });
+      expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
+      expect(await notices("stranger")).toEqual([]);
+      expect((await ask("admin", "GET", "/left/site")).status).toBe(200);
+    } finally {
+      await env.directory.batch([
+        env.directory
+          .prepare(
+            "UPDATE accounts SET login = ?, login_lc = ? WHERE id = ? RETURNING id",
+          )
+          .bind("hubot", "hubot", ACCOUNTS.stranger),
+        env.directory
+          .prepare(
+            "UPDATE accounts SET login = ?, login_lc = ? WHERE id = ? RETURNING id",
+          )
+          .bind("octo-org", "octo-org", ACCOUNTS.org),
+      ]);
+    }
+  });
+
+  it("passes its own repository's to its owners once that's deleted", async () => {
+    await ownedBy("org");
+    await noted([
+      kept("site", { repository: "octo-org/r501", download: zip(0) }),
+    ]);
+    await env.directory
+      .prepare("DELETE FROM repos WHERE id = ? RETURNING id")
+      .bind(SITE)
+      .all();
+    expect((await ask("admin", "GET", "/left/site")).status).toBe(200);
+    expect((await ask("person", "GET", "/left/site")).status).toBe(404);
   });
 });

@@ -1037,7 +1037,9 @@ pushed, how big it is, and the day githost deletes it, 30 days after somebody wh
 Who can do either:
 
 - **A repository's work:** whoever retired the agent and the person it answers to, while they can read that
-  repository. If neither can, the repository's owner. Being able to read a repository isn't enough by itself.
+  repository. If neither can, or the repository is gone, the agent's owner has it when the repository is in the same
+  account as the agent. For a repository anywhere else, it goes as files in no repository do. Nobody else is told
+  there's any.
 - **Files in no repository:** the person the agent answers to, or the organization's owners once that person has
   left. They may hold that person's secrets.
 - **Agents:** none, not even the one that made the work.

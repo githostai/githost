@@ -12,28 +12,25 @@ const contract = (message: string): HttpError =>
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-const isAsked = (v: unknown): v is Left.ReadsBody["repositories"][number] =>
-  isObj(v) && typeof v["name"] === "string" && typeof v["owner"] === "boolean";
-
 /** GET /left. */
 async function getLeft(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await LeftOps.view(access));
 }
 
-/** GET /left/:folder. */
+/** GET /left/:id. */
 async function openLeft(
   access: Account.ContextAccess,
-  folder: string,
+  id: string,
 ): Promise<WorkersResponse> {
-  return await LeftOps.open(access, folder);
+  return await LeftOps.open(access, Number(id));
 }
 
-/** DELETE /left/:folder. */
+/** DELETE /left/:id. */
 async function deleteLeft(
   access: Account.ContextAccess,
-  folder: string,
+  id: string,
 ): Promise<Response> {
-  await LeftOps.remove(access, folder);
+  await LeftOps.remove(access, Number(id));
   return new Response(null, { status: 204 });
 }
 
@@ -47,9 +44,9 @@ async function postReads(
   if (
     !Array.isArray(repositories) ||
     repositories.length > Left.SHOWN ||
-    !repositories.every(isAsked)
+    !repositories.every((r) => typeof r === "string")
   )
-    throw contract("reads takes {repositories: [{name, owner}]}, a few");
+    throw contract("reads takes {repositories}: names, a few");
   return AccountOps.json(await LeftOps.reads(access, { repositories }));
 }
 

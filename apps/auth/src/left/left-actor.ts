@@ -22,7 +22,17 @@ interface LeftDropMessage {
   readonly folder: string;
 }
 
-type LeftMessage = LeftTellMessage | LeftLineMessage | LeftDropMessage;
+/** Its machine kept a folder nothing ever ran in: nobody's work, so it goes and nobody's told. */
+interface LeftForgetMessage {
+  readonly type: "left/forget";
+  readonly runner: string;
+}
+
+type LeftMessage =
+  | LeftTellMessage
+  | LeftLineMessage
+  | LeftDropMessage
+  | LeftForgetMessage;
 
 // 5 s doubling to an hour, about six and a half hours in all.
 const PATIENT = { attempts: 16, baseMs: 5_000, capMs: 3600_000 } as const;
@@ -31,16 +41,16 @@ const leftPolicies: Queue.Policies<LeftMessage> = {
   "left/tell": {
     kind: "must-not-be-lost",
     why: "Work nobody was told of is never deleted, and never found either. Queued a row at a time, since who may read each repository is asked of its own object. Asked again, it finds the row told and does nothing.",
-    // The organization's Tenant, two people's objects, the directory and an owner's object.
-    cost: 5,
+    // The directory and the organization's Tenant, two people's objects, then the directory again and an owner's.
+    cost: 6,
     retry: PATIENT,
     rows: { read: 140, written: 6 },
   },
   "left/line": {
     kind: "must-not-be-lost",
     why: "The agent's people hear on Home of work that isn't saved only through this. Queued once every row is settled, so it's one line for them all. Each delivery is idempotent by its event.",
-    // The organization's Tenant, and an Inbox each.
-    cost: 3,
+    // The directory, the organization's Tenant, and an Inbox each.
+    cost: 4,
     retry: PATIENT,
     rows: { read: 70, written: 2 },
   },
@@ -50,6 +60,13 @@ const leftPolicies: Queue.Policies<LeftMessage> = {
     cost: 2,
     retry: PATIENT,
     rows: { read: 170, written: 5 },
+  },
+  "left/forget": {
+    kind: "must-not-be-lost",
+    why: "Nothing else deletes the saved folder of an agent that never ran, whose machine didn't say it was done. Asked again, it's the same.",
+    cost: 1,
+    retry: PATIENT,
+    rows: { read: 5, written: 2 },
   },
 };
 
@@ -87,6 +104,8 @@ async function receiveLeftMessage(
       return await line(context);
     case "left/drop":
       return await LeftOps.drop(access, message.folder);
+    case "left/forget":
+      return await LeftOps.forget(access, message.runner);
   }
 }
 

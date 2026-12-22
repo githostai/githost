@@ -7834,15 +7834,24 @@ function noteSaved(
   if (session.place === "githost") {
     if (session.retiredWork === "later")
       endSaving(context, session, body.why ?? "retired", now);
+    const saved = work !== "later" && work !== "left";
+    const unsaved =
+      body.kept?.some(
+        (k) => k.result === "failed" || k.result === "skipped",
+      ) === true;
+    // Kept, though nothing ever ran in it: nobody's work.
+    if (!saved && !unsaved && !SessionSql.everRan(sql, session.accountId)) {
+      LeftOps.queueForget(context, session.runner);
+      return;
+    }
     // What it couldn't save is in its saved folder alone, for its people to download (left-ops.ts).
     if (
-      session.nativeId !== null &&
       LeftOps.note(
         context,
         session.runner,
         body.kept,
         body.why ?? "retired",
-        work !== "later" && work !== "left",
+        saved,
       )
     )
       askSaved(context, session, now + SAVE_AGAIN_MS);

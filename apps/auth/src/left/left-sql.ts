@@ -9,6 +9,7 @@ const migrations: readonly Migration[] = [
 ];
 
 type LeftRow = {
+  readonly id: number;
   readonly folder: string;
   readonly runner: string;
   readonly repository: string | null;
@@ -18,12 +19,14 @@ type LeftRow = {
   readonly files: number | null;
   readonly tries: number;
   readonly openTo: string | null;
+  readonly ours: number;
+  readonly passedTo: number | null;
   readonly openToLogin: string | null;
   readonly goesAt: number | null;
 };
 
 const COLUMNS =
-  "folder, runner, repository, why, name, bytes, files, tries, openTo, openToLogin, goesAt";
+  "id, folder, runner, repository, why, name, bytes, files, tries, openTo, ours, passedTo, openToLogin, goesAt";
 
 function idsOf(text: string): readonly number[] {
   const value: unknown = JSON.parse(text);
@@ -38,6 +41,7 @@ function idsOf(text: string): readonly number[] {
 function fromRow(row: LeftRow): Left.Val {
   const { name, bytes, files } = row;
   return {
+    id: row.id,
     folder: row.folder,
     runner: row.runner,
     repository: row.repository,
@@ -48,6 +52,8 @@ function fromRow(row: LeftRow): Left.Val {
         : { name, bytes, files },
     tries: row.tries,
     openTo: row.openTo === null ? null : idsOf(row.openTo),
+    ours: row.ours === 1,
+    passedTo: row.passedTo,
     openToLogin: row.openToLogin,
     goesAt: row.goesAt,
   };
@@ -66,6 +72,13 @@ function selectAll(sql: SqlStorage): readonly Left.Val[] {
 function select(sql: SqlStorage, folder: string): Left.Val | undefined {
   const row = sql
     .exec<LeftRow>(`SELECT ${COLUMNS} FROM LeftWork WHERE folder = ?`, folder)
+    .toArray()[0];
+  return row === undefined ? undefined : fromRow(row);
+}
+
+function selectById(sql: SqlStorage, id: number): Left.Val | undefined {
+  const row = sql
+    .exec<LeftRow>(`SELECT ${COLUMNS} FROM LeftWork WHERE id = ?`, id)
     .toArray()[0];
   return row === undefined ? undefined : fromRow(row);
 }
@@ -100,13 +113,17 @@ function setTold(
   folder: string,
   told: {
     readonly openTo: readonly number[];
+    readonly ours: boolean;
+    readonly passedTo: number | null;
     readonly login: string | null;
     readonly goesAt: number | null;
   },
 ): void {
   sql.exec(
-    "UPDATE LeftWork SET openTo = ?, openToLogin = ?, goesAt = ? WHERE folder = ?",
+    "UPDATE LeftWork SET openTo = ?, ours = ?, passedTo = ?, openToLogin = ?, goesAt = ? WHERE folder = ?",
     JSON.stringify(told.openTo),
+    told.ours ? 1 : 0,
+    told.passedTo,
     told.login,
     told.goesAt,
     folder,
@@ -117,4 +134,4 @@ function remove(sql: SqlStorage, folder: string): void {
   sql.exec("DELETE FROM LeftWork WHERE folder = ?", folder);
 }
 
-export { migrations, put, remove, select, selectAll, setTold };
+export { migrations, put, remove, select, selectAll, selectById, setTold };

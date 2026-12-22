@@ -699,10 +699,10 @@ class AccountDomain extends DurableObject<Env> {
         return await LeftDomain.postReads(access, request);
       case "POST /left/notices":
         return await LeftDomain.postNotice(access, request);
-      case "GET /left/:folder":
-        return await LeftDomain.open(access, params["folder"] ?? "");
-      case "DELETE /left/:folder":
-        return await LeftDomain.remove(access, params["folder"] ?? "");
+      case "GET /left/:id":
+        return await LeftDomain.open(access, params["id"] ?? "");
+      case "DELETE /left/:id":
+        return await LeftDomain.remove(access, params["id"] ?? "");
       case "GET /places/:agentId":
         return await PlaceDomain.get(access, params["agentId"] ?? "");
       case "PUT /places/:agentId":

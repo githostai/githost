@@ -19,6 +19,8 @@ interface LeftDownload {
 }
 
 interface LeftVal {
+  /** What a page and a request name it by. */
+  readonly id: number;
   readonly folder: string;
   readonly runner: string;
   readonly repository: string | null;
@@ -27,12 +29,17 @@ interface LeftVal {
   readonly tries: number;
   /** Who could open it when its people were told; null until they were. */
   readonly openTo: readonly number[] | null;
+  /** Its repository is in the account of the agent's own owner. */
+  readonly ours: boolean;
+  /** The one person it's passed on to, where nobody in `openTo` could; null for that, and for an organization's owners. */
+  readonly passedTo: number | null;
   readonly openToLogin: string | null;
   readonly goesAt: number | null;
 }
 
 /** One as its reader sees it. */
 interface LeftView {
+  readonly id: number;
   readonly folder: string;
   /** Null for the files in no repository, for one with no repository here, and for one its reader can't read (`hidden`). */
   readonly repository: string | null;
@@ -54,24 +61,23 @@ interface LeftPage {
   readonly more: number;
 }
 
-/** At a person's own object: what they have of each of these (`reads`). */
+/** At a person's own object: what they have of each of these repositories (`reads`). */
 interface LeftReadsBody {
-  readonly repositories: readonly {
-    readonly name: string;
-    /** Whether it's asked as its owner's, so that owning it is told from reading it. */
-    readonly owner: boolean;
-  }[];
+  readonly repositories: readonly string[];
 }
+
+/** What a person has of a repository; `gone`: there's none of that name any more. */
+type LeftHas = "reads" | "none" | "gone";
 
 interface LeftReads {
   readonly login: string;
   /** In the order asked. */
-  readonly reads: readonly ("owns" | "reads" | "none")[];
+  readonly reads: readonly LeftHas[];
 }
 
 /**
- * At a repository's owner: an agent's work for it isn't saved, and none of the agent's people can open it. Or at the
- * agent's organization, for its files (`repository` null), its person having left.
+ * At the agent's organization: work of its isn't saved, and only the organization's owners can open it. `repository`
+ * null: files in none.
  */
 interface LeftNotice {
   readonly agent: string;
@@ -84,6 +90,7 @@ const isLoose = (left: Pick<LeftVal, "folder">): boolean =>
 
 export type {
   LeftDownload as Download,
+  LeftHas as Has,
   LeftNotice as Notice,
   LeftPage as Page,
   LeftReads as Reads,

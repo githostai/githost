@@ -4,8 +4,7 @@ import type * as Account from "../account/account.ts";
 import * as Client from "../client.ts";
 import type * as Left from "./left.ts";
 
-const pathOf = (folder: string): string =>
-  "/left/" + encodeURIComponent(folder);
+const pathOf = (id: number): string => "/left/" + String(id);
 
 /** `GET /left`: what a retired agent's machine couldn't save, as this caller sees it. */
 async function viewLeft(
@@ -22,22 +21,22 @@ async function viewLeft(
   return response.json<Left.Page>();
 }
 
-/** `GET /left/:folder`: one download's bytes, as they come. */
+/** `GET /left/:id`: one download's bytes, as they come. */
 async function openLeft(
   access: Client.AccountStreamAccess,
   agent: Account.Ref,
-  folder: string,
+  id: number,
 ): Promise<WorkersResponse> {
-  return await Client.callAccountStream(access, agent, pathOf(folder));
+  return await Client.callAccountStream(access, agent, pathOf(id));
 }
 
-/** `DELETE /left/:folder`: gone for good. */
+/** `DELETE /left/:id`: gone for good. */
 async function removeLeft(
   access: Client.AccountAccess,
   agent: Account.Ref,
-  folder: string,
+  id: number,
 ): Promise<void> {
-  await Client.callAccount(access, agent, "DELETE", pathOf(folder), null);
+  await Client.callAccount(access, agent, "DELETE", pathOf(id), null);
 }
 
 /** `POST /left/reads`, at a person's object. */

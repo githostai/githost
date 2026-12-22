@@ -346,6 +346,20 @@ function selectNewestOnRunner(
   return row === undefined ? undefined : Session.fromRow(row);
 }
 
+/** Whether any session of the agent's ever began on a runner, so that there may be work of its own there. */
+function everRan(sql: SqlStorage, accountId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Session s WHERE s.accountId = ? AND s.nativeId IS NOT NULL " +
+          ON_RUNNER +
+          "LIMIT 1",
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
 /**
  * The session an agent's calls through githost's own door are: its newest whose calls it counts. One
  * that has ended still takes what its last calls cost.
@@ -2278,6 +2292,7 @@ function setMachineState(
 }
 
 export {
+  everRan,
   setAsking,
   machineAskIn,
   selectMachineAsk,

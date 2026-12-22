@@ -17,13 +17,13 @@ interface Props {
   short: string;
   /** The agent's page. */
   here: string;
-  /** The folder of the one being deleted (`?confirm=left&of=`). */
+  /** The one being deleted, by its id (`?confirm=left&of=`). */
   confirm: string | null;
 }
 const { page, short, here, confirm } = Astro.props;
 const some = page.left.some((l) => l.may && l.bytes !== null);
-const ask = (folder: string) => `${here}?${new URLSearchParams({ confirm: "left", of: folder })}#left-delete`;
-const zip = (folder: string) => `${here}/left?${new URLSearchParams({ of: folder })}`;
+const ask = (id: number) => `${here}?confirm=left&of=${String(id)}#left-delete`;
+const zip = (id: number) => `${here}/left?of=${String(id)}`;
 ---
 <section class="left-work" id="left" aria-labelledby="left-h">
   <h2 id="left-h">What githost couldn't save</h2>
@@ -35,9 +35,9 @@ const zip = (folder: string) => `${here}/left?${new URLSearchParams({ of: folder
       const lines = [leftWhy(l), leftSays(l)].filter((x) => x !== null);
       return (
         <li>
-          {l.may && confirm === l.folder ? (
+          {l.may && confirm === String(l.id) ? (
             <Confirm id="left-delete" title={`Delete ${l.folder === NO_REPOSITORY ? "its files in no repository" : `its work for ${title}`}?`} action={here} value="delete-left" confirm="Delete for good" cancel={`${here}#left`}>
-              <input slot="fields" type="hidden" name="of" value={l.folder} />
+              <input slot="fields" type="hidden" name="of" value={l.id} />
               githost has the only copy, and nobody can get it back.
             </Confirm>
           ) : (
@@ -49,8 +49,8 @@ const zip = (folder: string) => `${here}/left?${new URLSearchParams({ of: folder
               </div>
               {l.may && (
                 <div class="left-acts">
-                  {l.bytes !== null && <a class="btn btn-sm" href={zip(l.folder)} download aria-label={`Download ${title}`}>Download</a>}
-                  <a class="btn btn-sm btn-outline-danger" href={ask(l.folder)} aria-label={`Delete ${title}…`}>Delete…</a>
+                  {l.bytes !== null && <a class="btn btn-sm" href={zip(l.id)} download aria-label={`Download ${title}`}>Download</a>}
+                  <a class="btn btn-sm btn-outline-danger" href={ask(l.id)} aria-label={`Delete ${title}…`}>Delete…</a>
                 </div>
               )}
             </>
