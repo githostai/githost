@@ -91,6 +91,9 @@ function onlyOwner({ ids, past }: Owners, owner: number): Owners {
   return { ids: [owner], past: [] };
 }
 
+/** What GET /user/home/needs answers. */
+export type Needs = Awaited<ReturnType<typeof homeNeeds>>;
+
 /** One owner's answer. */
 interface Read<T> {
   readonly owner: number;
@@ -246,9 +249,9 @@ export async function homeNeeds(deps: Deps) {
         : a,
     ),
   );
-  const groups = Tenant.Needs.groupsOf(
-    standings.flatMap((s) =>
-      s.groups.flatMap((g): Tenant.Needs.Group[] => {
+  const told = standings.flatMap((s) =>
+    s.groups
+      .flatMap((g): Tenant.Needs.Group[] => {
         if (g.need !== "waits" || !passed(g.firstUntil)) return [g];
         // Those that wait are named last: one past its time that isn't named still counts, once at least.
         const named = s.agents.filter(
@@ -265,9 +268,24 @@ export async function homeNeeds(deps: Deps) {
         return late === g.count
           ? [stuck]
           : [stuck, { ...g, count: g.count - late }];
-      }),
-    ),
+      })
+      .map((group) => ({ group, owner: s.sourceId })),
   );
+  const groups = Tenant.Needs.groupsOf(told.map((t) => t.group));
+  /** Whose Tenant a group's agents are in, where that's one. */
+  const ownerOf = (g: Tenant.Needs.Group): number | null => {
+    const at = new Set(
+      told.flatMap(({ group, owner }) =>
+        group.need === g.need &&
+        group.cause === g.cause &&
+        Tenant.Needs.waitsFor(group) === Tenant.Needs.waitsFor(g)
+          ? [owner]
+          : [],
+      ),
+    );
+    const [first] = at;
+    return at.size === 1 && first !== undefined ? first : null;
+  };
   const rank = (a: (typeof all)[number]): number =>
     Tenant.Needs.NEEDS.indexOf(a.need);
   const agents = all
@@ -275,13 +293,13 @@ export async function homeNeeds(deps: Deps) {
       a.need === b.need ? a.since - b.since : rank(a) - rank(b),
     )
     .slice(0, Tenant.Needs.MAX_NAMED);
-  const { agents: named } = await namedByIds(
-    deps.directory,
-    [
+  const { agents: named, accounts } = await namedByIds(deps.directory, [
+    ...new Set(told.map((t) => t.owner)),
+    ...[
       ...agents.flatMap((a) => [a.agentId, a.lead]),
       ...groups.flatMap((g) => [g.lead, g.about]),
     ].flatMap((id) => (id !== null && isAgentId(id) ? [id] : [])),
-  );
+  ]);
   const bot = (id: number) => {
     const login = named.get(id)?.login ?? null;
     return {
@@ -300,19 +318,24 @@ export async function homeNeeds(deps: Deps) {
     // An owner has more than it counts (Tenant.Needs.MAX_COUNTED), so each count is at least that many.
     more: standings.some((s) => s.more),
     // Every one of them counted, by what it needs and why: the most agents first.
-    groups: groups.map((g) => ({
-      need: g.need,
-      why: g.cause,
-      agents_count: g.count,
-      since: whenOf(g.since),
-      // When the last of them goes on by itself.
-      until: iso(g.lastUntil),
-      // It's the reader who can put it right, as with a budget they fund.
-      yours: g.about === viewer,
-      // The agent that can, where it's one that made them.
-      about: g.about === null || g.about === viewer ? null : bot(g.about),
-      lead: g.lead === null ? null : bot(g.lead),
-    })),
+    groups: groups.map((g) => {
+      const owner = ownerOf(g);
+      return {
+        need: g.need,
+        why: g.cause,
+        agents_count: g.count,
+        since: whenOf(g.since),
+        // When the last of them goes on by itself.
+        until: iso(g.lastUntil),
+        // It's the reader who can put it right, as with a budget they fund.
+        yours: g.about === viewer,
+        // The agent that can, where it's one that made them.
+        about: g.about === null || g.about === viewer ? null : bot(g.about),
+        lead: g.lead === null ? null : bot(g.lead),
+        // The person or organization they belong to, where it's one for all of them.
+        owner: owner === null ? null : (accounts.get(owner)?.login ?? null),
+      };
+    }),
     agents: agents.map((a) => ({
       agent: bot(a.agentId),
       need: a.need,
@@ -451,7 +474,7 @@ export async function homeSpend(deps: Deps, timeZone: string | null) {
 }
 
 /**
- * homeStops and homeSpend in one call an owner, each as it answers alone, and what a merge got done
+ * homeSpend, and what a merge got done
  * since `since` (ms; 0 for as far back as it's kept), for githost's own Home. Calls: those of one of
  * them (BOUNDS.home), or one fewer with the `owners` already read.
  */
@@ -483,10 +506,6 @@ export async function home(
       more: r.read.some(({ a }) => a.done.more),
       left_out: r.leftOut,
     },
-    stops: stopsShape(deps.origin, {
-      ...r,
-      read: r.read.map(({ owner, a }) => ({ owner, a: a.incidents })),
-    }),
     spend: spendShape(deps.origin, days, {
       ...r,
       read: r.read.map(({ owner, a }) => ({ owner, a: a.spend })),
@@ -661,5 +680,4 @@ export async function homeStatuses(
 
 /** What `home` answers. */
 export type Home = Awaited<ReturnType<typeof home>>;
-export type Stops = Home["stops"];
 export type Spend = Home["spend"];

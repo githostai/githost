@@ -749,6 +749,11 @@ interface SessionList {
    * own credential has been used. While it hasn't, a message from someone who may start it does (githost#813).
    */
   readonly begun: boolean;
+  /**
+   * Its next start begins a new conversation where it would have gone on with its last: somebody has taken the agent
+   * over since that one began, and can't read it (githost#835).
+   */
+  readonly afresh: boolean;
   /** What its starting session waits on its person for; null when nothing holds it (program#474). */
   readonly held: SessionListHeld | null;
   readonly next: number | null;
