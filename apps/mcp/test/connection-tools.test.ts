@@ -278,6 +278,15 @@ describe("what a person's connection says of stopping, in their words", () => {
       expect(waking).toContain("only once it's up");
       expect(waking).toContain(page);
     }
+    // Up, and it has never said: a new one, likely.
+    const unsaid = await started("starting", theirs(null, false));
+    expect(unsaid).toContain("starting in their codespace harbor");
+    expect(unsaid).toContain(page);
+    expect(unsaid).not.toMatch(/Waking|as the Claude signed in there/);
+    // Full too, it says what they have to do and not only that it's full.
+    expect(
+      await started("starting", { waits: "full", ...theirs(false, false) }),
+    ).toContain("Nobody is signed in to Claude in harbor,");
     expect(await started("starting", theirs(true, false))).toContain(
       "as the Claude signed in there",
     );

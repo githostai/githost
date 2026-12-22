@@ -87,12 +87,22 @@ function waitsWords(on: On, waits: Waits): string {
 function tellWords(ctx: ToolContext, on: On, waits: Waits): string {
   const tell = `Tell them: "${waitsWords(on, waits)}"`;
   const { codespace } = on;
-  if (codespace === undefined || (waits !== "sign-in" && waits !== "offline"))
+  if (
+    codespace === undefined ||
+    !(
+      waits === "sign-in" ||
+      waits === "offline" ||
+      // Room is no use there until somebody signs in.
+      (waits === "full" && codespace.signedIn === false)
+    )
+  )
     return tell;
   const page = ctx.links + "/codespaces/" + encodeURIComponent(codespace.name);
   return waits === "sign-in" || codespace.signedIn === false
     ? `Tell them: "${waitsWords(on, "sign-in")}" Give them the page with its terminal: ${page}`
-    : `${tell} That holds if they're still signed in to Claude there, which githost knows only once it's up. So say too that if they aren't, they sign in from the terminal on its page, and give them it: ${page} Once it's up, \`held\` in \`agent\`'s answer says whether it waits for that.`;
+    : !codespace.asleep
+      ? `It's starting in their codespace ${on.name ?? ""}. Nobody has seen yet whether they're signed in to Claude there, so tell them that if they aren't, they sign in from the terminal on its page, and give them it: ${page}`
+      : `${tell} That holds if they're still signed in to Claude there, which githost knows only once it's up. So say too that if they aren't, they sign in from the terminal on its page, and give them it: ${page} Once it's up, \`held\` in \`agent\`'s answer says whether it waits for that.`;
 }
 
 /** Where a start went, in a person's words, and when it waits, where else it could go (githost#583). */
@@ -101,10 +111,11 @@ function whereWords(ctx: ToolContext, on: On, waits: unknown): string {
     return "It's in githost's own container, on the Claude credential they keep there.";
   const codespace = on.kind === "codespace";
   const named = on.name === null ? "" : " " + on.name;
-  // One asleep comes up for this start. One that's up may still have nobody signed in.
+  // One asleep comes up for this start. One that's up may have nobody signed in, or not have said.
   if (
     !isWaits(waits) &&
-    (on.codespace?.asleep === true || on.codespace?.signedIn === false)
+    on.codespace !== undefined &&
+    (on.codespace.asleep || on.codespace.signedIn !== true)
   )
     return tellWords(ctx, on, "offline");
   if (!isWaits(waits))

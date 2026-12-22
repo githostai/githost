@@ -1346,6 +1346,34 @@ describe("a start", () => {
     });
   });
 
+  it("in a codespace its person names that's up waits for room, or for nothing, and never as if it were off", async () => {
+    await world();
+    await harbor({ standingBy: true, up: false });
+    const sql = async (query: string): Promise<void> => {
+      await runInDurableObject(stubOf("person"), (_i, state) => {
+        state.storage.sql.exec(query);
+      });
+    };
+    await sql("UPDATE Codespace SET state = 'Available', signedIn = 1");
+    await sql("UPDATE Runner SET capacity = 0 WHERE id = 'rharbor'");
+    const codespace = { asleep: false, signedIn: true };
+    expect((await start("rharbor")).body).toMatchObject({
+      waits: "full",
+      on: { codespace },
+    });
+  });
+
+  it("in a codespace that's up, with room, waits for nothing", async () => {
+    await world();
+    await harbor({ standingBy: true, up: false });
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec("UPDATE Codespace SET state = 'Available'");
+    });
+    const { body } = await start("rharbor");
+    expect(body).toMatchObject({ runner: "rharbor" });
+    expect(body).not.toHaveProperty("waits");
+  });
+
   it("that waits for a computer that's off names it, and where else its person could start it now (githost#583)", async () => {
     await world();
     await harbor({ standingBy: false, up: false });

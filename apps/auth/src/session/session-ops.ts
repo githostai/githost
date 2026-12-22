@@ -3875,18 +3875,22 @@ async function pickRunner(
   const moved = picked.moved === undefined ? {} : { overflowed: picked.moved };
   const onGithost: Session.On = { kind: "githost", name: null, others: [] };
   if (container !== null) return { ...at, on: onGithost, ...moved };
-  // A codespace's name is its person's alone to hear (program#474).
   const codespace = picked.kind === "codespace";
   const on: Session.On = {
     kind: codespace ? "codespace" : "computer",
-    name: codespace && by.id !== agent.ownerId ? null : picked.name,
-    ...(picked.codespace === undefined || by.id !== agent.ownerId
-      ? {}
+    // Which codespace, and how it stands, is its person's alone to hear (program#474): one test for all of it.
+    ...(codespace && by.id !== agent.ownerId
+      ? { name: null }
       : {
-          codespace: {
-            ...picked.codespace,
-            asleep: picked.asleep === true,
-          },
+          name: picked.name,
+          ...(picked.codespace === undefined
+            ? {}
+            : {
+                codespace: {
+                  ...picked.codespace,
+                  asleep: picked.asleep === true,
+                },
+              }),
         }),
     others: (picked.others ?? []).map(({ name, kind }) => ({
       name,
@@ -3932,7 +3936,9 @@ async function pickRunner(
   if (picked.waits !== undefined)
     return { ...at, waits: picked.waits, on, ...moved };
   if (picked.wakes !== undefined) return { ...at, on, ...moved };
-  if (!picked.online) return { ...at, waits: "offline", on };
+  // A codespace that's up is within reach, whatever its runner's record last heard: only one asleep has to wake.
+  if (codespace ? picked.asleep === true : !picked.online)
+    return { ...at, waits: "offline", on };
   if (picked.cannotStart !== null)
     return { ...at, waits: picked.cannotStart, on };
   return picked.live >= picked.capacity
