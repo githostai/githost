@@ -76,7 +76,7 @@ performed_via_github_app`.
   - `deployment_branch_policy` is null for any ref, or `{"protected_branches", "custom_branch_policies"}` with
     exactly one true. With `protected_branches` and no protected branch, nothing deploys. GitHub lets everything.
 - `DELETE …/environments/{environment_name}` → 204. Its rules and secrets go, and jobs waiting there fail. Its
-  deployments stay; a new deployment to it makes it again, asking for nothing.
+  deployments stay; a new deployment to it makes it again, with no rules or secrets.
 - `GET …/environments/{environment_name}/deployment-branch-policies` → `{total_count, branch_policies}`, each
   `{id, node_id, name, type}`. `POST` `{name, type?}` adds one (`type` is `branch`, or `tag`); 409 for one that's
   there. `GET`, `PUT` `{name}` and `DELETE` `…/{branch_policy_id}` work on one.
