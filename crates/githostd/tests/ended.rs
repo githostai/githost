@@ -26,7 +26,7 @@ fn ctx<'a>(fake: &'a Fake, token: &'a str, branch: &'a str) -> Ctx<'a> {
         login: "alice",
         name: "Alice",
         email: "7+alice@noreply.githost.test",
-        token,
+        token: Some(token),
         branch,
         why: "Session s-alice-1 stopped by bob.",
         now: 1_765_000_000,
@@ -796,6 +796,59 @@ fn work_in_a_repository_the_agent_may_only_read_is_bundled_with_githosts_reason(
     let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http);
     assert_eq!(k.result, "skipped", "{k:?}");
     let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// A revoked agent, retired since (githost#846): githost takes nothing from it, so on its own machine what it hadn't
+/// pushed is bundled for its person, whether githostd still holds its ended token or was refused another.
+#[test]
+fn what_a_revoked_agent_left_on_its_own_machine_is_bundled_and_nothing_is_pushed() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("r-revoked");
+    for (n, token) in [None, Some("ended")].into_iter().enumerate() {
+        let wd = tmp("wd");
+        let repo = clone(&fake, &url, &wd, "alice", "t1");
+        let branch = format!("ended/alice/20261222T18000{n}Z");
+        let own = |agents_own| Ctx {
+            token,
+            agents_own,
+            ..ctx(&fake, "t1", &branch)
+        };
+        let k = ended::keep(&wd, &repo, &own(true), &http());
+        assert_eq!(k.result, "nothing", "{k:?}");
+
+        std::fs::write(repo.join("README.md"), "committed\n").unwrap();
+        git(&repo, &["commit", "-qam", "committed"]);
+        std::fs::write(repo.join("notes.md"), "work\n").unwrap();
+        // A person's own computer or codespace keeps the folder, where they have it: no bundle.
+        let k = ended::keep(&wd, &repo, &own(false), &http());
+        assert_eq!((k.result, &k.bundle), ("failed", &None), "{k:?}");
+
+        let k = ended::keep(&wd, &repo, &own(true), &http());
+        assert_eq!(k.result, "failed", "{k:?}");
+        assert!(
+            k.notes[0].contains("alice can't push anything any more"),
+            "{k:?}"
+        );
+        let file = wd.join(k.bundle.as_deref().unwrap());
+        let refname = format!("refs/heads/{branch}");
+        git(
+            &repo,
+            &[
+                "fetch",
+                "-q",
+                file.to_str().unwrap(),
+                &format!("{refname}:kept"),
+            ],
+        );
+        assert_eq!(git(&repo, &["show", "kept:notes.md"]), "work");
+        assert_eq!(git(&repo, &["show", "kept~1:README.md"]), "committed");
+        assert_eq!(
+            git(&fake.bare("r-revoked"), &["for-each-ref", &refname]),
+            ""
+        );
+        let _ = std::fs::remove_dir_all(&wd);
+    }
 }
 
 /// Agents make linked worktrees, to work on several branches at once: beside the clone, or inside

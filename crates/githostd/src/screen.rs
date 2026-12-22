@@ -310,6 +310,37 @@ impl Screen {
         out
     }
 
+    /// What puts a person's own terminal back as a program here found it, for one that stops showing this screen
+    /// while the program goes on.
+    pub fn let_go(&self) -> Vec<u8> {
+        let mode = self.term.mode();
+        let mut out = b"\x1b[0m".to_vec();
+        if self.region.is_some() {
+            out.extend_from_slice(b"\x1b7\x1b[r\x1b8");
+        }
+        for (on, unset) in [
+            (TermMode::ORIGIN, "\x1b[?6l"),
+            (TermMode::APP_CURSOR, "\x1b[?1l"),
+            (TermMode::APP_KEYPAD, "\x1b>"),
+            (TermMode::MOUSE_REPORT_CLICK, "\x1b[?1000l"),
+            (TermMode::MOUSE_DRAG, "\x1b[?1002l"),
+            (TermMode::MOUSE_MOTION, "\x1b[?1003l"),
+            (TermMode::UTF8_MOUSE, "\x1b[?1005l"),
+            (TermMode::SGR_MOUSE, "\x1b[?1006l"),
+            (TermMode::FOCUS_IN_OUT, "\x1b[?1004l"),
+            (TermMode::BRACKETED_PASTE, "\x1b[?2004l"),
+            (TermMode::LINE_FEED_NEW_LINE, "\x1b[20l"),
+            // Last, as it goes back to the main screen.
+            (TermMode::ALT_SCREEN, "\x1b[?1049l"),
+        ] {
+            if mode.contains(on) {
+                out.extend_from_slice(unset.as_bytes());
+            }
+        }
+        out.extend_from_slice(b"\x1b[?25h\x1b[0 q");
+        out
+    }
+
     /// The bytes that draw this screen, its scrollback and its modes in a window of its size,
     /// whatever that window showed before.
     pub fn redraw(&mut self) -> Vec<u8> {

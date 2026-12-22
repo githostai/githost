@@ -258,13 +258,20 @@ const NO_WORK: LifeView = {
 function overdue(view: LifeView, at: number, now: number): string | undefined {
   const past = (since: number | null, ms: number): boolean =>
     since !== null && now - Math.max(since, at) >= ms;
-  if (past(view.revokedAt, 0)) return "revoked";
+  if (cutOff(view, at)) return "revoked";
   if (past(view.retiredAt, MACHINE_FINISH_MS)) return "retired";
   if (past(view.stoppedAt, MACHINE_FINISH_MS)) return "stopped";
   if (past(view.spentAt, SPENT_MS)) return "budget";
   if (past(view.limitedAt, MACHINE_FINISH_MS)) return "machine-time";
   return undefined;
 }
+
+/**
+ * Whether a container started at `at` has nothing to finish, its agent being revoked. One started since for an agent
+ * that's retired too is there to make downloads of what the agent left (githost#780), and has a retired one's time.
+ */
+const cutOff = (view: LifeView, at: number): boolean =>
+  view.revokedAt !== null && (view.retiredAt === null || at < view.revokedAt);
 
 /** Whether the month's machine time has run out by `now`. */
 const limited = (view: LifeView, now: number): boolean =>
@@ -342,7 +349,9 @@ class ContainerLife {
         message: "githost didn't hear that the last container ended",
       };
     const [asked, seen] = await Promise.allSettled([
-      "agentId" in of ? AgentGithost.spendOf(ports.githost, of) : undefined,
+      "agentId" in of
+        ? AgentGithost.spendOf(ports.githost, of, { start: true })
+        : undefined,
       this.#view(of),
     ]);
     const view = seen.status === "fulfilled" ? seen.value : undefined;
@@ -1005,7 +1014,7 @@ class ContainerLife {
       ports.container.signal(SIGTERM);
     } else if (
       stopping !== null &&
-      stopping >= (view.revokedAt === null ? STOP_CHECKS : REVOKED_STOP_CHECKS)
+      stopping >= (cutOff(view, now.at) ? REVOKED_STOP_CHECKS : STOP_CHECKS)
     )
       await ports.container.destroy();
   }

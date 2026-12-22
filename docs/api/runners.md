@@ -72,7 +72,9 @@ On the web, it's **Settings › Codespaces**, and **Settings › Computers** lin
   output and installed dependencies (a folder tagged as a cache, like cargo's `target`, or
   `node_modules`): the agent makes them again. Its clones are saved whole, history and all.
 - **Retiring the agent deletes its saved folder,** its conversation included, once its unpushed work is in
-  `ended/…` branches. If that work couldn't be pushed, the folder is kept for 30 days first.
+  `ended/…` branches. Its person can download what couldn't be pushed within an hour of the retire, and the
+  folder is kept for 30 days first. An agent revoked before it was retired pushes nothing, so all it left is
+  downloaded.
 - **If it stops while the agent is working,** githost starts it again and the agent goes on from its last
   save, told what happened. After three times in a row it stays asleep, and the next message wakes it.
   That includes a container that still looks up but whose githost-runner has gone silent: after 10 minutes
@@ -390,7 +392,8 @@ agent sleeps and keeps its conversation. A start wakes that same session, and it
 start gives. Words alone leave its goal as it was. A start that names another model, effort, role,
 repositories, size or place is a 409: stop the session first, then start the agent with the change. There are two
 exceptions. On `no-model`, a start that names a `model` renews it. In a codespace its person stopped, a start that names
-another place moves the agent there.
+another place moves the agent there. A start that names no place gets the same 409 once a place that rules out the one it's in is chosen for the agent. The rule about places also holds for an agent
+asleep for want of budget or of a Claude secret, once it has one.
 
 **Resuming.** An agent whose last session was stopped resumes it: a start with no `fresh`
 continues the stopped conversation (its `native_id`) on the runner that held it, with its memory, unless
@@ -657,7 +660,7 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
   provider refused its key, as it started, or its key or saved sign-in, as it worked in githost's own container: save a new one, and an asleep one goes on by itself, while one that never started is started again), `sign-in-refused` (the provider refused the sign-in its person saved for Remote Control, in githost's own container: they save another, and an asleep one goes on by itself), `disk-full`,
   `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began, or was woken six times over half an hour and never took what waits: wake it or send it a message), `no-model` (there's no model by the name it was started with, or none
   it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: give it one, and an asleep one goes on by itself,
-  while one that never started is started again), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `command-stopped` (a command it left running reached the two-hour limit and was stopped, and githost had already woken it from being cut off: send it a message), `wake-refused`, `start-failed` or `ended`. When one
+  while one that never started is started again), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `command-stopped` (a command it left running reached the two-hour limit and was stopped, and githost had already woken it from being cut off: send it a message), `not-theirs` (somebody took it over while it slept, and can't start agents on the machine it sleeps on, or that machine is gone: they're let start agents there, or its session is stopped and it's started somewhere else), `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
   them. Ends someone asked for (`stopped`, `stop-unconfirmed`, `repo-deleted`, `retired`, `revoked`, `closed`, `moved`, `renewed`) are
   never grouped.

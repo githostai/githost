@@ -802,6 +802,27 @@ void describe("an agent's container", () => {
     assert.equal(w.destroyed, 1);
   });
 
+  void it("gives one started since its agent was revoked, and retired too, a retired one's time", async () => {
+    const w = new World();
+    // It's there to make downloads of what the agent left (githost#846).
+    w.ends = { revoked_at: w.now - 2, retired_at: w.now - 1 };
+    await working(w);
+    for (let i = 1; i < checks(MACHINE_FINISH_MS); i++) await w.tick();
+    assert.deepEqual(w.signals, []);
+    await w.tick();
+    assert.deepEqual([w.signals, w.destroyed], [[15], 0]);
+    for (let i = 0; i < Life.REVOKED_STOP_CHECKS; i++) await w.tick();
+    assert.equal(w.destroyed, 0);
+
+    // One that was up as its agent was revoked has nothing to finish, retired or not.
+    const up = new World();
+    await working(up);
+    await up.tick();
+    up.ends = { revoked_at: up.now, retired_at: up.now - 1 };
+    await up.tick();
+    assert.deepEqual(up.signals, [15]);
+  });
+
   void it("ends one whose owner's account is closed, once githost has refused it three times in a row", async () => {
     const w = new World();
     await working(w);

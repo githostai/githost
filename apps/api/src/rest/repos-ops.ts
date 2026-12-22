@@ -473,6 +473,25 @@ async function getReceivedEvents(
   return pageResponse(deps.origin, call.url, page);
 }
 
+/**
+ * @route GET /api/v3/users/:username/events
+ * @route GET /api/v3/users/:username/events/public
+ */
+async function getUserEvents(
+  call: RestCall,
+  username: string,
+  publicOnly: boolean,
+): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  const page = await Events.listUserEvents(
+    deps,
+    username,
+    pageQueryOf(call.url),
+    publicOnly,
+  );
+  return pageResponse(deps.origin, call.url, page);
+}
+
 /** @route GET /api/v3/repos/:owner/:repo/activity */
 async function getActivity(
   call: RestCall,
@@ -644,6 +663,7 @@ export {
   getActivity,
   getEvents,
   getReceivedEvents,
+  getUserEvents,
   getFeed,
   deleteArchivedRefs,
   getArchivedRefs,

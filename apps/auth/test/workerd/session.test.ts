@@ -61,6 +61,7 @@ import * as LeftSql from "../../src/left/left-sql.ts";
 import * as OwedOps from "../../src/session/owed-ops.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
+import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import type { RemoteControlCause } from "@githost/lib/remote-control";
 import * as SessionSql from "../../src/session/session-sql.ts";
@@ -2671,6 +2672,32 @@ describe("an agent revoked or retired while its session runs", () => {
     expect((await jobs()).slice(before)).toHaveLength(2);
   });
 
+  it("revoked and then retired, nothing but the retire is asked of its runner (githost#846)", async () => {
+    const { id } = await running();
+    const by = await seal("person");
+    await move(moveOf(id, 2, "ended", { why: "stopped" }));
+    for (const path of ["/revoke", "/retire"])
+      expect((await call(AGENT, by, "POST", path, {})).status).toBeLessThan(
+        300,
+      );
+    await runDurableObjectAlarm(stubOf("agent"));
+    const before = await jobs();
+    expect(before.at(-1)).toEqual(retireJob(id, "mona"));
+    for (const [path, body] of [
+      ["/session", startBody()],
+      ["/session/wake", null],
+      ["/machine/wake", null],
+    ] as const)
+      expect(
+        (await call(AGENT, by, "POST", path, body)).status,
+        path,
+      ).toBeGreaterThan(399);
+    // A message to it.
+    expect(await wakeCheck({})).not.toMatchObject({ wake: true });
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await jobs()).toEqual(before);
+  });
+
   it("retired, ends when its runner hasn't stopped it in an hour, and its home hears", async () => {
     const { id, held } = await running();
     let tries = 0;
@@ -5270,19 +5297,35 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     expect(await newest()).toMatchObject({ model: "claude-haiku-5-5" });
   });
 
-  it("isn't woken where it is once another place is chosen for it, as the Start form chooses it", async () => {
-    const id = await stoppedOn("turn-refused");
-    await chosenGithost();
-    const queued = (await jobs()).length;
-    const again = await start(AGAIN);
-    expect(again.status, JSON.stringify(again.body)).toBe(409);
-    expect(JSON.stringify(again.body)).toContain("stop its session first");
-    expect(await newest()).toMatchObject({ id, wokenBy: null });
-    expect((await jobs()).length).toBe(queued);
-  });
+  it.each(["turn-refused", "budget", "credential"])(
+    "on %s, isn't woken where it is by a start that names another place, nor once one is chosen for it, as the Start form chooses it",
+    async (cause) => {
+      const id = await stoppedOn("turn-refused");
+      await inAccount(AGENT, (c) => {
+        c.sql.exec("UPDATE Session SET stopCause = ? WHERE id = ?", cause, id);
+      });
+      const queued = (await jobs()).length;
+      const refused = async (runner: string | null): Promise<void> => {
+        const again = await start({ ...AGAIN, runner });
+        expect(again.status, JSON.stringify(again.body)).toBe(409);
+        expect(JSON.stringify(again.body)).toContain("stop its session first");
+      };
+      await refused("githost");
+      await chosenGithost();
+      await refused(null);
+      expect(await newest()).toMatchObject({ id, wokenBy: null });
+      expect((await jobs()).length).toBe(queued);
+      // Named, where it is goes for this one start.
+      const there = await start({ ...AGAIN, runner: "r1" });
+      expect(there.status, JSON.stringify(there.body)).toBe(202);
+      expect(there.body).toMatchObject({ id, wokenBy: 101 });
+    },
+  );
 
   /** Its owner chose githost's machine for it, and keeps a secret it can use there. */
-  const chosenGithost = async (): Promise<void> => {
+  const chosenGithost = (): Promise<void> =>
+    chosen({ place: "githost", runner: null });
+  const chosen = async (choice: Place.Choice): Promise<void> => {
     await runInDurableObject(
       env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
       async (_instance, state) => {
@@ -5291,21 +5334,46 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
       },
     );
     await inAccount(ACCOUNTS.person, (c) => {
-      PlaceSql.set(
-        c.sql,
-        AGENT,
-        { place: "githost", runner: null },
-        { id: ACCOUNTS.person, at: Date.now() },
-      );
+      PlaceSql.set(c.sql, AGENT, choice, {
+        id: ACCOUNTS.person,
+        at: Date.now(),
+      });
     });
   };
 
-  it("is woken where it is by a start that names that place, whatever is chosen for it", async () => {
-    const id = await stoppedOn("turn-refused");
-    await chosenGithost();
-    const again = await start({ ...AGAIN, runner: "r1" });
+  it("on githost's machine since its computer was off, is woken there though that computer is on again", async () => {
+    await world();
+    await chosen({ place: "computer-or-githost", runner: null });
+    const id = await started({ runner: "githost" });
+    const runner = text(await newest(), "runner");
+    await move(moveOf(id, 1, "running", { runner }));
+    await move(
+      moveOf(id, 2, "asleep", {
+        runner,
+        why: "failed: its last turn failed: API Error: 400 refused",
+        cause: "turn-refused",
+      }),
+    );
+    const again = await start(AGAIN);
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     expect(again.body).toMatchObject({ id, wokenBy: 101 });
+  });
+
+  it("isn't woken where it is once another computer is chosen, though that one is off and githost would do", async () => {
+    const id = await stoppedOn("turn-refused");
+    await laptopGone(true);
+    await inAccount(ACCOUNTS.person, (c) => {
+      RunnerSql.touch(
+        c.sql,
+        { accountId: ACCOUNTS.person, id: "r3" },
+        Date.now() - 24 * 3600_000,
+      );
+    });
+    await chosen({ place: "computer-or-githost", runner: "r3" });
+    const again = await start(AGAIN);
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    expect(JSON.stringify(again.body)).toContain("stop its session first");
+    expect(await newest()).toMatchObject({ id, wokenBy: null });
   });
 
   it("its computer offline since and another on, waits for its own", async () => {

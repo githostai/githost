@@ -15,7 +15,7 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeAndRemedy, causeWords } from "@githost/auth/cause-words";
-import { actOf, asksYou, heldAsk, isQuestion, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
@@ -112,6 +112,10 @@ const askedOn = askedAt === null ? null : `${askedRepo}#${(a.asks?.thing ?? "").
 const asksOther = a.asks !== null && a.asks.id !== selfId && held === null;
 const heldOther = held !== null && !asksMe;
 const by = trouble?.kind === "chosen" ? trouble : null;
+// Stopped with its goal not done and nothing in its way (githost#834): a word brings it back, the reader's first where they
+// set the goal. They've just written to it: that's the word.
+const idle = steer?.sent === true ? null : idleSince(a);
+const idleMine = idle !== null && idleForYou(a, viewer) !== null;
 ---
 <li class="said-row" id={`a-${shown}`} data-agent={a.login} data-live-key={a.login} data-at={said?.at}>
   <div class="sr-who">
@@ -185,6 +189,15 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}
+    {idle !== null && (idleMine ? (
+      <div class="sr-fault sr-wait">
+        <Icon name="alert" />
+        <div class="sr-why"><p><strong>Stopped <Time at={idle} format="words" />, goal not done.</strong> githost sees nothing in the way. Write to {shown}, or change its goal.</p></div>
+        {box === null && (writable
+          ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
+          : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}
+      </div>
+    ) : <p class="sr-chosen">Stopped <Time at={idle} format="words" />, goal not done.</p>)}
     {a.wroteBack !== null && <p class="sr-back">{a.wroteBack.id === selfId ? "You" : "Somebody"} wrote back <Time at={a.wroteBack.at} format="words" />.</p>}
     {((asksMe && !question) || heldOther) && (
       <div class="sr-asked">

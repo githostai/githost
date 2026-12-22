@@ -1275,12 +1275,19 @@ async function compare(call: CodeCall, p: Params): Answer<"compare"> {
     call.headRepoId !== call.context.entity.repoId
       ? await borrowedHead(call, call.headRepoId, needString(p, "head"))
       : null;
-  const [base, head] =
+  const into = optString(p, "onto");
+  const [base, head, onto] =
     across === null
-      ? await resolveAll(call, [
-          needString(p, "base"),
-          needString(p, "head"),
-        ] as const)
+      ? into === undefined
+        ? await resolveAll(call, [
+            needString(p, "base"),
+            needString(p, "head"),
+          ] as const)
+        : await resolveAll(call, [
+            needString(p, "base"),
+            needString(p, "head"),
+            into,
+          ] as const)
       : [await resolve(call, needString(p, "base")), across.head];
   const files = p.files;
   const path = optString(p, "path");
@@ -1296,6 +1303,8 @@ async function compare(call: CodeCall, p: Params): Answer<"compare"> {
       : {}),
     // path: that one file's diff, under the one-file budget (a page's "Load diff").
     ...(path !== undefined ? { path } : {}),
+    // onto: the branch a pull request goes into, whose own changes a rebased one is shown without.
+    ...(onto === undefined ? {} : { onto: onto.oid }),
     ...whitespace(p),
   };
   type Compared = Omit<

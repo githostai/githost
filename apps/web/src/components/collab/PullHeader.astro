@@ -7,8 +7,8 @@
  * @example <PullHeader repo={name} pull={pull} tab="conversation" />
  */
 import type { Pull } from "../../lib/collab";
-import { ableTo, cantDo, isGone } from "../../lib/cant-act";
-import { authorMove, authorTodo, checksFailing, DRAFT_TODO, draftMove, headBranch, kindOf, ms, names, ownersOf, sentenceName, type PageNaming } from "../../lib/collab";
+import { ableTo, authorCant, isGone } from "../../lib/cant-act";
+import { authorMove, authorTodo, CHECKS_TODO, checksFailing, DRAFT_TODO, draftMove, headBranch, kindOf, ms, names, ownersOf, sentenceName, type PageNaming } from "../../lib/collab";
 import Session from "../Session.astro";
 import { commitPath, historyPath, pageWhere, plural, pullCommitsPath, pullFilesPath, pullPath, queuePath } from "../../lib/format";
 import { ordinal } from "../../lib/collab-forms";
@@ -81,13 +81,13 @@ const gone = w?.kind === "author" && isGone(cantWhy);
 const takers = gone ? pull.assignees.filter((a) => a.login !== pull.user.login && !isGone(a.waits?.why)).map((a) => (a.login === me ? "you" : sentenceName(a, naming))) : [];
 const able = ableTo(w?.logins ?? [], w?.cant ?? [], bare, "review this");
 const waitLine = !open || !w || w.kind === "nobody" ? null
-  : w.kind === "author" ? (draft ? draftMove(sentenceName(pull.user, naming), cantWhy, takers) : failing ? `Required checks are failing${isGone(cantWhy) ? `: ${String(cantDo(sentenceName(pull.user, naming), cantWhy, "fix them", takers))}` : ""}` : authorMove(sentenceName(pull.user, naming), pull.base.ref, conflict, cantWhy, takers))
+  : w.kind === "author" ? (draft ? draftMove(sentenceName(pull.user, naming), cantWhy, takers) : failing ? `Required checks are failing${isGone(cantWhy) ? `: ${String(authorCant(sentenceName(pull.user, naming), cantWhy, { does: "fix them", is: "they're", to: "to fix" }, takers))}` : ""}` : authorMove(sentenceName(pull.user, naming), pull.base.ref, conflict, cantWhy, takers))
   : w.kind === "reviewers" ? (able.nobody ?? (able.logins.length > 0 ? `Ready for ${names(able.logins.map(bare))} to review` : "Ready for review"))
   // Whoever may write here can merge it, so approvers who are gone leave it simply ready.
   : able.logins.length > 0 ? `Ready for ${names(able.logins.map(bare))} to merge` : "Ready to merge";
 // An agent's move, and it's there to make it: whether it can just now is asked once the page is up.
 const agentsMove = w?.kind === "author" && !gone && pull.user.type === "Bot"
-  ? { agent: pull.user.login, shown: sentenceName(pull.user, naming), todo: draft ? DRAFT_TODO : failing ? "fix the failing checks" : authorTodo(pull.base.ref, conflict), repo, says: `${String(waitLine)}.` }
+  ? { agent: pull.user.login, shown: sentenceName(pull.user, naming), todo: (draft ? DRAFT_TODO : failing ? CHECKS_TODO : authorTodo(pull.base.ref, conflict)).does, repo, says: `${String(waitLine)}.` }
   : null;
 // Nobody whose move it was can make it: where the viewer hands it to somebody else, that menu open.
 const handOn = gone && takers.every((t) => t === "you") && canAssign ? { href: `${pullPath(repo, pull.number)}?assign=1#side-assignees`, words: "Assign somebody…" }

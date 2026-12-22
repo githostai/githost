@@ -11,6 +11,8 @@ import {
   asksYou,
   needsYou,
   heldAsk,
+  idleForYou,
+  idleSince,
   waitsOnYou,
   byDay,
   mentionOf,
@@ -515,6 +517,7 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
       setAt: 3,
       version: 1,
       claimedAt: state === "says_done" ? 9 : null,
+      idleSince: null,
       lastCall: null,
       mayCall,
     },
@@ -525,6 +528,34 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
   assert.equal(waitsOnYou(goal("working", true), 7), null);
   assert.equal(
     waitsOnYou({ ...goal("says_done", true), retired: true }, 7),
+    null,
+  );
+});
+
+void test("idleForYou: stopped with a goal the viewer set not done, for as long as nothing else says why (githost#834)", () => {
+  const a: Spoke = {
+    ...spoke(1, "harbor/maps", 1, "On it."),
+    goal: {
+      state: "idle",
+      sentence: "Ship the maps",
+      setBy: "Mara",
+      setAt: 3,
+      version: 1,
+      claimedAt: null,
+      idleSince: 8,
+      lastCall: null,
+      mayCall: true,
+    },
+  };
+  assert.equal(idleForYou(a, "mara"), 8);
+  // Somebody else's goal: it's still stopped, and the first word is theirs.
+  assert.equal(idleForYou(a, "ada"), null);
+  assert.equal(idleForYou(a, null), null);
+  assert.equal(idleSince(a), 8);
+  assert.equal(idleSince({ ...a, working: true }), null);
+  assert.equal(idleSince({ ...a, retired: true }), null);
+  assert.equal(
+    idleSince({ ...a, trouble: { kind: "unheard", since: 5 } }),
     null,
   );
 });

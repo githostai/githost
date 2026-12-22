@@ -437,6 +437,12 @@ impl Door {
         self.machine.cloning()
     }
 
+    /// githost ends an ssh connection, for `why`: whether a shell was open on it (`Terminals::end_ssh`).
+    #[cfg(unix)]
+    pub fn end_ssh(&self, connection: &crate::ssh_shell::Connection, why: &str) -> bool {
+        self.terminals.end_ssh(connection.id(), why)
+    }
+
     /// Answer shells opened over ssh (ssh_shell.rs), at a socket in `home`.
     #[cfg(unix)]
     pub fn serve_ssh_shells(&self, home: &Path) -> std::io::Result<()> {
