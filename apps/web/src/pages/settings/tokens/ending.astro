@@ -119,14 +119,8 @@ const tokensFor = (login: string) => `${settingsPath("tokens")}?${new URLSearchP
               </details>
             )}
             <div class="set-foot">
-              {me.signedIn === true ? (
-                <>
-                  <p class="set-foot-note" data-ending-left aria-live="polite">{g.ended ? "Any you leave stay paused, with their work where it is." : `Any you leave pause on ${endDay(g.endsAt)}, with their work where it is.`}</p>
-                  <Button type="submit" variant="primary" disabled={free === 0} data-ending-go>Keep the ticked ones going until {endDay(g.until)}</Button>
-                </>
-              ) : (
-                <p class="set-foot-note">To keep them going, sign out and sign in as yourself: you signed in with a token, which can't.</p>
-              )}
+              <p class="set-foot-note" data-ending-left aria-live="polite">{g.ended ? "Any you leave stay paused, with their work where it is." : `Any you leave pause on ${endDay(g.endsAt)}, with their work where it is.`}</p>
+              <Button type="submit" variant="primary" disabled={free === 0} data-ending-go>Keep the ticked ones going until {endDay(g.until)}</Button>
             </div>
           </form>
         </section>
