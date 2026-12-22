@@ -7113,6 +7113,11 @@ void describe("server rendering", () => {
       page,
       /data-login="ada\/old-scribe"[\s\S]*?retired, and keeps this role until its work is saved/,
     );
+    // One that's revoked keeps its row, and says it can do nothing with it.
+    assert.match(
+      page,
+      /data-login="ada\/old-bot"(?:(?!<\/li>)[\s\S])*?revoked, and can do nothing unless it's restored/,
+    );
     // Each role its own group, in GitHub's order; the row doesn't repeat it at its side.
     const heads = [...page.matchAll(/id="people-(\w+)"/g)].map((m) => m[1]);
     assert.deepEqual(
@@ -10290,7 +10295,7 @@ void describe("server rendering", () => {
     // retired has nothing to say yes to.
     assert.doesNotMatch(page, /ada\/builder's folder/);
     assert.equal(
-      [...page.matchAll(/aria-label="Delete ada\/\w+'s folder/g)].length,
+      [...page.matchAll(/aria-label="Delete ada\/[\w-]+'s folder/g)].length,
       3,
     );
     const ask = await get(`${at}?folder=ada/indexer`);
@@ -10321,14 +10326,15 @@ void describe("server rendering", () => {
       /indexer's folder is deleted, which freed 1\.8 GB\./,
     );
     assert.doesNotMatch(after, /Delete ada\/indexer's folder/);
-    const changed = (await press("ada/drafter")).headers.get("location") ?? "";
-    assert.match(changed, /folder=ada%2Fdrafter&was=\d+/);
+    const changed =
+      (await press("ada/old-scribe")).headers.get("location") ?? "";
+    assert.match(changed, /folder=ada%2Fold-scribe&was=\d+/);
     assert.match(
       await get(changed),
       /Something in it changed, so nothing was deleted\. Here is what githost found since\./,
     );
     assert.match(
-      await get(`${at}?folder=ada/drafter&was=${String(Date.now())}`),
+      await get(`${at}?folder=ada/old-scribe&was=${String(Date.now())}`),
       /githost is looking at it again/,
     );
     // Asleep, nothing there can be deleted: one press starts it, for them all.
@@ -10340,7 +10346,7 @@ void describe("server rendering", () => {
       asleep,
       /id="folder-ada\/scribe"[\s\S]*?githost saves what scribe hadn't pushed, and looks in its folder, the next time week-numbers starts\./,
     );
-    assert.doesNotMatch(asleep, /Delete ada\/\w+'s folder/);
+    assert.doesNotMatch(asleep, /Delete ada\/[\w-]+'s folder/);
   });
 
   void test("a codespace whose repository is still being cloned shows it from githost meanwhile", async () => {
@@ -10387,7 +10393,14 @@ void describe("server rendering", () => {
     assert.match(left.html, /Started in harbor again, it goes on from there/);
     // Retired, it can't be started again, and the page says only what's true of it.
     const retired = await read(`${C}?agent=ada/old-scribe`);
-    assert.match(retired.html, /It's retired\. If it worked there before/);
+    assert.match(
+      retired.html,
+      /It's retired\. Its folder is still there\. Never pushed: acceptance\/harbor: 2 commits and 1 changed file\. 4 files found that aren't saved anywhere else/,
+    );
+    assert.match(
+      retired.html,
+      /href="\/codespaces\/harbor-2{16}\/settings#folder-ada\/old-scribe"/,
+    );
     assert.doesNotMatch(retired.html, /it goes on from there/);
     const nobody = await read(`${C}?agent=acceptance/tide`);
     assert.match(nobody.html, /No agent is called acceptance\/tide now/);

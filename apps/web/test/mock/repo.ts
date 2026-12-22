@@ -5148,6 +5148,14 @@ const TENANTS: Record<
             paths: null,
             saving: true,
           },
+          // old-bot, revoked: it keeps its row, to have it again if it's restored.
+          {
+            accountId: 1_099_511_627_779,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            refs: null,
+            paths: null,
+          },
           {
             accountId: SCOUT,
             role: "write",

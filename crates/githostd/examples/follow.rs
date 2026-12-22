@@ -20,6 +20,7 @@ fn main() {
                 record: record.exists().then(|| record.clone()),
                 now: now.clone(),
                 asking: None,
+                session: String::new(),
             })
         },
         |_, _| false,
