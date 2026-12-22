@@ -2,8 +2,10 @@
 // calls with S(git, fetch|push). RepoService checks the claim, resolves `owner/name` in D1's
 // directory, and forwards to the repository's RepoDomain with the same claim, which decides.
 //
-// - `POST /git/refs`: 2 subrequests (D1, RepoDomain).
-// - `POST /git/fetch`: at most 4 (D1, RepoDomain's plan, then one of: EngineService concat; a
+// Each asks who may know of the repository beside RepoDomain's first answer (unlessUnseen: 1).
+//
+// - `POST /git/refs`: 3 subrequests (D1, RepoDomain, and that).
+// - `POST /git/fetch`: at most 5 (D1, RepoDomain's plan, that, then one of: EngineService concat; a
 //   reader's upload-pack, and its second choice when the first is busy (readers.ts); or, with no
 //   readers or a build too large for one, EngineDomain upload-pack). The pack never passes through
 //   a Domain: RepoService pipes the engine's stream into its answer.
@@ -13,17 +15,18 @@
 //   called only when there's something to judge or register, whatever the push carries. A push
 //   that dies after start is released by the receive's expiry (packs-actor.ts).
 import {
+  type Acting as ClaimsActing,
   getAuthClaims,
   importIssuerKeys,
   requireService,
 } from "@githost/lib/claims";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
-import { repoByName } from "@githost/directory/read";
 import type { Reads } from "@githost/directory/d1";
 import type { ReadableStream } from "@cloudflare/workers-types";
 import type * as Acts from "../acts/acts.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
+import { resolve, unlessUnseen } from "../repo/unseen.ts";
 import { whileStopped } from "../while-stopped.ts";
 import type { Env } from "../cloudflare.ts";
 import type { EnginePort } from "../packs/engine-port.ts";
@@ -34,7 +37,6 @@ import type {
   FetchLine,
   ReceiveLine,
   Refused,
-  RepoName,
 } from "../packs/packs.ts";
 import {
   type CoverFollow,
@@ -129,24 +131,19 @@ async function postRefs(
   const authorization = request.headers.get("Authorization") ?? "";
   const body: unknown = await readJson(request);
   const req = parseRefsRequest(body);
-  const anonymous = await gitClaim(
-    env,
-    request,
-    req.service === "receive-pack",
-  );
-  const repoId = await resolve(directory, req.repo);
-  if (repoId === undefined) return refused(missing(anonymous));
-  return await env.RepoDomain.getByName(storageKey(repoId)).fetch(
-    "https://repo/git/refs",
-    {
+  const caller = await gitClaim(env, request, req.service === "receive-pack");
+  const repo = await resolve(directory, req.repo);
+  const answered = await unlessUnseen(env, caller, repo, ({ id }) =>
+    env.RepoDomain.getByName(storageKey(id)).fetch("https://repo/git/refs", {
       method: "POST",
       headers: {
         Authorization: authorization,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(req),
-    },
+    }),
   );
+  return answered ?? refused(missing(caller));
 }
 
 /**
@@ -163,14 +160,12 @@ async function postFetch(
   directory: Reads,
 ): Promise<Response> {
   const { env, request } = routing;
-  const anonymous = await gitClaim(env, request, false);
+  const caller = await gitClaim(env, request, false);
   const { head: raw, rest } = await readFrame(request.body);
   const head = parseFetchHead(raw);
-  const repoId = await resolve(directory, head.repo);
-  if (repoId === undefined) return answer([line(missing(anonymous))]);
-  const planned = await env.RepoDomain.getByName(storageKey(repoId)).fetch(
-    "https://repo/git/fetch",
-    {
+  const named = await resolve(directory, head.repo);
+  const planned = await unlessUnseen(env, caller, named, ({ id }) =>
+    env.RepoDomain.getByName(storageKey(id)).fetch("https://repo/git/fetch", {
       method: "POST",
       headers: {
         Authorization: request.headers.get("Authorization") ?? "",
@@ -182,8 +177,11 @@ async function postFetch(
         Accept: LINES,
       },
       body: JSON.stringify(head),
-    },
+    }),
   );
+  if (named === undefined || planned === undefined)
+    return answer([line(missing(caller))]);
+  const repoId = named.id;
   if (!planned.ok) throw await fromHttpErrorResponse(planned);
   const lines =
     planned.body !== null &&
@@ -795,11 +793,11 @@ async function postReceive(
   directory: Reads,
 ): Promise<Response> {
   const { env, request } = routing;
-  const anonymous = await gitClaim(env, request, true);
+  const caller = await gitClaim(env, request, true);
   const { head: raw, rest } = await readFrame(request.body);
   const head = parseReceiveHead(raw);
-  const repoId = await resolve(directory, head.repo);
-  if (repoId === undefined) return answer([line(missing(anonymous))]);
+  const named = await resolve(directory, head.repo);
+  if (named === undefined) return answer([line(missing(caller))]);
   const session = pushSession(head.options.pushOptions);
   // An invalid `-o session=` refuses the whole push before anything is reserved or stored.
   if (session !== null && typeof session === "object")
@@ -814,7 +812,7 @@ async function postReceive(
         },
       }),
     ]);
-  const repo = env.RepoDomain.getByName(storageKey(repoId));
+  const repo = env.RepoDomain.getByName(storageKey(named.id));
   const send = (
     path: string,
     body: ReceiveStart | ReceiveStage | ReceiveCommit,
@@ -838,14 +836,16 @@ async function postReceive(
     return res;
   };
   const atomic = head.options.atomic;
-  const started = await (
-    await call("start", {
+  const start = await unlessUnseen(env, caller, named, () =>
+    call("start", {
       commands: head.commands,
       atomic,
       declared: head.declared,
       hooksOption: hooksOption(head.options.pushOptions),
-    })
-  ).json<ReceiveStarted>();
+    }),
+  );
+  if (start === undefined) return answer([line(missing(caller))]);
+  const started = await start.json<ReceiveStarted>();
   if ("refused" in started) return answer([line(started)]);
   if ("report" in started)
     return answer([line({ report: inOrder(head.commands, started.report) })]);
@@ -1222,13 +1222,13 @@ function line(l: FetchLine | ReceiveLine): Uint8Array {
 
 /**
  * git's service claim, for a push or a fetch, checked before the name is looked up: anything else
- * is refused (an HttpError: only git calls these routes). True when it acts for no one.
+ * is refused (an HttpError: only git calls these routes). Who it acts for.
  */
 async function gitClaim(
   env: Env,
   request: Request,
   push: boolean,
-): Promise<boolean> {
+): Promise<ClaimsActing> {
   const keys = await importIssuerKeys(
     env.PRINCIPAL_PUBLIC_KEYS,
     env.SERVICE_PUBLIC_KEYS,
@@ -1238,21 +1238,12 @@ async function gitClaim(
     self: "repo",
     whileStopped,
   });
-  const claims = requireService(opened, push ? GIT_PUSH : GIT_FETCH);
-  return claims.acting.kind === "anonymous";
-}
-
-/** The repository's id, if `name` names a ready one (redirects followed): 1 subrequest. */
-async function resolve(
-  directory: Reads,
-  name: RepoName,
-): Promise<number | undefined> {
-  return (await repoByName(directory, name.owner, name.name))?.id;
+  return requireService(opened, push ? GIT_PUSH : GIT_FETCH).acting;
 }
 
 /** A missing repository: a signed-out caller is asked for credentials, as for a private one. */
-function missing(anonymous: boolean): Refused {
-  return anonymous
+function missing(caller: ClaimsActing): Refused {
+  return caller.kind === "anonymous"
     ? { refused: "auth", message: "authentication required" }
     : { refused: "not-found", message: "repository not found" };
 }
