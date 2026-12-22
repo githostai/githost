@@ -478,6 +478,26 @@ void test("a start held on its person's codespace says what to do to them, and o
   assert.equal(head.held?.yours, true);
   // And what's sent to it isn't said to be on its way: nothing is waking (githost#200).
   assert.deepEqual(head.state.held, { didnt: false });
+  // Nor asleep in one that's shut, just woken (githost#851).
+  for (const reason of ["access-ended", "locked"] as const) {
+    const woken = { ...asleep, wokenAt: 8 };
+    const shut = headerOf(
+      facts({
+        machineHeld: held(reason),
+        sessions: {
+          ...sessions,
+          sessions: [woken],
+          compact: { state: "asleep", since: 5, session: woken.id },
+          live: woken,
+        },
+      }),
+      { id: 1, login: "ada" },
+      { fundedAt: null, now: 9 },
+      [],
+    );
+    assert.equal(shut.held?.yours, reason === "locked");
+    assert.deepEqual(shut.state.held, { didnt: false });
+  }
 });
 
 void test("asleep, with whom it asked having written back: it waits for them no more, and says when they wrote (githost#666)", () => {
