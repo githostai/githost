@@ -1009,6 +1009,7 @@ function fakeRepoPitr(s: Sent): Answer | undefined {
             ? 88
             : 0,
           version: 4,
+          counters: { issue_numbers: 9 },
         },
       } satisfies Pitr.Set,
     };
@@ -1023,7 +1024,9 @@ function fakeRepoPitr(s: Sent): Answer | undefined {
       }
     : {
         status: 200,
-        body: { keptNarrower: true } satisfies Pitr.EndedAnswer,
+        body: {
+          keptNarrower: true,
+        } satisfies Pitr.EndedAnswer,
       };
 }
 

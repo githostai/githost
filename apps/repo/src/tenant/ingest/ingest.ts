@@ -309,6 +309,11 @@ interface RepoCreatedEvent extends StreamEventBase {
    * itself (its first createdAt), not as a new repository. Absent: the event's `at`.
    */
   readonly createdAt?: number | undefined;
+  /**
+   * It was restored or recovered: if it was gone from here, the agents that stopped with it are told
+   * (repo-stands-actor.ts).
+   */
+  readonly restored?: true | undefined;
 }
 
 /**

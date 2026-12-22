@@ -9,6 +9,7 @@ import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as Codespace from "@githost/auth/codespace";
 import { accountsByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { AgentFolders } from "@githost/lib/agent-folders";
 import type { MachineState } from "@githost/lib/machine-state";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import { reposWith } from "@githost/rest/names";
@@ -53,6 +54,8 @@ export interface OwnCodespace {
   readonly held: HeldAgents;
   /** What no remote has of the work in it, as it last went to sleep; null: awake since, or nobody could look. */
   readonly unpushed: MachineUnpushed | null;
+  /** The folders agents have in it, those that ended included, as last reported; null: nobody has, or it was read in a list. */
+  readonly folders: AgentFolders | null;
   /**
    * Its machine has never said anything (no setup, no look at its work, no word on Claude's sign-in):
    * it never ran, so nothing is on its disk. Every report githostd makes says at least the sign-in.
@@ -174,6 +177,7 @@ async function shown(
         c.signedIn === null &&
         !c.everSignedIn,
       unpushed: c.unpushed,
+      folders: c.folders ?? null,
       accessEnded,
       locked: accessEnded === null ? c.locked : null,
     };

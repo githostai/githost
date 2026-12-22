@@ -67,8 +67,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 2,
     summary:
-      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the version held there, the delivery), with its audit log's next entries numbered above all it had sent. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
-    rows: { read: 130, written: 100 },
+      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the version held there, the delivery), with nothing it numbers next under a number it had given, and each of its codespaces told of again. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
+    // Measured with 30 codespaces, all a person keeps unless their cap is raised (stream.test.ts): each is
+    // numbered on and told again.
+    rows: { read: 250, written: 150 },
   },
   {
     aspect: "removal",
@@ -2133,6 +2135,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 30, written: 4 },
     summary:
       "A person saved a Claude secret, or gave this agent one (githost-session-moved's claude/saved, githost#744): an agent asleep since before that for want of one, in a container of its own, is woken where it stopped, by them, if its budget has something left and there's a secret it may use. 204 either way: anything else about it stays as it is.",
+  },
+  {
+    aspect: "repo-stands",
+    method: "POST",
+    path: "/session/repo-stands",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // The repository its goal names, from the directory (1), and its maker or its person told (1).
+    subrequests: 2,
+    rows: { read: 60, written: 18 },
+    summary:
+      "A repository the agent has a role on was deleted or restored (githost-session-moved's repo/stands, githost#628). Deleted: its session, if it's at work there, ends as DELETE /session ends one, `repo-deleted`, and the agent stays free to be started on something else; on a person's own computer, which githost can't stop, its person is told. Restored: that session goes on, from the agent's queue (repo-stands/resume). 204 either way; a word older than the last changes nothing.",
   },
   {
     aspect: "session",

@@ -963,6 +963,7 @@ pub struct Runner {
     /// When the trust condition was last looked at again (s): while it stands, Claude Code's own
     /// file is read again at most every TRUST_RECHECK_SECS, so trusting the folder clears it.
     trust_checked: Mutex<i64>,
+    claude_checked: Mutex<i64>,
     /// Sessions asleep here that githost still takes for running (`tell_asleep`).
     untold: Mutex<BTreeSet<String>>,
     /// The helpers' address once bound.
@@ -1038,6 +1039,11 @@ pub struct Runner {
     workflows: crate::workflows::Workflows,
     /// Whether somebody is signed in to Claude here, unless this is an agent's own container.
     sign_in: Mutex<SignIn>,
+    /// Claude Code's own sign-in is open at this terminal: githost hears that, and nothing starts until it ends
+    /// (`signs_in`).
+    signing_in: AtomicBool,
+    /// What `check_claude` last said against Claude Code here, as the condition it stands as.
+    claude_wanting: Mutex<Option<String>>,
     /// In a codespace, its person's login, once githost has said it since this started.
     persons_login: Mutex<Option<String>>,
     /// In a codespace, its person's credential while it has time left, as githost last gave it.
@@ -2170,6 +2176,9 @@ const NO_SIGN_IN: &str = "Couldn't find a Claude Code sign-in on this computer: 
 /// How often, at most, a standing trust condition is looked at again.
 const TRUST_RECHECK_SECS: i64 = 5;
 
+/// How often, at most, a Claude Code that's missing or too old is looked for again: it's a process each time.
+const CLAUDE_RECHECK_SECS: i64 = 15;
+
 /// A condition as githost shows it: the person's home folder as `~`, since others who may run
 /// agents on an organization's computer read its page.
 fn homeless(said: &str) -> String {
@@ -2333,6 +2342,7 @@ impl Runner {
             warnings: Mutex::default(),
             conditions: Mutex::default(),
             trust_checked: Mutex::new(0),
+            claude_checked: Mutex::new(0),
             untold: Mutex::default(),
             helper: Mutex::default(),
             machine_door: Mutex::default(),
@@ -2368,6 +2378,8 @@ impl Runner {
             behind: Mutex::default(),
             workflows,
             sign_in: Mutex::default(),
+            signing_in: AtomicBool::new(false),
+            claude_wanting: Mutex::default(),
             persons_login: Mutex::new(own.as_ref().and_then(|o| o.login())),
             persons: Mutex::default(),
             choice: Mutex::new(choice),
@@ -2463,7 +2475,7 @@ impl Runner {
         Some(match m.save() {
             Ok(s) => {
                 if s.sent > 0 {
-                    eprintln!(
+                    crate::warn!(
                         "githost-runner: saved {} of {} files, {} bytes sent, {} ms",
                         s.changed,
                         s.files,
@@ -4398,8 +4410,47 @@ impl Runner {
         *self.on_heard.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(f));
     }
 
+    /// Have the person sign in to Claude Code while this computer is already on githost, so its page says what
+    /// it waits for and not that it's offline (githost#639). Called before `run`, which takes no job until
+    /// `open` has returned. Then what it found is asked afresh and said.
+    pub fn signs_in(self: &Arc<Self>, open: impl FnOnce(&Self) + Send + 'static) {
+        self.signing_in.store(true, Ordering::SeqCst);
+        let me = self.clone();
+        std::thread::spawn(move || {
+            open(&me);
+            me.sign_in.lock().unwrap().asked = 0;
+            me.look_at_sign_in();
+            me.signing_in.store(false, Ordering::SeqCst);
+            if !me.stopping.load(Ordering::Relaxed) {
+                let _ = me.report();
+            }
+        });
+    }
+
+    pub fn signing_in(&self) -> bool {
+        self.signing_in.load(Ordering::SeqCst)
+    }
+
+    /// Whether it's on its way out: stopped, or taken off githost.
+    pub fn ending(&self) -> bool {
+        self.stopping.load(Ordering::Relaxed) || self.removed.load(Ordering::Relaxed)
+    }
+
+    /// What stops every agent from starting here now, in githost's words (packages/lib/src/cannot-start.ts).
+    /// Only what's certain: Claude Code saying nobody is signed in can be wrong, and is `claude_signed_in`'s.
+    fn cannot_start(&self) -> Option<&'static str> {
+        if self.claude_wanting.lock().unwrap().is_some() {
+            return Some("claude-missing");
+        }
+        let conditions = self.conditions.lock().unwrap();
+        if conditions.iter().any(|w| w.starts_with(NOT_TRUSTED)) {
+            return Some("not-trusted");
+        }
+        self.signing_in().then_some("signing-in")
+    }
+
     fn say_if_heard(&self) {
-        if !self.heard.load(Ordering::SeqCst) {
+        if !self.heard.load(Ordering::SeqCst) || self.signing_in() {
             return;
         }
         let f = self
@@ -4967,7 +5018,7 @@ impl Runner {
                 // person's other agents, are said only here (githost#778).
                 let theirs = self.ended_folders();
                 if let Some((_, folders)) = &theirs {
-                    eprintln!(
+                    crate::warn!(
                         "githost-runner: the disk is nearly full, so no agent starts here. Agents that \
                          ended left folders you can delete once you've kept what you want: {folders}"
                     );
@@ -8004,6 +8055,7 @@ impl Runner {
     /// costs nothing).
     fn report_if_changed(&self) {
         self.recheck_trust();
+        self.recheck_claude();
         let keepalive = now() - *self.last_report.lock().unwrap() >= self.cfg.report_secs as i64;
         let changed = {
             let said = self.said();
@@ -8037,6 +8089,25 @@ impl Runner {
                 .lock()
                 .unwrap()
                 .retain(|w| !w.starts_with(NOT_TRUSTED));
+        }
+    }
+
+    /// While Claude Code is missing or too old here, whether it has been put right since: then the page stops
+    /// saying so, as a start already would.
+    fn recheck_claude(&self) {
+        let Some(stood) = self.claude_wanting.lock().unwrap().clone() else {
+            return;
+        };
+        {
+            let mut at = self.claude_checked.lock().unwrap();
+            if now() - *at < CLAUDE_RECHECK_SECS {
+                return;
+            }
+            *at = now();
+        }
+        if self.check_claude().is_ok() {
+            self.conditions.lock().unwrap().retain(|w| *w != stood);
+            *self.claude_wanting.lock().unwrap() = None;
         }
     }
 
@@ -8099,6 +8170,7 @@ impl Runner {
             "capacity": self.capacity(),
             "budgets": self.budget_plugin().is_ok(),
             "conditions": conditions,
+            "cannot_start": self.cannot_start(),
             "versions": self.versions.lock().unwrap().0,
             "workflows": self.workflows.said(),
             "platform": crate::workflows::platform(),
@@ -8174,7 +8246,7 @@ impl Runner {
                 ));
             }
         }
-        let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
+        let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "cannot_start": said["cannot_start"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
         // Not in `said`: a job starting or ending is no reason of its own to report.
         body["workflows"]["running"] = json!(self.workflows.here());
         for k in ["claude_signed_in", "setup"] {
@@ -9042,7 +9114,7 @@ impl Runner {
             }
             stopped.push(s.agent.login.clone());
         }
-        eprintln!(
+        crate::warn!(
             "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
              folders are still under {}. To add it again, make a new code under Settings › \
              Runners; to take githost-runner off, run {}.",
@@ -9240,9 +9312,11 @@ impl Runner {
         self.machine_is("Available");
         // Said before anyone starts an agent here, not only when one can't.
         if let Err(w) = self.check_claude() {
-            eprintln!("githost-runner: {w}");
+            crate::warn!("githost-runner: {w}");
             record(&self.home, json!({ "warning": w }));
-            self.conditions.lock().unwrap().push(homeless(&w));
+            let w = homeless(&w);
+            self.conditions.lock().unwrap().push(w.clone());
+            *self.claude_wanting.lock().unwrap() = Some(w);
         }
         self.tick();
         let me = self.clone();
@@ -9392,6 +9466,11 @@ impl Runner {
                     }
                     Given::Unheard => unheard = true,
                 }
+            }
+            // An agent started now would find nobody signed in. githost keeps the job meanwhile.
+            if self.signing_in() {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
             }
             // Going to sleep: nothing more is taken. What was already on its way is kept for when it rises, or,
             // with this container gone, offered again by githost to the next.
