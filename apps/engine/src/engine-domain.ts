@@ -2549,8 +2549,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       idleMs: engineIdleMs(this.env),
       healthy: async () =>
         (await c.getTcpPort(PORT).fetch("http://engine/health")).ok,
-      // A fixed number of asks, further apart each time, so the subrequests are bounded whatever
-      // the start takes.
+      // A fixed number of asks, so the subrequests are bounded whatever the start takes.
       waitsMs: HEALTH_WAITS_MS,
     };
   }
