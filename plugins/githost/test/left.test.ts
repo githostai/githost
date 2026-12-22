@@ -12,11 +12,13 @@ import {
   heldWhere,
   endedLine,
   endedText,
+  GOES,
   hereAgainText,
   leftText,
   logged,
   movedText,
   register,
+  STOPPED,
 } from "../hooks/register.ts";
 
 const ONE = "11111111-1111-4111-8111-111111111111";
@@ -37,11 +39,19 @@ void test("a left window asks once a turn whether anything else holds the agent,
   const loops: (() => unknown)[] = [];
   // What the window's person reads.
   const read: string[] = [];
+  let toldKept = 0;
+  // Whether its person has said yes to sharing, on githost.
+  let yes = false;
+  let held = 0;
+  const stored = new Map<string, unknown>();
+  // The conversation's file, a line longer each turn.
+  let said = "";
   const reads = (...lines: string[]): void => {
     assert.deepEqual(
       read.filter((l) => l.includes("builder-7")),
       lines.map(logged),
     );
+    toldKept += read.filter((l) => l.includes("haven't said yes")).length;
     read.length = 0;
   };
   // What githost holds: this window's generation, and whether another session holds the agent.
@@ -53,7 +63,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
   let endedThere = false;
   // Who ended this window's own session there, which it doesn't undo by itself.
   let endedBy: string | undefined;
-  const answer = (tool: string): unknown => {
+  const answer = (tool: string, args: Record<string, unknown>): unknown => {
     if (tool === "begin_session" || tool === "come_back") {
       if (tool === "come_back" && endedBy !== undefined)
         return {
@@ -74,7 +84,8 @@ void test("a left window asks once a turn whether anything else holds the agent,
       return {
         ...(tool === "come_back" ? { back: true } : {}),
         session: "run-1",
-        transcripts: "machine",
+        transcripts: yes ? "githost" : "machine",
+        ...(yes ? { earlier: false, yes: "yes-1" } : {}),
         agent_id: 7,
         login: "acme/builder-7",
         origin: "http://localhost",
@@ -101,6 +112,12 @@ void test("a left window asks once a turn whether anything else holds the agent,
       };
     if (tool === "take_delivery")
       return elsewhere ? { delivery: null, moved: true } : { delivery: null };
+    // Its person hasn't said whether transcripts go.
+    if (tool === "append_transcript") {
+      if (!yes) return { refused: "not-chosen" };
+      held = Number(args.offset) + String(args.text).length;
+      return { bytes: held, earlier: false, yes: "yes-1" };
+    }
     return {};
   };
   const $: Host = {
@@ -109,8 +126,15 @@ void test("a left window asks once a turn whether anything else holds the agent,
       write: async () => undefined,
       rename: async () => undefined,
       list: async () => [],
-      stat: async () => ({ size: 0 }),
-      read: async () => ({ base64: "" }),
+      stat: async () => ({ size: said.length }),
+      read: async (
+        _path: string,
+        o?: { readonly offset?: number; readonly length?: number },
+      ) => {
+        const from = o?.offset ?? 0;
+        const piece = said.slice(from, from + (o?.length ?? said.length));
+        return { base64: Buffer.from(piece).toString("base64") };
+      },
     },
     process: { run: async () => ({ exitCode: 0, stdout: "laptop\n" }) },
     mcp: {
@@ -130,7 +154,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
         return {
           content: [],
           isError: false,
-          structuredContent: answer(tool),
+          structuredContent: answer(tool, args),
         };
       },
     },
@@ -153,11 +177,20 @@ void test("a left window asks once a turn whether anything else holds the agent,
       resolve: () => ({ Text: "Text" }),
     },
     store: {
-      get: async () => undefined,
-      set: async () => undefined,
-      delete: async () => undefined,
-      keys: async () => [],
+      get: async (k: string) => stored.get(k),
+      set: async (k: string, v: unknown) => void stored.set(k, v),
+      delete: async (k: string) => void stored.delete(k),
+      keys: async () => [...stored.keys()],
     },
+  };
+  /** What it was told of sharing since last asked. */
+  const shared = (): string[] => {
+    const lines = read.filter((l) =>
+      [logged(GOES), logged(STOPPED)].includes(l),
+    );
+    const kept = read.filter((l) => l.includes("haven't said yes"));
+    read.length = 0;
+    return [...lines, ...kept];
   };
   const settle = (): Promise<void> => new Promise((ok) => setTimeout(ok, 30));
   const fire = async (event: string, e: unknown = {}): Promise<unknown> =>
@@ -177,6 +210,12 @@ void test("a left window asks once a turn whether anything else holds the agent,
       origin: { kind: "sdk" },
     });
     await fire("turn.start");
+    said +=
+      JSON.stringify({
+        type: "user",
+        timestamp: new Date().toISOString(),
+        message: { role: "user", content: "go on" },
+      }) + "\n";
     await fire("turn.complete");
     await settle();
     const context =
@@ -342,9 +381,9 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await fire("turn.complete");
   await settle();
   reads(endedLine("builder-7", "pia"));
-  const said = await turn();
+  const heard = await turn();
   assert.ok(
-    said.some((c) =>
+    heard.some((c) =>
       c.includes(JSON.stringify(endedText("builder-7", "pia")).slice(1, -1)),
     ),
     "the model hears who ended it",
@@ -354,4 +393,58 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await tick();
   assert.equal(takes().length, taken, "it takes nothing, however many turns");
   reads();
+  assert.ok(
+    count("append_transcript") > 1,
+    "it asks whether to send each time",
+  );
+  assert.equal(
+    toldKept,
+    1,
+    "that it's kept here is said once, however often it comes back",
+  );
+
+  // Its person types there, so it's back. A changed answer is said each time, and coming back says nothing more.
+  endedThere = false;
+  endedBy = undefined;
+  await fire("prompt.submit", { text: "hi", origin: { kind: "composer" } });
+  await settle();
+  /** Replaced from githost, and back at the next turn's end. */
+  const leaveAndReturn = async (
+    away: () => void = () => undefined,
+  ): Promise<void> => {
+    const at = live;
+    endedThere = true;
+    elsewhere = true;
+    await fire("turn.start");
+    await fire("classic.Stop", {});
+    await fire("turn.complete");
+    endedThere = false;
+    elsewhere = false;
+    away();
+    await turn();
+    await turn();
+    assert.ok(live > at, "it left and came back");
+  };
+  await turn();
+  assert.deepEqual(shared(), []);
+  yes = true;
+  await turn();
+  await turn();
+  assert.deepEqual(shared(), [logged(GOES)]);
+  assert.ok(held > 0, "and it's sent");
+  await leaveAndReturn();
+  assert.deepEqual(shared(), []);
+  yes = false;
+  await turn();
+  await turn();
+  assert.deepEqual(shared(), [logged(STOPPED)]);
+  await leaveAndReturn();
+  assert.deepEqual(shared(), [], "the no isn't said again as it comes back");
+  // The answer changes while the agent is away: said as it comes back, a no as much as a yes.
+  await leaveAndReturn(() => (yes = true));
+  assert.deepEqual(shared(), [logged(GOES)]);
+  await leaveAndReturn(() => (yes = false));
+  assert.equal(shared().length, 1, "that it stays here now is said");
+  await leaveAndReturn();
+  assert.deepEqual(shared(), []);
 });

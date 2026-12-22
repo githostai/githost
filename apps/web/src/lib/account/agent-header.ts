@@ -318,7 +318,8 @@ export function headerOf(
     stateKnown:
       sessions !== null || gone || halt !== null || personLeft || unavailable,
     mayRevoke: !isSelf && !gone && may.revoke,
-    mayRetire: !isSelf && !gone && may.retire,
+    // Revoked too: retiring it is how its person gets what it left without letting it run again (githost#846).
+    mayRetire: !isSelf && !retired && may.retire,
     // Said to those who may revoke it: to the rest, it's revoked.
     personRevoked: a.personRevoked && may.revoke,
     // Revoked and not retired: Restore… for its person, an owner of its organization or a site

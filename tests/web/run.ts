@@ -6336,10 +6336,15 @@ jobs:
         "three pushes in a row are one line, up to the last",
       );
       expect(
-        /href="[^"]*\/compare\?base=[0-9a-f]{40}&amp;head=[0-9a-f]{40}"[^>]*>Compare</.test(
+        /href="[^"]*\/compare\?pull=\d+&amp;onto=main&amp;base=[0-9a-f]{40}&amp;head=[0-9a-f]{40}"[^>]*>Compare</.test(
           page.html,
         ),
-        "the line compares the head before the first push with the last",
+        "the line compares the head before the first push with the last, as this pull request's",
+      );
+      expect(
+        page.html.includes(`onto=main&amp;base=${last}&amp;head=`) &&
+          page.html.includes(">See what changed<"),
+        "the force push compares what it replaced with what it left",
       );
       await audit(at, page.html);
     },
@@ -14466,6 +14471,20 @@ jobs:
           (await b.get(minute)).html.includes("Only the ones that nest."),
         `${minute}: ${told.status} ${told.location}`,
       );
+      // Who can read it there goes by the repository as it is now, not as it was when it started.
+      const open = "ada/valley-birds is public, so anyone can read it there.";
+      const birds = "/ada/valley-birds/settings";
+      for (const now of ["public", "private"]) {
+        const turned = await b.post(birds, { action: "visibility" });
+        const says = (await b.get(minute)).html;
+        expect(
+          turned.status === 303 &&
+            says.includes(open) === (now === "public") &&
+            says.includes("for everyone who can read ada/valley-birds.") ===
+              (now === "private"),
+          `${minute}, ${now}: ${turned.status}, or it doesn't say who can read it`,
+        );
+      }
       await b.post("/agents/ada/birds-lead", {
         action: "suspend",
         why: "a web check",

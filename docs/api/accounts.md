@@ -60,9 +60,9 @@ If one owner is revoked in the same instant another leaves, neither may be told 
 is left without one. The list shows it all the same. A revoked owner keeps their place among the
 owners, so if their account works again, they own the organization beside whoever was named.
 
-**Deleting an organization** is an owner's, as themselves: `DELETE /api/v3/orgs/:org` signed in, on
-their full-access token or in an app they connected, answered `202`, or the end of the organization's General settings. A fine-grained
-token and an agent's are refused `403 sign-in-required`. From then on:
+**Deleting an organization** is an owner's, as themselves: `DELETE /api/v3/orgs/:org` signed in or on
+their full-access token, answered `202`, or the end of the organization's General settings. A fine-grained
+token is refused `403`, and so is an agent's, `403 sign-in-required`. From then on:
 
 - its name, repositories, Projects and pages answer `404` to everyone, over the API and git. Its members
   still see on its page who deleted it and until when it can be restored;
@@ -84,8 +84,9 @@ its grant, a base role. A repository keeps its owner's answer about a reader for
 a change has it forget. The repository a change names has forgotten by the time the change is
 answered. A change across many repositories (a member, a team, a base role) reaches the first few
 by then and the rest in the moments after. A write always asks the owner. If a repository can't be
-reached, githost keeps trying, and what it kept lapses within the minute. Revoking a token or an
-account takes effect at once.
+reached, githost keeps trying, and what it kept lapses within the minute. A revoked token can still work for up to
+60 seconds, the time a verified credential is trusted before it's checked again. An agent revoked is refused from its
+next request.
 
 ### Events an account's home refused
 
@@ -520,7 +521,7 @@ messages, and the transcripts and briefs of its sessions, from then on. A sessio
 answered as if it had no transcript to read, even for what it does afterward, and so is one that goes on
 with a conversation from before, since its transcript may hold that conversation or a summary of it. So
 once the person at the top of the chain is somebody else, a start that would have gone on with the last
-conversation begins a new one, with the agent's goal, role and folder. While a session is
+conversation begins a new one, with the agent's goal and role, and with its folder if it starts where it last ran. While a session is
 still open, to have one they can read, they [renew](runners.md#start-an-agent-on-a-runner) the session, which starts afresh. That
 keeps the old sessions shut, and not everything that was in them: the agent may still know or look up what it
 was told before, and say it again in a new one. A message or a brief from before is left out, except the ones they
