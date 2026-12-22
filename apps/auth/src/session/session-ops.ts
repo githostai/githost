@@ -51,6 +51,8 @@ import {
   namedByIds,
   repoByName,
 } from "@githost/directory/read";
+import { markAgentStopped } from "@githost/directory/accounts";
+import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import { meetEffort, meetModels } from "@githost/lib/grant";
 import * as Goal from "../goal/goal.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
@@ -733,6 +735,16 @@ function tellWaitsIfChanged(
     { type: "session/waits", waits, at: now },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
   );
+  // Stopped or started again, which is as seldom as a revoke: a comment that mentions it says so too,
+  // from the directory it resolves the name in. What changes as it works (its budget, its computer) doesn't
+  // go there: that would be a write to the one shared database for every agent's sleep.
+  const stoppedNow = waits === "stopped";
+  if (always || stoppedNow !== (row.toldWaits === "stopped"))
+    QueueSql.enqueue(
+      context.sql,
+      { type: "session/stop-mark", stopped: stoppedNow, at: now },
+      { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+    );
 }
 
 /**
@@ -8485,6 +8497,41 @@ async function tellAsleep(
   });
 }
 
+/** session/stop-mark: whether someone has stopped the agent, copied into the directory (githost#200). */
+async function markStopped(
+  context: Account.Context,
+  message: {
+    readonly type: "session/stop-mark";
+    readonly stopped: boolean;
+    readonly at: number;
+    readonly attempt?: number | undefined;
+  },
+): Promise<void> {
+  if (context.entity.type !== "Bot") return;
+  try {
+    await markAgentStopped(
+      { reads: context.directory, expected: DIRECTORY_MIGRATIONS },
+      context.entity.accountId,
+      { stopped: message.stopped, at: message.at },
+    );
+    return;
+  } catch (error) {
+    console.error("session/stop-mark: failed", error);
+  }
+  const attempt = message.attempt ?? 0;
+  const now = Date.now();
+  context.storage.transactionSync(() => {
+    QueueSql.enqueue(
+      context.sql,
+      { ...message, attempt: attempt + 1 },
+      {
+        priority: Queue.PRIORITY_FOREGROUND,
+        scheduled: now + Session.listedRetryMs(attempt),
+      },
+    );
+  });
+}
+
 /** session/waits: tell the agent's Inbox why a message to it would wait now (githost#200). */
 async function tellWaits(
   context: Account.Context,
@@ -8932,6 +8979,7 @@ export {
   tellLine,
   tellAsleep,
   tellWaits,
+  markStopped,
   retellStanding,
   tellStop,
   tellCut,
