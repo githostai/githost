@@ -242,6 +242,8 @@ async function world(): Promise<World> {
                   : [],
                 hooks: false,
                 countsAs: null,
+                named: false,
+                blocked: false,
                 cappedBy: null,
                 version: w.versions.get(q.accountId) ?? null,
                 ended: false,

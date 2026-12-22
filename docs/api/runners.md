@@ -369,7 +369,7 @@ The answer says where it went: `place` is `githost` in githost's own container, 
 when its computer can't run it yet, or what stops every agent from starting there, as its `githost-runner` last reported it
 (`cannot_start`): `claude-missing`, `not-trusted` or `signing-in`. Its computer's queue holds the start then, still handing
 over stops and retires, and lets it go as soon as a report no longer says so. Otherwise it's null. In a person's codespace it's `full`, `sign-in` while nobody is signed
-in to Claude there, `not-standing-by` where the person has stopped agents, or `stopped` where they stopped the codespace. A session on githost because its computer couldn't take
+in to Claude there, `not-standing-by` where the person has stopped agents, `stopped` where they stopped the codespace, or `limit` where it's asleep and a [limit for the month](billing.md#get-apiv3usermachine-time-put-limit_usd) on their cloud machines keeps it from starting. A session on githost because its computer couldn't take
 it has `overflowed`: `offline`, `full`, `claude-missing` or `not-trusted`. So does one on another computer than its conversation's, which was
 offline: `overflowed` is `offline`, and it begins a new conversation. One back on githost because the computer it
 ran on was removed, with none left and nobody having chosen where it runs (or only that computer), has `overflowed` `removed`, and whoever
@@ -1302,7 +1302,8 @@ started, funded, or opened again on its machine.
 - **`starting`** says its session is on its way up, so it reads what's waiting as it starts.
   **`halted`** says someone stopped it, so it stays `stopped` until it's started again.
 - **`held`:** what its start waits on its person for, to whoever may read its sessions: `person`, `on` (`codespace`
-  or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `stopped`; `offline`).
+  or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
+  for the month on its person's cloud machines keeps it from starting; `stopped`; `offline`).
   `machine` names it to that person alone. Null when nothing holds it.
 - **`read`:** with `&issue=<n>`, whether the agent has read its newest assignment to that issue or pull
   request: `{"at": "2026-12-21T18:40:00Z", "session": "…"}`, `at` null while it hasn't. Null when the agent

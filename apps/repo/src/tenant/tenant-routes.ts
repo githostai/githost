@@ -1030,7 +1030,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Who holds a role on a repository, by login, with each source (?repoId=&affiliation=all|direct|outside&after=&limit=): any reader but a public-only one (403), trimmed to direct grants and the owner outside the org.",
-    rows: { read: 80, written: 0 },
+    // 2,808 for a page of agents, 6,342 where its window of PEOPLE_WINDOW logins is full.
+    rows: { read: 8_000, written: 0 },
   },
   {
     aspect: "reach",
@@ -1038,7 +1039,8 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/reach/people/by-role",
     accepts: [principal],
     subrequests: 1,
-    rows: { read: 15_000, written: 0 },
+    // 16,279 with ROLE_WINDOW agents.
+    rows: { read: 20_000, written: 0 },
     summary:
       "Members' groups (?repoId=&role=admin|maintain|write|triage|read|none&after=&limit=): highest role first, people before agents, each by login; without role, each group's first 20 and a cursor for the rest. Reads one window of 500 people in that order (about 30 rows each: their sources, grant and chain), so a group may be short with `next`. Who may ask, as /reach/people.",
   },

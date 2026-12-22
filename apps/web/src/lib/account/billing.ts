@@ -17,7 +17,7 @@ import * as Tenant from "@githost/repo/tenant";
 import type { BillingView } from "../api";
 import type { BILLING_ACTIONS, PlanJson } from "../billing";
 import { formText } from "../form";
-import { usdExact } from "../money";
+import { usdDown, usdExact } from "../money";
 import type { Services } from "../services/request";
 import { dollars } from "./start";
 
@@ -103,7 +103,7 @@ const MAX_LIMIT_USD = 1_000_000;
 
 /**
  * MachineTime's form: the limit the account's own people set, in dollars, empty for none (1 call). What
- * the page says of it: `done`, or `failed` for a sum it can't read or a person who may not.
+ * the page says of it: `done`, with what's used where that's near it or past it, or `failed` for a sum it can't read or a person who may not.
  */
 export async function setMachineLimit(
   s: Services,
@@ -117,8 +117,9 @@ export async function setMachineLimit(
       failed:
         "A monthly limit is dollars and cents, such as 50 or 12.50, at most $1,000,000. Nothing changed.",
     };
+  let used: number;
   try {
-    await s.withSeal(async (on) => {
+    const month = await s.withSeal(async (on) => {
       s.budget.spend("tenant machine limit");
       return Tenant.setOwnMachineLimit(
         await tenantAccess(s, on),
@@ -126,6 +127,7 @@ export async function setMachineLimit(
         { limitMicros: usd === null ? null : Math.round(usd * 1e6) },
       );
     });
+    used = month.usedMicros / 1e6;
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return { failed: `${e.message}.` };
@@ -134,7 +136,7 @@ export async function setMachineLimit(
     done:
       usd === null
         ? "The monthly limit is removed."
-        : `The monthly limit is ${usdExact(usd)}.`,
+        : `The monthly limit is ${usdExact(usd)}.${used > 0 && used >= usd * 0.8 ? ` ${usdDown(used)} is used already this month.` : ""}`,
   };
 }
 

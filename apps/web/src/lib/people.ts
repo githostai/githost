@@ -29,6 +29,8 @@ export interface Person {
   role: ExactRole | null;
   /** For an agent: who above it holds less here, and so caps its role. */
   cappedBy?: string | undefined;
+  /** An agent that has retired, and keeps its role until its work is saved. */
+  saving?: boolean | undefined;
   /** For an agent: the login of the person or agent that made it. */
   maker?: string | undefined;
   /** Highest role first. */
