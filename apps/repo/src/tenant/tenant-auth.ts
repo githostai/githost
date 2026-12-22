@@ -161,11 +161,12 @@ function isInside(access: Tenant.ContextAccess, p: ClaimsPrincipal): boolean {
     ReachSql.selectMember(sql, id) !== undefined;
   if (p.kind !== "agent") return member(p.id);
   if (reposWithin(p) !== null) return false;
-  const madeMember = [p.id, ...p.chain].some((id) => isAgentId(id) && member(id));
+  const madeMember = [p.id, ...p.chain].some(
+    (id) => isAgentId(id) && member(id),
+  );
   if (p.owner === t.tenantId)
     return (
-      madeMember ||
-      refusalWithin(access, p, null, "metadata", "read") === null
+      madeMember || refusalWithin(access, p, null, "metadata", "read") === null
     );
   return madeMember && peopleOf(p).every(member);
 }
@@ -206,6 +207,14 @@ function membersOnly(
     `${access.context.env.PUBLIC_ORIGIN}/orgs/${encodeURIComponent(org)}/people`
   );
 }
+
+/**
+ * Whether a refusal may say what it takes to someone who can't do it: whoever is inside, and an agent that hears
+ * why it's outside (membersOnly). What only an owner may do says so to it at once: being made a member first
+ * wouldn't help. Anyone else gets a stranger's 404.
+ */
+const mayKnow = (access: Tenant.ContextAccess, p: ClaimsPrincipal): boolean =>
+  isInside(access, p) || membersOnly(access, p) !== null;
 
 /** The refusal of someone who isn't inside: a stranger's 404, or why, where membersOnly may say it. */
 function refuseOutside(
@@ -355,7 +364,7 @@ function requireOwner(
     else requireWithin(access, p, null, "administration", "read");
     return p;
   }
-  if (!isInside(access, p)) return refuseOutside(access, p);
+  if (!mayKnow(access, p)) return notFound();
   return forbidden("Only an owner may do this");
 }
 
@@ -420,7 +429,7 @@ function requireTeamManager(
     requireFullCredential(p);
     return "maintainer";
   }
-  if (!isInside(access, p)) return refuseOutside(access, p);
+  if (!mayKnow(access, p)) return notFound();
   return forbidden("Only an owner or a maintainer of this team may do this");
 }
 

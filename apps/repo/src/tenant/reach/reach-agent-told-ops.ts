@@ -308,6 +308,18 @@ function covers(through: Through): string {
   );
 }
 
+/** Who did it, as a line carries them: a person, or an agent with its owner; null for githost's own doing. */
+function actorOf(sql: SqlStorage, by: number | null): Inbox.Delivery["actor"] {
+  if (by === null) return null;
+  return isAgentId(by)
+    ? {
+        accountId: by,
+        kind: "Bot",
+        ownerId: DirectorySql.selectAccount(sql, by)?.ownerId ?? null,
+      }
+    : { accountId: by, kind: "User", ownerId: null };
+}
+
 /** Each line to send, and to whom: none once the repository or the agent isn't known here. */
 function deliveriesOf(
   context: Tenant.Kept,
@@ -366,16 +378,7 @@ function deliveriesOf(
     subject: { type: "AccountNotice", title, url },
     reason: "account",
     involved: null,
-    actor:
-      m.by === null
-        ? null
-        : {
-            accountId: m.by,
-            kind: isAgentId(m.by) ? "Bot" : "User",
-            ownerId: isAgentId(m.by)
-              ? (DirectorySql.selectAccount(sql, m.by)?.ownerId ?? null)
-              : null,
-          },
+    actor: actorOf(sql, m.by),
     retiredMentionId: null,
     watch: null,
     state: null,
@@ -514,10 +517,7 @@ async function tellMember(
         },
         reason: "account",
         involved: null,
-        actor:
-          m.by === null
-            ? null
-            : { accountId: m.by, kind: "User", ownerId: null },
+        actor: actorOf(sql, m.by),
         retiredMentionId: null,
         watch: null,
         state: null,

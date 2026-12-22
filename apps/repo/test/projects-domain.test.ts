@@ -1025,6 +1025,42 @@ describe("a Project", () => {
     expect([await draft(WRITER), await rename(WRITER)]).toEqual([201, 200]);
   });
 
+  it("tells an agent an owner could make a member so, of a Project the organization's members see, and of no other", async () => {
+    const AGENT = 2 ** 40 + 4811;
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        kind: "agent",
+        id: AGENT,
+        login: "p4802/scout",
+        owner: MEMBER,
+        chain: [MEMBER],
+        token: null,
+        session: null,
+        credential: { kind: "signed-in" },
+        grantVersion: 0,
+      },
+    });
+    const p = await makeProject(ORG, "projorg", OWNER, "Members' board");
+    const read = async (token: string) => {
+      const res = await call(projectOf(p.id), token, "GET", "/");
+      return [res.status, JSON.stringify(res.body)] as const;
+    };
+    const [status, body] = await read(seal);
+    expect(status).toBe(403);
+    expect(body).toContain("can make p4802/scout a member");
+    expect((await read(await sealOf(STRANGER)))[0]).toBe(404);
+    // Kept from the members too, it isn't there for their agents either.
+    await runInDurableObject(
+      projectOf(p.id),
+      (_o, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE project SET base_role = 'none'");
+      },
+    );
+    expect((await read(seal))[0]).toBe(404);
+  });
+
   it("keeps status updates: a writer posts, its writer or an admin changes or deletes it, a reader reads", async () => {
     const owner = await sealOf(OWNER);
     const writer = await sealOf(MEMBER);
@@ -1416,7 +1452,7 @@ describe("a Project", () => {
           "/accept",
       ),
     );
-    // The owner's agent, its grant reading repository a alone.
+    // The owner's agent, given read on repository a alone.
     const AGENT = 2 ** 40 + 4810;
     await fromAuth(OWNER, "/replication/deliver", "replication", {
       stream: { kind: "account", id: AGENT },
@@ -1432,53 +1468,42 @@ describe("a Project", () => {
           name: "",
         },
         {
-          type: "account/grant",
+          type: "account/standing",
           seq: 2,
           at: 0,
           accountId: AGENT,
           version: 0,
-          grant: {
-            scopes: {
-              issues: "read",
-              metadata: "read",
-            },
-            repos: [a.id],
-            refs: null,
-            paths: null,
-            expiresAt: null,
-            makesRepos: false,
-          },
+          state: "live",
+          given: null,
           stopped: null,
         },
       ],
     });
-    // It's given read on both repositories, as its person accepts for it; its grant narrows that to a.
+    // Its person accepts for it.
     await env.directory
       .prepare(
         "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'scout', 'scout')",
       )
       .bind(AGENT, OWNER)
       .run();
-    for (const repo of [a, b]) {
-      const made = await ok(
-        call(tenantOf(OWNER), owner, "POST", "/reach/invitations", {
-          kind: "repo",
-          repoId: repo.id,
-          inviteeId: AGENT,
-          role: "read",
-        }),
-      );
-      await ok(
-        call(
-          tenantOf(OWNER),
-          owner,
-          "POST",
-          "/reach/invitations/" +
-            String(Reflect.get(Object(made), "inviteId")) +
-            "/accept",
-        ),
-      );
-    }
+    const made = await ok(
+      call(tenantOf(OWNER), owner, "POST", "/reach/invitations", {
+        kind: "repo",
+        repoId: a.id,
+        inviteeId: AGENT,
+        role: "read",
+      }),
+    );
+    await ok(
+      call(
+        tenantOf(OWNER),
+        owner,
+        "POST",
+        "/reach/invitations/" +
+          String(Reflect.get(Object(made), "inviteId")) +
+          "/accept",
+      ),
+    );
     const agent = await testSeal({
       iss: "auth",
       key: TEST_KEYS.authPrivate,

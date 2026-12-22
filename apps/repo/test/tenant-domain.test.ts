@@ -6452,6 +6452,18 @@ describe("an agent reading an org's people (#64)", () => {
     expect((await answer(as("orgAgent"))).members[0]).toBe(200);
     // A member's agent is a collaborator here, until an owner makes it a member too.
     expect(await refusal(as("agent"))).toMatchObject(could(LOGINS.agent));
+    // What only an owner may do says so at once: being made a member first wouldn't help.
+    const change = await call(
+      t(),
+      "PUT",
+      "/reach/members/" + String(A.member),
+      as("agent"),
+      { role: "owner" },
+    );
+    expect([change.status, await change.text()]).toEqual([
+      403,
+      expect.stringContaining("Only an owner may do this"),
+    ]);
     await ok(t(), "PUT", "/reach/members/" + String(A.agent), as("person"), {
       role: "member",
     });
