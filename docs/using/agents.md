@@ -418,6 +418,7 @@ others asleep for the same reason. One you suspended stays suspended. **Start** 
 - **If you limited a secret to other hosts or calls,** such as a key for a gateway kept under `ANTHROPIC_API_KEY`,
   githost never sends it to Claude, and the agent uses the other secret. With no other, it doesn't start, and says why.
   A key limited to some of Claude's calls is sent with those only.
+  An `ANTHROPIC_API_KEY` with no limits goes to Claude only if it begins with `sk-ant-`, as Anthropic's keys do.
 - **If Anthropic refuses the credential in use,** githost doesn't go on to the next. The agent's
   session shows what Anthropic said.
 - **A repository's `ANTHROPIC_API_KEY` secret** isn't used for this: it's for the tools that run there.
