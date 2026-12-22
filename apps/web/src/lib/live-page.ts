@@ -32,11 +32,11 @@ export const refusedMs = (retryAfter: string | null): number => {
   return Number.isFinite(told) ? Math.max(REFUSED_MS, told * 1000) : REFUSED_MS;
 };
 
-/** What a page says while it isn't kept up to date; `until` where it was told when it may ask again. */
-export const notLive = (until: string | undefined): string =>
+/** What a page says while it isn't kept up to date; `until` (ms) where it was told when it may ask again. */
+export const notLive = (until: number | undefined): string =>
   until === undefined
     ? "This page isn't live just now: githost didn't answer it. It tries again by itself."
-    : `This page isn't live just now: your account has opened as many pages as it may in an hour, and open pages count. It goes on by itself at ${until}.`;
+    : `This page isn't live just now: your account has opened as many pages as it may in an hour, and open pages count. It goes on by itself at ${new Date(until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`;
 
 /** What a page says of how things stand, by which one that has moved is told from one that hasn't: never its times. */
 export const standing = (page: Element): string =>

@@ -70,16 +70,7 @@ export function keepAsking(saying: (state: string) => string): void {
       if (moving === null) {
         wait = refusedMs(res.headers.get("retry-after"));
         if (res.status === 429) until = Date.now() + wait;
-        sayNotLive(
-          notLive(
-            res.status === 429
-              ? new Date(until).toLocaleTimeString(undefined, {
-                  hour: "numeric",
-                  minute: "2-digit",
-                })
-              : undefined,
-          ),
-        );
+        sayNotLive(notLive(res.status === 429 ? until : undefined));
       } else {
         sayNotLive(undefined);
         if (standing(page) !== stood) moved = Date.now();
@@ -119,8 +110,15 @@ export function keepAsking(saying: (state: string) => string): void {
     )
       askIn(LIVE_MS);
   };
-  for (const on of ["pointerdown", "keydown"])
-    document.addEventListener(on, touched, { capture: true, passive: true });
+  document.addEventListener("pointerdown", touched, { capture: true });
+  // Enter, not every key: somebody typing all afternoon would keep it asking at its quickest.
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Enter") touched();
+    },
+    { capture: true },
+  );
   document.addEventListener("visibilitychange", () => {
     if (document.hidden || !page.hasAttribute("data-live")) return;
     moved = Date.now();
