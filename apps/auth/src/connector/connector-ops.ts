@@ -5,11 +5,12 @@
 // be used once more within REFRESH_GRACE_MS (a client whose answer was lost), which ends the pair the
 // first use made; any other reuse revokes the grant. Secrets are minted and hashed before each
 // transaction, so every rule runs in one transactionSync and two uses can't both see a token unused.
-import type * as Audit from "@githost/lib/audit";
+import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Service from "../service/service.ts";
@@ -125,17 +126,20 @@ function requirePerson(context: Account.Context): void {
 }
 
 /**
- * Whether the token that approved a connection has ended. Its seal outlasts its revoke by up to a minute
- * and a code lives another, and a connection made then would come after the revoke it should be found by.
+ * Whether what something is made with has ended by `now`: this account's token, or connection, `id`. Its seal
+ * outlasts its revoke by up to a minute and a code lives another, and what's made then would come after the
+ * revoke it should be found by. One that isn't here ended long ago.
  */
-function approverEnded(
+function makerEnded(
   context: Account.Context,
-  tokenId: string | null,
+  id: string,
   now: number,
 ): boolean {
-  if (tokenId === null) return false;
   const { accountId } = context.entity;
-  return CredentialSql.isEnded(context.sql, { accountId, tokenId }, now);
+  const token = CredentialSql.select(context.sql, { accountId, tokenId: id });
+  if (token !== undefined) return !Credential.isLive(token, now);
+  const grant = ConnectorSql.selectGrant(context.sql, id);
+  return grant === undefined || !stands(grant, now);
 }
 
 /**
@@ -157,7 +161,7 @@ async function issueCode(
       message: "A stand-in connects no apps: use its token",
     });
   const maker = AuditActs.makerOf(actor);
-  if (approverEnded(context, maker.madeWithId, now))
+  if (maker.madeWithId !== null && makerEnded(context, maker.madeWithId, now))
     throw new HttpError({
       status: 401,
       type: "bad_credentials",
@@ -264,6 +268,19 @@ function keepPair(
 
 type Outcome = Connector.Tokens | HttpError;
 
+/** End connection `id` as nobody's press, because of `why`; false when it was already ended. */
+const endFollowing = (
+  context: Account.Context,
+  id: string,
+  why: Audit.Why,
+  now: number,
+): boolean =>
+  CredentialOps.endConnection(context, id, {
+    actor: Audit.NOBODY,
+    now,
+    from: { act: null, why },
+  });
+
 /** A code for the first pair (see the header). */
 function exchangeCode(
   context: Account.Context,
@@ -281,9 +298,7 @@ function exchangeCode(
   if (code === undefined) return refused("invalid_grant", "unknown code");
   if (code.grantId !== null) {
     const { grantId } = code;
-    AuditActs.following(context, now, "credential-reused", () =>
-      ConnectorSql.revokeGrant(sql, grantId, now),
-    );
+    endFollowing(context, grantId, "credential-reused", now);
     return refused("invalid_grant", "code already used; its grant is revoked");
   }
   if (now >= code.expiresAt) return refused("invalid_grant", "code expired");
@@ -306,7 +321,7 @@ function exchangeCode(
         String(MAX_CONNECTIONS) +
         " connections; revoke one in Settings → Connections",
     );
-  if (approverEnded(context, code.madeWithId, now))
+  if (code.madeWithId !== null && makerEnded(context, code.madeWithId, now))
     return refused("invalid_grant", "the token that approved it has ended");
   // The person's, on what they approved it with: the app only brings their code back.
   const self = AuditActs.selfActor(context.entity);
@@ -364,9 +379,7 @@ function refresh(
       !ConnectorSql.pairRotated(sql, token.successor) &&
       now - token.rotatedAt < REFRESH_GRACE_MS;
     if (!retry || token.successor === null) {
-      AuditActs.following(context, now, "credential-reused", () =>
-        ConnectorSql.revokeGrant(sql, grant.id, now),
-      );
+      endFollowing(context, grant.id, "credential-reused", now);
       return refused(
         "invalid_grant",
         "refresh token reused; the connection is revoked",
@@ -397,7 +410,13 @@ function refresh(
 function prune(context: Account.Context, now: number): boolean {
   const { sql } = context;
   let left = PRUNE_TOKENS;
-  const ended = ConnectorSql.selectEnded(sql, now, now - IDLE_MS, PRUNE_GRANTS);
+  const ended = ConnectorSql.selectEnded(
+    sql,
+    context.entity.accountId,
+    now,
+    now - IDLE_MS,
+    PRUNE_GRANTS,
+  );
   for (const id of ended) {
     left -= ConnectorSql.deleteTokensOf(sql, id, left);
     // Its tokens may not all be gone: the next step finishes them, then it.
@@ -537,9 +556,10 @@ function grants(context: Account.Context, now: number): Connector.Grants {
 
 /** DELETE /connector/grants/:id: end a connection and its tokens; 404 when it doesn't stand. */
 function revoke(access: Account.ContextAccess, id: string, now: number): void {
-  const ended = AuditActs.byCaller(access, now, () =>
-    ConnectorSql.revokeGrant(access.context.sql, id, now),
-  );
+  const ended = CredentialOps.endConnection(access.context, id, {
+    actor: AuditActs.actorOf(access),
+    now,
+  });
   if (!ended)
     throw new HttpError({
       status: 404,
@@ -583,9 +603,7 @@ async function giveBack(
         type: "invalid_client",
         message: "the token was issued to another client",
       });
-    AuditActs.following(context, now, "app-gave-back", () =>
-      ConnectorSql.revokeGrant(sql, grant.id, now),
-    );
+    endFollowing(context, grant.id, "app-gave-back", now);
     return undefined;
   });
   if (refusal !== undefined) throw refusal;
@@ -602,10 +620,12 @@ export {
   PRUNE_TOKENS,
   REFRESH_GRACE_MS,
   SCOPES,
+  endFollowing,
   exchange,
   giveBack,
   grants,
   issueCode,
+  makerEnded,
   mcpResource,
   namesMcp,
   parseCodeBody,
