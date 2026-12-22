@@ -435,16 +435,7 @@ interface LastRan {
   readonly onGithost: boolean | null;
 }
 
-/**
- * LastRan as one object sends it to another. The release before (49) reads `place` alone, with "codespace" for
- * githost's container, and works it out where that's null. It goes once none of that release can be running.
- */
-const sentRan = (
-  runner: string,
-  onGithost: boolean | null,
-): LastRan & { readonly place: null } => ({ runner, onGithost, place: null });
-
-/** LastRan as an object sent it, of this release or the one before; undefined for neither. */
+/** LastRan as another object sent it; undefined for anything else. */
 function ranFrom(value: unknown): LastRan | undefined {
   if (typeof value !== "object" || value === null || !("runner" in value))
     return undefined;
@@ -452,9 +443,6 @@ function ranFrom(value: unknown): LastRan | undefined {
   if (typeof runner !== "string") return undefined;
   if ("onGithost" in value && typeof value.onGithost === "boolean")
     return { runner, onGithost: value.onGithost };
-  const place = "place" in value ? value.place : null;
-  if (place === "codespace") return { runner, onGithost: true };
-  if (place === "computer") return { runner, onGithost: false };
   return { runner, onGithost: null };
 }
 
@@ -698,7 +686,6 @@ export {
   fromRunnerRow as fromRow,
   pickedOf,
   ranFrom,
-  sentRan,
   isRunnerKind as isKind,
   isOnline,
   viewOfRunner as viewOf,
