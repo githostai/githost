@@ -35,6 +35,9 @@ const VALUES = {
   WALK_REPO: "walk-repo-" + randomBytes(16).toString("hex"),
   // The engine sends a stand-in for Claude only a key that says it's made up.
   ANTHROPIC_API_KEY: "sk-ant-stand-in-" + randomBytes(30).toString("hex"),
+  // A subscriber's, which has a usage limit that resets.
+  CLAUDE_CODE_OAUTH_TOKEN:
+    "sk-ant-oat01-stand-in-" + randomBytes(30).toString("hex"),
 };
 /** A saved Claude key its owner revokes once it's saved, so the start it was chosen for fails. */
 const REVOKED = "sk-ant-stand-in-revoked-" + randomBytes(16).toString("hex");
@@ -111,6 +114,8 @@ await new Promise<void>((ok) => services.listen(443, "127.0.0.3", ok));
 
 /** Whether REVOKED has been: githost asks Claude about a key as it's saved, and refuses one that doesn't work. */
 let revoked = false;
+/** When the subscription's usage limit resets (seconds since the epoch): until then Claude refuses each message on it. */
+let limitedUntil = 0;
 /** Each call to Claude's API, by the credential it carried. */
 const model: { at: number; path: string; key: string }[] = [];
 const claudeApi = createHttp((req, res) => {
@@ -127,6 +132,27 @@ const claudeApi = createHttp((req, res) => {
     res.writeHead(401, { "content-type": "application/json" });
     res.end(
       '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
+    );
+  } else if (
+    path === "/v1/messages" &&
+    Date.now() < limitedUntil * 1000 &&
+    model.at(-1)?.key.includes(VALUES.CLAUDE_CODE_OAUTH_TOKEN) === true
+  ) {
+    // As Claude's API says a subscriber's weekly limit.
+    res.writeHead(429, {
+      "content-type": "application/json",
+      "x-should-retry": "false",
+      "retry-after": String(limitedUntil - Math.floor(Date.now() / 1000)),
+      "anthropic-ratelimit-unified-status": "rejected",
+      "anthropic-ratelimit-unified-reset": String(limitedUntil),
+      "anthropic-ratelimit-unified-representative-claim": "seven_day",
+      "anthropic-ratelimit-unified-7d-status": "rejected",
+      "anthropic-ratelimit-unified-7d-reset": String(limitedUntil),
+      "anthropic-ratelimit-unified-7d-utilization": "1",
+      "anthropic-ratelimit-unified-overage-status": "rejected",
+    });
+    res.end(
+      '{"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."}}',
     );
   } else if (path === "/v1/models") {
     res.writeHead(200, { "content-type": "application/json" });
@@ -332,7 +358,7 @@ try {
     title: "Walk a secret",
   });
   const agents: { login: string; id: number }[] = [];
-  for (const name of ["chosen", "unchosen", "unlucky"]) {
+  for (const name of ["chosen", "unchosen", "unlucky", "limited"]) {
     const a = await rest("POST", "/user/agents", {
       name,
       grant: {
@@ -348,8 +374,13 @@ try {
       { permission: "push" },
     );
   }
-  const [chosen, unchosen, unlucky] = agents;
-  if (chosen === undefined || unchosen === undefined || unlucky === undefined)
+  const [chosen, unchosen, unlucky, limited] = agents;
+  if (
+    chosen === undefined ||
+    unchosen === undefined ||
+    unlucky === undefined ||
+    limited === undefined
+  )
     throw new Error("no agents");
   const mine = {
     agents: "selected",
@@ -665,6 +696,67 @@ try {
       field(await newest(chosen.login), "state") === "ended",
     );
     await stop(unlucky.login);
+
+    // ---- a usage limit that resets: nobody does anything ----
+    await set("/user/codespaces/secrets", "CLAUDE_CODE_OAUTH_TOKEN", {
+      ...mine,
+      selected_agent_ids: [limited.id],
+    });
+    const subscribed = (from: number): boolean =>
+      model
+        .slice(from)
+        .some(
+          (m) =>
+            m.path === "POST /v1/messages" &&
+            m.key.includes(VALUES.CLAUDE_CODE_OAUTH_TOKEN),
+        );
+    const first = model.length;
+    step(
+      "start_agent, on a subscription",
+      await tool("start_agent", {
+        agent: limited.login,
+        goal,
+        message: "hello",
+      }),
+    );
+    await until("it runs on the subscription", 240, () => subscribed(first));
+    await sleep(20_000);
+    limitedUntil = Math.floor(Date.now() / 1000) + 150;
+    await tool("send", { to: limited.login, text: "hello again" });
+    await until(
+      "its container ends, out of usage",
+      120,
+      () => container() === "",
+    );
+    const held = await newest(limited.login);
+    step("its session, out of usage", {
+      state: field(held, "state"),
+      ending: field(held, "ending"),
+    });
+    check(
+      "out of usage: asleep until the limit resets",
+      field(held, "state") === "asleep",
+    );
+    check(
+      "out of usage: that was before the limit reset",
+      Date.now() < limitedUntil * 1000,
+    );
+    await sleep(Math.max(0, limitedUntil * 1000 - Date.now()));
+    const reset = model.length;
+    if (
+      await until("the limit reset: it goes on by itself", 240, () =>
+        subscribed(reset),
+      )
+    )
+      step(
+        "the limit reset",
+        `its next model call came ${String(Date.now() - limitedUntil * 1000)} ms later`,
+      );
+    check(
+      "the limit reset: in the session it had",
+      field(await newest(limited.login), "id") === field(held, "id"),
+    );
+    await stop(limited.login);
 
     // ---- a start on a key that Claude refuses ----
     revoked = false;
