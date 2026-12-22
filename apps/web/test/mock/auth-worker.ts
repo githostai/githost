@@ -499,6 +499,7 @@ function sessions(
     [`a${String(AGENT + 41)}`]: {
       byId: {
         s41: waiting("s41", {
+          startedBy: 103,
           state: "ended",
           endedAt: at - 3 * 3_600_000,
           endedWhy: "stopped",

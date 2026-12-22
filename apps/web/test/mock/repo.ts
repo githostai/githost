@@ -5927,7 +5927,10 @@ const TENANTS: Record<
     if (
       method === "GET" &&
       url.pathname === "/timeline" &&
-      url.searchParams.get("accountId") === String(2 ** 40 + 40)
+      // And acceptance/tidy's (TIDY).
+      [String(2 ** 40 + 40), String(2 ** 40 + 41)].includes(
+        url.searchParams.get("accountId") ?? "",
+      )
     )
       return json({
         latest: null,
