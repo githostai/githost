@@ -190,7 +190,7 @@ async function resolveAll<const T extends readonly (string | undefined)[]>(
   const named = wants.map((want) =>
     resolveRef(context.sql, context.entity.repoId, want),
   );
-  // Saved work this caller isn't shown is as unknown as a name nothing has.
+  // Saved work this caller isn't shown reads as a name nothing has.
   const hidden = await SavedOps.hidesAny(
     call.access,
     named.flatMap((r) => (r === undefined ? [] : [r.ref])),

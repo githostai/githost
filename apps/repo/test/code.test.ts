@@ -1048,7 +1048,8 @@ describe("RepoService /code", () => {
         action: "branches",
         params: { perPage, ...(q === undefined ? {} : { q }) },
       });
-      return (calls[0]?.params["tips"] as [string, string][]).map(([n]) => n);
+      const sent = calls[0]?.params["tips"] as [string, string][] | undefined;
+      return sent?.map(([n]) => n);
     };
     expect(await tips(owner)).toContain(saved);
     expect(await tips(nobody)).not.toContain(saved);
