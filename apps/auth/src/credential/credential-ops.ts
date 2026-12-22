@@ -32,7 +32,6 @@ import * as AccountClient from "../account/account-client.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as Agents from "../agents/agents.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
-import { upgrading } from "../error-response.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
@@ -1861,22 +1860,18 @@ function parseIssueBody(body: unknown, now: number): Credential.IssueBody {
   }
 }
 
-/**
- * A body's `madeWithId`: a token's id, or null. Absent is null: a body from code that didn't say
- * names no token, which is what null records. 422 when it's anything else.
- */
+/** A body's `madeWithId`: a token's id, or null for none. 422 when it's anything else. */
 function parseMadeWithId(body: unknown): string | null {
   const id: unknown = AccountOps.isRecord(body) ? body["madeWithId"] : null;
-  if (id === undefined || id === null) return null;
+  if (id === null) return null;
   if (typeof id !== "string" || id === "" || id.length > 64)
     throw invalid("madeWithId: a token's id, or null");
   return id;
 }
 
-/** A body's `origin`: {by, at}, or null. 422 when malformed; absent, from older code (upgrading). */
+/** A body's `origin`: {by, at}, or null. 422 when malformed. */
 function parseOrigin(body: unknown): Credential.Origin | null {
   const origin: unknown = AccountOps.isRecord(body) ? body["origin"] : null;
-  if (origin === undefined) throw upgrading();
   if (origin === null) return null;
   if (
     !AccountOps.isRecord(origin) ||
@@ -2073,15 +2068,13 @@ function parseLinkMade(body: unknown): Credential.LinkMadeBody {
     !tokens.every((id) => typeof id === "string")
   )
     throw invalid("tokens: a token's line");
-  // Absent from an auth that didn't say (upgrading).
-  const above: unknown = from ?? [];
   if (
-    !Array.isArray(above) ||
-    above.length > CredentialSql.LINE_MAX ||
-    !above.every((id) => typeof id === "string")
+    !Array.isArray(from) ||
+    from.length > CredentialSql.LINE_MAX ||
+    !from.every((id) => typeof id === "string")
   )
     throw invalid("from: ids");
-  return { madeAt, tokens, from: above.map(String) };
+  return { madeAt, tokens, from };
 }
 
 /**

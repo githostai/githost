@@ -39,6 +39,7 @@ import { READS_FIXTURES as F } from "./fixtures/reads.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import * as OutcomesOps from "../src/tenant/outcomes/outcomes-ops.ts";
+import { PLAIN_FACTS } from "./fixtures/facts.ts";
 
 const LOGINS = { person: "mona", org: "kiosk-co", member: "lisa" } as const;
 type Who = keyof typeof LOGINS;
@@ -339,6 +340,7 @@ describe("the merged reads", () => {
       await deliver(tenantId, { kind: "repo", id: repoId }, [
         {
           type: "repo/facts",
+          ...PLAIN_FACTS,
           seq: 2,
           at: updatedAt,
           repoId,
@@ -413,6 +415,7 @@ describe("the merged reads", () => {
       await deliver(tenantId, { kind: "repo", id: repoId }, [
         {
           type: "repo/facts",
+          ...PLAIN_FACTS,
           seq: 2,
           at: pushedAt,
           repoId,
@@ -1430,6 +1433,17 @@ describe("the merged reads", () => {
       assignees: [{ id: A.person, login: "mona", type: "User" }],
       more: false,
     });
+    // Who can be asked to review comes in the same answer, by a prefix of its own.
+    const both = await service(
+      "GET",
+      "/reads/assignable?owner=kiosk-co&name=ledger&q=MO&reviewers=li",
+      await readsClaim("member"),
+    );
+    expect(await both.json()).toMatchObject({
+      assignees: [{ login: "mona" }],
+      reviewers: [{ login: "lisa" }],
+      teams: [],
+    });
     // Not a member, and the repository is private: as if it weren't there.
     await addAccount(env.directory, { id: A.stranger, login: "hubot" });
     const stranger = await service(
@@ -1796,6 +1810,7 @@ describe("the merged reads", () => {
       description: string | null,
     ): Ingest.StreamEvent => ({
       type: "repo/facts",
+      ...PLAIN_FACTS,
       seq: 2,
       at: pushedAt,
       repoId,

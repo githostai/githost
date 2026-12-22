@@ -92,6 +92,8 @@ function fakes(
             ended: false,
             stopped: null,
             teams: [],
+            shutOut: false,
+            org: false,
           };
         },
         reserve: async (t, r) => {

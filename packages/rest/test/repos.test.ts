@@ -175,6 +175,7 @@ void describe("editRepo and deleteRepo", () => {
       private: true,
       default_branch: "main",
       allow_auto_merge: true,
+      allow_update_branch: true,
       delete_branch_on_merge: false,
       // Push protection is the repository's setting; secret scanning, always on, may be named enabled.
       security_and_analysis: {
@@ -187,6 +188,7 @@ void describe("editRepo and deleteRepo", () => {
       settings: {
         allowAutoMerge: true,
         deleteBranchOnMerge: false,
+        allowUpdateBranch: true,
         secretScanningPushProtection: false,
       },
       description: null,

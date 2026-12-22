@@ -309,6 +309,8 @@ async function inWorld<T>(
                 ended: false,
                 stopped: null,
                 teams: [],
+                shutOut: false,
+                org: false,
               };
             },
           },

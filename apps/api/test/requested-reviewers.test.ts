@@ -42,7 +42,7 @@ describe("POST|DELETE /repos/:owner/:repo/pulls/:number/requested_reviewers", ()
     const which = w.sent.filter(
       (s) => s.to === "tenant" && s.path === "/reach/teams/which",
     );
-    expect(which.map((s) => s.body)).toEqual([{ slugs: ["core"] }]);
+    expect(which.map((s) => s.body)).toEqual([{ slugs: ["core"], opens: 501 }]);
     const asked = w.sent.filter(
       (s) => s.to === "repo" && s.path === "/pulls/5/requested_reviewers",
     );

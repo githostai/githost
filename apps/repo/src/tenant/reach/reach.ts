@@ -96,12 +96,11 @@ interface RoleAnswer {
   readonly blocked: boolean;
   /**
    * The principal or a link of its chain is an agent kept out of this repository (shut_out): a no that no
-   * pull request's author gets past (repo/can.ts throughPull). Absent in an answer from code that
-   * predates the field: no.
+   * pull request's author gets past (repo/can.ts throughPull).
    */
-  readonly shutOut?: boolean | undefined;
-  /** An organization owns or pays for it. Absent in an answer from code that predates the field: not known. */
-  readonly org?: boolean | undefined;
+  readonly shutOut: boolean;
+  /** An organization owns or pays for it. */
+  readonly org: boolean;
   /**
    * Whom a required review counts the principal as, where that isn't itself: an agent an agent made,
    * holding no role here that somebody gave it, counts as the nearest agent above it that was given
@@ -143,7 +142,7 @@ type AgentState = "live" | "ended" | "denied";
 interface AgentStop {
   readonly at: number;
   readonly by: string;
-  /** Why, in the words of who stopped it ('' when none; absent from an Account before it said). */
+  /** Why, in the words of who stopped it ('' when none). Absent, as `top` is, off this Tenant's own row, which keeps when and who. */
   readonly why?: string;
   /** The agent, or person, it was stopped with, by login; null or absent for a stop of its own. */
   readonly top?: string | null;
@@ -324,6 +323,8 @@ interface WhichBody {
 }
 
 const MAX_WHICH = 100;
+/** Teams `POST /reach/teams/which` looks at a repository for: as many as one request for a review names. */
+const MAX_OPENS = 15;
 
 /** The most teams one `/reach/teams/expand` expands (more is 422): main's MAX_TEAMS. A write's parse keeps its first ones. */
 const MAX_MENTION_TEAMS = 10;
@@ -480,9 +481,13 @@ interface MentionedAnswer {
 
 /**
  * `POST /reach/teams/which`: at most MAX_WHICH team slugs, or team ids (a pull request's requested
- * teams, named for its readers); more is 422, never truncated.
+ * teams, named for its readers); more is 422, never truncated. With `opens`, a repository the caller can open (404
+ * otherwise): only the teams that can open it too, as GET /reach/assignable offers them for a review. At most
+ * MAX_OPENS then, a review request's own limit.
  */
-type TeamsWhichBody =
+type TeamsWhichBody = TeamsAsked & { readonly opens?: number | undefined };
+/** Teams by slug, or by id. */
+type TeamsAsked =
   | { readonly slugs: readonly string[] }
   | { readonly ids: readonly number[] };
 
@@ -719,10 +724,21 @@ interface ApproversAnswer {
   readonly ids: readonly number[];
 }
 
+/** A team that can be asked to review. */
+interface AskableTeam {
+  readonly teamId: number;
+  readonly slug: string;
+  readonly name: string;
+}
+
 /** `GET /reach/assignable`: who an issue or pull request may be assigned to, by id. */
 interface AssignableAnswer {
-  /** By id; at most 500. */
+  /** By id; at most 500, with `readers`. */
   readonly ids: readonly number[];
+  /** Whoever else has a role, by id: they can be asked to review. None unless asked for (`?reviews=1`), or below triage. */
+  readonly readers: readonly number[];
+  /** The org's teams that can open it, for a reader inside the org. None unless asked for (`?reviews=1`). */
+  readonly teams: readonly AskableTeam[];
   /** The scan stopped at a bound (500 kept, or 2,000 ranked) with candidates left. */
   readonly more: boolean;
 }
@@ -1132,6 +1148,7 @@ export type {
   Leaving,
   WhichAnswer,
   TeamsWhichBody,
+  TeamsAsked,
   TeamsWhichAnswer,
   TeamsExpandBody,
   TeamsExpandAnswer,
@@ -1169,6 +1186,7 @@ export type {
   PeopleAnswer,
   PeopleByRoleAnswer,
   ApproversAnswer,
+  AskableTeam,
   AssignableAnswer,
   Refusal,
 };
@@ -1182,6 +1200,7 @@ export {
   MAX_ROLES_ACCOUNTS,
   MAX_ROLES_REPOS,
   chainsOf,
+  MAX_OPENS,
   MAX_WHICH,
   MAX_OWNING_ORGS_ASKED,
   ROLES,
