@@ -4,6 +4,7 @@
 // and opaque cursors; only this module turns them into URLs and headers.
 import { HttpError, type PlanLimit } from "@githost/lib/http-error";
 import type { AutoClose } from "@githost/repo/projects";
+import type { CommentsAsked } from "@githost/rest/body";
 import { leftOut } from "@githost/rest/bodies";
 import { MAX_LIMIT, type Page, type PageQuery } from "@githost/rest/page";
 import type { BodyMedia } from "@githost/rest/rendered";
@@ -63,6 +64,19 @@ function wholeNumber(
  * GitHub's own API says that (webhook deliveries).
  */
 type CursorParam = "after" | "cursor";
+
+/** What GitHub's comment lists take besides a page: `since`, `sort` and `direction`. */
+function commentsAsked(url: URL): CommentsAsked {
+  const asked = (name: string): string | null => {
+    const v = url.searchParams.get(name);
+    return v === "" ? null : v;
+  };
+  return {
+    since: asked("since"),
+    sort: asked("sort"),
+    direction: asked("direction"),
+  };
+}
 
 /**
  * The page a request asks: a cursor (a page's own Link gives it), or GitHub's `page` number, and
@@ -339,6 +353,7 @@ const sentIdOf = (request: Request): string | undefined =>
   request.headers.get("idempotency-key") ?? undefined;
 
 export {
+  commentsAsked,
   autoCloseHeader,
   sentIdOf,
   CACHE_HEADERS,
