@@ -160,6 +160,9 @@ describe("rotating a token", () => {
       view: { full: false, permissions: { contents: "read" } },
       ended: { tokenId: "t-fine-grained", sessions: 0 },
     });
+    // The fixture's starts as one made before did; its next says it's fine-grained, as GitHub's do (githost#789).
+    expect(old).toMatch(/^ghp_/);
+    expect(answer.token).toMatch(/^github_pat_/);
     expect((await verify(old, ["repo"])).status).toBe(401);
     expect((await verify(answer.token, ["repo"])).status).toBe(200);
   });
@@ -953,7 +956,10 @@ describe("a token's name, on what's done with it (githost#112)", () => {
       via: "laptop",
     });
     const signedIn = await rawToken("person", "session", "person");
-    expect(await credentialOf(signedIn)).toEqual({ kind: "signed-in" });
+    expect(await credentialOf(signedIn)).toEqual({
+      kind: "signed-in",
+      webSession: "t-session",
+    });
   });
 
   it("stays private for a token named before names were shown, and for the one a rotation makes of it", async () => {

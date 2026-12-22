@@ -175,10 +175,24 @@ function envOr(name: string, fallback: string): string {
   const v = process.env[name];
   return v === undefined || v === "" ? fallback : v;
 }
-// --serve: PORT if given (and free), else a free port; without --serve, the host already at PORT.
+if (process.argv.includes("--help") || process.argv.includes("-h")) {
+  console.log(
+    "node tests/api/run.ts --serve [--shard core,ci | --skip core,ci]   on a host it starts and stops\n" +
+      "PORT=<port> node tests/api/run.ts                                 on the host already there: it makes accounts and repositories on it",
+  );
+  process.exit(0);
+}
+// --serve: PORT if given (and free), else a free port. Without it, the host at PORT, which has to be
+// named: whatever happens to run on this machine may be somebody else's.
+if (!process.argv.includes("--serve") && envOr("PORT", "") === "") {
+  console.error(
+    "Pass --serve to start a host for this run, or PORT=<port> to use one that's already running (--help).",
+  );
+  process.exit(2);
+}
 const PORT = process.argv.includes("--serve")
   ? await servePort()
-  : Number(envOr("PORT", "8790"));
+  : Number(envOr("PORT", ""));
 /** The acceptance interface's token. */
 const ACCEPTANCE_TOKEN = envOr("ACCEPTANCE_TOKEN", "api-test-token");
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -2077,9 +2091,9 @@ async function main() {
           permissions: { contents: "read" },
           repositories: [own.full_name],
         });
-        // ghp_, 43 characters, then .<version>.<account id> (docs/api/auth.md, "Tokens").
+        // github_pat_, 43 characters, then .<version>.<account id> (docs/api/auth.md, "Tokens").
         expect(
-          /^ghp_[A-Za-z0-9_-]{43}\.\d+\.\d+$/.test(ro.token) &&
+          /^github_pat_[A-Za-z0-9_-]{43}\.\d+\.\d+$/.test(ro.token) &&
             ro.token.endsWith(`.${tess.id}`) &&
             ro.expires_at !== null,
           `format ${JSON.stringify(ro)} (account ${tess.id})`,

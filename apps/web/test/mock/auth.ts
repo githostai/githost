@@ -11,6 +11,7 @@
 // Account is a plain class, as the runtime takes a Durable Object: (state, env), and a fetch.
 
 import type { Starts } from "@githost/auth/agents";
+import type * as Service from "@githost/auth/service";
 
 interface Env {
   readonly VERIFIED: string;
@@ -1786,17 +1787,30 @@ const CONNECTION = {
 };
 
 /** ada's one linked identity, and the instance's sign-in settings (no invites yet). */
-const IDENTITIES = {
-  identities: [
-    {
-      provider: "github",
-      issuer: "https://github.com",
-      subject: "1001",
-      email: "ada@example.com",
-      createdAt: Date.UTC(2026, 10, 1),
-      lastUsedAt: null,
-    },
-  ],
+const LINKED: Service.Identity = {
+  provider: "github",
+  issuer: "https://github.com",
+  subject: "1001",
+  email: "ada@example.com",
+  createdAt: Date.UTC(2026, 10, 1),
+  lastUsedAt: null,
+  standing: "good",
+};
+let identities: readonly Service.Identity[] = [LINKED];
+/**
+ * What a DELETE of one the list never held leaves her with, so a test sees each standing: `paused` links one from
+ * something that leaked beside her own, `leaked` leaves only that one, and `reset` her own again.
+ */
+const FROM_LEAKED: Service.Identity = {
+  ...LINKED,
+  subject: "6666",
+  email: "mallory@example.com",
+  standing: "paused",
+};
+const SCENES: Record<string, readonly Service.Identity[]> = {
+  paused: [LINKED, FROM_LEAKED],
+  leaked: [{ ...FROM_LEAKED, standing: "leaked" }],
+  reset: [LINKED],
 };
 const SETTINGS = {
   name: "githost",
@@ -1857,7 +1871,21 @@ export default {
           )
         : json(JSON.stringify(OAUTH_REQUEST));
     if (request.method === "GET" && path === "/service/signin/identities")
-      return json(JSON.stringify(IDENTITIES));
+      return json(JSON.stringify({ identities }));
+    const way = /^\/service\/signin\/identities\/github\/(\w+)(\/keep)?$/.exec(
+      path,
+    );
+    if (request.method === "DELETE" && way?.[1] !== undefined) {
+      identities =
+        SCENES[way[1]] ?? identities.filter((i) => i.subject !== way[1]);
+      return new Response(null, { status: 204 });
+    }
+    if (request.method === "POST" && way?.[2] !== undefined) {
+      identities = identities.map((i) =>
+        i.subject === way[1] ? { ...i, standing: "good" } : i,
+      );
+      return new Response(null, { status: 204 });
+    }
     // ada, who signs in to these pages, is a site administrator.
     if (request.method === "GET" && path === "/service/site-admin")
       return new Response(null, { status: 204 });
@@ -1946,6 +1974,9 @@ async function sessionRoutes(
   request: Request,
 ): Promise<Response | undefined> {
   // Its tree: made by its owner, whose chain it is (ada's builder-1; the org's scout by ada).
+  // No agent here left work that githost made a download of.
+  if (method === "GET" && path === "/left")
+    return json(JSON.stringify({ left: [], more: 0 }));
   if (
     Number(at.name.slice(1)) >= 2 ** 40 &&
     method === "GET" &&
