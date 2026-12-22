@@ -45,7 +45,7 @@ export const ON_GITHOST = "githost";
 
 /** What a budget does, wherever the agent runs (githost and its computers alike). */
 export const STOPS =
-  "It stops once what it uses comes to this, at Anthropic's prices, with its work saved, and you can give it more.";
+  "The agent stops once Claude has cost this much, at Anthropic's prices. The work is saved, and you can raise the budget.";
 /** A computer, and githost when it's off or full: this alone for any of the owner's, or with ":" and the computer's id. */
 const EITHER = "computer-or-githost";
 
@@ -188,9 +188,9 @@ function paysWords(state: ClaudeHere["credential"], whose: string): string {
         ? "ANTHROPIC_API_KEY"
         : undefined;
   if (secret === "CLAUDE_CODE_OAUTH_TOKEN")
-    return ` It runs on ${whose} Claude plan.`;
+    return ` The agent runs on ${whose} Claude plan.`;
   if (secret === "ANTHROPIC_API_KEY")
-    return ` Anthropic bills ${whose} Claude API key for what it uses.`;
+    return ` Anthropic bills ${whose} Claude API key for what the agent uses.`;
   return "";
 }
 
@@ -287,7 +287,10 @@ export function whereChoices(of: {
             label: `On ${on}, or on githost when ${one === undefined ? "they're" : "it's"} off, full or can't start agents`,
             detail: `Decided at each start. One whose conversation is on ${one === undefined ? "a computer" : one.name} waits for a place there when it's full. A start on githost is a new conversation${missing === null ? "" : `, once ${missing}${below}`}.`,
             link: null,
-            spend: `${STOPS} On githost,${bills}`,
+            spend:
+              bills === ""
+                ? STOPS
+                : `${STOPS} On githost,${bills.replace(" The agent", " the agent")}`,
             onlyNamed: false,
           },
         ]
