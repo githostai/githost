@@ -1,3 +1,5 @@
+// Unasked calls: one, after the answer: a page kept in the cache for signed-out readers, or an asset, each counted in
+// the page's budget before it's made.
 import { defineMiddleware } from "astro:middleware";
 import { verifiable } from "@githost/auth/credential";
 import { HttpError } from "@githost/lib/http-error";

@@ -178,7 +178,8 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/moved": {
     kind: "must-not-be-lost",
     why: "Queued as an agent's chain changes, one other Tenant it has a place at a message: lost, what's withdrawn there from its new maker wouldn't reach it until its next request there names its makers. A failed call throws, and the drain tries it again. Told twice, it changes nothing.",
-    cost: 1,
+    // Its path read from the directory, where this Tenant's copy of its tree has gone, and the other Tenant told.
+    cost: 2,
     rows: { read: 600, written: 420 },
   },
   "reach/retired": {
