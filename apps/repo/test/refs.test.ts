@@ -1415,6 +1415,8 @@ describe("refs", () => {
         .status,
     ).toBe(422);
     expect((await restore(999, {}, await owner())).status).toBe(404);
+    // Whether the name is taken is for writers to know.
+    expect((await restore(force?.seq, { absent: true }, {})).status).toBe(401);
     // Asked for only while the ref is gone: it's there again, so it stays where it is.
     const madeAgain = await restore(
       force?.seq,

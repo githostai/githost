@@ -474,6 +474,19 @@ async function restoreKept(
     });
   }
   const current = RefsSql.select(context.sql, target);
+  if (
+    restore.absent === true &&
+    current !== undefined &&
+    current.oid !== kept.oid
+  ) {
+    // Judged as a write, not as a force of what's there: the name is why, whatever its rules say.
+    await can(access, "contents:write");
+    throw new HttpError({
+      status: 409,
+      type: "conflict",
+      message: `${target} exists again: it's at ${current.oid}`,
+    });
+  }
   const answer = await can(access, "contents:write", {
     ref: target,
     create: current === undefined,
@@ -486,12 +499,6 @@ async function restoreKept(
       message: `${target} already exists: restore to a new ref, or to ${kept.ref}`,
     });
   if (current?.oid === kept.oid) return { ref: target, oid: kept.oid };
-  if (restore.absent === true && current !== undefined)
-    throw new HttpError({
-      status: 409,
-      type: "conflict",
-      message: `${target} exists again: it's at ${current.oid}`,
-    });
   // A path-limited writer undoes nobody's changes, so it restores only to a new ref, and only what
   // a branch or a tag has held here, as a push of a new branch there would be.
   if (answer.paths.limited) {
