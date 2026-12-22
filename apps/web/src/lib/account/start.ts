@@ -30,6 +30,7 @@ import {
   type ComputerWaits,
   heldWords,
   isComputerWaits,
+  leftFilesWords,
 } from "@githost/lib/held-words";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
@@ -139,6 +140,16 @@ export const centsUp = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100;
 
 /** What a start came to: where it is, and when it begins. */
 export function startedWords(
+  agent: string,
+  r: Pick<Acted, "place" | "overflowed" | "waits" | "on" | "filesIn">,
+): string {
+  const began = beganWords(agent, r);
+  return r.filesIn === null
+    ? began
+    : `${began} ${leftFilesWords(r.filesIn.name)}`;
+}
+
+function beganWords(
   agent: string,
   r: Pick<Acted, "place" | "overflowed" | "waits" | "on">,
 ): string {

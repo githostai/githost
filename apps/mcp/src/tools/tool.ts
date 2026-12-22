@@ -233,6 +233,30 @@ function toolResult(
   };
 }
 
+/**
+ * An answer whose text says more than its data has those words in the data too, as `says`. Claude Code gives the model
+ * only the structured content, so words kept to the text went unheard: asked where a program would run, Claude said it
+ * hadn't been told (githost/program#492).
+ */
+function sayingInData(result: ToolResult): ToolResult {
+  // A refusal's words are its data's `error`.
+  if (result.isError === true) return result;
+  const json = JSON.stringify(result.structuredContent);
+  const says = result.content
+    .map((c) =>
+      c.text.endsWith(json) ? c.text.slice(0, -json.length).trimEnd() : c.text,
+    )
+    // A text that is only data, said shorter there (`session`), isn't words.
+    .filter((t) => t !== "" && !t.startsWith("{"))
+    .join("\n");
+  return says === ""
+    ? result
+    : {
+        ...result,
+        structuredContent: { ...result.structuredContent, says },
+      };
+}
+
 /** A time as githost's answers write one. */
 const A_TIME = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
@@ -468,6 +492,7 @@ export {
   fitResult,
   int,
   object,
+  sayingInData,
   sayingNow,
   str,
   toolResult,

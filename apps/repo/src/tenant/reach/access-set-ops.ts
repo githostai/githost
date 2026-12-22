@@ -1330,7 +1330,7 @@ interface RetiredMessage {
 const RETIRED_AT_ONCE = 4;
 
 /**
- * An agent retired at its home: its rows here go (docs/contributing/agents.md#the-row-every-list-reads, a deleted agent's rows leave),
+ * An agent retired at its home, and its session over: its rows here go (docs/contributing/agents.md#the-row-every-list-reads, a deleted agent's rows leave),
  * audited as the retirement: the first few now, the rest queued. It stays retired, so a row that waits
  * gives it nothing. What it made keeps its own rows; they answer to its creator now.
  */

@@ -128,6 +128,8 @@ interface SessionRetireMessage {
   readonly type: "session/retire";
   readonly session: string;
   readonly by?: string | undefined;
+  /** Asks nothing: the hour its work had to be saved in is up (SessionOps.reclaimFolder). */
+  readonly over?: boolean | undefined;
   readonly attempt?: number | undefined;
 }
 

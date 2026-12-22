@@ -21,6 +21,7 @@ import type * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
 import type * as Repo from "@githost/repo/repo";
 import catalog from "../../../tests/gh/catalog.json";
+import githubMcp from "../../../tests/gh/github-mcp.json";
 import { COLLAB_FIXTURES } from "../../repo/test/fixtures/collab.ts";
 import { MAX_QUERY_BYTES, PLAN_HEADER } from "../src/graphql/graphql-ops.ts";
 import { planOf } from "../src/graphql/graphql-plan.ts";
@@ -234,7 +235,7 @@ function graphqlRepo(s: Sent): Answer | undefined {
       },
     };
   if (s.method === "GET" && /^\/issues\/\d+\/closing$/.test(path)) {
-    const pull = { title: "Fix it", draft: false };
+    const pull = { title: "Fix it", draft: false, author: MONA };
     const closing: Issues.Closing = {
       issues: [
         { number: 8, title: "Broken", state: "open", stateReason: null },
@@ -5130,6 +5131,233 @@ describe("an organization's rulesets (#614: gh ruleset list --org)", () => {
           pageInfo: { hasNextPage: false, endCursor: null },
         },
       },
+    });
+  });
+});
+
+describe("GitHub's MCP server (#788)", () => {
+  const issueNode = (repo: typeof PIN, n: number) => nodeId("Issue", repo, n);
+  const labelId = nodeId("Label", PIN, "bug");
+  const repoCalls = (w: FakeWorld) =>
+    w.sent
+      .filter((s) => s.to === "repo" && s.path !== "/")
+      .map((s) => s.method + " " + s.path.split("?")[0]);
+  /** One of its tools' queries, as the server sends it. */
+  const asked = async (
+    w: FakeWorld,
+    tool: string,
+    more: Readonly<Record<string, unknown>> = {},
+  ) => {
+    const q = githubMcp.graphql.find((g) => g.tool === tool);
+    if (q === undefined) throw new Error("no query for " + tool);
+    const r = await gql(w, q.query, { ...q.variables, ...more });
+    bounded(r);
+    return answerOf(r);
+  };
+
+  it("lists issues with each one's count of comments, and no issue fields, in one page's reads", async () => {
+    for (const tool of githubMcp.graphql
+      .map((g) => g.tool)
+      .filter((t) => t.startsWith("list_issues"))) {
+      const w = world();
+      const { data, errors } = await asked(w, tool);
+      expect(errors, tool).toEqual([]);
+      const fields = tool.includes("fallback")
+        ? {}
+        : { issueFieldValues: { nodes: [] } };
+      expect(data, tool).toMatchObject({
+        repository: {
+          issues: {
+            nodes: [{ number: 1, comments: { totalCount: 1 }, ...fields }],
+          },
+        },
+      });
+      expect(repoCalls(w), tool).toEqual(["GET /issues"]);
+    }
+  });
+
+  it("refuses to filter by an issue field, since githost has none", async () => {
+    const { errors } = await asked(world(), "list_issues", {
+      issueFieldValues: [{ fieldName: "Priority", textValue: "High" }],
+    });
+    expect(errors).toMatchObject([{ type: "UNPROCESSABLE" }]);
+  });
+
+  it("answers a search's results from their ids, whichever repositories they're in, and opens none", async () => {
+    const w = world();
+    const ids = [501, 502, 503, 504, 505].map((id) =>
+      issueNode({ ...PIN, id }, 3),
+    );
+    const { data, errors } = await asked(w, "search_issues", { ids });
+    expect(errors).toEqual([]);
+    expect(data).toEqual({
+      nodes: ids.map((id) => ({ id, issueFieldValues: { nodes: [] } })),
+    });
+    expect(w.sent.filter((s) => s.to === "repo")).toEqual([]);
+  });
+
+  it("reads one issue's parent, the pull requests that close it with who opened them, and its sub-issues", async () => {
+    const w = world();
+    const { data, errors } = await asked(w, "issue_read", {
+      ids: [issueNode(PIN, 1)],
+    });
+    expect(errors).toEqual([]);
+    expect(data).toMatchObject({
+      nodes: [
+        {
+          id: issueNode(PIN, 1),
+          parent: { number: 7, title: "The epic", state: "OPEN" },
+          closedByPullRequestsReferences: {
+            totalCount: 3,
+            nodes: [
+              { number: 12, state: "OPEN", author: { login: "mona" } },
+              { number: 11, state: "CLOSED", author: { login: "mona" } },
+              { number: 10, state: "MERGED", author: { login: "mona" } },
+            ],
+          },
+          subIssuesSummary: { total: 2, completed: 1, percentCompleted: 50 },
+        },
+      ],
+    });
+  });
+
+  it("reads several ids' objects, null where one names nothing, and not a read of each", async () => {
+    const w = world();
+    const nodes = (body: string) =>
+      "query($ids:[ID!]!){ nodes(ids:$ids){ " + body + " } }";
+    const repo = nodeId("Repository", PIN);
+    const some = await gql(w, nodes("id ... on Repository { name }"), {
+      ids: [repo, "nothing"],
+    });
+    bounded(some);
+    expect(answerOf(some).data).toEqual({
+      nodes: [{ id: repo, name: "pin" }, null],
+    });
+    expect(answerOf(some).errors).toMatchObject([
+      { type: "NOT_FOUND", path: ["nodes", 1] },
+    ]);
+    const each = await gql(w, nodes("... on Issue { title }"), {
+      ids: [issueNode(PIN, 1), issueNode(PIN, 2)],
+    });
+    expect(answerOf(each).errors).toMatchObject([
+      { type: "RESOURCE_LIMITS_EXCEEDED" },
+    ]);
+  });
+
+  it("lists labels by name when asked by their issues' count", async () => {
+    const w = world();
+    const { data, errors } = await asked(w, "list_label");
+    expect(errors).toEqual([]);
+    expect(data).toMatchObject({
+      repository: { labels: { totalCount: 1, nodes: [{ name: "bug" }] } },
+    });
+    const path = w.sent.find((s) => s.path.startsWith("/labels"))?.path ?? "";
+    expect(new URLSearchParams(path.split("?")[1]).get("direction")).not.toBe(
+      "desc",
+    );
+  });
+
+  it("reads a label by its name, and null for none", async () => {
+    const q =
+      'query($n:String!){ repository(owner:"acceptance",name:"pin"){ label(name:$n){ id name color } } }';
+    const w = world();
+    const found = await gql(w, q, { n: "bug" });
+    bounded(found);
+    expect(answerOf(found)).toMatchObject({
+      data: { repository: { label: { id: labelId, name: "bug" } } },
+      errors: [],
+    });
+    expect(answerOf(await gql(w, q, { n: "nope" }))).toEqual({
+      data: { repository: { label: null } },
+      errors: [],
+    });
+  });
+
+  it("makes, changes and deletes a label, one write each: a new one never replaces one there is", async () => {
+    const w = world();
+    const make = await gql(
+      w,
+      "mutation($input:CreateLabelInput!){ createLabel(input:$input){ label{ name id } } }",
+      {
+        input: {
+          repositoryId: nodeId("Repository", PIN),
+          name: "ui",
+          color: "ededed",
+        },
+      },
+    );
+    bounded(make);
+    expect(answerOf(make)).toEqual({
+      data: {
+        createLabel: {
+          label: { name: "ui", id: nodeId("Label", PIN, "ui") },
+        },
+      },
+      errors: [],
+    });
+    const change = await gql(
+      w,
+      "mutation($input:UpdateLabelInput!){ updateLabel(input:$input){ label{ name } } }",
+      { input: { id: labelId, name: "defect" } },
+    );
+    bounded(change);
+    expect(answerOf(change).errors).toEqual([]);
+    const gone = await gql(
+      w,
+      "mutation($input:DeleteLabelInput!){ deleteLabel(input:$input){ clientMutationId } }",
+      { input: { id: labelId } },
+    );
+    bounded(gone);
+    expect(answerOf(gone).errors).toEqual([]);
+    expect(
+      w.sent
+        .filter((s) => s.to === "repo" && s.path !== "/")
+        .map((s) => [s.method, s.path, s.body]),
+    ).toMatchObject([
+      ["PUT", "/labels/ui", { only: "new", color: "ededed" }],
+      ["PUT", "/labels/bug", { only: "existing", newName: "defect" }],
+      ["DELETE", "/labels/bug", {}],
+    ]);
+  });
+
+  it("opens an issue as another's sub-issue, and says it's open when the parent refuses it", async () => {
+    const q =
+      "mutation($input:CreateIssueInput!){ createIssue(input:$input){ issue{ fullDatabaseId url } } }";
+    const input = {
+      repositoryId: nodeId("Repository", PIN),
+      title: "A part",
+      parentIssueId: issueNode(PIN, 1),
+    };
+    const w = world();
+    const r = await gql(w, q, { input });
+    bounded(r);
+    expect(answerOf(r).errors).toEqual([]);
+    expect(repoCalls(w)).toEqual(["POST /issues", "POST /issues/1/sub_issues"]);
+
+    const full = fakeWorld({
+      repo: (s) =>
+        s.path === "/issues/1/sub_issues"
+          ? {
+              status: 422,
+              body: { message: "an issue has at most 100 sub-issues" },
+            }
+          : graphqlRepo(s),
+    });
+    const refused = await gql(full, q, { input });
+    expect(answerOf(refused).errors).toMatchObject([
+      {
+        type: "UNPROCESSABLE",
+        message: expect.stringMatching(
+          /^#\d+ is opened, but it isn't a sub-issue of #1: .*at most 100/,
+        ) as unknown,
+      },
+    ]);
+  });
+
+  it("has no issue fields", async () => {
+    expect(await asked(world(), "list_issue_fields")).toEqual({
+      data: { repository: { issueFields: { nodes: [] } } },
+      errors: [],
     });
   });
 });
