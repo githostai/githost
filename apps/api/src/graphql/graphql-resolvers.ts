@@ -2283,6 +2283,13 @@ class IssueNode extends Conversation {
     if (f.parent !== null) return headNode(this.ctx, this.scope, f.parent);
     if (f.parentElsewhere === null) return null;
     const p = await this.ctx.data.elsewhere(f.parentElsewhere, this.key());
+    if (p === "silent")
+      throw new GqlFail(
+        "INTERNAL",
+        "#" +
+          String(this.number) +
+          "'s parent is in another repository, which isn't answering just now. Try again in a minute.",
+      );
     if (p === "unread")
       throw new GqlFail(
         "UNPROCESSABLE",
@@ -2311,7 +2318,7 @@ class IssueNode extends Conversation {
             return h === undefined ? [] : [headNode(this.ctx, this.scope, h)];
           }
           const found = await this.ctx.data.elsewhere({ repoId, number });
-          if (found === "unread") {
+          if (found === "unread" || found === "silent") {
             unread += 1;
             return [];
           }
@@ -2399,7 +2406,7 @@ class IssueNode extends Conversation {
     const others = await Promise.all(
       away.map(async ({ addedAt, ...to }) => {
         const l = await this.ctx.data.elsewhere(to);
-        return l === null || l === "unread"
+        return l === null || l === "unread" || l === "silent"
           ? []
           : [{ ...l.issue, addedAt, scope: l.scope }];
       }),
