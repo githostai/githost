@@ -4,6 +4,7 @@
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import type * as Session from "@githost/auth/session";
+import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import type * as Started from "@githost/auth/started";
 import type { AgentSession, AsleepWhy, Budget, Compact } from "../sessions";
 
@@ -57,6 +58,11 @@ export interface AgentState {
    * nothing moves it by itself, so it goes on when the computer is back (githost#237).
    */
   readonly lost?: Session.Lost;
+  /**
+   * The codespace its last session was in was deleted, and what went with it (githost#860). Nothing failed; a start
+   * begins a new conversation, and no message starts one.
+   */
+  readonly went?: DeletedWith;
   /** Its person stopped githost-runner on its computer while it worked: that computer, where it waits unless a press starts it elsewhere. */
   readonly stoppedOn?: string;
   /** A question open in its session holds it (githost#760): in the header's line, with the way to answer it. */
@@ -305,6 +311,8 @@ export function notHeard(st: AgentState, sentAt: number): string {
     return "Not read. It's revoked, so it reads this only if it's restored and started.";
   if (st.unbegun === true)
     return "Not read yet. It reads this once it's started.";
+  if (st.went !== undefined)
+    return "Not read yet. It reads this once it's started again.";
   if (st.windowEnded === true)
     return "Not read yet. It reads this once somebody types in its Claude Code window, or starts it.";
   if (st.question?.signIn === true)
@@ -638,7 +646,8 @@ export function agentState(f: AgentStateFacts): AgentState {
     e.cause === "renewed" ||
     e.cause === "retired" ||
     e.cause === "revoked" ||
-    e.cause === "closed"
+    e.cause === "closed" ||
+    e.cause === "codespace-deleted"
   )
     // Its session ended (End session, a renew): the agent isn't stopped, and starting it again goes
     // on from it. Stopped is a suspension's word alone, which the page says from the agent's halt.
@@ -650,8 +659,9 @@ export function agentState(f: AgentStateFacts): AgentState {
       by: e?.cause === "stopped" ? newest.endedBy : null,
       why: null,
       session: newest.id,
-      next: e?.next ?? "restart",
+      next: newest.deletedWith !== null ? "restart" : (e?.next ?? "restart"),
       ...(onMachine(newest.runner) ? { windowEnded: true as const } : {}),
+      ...(newest.deletedWith === null ? {} : { went: newest.deletedWith }),
     };
   return {
     state:

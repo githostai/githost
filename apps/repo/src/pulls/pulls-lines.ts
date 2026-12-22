@@ -199,6 +199,68 @@ async function placeDrafts(
   };
 }
 
+/**
+ * `threads` of pull `number`, for a page that draws them on the diff at `head`: until pulls/lines has placed them
+ * there, moments after a push, their lines are the last head's, which on this diff may be other lines. One question
+ * to the engine, only then, by each thread's first comment. Nothing is stored. Where the engine can't say, or the
+ * head has moved on, those are outdated, as for a reader's own drafts: never on a wrong line.
+ */
+async function placeThreads<T extends Pulls.ReviewThreadVal>(
+  context: Repo.Context,
+  number: number,
+  head: Repo.Oid,
+  threads: readonly T[],
+): Promise<readonly T[]> {
+  const { sql } = context;
+  const roots = new Map<number, number>();
+  for (const t of threads) {
+    const first = t.comments[0];
+    if (first !== undefined && first.line !== null && first.commitOid !== head)
+      roots.set(t.threadId, first.commentId);
+  }
+  if (roots.size === 0) return threads;
+  const pull = PullsSql.selectRow(sql, number);
+  let places: ReadonlyMap<number, Place> = new Map();
+  if (pull?.headOid === head)
+    try {
+      places = await placesOf(
+        context,
+        number,
+        pull.baseOid,
+        head,
+        PullsSql.selectLineOrigins(
+          sql,
+          number,
+          [...roots.values()],
+          roots.size,
+        ),
+      );
+    } catch (error) {
+      console.error(
+        "pulls: where the threads on " +
+          String(number) +
+          " are couldn't be read:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  return threads.map((t) => {
+    const root = roots.get(t.threadId);
+    if (root === undefined) return t;
+    const at = places.get(root) ?? null;
+    return {
+      ...t,
+      outdated: at === null,
+      comments: t.comments.map((c) => ({
+        ...c,
+        outdated: at === null,
+        line: at?.line ?? null,
+        startLine: at?.startLine ?? null,
+        commitOid: at === null ? c.commitOid : head,
+      })),
+    };
+  });
+}
+
 /** Pull `number`'s head or base moved, in this transaction: its line comments are placed soon. */
 function wantLines(sql: Repo.Context["sql"], number: number): void {
   if (!PullsSql.hasLineComments(sql, number)) return;
@@ -278,6 +340,7 @@ export {
   LINES_TRIES as TRIES,
   linesStep as step,
   placeDrafts,
+  placeThreads,
   placesOf as places,
   wantLines as want,
 };
