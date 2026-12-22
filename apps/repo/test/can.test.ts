@@ -290,6 +290,7 @@ async function decideCounted(
           kin: () =>
             Promise.resolve({
               ids: new Map(),
+              repos: [],
               movedFrom: [],
               parentOwners: [],
             }),
@@ -1922,6 +1923,7 @@ describe("can: path grants", () => {
             kin: () =>
               Promise.resolve({
                 ids: new Map(),
+                repos: [],
                 movedFrom: [],
                 parentOwners: [],
               }),
