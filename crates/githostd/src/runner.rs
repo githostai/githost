@@ -4929,8 +4929,10 @@ impl Runner {
         };
         p += &format!(
             "\nAn app you leave running, detached or not, stops when you go to sleep, about {} minutes after the turn that \
-             started it ends. Say so to anybody you tell about it, and stop one that nobody needs.",
-            crate::harness::WAITING_SECS / 60
+             started it ends. Say so to anybody you tell about it, and stop one that nobody needs. A build or a \
+             test run left in the background keeps you up for {} hours at most.",
+            crate::harness::WAITING_SECS / 60,
+            crate::harness::COMMAND_SECS / 3600
         );
         p += &to_show(
             self.cfg.transcripts,
@@ -5238,6 +5240,14 @@ impl Runner {
                 .or_insert_with(now);
         }
         up
+    }
+
+    /// Whether the session, with a command still running after its turn, stays up until that ends: a build or a test
+    /// run, which its agent expects to be woken by (`COMMAND_SECS`). One that has something listening is an app left
+    /// up to be looked at, whose time `stays_up` has just counted.
+    fn waits_for_a_command(&self, s: &Session, quiet: i64) -> bool {
+        quiet < crate::harness::COMMAND_SECS
+            && self.session(&s.session).is_some_and(|x| x.apps.is_empty())
     }
 
     fn app_left_up(&self, s: &Session, quiet: i64) -> bool {
@@ -7826,15 +7836,15 @@ impl Runner {
             let Some(s) = self.session(&s.session) else {
                 continue;
             };
-            // In a turn, as the harness says (busy), or unknown when it couldn't be listed. Busy can also be a
-            // command left running after the turn (`turn_goes_on`).
-            let in_turn = rows.as_ref().is_none_or(|rows| {
+            // Busy, as the harness says, or unknown when it couldn't be listed.
+            let busy = rows.as_ref().is_none_or(|rows| {
                 rows.iter().any(|r| {
                     (r.session_id.as_deref() == Some(&s.native.session_id)
                         || (!s.native.id.is_empty() && r.id.as_deref() == Some(&s.native.id)))
                         && r.status.as_deref() == Some("busy")
                 })
             });
+            let in_turn = turn_goes_on(busy, self.transcript_path(&s).as_deref());
             if let Some(rows) = &rows {
                 let row = rows.iter().find(|r| {
                     r.session_id.as_deref() == Some(&s.native.session_id)
@@ -7917,7 +7927,8 @@ impl Runner {
                 let held = s.state == "running"
                     && alive
                     && !beginning
-                    && row.is_some_and(|r| r.status.as_deref() != Some("busy"))
+                    && row.is_some()
+                    && !in_turn
                     && self.quiet_for(&s).0 >= HELD_SECS
                     && self.ended_without_answer(&s).is_some_and(|t| {
                         t.comes_back()
@@ -7960,7 +7971,12 @@ impl Runner {
                             } else {
                                 crate::harness::WAITING_SECS
                             };
-                            r.may_sleep(quiet, after, asked) && !self.stays_up(&s, quiet)
+                            // Out of a turn, busy is a command left running. What it has listening is timed from
+                            // the start, so githost hears the session stayed up for that.
+                            let left = busy && !in_turn && quiet >= after;
+                            let may = r.may_sleep(quiet, after, asked, in_turn);
+                            let up = (left || may) && self.stays_up(&s, quiet);
+                            may && !up && !(left && self.waits_for_a_command(&s, quiet))
                         })
                         .unwrap_or(false)
                 {
@@ -8070,7 +8086,6 @@ impl Runner {
                 }
             }
             if s.state == "running" {
-                let in_turn = turn_goes_on(in_turn, self.transcript_path(&s).as_deref());
                 self.upload_transcript_at_turn_end(&s, in_turn);
                 self.look_at_unpushed(&s, in_turn);
                 let _ = self.token_for(&s.session);
@@ -11940,6 +11955,12 @@ mod tests {
         h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().apps[0].since -= 1800);
         looked(&h);
         assert!(!h.r.stays_up(&h.session(), 3600));
+        assert!(!h.r.waits_for_a_command(&h.session(), 3600));
+        // A command with nothing listening is a build or a test run: up until it ends, and not for good.
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().apps.clear());
+        let most = crate::harness::COMMAND_SECS;
+        assert!(h.r.waits_for_a_command(&h.session(), most - 1));
+        assert!(!h.r.waits_for_a_command(&h.session(), most));
     }
 
     #[test]
