@@ -101,7 +101,7 @@ async function withRepo<T>(
           tenant: {
             role: () => Promise.reject(new Error("unused")),
             roles: () => Promise.reject(new Error("no roles batch here")),
-            grant: () => Promise.reject(new Error("no grant reads here")),
+            standing: () => Promise.reject(new Error("no standing reads here")),
             reserve: () => Promise.reject(new Error("unused")),
             countImages: () => Promise.resolve(),
             chargeCi: () => Promise.resolve(),
@@ -130,6 +130,7 @@ async function withRepo<T>(
               states: b.agents.map(() => "could" as const),
             }),
             expandTeams: () => Promise.reject(new Error("unused")),
+            teamMembers: () => Promise.reject(new Error("unused")),
             approvers: () => Promise.reject(new Error("unused")),
             owns: async () => false,
             issueTypes: async () => [],
@@ -148,6 +149,7 @@ async function withRepo<T>(
             kin: () =>
               Promise.resolve({
                 ids: new Map(),
+                repos: [],
                 movedFrom: [],
                 parentOwners: [],
               }),

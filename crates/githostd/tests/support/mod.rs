@@ -74,6 +74,8 @@ pub struct State {
     pub holds: BTreeSet<String>,
     /// Git requests waiting on a hold now.
     pub held: usize,
+    /// The one ref a session's token creates, when it's what saves a retired agent's work from a codespace.
+    pub saves_to: Option<String>,
     /// Agents that may read but not push: receive-pack answers them 403, saying so.
     pub read_only: BTreeSet<String>,
     /// Logins whose credential reaches these repositories (`<name>.git`) alone: any other answers 404.
@@ -111,6 +113,9 @@ pub struct State {
     pub persons_credential: Option<serde_json::Value>,
     /// What `GET /api/runner/codespace` answers: what a codespace is opened on; none, a 404.
     pub codespace: Option<serde_json::Value>,
+    /// What the engine answers for an agent's secrets in a person's codespace, by session: a status and a
+    /// body; none of them, for one that isn't here.
+    pub agents_secrets: BTreeMap<String, (u16, serde_json::Value)>,
 }
 
 pub struct Fake {
@@ -508,6 +513,17 @@ fn handle(
         drop(g);
         return json(rq, 401, serde_json::json!({"error": "runner token"}));
     }
+    if let Some(session) = path.strip_prefix("/agent-secrets/") {
+        let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (status, answer) = g
+            .agents_secrets
+            .get(session)
+            .cloned()
+            .unwrap_or_else(|| (200, serde_json::json!({ "secrets": {}, "left": [] })));
+        g.calls.push((method, path, serde_json::Value::Null));
+        drop(g);
+        return json(rq, status, answer);
+    }
     if path == "/api/runner" {
         let g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
         let sessions: Vec<serde_json::Value> = g.sessions.values().cloned().collect();
@@ -657,12 +673,12 @@ fn handle(
                 if let Some(l) = login {
                     g.tokens.insert(l, token.clone());
                 }
+                let mut given = serde_json::json!({"token": token, "expires_at": now() + 3600});
+                if let Some(r) = &g.saves_to {
+                    given["ref"] = serde_json::json!(r);
+                }
                 drop(g);
-                return json(
-                    rq,
-                    200,
-                    serde_json::json!({"token": token, "expires_at": now() + 3600}),
-                );
+                return json(rq, 200, given);
             }
             if let Some(sid) = s.strip_suffix("/transcript") {
                 if g.finals.iter().any(|f| f == sid) {

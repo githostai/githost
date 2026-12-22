@@ -21,7 +21,10 @@ import {
   machineUnpushedOf,
   type MachineUnpushed,
 } from "@githost/lib/machine-unpushed";
+import type { OrgCodespaces } from "@githost/repo/tenant";
+import type { AgentFolders } from "@githost/lib/agent-folders";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
+import type * as Runner from "../runner/runner.ts";
 
 /** Most made in one press, and most named in one stop or delete. */
 const MAX_AT_ONCE = 20;
@@ -171,10 +174,11 @@ const TOKEN_MS = 60 * 60_000;
 /** How many of them one codespace keeps, live or not: githostd asks for another only as one ends. */
 const TOKENS_KEPT = 5;
 /**
- * What it may do in the codespace's repository, as far as its person may: what a day's work there takes,
- * workflow files included. Not what makes a credential that would outlast it or changes who may do what
- * (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't that repository's
- * (Projects). GitHub's leaves those out too.
+ * What it may do in each repository its person can reach, as far as they may there: what a day's work takes,
+ * workflow files included. Not what makes a repository or a credential that would outlast it, or invites people
+ * or changes their roles (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't a
+ * repository's (Projects). GitHub's leaves those out too. An agent of their own they may give a role where they
+ * write, as any credential of theirs that writes there may (repo's cannotBring).
  */
 const TOKEN_MAY: Readonly<Record<string, "read" | "write">> = {
   metadata: "read",
@@ -235,12 +239,19 @@ interface CodespaceSettings {
   readonly retentionMinutes: number;
 }
 
-/** Why one stays stopped until its person starts it: the token that made it was revoked, `at`. */
-interface CodespaceLock {
+/**
+ * Why one stays stopped until its person starts it: `at`, they signed out everywhere, or the token that made it was
+ * revoked. `stood`: whether its agents could work there until then; `wasUp`: whether it was up.
+ */
+type CodespaceLock = {
   readonly at: number;
-  /** That token's name. */
-  readonly token: string;
-}
+  readonly stood: boolean;
+  readonly wasUp: boolean;
+} & (
+  | { readonly why: "signed-out" }
+  /** By that token's name; "" where it isn't known. */
+  | { readonly why: "token"; readonly token: string }
+);
 
 /** A codespace, as its person reads it. */
 interface CodespaceVal extends CodespaceSettings {
@@ -264,24 +275,20 @@ interface CodespaceVal extends CodespaceSettings {
   /** Whether Claude Code says it's signed in there; null: not known. */
   readonly signedIn: boolean | null;
   readonly everSignedIn: boolean;
-  /**
-   * Why Claude Code's sandbox can't start there, in its own words; null: it started, or nothing said. Its
-   * agents are held while it can't: the first reason to show, since nothing typed on the page fixes it.
-   */
-  readonly sandboxRefused: string | null;
   /** Whether its person last chose that their agents may work there; asleep, it still stands. */
   readonly standingBy: boolean;
   /** That choice's number, which its queue counts. */
   readonly choice: number;
-  /** How many agents are placed there now. */
+  /** How many agents have a live session there now. */
   readonly agents: number;
+  /** How many of them run, start or wake there now, by its runner's last word; null: it hasn't said. */
+  readonly working: number | null;
   /** Counts its changes, so the owner of its repository never takes an older word for a newer one. */
   readonly seq: number;
   /** Since when its person may not use codespaces on its repository; null while they may. */
   readonly accessEndedAt: number | null;
   /**
-   * Since when it's stopped until its person starts it, and the name of the token that made it, whose revoke
-   * did that; null: it isn't.
+   * Since when it's stopped until its person starts it, and what did that; null: it isn't.
    */
   readonly locked: CodespaceLock | null;
   /** Where its unpushed work was kept once its person's access ended (CodespaceKeep); null: nowhere, or not yet. */
@@ -308,11 +315,22 @@ interface CodespaceVal extends CodespaceSettings {
    * other repositories. Null: it's up, or nobody has looked.
    */
   readonly unpushed: MachineUnpushed | null;
+  /** The folders agents have there, those that ended included, as last reported. Its person's alone, and absent where nobody has. */
+  readonly folders?: AgentFolders | undefined;
   /** Whom its person's Stop holds there, until they let them go on; null: nobody. */
   readonly held: Inbound.CodespaceHeldBy | null;
   /** The times it stopped with nobody asking that its person hasn't put away, oldest first. */
   readonly crashes: readonly MachineCrash[];
 }
+
+/**
+ * GET /codespaces/use: whether a person may make one on a repository now, as its owner answers. `setupUnasked`:
+ * its setup runs without asking them, since the repository is their own or an organization's they're a member of,
+ * and no fork. Anybody else's is a stranger's code, whatever role they hold there.
+ */
+type CodespaceUse =
+  | { readonly may: true; readonly setupUnasked: boolean }
+  | Extract<OrgCodespaces.Use, { may: false }>;
 
 /**
  * POST /codespaces: what one press of "Create" asks for. `key` names the press, so the same one sent again
@@ -326,8 +344,11 @@ interface CodespaceMake {
   /** A branch by name; null: the repository's default. */
   readonly ref: string | null;
   readonly devcontainerPath: string | null;
-  /** Whether to run the repository's setup, as it is at that branch now. */
-  readonly setup: boolean;
+  /**
+   * Whether to run the repository's setup, as it is at that branch now. `if-yours`: nobody was asked, so it runs
+   * only where it may unasked (CodespaceUse's `setupUnasked`).
+   */
+  readonly setup: boolean | "if-yours";
   readonly size: AgentSize;
   readonly idleMinutes: number;
   readonly retentionMinutes: number;
@@ -388,6 +409,13 @@ function shutBy(
   return c.locked === null ? undefined : "locked";
 }
 
+/** POST /codespaces/save: what saves a retired agent's work, the one ref it creates, and when it ends. */
+interface CodespaceSaveCredential {
+  readonly token: string;
+  readonly expiresAt: number;
+  readonly ref: string;
+}
+
 /** What an organization's owner is told of one they stopped. */
 interface CodespaceStopped {
   readonly state: MachineState;
@@ -405,9 +433,9 @@ type CodespaceActed = { readonly name: string } & (
 );
 
 /**
- * POST /codespaces/credential: its terminal's, with whose it is and when it ends; or why there's none: it was
- * made with no repository; its person can't read that repository any more; or codespaces aren't allowed on
- * it, `by` the organization that decided so where one did.
+ * POST /codespaces/credential: its terminal's, with whose it is and when it ends; or why there's none: its
+ * person can't read its repository any more, or codespaces aren't allowed on it, `by` the organization that
+ * decided so where one did.
  */
 type CodespaceCredential =
   | {
@@ -417,7 +445,7 @@ type CodespaceCredential =
     }
   | {
       readonly token: null;
-      readonly why: "no-repository" | "no-access";
+      readonly why: "no-access";
     }
   | {
       readonly token: null;
@@ -433,6 +461,14 @@ type CodespaceStartSecrets = {
   readonly personId: number;
   readonly repoId: number | null;
 } | null;
+
+/**
+ * POST /codespaces/agent-secrets: what the secrets of one agent's session there are chosen by, as its own container's
+ * would be (Runner.StartSecrets), and who owns the codespace's own repository (null: it has none). Null: none.
+ */
+type CodespaceAgentSecrets =
+  | (Runner.StartSecrets & { readonly repoOwnerId: number | null })
+  | null;
 
 /** Its machine's word of itself, or its queue's (Inbound.RunnerCodespaceMessage). */
 type CodespaceTold = Omit<RunnerCodespaceMessage, "kind" | "ownerId">;
@@ -526,10 +562,10 @@ type CodespaceRow = {
   readonly stoppedBy: number | null;
   readonly signedIn: number | null;
   readonly everSignedIn: number;
-  readonly sandboxRefused: string | null;
   readonly standingBy: number;
   readonly choice: number;
   readonly agents: number;
+  readonly working: number | null;
   readonly gitRef: string | null;
   readonly gitAhead: number | null;
   readonly gitBehind: number | null;
@@ -539,6 +575,9 @@ type CodespaceRow = {
   readonly accessEndedAt: number | null;
   readonly lockedAt: number | null;
   readonly lockedWith: string | null;
+  readonly lockedBy: "token" | "signed-out" | null;
+  readonly lockedStood: number | null;
+  readonly lockedUp: number | null;
   readonly savedAs: string | null;
   readonly keepId: string | null;
   readonly keepFailed: string | null;
@@ -599,16 +638,23 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     stoppedBy: row.stoppedBy,
     signedIn: row.signedIn === null ? null : row.signedIn === 1,
     everSignedIn: row.everSignedIn === 1,
-    sandboxRefused: row.sandboxRefused,
     standingBy: row.standingBy === 1,
     choice: row.choice,
     agents: row.agents,
+    working: row.working,
     seq: row.seq,
     accessEndedAt: row.accessEndedAt,
     locked:
-      row.lockedAt === null || row.lockedWith === null
+      row.lockedAt === null
         ? null
-        : { at: row.lockedAt, token: row.lockedWith },
+        : {
+            at: row.lockedAt,
+            stood: row.lockedStood === 1,
+            wasUp: row.lockedUp === 1,
+            ...(row.lockedBy === "signed-out"
+              ? { why: "signed-out" }
+              : { why: "token", token: row.lockedWith ?? "" }),
+          },
     savedAs: row.savedAs,
     save:
       row.keepId === null
@@ -713,6 +759,7 @@ export type {
   CodespaceAsk as Ask,
   CodespaceChange as Change,
   CodespaceMake as Make,
+  CodespaceUse as Use,
   CodespaceTold as Told,
   CodespaceCount as Count,
   CodespaceCredential as Credential,
@@ -723,6 +770,7 @@ export type {
   CodespaceOn as On,
   CodespaceOpened as Opened,
   CodespaceKeepAnswer as KeepAnswer,
+  CodespaceSaveCredential as SaveCredential,
   CodespaceKeepClone as KeepClone,
   CodespaceKeepWhere as KeepWhere,
   CodespaceSave as Save,
@@ -732,6 +780,7 @@ export type {
   CodespaceQuery as Query,
   CodespaceRow as Row,
   CodespaceSettings as Settings,
+  CodespaceAgentSecrets as AgentSecrets,
   CodespaceStartSecrets as StartSecrets,
   CodespaceStop as Stop,
   CodespaceVal as Val,

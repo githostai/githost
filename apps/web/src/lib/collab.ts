@@ -329,6 +329,8 @@ export interface IssueEvent {
   requested_reviewer?: User;
   /** Retiring an agent: the one whose work this hands back (assigned, unassigned, review_requested, review_request_removed, auto_merge_disabled). */
   handed_from?: User | undefined;
+  /** Ours: the issue template that did it as the issue was opened; its actor is null. */
+  template?: string | undefined;
   /** Stopping an agent: whose merge this put down, and the login of who stopped it, null when it was revoked or retired (auto_merge_disabled, removed_from_merge_queue). */
   stopped?: { agent: User; by: string | null } | undefined;
   rename?: { from: string; to?: string };
@@ -436,6 +438,8 @@ export interface Pull {
   code_owners?: { file: string | null; error?: string };
   /** What stands between it and its merge under the base's protection rule, in order (open pulls only). */
   merge_blockers?: Blocker[];
+  /** Merged: its head branch, while the viewer may delete it and nothing is lost with it. */
+  done_with?: string | null;
   /** Those of `merge_blockers` the viewer may skip, when nothing else is in their way: merging now bypasses the rule. */
   merge_bypass?: Blocker[];
   merged_at: string | null;

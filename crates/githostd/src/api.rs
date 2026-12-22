@@ -99,6 +99,9 @@ pub struct Job {
     /// For `start`: where the agent was, when it moved here because its computer was gone.
     #[serde(default)]
     pub moved_from: Option<MovedFrom>,
+    /// For `start`: the session it was stopped in, when that ran on another machine (githost#742).
+    #[serde(default)]
+    pub stopped_on: Option<MovedFrom>,
     /// Who asked, for the record and the ended-work commit.
     #[serde(default)]
     pub by: Option<String>,
@@ -167,6 +170,10 @@ pub struct Take {
 pub struct Token {
     pub token: String,
     pub expires_at: i64,
+    /// The one ref it creates, `refs/heads/ended/…`, when it saves a retired agent's work from a codespace: its
+    /// session is over, and this does nothing else.
+    #[serde(default, rename = "ref")]
+    pub ref_name: Option<String>,
 }
 
 /// The answer to `persons_credential`.
@@ -178,7 +185,7 @@ pub enum PersonsCredential {
         expires_at: i64,
         login: String,
     },
-    /// `why`: `no-repository`, `no-access` or `not-allowed`, with `by`, the organization that decided.
+    /// `why`: `no-access` or `not-allowed`, with `by`, the organization that decided.
     None {
         why: String,
         #[serde(default)]
@@ -299,6 +306,17 @@ impl Client {
     pub fn persons_credential(&self) -> Res<PersonsCredential> {
         let v = self.post("/api/runner/credential", &serde_json::json!({}))?;
         serde_json::from_value(v).map_err(|e| format!("credential: {e}"))
+    }
+
+    /// In a person's codespace, the secrets of the agent whose session it is, which the engine opens
+    /// (`POST gateway.internal/agent-secrets/<session>`).
+    pub fn agents_secrets(&self, session: &str) -> Res<crate::secrets::OfAgent> {
+        let v = self
+            .post(&format!("/agent-secrets/{session}"), &serde_json::json!({}))
+            .map_err(|e| format!("its secrets couldn't be read: {e}"))?;
+        // Never with what it holds: only that it isn't of a known form.
+        serde_json::from_value(v)
+            .map_err(|_| "its secrets couldn't be read: an answer of no known form".into())
     }
 
     /// What this codespace is opened on (`GET /api/runner/codespace`). None where githost has no codespace for
@@ -623,6 +641,36 @@ impl Client {
                     .ok_or_else(|| format!("transcript: 409 {s}")))
             }
             _ => Err(Err(format!("transcript: githost answered {status}: {s}"))),
+        }
+    }
+
+    /// A picture a session's agent looked at, sent before the line that names it (githost#764). `Err(None)`
+    /// where githost wasn't reached; otherwise what it said, after a second try where that could go better.
+    pub fn picture(
+        &self,
+        session: &str,
+        p: &crate::pictures::Picture,
+    ) -> Result<(), Option<String>> {
+        let url = format!(
+            "{}/api/runner/sessions/{session}/transcript/pictures/{}",
+            self.host, p.sha256
+        );
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let r = self
+                .http
+                .put(&url)
+                .header("Authorization", format!("Bearer {}", self.token))
+                .header("Content-Type", "application/octet-stream")
+                .send(&p.bytes[..])
+                .map_err(|_| None)?;
+            match r.status().as_u16() {
+                200..=299 => return Ok(()),
+                // 422: it arrived changed.
+                422 | 429 | 500.. if tries < 2 => {}
+                s => return Err(Some(format!("picture: githost answered {s}"))),
+            }
         }
     }
 

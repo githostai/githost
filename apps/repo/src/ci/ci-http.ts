@@ -21,14 +21,17 @@ import * as CiControlOps from "./ci-control-ops.ts";
 import * as CiDeleteOps from "./ci-delete-ops.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobRateOps from "./ci-job-rate-ops.ts";
+import * as CiEnvironmentSecretsOps from "./ci-environment-secrets-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import * as CiLogsOps from "./ci-logs-ops.ts";
 import * as CiOps from "./ci-ops.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
+import * as CiLendOps from "./ci-lend-ops.ts";
 import * as CiRetentionOps from "./ci-retention-ops.ts";
 import * as CiTargetOps from "./ci-target-ops.ts";
 import { CI_ROUTES } from "./ci-routes.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
+import * as CiReviewsOps from "./ci-reviews-ops.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
 import * as CiPumpOps from "./ci-pump-ops.ts";
 import * as CiStopOps from "./ci-stop-ops.ts";
@@ -130,7 +133,7 @@ function invalid(message: string): HttpError {
 /**
  * Who reads Actions variables: anyone with a role here, as GitHub has it (collaborator access), or
  * the owner's agent (can()'s `inside`). Sight of a public repository isn't enough, nor is a token or
- * an agent's grant that lacks variables:read or leaves this repository out.
+ * a token that lacks variables:read or leaves this repository out.
  */
 async function readsVariables(access: Repo.ContextAccess): Promise<void> {
   const { inside } = await can(access, "variables:read");
@@ -347,8 +350,11 @@ function runningJob(
 }
 
 /** The `:name` parameter, as the route matched it. */
-function nameParam(params: Readonly<Record<string, string>>): string {
-  const name = params.name;
+function nameParam(
+  params: Readonly<Record<string, string>>,
+  key: "name" | "secret" = "name",
+): string {
+  const name = params[key];
   if (name === undefined)
     throw new HttpError({
       status: 404,
@@ -779,6 +785,73 @@ async function routeCi(
       CiSecretsOps.deleteSecret(access, nameParam(params), now);
       return new Response(null, { status: 204 });
     }
+    case "GET /ci/environments/:name/secrets": {
+      await can(access, "secrets:write");
+      return json(
+        CiEnvironmentSecretsOps.list(
+          access.context,
+          nameParam(params),
+          Parse.queryLimit(url, MAX_PAGE),
+          Parse.queryInt(url, "offset") ?? 0,
+        ),
+      );
+    }
+    case "GET /ci/environments/:name/secrets/:secret": {
+      await can(access, "secrets:write");
+      return json(
+        CiEnvironmentSecretsOps.get(
+          access.context,
+          nameParam(params),
+          nameParam(params, "secret"),
+        ),
+      );
+    }
+    case "PUT /ci/environments/:name/secrets/:secret": {
+      await can(access, "secrets:write");
+      const { created } = await CiEnvironmentSecretsOps.put(
+        access,
+        nameParam(params),
+        nameParam(params, "secret"),
+        CiSecretsOps.parseSecretPut(await readBody(request)),
+        now,
+      );
+      return created ? json({}, 201) : new Response(null, { status: 204 });
+    }
+    case "DELETE /ci/environments/:name/secrets/:secret": {
+      await can(access, "secrets:write");
+      CiEnvironmentSecretsOps.remove(
+        access,
+        nameParam(params),
+        nameParam(params, "secret"),
+        now,
+      );
+      return new Response(null, { status: 204 });
+    }
+    case "GET /ci/runs/:id(\\d+)/reviews": {
+      const answer = await can(access, "actions:read");
+      return json(
+        CiReviewsOps.list(
+          access.context,
+          answer.visitor === true || answer.act.accountId === null
+            ? undefined
+            : answer,
+          Parse.numberParam(params, "id"),
+        ),
+      );
+    }
+    case "POST /ci/runs/:id(\\d+)/reviews": {
+      const answer = await can(access, "deployments:review");
+      return json(
+        CiReviewsOps.decide(
+          access,
+          answer,
+          actingOf(access, answer),
+          Parse.numberParam(params, "id"),
+          CiReviewsOps.parseDecision(await readBody(request)),
+          now,
+        ),
+      );
+    }
     case "GET /ci/variables": {
       await readsVariables(access);
       return json(
@@ -851,6 +924,19 @@ async function routeCi(
       await can(access, "members:admin");
       const set = CiTargetOps.parsePullTargetSet(await readBody(request));
       return json(CiTargetOps.setPullTarget(access.context, set));
+    }
+    case "GET /ci/lends": {
+      await can(access, "members:admin");
+      return json(CiLendOps.lends(access.context));
+    }
+    case "PUT /ci/lends": {
+      await can(access, "members:admin");
+      const set = CiLendOps.parseLends(await readBody(request));
+      return json(CiLendOps.setLends(access, set, now));
+    }
+    case "POST /ci/lend": {
+      const asked = CiLendOps.parseLend(await readBody(request));
+      return json(await CiLendOps.lend(access.context, asked));
     }
     case "POST /ci/checks": {
       const write = parseCheckWrite(await readBody(request));

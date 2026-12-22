@@ -2,6 +2,7 @@
 // and what happened. The reads that fill them go through each service's typed client
 // (lib/services/request.ts).
 import type * as Service from "@githost/auth/service";
+import type { Starting } from "@githost/repo/templates";
 import { ApiError } from "./api-error";
 import type { CommitProvenance } from "./collab";
 
@@ -14,8 +15,6 @@ export interface Me {
   name: string;
   kind: Kind;
   admin: boolean;
-  /** Whether this is the person themselves: a person's web session, signed in or opened by their full-access token; false for an agent's. Display only. */
-  signedIn?: boolean;
   /** Present on a host with plans: the Plan settings page exists. */
   plans?: boolean;
   /** Present where Stripe billing is configured too: plans can be bought (docs/api/billing.md "Billing"). */
@@ -57,6 +56,10 @@ export interface RepoDetail {
   archived: boolean;
   /** When it was archived; null while it isn't, or where githost didn't keep it. */
   archivedAt: number | null;
+  /** For whoever can write to it, while its template's files are on their way or didn't arrive. */
+  starting?: Starting | undefined;
+  /** A template: anyone who can read it can start a repository with its files. */
+  is_template: boolean;
   /** The repository's wiki is on (its Wiki tab shows). */
   has_wiki?: boolean;
   /** The viewer may open its Agents page: what agents say here is shown to everyone, or they have a role here. */
@@ -489,7 +492,12 @@ export interface CiRun {
   /** Ours: why its jobs get no secrets and a read-only token; null when they have them. */
   no_secrets: string | null;
   /** The reusable workflows its latest attempt calls in repositories on github.com, at the commits they were read at. */
-  called: readonly { readonly uses: string; readonly commit: string }[];
+  called: readonly {
+    readonly uses: string;
+    readonly commit: string;
+    /** Read from a repository here, not github.com. */
+    readonly here: boolean;
+  }[];
   /** A finished run's re-run that hasn't reached a runner (githost's): queued, or refused and why. */
   rerun_waiting?: {
     state: "pending" | "refused" | "failed";
@@ -517,6 +525,8 @@ export interface CiJob {
   waits_for: Wait | null;
   /** The person's computer a `self-hosted` job was sent to (repo's Ci.RanOn); null in a Container. */
   ran_on: string | null;
+  /** The environment it deploys to, and where that is served once it has; null when it names none. */
+  environment: { name: string; url: string | null } | null;
   /**
    * Why a finished job ended, when its steps didn't decide it (its machine stuck or lost, never
    * started, a stop unconfirmed): the check run's words and the cause's name. Null otherwise.

@@ -49,6 +49,7 @@ import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import * as NoticeSql from "../notice/notice-sql.ts";
+import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as PlanOps from "../plan/plan-ops.ts";
 import * as PlanSql from "../plan/plan-sql.ts";
 import * as CapsDomain from "../caps/caps-domain.ts";
@@ -61,6 +62,8 @@ import * as RateLimitMemory from "../ratelimit/ratelimit-memory.ts";
 import * as RateLimitSql from "../ratelimit/ratelimit-sql.ts";
 import * as RunnerDomain from "../runner/runner-domain.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
+import * as RepoStandsDomain from "../repo-stands/repo-stands-domain.ts";
+import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
 import * as SessionDomain from "../session/session-domain.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
@@ -124,6 +127,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...SessionSql.migrations,
   ...SessionSql.fromMigrations,
   ...StopSql.migrations,
+  ...RepoStandsSql.migrations,
   ...GoalSql.migrations,
   ...TranscriptSql.migrations,
   ...MachineSql.migrations,
@@ -147,7 +151,7 @@ const MIGRATIONS: readonly Migration[] = [
  */
 const OWN_PRESS = {
   allow:
-    "Letting someone else start agents on your computer takes you: do it at Settings → Runners.",
+    "Letting someone else start agents on your computer takes you: do it from its page on githost.",
   place: "Choosing where an agent runs takes you: do it on the agent's page.",
 } as const;
 
@@ -364,7 +368,8 @@ class AccountDomain extends DurableObject<Env> {
       return await this.construct(request, rid, directory, signin);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be
     // what went wrong.
-    if (key === "POST /pitr") return await postPitr(this.ctx, request);
+    if (key === "POST /pitr")
+      return await postPitr(this.ctx, request, AuditSql.waitingSince);
     if (key === "POST /pitr/restart") return postPitrRestart(this.ctx);
     const context = this.initContext(directory, signin);
     if (context === undefined) throw notFound();
@@ -392,15 +397,23 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /verify/front":
         return await CredentialDomain.postVerifyFront(access, request);
       case "POST /sessions":
-        return await CredentialDomain.postSessions(access);
+        return await CredentialDomain.postSessions(access, request);
       case "POST /sessions/oidc":
-        return await CredentialDomain.postSessionsOidc(access);
+        return await CredentialDomain.postSessionsOidc(access, request);
       case "POST /browser/code":
         return await CredentialDomain.postBrowserCode(access, request);
       case "POST /browser/sessions":
         return await CredentialDomain.postBrowserSessions(access, request);
       case "DELETE /sessions/current":
         return await CredentialDomain.deleteSessionCurrent(access);
+      case "GET /web-sessions":
+        return CredentialDomain.getWebSessions(
+          access,
+          request,
+          url.searchParams,
+        );
+      case "DELETE /web-sessions/:id":
+        return CredentialDomain.deleteWebSession(access, params["id"] ?? "");
       case "DELETE /credentials":
         return await CredentialDomain.deleteCredentials(access);
       case "GET /tokens":
@@ -456,6 +469,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CredentialDomain.postTokensEnding(access, request);
       case "POST /audit/sign-ins":
         return await AuditSignIns.postSignInChanges(access, request);
+      case "POST /tokens/link-stands":
+        return await CredentialDomain.postLinkStands(access, request);
       case "POST /tokens/stands":
         return await CredentialDomain.postTokensStands(access, request);
       case "POST /tokens/made-with":
@@ -550,24 +565,18 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "DELETE /tree/children/:id":
         return TreeDomain.deleteChild(access, params["id"] ?? "");
-      case "POST /tree/narrow":
-        return await TreeDomain.postNarrow(access, request);
       case "POST /tree/making":
         return await TreeDomain.postMaking(access, request);
       case "DELETE /tree/making/:id":
         return TreeDomain.deleteMaking(access, params["id"] ?? "");
       case "PUT /agents/listed":
         return await AgentsDomain.putListed(access, request);
-      case "GET /grant":
-        return await AgentsDomain.getGrant(access);
-      case "PUT /grant":
-        return await AgentsDomain.putGrant(access, request);
-      case "POST /grant/repositories":
-        return await AgentsDomain.postGrantRepository(access, request);
-      case "POST /grant/named":
-        return await AgentsDomain.postGrantNamed(access, request);
-      case "PUT /may-start":
-        return await AgentsDomain.putMayStart(access, request);
+      case "GET /starts":
+        return await AgentsDomain.getStarts(access);
+      case "PUT /starts":
+        return await AgentsDomain.putStarts(access, request);
+      case "POST /repositories":
+        return await AgentsDomain.postRepositories(access, request);
       case "POST /joins":
         return await JoinDomain.postJoins(access);
       case "GET /joins/:id":
@@ -667,8 +676,12 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.postMachine(access, request);
       case "POST /codespaces/start-secrets":
         return await CodespaceDomain.postStartSecrets(access, request);
+      case "POST /codespaces/agent-secrets":
+        return await CodespaceDomain.postAgentSecrets(access, request);
       case "POST /codespaces/org-secrets":
         return await CodespaceDomain.postOrgSecrets(access, request);
+      case "POST /codespaces/save":
+        return await CodespaceDomain.postSave(access, request);
       case "GET /codespaces/held/:id":
         return CodespaceDomain.held(access, params["id"] ?? "");
       case "POST /codespaces/owner-stop":
@@ -718,6 +731,9 @@ class AccountDomain extends DurableObject<Env> {
             Date.now(),
           ),
         );
+      case "DELETE /proposals/:id":
+        ProposalOps.giveUp(access, params["id"] ?? "", Date.now());
+        return AccountOps.json({});
       case "PUT /proposals/:id/plan":
         return AccountOps.json(
           ProposalOps.press(
@@ -852,7 +868,7 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /session/limited":
         return await SessionDomain.postLimited(access, request);
       case "GET /session/start-of":
-        return SessionDomain.getStartOf(access);
+        return SessionDomain.getStartOf(access, request);
       case "POST /session/moved":
         return await SessionDomain.postMoved(access, request);
       case "POST /session/disk":
@@ -865,14 +881,14 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postBack(access, request);
       case "POST /session/claude-saved":
         return await SessionDomain.postClaudeSaved(access, request);
+      case "POST /session/repo-stands":
+        return await RepoStandsDomain.postStands(access, request);
       case "POST /remove":
         return await SessionDomain.postRemove(access, request);
       case "POST /session/wake-check":
         return await SessionDomain.postWakeCheck(access, request);
       case "POST /session/covered":
         return await SessionDomain.postCovered(access);
-      case "POST /session/retell":
-        return SessionDomain.postRetell(access);
       case "POST /session/heard":
         return await SessionDomain.postHeard(access, request);
       case "PUT /session/machine-ask":
@@ -896,6 +912,20 @@ class AccountDomain extends DurableObject<Env> {
         return await TranscriptDomain.putChanges(
           access,
           params["session"] ?? "",
+          request,
+        );
+      case "GET /transcripts/:session/pictures/:sha256":
+        return await TranscriptDomain.getPicture(
+          access,
+          params["session"] ?? "",
+          params["sha256"] ?? "",
+        );
+      case "PUT /transcripts/:session/pictures/:sha256":
+        return await TranscriptDomain.putPicture(
+          access,
+          params["session"] ?? "",
+          params["sha256"] ?? "",
+          url,
           request,
         );
       case "DELETE /transcripts/:session":
@@ -1015,6 +1045,8 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /plan/usage":
         return AccountOps.json(await PlanOps.usageView(access));
+      case "GET /machines/limit":
+        return AccountOps.json(await MachineLimitOps.now(access));
       case "PUT /plan":
         return AccountOps.json(
           await PlanOps.setPlan(
@@ -1118,7 +1150,7 @@ class AccountDomain extends DurableObject<Env> {
         status: 500,
         message: "The row just written is gone",
       });
-    // The row and its facts commit together; an agent's grant is made with it, at version 0.
+    // The row and its facts commit together; what an agent's given is made with it, at version 0.
     StreamOps.record(
       context,
       {
@@ -1166,7 +1198,7 @@ class AccountDomain extends DurableObject<Env> {
         },
       );
     if (body.type === "Bot") {
-      // Made, with its first grant, in its audit log as its creator's (known here by id: their
+      // Made, with what it may start, in its audit log as its creator's (known here by id: their
       // object's call, the creator's own act). A placeholder's, as whoever made it, at the time it
       // really was: its `createdAt` is its identity's, shown only.
       const creator = body.creatorId;
@@ -1204,11 +1236,11 @@ class AccountDomain extends DurableObject<Env> {
                 : { placeholder: true, shownCreatedAt: entity.createdAt }),
             },
           });
-          AgentsOps.constructGrant(
+          const { given, mayStart, models, effort } = body;
+          AgentsOps.construct(
             context,
-            body.grant,
-            body.chosen ?? null,
-            body.mayStart,
+            { mayStart, models, effort },
+            given,
             now,
           );
         },
@@ -1308,10 +1340,9 @@ class AccountDomain extends DurableObject<Env> {
         context.entity.type === "Bot"
           ? await BudgetOps.askShownState(context, access.rid)
           : null,
-      grant:
+      starts:
         context.entity.type === "Bot"
-          ? (AgentsSql.selectGrant(context.sql, context.entity.accountId) ??
-            null)
+          ? AgentsOps.startsOf(context.sql, context.entity.accountId)
           : null,
     };
     return AccountOps.json(answer);

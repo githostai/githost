@@ -20,7 +20,9 @@
 //!
 //! Routes (plain HTTP/1.1, one request a connection):
 //! - `GET /health`: 200.
-//! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`.
+//! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`. `names` tells this listing's names from
+//!   another's, for `/watch`; absent when it's cut short. `cloning` is true while a person's codespace waits for its
+//!   repository, and what's listed is their home.
 //! - `GET /file?path=&offset=&length=`: a file's bytes, at most `MAX_READ`; a negative offset
 //!   counts from the end. `x-size` and `x-mtime` say the whole file's; `Content-Digest` (RFC 9530,
 //!   `sha-256=:<base64>:`) is the bytes answered's, so the reader can check what reached it.
@@ -61,6 +63,8 @@
 //!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
 //! - `GET /unpushed`: in a person's codespace, the work in every clone there that no remote has, looked at now
 //!   (left_here.rs). Somebody asks before they delete it, so it's no visit either.
+//! - `PUT /clear?retired=<login>&looked=`: no body. In a person's codespace, delete the folder that retired agent
+//!   left, as it was at `looked` (ms). `{bytes}` freed, or 409 `changed`, `not-retired` or `busy`, 404 `no-folder`.
 //! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
 //!   Holding it is no use of the machine, and nor is a GET with `auto=1` (a search aside), which a page sends
 //!   by itself on news.
@@ -73,7 +77,8 @@
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
-//!   `{ports: [{port, program, since}]}`, `since` when the program started. On a person's own computer,
+//!   `{ports: [{port, program, since}], stopped: [{port, program, crashed, agent}]}`, `since` when the program
+//!   started, and `stopped` the apps that ended as their `agent` last went to sleep. On a person's own computer,
 //!   only what the agent's session has listening, `since` null, and `computer`, what it's called.
 //! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
 //!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
@@ -189,6 +194,16 @@ pub trait Machine: Send + Sync {
         let _ = session;
         None
     }
+    /// A person's codespace whose repository isn't there yet and may still come: until then `folder` is their home.
+    fn cloning(&self) -> bool {
+        false
+    }
+    /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
+    /// everybody's in a machine of githost's.
+    fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::sweep::Stopped)> {
+        let _ = session;
+        Vec::new()
+    }
     /// Where what people typed and haven't saved is kept (unsaved.rs), outside `folder`.
     fn keeps(&self) -> Option<PathBuf> {
         None
@@ -216,6 +231,12 @@ pub trait Machine: Send + Sync {
     /// What githost asks of a person's codespace itself. None where the machine isn't one.
     fn asked(&self, ask: OfCodespace) -> Option<Result<serde_json::Value, String>> {
         let _ = ask;
+        None
+    }
+    /// Delete the folder a retired `agent` left, as it was at `looked`. None where the machine isn't a
+    /// person's codespace: on their computer, githost-runner deletes none (githost#778).
+    fn clear(&self, agent: &str, looked: i64) -> Option<Cleared> {
+        let _ = (agent, looked);
         None
     }
     /// The agent's session a person steps into: `session` as githost names it, or the newest. Err
@@ -247,6 +268,8 @@ pub struct Following {
     pub record: Option<PathBuf>,
     /// What's going on now, as the session's plugin says (`follow::NOW`).
     pub now: PathBuf,
+    /// The question Claude Code has open in it, as githost hears it (`runner::Asking`).
+    pub asking: Option<serde_json::Value>,
 }
 
 /// An agent's session at work here, as a terminal shows it.
@@ -282,6 +305,9 @@ impl Used {
         }
     }
 }
+
+/// What became of clearing a retired agent's folder (`Machine::clear`): a refusal's status, type and words.
+pub type Cleared = Result<serde_json::Value, (u16, &'static str, String)>;
 
 /// What githost asks of a person's codespace itself (`Machine::asked`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -340,6 +366,7 @@ impl Door {
                 rows: 24,
                 greeting: None,
                 first: Some(Box::new(move || Some(line))),
+                ssh: None,
             })?;
         }
         Ok(people.len())
@@ -372,6 +399,12 @@ impl Door {
             searches: find::Searches::default(),
             names: find::Names::default(),
         }))
+    }
+
+    /// Answer shells opened over ssh (ssh_shell.rs), at a socket in `home`.
+    #[cfg(unix)]
+    pub fn serve_ssh_shells(&self, home: &Path) -> std::io::Result<()> {
+        crate::ssh_shell::serve(&self.terminals, home)
     }
 
     /// When the machine last showed any sign of use: an act, something printed in a terminal, a read by a
@@ -711,6 +744,20 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if h.path == "/health" {
         return w.write_all(&plain(200, "ok"));
     }
+    if (h.method.as_str(), h.path.as_str()) == ("PUT", "/clear") {
+        let agent = h.param("retired").unwrap_or("");
+        let Some(looked) = h.param("looked").and_then(|v| v.parse::<i64>().ok()) else {
+            return w.write_all(&plain(
+                400,
+                "looked is when the folder was looked at, in ms",
+            ));
+        };
+        return w.write_all(&match door.machine.clear(agent, looked) {
+            None => plain(404, "this machine isn't a codespace of someone's own"),
+            Some(Ok(v)) => json_answer(&v),
+            Some(Err((status, why, text))) => typed(status, why, &text),
+        });
+    }
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/used") {
         return w.write_all(&json_answer(&serde_json::json!({
             "acted_secs": door.last_act().elapsed().as_secs(),
@@ -740,7 +787,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
         let (ports, computer) = door.ports(whose(&h));
-        let mut said = crate::ports::json(ports);
+        let mut said = crate::ports::json(ports, door.machine.stopped(whose(&h)));
         if let Some(name) = computer {
             said["computer"] = serde_json::json!(name);
         }
@@ -758,7 +805,12 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     };
     let rel = h.param("path").unwrap_or("");
     match (h.method.as_str(), h.path.as_str()) {
-        ("GET", "/ls") => w.write_all(&answer(ls(&folder, rel))),
+        ("GET", "/ls") => w.write_all(&answer(ls(&folder, rel).map(|mut listing| {
+            if whose(&h).is_none() && door.machine.cloning() {
+                listing["cloning"] = true.into();
+            }
+            listing
+        }))),
         ("GET", "/file") => match read_file(&folder, rel, h.param("offset"), h.param("length")) {
             Ok((bytes, size, mtime)) => {
                 let digest = content_digest(&bytes);
@@ -816,7 +868,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 Ok(Saved::Changed { now, beside }) => {
                     let mut why = match now {
                         Some(_) => "not saved: the file has changed since you opened it",
-                        None => "not saved: the file isn't there any more",
+                        None => "not saved: the file isn't there anymore",
                     }
                     .to_string();
                     if let Some(name) = beside {
@@ -1032,6 +1084,7 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
     }
     let rd = std::fs::read_dir(&dir).map_err(|e| (500, e.to_string()))?;
     let mut entries = Vec::new();
+    let mut names = Vec::new();
     let mut truncated = false;
     for e in rd.flatten() {
         if entries.len() >= MAX_ENTRIES {
@@ -1054,6 +1107,7 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
         } else {
             "file"
         };
+        names.push((e.file_name().to_string_lossy().into_owned(), kind == "dir"));
         let mut v = serde_json::json!({
             "name": e.file_name().to_string_lossy(),
             "type": kind,
@@ -1068,7 +1122,11 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
         entries.push(v);
     }
     entries.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    Ok(serde_json::json!({ "entries": entries, "truncated": truncated }))
+    let mut listing = serde_json::json!({ "entries": entries, "truncated": truncated });
+    if !truncated {
+        listing["names"] = crate::watch::names_tag(names).into();
+    }
+    Ok(listing)
 }
 
 /// The branch a work tree has checked out, from its HEAD alone.
@@ -2033,6 +2091,10 @@ fn lately(folder: &Path, within: u64) -> serde_json::Value {
     let mut stack = vec![root.clone()];
     let mut seen = 0;
     let mut truncated = false;
+    // At the top of somebody's home, what starts with a dot is written by programs for themselves.
+    let home = std::env::var_os("HOME")
+        .and_then(|h| Path::new(&h).canonicalize().ok())
+        .is_some_and(|h| h == root);
     while let Some(d) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
             continue;
@@ -2042,6 +2104,9 @@ fn lately(folder: &Path, within: u64) -> serde_json::Value {
             if seen > MAX_WALK {
                 truncated = true;
                 break;
+            }
+            if home && d == root && e.file_name().as_encoded_bytes().starts_with(b".") {
+                continue;
             }
             let Ok(m) = e.path().symlink_metadata() else {
                 continue;
@@ -2186,10 +2251,14 @@ fn tunnel(
     let Some(key) = h.header("sec-websocket-key").filter(|_| upgrade) else {
         return w.write_all(&plain(426, "the tunnel is a WebSocket"));
     };
-    let env = match door.env(None) {
+    let mut env = match door.env(None) {
         Ok(env) => env,
         Err(e) => return w.write_all(&plain(503, &e)),
     };
+    // Whose shell one opened over it is (ssh_shell.rs).
+    if let Some(by) = h.header("x-githost-by") {
+        env.push((crate::ssh_shell::BY_ENV.into(), by.into()));
+    }
     let protocol = h
         .header("sec-websocket-protocol")
         .is_some_and(|p| p.split(',').any(|p| p.trim() == crate::tunnel::SUBPROTOCOL));
@@ -2347,21 +2416,32 @@ impl Pty {
         }
     }
 
-    /// Wait for the shell to end, leaving it to `reap`, so its process id stays its own until then.
-    pub fn wait(&self) {
+    /// The process group in front.
+    pub fn front(&self) -> Option<u32> {
+        use std::os::fd::AsRawFd;
+        // SAFETY: the descriptor is the pty's.
+        let front = unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) };
+        u32::try_from(front).ok().filter(|p| *p > 0)
+    }
+
+    /// Wait for the shell to end, leaving it to `reap`, so its process id stays its own until then: how it
+    /// ended, as a shell says it (`$?`).
+    pub fn wait(&self) -> i32 {
         loop {
             // SAFETY: waiting for our own child, into a siginfo of our own.
-            let r = unsafe {
+            let (r, code) = unsafe {
                 let mut info: libc::siginfo_t = std::mem::zeroed();
-                libc::waitid(
+                let r = libc::waitid(
                     libc::P_PID,
                     self.pid as libc::id_t,
                     &mut info,
                     libc::WEXITED | libc::WNOWAIT,
-                )
+                );
+                let by_signal = info.si_code != libc::CLD_EXITED;
+                (r, info.si_status() + if by_signal { 128 } else { 0 })
             };
             if r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-                return;
+                return code;
             }
         }
     }
@@ -2381,7 +2461,7 @@ impl Pty {
 
 /// The login shell to run.
 #[cfg(unix)]
-fn login_shell(env: &[(String, String)]) -> String {
+pub(crate) fn login_shell(env: &[(String, String)]) -> String {
     env.iter()
         .find(|(k, _)| k == "SHELL")
         .map(|(_, v)| v.clone())
@@ -2491,6 +2571,7 @@ fn shell(
             rows: rows.clamp(1, 1000),
             greeting: mine.then(|| machine.greeting()).flatten(),
             first: mine.then(|| Box::new(move || machine.first()) as _),
+            ssh: None,
         }
     });
     let terminal = match opened {
@@ -2691,6 +2772,13 @@ mod tests {
                     OfCodespace::Unpushed => Ok(crate::left_here::not_looked(1)),
                 })
             }
+            fn clear(&self, agent: &str, looked: i64) -> Option<Cleared> {
+                Some(if (agent, looked) == ("ann/fay", 5) {
+                    Ok(serde_json::json!({ "bytes": 7 }))
+                } else {
+                    Err((409, "changed", "it changed".into()))
+                })
+            }
         }
         let d = tmp("machine");
         let (_, agents) = door_on(&d);
@@ -2705,6 +2793,21 @@ mod tests {
         // Only through githost, which has the key.
         assert_ne!(ask(port, &rest.replace("k3y", "no"), b"").0, 503);
         assert_eq!(door.last_activity(), before, "githost asking isn't a visit");
+        let clear = |port, query: &str| {
+            let head =
+                format!("PUT /clear?{query} HTTP/1.1\r\nHost: x\r\nx-githost-door: k3y\r\n\r\n");
+            let (status, _, body) = ask(port, &head, b"");
+            (status, String::from_utf8(body).unwrap())
+        };
+        let (status, said) = clear(port, "retired=ann%2Ffay&looked=5");
+        assert_eq!((status, said.as_str()), (200, r#"{"bytes":7}"#));
+        let (status, said) = clear(port, "retired=ann%2Ffay&looked=4");
+        assert!(
+            status == 409 && said.contains(r#""type":"changed""#),
+            "{said}"
+        );
+        assert_eq!(clear(port, "retired=ann%2Ffay").0, 400);
+        assert_eq!(clear(agents, "retired=ann%2Ffay&looked=5").0, 404);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -3151,6 +3254,35 @@ mod tests {
         fn keeps(&self) -> Option<PathBuf> {
             Some(self.0.join("unsaved"))
         }
+    }
+
+    /// Its repository comes once `work` holds something.
+    struct Coming(PathBuf);
+    impl Machine for Coming {
+        fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
+            Ok(self.0.clone())
+        }
+        fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
+            Ok(Vec::new())
+        }
+        fn cloning(&self) -> bool {
+            !self.0.join("a.txt").exists()
+        }
+    }
+
+    #[test]
+    fn a_listing_says_while_the_repository_is_on_its_way() {
+        let d = tmp("coming");
+        let door = Door::new("k3y", Coming(d.to_path_buf())).unwrap();
+        let port = serve(door, address(false), 0).unwrap();
+        let ls = |target: &str| -> serde_json::Value {
+            serde_json::from_slice(&get(port, target).2).unwrap()
+        };
+        assert_eq!(ls("/ls")["cloning"], true);
+        // An agent's place there is its own folder, which waits for nothing.
+        assert!(ls("/ls?as=s1")["cloning"].is_null());
+        std::fs::write(d.join("a.txt"), "one").unwrap();
+        assert!(ls("/ls")["cloning"].is_null());
     }
 
     #[test]

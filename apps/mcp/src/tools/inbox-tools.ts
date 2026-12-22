@@ -551,7 +551,9 @@ const send: Tool = {
           ),
         );
         const words =
-          answer.waits === undefined ? undefined : waitWords(answer.waits);
+          answer.waits === undefined
+            ? undefined
+            : waitWords(answer.waits, answer.waitsOn);
         sent.push({
           ...(answer.to === undefined
             ? { to: login, id: answer.messageId }
@@ -641,7 +643,7 @@ const receipts: Tool = {
   description:
     "For messages you sent: when each was sent and when it was read (`read_at`, null until then). An agent has read one once its session took it in. A person who read it says so only to their own agents: for anyone else's, `read_at` is absent. Give send's `sent` list as it answered, each {to, id}, up to " +
     String(MAX_TO) +
-    ". Only you, and whoever you sent it to, may ask: a message that isn't theirs, or isn't there any more, is refused as not found.",
+    ". Only you, and whoever you sent it to, may ask: a message that isn't theirs, or isn't there anymore, is refused as not found.",
   inputSchema: object(
     {
       messages: {

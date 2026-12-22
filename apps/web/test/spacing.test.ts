@@ -7,9 +7,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ok, scan } from "../../../tests/ui/spacing.ts";
 
+const SRC = new URL("../src/", import.meta.url).pathname;
+
 void test("every padding, margin, gap and radius is a level, or has its reason", () => {
   assert.deepEqual(
-    scan().map((f) => `${f.file}:${f.line} ${f.prop}: ${f.value}`),
+    scan(SRC).map((f) => `${f.file}:${f.line} ${f.prop}: ${f.value}`),
     [],
     "give it the level it means (docs/contributing/ui.md, Spacing), or a /* spacing: … */ reason",
   );

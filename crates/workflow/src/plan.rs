@@ -286,23 +286,45 @@ pub struct Ready {
     /// `self-hosted`: what it asks of a computer offered to the repository. None: a Container.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub computer: Option<crate::runs_on::Computer>,
+    /// Where it deploys, when it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<Deploys>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Deploys {
+    pub name: String,
+    /// Whether that's recorded as a deployment.
+    pub deployment: bool,
+    /// The secrets the job names, by its own names: the environment's reach it directly, whatever a call
+    /// passes on.
+    pub secrets: Vec<String>,
+    /// It reads secrets in a way that names none: it needs every one the environment has.
+    pub all_secrets: bool,
 }
 
 /// Which workflows an event starts, each with its jobs.
 pub fn start(i: &StartIn) -> StartOut {
     let mut out = StartOut::default();
+    let skipped = i.only.is_none() && asks_to_skip(&i.event.event, &i.commit);
     for f in &i.files {
         if i.only.as_ref().is_some_and(|only| !only.contains(&f.path)) {
             continue;
         }
         let wf = match crate::parse(&f.path, &f.content) {
             Ok(wf) => wf,
+            Err(_) if skipped => continue,
             Err(e) => {
                 out.runs.push(failed(&f.path, &f.path, format!("Invalid workflow file: {}\n{e}", f.path)));
                 continue;
             }
         };
         if i.only.is_none() {
+            if skipped {
+                out.others.push(other(&wf));
+                continue;
+            }
             if !i.changed_read && filter::needs_paths(&wf.on, &i.event.event) {
                 // Whether its other filters already rule it out, the changed files can't change that.
                 if fires(&wf, &i.event, None) {
@@ -322,6 +344,25 @@ pub fn start(i: &StartIn) -> StartOut {
         });
     }
     out
+}
+
+/// Whether the head commit's message says to start nothing. As on GitHub, only a push and a pull request
+/// heed it, `pull_request_target` doesn't, and a run somebody asks for (`only`) starts all the same.
+fn asks_to_skip(event: &str, commit: &Value) -> bool {
+    const WORDS: [&str; 5] = ["[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]"];
+    if !matches!(event, "push" | "pull_request") {
+        return false;
+    }
+    let Some(message) = commit.get("message").and_then(Value::as_str) else {
+        return false;
+    };
+    if WORDS.iter().any(|w| message.contains(w)) {
+        return true;
+    }
+    // Or the trailer `skip-checks: true`, the last of them, which a blank line sets apart.
+    let mut lines = message.trim_end().lines().rev();
+    let last = lines.next().and_then(|l| l.trim().strip_prefix("skip-checks:"));
+    last.is_some_and(|v| v.trim() == "true") && lines.any(|l| l.trim().is_empty())
 }
 
 fn other(wf: &Workflow) -> Other {
@@ -545,6 +586,10 @@ impl Files<'_> {
     fn job(&self, j: &JobNow) -> Option<&Job> {
         self.of(j)?.job(&j.id)
     }
+    /// Why a called job's file isn't to be had: a re-run asks for it again, and it may be gone or refused by then.
+    fn lost(&self, j: &JobNow) -> Option<&String> {
+        self.called.get(&j.call.as_ref()?.path)?.as_ref().err()
+    }
 }
 
 /// The run's contexts as a job reads them: a called job's `inputs` are its call's.
@@ -573,7 +618,7 @@ pub fn step(i: &StepIn) -> Result<StepOut, String> {
     let mut jobs = i.jobs.clone();
     let mut out = StepOut::default();
     for j in &jobs {
-        if files.job(j).is_none() {
+        if files.job(j).is_none() && files.lost(j).is_none() {
             let path = j.call.as_ref().map_or(i.path.as_str(), |c| c.path.as_str());
             return Err(format!("{path} has no job {:?}", j.id));
         }
@@ -671,6 +716,9 @@ fn job_scope(files: &Files, base: &Scope, job: &Job, jobs: &[JobNow], now: &JobN
 
 fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) -> Turn {
     let now = &jobs[n];
+    if let Some(why) = files.lost(now) {
+        return if i.cancelled { Turn::End("cancelled", None) } else { Turn::End("failure", Some(why.clone())) };
+    }
     let Some(wf) = files.of(now) else { return Turn::Wait };
     let Some(job) = wf.job(&now.id) else { return Turn::Wait };
     if i.cancelled || (now.fail_fast() && sibling_failed(files, run_base, jobs, now)) {
@@ -680,6 +728,10 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
     let needed = || jobs.iter().filter(|q| job.needs.iter().any(|id| now.needs_from(q, id)));
     if needed().any(|q| q.state != State::Done) {
         return Turn::Wait;
+    }
+    // A call that passed earlier and whose file is gone now has no outputs to give: never as if they were empty.
+    if let Some(why) = needed().filter(|q| q.result() == "success").find_map(|q| files.lost(q)) {
+        return Turn::End("failure", Some(format!("the outputs of {} can't be read again: {why}", job.needs.join(", "))));
     }
     let needs = needs_context(files, job, jobs, now);
     let mut scope = base.clone();
@@ -736,16 +788,21 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
         Ok(c) => c,
         Err(e) => return wrong(format!("jobs.{}.{e}", job.id)),
     };
+    let environment = match job.environment.as_ref().map(|e| e.eval(&scope)).transpose() {
+        Ok(e) => e.flatten(),
+        Err(e) => return wrong(format!("jobs.{}.{e}", job.id)),
+    };
     let continues = match job.continue_on_error.as_ref().map(|v| expr::eval_deep(v, &scope)).transpose() {
         Ok(v) => v.is_some_and(|v| expr::truthy(&v)),
         Err(e) => return wrong(format!("jobs.{}.continue-on-error: {e}", job.id)),
     };
     let (names, all_secrets) = secrets(wf, job, &scope);
+    let environment = environment.map(|(name, deployment)| Deploys { name, deployment, secrets: names.iter().cloned().collect(), all_secrets });
     let (names, all_secrets) = match &now.call {
         Some(c) => passed_on(names, all_secrets, c),
         None => (names, all_secrets),
     };
-    Turn::Ready(Box::new(Ready { key: now.key.clone(), needs, concurrency, continues, secrets: names.into_iter().collect(), all_secrets, instance, computer }))
+    Turn::Ready(Box::new(Ready { key: now.key.clone(), needs, concurrency, continues, secrets: names.into_iter().collect(), all_secrets, instance, computer, environment }))
 }
 
 fn holds(job: &Job, scope: &Scope) -> Result<bool, String> {

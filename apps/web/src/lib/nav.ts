@@ -548,7 +548,7 @@ export function userSettingsNav(
     },
     {
       key: "runners",
-      label: "Runners",
+      label: "Computers",
       icon: "device-desktop",
       href: settingsPath("runners"),
       enabled: viewer.human !== false,
@@ -597,6 +597,7 @@ export type RepoSettingsKey =
   | "access"
   | "branches"
   | "actions"
+  | "environments"
   | "keys"
   | "mirror"
   | "hooks"
@@ -640,6 +641,13 @@ export function repoSettingsNav(
       icon: "play",
       href: repoSettingsPath(repo, "actions"),
       enabled: detail === undefined || viewerCan(detail, "secrets:write"),
+    },
+    {
+      key: "environments",
+      label: "Environments",
+      icon: "rocket",
+      href: repoSettingsPath(repo, "environments"),
+      enabled: detail !== undefined && viewerCan(detail, "members:admin"),
     },
     {
       key: "keys",

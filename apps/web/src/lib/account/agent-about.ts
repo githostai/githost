@@ -85,6 +85,8 @@ export function aboutOf(
     retired: tree.retired,
     resting: restShown(partOrNull(page.goal)?.rest ?? null, who),
     machineHeld: list?.held ?? null,
+    lost: list?.lost ?? null,
+    neverRan: list !== null && list.sessions.length === 0,
     sessions:
       list === null || shown === null
         ? null

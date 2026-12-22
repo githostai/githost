@@ -37,7 +37,7 @@ function sessionAnswer(siteAdmin: boolean): Credential.Verified {
   return {
     ...f.answer,
     seal: "v2.seal",
-    viewer: { siteAdmin, signedIn: true, openedBy: null },
+    viewer: { siteAdmin, openedBy: null },
   };
 }
 
@@ -134,7 +134,6 @@ void test("a session: one verify at its account, for repo and auth, charging a p
       name: "mona",
       kind: "user",
       admin: false,
-      signedIn: true,
       accountId: 101,
     },
   });
@@ -226,7 +225,6 @@ void test("an agent's browser session (docs/api/runners.md): a page's viewer as 
       name: "scout",
       kind: "agent",
       admin: false,
-      signedIn: false,
       accountId: 202,
     },
   });
@@ -322,7 +320,7 @@ void test("over the account's own limit: a 429 with verify's Retry-After", async
   const opened = world(() =>
     Response.json({
       ...limited,
-      viewer: { siteAdmin: false, signedIn: true, openedBy: "t1" },
+      viewer: { siteAdmin: false, openedBy: "t1" },
     }),
   );
   const byToken = await identify(page(mint("s", 101)), opened.deps);
@@ -451,7 +449,6 @@ void test("a download's token: any credential the API takes, charged to core; re
         name: "mona",
         kind: "user",
         admin: false,
-        signedIn: true,
         accountId: 101,
       },
     },

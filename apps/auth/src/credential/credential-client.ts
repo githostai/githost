@@ -6,7 +6,7 @@ import type * as Agents from "../agents/agents.ts";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
-import type * as Credential from "./credential.ts";
+import * as Credential from "./credential.ts";
 
 /** `POST /verify`: a raw credential (`access.token`) to a principal seal for `aud`. Call `verifiable` first, to choose the object. */
 async function verifyCredential(
@@ -43,14 +43,11 @@ async function verifyForFront(
 async function openSession(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  from: Credential.SignInFrom,
 ): Promise<Credential.SessionOpened> {
-  const response = await Client.callAccount(
-    access,
-    ref,
-    "POST",
-    "/sessions",
-    null,
-  );
+  const response = await Client.callAccount(access, ref, "POST", "/sessions", {
+    json: { from },
+  });
   return response.json<Credential.SessionOpened>();
 }
 
@@ -58,13 +55,14 @@ async function openSession(
 async function openOidcSession(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  body: Credential.OidcBody,
 ): Promise<Credential.SessionOpened> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/sessions/oidc",
-    null,
+    { json: body },
   );
   return response.json<Credential.SessionOpened>();
 }
@@ -107,6 +105,45 @@ async function endSession(
   ref: Account.Ref,
 ): Promise<void> {
   await Client.callAccount(access, ref, "DELETE", "/sessions/current", null);
+}
+
+/**
+ * `GET /web-sessions`: the browsers signed in as this person; `session`, the text of the page's own
+ * cookie, marks the one asking. `by`, a token's id, lists that token's browsers in place of the tokens.
+ */
+async function listWebSessions(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  session: string | null,
+  by: string | null,
+  after: string | null,
+): Promise<Credential.WebSessionList> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/web-sessions" + Client.query({ by, after }),
+    null,
+    session === null
+      ? {}
+      : { [Credential.SESSION_HEADER]: await Credential.hash(session) },
+  );
+  return response.json<Credential.WebSessionList>();
+}
+
+/** `DELETE /web-sessions/:id`: sign that browser out, and nothing else; 404 once it's signed out. */
+async function endWebSession(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  id: string,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    ref,
+    "DELETE",
+    "/web-sessions/" + encodeURIComponent(id),
+    null,
+  );
 }
 
 /** `POST /credential/leaked`: end the account's live credentials these hashes name (leaked-ops.ts). */
@@ -295,6 +332,22 @@ async function stands(
   return response.json<Credential.Standing>();
 }
 
+/** `POST /tokens/link-stands`: whether a sign-in link this administrator made still works (S(auth, sign-in)). */
+async function linkStands(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Credential.LinkMadeBody,
+): Promise<Credential.LinkStands> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/tokens/link-stands",
+    { json: body },
+  );
+  return response.json<Credential.LinkStands>();
+}
+
 /** `POST /tokens/made-with`: whether an owner's tokens that made these agents ended since (auth `tree`). */
 async function madeWith(
   access: Client.AccountAccess,
@@ -338,7 +391,7 @@ async function carryOn(
   return response.json<Credential.EndBody>();
 }
 
-/** `GET /tokens/:tokenId/agents`: the agents a token made, issued a token for or changed the grant of, a page by id. */
+/** `GET /tokens/:tokenId/agents`: the agents a token made or issued a token for, a page by id. */
 async function listTokenAgents(
   access: Client.AccountAccess,
   ref: Account.Ref,
@@ -371,20 +424,21 @@ async function readTokenLine(
   return response.json<Credential.TokenLine>();
 }
 
-/** `POST /tokens/:tokenId/agents`: record an agent a token is issuing a token for (auth `tree`). */
+/** `POST /tokens/:tokenId/agents`: record an agent a token is issuing a token for (auth `tree`), and when that token ends. */
 async function addTokenAgent(
   access: Client.AccountAccess,
   ref: Account.Ref,
   tokenId: string,
   body: Credential.TokenAgentBody,
-): Promise<void> {
-  await Client.callAccount(
+): Promise<Credential.TokenAgentAdded> {
+  const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/tokens/" + segment(tokenId) + "/agents",
     { json: body },
   );
+  return response.json<Credential.TokenAgentAdded>();
 }
 
 /** `DELETE /tokens/:tokenId`: revoke a token. */
@@ -461,9 +515,12 @@ export {
   openBrowser,
   browserCode,
   endSession,
+  listWebSessions,
+  endWebSession,
   listTokens,
   getApp,
   listTokenAgents,
+  linkStands,
   readTokenLine,
   addTokenAgent,
   tellEnding,

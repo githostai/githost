@@ -31,18 +31,22 @@ mod left_here;
 pub mod machine_door;
 pub mod memory;
 pub mod own_codespace;
+pub mod pictures;
 pub mod plugin;
 // The machine door's `ports`, and the tunnel's: only githost's containers serve either.
 #[cfg(unix)]
 pub mod ports;
 pub mod runner;
 pub mod said;
+pub mod say;
 #[cfg(unix)]
 pub mod screen;
 pub mod secrets;
 pub mod session_env;
 pub mod sign_in;
 pub mod socket;
+#[cfg(unix)]
+pub mod ssh_shell;
 #[cfg(unix)]
 pub mod standing_by;
 pub mod sweep;
@@ -55,6 +59,8 @@ pub mod trust;
 pub mod tunnel;
 #[cfg(unix)]
 pub mod tunnel_grpc;
+#[cfg(unix)]
+pub mod tunnel_log;
 #[cfg(unix)]
 pub mod tunnel_sshd;
 pub mod unpushed;

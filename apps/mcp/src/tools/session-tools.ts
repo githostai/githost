@@ -7,7 +7,7 @@
 // it and those around it are on (around-kit.ts).
 import * as AccountClient from "@githost/auth/account-client";
 import type * as Account from "@githost/auth/account";
-import type * as Agents from "@githost/auth/agents";
+import { startsOut } from "@githost/rest/limits";
 import type * as Budget from "@githost/auth/budget";
 import type * as Session from "@githost/auth/session";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
@@ -123,23 +123,20 @@ async function goalIssue(
  * What the credential this call came on may do: `full` for a session or a full-access token, which
  * reach what the account does; a
  * fine-grained token's permissions (metadata read always), repositories by name ("all", or those it
- * names that it can open now), refs and paths (null: any), and when it ends. An agent's has its `grant`
- * too, which bounds whichever credential it uses. Over REST, what both allow comes back on every answer,
+ * names that it can open now), refs and paths (null: any), and when it ends. Over REST, it comes back on every answer,
  * as `X-Githost-Token-Permissions` (docs/api/auth.md).
  */
 async function credentialView(
   ctx: ToolContext,
   principal: Principal,
-  grant: Agents.GrantView | null,
 ): Promise<Record<string, unknown>> {
   const token = principal.token;
-  const limits = grant?.grant ?? null;
-  // The token's and the grant's repositories, as the caller reads them now, in one read.
-  const ids = [
-    ...(token === null || token.repos === "all" ? [] : token.repos),
-    ...(limits === null || limits.repos === "all" ? [] : limits.repos),
-  ];
-  const { names } = await namesNow(ctx, ids);
+  if (token === null) return { kind: "full" };
+  // Its repositories, as the caller reads them now.
+  const { names } = await namesNow(
+    ctx,
+    token.repos === "all" ? [] : token.repos,
+  );
   // With how many it has that aren't named, so it never reads as all it reaches.
   const reposOf = (
     repos: readonly number[] | "all",
@@ -152,32 +149,13 @@ async function credentialView(
       ...(missing === 0 ? {} : { repositories_not_found: missing }),
     };
   };
-  const own: Record<string, unknown> =
-    token === null
-      ? { kind: "full" }
-      : {
-          kind: "fine-grained",
-          permissions: Object.fromEntries(permissionsOfToken(token)),
-          ...reposOf(token.repos),
-          refs: token.refs,
-          paths: token.paths,
-          expires_at: token.expiresAt === null ? null : iso(token.expiresAt),
-        };
-  if (grant === null) return own;
-  // An agent: its grant bounds whatever credential it uses; null is its whole reach.
   return {
-    ...own,
-    grant:
-      limits === null
-        ? null
-        : {
-            permissions: limits.scopes,
-            ...reposOf(limits.repos),
-            refs: limits.refs,
-            paths: limits.paths,
-            expires_at:
-              limits.expiresAt === null ? null : iso(limits.expiresAt),
-          },
+    kind: "fine-grained",
+    permissions: Object.fromEntries(permissionsOfToken(token)),
+    ...reposOf(token.repos),
+    refs: token.refs,
+    paths: token.paths,
+    expires_at: token.expiresAt === null ? null : iso(token.expiresAt),
   };
 }
 
@@ -209,7 +187,7 @@ const whoami: Tool = {
   name: "whoami",
   title: "Who you are",
   description:
-    "Who you are and what you're for: your login, the line your page says you're for (`bio`; null: nobody has said, so say it with `set_bio`), git identity, owner, and chain (who made you, and who made them); what the credential you're using may do (full, or a fine-grained token's permissions, repositories, refs, paths and end; `repositories_not_found`: how many more it has that are gone, you can't open or couldn't be read); and, in a session a runner started, who started it, their first words to you (your brief), your goal with its title and state, and your budget; and which commit this githost runs (`githost`: its `commit`, and `deployed_at`, since when every Worker serves it; `loaded_tools`, how to use what it added to a tool you'd already loaded), so you needn't guess whether a change is live. An agent also gets what it last said it was on (`status`) and the agents around it, each with what it last said: who it answers to, those beside it (made by the same account), and those it made. `send` reaches any of them. Read from the record each time, so it's current after a goal changes or a compaction.",
+    "Who you are and what you're for: your login, the line your page says you're for (`bio`; null: nobody has said, so say it with `set_bio`), git identity, owner, and chain (who made you, and who made them); what the credential you're using may do (full, or a fine-grained token's permissions, repositories, refs, paths and end; `repositories_not_found`: how many more it has that are gone, you can't open or couldn't be read); and, in a session a runner started, who started it, their first words to you (your brief), your goal with its title and state, and your budget; and which commit this githost runs (`githost`: its `commit`, and `deployed_at`, since when every Worker serves it; `loaded_tools`, how to use what it added to a tool you'd already loaded), so you needn't guess whether a change is live. An agent also gets whether it `may_start` agents, on which `models` and at most what effort (null: any), what it last said it was on (`status`) and the agents around it, each with what it last said: who it answers to, those beside it (made by the same account), and those it made. `send` reaches any of them. Read from the record each time, so it's current after a goal changes or a compaction.",
   inputSchema: object({}, []),
   annotations: { title: "Who you are", ...READ },
   purpose: "profile",
@@ -246,7 +224,9 @@ const whoami: Tool = {
             chain: chain.map((id) => loginOf(named, id)),
           }
         : {}),
-      credential: await credentialView(ctx, ctx.principal, me.grant),
+      credential: await credentialView(ctx, ctx.principal),
+      // An agent's: whether it may start agents, and on what.
+      ...(me.starts === null ? {} : startsOut(me.starts)),
       ...(budget === null ? {} : { budget: budgetView(budget) }),
       ...(account.type === "Bot" ? aroundView(near, named) : {}),
       githost: instanceView(ctx.bindings.VERSION),
@@ -308,7 +288,8 @@ const session: Tool = {
   bound: 4,
   write: false,
   async handler(_a, ctx) {
-    const agent = ctx.principal.kind === "agent";
+    // A person has none: the plugin reads from this that the session it's in is a person's (githost#287).
+    if (ctx.principal.kind !== "agent") return sessionResult(false, null, null);
     let s: Session.View;
     try {
       s = await ctx.call("auth", (token) =>
@@ -320,10 +301,10 @@ const session: Tool = {
     } catch (error) {
       // No session at all: none is live.
       if (error instanceof HttpError && error.status === 404)
-        return sessionResult(agent, null, null);
+        return sessionResult(true, null, null);
       throw error;
     }
-    if (s.endedAt !== null) return sessionResult(agent, null, null);
+    if (s.endedAt !== null) return sessionResult(true, null, null);
     const named = await namedByIds(ctx.directory, [
       s.startedBy,
       s.goalSetBy,
@@ -352,7 +333,7 @@ const session: Tool = {
       if (read !== undefined) view.goal = { ...goal, ...read };
     }
     return sessionResult(
-      agent,
+      true,
       view,
       s.guide === null ? null : s.guide.text.length,
     );

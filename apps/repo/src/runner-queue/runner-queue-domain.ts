@@ -95,6 +95,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...OutboxSql.cutMigrations,
   ...OutboxSql.stopMigrations,
   ...OutboxSql.causeMigrations,
+  ...SessionsSql.askingMigrations,
+  ...OutboxSql.workMigrations,
   ...BootSql.migrations,
   ...CodespaceSql.migrations,
   ...HeldSql.migrations,
@@ -122,6 +124,7 @@ async function receive(
     case "outbox/send":
       return OutboxActor.receive(access, message);
     case "boot/ask":
+    case "boot/limited":
       return BootActor.receive(access, message);
     case "boot/forget":
       return ForgetActor.receive(access, message);
@@ -165,15 +168,18 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
 
 /**
  * Whether a start held on the runner's person changed, after whatever this request or alarm did: told to
- * its agent's Account by held/send (held-ops.ts). A failure here is logged and never fails the request.
+ * its agent's Account by held/send (held-ops.ts). And whether how many of its places are taken did, told to
+ * its owner's by said/tell (said-actor.ts). A failure here is logged and never fails the request.
  */
-function noteHeld(context: Ctx.Context): void {
+function noteAfter(context: Ctx.Context, read = false): void {
   try {
     context.storage.transactionSync(() => {
       HeldOps.note(context, Date.now());
+      // A read takes no place, so it isn't made to count what something else wrote: the next write does.
+      if (!read) SaidActor.note(context, Date.now());
     });
   } catch (error) {
-    console.error("runner-queue: noting held starts", error);
+    console.error("runner-queue: noting what changed", error);
   }
 }
 
@@ -234,7 +240,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
       if (this.context !== undefined) {
-        noteHeld(this.context);
+        noteAfter(this.context, request.method === "GET");
         await this.schedule(this.context);
       }
     }
@@ -268,7 +274,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });
     } finally {
-      noteHeld(context);
+      noteAfter(context);
       await this.schedule(context, watchAt);
     }
   }
@@ -294,6 +300,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       entity,
       heard: undefined,
       reconciled: undefined,
+      places: undefined,
       startedAt: Date.now(),
       activeStream: undefined,
       ports: this.ports,
@@ -426,12 +433,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (enqueued.spec.kind === "open") {
           const { ownerId, runnerId } = context.entity;
           const refused = await context.ports.admitMinutes(ownerId, runnerId);
-          if (refused !== null)
-            throw new HttpError({
-              status: 403,
-              type: "over-limit",
-              message: refused.why,
-            });
+          if (refused !== null) throw refused;
         }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
@@ -509,6 +511,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
               JobsSql.busy(context.sql) -
               JobsSql.countWaiting(context.sql, context.entity.capacity),
           ),
+          cannotStart: StandingBy.cannotStart(context),
         };
         return json(placement);
       }
@@ -542,7 +545,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           storage.transactionSync(() => {
             // It asked for work, so its container is up: the boot is settled.
             BootSql.settle(context.sql);
-            CodespaceOps.isUp(context);
+            CodespaceOps.isUp(context, now);
             // What its person's Account asked it to keep goes first, and once: it's cleared as it's handed.
             const keep = CodespaceSql.selectKeep(context.sql);
             if (keep !== undefined) CodespaceSql.setKeep(context.sql, null);
@@ -550,6 +553,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
               keep !== undefined
                 ? { job: keep }
                 : JobsOps.take(context, now, connected, size);
+            // It came up only to end that: what else waits is asked about now.
+            if (
+              taken.job !== null &&
+              taken.job.kind !== "keep" &&
+              JobsOps.ENDS.has(taken.job.kind) &&
+              BootSql.isEndsOnly(context.sql)
+            )
+              CodespaceOps.ready(context, now);
             const standing = StandingBy.standing(context);
             return standing === undefined
               ? taken
@@ -602,14 +613,20 @@ class RunnerQueueDomain extends DurableObject<Env> {
       case "POST /report": {
         const report = Parse.parseReport(await readObject(request));
         const room = context.entity.capacity;
+        const couldNot = StandingBy.cannotStart(context) !== null;
         const out = storage.transactionSync(() =>
           SessionsOps.reconcile(context, report, now),
         );
         const chose =
           report.standing_by !== undefined &&
           StandingBy.choose(context, report.standing_by);
-        // A session that moved, or more room (the computer's own number went up), may let a job go.
-        if (out.moved.length > 0 || context.entity.capacity > room)
+        // A session that moved, more room (the computer's own number went up), or what stopped every start
+        // there put right, may let a job go.
+        if (
+          out.moved.length > 0 ||
+          context.entity.capacity > room ||
+          (couldNot && StandingBy.cannotStart(context) === null)
+        )
           LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           if (await MachineOps.noteReport(context, report, now, chose)) {
@@ -707,6 +724,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
           ];
           return { first, moved };
         });
+        // Only the first time: an end told again must not close the next container's wait.
+        if (first) LinkOps.hangUp(context);
         if (moved.length > 0) LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           let again = false;
@@ -857,7 +876,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json({ stopping: false });
       const answer = await this.carried(context, row.ownerId, op, request);
       // It goes on, so nothing there is held; their Account asks again.
-      if (op === "down" && !answer.ok) CodespaceOps.notStopped(context, now);
+      if (op === "down") {
+        if (answer.ok) await CodespaceOps.stopHeard(context, answer);
+        else CodespaceOps.notStopped(context, now);
+      }
       return answer;
     }
     if (
@@ -1044,7 +1066,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       })),
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),
-      openJobs: JobsSql.countToDo(sql, Date.now(), StandingBy.isHeld(context)),
+      openJobs: JobsSql.countToDo(sql, Date.now(), JobsOps.endsOnly(context)),
       limitedAt: BootSql.selectLimitedAt(sql),
       jobsPrunedBefore: JobsSql.selectPrunedBefore(sql),
       askedAt: this.askedAt ?? context.entity.askedAt,
@@ -1068,7 +1090,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     const queued = JobsSql.countQueued(
       context.sql,
       Date.now(),
-      StandingBy.isHeld(context),
+      JobsOps.endsOnly(context),
     );
     if (queued > 0) {
       const frame: RunnerQueue.ChannelFrame = { kind: "ready", queued };

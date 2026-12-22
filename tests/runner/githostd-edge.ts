@@ -314,8 +314,8 @@ async function main(): Promise<void> {
   const repo = await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
     name: `work-${R}`,
   });
-  // The person's agent, made as the owner makes one, with a grant that reaches one repository
-  // and one branch: its ended work goes outside that, under the ended/ rule.
+  // The person's agent, made as the owner makes one, then given write in one repository,
+  // on one branch: its ended work goes outside that, under the ended/ rule.
   const made = await ok<{ login: string }>(
     "POST",
     "/api/v3/user/agents",
@@ -323,11 +323,6 @@ async function main(): Promise<void> {
     {
       name: `pilot-${R}`,
       display_name: "Pilot",
-      grant: {
-        permissions: { contents: "write", issues: "write", metadata: "read" },
-        repositories: [repo.full_name],
-        refs: ["refs/heads/topic"],
-      },
     },
   );
   await ok(
@@ -336,6 +331,7 @@ async function main(): Promise<void> {
     person.token,
     {
       permission: "push",
+      refs: ["refs/heads/topic"],
     },
   );
   // A token of the agent's own for this test's checks (the session never sees it).
@@ -566,15 +562,40 @@ async function main(): Promise<void> {
       const reports = uses.filter((u) => /report/.test(useKey(u)));
       // The job take's poll writes when it last asked, and its credential's check when that was last used, until a computer's jobs are pushed to it
       // (runner/own-1): measured above, and not the report's.
+      // Nor is the one look a minute after a session came up (session/coming-up), which can fall in this half
+      // minute: it's queued once for each start or wake, and never again while nothing changes.
       const others = uses.filter(
-        (u) => !/take|\/runner\/verify/.test(useKey(u)),
+        (u) =>
+          !/take|\/runner\/verify/.test(useKey(u)) &&
+          Object.keys(u.parts).join() !== "message session/coming-up",
       );
       must(
         reports.length === 0 && written(others) === 0,
-        `${reports.length} report(s), ${written(others)} rows written besides the take's: ${[...new Set(others.map(useKey))].join("; ")}`,
+        `${reports.length} report(s), ${written(others)} rows written besides the take's: ${others.map((u) => `${useKey(u)} of ${u.object} (${Object.keys(u.parts).join(", ")}): ${u.top.map((t) => JSON.stringify(t)).join(" ")}`).join("; ")}`,
       );
     },
   );
+
+  /** The agent's session was given words to go on with as it woke: running, it could still be waiting for some. */
+  const toldToCarryOn = async (why: string): Promise<void> => {
+    await until(`told to carry on, since ${why}`, 30, async () => {
+      try {
+        const rows = JSON.parse(
+          readFileSync(join(home, "claude", "fake", "roster.json"), "utf8"),
+        ) as { next?: string }[];
+        return rows.some(
+          (r) =>
+            r.next?.includes(why) === true &&
+            r.next.includes("Carry on from where you stopped"),
+        )
+          ? true
+          : undefined;
+      } catch {
+        // Read as the fake writes it: asked again.
+        return undefined;
+      }
+    });
+  };
 
   await check(
     "a turn the model door refused at the budget is a hold: asleep, not failed",
@@ -631,6 +652,7 @@ async function main(): Promise<void> {
       await until("running once funded", 60, async () =>
         mine(await state())?.state === "running" ? true : undefined,
       );
+      await toldToCarryOn("your budget was spent");
       await until("asleep again", 60, async () =>
         mine(await state())?.state === "asleep" ? true : undefined,
       );
@@ -686,6 +708,7 @@ async function main(): Promise<void> {
         mine(await state())?.state === "running" ? true : undefined,
       );
       must(Date.now() >= resets - 1_000, "woken before the limit reset");
+      await toldToCarryOn("Claude's usage limit was reached");
       await until("asleep again", 60, async () =>
         mine(await state())?.state === "asleep" ? true : undefined,
       );

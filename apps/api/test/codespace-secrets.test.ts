@@ -22,6 +22,8 @@ interface Start {
   readonly remoteControl?: boolean;
   /** Whether R's Repo says the agent may write it (default yes). */
   readonly mayWrite?: boolean;
+  /** Whether that Repo is private (default not). */
+  readonly private?: boolean;
 }
 
 /** auth at the owner: the agent's start, as POST /runner/start-secrets answers it, on the claim alone. */
@@ -48,6 +50,16 @@ const account =
 /** What a held-back secret's stand-in looks like. */
 const SHAPE = { prefix: "npm_", length: 40, alphabet: "base62" };
 
+/** What a level is asked for a start or a use, apart from what's chosen beyond a goal's repository. */
+const ofLevel = (s: Sent): boolean =>
+  s.to === "keys" && s.path !== "/codespaces/chosen";
+
+/** The agent's home: nowhere it may write, unless a test says. */
+const nowhere = (s: Sent): Answer | undefined =>
+  s.path.startsWith("/views/writes")
+    ? { status: 200, body: { among: [], first: [], several: false } }
+    : undefined;
+
 const secret = (name: string, box: string | null, place: unknown = null) => ({
   name,
   box,
@@ -58,13 +70,16 @@ const secret = (name: string, box: string | null, place: unknown = null) => ({
 
 /** Each level's object: the repository's (r501), its org's (a1, acceptance), the person's (a101). */
 function keys(s: Sent): Answer | undefined {
+  // Nothing chosen for the agent beyond its goal's repository.
+  if (s.path === "/codespaces/chosen")
+    return { status: 200, body: { secrets: [] } };
   if (s.path === "/codespaces/use")
     return {
       status: 200,
       body:
         s.name === "r501"
           ? { may: true, box: "b1.held", place: PLACE }
-          : { may: false, message: "MINE isn't held back any more" },
+          : { may: false, message: "MINE isn't held back anymore" },
     };
   if (s.path !== "/codespaces/start") return undefined;
   const by: Record<string, unknown[]> = {
@@ -87,11 +102,22 @@ const repo =
   (start: Start) =>
   (s: Sent): Answer | undefined =>
     s.path === "/codespaces/may-write"
-      ? { status: 200, body: { may: start.mayWrite ?? true } }
+      ? {
+          status: 200,
+          body:
+            start.mayWrite === false
+              ? { may: false }
+              : { may: true, private: start.private ?? false },
+        }
       : undefined;
 
 const world = (start: Start) =>
-  fakeWorld({ account: account(start), keys, repo: repo(start) });
+  fakeWorld({
+    account: account(start),
+    keys,
+    tenant: nowhere,
+    repo: repo(start),
+  });
 
 const CODESPACE = "runner-c";
 
@@ -130,7 +156,7 @@ describe("a person's own codespace's secrets", () => {
       "ORG_ONLY",
       "SHARED",
     ]);
-    const asked = w.sent.filter((s) => s.to === "keys");
+    const asked = w.sent.filter(ofLevel);
     expect(asked.map((s) => [s.name, s.body])).toEqual(
       ["r501", "a1", "a101"].map((name) => [
         name,
@@ -175,13 +201,11 @@ describe("a person's own codespace's secrets", () => {
   it("are only the person's where they may not write the repository, and none once their access to it ended", async () => {
     const reader = codespaceWorld({ personId: 101, repoId: 501 }, true, false);
     await call(reader, "POST", PATH, OWN);
-    expect(
-      reader.sent.filter((s) => s.to === "keys").map((s) => s.name),
-    ).toEqual(["a101"]);
+    expect(reader.sent.filter(ofLevel).map((s) => s.name)).toEqual(["a101"]);
     const ended = codespaceWorld(null);
     const none = await call(ended, "POST", PATH, OWN);
     expect(none.body).toMatchObject({ secrets: [] });
-    expect(ended.sent.filter((s) => s.to === "keys")).toEqual([]);
+    expect(ended.sent.filter(ofLevel)).toEqual([]);
     // Ended while the levels were asked: auth keeps no organization's secret as given, so nothing is.
     const meanwhile = codespaceWorld({ personId: 101, repoId: 501 }, false);
     expect((await call(meanwhile, "POST", PATH, OWN)).body).toMatchObject({
@@ -201,6 +225,178 @@ describe("a person's own codespace's secrets", () => {
     expect((await use(codespaceWorld(null))).body).toMatchObject({
       may: false,
     });
+  });
+});
+
+describe("an agent's secrets in a person's own codespace", () => {
+  const SESSION = "s-1";
+  /** auth at the codespace's person, its queue, and whether the agent may write its goal's repository. */
+  const there = (
+    start: Partial<Record<string, unknown>> | null,
+    {
+      given = true,
+      mayWrite = true,
+      known = true,
+      held = keys,
+      home = nowhere,
+    } = {},
+  ) =>
+    fakeWorld({
+      account: (s) =>
+        s.authorization !== CLAIM
+          ? undefined
+          : s.path === "/codespaces/machine"
+            ? {
+                status: 200,
+                body: { seal: "v2.seal.x", runner: CODESPACE, ownerId: 101 },
+              }
+            : s.path === "/codespaces/agent-secrets"
+              ? {
+                  status: 200,
+                  body: {
+                    start:
+                      start === null
+                        ? null
+                        : {
+                            agentId: AGENT,
+                            ownerId: 101,
+                            personId: 101,
+                            chain: [101],
+                            repo: "acceptance/pin",
+                            remoteControl: false,
+                            remoteControlBy: null,
+                            repoOwnerId: 1,
+                            ...start,
+                          },
+                  },
+                }
+              : s.path === "/codespaces/org-secrets"
+                ? { status: 200, body: { given } }
+                : undefined,
+      runnerQueue: () =>
+        known
+          ? { status: 200, body: { agentId: AGENT } }
+          : { status: 404, body: { message: "none" } },
+      keys: held,
+      tenant: home,
+      repo: repo({ repo: null, mayWrite }),
+    });
+  const ask = (w: ReturnType<typeof there>, session: unknown = SESSION) =>
+    call(w, "POST", PATH, { ...OWN, body: { session } });
+
+  it("are what its own container would start with, and a held-back one is named", async () => {
+    const w = there({});
+    const r = await ask(w);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(namesOf(r.body)).toEqual(["MINE", "ORG_ONLY", "SHARED"]);
+    expect(r.body).toMatchObject({
+      left: [{ name: "NPM_TOKEN", why: "held-back" }],
+    });
+    // Asked as that agent, by the same query as its container's start.
+    expect(w.sent.filter(ofLevel).map((s) => [s.name, s.body])).toEqual(
+      ["r501", "a1", "a101"].map((name) => [
+        name,
+        { repoId: 501, private: false, agentId: AGENT },
+      ]),
+    );
+    const own = await call(world({ repo: "acceptance/pin" }), "POST", PATH, {
+      auth: CLAIM,
+      headers: HEADERS,
+    });
+    expect(namesOf(own.body)).toEqual([
+      "MINE",
+      "NPM_TOKEN",
+      "ORG_ONLY",
+      "SHARED",
+    ]);
+    expect(
+      w.sent.find((s) => s.path === "/codespaces/agent-secrets")?.body,
+    ).toEqual({ codespace: CODESPACE, agentId: AGENT, session: SESSION });
+    expect(
+      w.sent.find((s) => s.path === "/codespaces/org-secrets")?.body,
+    ).toEqual({ codespace: CODESPACE, names: ["ORG_ONLY"] });
+    expect(w.subrequests()).toBe(10);
+  });
+
+  it("have none of a repository's or an organization's but the codespace's repository's owner's, and name them", async () => {
+    for (const repoOwnerId of [2, null]) {
+      const w = there({ repoOwnerId });
+      const r = await ask(w);
+      expect(namesOf(r.body)).toEqual(["MINE"]);
+      expect(r.body).toMatchObject({
+        left: [
+          { name: "NPM_TOKEN", why: "other-owner" },
+          { name: "ORG_ONLY", why: "other-owner" },
+          { name: "SHARED", why: "other-owner" },
+        ],
+      });
+      expect(w.sent.some((s) => s.path === "/codespaces/org-secrets")).toBe(
+        false,
+      );
+    }
+  });
+
+  it("have those of a repository their person owns in any codespace of theirs", async () => {
+    // acceptance/pin's owner (1) as the person, in a codespace on somebody else's repository.
+    const w = there({ personId: 1, repoOwnerId: 2 });
+    const r = await ask(w);
+    expect(namesOf(r.body)).toContain("SHARED");
+    expect(r.body).toMatchObject({
+      left: [{ name: "NPM_TOKEN", why: "held-back" }],
+    });
+  });
+
+  it("have only its person's where it may not write its repository, and never what Claude Code signs in with", async () => {
+    const reader = there({}, { mayWrite: false });
+    await ask(reader);
+    expect(reader.sent.filter(ofLevel).map((s) => s.name)).toEqual(["a101"]);
+    const claude = there(
+      { repo: null },
+      {
+        held: (s) =>
+          s.path === "/codespaces/chosen"
+            ? keys(s)
+            : {
+                status: 200,
+                body: {
+                  secrets: [
+                    secret("CLAUDE_CODE_OAUTH_TOKEN", "b1.x"),
+                    secret("MINE", "b1.mine"),
+                  ],
+                },
+              },
+      },
+    );
+    expect(namesOf((await ask(claude)).body)).toEqual(["MINE"]);
+  });
+
+  it("name with no goal what one there would bring: not a held-back one, nor another owner's (githost#755)", async () => {
+    const home = (s: Sent): Answer | undefined =>
+      s.path.startsWith("/views/writes")
+        ? { status: 200, body: { among: [], first: [501], several: true } }
+        : undefined;
+    const r = await ask(there({ repo: null }, { home }));
+    expect(r.body).toMatchObject({
+      left: ["SHARED", "ORG_ONLY"].map((name) => ({
+        name,
+        why: "goal",
+        repo: "acceptance/pin",
+      })),
+    });
+    const other = await ask(there({ repo: null, repoOwnerId: 2 }, { home }));
+    expect(other.body).toMatchObject({ left: [] });
+  });
+
+  it("are refused, and no keys object asked, for a session that isn't there or that auth gives none", async () => {
+    for (const [w, status] of [
+      [there(null), 409],
+      [there({}, { known: false }), 404],
+    ] as const) {
+      expect((await ask(w)).status).toBe(status);
+      expect(w.sent.filter(ofLevel)).toEqual([]);
+    }
+    expect((await ask(there({}), 7)).status).toBe(400);
   });
 });
 
@@ -245,10 +441,11 @@ describe("a container start's codespace secrets", () => {
           standIn: null,
         },
       ],
+      left: [],
       more: false,
       remoteControl: false,
     });
-    const asked = w.sent.filter((s) => s.to === "keys");
+    const asked = w.sent.filter(ofLevel);
     expect(asked.map((s) => [s.name, s.method, s.path, s.body])).toEqual(
       ["r501", "a1", "a101"].map((name) => [
         name,
@@ -273,17 +470,25 @@ describe("a container start's codespace secrets", () => {
       acting: "for",
     });
     // auth (1), the directory (1), R's Repo (1), and three keys objects.
-    expect(w.subrequests()).toBe(6);
+    expect(w.subrequests()).toBe(7);
+  });
+
+  it("says its repository is private, for an organization's secrets for those", async () => {
+    const w = world({ repo: "acceptance/pin", private: true });
+    await call(w, "POST", PATH, { auth: CLAIM, headers: HEADERS });
+    expect(w.sent.find((s) => s.name === "a1")?.body).toEqual({
+      repoId: 501,
+      private: true,
+      agentId: AGENT,
+    });
   });
 
   it("asks only the person's for a goal with no repository, and says Remote Control as auth read it", async () => {
     const w = world({ repo: null, remoteControl: true });
     const r = await call(w, "POST", PATH, { auth: CLAIM, headers: HEADERS });
     expect(r.status).toBe(200);
-    expect(w.sent.filter((s) => s.to === "keys").map((s) => s.name)).toEqual([
-      "a101",
-    ]);
-    expect(w.sent.find((s) => s.to === "keys")?.body).toEqual({
+    expect(w.sent.filter(ofLevel).map((s) => s.name)).toEqual(["a101"]);
+    expect(w.sent.find(ofLevel)?.body).toEqual({
       repoId: null,
       private: false,
       agentId: AGENT,
@@ -295,7 +500,7 @@ describe("a container start's codespace secrets", () => {
     const w = world({ repo: "acceptance/pin", mayWrite: false });
     const r = await call(w, "POST", PATH, { auth: CLAIM, headers: HEADERS });
     expect(r.status).toBe(200);
-    const asked = w.sent.filter((s) => s.to === "keys");
+    const asked = w.sent.filter(ofLevel);
     expect(asked.map((s) => s.name)).toEqual(["a101"]);
     expect(asked[0]?.body).toEqual({
       repoId: null,
@@ -315,9 +520,7 @@ describe("a container start's codespace secrets", () => {
     const w = world({ repo: "nobody/nothing" });
     const r = await call(w, "POST", PATH, { auth: CLAIM, headers: HEADERS });
     expect(r.status).toBe(200);
-    expect(w.sent.filter((s) => s.to === "keys").map((s) => s.name)).toEqual([
-      "a101",
-    ]);
+    expect(w.sent.filter(ofLevel).map((s) => s.name)).toEqual(["a101"]);
   });
 
   it("is refused before any keys object for anyone but the engine's claim at an owner", async () => {
@@ -335,7 +538,7 @@ describe("a container start's codespace secrets", () => {
       headers: HEADERS,
     });
     expect(forged.status).toBe(401);
-    expect(w.sent.filter((s) => s.to === "keys")).toEqual([]);
+    expect(w.sent.filter(ofLevel)).toEqual([]);
   });
 });
 
@@ -352,7 +555,7 @@ describe("a held-back secret's use at the key door", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect(r.body).toEqual({ may: true, box: "b1.held", place: PLACE });
-    const asked = w.sent.filter((s) => s.to === "keys");
+    const asked = w.sent.filter(ofLevel);
     expect(asked.map((s) => [s.name, s.path, s.body])).toEqual([
       [
         "r501",
@@ -373,7 +576,7 @@ describe("a held-back secret's use at the key door", () => {
     });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ may: false });
-    expect(w.sent.filter((s) => s.to === "keys")).toEqual([]);
+    expect(w.sent.filter(ofLevel)).toEqual([]);
   });
 
   it("judges a shadowed level by that level's own rule, and refuses anyone else's unasked", async () => {
@@ -388,7 +591,7 @@ describe("a held-back secret's use at the key door", () => {
         body: { secret },
       });
     await use("a101:NPM_TOKEN");
-    const asked = () => w.sent.filter((s) => s.to === "keys");
+    const asked = () => w.sent.filter(ofLevel);
     expect(asked().map((s) => [s.name, s.path, s.body])).toEqual([
       [
         "a101",
@@ -411,7 +614,7 @@ describe("a held-back secret's use at the key door", () => {
     });
     expect(r.body).toEqual({
       may: false,
-      message: "MINE isn't held back any more",
+      message: "MINE isn't held back anymore",
     });
     const bad = await call(w, "POST", USE, {
       auth: CLAIM,
@@ -429,5 +632,225 @@ describe("a held-back secret's use at the key door", () => {
       body: { secret: "r501:NPM_TOKEN" },
     });
     expect(r.status).not.toBe(200);
+  });
+});
+
+describe("an agent's secrets beyond its goal's repository (githost#755)", () => {
+  /** Two repositories of the fake directory's: acceptance/pin (its organization is a1) and one more. */
+  const PIN = 501;
+  const OTHER = 502;
+  interface There {
+    readonly repo?: string | null;
+    readonly chosen?: readonly {
+      name: string;
+      byName: boolean;
+      repoIds: readonly number[];
+      more?: boolean;
+    }[];
+    /** Where its home says it may write, and which repositories say so themselves. */
+    readonly home?: readonly number[];
+    readonly several?: boolean;
+    readonly yes?: readonly number[];
+  }
+  const started = (t: There) =>
+    fakeWorld({
+      account: account({ repo: t.repo ?? null }),
+      keys: (s) => {
+        if (s.path === "/codespaces/chosen")
+          return {
+            status: 200,
+            body: {
+              secrets: (t.chosen ?? []).map((c) => ({ more: false, ...c })),
+            },
+          };
+        if (s.path === "/codespaces/start" && s.name === "a101") {
+          const { repoId, alsoIn = [] } = s.body as {
+            repoId: number | null;
+            alsoIn?: number[];
+          };
+          const where = [repoId, ...alsoIn];
+          return {
+            status: 200,
+            body: {
+              secrets: (t.chosen ?? [])
+                .filter((c) => c.repoIds.some((id) => where.includes(id)))
+                .map((c) => secret(c.name, "b1." + c.name)),
+            },
+          };
+        }
+        return keys(s) ?? { status: 200, body: { secrets: [] } };
+      },
+      tenant: (s) => {
+        if (!s.path.startsWith("/views/writes")) return undefined;
+        const among = new URL(
+          "https://t" + decodeURIComponent(s.path),
+        ).searchParams
+          .get("among")
+          ?.split(",")
+          .map(Number);
+        const home = t.home ?? [];
+        return {
+          status: 200,
+          body: {
+            among: home.filter((id) => among?.includes(id) === true),
+            first: home.slice(0, 5),
+            several: t.several ?? false,
+          },
+        };
+      },
+      repo: (s) =>
+        s.path === "/codespaces/may-write"
+          ? {
+              status: 200,
+              body: (t.yes ?? t.home ?? []).includes(
+                Number(s.name.replace(/\D/g, "")),
+              )
+                ? { may: true, private: false }
+                : { may: false },
+            }
+          : undefined,
+    });
+  const ask = async (t: There) => {
+    const w = started(t);
+    const r = await call(w, "POST", PATH, { auth: CLAIM, headers: HEADERS });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return {
+      w,
+      names: namesOf(r.body),
+      left: Reflect.get(Object(r.body), "left") as unknown,
+    };
+  };
+  const MINE = { name: "MINE", byName: true, repoIds: [OTHER] };
+
+  it("has the one its person chose for it, with no goal and with one elsewhere", async () => {
+    const none = await ask({ chosen: [MINE], home: [PIN, OTHER] });
+    expect(none.names).toEqual(["MINE"]);
+    const elsewhere = await ask({
+      repo: "acceptance/pin",
+      chosen: [MINE],
+      home: [PIN, OTHER],
+    });
+    expect(elsewhere.names).toContain("MINE");
+    expect(elsewhere.names).toContain("SHARED");
+    // With a goal, the others' secrets aren't listed.
+    expect(elsewhere.left).toEqual([]);
+  });
+
+  it("asks only its person's level about the other repositories, at a start and at each use", async () => {
+    const t = { repo: "acceptance/pin", chosen: [MINE], home: [PIN, OTHER] };
+    const { w } = await ask(t);
+    for (const scope of ["r501", "a1"])
+      await call(w, "POST", PATH + "/use", {
+        auth: CLAIM,
+        headers: HEADERS,
+        body: { secret: scope + ":NPM_TOKEN" },
+      });
+    const asked = w.sent.filter(ofLevel);
+    expect(asked.map((s) => [s.name, s.path])).toEqual([
+      ["r501", "/codespaces/start"],
+      ["a1", "/codespaces/start"],
+      ["a101", "/codespaces/start"],
+      ["r501", "/codespaces/use"],
+      ["a1", "/codespaces/use"],
+    ]);
+    // An organization's secret chosen for the other repository isn't for work in this one.
+    expect(
+      asked.filter((s) => "alsoIn" in Object(s.body)).map((s) => s.name),
+    ).toEqual(["a101"]);
+  });
+
+  it("isn't given one on its home's word, but on the repository's", async () => {
+    const r = await ask({ chosen: [MINE], home: [OTHER], yes: [] });
+    expect(r.names).toEqual([]);
+    expect(r.left).toEqual([{ name: "MINE", why: "no-write" }]);
+  });
+
+  it("has its one repository's and organization's with no goal, and none of several's, named with where", async () => {
+    const one = await ask({ home: [PIN] });
+    expect(one.names).toEqual(["NPM_TOKEN", "ORG_ONLY", "SHARED"]);
+    expect(one.left).toEqual([]);
+    for (const t of [{ home: [PIN], several: true }]) {
+      const r = await ask(t);
+      expect(r.names).toEqual([]);
+      expect(r.left).toEqual(
+        ["SHARED", "NPM_TOKEN", "ORG_ONLY"].map((name) => ({
+          name,
+          why: "goal",
+          repo: "acceptance/pin",
+        })),
+      );
+    }
+  });
+
+  it("hears of one chosen for it by name that it can't have, and of nothing its person chose for all", async () => {
+    const r = await ask({
+      chosen: [
+        { name: "NOWHERE", byName: true, repoIds: [] },
+        { name: "ALL", byName: false, repoIds: [777] },
+        { name: "MANY", byName: true, repoIds: [777], more: true },
+      ],
+    });
+    expect(r.names).toEqual([]);
+    expect(r.left).toEqual([
+      { name: "NOWHERE", why: "no-repository" },
+      { name: "MANY", why: "not-asked" },
+    ]);
+  });
+
+  it("asks at most eight repositories, those that settle the most first, and names what's left", async () => {
+    const home = Array.from({ length: 12 }, (_, i) => 700 + i);
+    const r = await ask({
+      repo: "acceptance/pin",
+      chosen: [
+        ...home.map((id) => ({
+          name: "S" + String(id),
+          byName: true,
+          repoIds: [id],
+        })),
+        { name: "TWO", byName: true, repoIds: [711] },
+      ],
+      home,
+      yes: [PIN, ...home],
+    });
+    const asked = r.w.sent.filter((s) => s.path === "/codespaces/may-write");
+    // The goal's repository, and eight.
+    expect(asked).toHaveLength(9);
+    expect(r.names).toContain("S711");
+    expect(r.names).toContain("TWO");
+    expect(r.left).toEqual(
+      [707, 708, 709, 710].map((id) => ({
+        name: "S" + String(id),
+        why: "not-asked",
+      })),
+    );
+  });
+
+  it("uses a held-back one at the key door by the same rule", async () => {
+    const use = async (t: There) => {
+      const w = started(t);
+      const r = await call(w, "POST", PATH + "/use", {
+        auth: CLAIM,
+        headers: HEADERS,
+        body: { secret: "a101:MINE" },
+      });
+      return { r, w };
+    };
+    const { w } = await use({ chosen: [MINE], home: [OTHER] });
+    expect(
+      w.sent.find((s) => s.path === "/codespaces/use")?.body,
+    ).toMatchObject({ name: "MINE", alsoIn: [OTHER], agentId: AGENT });
+    expect(w.sent.find((s) => s.path === "/codespaces/chosen")?.body).toEqual({
+      agentId: AGENT,
+      repoId: null,
+      name: "MINE",
+    });
+    // A goal's repository's own needs nothing more than before.
+    const own = started({ repo: "acceptance/pin", home: [PIN] });
+    await call(own, "POST", PATH + "/use", {
+      auth: CLAIM,
+      headers: HEADERS,
+      body: { secret: "r501:NPM_TOKEN" },
+    });
+    expect(own.subrequests()).toBe(4);
   });
 });

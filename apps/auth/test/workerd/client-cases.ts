@@ -192,14 +192,6 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
-  anAgentWhoseGrantHasExpiredIsRefusedAtVerifyNeverSealedWithoutOne: {
-    f: CredentialF.anAgentWhoseGrantHasExpiredIsRefusedAtVerifyNeverSealedWithoutOne,
-    call: (sent) =>
-      CALLS["POST /verify"](
-        CredentialF.anAgentWhoseGrantHasExpiredIsRefusedAtVerifyNeverSealedWithoutOne,
-        sent,
-      ),
-  },
   gitVerifiesATokenForRepoTheSealNamesTheWorkerNotAnObject: {
     f: CredentialF.gitVerifiesATokenForRepoTheSealNamesTheWorkerNotAnObject,
     call: (sent) =>
@@ -260,6 +252,19 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
     call: (sent) =>
       CALLS["DELETE /sessions/current"](
         CredentialF.signOutWithTheSessionSOwnToken,
+        sent,
+      ),
+  },
+  aPersonListsTheirBrowsers: {
+    f: CredentialF.aPersonListsTheirBrowsers,
+    call: (sent) =>
+      CALLS["GET /web-sessions"](CredentialF.aPersonListsTheirBrowsers, sent),
+  },
+  anAgentCanTSignItsPersonSBrowserOut: {
+    f: CredentialF.anAgentCanTSignItsPersonSBrowserOut,
+    call: (sent) =>
+      CALLS["DELETE /web-sessions/:id"](
+        CredentialF.anAgentCanTSignItsPersonSBrowserOut,
         sent,
       ),
   },
@@ -370,6 +375,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
     call: (sent) =>
       CALLS["GET /tokens/:tokenId/line"](
         CredentialF.authReadsWhatATokenCameFrom,
+        sent,
+      ),
+  },
+  authAsksWhetherASignInLinkStands: {
+    f: CredentialF.authAsksWhetherASignInLinkStands,
+    call: (sent) =>
+      CALLS["POST /tokens/link-stands"](
+        CredentialF.authAsksWhetherASignInLinkStands,
         sent,
       ),
   },
@@ -655,9 +668,13 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
     f: AgentsF.adopt,
     call: (sent) => CALLS["PUT /creator"](AgentsF.adopt, sent),
   },
+  giveRepositories: {
+    f: AgentsF.giveRepositories,
+    call: (sent) => CALLS["POST /repositories"](AgentsF.giveRepositories, sent),
+  },
   mayStartOff: {
     f: AgentsF.mayStartOff,
-    call: (sent) => CALLS["PUT /may-start"](AgentsF.mayStartOff, sent),
+    call: (sent) => CALLS["PUT /starts"](AgentsF.mayStartOff, sent),
   },
   memberLeft: {
     f: AgentsF.memberLeft,
@@ -676,18 +693,9 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
     f: AgentsF.treeFar,
     call: (sent) => CALLS["GET /tree"](AgentsF.treeFar, sent),
   },
-  narrowGrant: {
-    f: AgentsF.narrowGrant,
-    call: (sent) => CALLS["PUT /grant"](AgentsF.narrowGrant, sent),
-  },
-  addGrantRepository: {
-    f: AgentsF.addGrantRepository,
-    call: (sent) =>
-      CALLS["POST /grant/repositories"](AgentsF.addGrantRepository, sent),
-  },
-  staleGrant: {
-    f: AgentsF.staleGrant,
-    call: (sent) => CALLS["PUT /grant"](AgentsF.staleGrant, sent),
+  starts: {
+    f: AgentsF.starts,
+    call: (sent) => CALLS["GET /starts"](AgentsF.starts, sent),
   },
   create: {
     f: AgentsF.create,
@@ -725,10 +733,6 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
   child: {
     f: AgentsF.child,
     call: (sent) => CALLS["POST /tree/children"](AgentsF.child, sent),
-  },
-  narrow: {
-    f: AgentsF.narrow,
-    call: (sent) => CALLS["POST /tree/narrow"](AgentsF.narrow, sent),
   },
   making: {
     f: AgentsF.making,
@@ -928,10 +932,6 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.moved,
     call: (sent) => CALLS["POST /session/moved"](SessionF.moved, sent),
   },
-  retell: {
-    f: SessionF.retell,
-    call: (sent) => CALLS["POST /session/retell"](SessionF.retell, sent),
-  },
   removed: {
     f: SessionF.removed,
     call: (sent) => CALLS["POST /session/removed"](SessionF.removed, sent),
@@ -944,6 +944,11 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.claudeSaved,
     call: (sent) =>
       CALLS["POST /session/claude-saved"](SessionF.claudeSaved, sent),
+  },
+  repoStands: {
+    f: SessionF.repoStands,
+    call: (sent) =>
+      CALLS["POST /session/repo-stands"](SessionF.repoStands, sent),
   },
   removeStranger: {
     f: SessionF.removeStranger,

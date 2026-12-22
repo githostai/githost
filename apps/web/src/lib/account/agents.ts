@@ -13,7 +13,6 @@ import * as AgentsClient from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
 import type * as Credential from "@githost/auth/credential";
 import { reposByNames } from "@githost/directory/read";
-import { ORDINARY_WORK } from "@githost/lib/grant";
 import { HttpError } from "@githost/lib/http-error";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Tenant from "@githost/repo/tenant";
@@ -191,17 +190,15 @@ export interface RefusedAgent {
 
 const NOT_SAVED = "Couldn't save.";
 
-/** The ids of the repositories typed, in order: NO_REPOSITORY where no repository has the name. */
-/** What naming repositories for a made agent did: ids not given after all or only taken part in, and each name refused. */
+/** What naming repositories for a made agent did: ids not given after all, and each name refused. */
 export interface Named {
   readonly notGiven: readonly number[];
-  readonly takesPart: readonly number[];
   readonly refused: readonly (NamedRepo & { readonly key: NotGiven | null })[];
 }
 
 /**
- * `repos` (names typed, with the ids sent for them) named for made agent `accountId`, one request per owner
- * (auth's POST /grant/named), so at most MOST_NAMED. One owner's refusal changes nothing for that owner and
+ * Write on `repos` (names typed, with the ids sent for them) given to made agent `accountId`, one request per owner
+ * (auth's POST /repositories), so at most MOST_NAMED. One owner's refusal changes nothing for that owner and
  * says which and why; the others go on. `org` is the organization whose agent it is, null for a person's.
  */
 export async function nameForAgent(
@@ -211,7 +208,6 @@ export async function nameForAgent(
   org: string | null,
 ): Promise<Named> {
   const notGiven: number[] = [];
-  const takesPart: number[] = [];
   const refused: (NamedRepo & { readonly key: NotGiven | null })[] = [];
   for (const owner of ownersOf(repos.map((r) => r.name))) {
     const theirs = repos.filter(
@@ -219,15 +215,16 @@ export async function nameForAgent(
     );
     try {
       const n = await s.withSeal(async (on) => {
-        s.budget.spend("auth name repositories");
-        return AgentsClient.nameRepositories(
+        s.budget.spend("auth give repositories");
+        return AgentsClient.giveRepositories(
           await accountAccess(s, on),
           { accountId },
-          theirs.map((r) => r.id),
+          { role: "write", repos: theirs.map((r) => r.id) },
         );
       });
-      notGiven.push(...n.notGiven);
-      takesPart.push(...n.takesPart);
+      notGiven.push(
+        ...(n.notGiven === "all" ? theirs.map((r) => r.id) : n.notGiven),
+      );
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       const names = theirs.map((r) => r.name);
@@ -247,9 +244,10 @@ export async function nameForAgent(
       );
     }
   }
-  return { notGiven, takesPart, refused };
+  return { notGiven, refused };
 }
 
+/** The ids of the repositories typed, in order: NO_REPOSITORY where no repository has the name. */
 export async function idsOf(
   s: Services,
   typed: readonly string[],
@@ -332,8 +330,8 @@ export async function agentsAction(
         );
       ids = await idsOf(s, typed);
       // A making names at most MOST_OWNERS owners' repositories; each owner after them is named once it's made, one
-      // request each (auth's POST /grant/named), so at most MOST_NAMED more calls. An organization's own come first:
-      // its agent gets them from its grant, never by naming.
+      // request each (auth's POST /repositories), so at most MOST_NAMED more calls. An organization's own come first:
+      // its agent is given no others here.
       const owners = ownersOf(typed).toSorted(
         (x, y) =>
           Number(y.toLowerCase() === at.owner.login.toLowerCase()) -
@@ -354,19 +352,12 @@ export async function agentsAction(
             name: login,
             displayName: sent.name !== "" ? sent.name : null,
             budget: null,
-            // Named one by one, and the ordinary work there (githost#648). With none named it has no
-            // ceiling yet: it's set by where it's added.
-            grant:
-              firstIds.length === 0
-                ? null
-                : {
-                    scopes: ORDINARY_WORK,
-                    repos: firstIds,
-                    refs: null,
-                    paths: null,
-                    expiresAt: null,
-                    makesRepos: false,
-                  },
+            // It writes in each named (githost#648). With none named it has no role yet: it's given one by
+            // whoever administers a repository, or on its own page.
+            given:
+              firstIds.length === 0 ? null : { role: "write", repos: firstIds },
+            models: null,
+            effort: null,
             mayStart: true,
             secrets: sent.secrets,
           },
@@ -402,14 +393,16 @@ export async function agentsAction(
         later,
         at.org ? at.owner.login : null,
       );
-      const notGiven = [...made.notGiven, ...n.notGiven];
-      const takesPart = [...made.takesPart, ...n.takesPart];
+      const notGiven = [
+        ...(made.notGiven === "all" ? firstIds : made.notGiven),
+        ...n.notGiven,
+      ];
       // A key each, never auth's words: the step after reads them from its address (notGivenWords).
       const refusedLater = n.refused.map((r) => ({
         name: r.typed,
         key: r.key ?? "with-others",
       }));
-      // What it wasn't given after all, what it only takes part in, and what couldn't be named go with it, for the
+      // What it wasn't given after all, and what couldn't be named, go with it, for the
       // start form to say before it's given any work.
       const named = (which: readonly number[], key: string) =>
         typed.flatMap((name, k) =>
@@ -421,7 +414,7 @@ export async function agentsAction(
         redirect: `${sessionsPath(made.agent.login, {
           start: "1",
           made: unset ? "no-model" : "1",
-        })}${[...named(notGiven, "without"), ...named(takesPart, "part"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.key}`)}`)].join("")}`,
+        })}${[...named(notGiven, "without"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.key}`)}`)].join("")}`,
       };
     }
     if (action === "revoke" || action === "restore") {
@@ -486,20 +479,18 @@ export async function agentsAction(
   }
 }
 
-/** What adding repositories from an agent's page did: the names added, those it only takes part in, and each refused, with why. */
+/** What adding repositories from an agent's page did: the names added, and each refused, with why. */
 export interface AddedRepos {
   readonly added: readonly string[];
-  readonly takesPart: readonly string[];
   /** Given, then not after all: its owner's side changed between the check and the giving. */
   readonly notGiven: readonly string[];
   readonly refused: readonly NamedRepo[];
 }
 
 /**
- * Repositories typed in "Add a repository" under What it may do on agent `login` (githost#665): each added to the
- * list its grant keeps it to and given there, as naming it at New agent would have (nameForAgent), leaving the agents
- * below it as they are. Bounds, in subrequests: the agent's login and the names in the directory (2), then one per
- * owner, at most MOST_NAMED.
+ * Repositories typed in "Add a repository" under What it may do on agent `login` (githost#665): it's given write in
+ * each, as naming it at New agent would have (nameForAgent), and the agents below it stay as they are. Bounds, in
+ * subrequests: the agent's login and the names in the directory (2), then one per owner, at most MOST_NAMED.
  */
 export async function addRepositories(
   s: Services,
@@ -523,7 +514,6 @@ export async function addRepositories(
     added: typed.filter(
       (name) => !refused.has(name) && !notGiven.includes(name),
     ),
-    takesPart: by(n.takesPart),
     notGiven,
     refused: n.refused.map((r) => ({
       typed: r.typed,
@@ -537,18 +527,13 @@ const listed = (xs: readonly string[]): string =>
     ? xs.join("")
     : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1] ?? ""}`;
 
-/** What the page says once nothing was refused: what was added, and where it only takes part or has no role yet. */
+/** What the page says once nothing was refused: what was added, and where it has no role yet. */
 export function addedWords(r: AddedRepos): string {
-  const part =
-    r.takesPart.length === 0
-      ? ""
-      : ` In ${listed(r.takesPart)} it can read, open issues and comment, as anyone can. It can't push there.`;
   const lost =
     r.notGiven.length === 0
       ? ""
       : ` ${listed(r.notGiven)} changed meanwhile, so it has no role there yet. Whoever administers ${r.notGiven.length === 1 ? "it" : "them"} can add it under Collaborators.`;
-  const added = r.added.filter((x) => !r.takesPart.includes(x));
-  return `${added.length > 0 ? `Added ${listed(added)}.` : ""}${part}${lost}`.trim();
+  return `${r.added.length > 0 ? `Added ${listed(r.added)}.` : ""}${lost}`.trim();
 }
 
 /** How taking a repository away went: done, or no repository has that name now. */

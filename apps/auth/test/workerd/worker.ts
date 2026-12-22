@@ -161,13 +161,13 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           { type: "stream-superseded", message: "An older run" },
           { status: 410 },
         );
-      // A grant that arrived late (`lateGrant`, a version) is held by then: refused, once.
-      const late = await this.ctx.storage.get<number>("lateGrant");
+      // A version that arrived late (`lateVersion`) is held by then: refused, once.
+      const late = await this.ctx.storage.get<number>("lateVersion");
       if (epoch > held && late !== undefined) {
-        await this.ctx.storage.delete("lateGrant");
-        await this.ctx.storage.put("grantVersion", late);
+        await this.ctx.storage.delete("lateVersion");
+        await this.ctx.storage.put("version", late);
         return Response.json(
-          { type: "grant-held", message: "A newer grant is held" },
+          { type: "grant-held", message: "A newer version is held" },
           { status: 409 },
         );
       }
@@ -299,15 +299,33 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       const next = from + limit < mine.length ? String(from + limit) : null;
       return Response.json({ repos: page, next });
     }
-    // The version of an agent's grant held here: what a test stored (`grantVersion`), or none.
-    if (request.method === "GET" && url.pathname.startsWith("/reach/grants/")) {
-      const version = await this.ctx.storage.get<number>("grantVersion");
+    // How an agent stands here: at the version a test stored (`version`), or unknown.
+    if (
+      request.method === "GET" &&
+      url.pathname.startsWith("/reach/standings/")
+    ) {
+      const version = await this.ctx.storage.get<number>("version");
       return version === undefined
         ? Response.json(
-            { type: "not-found", message: "No grant" },
+            { type: "not-found", message: "No agent" },
             { status: 404 },
           )
-        : Response.json({ version, grant: null, stopped: null });
+        : Response.json({
+            accountId: Number(url.pathname.split("/").at(-1)),
+            version,
+            ended: false,
+            stopped: null,
+            stoppedBy: null,
+            resumedAt: null,
+            retiredAt: null,
+          });
+    }
+    // Whether an agent holds nothing past a token: it does, for those a test stored (`beyond`).
+    if (request.method === "POST" && url.pathname.endsWith("/within")) {
+      const beyond = (await this.ctx.storage.get<number[]>("beyond")) ?? [];
+      return Response.json({
+        within: !beyond.includes(Number(url.pathname.split("/").at(-2))),
+      });
     }
     // The payer's usage, as the Tenant answers it: the limits it was last delivered, and the
     // counters a test stored (`usage`), else none used.
@@ -550,7 +568,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json(view);
     }
-    // Whether somebody may use codespaces on a repository, as its owner's Tenant says it (`mayUse`; yes), or
+    // Whether somebody may use codespaces on a repository, as its owner's Tenant says it (`mayUse`; yes, and `yours`), or
     // that it can't be reached (`useDown`).
     if (request.method === "GET" && url.pathname === "/codespaces/use")
       return (await this.ctx.storage.get<boolean>("useDown")) === true
@@ -561,12 +579,19 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         : Response.json(
             (await this.ctx.storage.get<boolean>("mayUse")) === false
               ? { may: false, why: "off", by: 7, owner: false }
-              : { may: true },
+              : {
+                  may: true,
+                  yours: (await this.ctx.storage.get<boolean>("yours")) ?? true,
+                },
           );
     // Whether a computer can take a start now, as a test set (`placement`; connected, with room).
     if (request.method === "GET" && url.pathname === "/placement")
       return Response.json(
-        (await this.ctx.storage.get("placement")) ?? { online: true, room: 4 },
+        (await this.ctx.storage.get("placement")) ?? {
+          online: true,
+          room: 4,
+          cannotStart: null,
+        },
       );
     // A codespace's stop, as a container's queue answers it: asked down, so it's going, or the answer a
     // test set (`stopping`), or no such queue (`noQueue`).
@@ -625,12 +650,10 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json({ name, oid, protected: false });
     }
-    // What the payer's cloud machines cost this month: a limit of $10, and what a test set used (`used`; $1).
+    // Whether a limit for the month refuses the payer a start, as a test set it (`refused`).
     if (request.method === "GET" && url.pathname === "/usage/machines")
       return Response.json({
-        limitMicros: 10_000_000,
-        usedMicros: (await this.ctx.storage.get<number>("used")) ?? 1_000_000,
-        endsAt: Date.UTC(2027, 0, 1),
+        refused: (await this.ctx.storage.get("refused")) ?? null,
       });
     // The refusal a test set (`portsRefuse`, any status), for what listens in its machine and for its tunnel.
     if (
@@ -686,7 +709,6 @@ class FakeTenantDomain extends FakeRepoDomainBase {
     if (new URL(request.url).pathname !== "/reach/named")
       return super.fetch(request);
     const body: unknown = await request.clone().json();
-    const asked: unknown = Reflect.get(Object(body), "repos");
     // Kept as sent, like every call.
     await super.fetch(request);
     const giving =
@@ -703,9 +725,6 @@ class FakeTenantDomain extends FakeRepoDomainBase {
         (await this.ctx.storage.get(
           giving ? "refusedLater" : "refusedNamed",
         )) ?? [],
-      open: ((await this.ctx.storage.get<number[]>("openNamed")) ?? []).filter(
-        (id) => Array.isArray(asked) && asked.includes(id),
-      ),
     });
   }
 }

@@ -6,14 +6,17 @@
 // A report is named by its login, `owner/name`, or by its name alone for the caller's own owner's
 // agent; one directory read finds its id.
 //
-// start_agent with a `grant` makes the agent first, at its owner's Account (S(mcp, agents)): the
-// maker's own Account holds the new one to its grant and budget before it exists.
+// start_agent with `new` makes the agent first, at its owner's Account (S(mcp, agents)): the maker's own
+// Account holds the new one to its models and budget before it exists, and its home to the maker's roles.
 import {
+  EFFORTS,
   EFFORT_SAID,
   MODEL_SAID,
   isEffortName,
   isModelName,
 } from "@githost/lib/agent-model";
+import { type Given, ROLES, isRole } from "@githost/lib/agent-roles";
+import { MAX_LIMIT_MODELS } from "@githost/lib/start-limits";
 import {
   AGENT_SIZES,
   agentSizesSaid,
@@ -30,6 +33,8 @@ import * as BudgetClient from "@githost/auth/budget-client";
 import * as Ending from "@githost/auth/ending";
 import type * as Goal from "@githost/auth/goal";
 import * as GoalClient from "@githost/auth/goal-client";
+import * as PlaceClient from "@githost/auth/place-client";
+import * as Runner from "@githost/auth/runner";
 import * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
 import type * as StopWalk from "@githost/auth/stop-walk";
@@ -40,21 +45,27 @@ import {
   namedByIds,
   namedByIdsWithRepos,
   type Named,
+  repoAndLogins,
   reposByIds,
 } from "@githost/directory/read";
+import { causeRow, isCause } from "@githost/lib/causes";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Agents from "@githost/auth/agents";
 import {
-  idsOf,
-  parseGrant,
-  parseNewGrant,
-  withGrant,
-  type GrantBody,
+  GIVING_FIELDS,
+  parseGiving,
+  parseStarts,
+  requireKnown,
+  startsOut,
+  withGiven,
+  type GivingBody,
+  type Readable,
 } from "@githost/rest/limits";
 import { suspensionShape } from "@githost/rest/suspensions";
 import { agentWords, agoWords, iso, loginOf } from "./collab-kit.ts";
+import { isConnector } from "../caller/caller.ts";
 import { budgetView } from "./session-tools.ts";
 import {
   READ,
@@ -68,7 +79,7 @@ import {
   type ToolContext,
   type ToolResult,
 } from "./tool.ts";
-import { namesNow, type NamesNow } from "./names-now.ts";
+import { namesNow } from "./names-now.ts";
 import { type Ask, type WaitingFor, waitingForOf } from "./waiting-for.ts";
 import {
   PROGRESS_PURPOSES,
@@ -120,60 +131,65 @@ const EVERYONE_BELOW = {
   description:
     "The agent and everyone below it. A person gives their own login as `agent` for all of their own agents. Default: false, that agent alone.",
 };
-const GRANT = {
+const ROLE_NAMES = {
+  enum: ROLES,
+  description:
+    "What it may do there, as GitHub's roles: `read`; `triage`, issues and pull requests too; `write`, any file as well, workflows and hooks included; `maintain`; `admin`.",
+} as const;
+const MODELS = {
+  type: ["array", "null"],
+  items: { type: "string" },
+  maxItems: MAX_LIMIT_MODELS,
+  description:
+    'The models it may start agents on, each by its full name ("claude-sonnet-5-5"), matched exactly; null: any. It limits what it gives, never what it runs on itself.',
+} as const;
+const MAX_EFFORT = {
+  type: ["string", "null"],
+  enum: [...EFFORTS, null],
+  description: "The most effort it may start agents at; null: any.",
+} as const;
+const NEW = {
   type: "object",
   description:
-    'Make it first, with this grant, anything its owner allows (only a grant a person chose for you bounds it): `{"permissions": {"contents": "write", …}, "repositories": ["owner/name", …] | "all", "refs"?, "paths"?, "expires_at"?, "budget_usd"?, "make_repositories"?, "models"?, "max_effort"?}`. It can work in each repository you name, from the start: an agent gives what it holds there itself, a person needs to administer it (otherwise nothing is made, and the answer says which and whom to ask). Leave `permissions` out and it can change code, issues and pull requests there. `budget_usd` gives it a budget of its own, set aside out of the one you spend from; left out, it spends from yours. Leave `grant` out to start an agent that exists.',
+    'Make it first, as yours: `{}` makes one that works wherever you do, as you do. `{"repositories": ["owner/name"], "role": "write"}` keeps it to those. It never gets more than you have, and that\'s checked once, as it\'s made.',
   properties: {
-    permissions: {
-      type: "object",
-      description:
-        'Each permission it has, `"read"` or `"write"`. `"agents": "write"` lets it make agents and start them; leave it out and it can\'t. You can give it only if you have it.',
-      additionalProperties: { enum: ["read", "write"] },
-    },
+    name: { type: "string", description: "Its display name." },
     repositories: {
-      description: 'Those it may reach: "all" yours, or their names.',
+      description:
+        'Where it works from the start: a list of "owner/name", or "all" of yours, with those made later. Left out, everywhere you work.',
       anyOf: [
         { type: "string", enum: ["all"] },
         { type: "array", items: { type: "string" }, maxItems: 100 },
       ],
     },
-    refs: {
-      type: "array",
-      items: { type: "string" },
-      description: "Ref patterns it may push to. Default: any.",
+    role: {
+      ...ROLE_NAMES,
+      description:
+        ROLE_NAMES.description +
+        " Goes with `repositories`; write unless you say, and at most your own there.",
     },
-    paths: {
-      type: "array",
-      items: { type: "string" },
-      description: "Paths it may change. Default: any.",
+    budget_usd: {
+      type: "number",
+      exclusiveMinimum: 0,
+      description:
+        "A budget of its own, out of yours. Left out, it spends from yours.",
     },
-    expires_at: {
-      type: "string",
-      description: "When it ends, ISO 8601. Default: never.",
-    },
-    budget_usd: { type: "number", exclusiveMinimum: 0 },
-    make_repositories: {
+    may_start: {
       type: "boolean",
       description:
-        "Whether it may make repositories under its owner, and reach each it makes besides those named. You can give it only if you may make them yourself. Default: false.",
+        "Whether it may make and start agents itself. On unless you say false.",
     },
-    models: {
-      type: ["array", "null"],
+    models: MODELS,
+    max_effort: MAX_EFFORT,
+    secrets: {
+      type: "array",
       items: { type: "string" },
-      maxItems: 64,
       description:
-        'The models it may start agents on, each by its full name ("claude-sonnet-5-5"), matched exactly; it limits what it gives, never what it runs on itself. Default: any.',
-    },
-    max_effort: {
-      type: ["string", "null"],
-      enum: ["low", "medium", "high", "xhigh", "max", null],
-      description: "The most effort it may start agents at. Default: any.",
+        "Which of its person's Codespaces secrets it's given, by name, out of those you use yourself. Left out, it uses only those for all of that person's agents. If one is taken back from you, it goes from this agent too, unless your person leaves it there. Not for an organization's agent, which uses its repositories' secrets.",
     },
   },
-  required: ["permissions", "repositories"],
   additionalProperties: false,
-};
+} as const;
 const GOAL = {
   type: ["object", "null"],
   description:
@@ -243,11 +259,9 @@ interface Report {
   readonly owner: number;
 }
 
-/** A report just made: which of the repositories its grant names it wasn't given (githost#648), nearly never any. */
+/** A report just made: which of the repositories named it wasn't given (githost#648), nearly never any. */
 interface MadeReport extends Report {
   readonly notGiven: readonly string[];
-  /** Public ones it has no role on, where it reads, opens issues and comments. */
-  readonly takesPart: readonly string[];
 }
 
 /** A report as the directory has it. */
@@ -528,11 +542,11 @@ const at = (ctx: ToolContext, token: string) => ({
   token,
 });
 
-/** What start_agent makes: the new agent's bare name, its display name, its grant and budget. */
+/** What start_agent makes: the new agent's bare name, its display name, and what it's given. */
 interface Making {
   readonly name: string;
   readonly displayName: string | null;
-  readonly grant: GrantBody;
+  readonly giving: GivingBody;
   /** Whether it may make and start agents itself (githost#530): on unless said. */
   readonly mayStart: boolean;
   /** Which of its person's Codespaces secrets it's given (githost#159). */
@@ -542,26 +556,28 @@ interface Making {
 const isNames = (v: unknown): v is readonly string[] =>
   Array.isArray(v) && v.every((n) => typeof n === "string");
 
-/** start_agent's `grant` and `name`: null for none given, or the message why they aren't right. */
+/** start_agent's `new`: null for none given, or the message why it isn't right. */
 function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
-  const displayName = str(a, "name") ?? null;
-  let grant: GrantBody | null;
+  const asked = a.new;
+  if (asked === undefined) return null;
+  if (typeof asked !== "object" || asked === null || Array.isArray(asked))
+    return "new is an object: {} for an agent that works wherever you do";
+  const b: Record<string, unknown> = Object.fromEntries(Object.entries(asked));
+  let giving: GivingBody;
   try {
-    grant = parseNewGrant(a.grant, Date.now());
+    requireKnown(b, [...GIVING_FIELDS, "name", "may_start", "secrets"], "new.");
+    giving = parseGiving(b);
   } catch (error) {
     if (error instanceof HttpError) return error.message;
     throw error;
   }
-  const mayStart = a.may_start ?? true;
-  if (typeof mayStart !== "boolean") return "may_start is true or false";
-  if (grant === null)
-    return a.name === undefined &&
-      a.may_start === undefined &&
-      a.secrets === undefined
-      ? null
-      : "name, may_start and secrets go with a grant";
-  const secrets = a.secrets ?? [];
-  if (!isNames(secrets)) return "secrets is a list of secrets' names";
+  const displayName = b["name"] ?? null;
+  if (displayName !== null && typeof displayName !== "string")
+    return "new.name is text";
+  const mayStart = b["may_start"] ?? true;
+  if (typeof mayStart !== "boolean") return "new.may_start is true or false";
+  const secrets = b["secrets"] ?? [];
+  if (!isNames(secrets)) return "new.secrets is a list of secrets' names";
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given)) return "agent is a login";
   const slash = given.indexOf("/");
@@ -571,11 +587,25 @@ function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
   return {
     name: given.slice(slash + 1),
     displayName,
-    grant,
+    giving,
     mayStart,
     secrets,
   };
 }
+
+/** Which of these repositories the caller reads: repo, on their claim (1 call). */
+const readableBy =
+  (ctx: ToolContext): Readable =>
+  (names) =>
+    ctx.call(
+      "repo",
+      (token) =>
+        ReadsClient.readable(
+          { RepoService: ctx.bindings.RepoService, token },
+          { names },
+        ),
+      "reads",
+    );
 
 /**
  * Make an agent under the caller, at its owner's Account: which of the named repositories the
@@ -594,52 +624,43 @@ async function makeAgent(
       message: "an agent with no owner makes no agents",
     });
   try {
-    const made = await withGrant(
-      making.grant,
-      (names) =>
-        ctx.call(
-          "repo",
-          (token) =>
-            ReadsClient.readable(
-              { RepoService: ctx.bindings.RepoService, token },
-              { names },
-            ),
-          "reads",
-        ),
-      (given) =>
-        ctx.call(
-          "auth",
-          (token) =>
-            // Started next, it gets its session's own token: nobody would be shown a first one.
-            AgentsClient.createAgentWithoutToken(
-              at(ctx, token),
-              { accountId: owner },
-              {
-                name: making.name,
-                displayName: making.displayName,
-                ...given,
-                mayStart: making.mayStart,
-                secrets: making.secrets,
-              },
-            ),
-          "agents",
-        ),
-    );
-    const left = await reposByIds(ctx.directory, [
-      ...made.notGiven,
-      ...made.takesPart,
-    ]);
-    const namesOf = (ids: readonly number[]): readonly string[] =>
-      ids.flatMap((id) => {
-        const repo = left.get(id);
-        return repo === undefined ? [] : [repo.owner + "/" + repo.name];
-      });
+    const { role, repositories, budget, models, effort } = making.giving;
+    const make = (given: Given | null) =>
+      ctx.call(
+        "auth",
+        (token) =>
+          // Started next, it gets its session's own token: nobody would be shown a first one.
+          AgentsClient.createAgentWithoutToken(
+            at(ctx, token),
+            { accountId: owner },
+            {
+              name: making.name,
+              displayName: making.displayName,
+              given,
+              budget,
+              models,
+              effort,
+              mayStart: making.mayStart,
+              secrets: making.secrets,
+            },
+          ),
+        "agents",
+      );
+    const made =
+      repositories === null
+        ? await make(null)
+        : await withGiven({ role, repositories }, readableBy(ctx), make);
+    const left =
+      made.notGiven === "all"
+        ? ["all of its owner's repositories"]
+        : [...(await reposByIds(ctx.directory, made.notGiven)).values()].map(
+            (repo) => repo.owner + "/" + repo.name,
+          );
     return {
       id: made.agent.accountId,
       login: made.agent.login,
       owner,
-      notGiven: namesOf(made.notGiven),
-      takesPart: namesOf(made.takesPart),
+      notGiven: left,
     };
   } catch (error) {
     if (
@@ -652,7 +673,7 @@ async function makeAgent(
         type: error.type,
         message:
           error.message +
-          ": to start it, leave out `grant`; to make another, use another name",
+          ": to start it, leave out `new`; to make another, use another name",
       });
     throw error;
   }
@@ -920,7 +941,7 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports is getting on, whole, in one call: what it last `said` it was on, its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), whom it's waiting for (`waiting_for`: `who`, you or anybody else; `since` when; what it asked `on`, `message`, or `mention` on an issue or pull request; and the question's page, `url`, null when you can't open it; null when it hasn't said it's waiting, which isn't a promise it isn't), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
+    "How one of your reports is getting on, whole, in one call: what it last `said` it was on, its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), whom it's waiting for (`waiting_for`: `who`, you or anybody else; `since` when; what it asked `on`, `message`, or `mention` on an issue or pull request; and the question's page, `url`, null when you can't open it; null when it hasn't said it's waiting, which isn't a promise it isn't), and whether it `may_start` agents, on which `models` and most effort (null: any; left out when you may not read it). Its role in each repository is on that repository's Access page, and `set_access` sets both. With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
   inputSchema: object(
     {
       agent: AGENT,
@@ -935,11 +956,10 @@ const agent: Tool = {
   ),
   annotations: { title: "One report", ...READ },
   purpose: "session",
-  // Its grant is auth's `agents` route, as set_grant reads it.
+  // What it may start is auth's `agents` route.
   otherPurposes: ["agents", "tree", ...PROGRESS_PURPOSES],
-  // The directory read, its sessions, the names of people and repositories in one, its grant, its
-  // suspension (its tree), the repositories of its grant and
-  // its question as the caller reads them, its goal, what it last said,
+  // The directory read, its sessions, the names of people and repositories in one, what it may start, its
+  // suspension (its tree), its question's repository as the caller reads it, its goal, what it last said,
   // its pull requests.
   bound: 9,
   write: false,
@@ -949,7 +969,7 @@ const agent: Tool = {
     if (below) return await readBelow(ctx, a);
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
-    const [list, held, suspended, on, progress] = await Promise.all([
+    const [list, starts, suspended, on, progress] = await Promise.all([
       ctx.call("auth", (token) =>
         SessionClient.listSessions(
           at(ctx, token),
@@ -957,7 +977,7 @@ const agent: Tool = {
           { before: null, limit: SESSIONS_SHOWN },
         ),
       ),
-      grantOf(ctx, report.id),
+      startsOf(ctx, report.id),
       suspensionOf(ctx, report.id),
       ctx.call("auth", (token) =>
         GoalClient.getGoal(at(ctx, token), { accountId: report.id }),
@@ -979,17 +999,11 @@ const agent: Tool = {
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
     const ask = askOf(ctx, live, on.rest);
-    const granted = held?.grant?.repos ?? "all";
-    // The grant's first: one left out of a full read would look gone, and be lost when it's given back.
-    const repos = await namesNow(ctx, [
-      ...(granted === "all" ? [] : granted),
-      ...(ask === null || ask.repoId === null ? [] : [ask.repoId]),
-    ]);
-    const grant =
-      held === undefined || held.grant === null
-        ? null
-        : grantView(held.grant, repos);
-    const waiting = waitingForOf(ctx, report.login, ask, named, repos.names);
+    const asked = await namesNow(
+      ctx,
+      ask === null || ask.repoId === null ? [] : [ask.repoId],
+    );
+    const waiting = waitingForOf(ctx, report.login, ask, named, asked.names);
     return toolResult(
       false,
       {
@@ -1017,16 +1031,14 @@ const agent: Tool = {
         // What its next session starts on; null where nobody chose.
         chosen: list.chosen,
         sessions: list.sessions.map((s) => sessionView(s, named)),
-        ...(held === undefined || grant === undefined
-          ? {}
-          : { grant_version: held.version, grant }),
+        ...(starts === undefined ? {} : startsOut(starts)),
       },
       [
         standsWords(
           ctx,
           report.login,
           live,
-          newest === undefined && list.prunedBefore === null,
+          newest === undefined,
           suspended,
           on,
           waiting,
@@ -1096,7 +1108,13 @@ function heldWords(
           " `githost-runner` there, or starts it again."
         : (yours ? "Your " : who + "'s ") +
           where +
-          " is offline. It starts when it's back.";
+          (held.reason === "claude-missing"
+            ? " has no Claude Code, or one that's too old. It starts once that's installed or updated there."
+            : held.reason === "not-trusted"
+              ? " has a Claude Code that doesn't trust the agents' folder. It starts once `githost-runner trust` is run there."
+              : held.reason === "signing-in"
+                ? " has a sign-in to Claude open in its terminal. It starts once that's finished."
+                : " is offline. It starts when it's back.");
   return "It hasn't started: " + lowerFirst(need);
 }
 
@@ -1105,17 +1123,26 @@ const lowerFirst = (said: string): string =>
   said.charAt(0).toLowerCase() + said.slice(1);
 
 /**
- * An asleep session wakes when someone writes to it, unless its last wake was refused or it waits on
- * its Claude limit: then saying so would promise what won't happen (githost#583).
+ * An asleep session wakes when someone writes to it, but for a spent budget or its Claude limit. Where its last
+ * wake was refused, a message is tried again, which is enough by itself only for some causes (causes.ts
+ * `messageWakes`): for the rest, what's wrong is put right first (githost#583, #464).
  */
 function asleepWords(live: Session.List["sessions"][number]): string {
   if (live.waitsUntil !== null)
     return "is asleep until its Claude limit resets, and nothing wakes it before then";
-  if (live.wakeRefused !== null)
+  if (live.wakeRefused !== null) {
+    const why = lowerFirst(live.wakeRefused.replace(/\.$/, ""));
+    const row = isCause(live.stopCause) ? causeRow(live.stopCause) : undefined;
+    if (row?.next === "fund")
+      return (
+        "is asleep, and writing to it won't wake it until it's funded: " + why
+      );
+    if (row?.messageWakes === true)
+      return "is asleep, and wakes when someone writes to it: " + why;
     return (
-      "is asleep, and writing to it won't wake it: " +
-      lowerFirst(live.wakeRefused.replace(/\.$/, ""))
+      "is asleep: " + why + ". Once that's put right, writing to it wakes it"
     );
+  }
   return "is asleep, and wakes when someone writes to it";
 }
 
@@ -1200,10 +1227,11 @@ function askOf(
   rest: Session.Rest | null,
 ): Ask | null {
   if (rest === null || live?.usage?.activity === "working") return null;
-  const asks = rest.what.flatMap(({ asks, account, on, repoId, thing }) =>
-    asks === true && account !== null
-      ? [{ account, at: rest.at, on, repoId, thing }]
-      : [],
+  const asks = rest.what.flatMap(
+    ({ asks, account, answeredAt, on, repoId, thing }) =>
+      asks === true && account !== null && answeredAt === undefined
+        ? [{ account, at: rest.at, on, repoId, thing }]
+        : [],
   );
   return asks.find((x) => x.account === ctx.principal.id) ?? asks[0] ?? null;
 }
@@ -1239,15 +1267,15 @@ async function suspensionOf(
   }
 }
 
-/** A report's grant and its version, or undefined where the caller may not read it (403, 404). */
-async function grantOf(
+/** Whether a report starts agents, and on what, or undefined where the caller may not read it (403, 404). */
+async function startsOf(
   ctx: ToolContext,
   id: number,
-): Promise<Agents.GrantView | undefined> {
+): Promise<Agents.Starts | undefined> {
   try {
     return await ctx.call(
       "auth",
-      (token) => AgentsClient.getGrant(at(ctx, token), { accountId: id }),
+      (token) => AgentsClient.getStarts(at(ctx, token), { accountId: id }),
       "agents",
     );
   } catch (error) {
@@ -1258,36 +1286,6 @@ async function grantOf(
       return undefined;
     throw error;
   }
-}
-
-/**
- * A grant as set_grant's `grant` takes it, so a caller can change one part and give the rest back:
- * repositories by name, as the caller reads them now (one read). One gone since, or that the caller
- * can't open, is left out of `repositories` and counted in `repositories_not_found`. Undefined when some
- * couldn't be read just now: given back without them, it would take them from the agent.
- */
-function grantView(
-  grant: Agents.Grant,
-  { names, unread }: NamesNow,
-): Record<string, unknown> | undefined {
-  let repositories: readonly string[] | "all" = "all";
-  let missing = 0;
-  if (grant.repos !== "all") {
-    if (grant.repos.some((id) => unread.has(id))) return undefined;
-    repositories = grant.repos.flatMap((id) => names.get(id) ?? []);
-    missing = grant.repos.length - repositories.length;
-  }
-  return {
-    permissions: grant.scopes,
-    repositories,
-    ...(missing === 0 ? {} : { repositories_not_found: missing }),
-    refs: grant.refs,
-    paths: grant.paths,
-    expires_at: grant.expiresAt === null ? null : iso(grant.expiresAt),
-    make_repositories: grant.makesRepos,
-    models: grant.models ?? null,
-    max_effort: grant.effort ?? null,
-  };
 }
 
 // ---- start, stop, renew ----
@@ -1324,36 +1322,21 @@ const startAgent: Tool = {
   name: "start_agent",
   title: "Start an agent",
   description:
-    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, it starts where it last ran; one that never ran, on a computer of its owner's when they have any (an online one with room first, else the one seen last, where the start waits), and in githost's own container only when they have none. `runner: \"githost\"` is refused rather than sent elsewhere, and the answer's `on` says where it went (`kind`: `computer`, `codespace` or `githost`, and its `name`), `waits` why it can't run there yet (`offline`: it waits 15 minutes; `full`: for room), and `on.others` where else you could start it now. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record. One asleep because its Claude Code kept crashing, or for want of a budget it has since, is woken where it stopped, as its page's Start it again does.",
+    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `new`, it makes the agent first, as yours (you're its creator, and it's in your chain), with at most what you have. Without `new`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, it starts where it last ran; one that never ran, on a computer of its owner's when they have any (an online one with room first, else the one seen last, where the start waits), and in githost's own container only when they have none. `runner: \"githost\"` is refused rather than sent elsewhere, and the answer's `on` says where it went (`kind`: `computer`, `codespace` or `githost`, and its `name`), `waits` why it can't run there yet (`offline`: it waits 15 minutes; `full`: for room; `sign-in`: for its person to sign in to Claude in that codespace; `not-standing-by`: for them to let agents work there; `stopped`: for them to let it go on in the codespace they stopped), and `on.others` where else you could start it now. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record. One asleep because its Claude Code kept crashing, or for want of a budget it has since, is woken where it stopped, as its page's Start it again does.",
   inputSchema: object(
     {
       agent: {
         type: "string",
         description:
-          "The agent's login (an owned agent's in full, `owner/name`, or its name alone). With `grant`, the new agent's name.",
+          "The agent's login (an owned agent's in full, `owner/name`, or its name alone). With `new`, the new agent's name.",
       },
-      grant: GRANT,
-      name: {
-        type: "string",
-        description: "With `grant`: its display name.",
-      },
-      may_start: {
-        type: "boolean",
-        description:
-          "With `grant`: whether it may make and start agents itself. On unless you say false. It applies to it alone.",
-      },
-      secrets: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          "With `grant`: which of its person's Codespaces secrets it's given, by name, out of those you use yourself. Left out, it uses only those for all of that person's agents. If one is taken back from you, it goes from this agent too, unless your person leaves it there. Not for an organization's agent, which uses its repositories' secrets.",
-      },
+      new: NEW,
       goal: GOAL,
       message: MESSAGE,
       runner: {
         type: "string",
         description:
-          "A runner's id or a computer's name, or \"githost\" for a container of githost's, to choose it yourself. Two of your person's computers with the name are refused, with both ids; one that isn't theirs is refused with those you may start on.",
+          "A runner's id or a computer's name, or \"githost\" for a container of githost's, to choose it yourself; or \"codespaces\" for any of a person's own codespaces and nowhere else. Said by that person from their chat, \"codespaces\" is kept for its later starts too. Two of your person's computers with the name are refused, with both ids; one that isn't theirs is refused with those you may start on.",
       },
       role: ROLE,
       program: PROGRAM,
@@ -1390,8 +1373,8 @@ const startAgent: Tool = {
   annotations: { title: "Start an agent", ...WRITE_ONCE },
   purpose: "session",
   otherPurposes: ["agents", "reads"],
-  // Making it (its repositories' read, its creation) or the directory read, then the start.
-  bound: 3,
+  // Making it (its repositories' read, its creation) or the directory read, the start, and keeping where it runs.
+  bound: 4,
   write: true,
   async handler(a, ctx) {
     const goal = goalOf(a);
@@ -1423,18 +1406,12 @@ const startAgent: Tool = {
     if (!isReport(report)) return report;
     const made = newOne !== null;
     const notGiven = newOne?.notGiven ?? [];
-    const takesPart = newOne?.takesPart ?? [];
     const without =
-      (notGiven.length === 0
+      notGiven.length === 0
         ? ""
         : " It wasn't given " +
           notGiven.join(", ") +
-          ": an administrator there adds it.") +
-      (takesPart.length === 0
-        ? ""
-        : " In " +
-          takesPart.join(", ") +
-          " it has no role: it can read and, as its grant allows, open issues and comment, but not push.");
+          ": an administrator there adds it.";
     let started: Session.Started;
     try {
       started = await ctx.call("auth", (token) =>
@@ -1471,10 +1448,14 @@ const startAgent: Tool = {
           report.login +
           ", but it didn't start: " +
           error.message +
-          ". Start it with start_agent, leaving out `grant`." +
+          ". Start it with start_agent, leaving out `new`." +
           without,
       );
     }
+    const kept =
+      isConnector(ctx.principal) && runner === Runner.CODESPACES_RUNNER
+        ? await keepInCodespaces(ctx, report.id)
+        : undefined;
     return toolResult(
       false,
       {
@@ -1483,13 +1464,13 @@ const startAgent: Tool = {
         session: started.id,
         state: started.state,
         runner: started.runner,
-        place: started.place,
+        // Where it went: `on` has its name and what else could take it, which the session's `place` doesn't.
         ...(started.on === undefined ? {} : { on: started.on }),
         waits: started.waits ?? null,
+        ...(kept === undefined ? {} : { kept }),
         resumes: started.resumes,
         pending: started.pending,
         ...(notGiven.length === 0 ? {} : { not_given: notGiven }),
-        ...(takesPart.length === 0 ? {} : { takes_part: takesPart }),
       },
       (made ? "Made " + report.login + ". " : "") +
         (started.state === "starting"
@@ -1507,6 +1488,31 @@ const startAgent: Tool = {
     );
   },
 };
+
+/**
+ * Their person said "in my codespaces" in a chat: it's kept, so a later wake doesn't land it on a laptop
+ * (program#474). Whether it was; the start stands either way.
+ */
+async function keepInCodespaces(
+  ctx: ToolContext,
+  agentId: number,
+): Promise<boolean> {
+  try {
+    // Only a person's own agents run in their codespaces, so the place is kept at their account.
+    await ctx.call("auth", (token) =>
+      PlaceClient.set(
+        at(ctx, token),
+        { accountId: ctx.principal.id },
+        agentId,
+        { place: "codespaces", runner: null },
+      ),
+    );
+    return true;
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return false;
+  }
+}
 
 /**
  * A start accepted and not yet running, said so it can't be read as running: what's still to do,
@@ -1544,6 +1550,12 @@ function waitsHow(waits: Session.StartWaits | undefined): string {
       return ", its person's codespace, where nobody is signed in to Claude: the start waits until they sign in there. `agent` says how it stands.";
     case "not-standing-by":
       return ", its person's codespace, where they've stopped agents: the start waits until they let agents work there again. `agent` says how it stands.";
+    case "claude-missing":
+      return ", where Claude Code is missing or too old: the start waits until it's installed or updated there. `agent` says how it stands.";
+    case "not-trusted":
+      return ", where Claude Code doesn't trust the agents' folder: the start waits until someone runs `githost-runner trust` there. `agent` says how it stands.";
+    case "signing-in":
+      return ", where a sign-in to Claude is open in the terminal: the start waits until it's finished. `agent` says how it stands.";
     case "stopped":
       return ", its person's codespace, which they stopped: the start waits until they let it go on there. `agent` says how it stands.";
   }
@@ -1784,113 +1796,6 @@ const removeFolder: Tool = {
   },
 };
 
-/** set_grant's `change`: what to add to or take from the grant an agent has now. */
-interface GrantChange {
-  readonly addPermissions: Readonly<Record<string, "read" | "write">>;
-  readonly removePermissions: readonly string[];
-  readonly addRepositories: readonly string[];
-  readonly removeRepositories: readonly string[];
-  readonly makeRepositories: boolean | undefined;
-}
-
-const CHANGE_FIELDS = [
-  "add_permissions",
-  "remove_permissions",
-  "add_repositories",
-  "remove_repositories",
-  "make_repositories",
-];
-
-/** A list of strings, or [] when left out; a message for anything else. */
-function stringsOf(v: unknown, name: string): readonly string[] | string {
-  if (v === undefined) return [];
-  if (!Array.isArray(v) || !v.every((s): s is string => typeof s === "string"))
-    return "change." + name + " is a list of strings";
-  return v;
-}
-
-/** set_grant's `change`, or a message saying what's wrong with it. */
-function parseChange(v: unknown): GrantChange | string {
-  if (typeof v !== "object" || v === null || Array.isArray(v))
-    return "change is {add_permissions, remove_permissions, add_repositories, remove_repositories, make_repositories}";
-  const b: Record<string, unknown> = Object.fromEntries(Object.entries(v));
-  const unknownField = Object.keys(b).find((k) => !CHANGE_FIELDS.includes(k));
-  if (unknownField !== undefined)
-    return (
-      "change." +
-      unknownField +
-      " isn't a field here: " +
-      CHANGE_FIELDS.join(", ") +
-      " are"
-    );
-  const add: unknown = b["add_permissions"] ?? {};
-  if (typeof add !== "object" || add === null || Array.isArray(add))
-    return 'change.add_permissions is {"contents": "write", …}';
-  const addPermissions: Record<string, "read" | "write"> = {};
-  const levels: [string, unknown][] = Object.entries(add);
-  for (const [k, level] of levels) {
-    if (level !== "read" && level !== "write")
-      return "change.add_permissions." + k + " is read or write";
-    addPermissions[k] = level;
-  }
-  const removePermissions = stringsOf(
-    b["remove_permissions"],
-    "remove_permissions",
-  );
-  const addRepositories = stringsOf(b["add_repositories"], "add_repositories");
-  const removeRepositories = stringsOf(
-    b["remove_repositories"],
-    "remove_repositories",
-  );
-  if (typeof removePermissions === "string") return removePermissions;
-  if (typeof addRepositories === "string") return addRepositories;
-  if (typeof removeRepositories === "string") return removeRepositories;
-  const make = b["make_repositories"];
-  if (make !== undefined && typeof make !== "boolean")
-    return "change.make_repositories is true or false";
-  return {
-    addPermissions,
-    removePermissions,
-    addRepositories,
-    removeRepositories,
-    makeRepositories: make,
-  };
-}
-
-/**
- * `change` applied to the grant held now (`held`, auth's, repositories by id), with the ids of the
- * repositories it names: the grant to set at the version read, or a message why it can't be.
- */
-function applyChange(
-  held: Agents.Grant | null,
-  change: GrantChange,
-  added: readonly number[],
-  removed: readonly number[],
-): Agents.Grant | string {
-  if (held === null)
-    return "it has no grant, so its reach is its roles': give a whole grant to limit it";
-  const scopes: Record<string, "read" | "write"> = { ...held.scopes };
-  for (const [k, level] of Object.entries(change.addPermissions))
-    if (scopes[k] !== "write") scopes[k] = level;
-  for (const k of change.removePermissions) delete scopes[k];
-  const had = held.repos;
-  if (had === "all" && removed.length > 0)
-    return "it reaches every repository: give a whole grant to name the ones it keeps";
-  const repos: readonly number[] | "all" =
-    had === "all"
-      ? "all"
-      : [
-          ...had.filter((id) => !removed.includes(id)),
-          ...added.filter((id) => !had.includes(id)),
-        ];
-  return {
-    ...held,
-    scopes,
-    repos,
-    makesRepos: change.makeRepositories ?? held.makesRepos,
-  };
-}
-
 const reassign: Tool = {
   name: "reassign",
   title: "Hand a report to another",
@@ -1941,218 +1846,117 @@ const reassign: Tool = {
   },
 };
 
-/**
- * What follows from an organization's agent going from every repository to some: what it made loses
- * its access, on the ones named too, and nothing gives it back by itself. Empty when nothing does.
- */
-function belowLose(
-  report: Pick<FoundReport, "ofOrg">,
-  before: Pick<Agents.GrantAnswer, "covers">,
-  after: "all" | readonly unknown[],
-): string {
-  return report.ofOrg && before.covers?.repos === "all" && after !== "all"
-    ? " Agents it made lose access too. Give it back to the ones that still need it."
-    : "";
-}
-
-const setGrant: Tool = {
-  name: "set_grant",
-  title: "Set an agent's grant",
+const setAccess: Tool = {
+  name: "set_access",
+  title: "Set what an agent may do",
   description:
-    "Set what an agent may do, wider or narrower: the whole grant it has from now on (`grant`), or a change to the one it has (`change`: add or remove permissions and repositories, or `make_repositories`), applied to it as you read it now, so nothing else in it needs saying again. You may set one below you, narrower or wider than your own: grants don't nest. Only a person's choice holds: what you add must lie within the grant a person chose for it, and the one a person chose for you, if any. A grant a person sets is their choice, and what the agent made keeps within it; one an agent sets leaves what it made as it is. Give `version` from `agent` to be sure nobody changed it since you looked; left out, it's the one it has now.",
+    "Set what an agent below you may do. With `repository`, its `role` there: at most your own, and null takes the role away, from every agent it made too. An administrator raises a role it has already, or gives back one that was taken away. Or whether it may start agents and on what: `may_start`, `models` and `max_effort`, within your own; what you leave out stays, and the agents it made keep theirs. You may give both in one call.",
   inputSchema: object(
     {
       agent: AGENT,
-      grant: {
-        ...GRANT,
-        description:
-          'Its whole grant from now on: `{"permissions": {"contents": "write", …}, "repositories": ["owner/name", …] | "all", "refs"?, "paths"?, "expires_at"?, "make_repositories"?, "models"?, "max_effort"?}`. Its budget is `fund`\'s and `set_budget`\'s.',
+      repository: {
+        type: "string",
+        description: 'The repository its `role` is on, "owner/name".',
       },
-      change: {
-        type: "object",
-        description:
-          'In place of `grant`, a change to the one it has: `{"add_permissions": {"issues": "write"}, "remove_permissions": ["pull_requests"], "add_repositories": ["owner/name"], "remove_repositories": [...], "make_repositories": true}`, any of them. Applied to its grant as read just now, at that version: if it changes meanwhile, nothing is set and you\'re told to ask again.',
+      role: {
+        type: ["string", "null"],
+        enum: [...ROLES, null],
+        description: ROLE_NAMES.description + " null: none.",
       },
-      version: {
-        type: "integer",
-        minimum: 0,
-        description:
-          "The grant's version you read; refused once it has changed. Default: the one it has now.",
+      may_start: {
+        type: "boolean",
+        description: "Whether it may make and start agents.",
       },
+      models: MODELS,
+      max_effort: MAX_EFFORT,
     },
     ["agent"],
   ),
-  annotations: { title: "Set an agent's grant", ...WRITE_ONCE },
+  annotations: { title: "Set what an agent may do", ...IDEMPOTENT_WRITE },
   purpose: "agents",
-  otherPurposes: ["reads"],
-  // The directory read, its grant's version, its repositories' read, the change.
+  otherPurposes: ["access"],
+  // The directory read for the agent and one for the repository, its role, and what it may start.
   bound: 4,
   write: true,
   async handler(a, ctx) {
-    if ((a.grant === undefined) === (a.change === undefined))
-      return badArguments(
-        "give grant (the whole grant) or change (to the one it has), one of them",
-      );
-    if (a.change !== undefined) return await changeGrant(a, ctx);
-    let asked: GrantBody | null;
+    const { repository, role } = a;
+    if ((repository === undefined) !== (role === undefined))
+      return badArguments("repository and role go together");
+    if (role !== undefined && role !== null && !isRole(role))
+      return badArguments("role is one of " + ROLES.join(", ") + ", or null");
+    const [ownerName, name, more] =
+      typeof repository === "string" ? repository.split("/") : [];
+    if (
+      repository !== undefined &&
+      (ownerName === undefined || name === undefined || more !== undefined)
+    )
+      return badArguments('repository is "owner/name"');
+    let starts: Agents.StartsBody;
     try {
-      asked = parseGrant(a.grant, Date.now());
+      starts = parseStarts(a);
     } catch (error) {
       if (error instanceof HttpError) return badArguments(error.message);
       throw error;
     }
-    if (asked === null) return badArguments("grant is required");
-    if (asked.budget !== null)
+    const startsAsked = Object.values(starts).some((v) => v !== undefined);
+    if (role === undefined && !startsAsked)
       return badArguments(
-        "grant.budget_usd isn't set here: use fund or set_budget",
+        "give repository and role, or may_start, models or max_effort",
       );
-    const given = a.version;
-    if (
-      given !== undefined &&
-      (typeof given !== "number" || !Number.isInteger(given) || given < 0)
-    )
-      return badArguments("version is the grant's version you read");
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
-    // The grant it has now: for its version when none was given, and for what narrowing it takes away.
-    const read = await ctx.call("auth", (token) =>
-      AgentsClient.getGrant(at(ctx, token), { accountId: report.id }),
-    );
-    const version = given ?? read.version;
-    const view = await withGrant(
-      asked,
-      (names) =>
-        ctx.call(
-          "repo",
-          (token) =>
-            ReadsClient.readable(
-              { RepoService: ctx.bindings.RepoService, token },
-              { names },
-            ),
-          "reads",
-        ),
-      ({ grant }) =>
-        ctx.call("auth", (token) =>
-          AgentsClient.setGrant(
+    const done: string[] = [];
+    if (role !== undefined && ownerName !== undefined && name !== undefined) {
+      const { repo } = await repoAndLogins(ctx.directory, ownerName, name, []);
+      // As its owner's Tenant answers one the caller can't see.
+      if (repo === undefined)
+        throw new HttpError({
+          status: 404,
+          type: "not-found",
+          message: "Not Found",
+        });
+      const repoId = repo.id;
+      await ctx.call(
+        "repo",
+        async (token) => {
+          const tenant = { TenantDomain: ctx.bindings.TenantDomain, token };
+          const home = { tenantId: repo.ownerId };
+          if (role === null)
+            await TenantClient.deleteAccess(tenant, home, repoId, report.id);
+          else
+            await TenantClient.putAccess(tenant, home, repoId, report.id, {
+              role,
+            });
+        },
+        "access",
+      );
+      done.push(
+        role === null
+          ? "took away its role in " + ownerName + "/" + name
+          : "gave it " + role + " in " + ownerName + "/" + name,
+      );
+    }
+    const now = startsAsked
+      ? await ctx.call("auth", (token) =>
+          AgentsClient.setStarts(
             at(ctx, token),
             { accountId: report.id },
-            { grant, version },
+            starts,
           ),
-        ),
-    );
+        )
+      : null;
+    if (now !== null) done.push("set what it may start");
     return toolResult(
       false,
       {
         agent: report.login,
-        version: view.version,
-        permissions: asked.permissions,
-        repositories: asked.repositories,
+        ...(role === undefined ? {} : { repository, role }),
+        ...(now === null ? {} : startsOut(now)),
       },
-      view.version === version
-        ? report.login + " already has that grant."
-        : "Set " +
-            report.login +
-            "'s grant (version " +
-            String(view.version) +
-            ")." +
-            belowLose(report, read, asked.repositories),
+      report.login + ": " + done.join(", and ") + ".",
     );
   },
 };
-
-/**
- * set_grant with `change`: its grant read now (1), the repositories the change names (1, when it
- * names any), and the grant set at the version read (1), so a change made meanwhile is refused (409)
- * and never overwritten.
- */
-async function changeGrant(
-  a: Readonly<Record<string, unknown>>,
-  ctx: ToolContext,
-): Promise<ToolResult> {
-  const change = parseChange(a.change);
-  if (typeof change === "string") return badArguments(change);
-  const given = a.version;
-  if (
-    given !== undefined &&
-    (typeof given !== "number" || !Number.isInteger(given) || given < 0)
-  )
-    return badArguments("version is the grant's version you read");
-  const report = await reportOf(ctx, a);
-  if (!isReport(report)) return report;
-  const read = await ctx.call("auth", (token) =>
-    AgentsClient.getGrant(at(ctx, token), { accountId: report.id }),
-  );
-  if (given !== undefined && given !== read.version)
-    return badArguments(
-      "its grant changed since you read it (version " +
-        String(read.version) +
-        " now, not " +
-        String(given) +
-        "): read it again",
-    );
-  const names = [...change.addRepositories, ...change.removeRepositories];
-  const ids =
-    names.length === 0
-      ? []
-      : await idsOf(names, (asked) =>
-          ctx.call(
-            "repo",
-            (token) =>
-              ReadsClient.readable(
-                { RepoService: ctx.bindings.RepoService, token },
-                { names: asked },
-              ),
-            "reads",
-          ),
-        );
-  const next = applyChange(
-    read.grant,
-    change,
-    ids.slice(0, change.addRepositories.length),
-    ids.slice(change.addRepositories.length),
-  );
-  if (typeof next === "string") return badArguments(next);
-  let view: Agents.GrantView;
-  try {
-    view = await ctx.call("auth", (token) =>
-      AgentsClient.setGrant(
-        at(ctx, token),
-        { accountId: report.id },
-        { grant: next, version: read.version },
-      ),
-    );
-  } catch (error) {
-    // auth names repositories by id: the names the change gave go back in their place.
-    if (!(error instanceof HttpError) || error.status !== 403) throw error;
-    throw new HttpError({
-      status: error.status,
-      type: error.type,
-      message: error.message.replace(/\b(\d+)\b/g, (said, id: string) => {
-        const name = names[ids.indexOf(Number(id))];
-        return name === undefined ? said : name;
-      }),
-    });
-  }
-  return toolResult(
-    false,
-    {
-      agent: report.login,
-      version: view.version,
-      permissions: next.scopes,
-      repositories: next.repos === "all" ? "all" : next.repos.length,
-      make_repositories: next.makesRepos,
-      models: next.models ?? null,
-      max_effort: next.effort ?? null,
-    },
-    view.version === read.version
-      ? report.login + " already has that grant."
-      : "Changed " +
-          report.login +
-          "'s grant (version " +
-          String(view.version) +
-          ").",
-  );
-}
 
 const retireAgent: Tool = {
   name: "retire_agent",
@@ -2701,9 +2505,6 @@ const setBudget: Tool = {
 };
 
 export {
-  applyChange,
-  belowLose,
-  parseChange,
   ORG,
   treeOf,
   agent,
@@ -2723,7 +2524,7 @@ export {
   isReport,
   messageOf,
   reportOf,
-  setGrant,
+  setAccess,
   startAgent,
   removeFolder,
   cancelSession,

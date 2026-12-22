@@ -2,6 +2,10 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import {
+  type SessionAsking,
+  sessionAskingOfRow,
+} from "@githost/lib/session-asking";
 import type * as Audit from "@githost/lib/audit";
 import * as Started from "./started.ts";
 import {
@@ -11,6 +15,11 @@ import {
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { ModelChoice, RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import type { AgentSize } from "@githost/lib/agent-size";
+import {
+  CANNOT_START,
+  type CannotStart,
+  cannotStartOf,
+} from "@githost/lib/cannot-start";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Account from "../account/account.ts";
 import type * as InCodespaces from "../place/in-codespaces.ts";
@@ -18,11 +27,11 @@ import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
-import { cutTo, MAX_DETAIL, type Place } from "./ending.ts";
+import { cutTo, isPlace, MAX_DETAIL, type Place } from "./ending.ts";
 
-/** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
+/** Sessions an agent keeps as rows of Session (newest); ended ones past it move to SessionPast as new ones start. */
 const KEEP_SESSIONS = 200;
-/** Ended sessions one start lets go, at most. */
+/** Ended sessions one start moves there, at most. */
 const PRUNE_SESSIONS = 10;
 /** A session list's page when none is asked, and the most it holds. */
 const LIST_PAGE = 30;
@@ -86,6 +95,8 @@ interface SessionRestOn {
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
   readonly asks?: true | undefined;
+  /** When whom it asked wrote back since (session-ops takeAnswers): it waits for them no more. */
+  readonly answeredAt?: number | undefined;
 }
 
 /**
@@ -203,6 +214,12 @@ interface SessionStopped {
 }
 
 /** A session as the agent's record keeps it. */
+/** A question open in a session as a reader sees it: its kind only to the person who may answer it. */
+interface SessionAskingSeen {
+  readonly for: string | null;
+  readonly since: number;
+}
+
 interface SessionView {
   readonly id: string;
   readonly runner: string;
@@ -258,6 +275,12 @@ interface SessionView {
    */
   readonly remoteControlLink: RemoteControlLink | null;
   /**
+   * The question Claude Code has open in it, such as whether it may run a command (githost#760); null for
+   * none. `for`, its kind, only for the person who may answer it, and null for anyone else (session-ops.ts
+   * withLink). Asleep, it's what nobody had answered as it fell asleep, gone once it's woken.
+   */
+  readonly asking: SessionAskingSeen | null;
+  /**
    * The model it runs on and its effort, as it was started, and where each came from. Null until its
    * start is prepared, and for an ended session githost didn't record them for, which can't be known now.
    */
@@ -294,8 +317,15 @@ interface SessionView {
   readonly overflowed: SessionOverflow | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
-  /** Where it runs: githost's own container or a person's computer; null where it isn't known. */
+  /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
+  /**
+   * Of a retired agent's in its person's codespace: what became of what it hadn't pushed. `later`: it's saved as that
+   * codespace next starts; one that was tried and couldn't be is asked for again a day on, and `kept` says what of.
+   * `left`: it stays in the agent's folder there, as githost can't take it, and nobody asks again. `endedWhy` says
+   * each in words. Null for any other session, and until its codespace has answered.
+   */
+  readonly retiredWork: Inbound.RetiredWork | null;
 }
 
 /** The runner's own words, cut to MAX_DETAIL; null when there are none. */
@@ -409,6 +439,11 @@ interface SessionStartBody {
   /** Resume the last stopped session's conversation, if it can. */
   readonly resume: boolean;
   /**
+   * False: asleep on a computer that went offline or that its person stopped, it doesn't wait for it, and starts now
+   * wherever else it may (githost#237). Left out, it waits first, unless `runner` names somewhere.
+   */
+  readonly wait?: boolean | undefined;
+  /**
    * In githost's own container: its size from this start on (lib's agent-size.ts). Left out, it keeps
    * the size it has, the smallest for a new one. Refused for a start on a computer.
    */
@@ -437,7 +472,7 @@ interface SessionStartBody {
 }
 
 /**
- * What an agent may start agents on, from its grant (#236): model names matched exactly, and the most
+ * What an agent may start agents on (#236): model names matched exactly, and the most
  * effort; null in either: any.
  */
 interface SessionModelLimit {
@@ -454,8 +489,8 @@ interface SessionModelBody {
 /** What a start or recast still has to do from the agent's queue: its role's guide to read, its runner's job to queue. */
 type SessionPending = "guide" | "runner";
 
-/** Why a computer can't run a session now: it's offline, or runs as many as it may. */
-type SessionShort = "offline" | "full";
+/** Why a computer can't run a session now: it's offline, runs as many as it may, or no agent can start there. */
+type SessionShort = "offline" | "full" | CannotStart;
 
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
@@ -466,9 +501,10 @@ type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
- * was offline or full, or was removed with none left, and nobody chose where it runs (githost#237).
+ * was offline or full or couldn't start any agent (githost#639), or was removed with none left, and nobody
+ * chose where it runs (githost#237). A sign-in under way there is waited for, and never moves it.
  */
-type SessionOverflow = SessionShort | "removed";
+type SessionOverflow = Exclude<SessionShort, "signing-in"> | "removed";
 
 /**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
@@ -517,13 +553,6 @@ interface SessionReach {
   readonly creatorId: number | null;
   /** Its chain, creator first. */
   readonly chain: readonly number[];
-  /** What its grant keeps its work to, whatever its role somewhere; null: no grant limits it. */
-  readonly grant: {
-    /** Repository ids, every one it reaches, or an organization's agent's: where it has a role, whatever its list. */
-    readonly repos: readonly number[] | "all" | "roles";
-    readonly refs: readonly string[] | null;
-    readonly paths: readonly string[] | null;
-  } | null;
   /** Its live session's state and goal, and whether it's on a person's own machine; null when none is live. */
   readonly session: {
     readonly state: SessionState;
@@ -631,13 +660,16 @@ interface SessionById extends SessionDetail {
   } | null;
 }
 
-/** A starting session held on its person, as a list of its sessions says it (session-ops' heldOf). */
+/**
+ * A starting session held on its person, or on its organization's computer, as a list of its sessions says
+ * it (session-ops' heldOf).
+ */
 interface SessionListHeld {
-  /** The person, by account id. */
+  /** The person, or the organization whose computer it is, by account id. */
   readonly person: number;
   readonly on: "codespace" | "computer";
   readonly reason: MachineAskReason;
-  /** Which codespace or computer: to that person alone, null to anyone else. */
+  /** Which codespace or computer: a person's to them alone, null to anyone else; an organization's to all. */
   readonly machine: {
     readonly name: string;
     readonly displayName: string;
@@ -673,13 +705,16 @@ interface SessionList {
   /** What its starting session waits on its person for; null when nothing holds it (program#474). */
   readonly held: SessionListHeld | null;
   readonly next: number | null;
-  /** Retention let sessions started at or before this go (KEEP_SESSIONS); null while none has. */
-  readonly prunedBefore: number | null;
 }
 
 /** GET /session/token's answer, to the session's runner. */
 type SessionToken =
-  | { readonly token: string; readonly expiresAt: number }
+  | {
+      readonly token: string;
+      readonly expiresAt: number;
+      /** The one ref it creates, for one that saves a retired agent's work from a codespace. */
+      readonly ref?: string | undefined;
+    }
   | { readonly refused: "no-session" | "ended" };
 
 /**
@@ -695,6 +730,16 @@ interface SessionStartOf {
   readonly repo: string | null;
   readonly remoteControl: boolean;
   readonly remoteControlBy: number | null;
+}
+
+/**
+ * What GET /session/start-of is asked about on a machine several agents share: the session has to be the agent's
+ * live one, and there. Absent for an agent's own container, which holds no other.
+ */
+interface SessionStartOn {
+  readonly session: string;
+  /** The machine's runner, its asker's own. */
+  readonly runner: string;
 }
 
 /** GET /session/ends's answer, to its owner's runner: since when the agent shouldn't be running, each null if it may. */
@@ -742,6 +787,8 @@ interface SessionWakeCheckBody {
   readonly count?: number | undefined;
   /** The newest its owner, or someone in its chain, addressed to it: what starts it again once canceled. */
   readonly asked?: Inbound.WakeAsked | undefined;
+  /** What each of those who wrote to it wrote last, of what waits: whom it asked may be among them. */
+  readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
   /** When the newest of what waits happened; absent: judged as new. */
   readonly newest?: number | undefined;
   readonly at: number;
@@ -803,6 +850,8 @@ interface SessionHeardBody {
   readonly at: number;
   /** Nothing has listened for a while, as of `at`; absent: something took its deliveries then. */
   readonly gone?: true | undefined;
+  /** It was woken for what waits as often as its Inbox tries, and nothing had listened by `at`. */
+  readonly gaveUp?: true | undefined;
 }
 
 /**
@@ -1021,6 +1070,8 @@ type TranscriptCheck =
   | {
       readonly ok: true;
       readonly earlier?: boolean | undefined;
+      /** The pictures its agent looks at there may go too (githost/githost#764). */
+      readonly pictures?: boolean | undefined;
       readonly yes?: string | undefined;
     }
   | { readonly have: number }
@@ -1071,6 +1122,14 @@ type ChangesTaken =
   | { readonly at: number }
   | { readonly refused: TranscriptRefusal };
 
+/**
+ * PUT /transcripts/:session/pictures/:sha256's answer. `not-a-picture`: its first bytes are none of the
+ * kinds githost shows. A refusal is for good, and the conversation goes without it.
+ */
+type PictureTaken =
+  | { readonly kept: true }
+  | { readonly refused: TranscriptRefusal | "not-a-picture" };
+
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
   readonly from: number;
@@ -1078,6 +1137,11 @@ interface TranscriptPage {
   /** The `from` for the next page; null: the end so far. */
   readonly next: number | null;
   readonly final: boolean;
+  /**
+   * The rest isn't here because githost's plugin, on the person's computer it ran on, is too old for
+   * githost to take what it sends (githost/githost#752).
+   */
+  readonly pluginOld: boolean;
 }
 
 /**
@@ -1171,6 +1235,7 @@ type SessionRow = {
   readonly waitsUntil: number | null;
   readonly remoteControlUrl: string | null;
   readonly remoteControlLink: string | null;
+  readonly asking: string | null;
   readonly activity: string | null;
   readonly activitySince: number | null;
   readonly activityAt: number | null;
@@ -1185,6 +1250,7 @@ type SessionRow = {
   readonly ranModel: string | null;
   readonly ranEffort: string | null;
   readonly place: string | null;
+  readonly retiredWork: string | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1200,6 +1266,8 @@ interface SessionVal extends SessionView {
   readonly accountId: number;
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;
+  /** The question open in it, its kind too, whoever reads: the view's has that only for who may answer. */
+  readonly asking: SessionAsking | null;
   readonly lastMoveSeq: number;
   /** Stopping: when it ends if its runner has not stopped it; null, an hour after it began. */
   readonly stopsBy: number | null;
@@ -1408,6 +1476,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
         ? null
         : (remoteControlLinkOf(JSON.parse(row.remoteControlLink)) ?? null),
     link: row.remoteControlUrl,
+    asking: row.state === "ended" ? null : sessionAskingOfRow(row.asking),
     model: row.model,
     effort: row.effort,
     // The table's CHECK keeps these to RunsOnFrom.
@@ -1450,16 +1519,16 @@ function fromSessionRow(row: SessionRow): SessionVal {
           }
         : null,
     metered: row.metered === 1,
-    place:
-      row.place === "codespace" || row.place === "computer" ? row.place : null,
+    place: isPlace(row.place) ? row.place : null,
+    retiredWork: Inbound.retiredWorkOf(row.retiredWork) ?? null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
   };
 }
 
 function overflowOf(text: string | null): SessionOverflow | null {
-  return text === "offline" || text === "full" || text === "removed"
-    ? text
-    : null;
+  if (text === "offline" || text === "full" || text === "removed") return text;
+  const cannot = cannotStartOf(text);
+  return cannot === "signing-in" ? null : cannot;
 }
 
 /** What a row says woke it; null for none, or for one that doesn't read. */
@@ -1507,6 +1576,10 @@ function viewOfSession(session: SessionVal): SessionView {
     remoteControl: session.remoteControl,
     remoteControlUrl: session.remoteControlUrl,
     remoteControlLink: session.remoteControlLink,
+    asking:
+      session.asking === null
+        ? null
+        : { for: null, since: session.asking.since },
     model: session.model,
     effort: session.effort,
     modelFrom: session.modelFrom,
@@ -1525,6 +1598,7 @@ function viewOfSession(session: SessionVal): SessionView {
     guide: session.guide,
     cause: session.cause,
     place: session.place,
+    retiredWork: session.retiredWork,
   };
 }
 
@@ -1543,16 +1617,22 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
   COMPACT_STATES.some((s) => s === value);
 
 /**
- * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline, or that they
- * stopped their codespace and haven't let it go on.
+ * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
+ * agent can start now (githost#639), or that they stopped their codespace and haven't let it go on.
  */
-type MachineAskReason = "runner" | "sign-in" | "offline" | "stopped";
+type MachineAskReason =
+  | "runner"
+  | "sign-in"
+  | "offline"
+  | "stopped"
+  | CannotStart;
 
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
   "offline",
   "stopped",
+  ...CANNOT_START,
 ];
 
 /** The longest machine name or display name an ask keeps, as the listing takes it. */
@@ -1564,7 +1644,7 @@ const MAX_MACHINE_NAME = 200;
  * or asleep, since a session that can't run can't ask anything itself.
  */
 interface SessionMachineAsk {
-  /** The person, by account id. */
+  /** The person, or the organization whose computer it is, by account id. */
   readonly account: number;
   readonly on: "codespace" | "computer";
   readonly reason: MachineAskReason;
@@ -1601,8 +1681,12 @@ function machineAskOf(v: unknown): SessionMachineAsk | null {
   const name: unknown = Reflect.get(runner, "name");
   const displayName: unknown = Reflect.get(runner, "displayName");
   if (!isMachineName(name) || !isMachineName(displayName)) return null;
-  // Offline is a computer's; the rest are a codespace's.
-  if ((on === "computer") !== (reason === "offline")) return null;
+  // Offline, and what stops agents from starting there, are a computer's; the rest are a codespace's.
+  if (
+    (on === "computer") !==
+    (reason === "offline" || cannotStartOf(reason) !== null)
+  )
+    return null;
   return { account, on, reason, runner: { name, displayName }, at };
 }
 
@@ -1618,7 +1702,6 @@ interface SessionMachineAskBody {
 type SessionStateRow = {
   readonly accountId: number;
   readonly heardAt: number;
-  readonly prunedBefore: number | null;
   readonly listedGeneration: number;
   readonly listedDirty: number;
   /** What its home was last told stopped it, as JSON. */
@@ -1639,6 +1722,8 @@ type SessionStateRow = {
   readonly toldWaits: string | null;
   /** The down Remote Control link its person was told of (JSON), until they hear it's over. */
   readonly linkTold: string | null;
+  /** The start or wake held on its person (SessionMachineAsk, JSON); null for none. */
+  readonly machineAsk: string | null;
 };
 
 /**
@@ -1804,6 +1889,7 @@ export type {
   SessionToken as Token,
   SessionEnds as Ends,
   SessionStartOf as StartOf,
+  SessionStartOn as StartOn,
   SessionMovedBody as MovedBody,
   SessionWakeCheckBody as WakeCheckBody,
   SessionWokenAlso as WokenAlso,
@@ -1836,6 +1922,7 @@ export type {
   TranscriptRefusal,
   TranscriptCheck,
   TranscriptAppended,
+  PictureTaken,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,

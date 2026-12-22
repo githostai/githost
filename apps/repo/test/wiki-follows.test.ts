@@ -102,10 +102,10 @@ async function wire(repoId: number): Promise<void> {
           paths: [],
           countsAs: null,
           cappedBy: null,
-          grantVersion: null,
+          version: null,
+          ended: false,
           stopped: null,
           teams: [],
-          grant: null,
         }),
         reserve: async () => ({ ok: true, reservationId: "r" }),
         settle: async (_tenant, x) => {

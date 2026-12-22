@@ -188,6 +188,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
   import { keepBoxes } from "../lib/box-keep";
   import * as Draft from "../lib/edit-draft";
   import * as Unsaved from "../lib/workspace/unsaved";
+  import { forgetPages } from "../lib/page-store";
   import * as Write from "../lib/write-draft";
   try {
     const out = document.querySelector<HTMLElement>("[data-signout]");
@@ -207,12 +208,15 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
         history.replaceState(history.state, "", url);
       }
     }
-    out?.addEventListener("submit", () => {
-      Box.clear(sessionStorage);
-      Unsaved.clear(sessionStorage);
-      Write.clear(sessionStorage);
-      Draft.signedOut(sessionStorage);
-    });
+    // Every way out on the page: this menu's, and Settings › Sign-in methods' own.
+    for (const way of document.querySelectorAll("form[data-signout]"))
+      way.addEventListener("submit", () => {
+        Box.clear(sessionStorage);
+        Unsaved.clear(sessionStorage);
+        Write.clear(sessionStorage);
+        Draft.signedOut(sessionStorage);
+        forgetPages(localStorage);
+      });
     // Only where there's something to clear: an open channel can keep a page out of the back cache.
     if (
       Draft.holds(sessionStorage) ||

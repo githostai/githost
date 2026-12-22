@@ -4,11 +4,12 @@
 //
 // Bounds, in subrequests: ownCodespaces 3 (the Account's page, then its repositories' names and which of
 // them the viewer still reads, together); ownCodespace 3, the same for one; codespacesOn 1; mayUseOn 2;
-// makeOwn and changeOwn 1; actOnOwn 2 (20 at a time, a page at most).
+// makeOwn, changeOwn and signOutStops 1; actOnOwn and putBack 2 (20 at a time, a page at most).
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as Codespace from "@githost/auth/codespace";
 import { accountsByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { AgentFolders } from "@githost/lib/agent-folders";
 import type { MachineState } from "@githost/lib/machine-state";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import { reposWith } from "@githost/rest/names";
@@ -19,6 +20,7 @@ import {
 } from "../codespace-words";
 import { type HeldAgents, NOBODY_HELD } from "../held-agents";
 import type { Services } from "../services/request";
+import type { PutBack, WouldStop } from "../sign-out-words";
 import { viewerRef } from "./read";
 
 /** Codespaces a page lists. */
@@ -46,12 +48,14 @@ export interface OwnCodespace {
   /** When it's deleted for age; null while it's up. */
   readonly expiresAt: number | null;
   readonly standingBy: boolean;
-  /** How many agents have a place there now. */
+  /** How many agents are there now, asleep or at work. */
   readonly agents: number;
   /** Those held since its person stopped it, waiting until they let them go on. */
   readonly held: HeldAgents;
   /** What no remote has of the work in it, as it last went to sleep; null: awake since, or nobody could look. */
   readonly unpushed: MachineUnpushed | null;
+  /** The folders agents have in it, those that ended included, as last reported; null: nobody has, or it was read in a list. */
+  readonly folders: AgentFolders | null;
   /**
    * Its machine has never said anything (no setup, no look at its work, no word on Claude's sign-in):
    * it never ran, so nothing is on its disk. Every report githostd makes says at least the sign-in.
@@ -146,6 +150,7 @@ async function shown(
         signedIn: c.signedIn,
         standingBy: c.standingBy,
         agents: c.agents,
+        working: c.working,
         held: c.held,
         accessEndedAt: accessEnded,
         locked: c.locked,
@@ -172,6 +177,7 @@ async function shown(
         c.signedIn === null &&
         !c.everSignedIn,
       unpushed: c.unpushed,
+      folders: c.folders ?? null,
       accessEnded,
       locked: accessEnded === null ? c.locked : null,
     };
@@ -196,6 +202,27 @@ export async function ownCodespaces(
       next: page.next,
       all: page.all,
       waiting: page.waiting,
+    };
+  });
+}
+
+/** What signing out everywhere would stop, for the question before it (1 call). */
+export async function signOutStops(s: Services): Promise<WouldStop> {
+  return s.withSeal(async (on) => {
+    s.budget.spend("auth codespaces");
+    const page = await CodespaceClient.list(await access(s, on), viewerRef(s), {
+      repoId: null,
+      waiting: false,
+      after: null,
+      limit: CODESPACES_PAGE,
+    });
+    return {
+      codespaces: page.all.count,
+      more: page.all.more,
+      agents:
+        page.next === null
+          ? page.codespaces.reduce((n, c) => n + c.agents, 0)
+          : null,
     };
   });
 }
@@ -257,7 +284,7 @@ export async function ownCodespace(
 
 /** Whether the viewer may make a codespace on a repository now; a no in words, saying who decided. */
 export type MayUse =
-  | { readonly may: true }
+  | Extract<Codespace.Use, { may: true }>
   | {
       readonly may: false;
       readonly said: string;
@@ -283,7 +310,7 @@ export async function mayUseOn(
       may: false,
       said:
         use.why === "original"
-          ? "This is a private fork of a repository you can't open any more, so you can't use a codespace on it."
+          ? "This is a private fork of a repository you can't open anymore, so you can't use a codespace on it."
           : "You can't open this repository.",
       mine: null,
       ask: null,
@@ -367,6 +394,28 @@ export function actOnOwn(
       done += each.filter((a) => a.done).length;
     }
     return done;
+  });
+}
+
+/**
+ * Puts each named that signing out everywhere stopped back as it was, a page of them at most: up only if it was, with
+ * their agents let in only if they were. One still stopping isn't put back yet (1 call; 2 past 20).
+ */
+export function putBack(
+  s: Services,
+  names: readonly string[],
+): Promise<PutBack> {
+  return s.withSeal(async (on) => {
+    const at = await access(s, on);
+    let done = 0;
+    let stopping = 0;
+    for (const some of chunks(names)) {
+      s.budget.spend("auth codespaces act");
+      for (const a of await CodespaceClient.startLocked(at, viewerRef(s), some))
+        if (a.done) done++;
+        else if (a.why === "locked") stopping++;
+    }
+    return { done, stopping };
   });
 }
 

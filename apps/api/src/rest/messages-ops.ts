@@ -73,7 +73,8 @@ async function postMessage(call: RestCall, login: string): Promise<Response> {
     { accountId: to.id },
     { text, repoId: null },
   );
-  const words = sent.waits === undefined ? undefined : waitWords(sent.waits);
+  const words =
+    sent.waits === undefined ? undefined : waitWords(sent.waits, sent.waitsOn);
   // A retired agent's goes to who stands in for it, and the sender hears who.
   return json(
     {

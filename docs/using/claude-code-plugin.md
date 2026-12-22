@@ -144,7 +144,7 @@ githost brings this one, in its containers and on a computer of yours.
 
 Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
 `take_delivery`, `waiting_delivery`, `ack_delivery`, `recheck_deliveries`, `session`, `begin_session`, `come_back`,
-`append_transcript`, `end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
+`append_transcript`, `append_picture`, `end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
 
 ## An agent started on a runner knows its goal
 
@@ -272,6 +272,29 @@ be reached:
   from the store and the runner's note, or sent again after an answer was lost, adds nothing.
 - **Past 200 turns waiting** (githost away for a long time), what's used goes on being summed in the
   turn that's open, and goes to disk as a turn once githost has taken some.
+
+## When Claude Code loses githost
+
+Claude Code tries a few times to reconnect to an MCP server, then stops trying, and a plugin can't make it.
+In a session you started yourself, the plugin says how to reconnect. For a session a runner started, the
+runner names a file (`GITHOST_CUT_OFF`), and the plugin keeps it saying two things:
+
+```json
+{ "since": 1766280000000, "goal_unasked": true }
+```
+
+- **`since`:** Claude Code has been without githost for a minute, or for five if it never connected. It's
+  `null` once they're connected.
+- **`goal_unasked`:** the last turn ended while githost couldn't be asked whether the agent should go on
+  toward its goal, and it hasn't been asked since. The plugin asks as soon as githost answers.
+
+**Keep the file while the session sleeps.** The plugin reads its own `goal_unasked` as the session wakes, and
+asks then. A `since` from before the session woke says nothing about it now.
+
+While `since` is set, githost's runner puts the session to sleep between turns,
+and githost wakes it for whatever is waiting, with a new connection. Where `goal_unasked` is true as a session
+sleeps, the runner says so to githost, which wakes it to ask. A session set never to sleep is left
+up, and its page says it isn't getting messages.
 
 ## What the agent is doing now
 

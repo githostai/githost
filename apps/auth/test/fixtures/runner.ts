@@ -22,6 +22,7 @@ const runnerView: Runner.View = {
   revokedBy: null,
   endsAt: null,
   claudeSignedIn: null,
+  cannotStart: null,
   conditions: [],
 };
 
@@ -333,6 +334,7 @@ const picked = {
     live: 0,
     seenAt: null,
     online: false,
+    cannotStart: null,
     container: null,
   },
   match: [
@@ -401,8 +403,10 @@ const said = {
     ownerId: ACCOUNTS.person,
     runner: "r1",
     claudeSignedIn: false,
+    cannotStart: null,
     conditions: ["Couldn't find a Claude Code sign-in on this computer"],
     capacity: 4,
+    taken: 0,
     at: 1,
   },
   status: 204,

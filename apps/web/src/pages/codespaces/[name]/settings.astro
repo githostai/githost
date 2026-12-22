@@ -5,6 +5,8 @@
 // Keeping it for less time than it has been asleep deletes it at once, so that's asked first, with the rest of
 // what they changed kept in the question.
 //
+// The folders retired agents left in it are here too, each to delete as its person saw it (githost/githost#778).
+//
 // Calls: the codespace and its repository (3, lib/account/codespaces.ts), beside the shell's; a press 1 more.
 import { HttpError } from "@githost/lib/http-error";
 import { AGENT_SIZES, AGENT_SIZE_WORDS, isAgentSize } from "@githost/lib/agent-size";
@@ -13,20 +15,27 @@ import { machineOf } from "@githost/lib/codespace-machines";
 import Button from "../../../components/Button.astro";
 import CodespaceFactsLine from "../../../components/codespaces/CodespaceFactsLine.astro";
 import DeleteCodespaces from "../../../components/codespaces/DeleteCodespaces.astro";
+import LetGo from "../../../components/codespaces/LetGo.astro";
 import Confirm from "../../../components/Confirm.astro";
+import MachineLimitNote from "../../../components/codespaces/MachineLimitNote.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
+import RetiredFolders from "../../../components/codespaces/RetiredFolders.astro";
 import StateLabel from "../../../components/StateLabel.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { actOnOwn, changeOwn, onlyHere, ownCodespace } from "../../../lib/account/codespaces";
+import { ownMachineLimit } from "../../../lib/account/machine-limit";
 import { formText } from "../../../lib/form";
 import { codespaceSettingsPath, codespacesPath, ownCodespacePath } from "../../../lib/format";
+import { shortAgent } from "../../../lib/folder-words";
+import { clearFolder } from "../../../lib/machine";
 import { flash, load } from "../../../lib/page";
+import { bytesWords } from "../../../lib/sessions";
 
 const { services, me } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 if (me.kind !== "user") return Astro.rewrite("/404");
-const c = await load(Astro, () => ownCodespace(services, Astro.params.name ?? ""));
+const [c, limit] = await Promise.all([load(Astro, () => ownCodespace(services, Astro.params.name ?? "")), ownMachineLimit(services)]);
 if (c instanceof Response) return c;
 const here = codespaceSettingsPath(c.name);
 /** Once access ended, what's on this disk and nowhere else: Delete says so, plainly. */
@@ -57,6 +66,28 @@ if (Astro.request.method === "POST") {
       case "delete":
         await actOnOwn(services, "delete", [c.name]);
         return back({ done: `${c.displayName} is deleted.` }, codespacesPath());
+      case "start":
+        await actOnOwn(services, "start", [c.name]);
+        return Astro.redirect(`${here}#rf-h`, 303);
+      case "clear": {
+        const agent = formText(form, "agent");
+        const looked = Number(formText(form, "looked"));
+        const whose = `${shortAgent(agent)}'s folder`;
+        const did = await clearFolder(services, c.name, agent, looked);
+        if ("bytes" in did) return back({ done: `${whose} is deleted, which freed ${bytesWords(did.bytes)}.`, gone: agent, looked: String(looked) });
+        switch (did.kept) {
+          case "changed":
+            return back({ folder: agent, was: String(looked) });
+          case "no-folder":
+            return back({ done: `${whose} was already gone.`, gone: agent, looked: String(looked) });
+          case "not-retired":
+            return back({ failed: `${c.displayName} hasn't heard yet that ${shortAgent(agent)} is retired, so its folder is still there. Try again in a moment.` });
+          case "busy":
+            return back({ failed: `${shortAgent(agent)} is still being stopped there, so its folder is still there. Try again in a moment.` });
+          case "failed":
+            return back({ failed: `${whose} couldn't be deleted. Try again in a moment.` });
+        }
+      }
       default:
         return back({ failed: "That isn't something this page does." });
     }
@@ -67,16 +98,25 @@ if (Astro.request.method === "POST") {
     Astro.response.status = 409;
   }
 }
-const note = flash(Astro.url);
+const q = Astro.url.searchParams;
+const folder = q.get("folder") ?? "";
+/** What they saw as they pressed Delete, where something in it had changed since: asked again once there's a newer look. */
+const was = Number(q.get("was") ?? "0");
+const seen = c.folders?.folders.find((f) => f.agent === folder);
+const looking = seen !== undefined && seen.looked_at <= was;
+const note = flash(Astro.url) ?? (looking ? { kind: "bad", text: `Something in ${shortAgent(folder)}'s folder changed, so nothing was deleted. githost is looking at it again. Press Delete in a moment to see what's there now.` } : null);
+const gone = q.get("gone");
 ---
 <Layout title={`Settings · ${c.displayName}`} crumbs={[{ label: "Your codespaces", href: codespacesPath() }]}>
   <PageHeader title={c.displayName}>
     <StateLabel slot="status" kind="codespace" state={c.standing} size="sm" />
+    <LetGo slot="actions" c={c} />
     {c.accessEnded === null && <Button slot="actions" href={ownCodespacePath(c.name)}>Open</Button>}
   </PageHeader>
   <div class="stack cst">
     <CodespaceFactsLine c={c} />
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+    {c.accessEnded === null && <MachineLimitNote limit={limit} on={c.state === "Available" ? { as: "running", sleepsAt: null } : { as: "asleep", name: c.displayName }} />}
     {asking && due === null && <DeleteCodespaces of={[c]} action={here} cancel={here} />}
     {due !== null && (
       <Confirm level={2} title={`Delete ${c.displayName} now?`} action={here} value="save" confirm={`Save, and delete ${c.displayName}`} cancel={here}>
@@ -107,7 +147,8 @@ const note = flash(Astro.url);
           <div class="cst-two">
             <div class="field">
               <label for="cst-idle">Sleeps after</label>
-              <span class="cst-unit"><input id="cst-idle" name="idleMinutes" type="number" min={IDLE_MINUTES.min} max={IDLE_MINUTES.max} value={c.idleMinutes} inputmode="numeric" /> quiet minutes</span>
+              <span class="cst-unit"><input id="cst-idle" name="idleMinutes" type="number" min={IDLE_MINUTES.min} max={IDLE_MINUTES.max} value={c.idleMinutes} inputmode="numeric" aria-describedby="cst-idle-hint" /> quiet minutes</span>
+              <span class="hint" id="cst-idle-hint">Counted once you've stopped using it and its agents have finished. One that's waiting for a build, or left an app running for you to see, can stay up half an hour first.</span>
             </div>
             <div class="field">
               <label for="cst-kept">Deleted after</label>
@@ -119,6 +160,7 @@ const note = flash(Astro.url);
       </form>
     </section>
     )}
+    {c.accessEnded === null && !asking && due === null && <RetiredFolders c={c} here={here} asking={looking ? "" : folder} gone={gone === null ? null : { agent: gone, looked: Number(q.get("looked") ?? "0") }} again={was > 0} />}
     {!asking && (
       <section class="set-sec" aria-labelledby="cst-del-h">
         <h2 id="cst-del-h">Delete this codespace</h2>

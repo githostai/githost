@@ -10,6 +10,8 @@
 // own Account, restore with a new token; creating "taken" is refused as auth refuses a name in use). The
 // Account is a plain class, as the runtime takes a Durable Object: (state, env), and a fetch.
 
+import type { Starts } from "@githost/auth/agents";
+
 interface Env {
   readonly VERIFIED: string;
   /** ada's session a token opened, and what it verifies as. */
@@ -18,6 +20,8 @@ interface Env {
   readonly SIGN_IN: string;
   /** "none": ada has made no codespace. */
   readonly CODESPACES: string;
+  /** The limit ada's machines have reached this month: "minutes", "cost" or "none". */
+  readonly LIMIT: string;
   readonly TOKEN: string;
   readonly OPENED: string;
   readonly ACCOUNT: string;
@@ -46,7 +50,8 @@ const json = (body: string, status = 200): Response =>
 /**
  * ada's codespaces, as GET /codespaces and /codespaces/:name answer them, last used first: one waiting for
  * its sign-in, one up, one asleep with work never pushed, one that couldn't start, one asleep nobody has
- * looked in, near its deletion, on a repository she can't open any more, and one with no repository.
+ * looked in, near its deletion, on a repository she can't open any more, one with no repository, and two that signing
+ * out everywhere stopped.
  */
 function ownCodespaces(
   url: URL,
@@ -93,6 +98,7 @@ function ownCodespaces(
       signedIn: true,
       everSignedIn: true,
       agents: 0,
+      working: null,
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
@@ -100,6 +106,7 @@ function ownCodespaces(
       savedAs: null,
       save: null,
       git: null,
+      setup: { state: "done" },
       unpushed: null,
       crashes: [],
       held: null,
@@ -132,6 +139,46 @@ function ownCodespaces(
     unread: 0,
     cut: false,
   };
+  /** What retired agents left: work of each kind, one nobody could look in, one retired since, and one only stopped. */
+  const left = (agent: string, more: Record<string, unknown>) => ({
+    agent,
+    path: `/workspaces/agents/${agent.split("/")[1] ?? ""}`,
+    bytes: 42_300_000,
+    last_used_at: now - 30 * HOUR,
+    looked_at: now - HOUR,
+    session: false,
+    retired: true,
+    loose: { files: 0, named: [], whole: true },
+    unpushed: looked,
+    ...more,
+  });
+  const folders = {
+    folders: [
+      left("ada/drafter", {
+        loose: {
+          files: 4,
+          named: ["notes.md", "plan.md", "totals.csv"],
+          whole: true,
+        },
+        unpushed: { ...looked, clones: [{ ...clone, commits: 2, files: 1 }] },
+      }),
+      left("ada/indexer", {
+        bytes: 1_800_000_000,
+        last_used_at: now - 90 * HOUR,
+      }),
+      left("ada/fixer", { loose: null, unpushed: null }),
+      left("ada/scribe", {
+        session: true,
+        last_used_at: null,
+        loose: null,
+        unpushed: null,
+      }),
+      left("ada/builder", { retired: false }),
+    ],
+    more: 0,
+  };
+  /** Signing out everywhere stopped it, where agents could work. */
+  const out = { at: now - HOUR, stood: true, wasUp: true, why: "signed-out" };
   const all = none
     ? []
     : [
@@ -141,6 +188,7 @@ function ownCodespaces(
           used: 0.1,
           signedIn: false,
           everSignedIn: false,
+          setup: { state: "cloning" },
         }),
         one(2, "harbor", {
           state: "Available",
@@ -148,8 +196,10 @@ function ownCodespaces(
           git: clean,
           standingBy: true,
           agents: 2,
+          working: 1,
           // Opened again since she stopped it, with one still waiting for her.
           held: { count: 1, names: ["ada/scout"] },
+          folders,
         }),
         one(3, "week-numbers", {
           state: "Shutdown",
@@ -159,6 +209,7 @@ function ownCodespaces(
           // She stopped it with an agent in the middle of something.
           held: { count: 1, names: ["ada/scout"] },
           standingBy: true,
+          folders,
           git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
           // Work in its own repository and in another cloned beside it, and one githost couldn't read.
           unpushed: {
@@ -211,7 +262,13 @@ function ownCodespaces(
         one(9, "probe", {
           state: "Shutdown",
           used: 3,
-          locked: { at: now - 2 * HOUR, token: "laptop scripts" },
+          locked: {
+            at: now - 2 * HOUR,
+            stood: true,
+            wasUp: true,
+            why: "token",
+            token: "laptop scripts",
+          },
         }),
         one(6, "scratch", {
           state: "Shutdown",
@@ -225,6 +282,17 @@ function ownCodespaces(
           used: 2,
           signedIn: false,
           everSignedIn: false,
+        }),
+        one(8, "atlas", {
+          state: "Shutdown",
+          used: 1,
+          agents: 2,
+          locked: out,
+        }),
+        one(10, "tern", {
+          state: "Shutdown",
+          used: 1,
+          locked: { ...out, stood: false, wasUp: false },
         }),
       ];
   if (path === "/codespaces") {
@@ -276,6 +344,21 @@ const USE: Readonly<Record<string, unknown>> = {
   "14": { may: false, why: "off", by: 1, owner: false },
 };
 
+/** A limit reached, as `GET /machines/limit` tells the one who may raise it. */
+const limitOf = (kind: string): unknown =>
+  kind === "none"
+    ? null
+    : {
+        kind,
+        accountId: 101,
+        account: "ada",
+        setBy: kind === "minutes" ? "plan" : "account",
+        until: Date.UTC(2027, 0, 1),
+        mayRaise: true,
+        page: "/settings/billing/plan",
+        spent: { used: 2200, most: 2200 },
+      };
+
 /** The keys of presses that made some already, with what they made. */
 const pressed = new Map<string, unknown>();
 
@@ -290,6 +373,11 @@ async function codespacePress(
 ): Promise<Response | undefined> {
   if (!path.startsWith("/codespaces") || path === "/codespaces/claim")
     return undefined;
+  // A retired agent's folder deleted: indexer's goes, and something in drafter's changed since she looked.
+  if (/^\/codespaces\/[^/]+\/machine\/clear$/.test(path))
+    return new URL(request.url).searchParams.get("retired") === "ada/indexer"
+      ? json(JSON.stringify({ bytes: 1_800_000_000 }))
+      : json(JSON.stringify({ type: "changed", message: "Changed" }), 409);
   const body = (await request.clone().json()) as Record<string, unknown>;
   const refuse = (status: number, type: string, message: string): Response =>
     json(JSON.stringify({ type, message }), status);
@@ -365,9 +453,14 @@ export class AccountDomain {
       if (url.pathname === "/codespaces/use")
         return json(
           JSON.stringify(
-            USE[url.searchParams.get("repo") ?? ""] ?? { may: true },
+            USE[url.searchParams.get("repo") ?? ""] ?? {
+              may: true,
+              setupUnasked: true,
+            },
           ),
         );
+      if (url.pathname === "/machines/limit")
+        return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
       const answer = ownCodespaces(
         url,
         this.env.CODESPACES === "none",
@@ -379,6 +472,20 @@ export class AccountDomain {
       return request.headers.get("authorization") === "Bearer stop-claim"
         ? json(JSON.stringify({ state: "ShuttingDown", stateAt: Date.now() }))
         : json(JSON.stringify({ type: "claims-invalid", message: "" }), 401);
+    // Past a limit nothing starts and nothing is made, as auth refuses it.
+    if (
+      this.name === "a101" &&
+      this.env.LIMIT !== "none" &&
+      request.method === "POST" &&
+      (path === "/codespaces" || path === "/codespaces/start")
+    )
+      return json(
+        JSON.stringify({
+          type: "over-limit",
+          message: "You've used December's machine minutes",
+        }),
+        403,
+      );
     if (this.name === "a101" && request.method !== "GET") {
       const answer = await codespacePress(request, path);
       if (answer !== undefined) return answer;
@@ -555,88 +662,26 @@ export class AccountDomain {
       builderChoice =
         answer === "githost" || answer === "machine" ? answer : null;
       builderEarlier = answer === "githost" && body["earlier"] === true;
+      builderPictures = answer === "githost" && body["pictures"] === true;
       return json(JSON.stringify(builderOnLaptop()));
     }
-    // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
-    // and Haiku 5.5, up to high effort (githost#236). Every other Account's isn't the mock's to answer.
-    if (
-      request.method === "GET" &&
-      path === "/grant" &&
-      this.name === `a${2 ** 40 + 1}`
-    ) {
-      const grant = {
-        scopes: { contents: "write", metadata: "read" },
-        repos: "all",
-        refs: ["refs/heads/agent/*"],
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-        models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
-        effort: "high",
-      };
-      return json(
-        JSON.stringify({
-          grant,
-          version: 3,
-          covers: grant,
-          chosen: null,
+    // Whether builder-1 starts agents, as ada reads it: on Sonnet 5.5 and Haiku 5.5, up to high effort
+    // (githost#236); ledger-bot doesn't. Every other Account's isn't the mock's to answer.
+    if (request.method === "GET" && path === "/starts") {
+      const starts: Readonly<Record<string, Starts>> = {
+        [`a${2 ** 40 + 1}`]: {
           mayStart: true,
-        }),
-      );
-    }
-    // A repository added to scout's grant (an Access page's one act): its owners may; nobody else's is.
-    if (request.method === "POST" && path === "/grant/repositories") {
-      if (this.name !== `a${2 ** 40 + 2}`)
-        return new Response(
-          JSON.stringify({
-            type: "forbidden",
-            message: "Only whoever may set its grant can",
-          }),
-          { status: 403, headers: { "content-type": "application/json" } },
-        );
-      const { repoId } = (await request.json()) as { repoId: number };
-      const grant = {
-        scopes: { contents: "write", metadata: "read" },
-        repos: [9, repoId],
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
+          models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
+          effort: "high",
+        },
+        [`a${2 ** 40 + 5}`]: { mayStart: false, models: null, effort: null },
       };
-      return json(
-        JSON.stringify({
-          grant,
-          version: 2,
-          covers: grant,
-          chosen: null,
-          mayStart: false,
-        }),
-      );
+      const its = starts[this.name];
+      if (its !== undefined) return json(JSON.stringify(its));
     }
-    // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
-    if (
-      request.method === "GET" &&
-      path === "/grant" &&
-      this.name === `a${2 ** 40 + 5}`
-    ) {
-      const grant = {
-        scopes: { contents: "write", metadata: "read" },
-        repos: [7],
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-      };
-      return json(
-        JSON.stringify({
-          grant,
-          version: 1,
-          covers: grant,
-          chosen: null,
-          mayStart: false,
-        }),
-      );
-    }
+    // builder-1's: its owner's limit, ada's.
+    if (path === "/machines/limit" && this.name === `a${2 ** 40 + 1}`)
+      return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
     if (request.method === "GET" && path === "/goal")
       return this.name === `a${2 ** 40 + 1}`
@@ -693,11 +738,11 @@ export class AccountDomain {
         const value: unknown = await r.json();
         return { value };
       };
-      const [account, tree, grant, goal, sessions, budget, machines, tokens] =
+      const [account, tree, starts, goal, sessions, budget, machines, tokens] =
         await Promise.all([
           part("/"),
           part("/tree"),
-          part("/grant"),
+          part("/starts"),
           part("/goal"),
           part(`/session/list?limit=${q.get("sessions") ?? "10"}`),
           part(`/budget?limit=${q.get("ledger") ?? "1"}`),
@@ -708,7 +753,7 @@ export class AccountDomain {
         JSON.stringify({
           account,
           tree,
-          grant,
+          starts,
           goal,
           sessions,
           budget,
@@ -726,7 +771,7 @@ export class AccountDomain {
             revoke: true,
             restore: true,
             retire: true,
-            grant: true,
+            manages: true,
             startSwitch: true,
           },
         }),
@@ -768,6 +813,18 @@ export class AccountDomain {
         JSON.stringify({ ...JSON.parse(this.env.ACCOUNT), ...change }),
       );
     }
+    if (request.method === "GET" && path === "/web-sessions")
+      return json(
+        JSON.stringify(
+          new URL(request.url).searchParams.has("by")
+            ? { ...BROWSERS, opened: OPENED_BY }
+            : BROWSERS,
+        ),
+      );
+    if (request.method === "DELETE" && path.startsWith("/web-sessions/"))
+      return path.endsWith("/laptop")
+        ? new Response(null, { status: 204 })
+        : refused(404, "not-signed-in", "That browser isn't signed in");
     if (request.method === "POST" && path === "/sessions")
       return request.headers.get("authorization") === `Bearer ${this.env.TOKEN}`
         ? json(this.env.OPENED)
@@ -781,6 +838,87 @@ export class AccountDomain {
     return new Response("not in the mock", { status: 404 });
   }
 }
+
+/** The browsers ada is signed in on: her phone, a laptop, one from before githost kept which, and a token's. */
+const BROWSERS = {
+  signedIn: [
+    {
+      id: "before",
+      current: false,
+      agent: null,
+      near: null,
+      signedInAt: 1_780_000_000_000,
+      lastUsedAt: 1_780_000_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: null,
+      link: false,
+      openedBy: null,
+    },
+    {
+      id: "laptop",
+      current: false,
+      agent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      near: "Lisbon, PT",
+      signedInAt: 1_781_000_000_000,
+      lastUsedAt: 1_781_100_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: "github",
+      link: true,
+      openedBy: null,
+    },
+    {
+      id: "phone",
+      current: true,
+      agent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+      near: "Portland, US",
+      signedInAt: 1_780_500_000_000,
+      lastUsedAt: 1_780_500_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: "github",
+      link: false,
+      openedBy: null,
+    },
+  ],
+  opened: {
+    by: null,
+    tokens: [
+      {
+        id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c",
+        name: "deploy <script>",
+        browsers: 200,
+        more: true,
+        lastUsedAt: 1_781_000_000_000,
+        current: false,
+      },
+    ],
+    next: null,
+  },
+};
+
+/** One of ada's tokens, and a browser it opened. */
+const OPENED_BY = {
+  by: { id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c", name: "deploy <script>" },
+  browsers: [
+    {
+      id: "script",
+      current: false,
+      agent: "curl/8.7.1",
+      near: null,
+      signedInAt: 1_781_000_000_000,
+      lastUsedAt: 1_781_000_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: null,
+      link: false,
+      openedBy: {
+        id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c",
+        name: "deploy <script>",
+      },
+    },
+  ],
+  next: null,
+};
 
 /**
  * Plans and billing, as auth's plan routes answer them: ada (a101) on Free with no subscription,
@@ -899,12 +1037,16 @@ function planRoutes(
 /** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
 let builderChoice: "githost" | "machine" | null = null;
 let builderEarlier = false;
+let builderPictures = false;
+/** Whether the wrong words were just typed for the computer that answered a code. */
+let joinEnded = false;
 const builderOnLaptop = () => ({
   machineId: "laptop-0001",
   name: "Ada's laptop",
   transcripts: builderChoice ?? "githost",
   choice: builderChoice,
   earlier: builderEarlier,
+  pictures: builderPictures,
 });
 
 /** A JSON value as an object's fields; anything else, none. */
@@ -926,11 +1068,22 @@ async function runnerRoutes(
     name: "Ada's laptop",
     answer: "unasked",
     earlier: false,
+    pictures: false,
     askedAt: 1,
     answeredAt: null,
   };
+  // And one she said yes for before the question named pictures (githost#764).
+  const desktop = {
+    machineId: "desktop-0001",
+    name: "Ada's desktop",
+    answer: "githost",
+    earlier: true,
+    pictures: false,
+    askedAt: 1,
+    answeredAt: 2,
+  };
   if (at.name === "a101" && method === "GET" && path === "/machines")
-    return json(JSON.stringify({ machines: [laptop] }));
+    return json(JSON.stringify({ machines: [laptop, desktop] }));
   if (
     at.name === "a101" &&
     method === "PUT" &&
@@ -967,15 +1120,19 @@ async function runnerRoutes(
       }),
     );
   // A start in each state its page has before the lead is there, by its id's one digit repeated: 1 nothing made
-  // yet, 2 its repository made, 3 stopped on a protected branch, 4 stopped on the lead's name.
-  const start = /^\/proposals\/([1-4])\1{31}$/.exec(path);
+  // yet, 2 its repository made, 3 stopped on its files, 4 stopped on the lead's name. Its files in a pull request
+  // (mock/repo.ts has them): 5 waiting and can't be merged yet, 6 merged a moment ago, 7 closed, 8 theirs to merge.
+  const start = /^\/proposals\/([1-8])\1{31}$/.exec(path);
   if (method === "GET" && start !== null) {
     const which = Number(start[1]);
-    const had = which === 3;
+    const had = which === 3 || which > 4;
+    const pull = { 5: 3, 6: 1, 7: 3, 8: 7 }[which];
     const why =
       which === 3
-        ? "The files couldn't be added to ada/field-guide, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, then go on from here."
-        : "There's an agent named ada/lead already. Give this one another name.";
+        ? "The files couldn't be added to ada/field-guide: You can't write to roles/ there."
+        : which === 7
+          ? "ada/field-guide#3 was closed by hubot without being merged, so nothing was started."
+          : "There's an agent named ada/lead already. Give this one another name.";
     return json(
       JSON.stringify({
         id: path.split("/")[2],
@@ -1011,13 +1168,36 @@ async function runnerRoutes(
           place: { place: "githost", runner: null },
         },
         pressedAt: Date.now(),
-        made: which === 2 || which === 4 ? { repoId: 8, commit: "none" } : {},
-        stopped: which < 3 ? null : { at: which === 3 ? "files" : "lead", why },
+        made:
+          pull !== undefined
+            ? { repoId: 7, byPull: true, pull }
+            : which === 2 || which === 4
+              ? { repoId: 8, commit: "none" }
+              : {},
+        stopped:
+          which === 3 || which === 4 || which === 7
+            ? {
+                at: which === 3 ? "files" : which === 4 ? "lead" : "closed",
+                why,
+              }
+            : null,
         doneAt: null,
-        state: which < 3 ? "starting" : "stopped",
+        state:
+          which === 3 || which === 4 || which === 7 ? "stopped" : "starting",
       }),
     );
   }
+  // Given up, but the first: its steps are going.
+  if (method === "DELETE" && /^\/proposals\/[0-9a-f]{32}$/.test(path))
+    return path.endsWith("1")
+      ? json(
+          JSON.stringify({
+            type: "proposal-pressed",
+            message: "This one is being started now, so it can't be given up",
+          }),
+          409,
+        )
+      : json("{}");
   // A start pressed: kept, with its steps still to run.
   if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
     const sent: unknown = await request.json();
@@ -1101,7 +1281,6 @@ async function runnerRoutes(
                   standingBy: true,
                   state: "Available",
                   signedIn: true,
-                  sandboxRefused: null,
                 },
               ]
             : [],
@@ -1149,10 +1328,12 @@ async function runnerRoutes(
       refusedBy: null,
     });
   if (method === "GET" && path === `/joins/${joinId}`)
-    return json(joinView("ready"));
+    return json(joinView(joinEnded ? "refused" : "ready"));
   if (method === "POST" && path === `/joins/${joinId}/add`) {
     const b = record(await request.json());
-    return b.words === "apple river stone"
+    // Auth ends the code for a wrong word on a token. Here the right ones still work after, for the next test.
+    joinEnded = b.words !== "apple river stone";
+    return !joinEnded
       ? json(joinView("adding"))
       : json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404);
   }
@@ -1401,7 +1582,6 @@ async function agentRoutes(
           token: token(agent.accountId),
           chain: [],
           notGiven: [],
-          takesPart: [],
         }),
         { status: 201, headers: { "content-type": "application/json" } },
       );
@@ -1831,7 +2011,7 @@ async function sessionRoutes(
     record(await request.clone().json()).runner !== "r1"
   )
     return new Response(
-      JSON.stringify({ id: "s9", state: "starting", place: "codespace" }),
+      JSON.stringify({ id: "s9", state: "starting", place: "githost" }),
       { status: 202, headers: { "content-type": "application/json" } },
     );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
@@ -1846,7 +2026,6 @@ async function sessionRoutes(
           (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
         ),
         next: null,
-        prunedBefore: null,
       }),
     );
   // What a comment box reads of it: its live session (s2, else its own) and whether it's spent.
@@ -1871,6 +2050,15 @@ async function sessionRoutes(
     const one = byId[decodeURIComponent(path.slice("/session/".length))];
     return one === undefined ? notFound() : json(JSON.stringify(one));
   }
+  // A picture its conversation names: one kept, one whose conversation was deleted, and no other.
+  const picture = /^\/transcripts\/[^/]+\/pictures\/(.+)$/.exec(path)?.[1];
+  if (method === "GET" && picture === "a".repeat(64))
+    return new Response("a picture", {
+      headers: { "content-type": "image/png", "content-length": "9" },
+    });
+  if (method === "GET" && picture === "d".repeat(64))
+    return json(JSON.stringify({ message: "Deleted" }), 410);
+  if (method === "GET" && picture !== undefined) return notFound();
   if (method === "GET" && path.startsWith("/transcripts/")) {
     const id = decodeURIComponent(path.slice("/transcripts/".length));
     if (byId[id] === undefined) return notFound();
@@ -1882,6 +2070,7 @@ async function sessionRoutes(
           text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The **newest** words."}]}}\n',
           next: null,
           final: false,
+          pluginOld: false,
         }),
       );
     // s3's first page is cut mid-line, as auth cuts a page at a character.
@@ -1892,10 +2081,22 @@ async function sessionRoutes(
           text: '{"type":"summary","summary":"Read the issue."}\n{"type":',
           next: 55,
           final: false,
+          pluginOld: false,
         }),
       );
+    // s12's computer has a plugin too old for githost to take more from.
+    const pluginOld = id === "s12";
+    const text = pluginOld
+      ? '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Before the update."}]}}\n'
+      : "";
     return json(
-      JSON.stringify({ from: 0, text: "", next: null, final: id === "s1" }),
+      JSON.stringify({
+        from: 0,
+        text,
+        next: null,
+        final: id === "s1",
+        pluginOld,
+      }),
     );
   }
   if (method === "GET" && path === "/budget")

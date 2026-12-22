@@ -36,11 +36,13 @@ function whyOf(s: Settled): string {
     case "team_mention":
       return "You were mentioned";
     case "assign":
-      return "Assigned to you";
+      return s.actor?.template === undefined
+        ? "Assigned to you"
+        : "Assigned to you by the " + s.actor.template + " template";
     case "review_requested":
       return "Review requested";
     case "approval_requested":
-      return "Waits for your approval to run";
+      return "Waits for your approval";
     case "author":
       return "You opened it";
     case "comment":

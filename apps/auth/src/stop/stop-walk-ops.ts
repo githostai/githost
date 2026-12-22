@@ -28,6 +28,8 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as Machine from "../machine/machine.ts";
+import * as Ending from "../session/ending.ts";
+import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
@@ -190,7 +192,7 @@ async function stopAll(
         mark,
         now,
       );
-      if (stopped || taken) AgentsOps.bumpGrantVersion(context, now);
+      if (stopped || taken) AgentsOps.bumpVersion(context, now);
       WalkSql.answered(
         sql,
         accountId,
@@ -238,8 +240,7 @@ async function startAll(
       now,
     );
     if (entity.type === "Bot") {
-      if (takeOff(context, accountId, now))
-        AgentsOps.bumpGrantVersion(context, now);
+      if (takeOff(context, accountId, now)) AgentsOps.bumpVersion(context, now);
       WalkSql.answered(
         sql,
         accountId,
@@ -490,12 +491,20 @@ function putUnder(
     open !== undefined &&
     !onOwn &&
     (open.state === "running" || open.state === "starting");
+  // Its repository's deletion ended it before this stop did, or kept it from going on: whichever of the two lifts last
+  // brings it back (githost#628).
+  const waiting = open ?? SessionSql.selectNewest(sql, entity.accountId);
+  const resume =
+    working ||
+    (waiting !== undefined && RepoStandsSql.waitsForRepo(sql, waiting.id))
+      ? (waiting?.id ?? null)
+      : null;
   const { id, login, rank } = mark.by;
   const put = StopOps.putTree(context, {
     ...mark,
     by: { id, login, rank },
     root: { id: root.id, login: root.login },
-    resume: working ? open.id : null,
+    resume,
     outside:
       onOwn ||
       (open === undefined &&
@@ -538,7 +547,7 @@ async function reach(
         throw notFound();
       const changed =
         by !== null && putUnder(context, root, { ...mark, by }, now);
-      if (changed) AgentsOps.bumpGrantVersion(context, now);
+      if (changed) AgentsOps.bumpVersion(context, now);
       const made = TreeSql.pageChildren(sql, after, Walk.MADE_PAGE);
       const reached = {
         stands: standsOf(context, root.id, by === null),
@@ -565,6 +574,8 @@ function takeOff(
 ): boolean {
   const off = StopOps.liftTree(context, rootId);
   if (off === undefined) return false;
+  // Whether or not it carries on: what a message to it waits for has changed.
+  SessionOps.restop(context);
   if (StopOps.markOf(context) === undefined)
     QueueSql.enqueue(
       context.sql,
@@ -601,7 +612,7 @@ async function lift(
         may &&
         context.entity.retiredAt === null &&
         takeOff(context, root.id, now);
-      if (lifted) AgentsOps.bumpGrantVersion(context, now);
+      if (lifted) AgentsOps.bumpVersion(context, now);
       return { lifted, stands: standsOf(context, root.id, !may) };
     },
     cause,
@@ -868,7 +879,9 @@ function parseStands(value: unknown): Walk.Stands {
         ? null
         : {
             since: Number(ending["since"]),
-            place: ending["place"] === "codespace" ? "codespace" : "computer",
+            place: Ending.isPlace(ending["place"])
+              ? ending["place"]
+              : "computer",
           },
     working: working === true,
     outside: outside === true,

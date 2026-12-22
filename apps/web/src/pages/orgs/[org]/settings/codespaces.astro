@@ -15,6 +15,7 @@ import { HttpError } from "@githost/lib/http-error";
 import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
+import Follow from "../../../../components/Follow.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Pagination from "../../../../components/Pagination.astro";
 import StateLabel from "../../../../components/StateLabel.astro";
@@ -184,18 +185,18 @@ function unpushed(c: OrgCodespace): string | null {
           </Fragment>
         </Confirm>
       )}
-      <div class="set-sheet">
+      <Follow on={spaces.rows.some((c) => c.state === "ShuttingDown")} now={spaces.rows.some((c) => c.state === "ShuttingDown") ? "Stopping" : "Stopped"}><div class="set-sheet" data-live-part="spaces">
         {spaces.rows.length === 0 ? (
           <p class="set-empty">Nobody has a codespace on them.</p>
         ) : (
           <Pagination label="Codespaces pages" newest={spaceAt.trail.length > 0 ? here : undefined} newer={spaceLinks.previous} older={spaceLinks.next}>
             <ul class="set-rows" aria-labelledby="spaces-h">
               {spaces.rows.map((c) => (
-                <li class="set-row">
+                <li class="set-row" data-live-key={String(c.id)} data-standing={c.state}>
                   <div class="set-row-main oc-space">
                     <p class="oc-line">{c.login !== null ? <Who name={c.login} kind="user" link /> : nameOf(c)}<span>in {c.repo === null ? "a repository that's gone" : <a href={repoPath(c.repo)}>{c.repo}</a>}</span></p>
                     <p class="oc-facts">
-                      {c.access ? <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0, held: null, accessEndedAt: null, locked: null })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span> : <span><StateLabel kind="codespace" state="access_ended" size="sm" pill={false} />{c.accessEndedAt !== null && <>{" "}<Time at={c.accessEndedAt} /></>}</span>}
+                      {c.access ? <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0, working: null, held: null, accessEndedAt: null, locked: null })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span> : <span><StateLabel kind="codespace" state="access_ended" size="sm" pill={false} />{c.accessEndedAt !== null && <>{" "}<Time at={c.accessEndedAt} /></>}</span>}
                       <span>{machineOf(c.size).display_name.split(",")[0]}</span>
                       <span>Last used <Time at={c.usedAt} /></span>
                       {unpushed(c) !== null && <span>{unpushed(c)}</span>}
@@ -209,7 +210,7 @@ function unpushed(c: OrgCodespace): string | null {
             </ul>
           </Pagination>
         )}
-      </div>
+      </div></Follow>
     </section>
   </div>
 </SettingsLayout>

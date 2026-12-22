@@ -627,6 +627,69 @@ describe("pulls: reviews", () => {
     expect(out.answered).toEqual({ kind: "reviewers", accounts: [OWNER] });
   });
 
+  it("tells a person what they have to do next on their own pull request, and an agent nothing more (githost#388)", async () => {
+    const told = async (byAgent: boolean): Promise<unknown> =>
+      withCollab((access) => {
+        const { sql } = access.context;
+        const n = open(access).number;
+        sql.exec(
+          "UPDATE issues SET author_id = ?, author_relation = 'collaborator' WHERE number = ?",
+          byAgent ? AGENT_IDS + 8 : PERSON,
+          n,
+        );
+        const sent = (act: () => void): unknown[] => {
+          const from = ReplicationOps.pending(access.context).length;
+          act();
+          return ReplicationOps.pending(access.context)
+            .slice(from)
+            .flatMap((r) => {
+              const sends: unknown = JSON.parse(r.event);
+              return [sends].flat().flatMap((e) => {
+                const at = (v: unknown, k: string): unknown =>
+                  Reflect.get(Object(v), k);
+                const d = at(at(e, "item") ?? e, "delivery");
+                const yours = at(at(at(d, "state"), "now"), "yours");
+                return yours === undefined
+                  ? []
+                  : [
+                      [
+                        at(r, "dest"),
+                        yours,
+                        at(d, "quiet"),
+                        at(at(d, "actor"), "accountId"),
+                      ],
+                    ];
+              });
+            });
+        };
+        const review =
+          (event: "REQUEST_CHANGES" | "APPROVE", at: number) => () => {
+            PullsOps.submitReview(
+              access,
+              owner,
+              n,
+              { event, body: "Add a test." },
+              at,
+            );
+          };
+        return {
+          asked: sent(review("REQUEST_CHANGES", T0 + 1)),
+          approved: sent(review("APPROVE", T0 + 2)),
+          again: sent(() => PullsOps.refreshWaiting(access, n)),
+        };
+      });
+    // Said with whose review made it theirs.
+    const to = (move: string) => [
+      ["inbox:" + String(PERSON), move, true, OWNER],
+    ];
+    expect(await told(false)).toEqual({
+      asked: to("changes"),
+      approved: to("approved"),
+      again: [],
+    });
+    expect(await told(true)).toEqual({ asked: [], approved: [], again: [] });
+  });
+
   it("tells whoever is asked for a review whose move it is, and takes asking again as the author's answer", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
@@ -750,6 +813,58 @@ describe("pulls: reviews", () => {
     });
     const both = [OWNER, OTHER].toSorted((a, b) => a - b);
     expect(out).toEqual([[OWNER], both, both, [OWNER], [OWNER]]);
+  });
+
+  it("lists reviews of the states asked for alone, from either end and past a cursor", async () => {
+    const out = await withCollab((access) => {
+      const n = open(access).number;
+      const ids = (["COMMENT", "APPROVE", "COMMENT", "APPROVE"] as const).map(
+        (event, i) =>
+          PullsOps.submitReview(
+            access,
+            owner,
+            n,
+            { event, body: "Hm." },
+            T0 + 1 + i,
+          ).reviewId,
+      );
+      const listed = (
+        after: number,
+        order: Pulls.PageOrder,
+        states: readonly Pulls.SubmittedState[] | undefined,
+      ) => {
+        const page = PullsSql.selectReviews(
+          access.context.sql,
+          1001,
+          n,
+          after,
+          1,
+          order,
+          0,
+          states,
+        );
+        return [
+          page.items.map((r) => ids.indexOf(r.reviewId)),
+          page.next !== null,
+        ];
+      };
+      return [
+        listed(0, "asc", ["APPROVED"]),
+        listed(ids[1] ?? 0, "asc", ["APPROVED"]),
+        listed(0, "desc", ["COMMENTED"]),
+        listed(0, "asc", ["DISMISSED"]),
+        listed(0, "desc", ["DISMISSED", "APPROVED"]),
+        listed(0, "asc", undefined),
+      ];
+    });
+    expect(out).toEqual([
+      [[1], true],
+      [[3], false],
+      [[2], true],
+      [[], false],
+      [[3], true],
+      [[0], true],
+    ]);
   });
 
   it("orders turns in the same millisecond: a reply stamped with the review's clock still hands the turn back", async () => {
@@ -1362,6 +1477,62 @@ describe("pulls: threads and merging", () => {
     expect(out.root).toBe(out.first);
   });
 
+  it("says who may resolve a thread exactly as resolving it does, its author's right gone once it's locked (githost#614)", async () => {
+    const out = await withCollab((access) => {
+      const { number: n } = PullsOps.openPull(
+        access,
+        reader,
+        {
+          create: {
+            title: "Mine",
+            head: { ref: "mine", oid: B, repoId: 1001 },
+            base: { ref: "main", oid: A, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      );
+      const root = PullsOps.commentOnLine(
+        access,
+        owner,
+        n,
+        { path: "a.ts", line: 1, body: "Why?" },
+        T0 + 1,
+      ).commentId;
+      const outsider = acting(OTHER + 1, "read");
+      const all = [owner, agent, reader, outsider];
+      let at = T0 + 2;
+      const told = () =>
+        [...all, null].map(
+          (who) => PullsOps.thread(access, who, n, root)?.canResolve,
+        );
+      const done = () =>
+        all.map((who) => {
+          try {
+            PullsOps.resolveThread(access, who, root, true, at++);
+            PullsOps.resolveThread(access, who, root, false, at++);
+            return true;
+          } catch {
+            return false;
+          }
+        });
+      const open = [told(), done()];
+      access.context.sql.exec(
+        "UPDATE issues SET locked = 1 WHERE number = ?",
+        n,
+      );
+      return { open, locked: [told(), done()] };
+    });
+    expect(out.open).toEqual([
+      [true, true, true, false, false],
+      [true, true, true, false],
+    ]);
+    expect(out.locked).toEqual([
+      [true, true, false, false, false],
+      [true, true, false, false],
+    ]);
+  });
+
   it("reads one review, its comments, one thread and the repository's comments by id", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
@@ -1433,10 +1604,10 @@ describe("pulls: threads and merging", () => {
           0,
           10,
         ).items.length,
-        thread: PullsOps.thread(access, n, firstComment)?.comments.map(
+        thread: PullsOps.thread(access, null, n, firstComment)?.comments.map(
           (c) => c.body,
         ),
-        threadElsewhere: PullsOps.thread(access, m, firstComment),
+        threadElsewhere: PullsOps.thread(access, null, m, firstComment),
         repo: PullsSql.selectRepoReviewComments(sql, 1001, 0, 10).items.map(
           (c) => [c.pull, c.body],
         ),
@@ -1588,7 +1759,7 @@ describe("pulls: threads and merging", () => {
         },
         T0 + 4,
       );
-      const thread = PullsOps.threads(access, n, 0, 10).items[0];
+      const thread = PullsOps.threads(access, null, n, 0, 10).items[0];
       PullsOps.recordMerged(
         access,
         owner,

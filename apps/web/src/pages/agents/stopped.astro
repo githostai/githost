@@ -17,6 +17,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type { AgentsOwner } from "../../lib/account/agents";
 import { myOrgs } from "../../lib/account/orgs";
 import { viewerOwner } from "../../lib/account/people-index";
+import { fundedRecently } from "../../lib/account/agent-state";
 import { startAgain } from "../../lib/account/start-again";
 import { stoppedPage } from "../../lib/account/stopped";
 import { accountPath, agentShown, sessionsPath } from "../../lib/format";
@@ -44,7 +45,7 @@ if (Astro.request.method === "POST") {
   const by = form.get("by");
   try {
     const r = await startAgain(services, agent, { stopped: form.get("stopped") === "1", by: by === "start" || by === "wake" ? by : null });
-    return Astro.redirect(back(r.started ? { done: r.text } : { failed: r.text }), 303);
+    return Astro.redirect(back(r.started ? { done: r.text, again: agent, at: String(Date.now()) } : { failed: r.text }), 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return Astro.redirect(back({ failed: `${agent.slice(agent.indexOf("/") + 1)} wasn't started: ${e.message}.` }), 303);
@@ -63,6 +64,8 @@ const owned = asked === null && Astro.url.searchParams.get("mine") !== "1" && no
 if (owned !== undefined && agent === null) return Astro.redirect(`/agents/stopped?${new URLSearchParams({ org: owned.org })}`, 303);
 const links = keyLinks(Astro.url, at, page?.next ?? null);
 const note = flash(Astro.url);
+// The one just restarted, whose row can still be listed for a moment: it says Starting, not the stop it left.
+const again = fundedRecently(Number(Astro.url.searchParams.get("at") ?? 0), Date.now()) ? Astro.url.searchParams.get("again") : null;
 const allHref = org !== null ? `/agents?org=${encodeURIComponent(org.org)}` : "/agents";
 const stoppedHref = (o: string | null) => (o !== null ? `/agents/stopped?org=${encodeURIComponent(o)}` : "/agents/stopped?mine=1");
 const whose = org !== null ? `${org.org}'s agents` : "your agents";
@@ -94,20 +97,21 @@ const whose = org !== null ? `${org.org}'s agents` : "your agents";
         <ul class="sheet">
           {page.rows.map((r) => {
             const short = agentShown(r.login, owner.login);
+            const starting = again !== null && again.toLowerCase() === r.login.toLowerCase();
             return (
               <li class="item-row roomy st-row">
                 <IdentityMark name={r.login} kind="agent" size={32} />
                 <div class="st-main">
                   <p class="st-who">
                     <a class="st-name" href={accountPath(r.login, "agent")} title={r.login}>{short}</a><span class="sr-only"> (agent)</span>
-                    <span class:list={["st-why", { "st-failed": r.failed }]}>{r.why}</span>
-                    {r.since !== null && <Time at={r.since} />}
-                    {r.until !== null && <span>Goes on by itself <Time at={r.until} /></span>}
+                    <span class:list={["st-why", { "st-failed": r.failed && !starting }]}>{starting ? "Starting" : r.why}</span>
+                    {!starting && r.since !== null && <Time at={r.since} />}
+                    {!starting && r.until !== null && <span>Goes on by itself <Time at={r.until} /></span>}
                   </p>
                   {r.on !== null && <p class="st-on">Its goal: {goalHref(r.on) !== null ? <a href={goalHref(r.on)!}>{goalWords(r.on)}</a> : <q>{goalWords(r.on)}</q>}</p>}
                 </div>
                 <div class="st-act">
-                  {r.act === "fund" ? (
+                  {starting ? null : r.act === "fund" ? (
                     <Button size="sm" href={sessionsPath(r.login, { fund: "1" })}>Fund…</Button>
                   ) : r.act !== null ? (
                     <form method="post" action={here}>
@@ -125,7 +129,7 @@ const whose = org !== null ? `${org.org}'s agents` : "your agents";
       )}
     </Pagination>
     {page !== null && page.rows.some((r) => r.act !== null && r.act !== "fund") && (
-      <p class="st-foot">Restart brings an agent back on the goal it had, going on from its last conversation where its runner still holds it. One somebody stopped isn't stopped any more.</p>
+      <p class="st-foot">Restart brings an agent back on the goal it had, going on from its last conversation where its runner still holds it. One somebody stopped isn't stopped anymore.</p>
     )}
   </div>
 </Layout>

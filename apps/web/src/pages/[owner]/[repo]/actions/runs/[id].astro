@@ -2,13 +2,15 @@
 // A workflow run: its state, what started it, its jobs as a graph of stages (a job waits for
 // the jobs it `needs`), and for writers re-run / re-run failed / cancel, or approve a fork's run
 // that waits for them. Earlier attempts with ?attempt=<n>. On repo's CI client (lib/ci/read.ts): the repository (2), the run, a page of
-// its jobs and its artifacts (3), the people they name (1). A writer's re-run, cancel or approval is one more call.
+// its jobs and its artifacts (3), the people they name (1), and for a run that deploys, what waits for
+// approval and what would go out (5, lib/repo/environments.ts runReviews). A writer's re-run, cancel or approval is one more call.
 // Once the attempt shown is complete, its logs as one ZIP (runs/[id]/logs.ts, built on the first
 // download); each job's page links its raw log.
 //
 // While the run moves, the open page asks for itself again every few seconds and writes what
 // changed into its `data-live-part`s (lib/live-page.ts), each ask within this page's own ceiling;
 // without JavaScript, Reload. An earlier attempt is over, so it doesn't ask.
+import { notAllowed } from "../../../../../lib/rule-words";
 import Button from "../../../../../components/Button.astro";
 import Flash from "../../../../../components/Flash.astro";
 import Icon from "../../../../../components/Icon.astro";
@@ -21,17 +23,19 @@ import Time from "../../../../../components/Time.astro";
 import Who from "../../../../../components/Who.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import type { CiJob } from "../../../../../lib/api";
-import { actionsPath, artifactPath, bytes, ciApiPath, ciState, ciWord, settledSteps, commitPath, jobPath, ms, runPath, took as tookOf, DIDNT_START, repoParam } from "../../../../../lib/format";
+import { actionsPath, artifactPath, bytes, ciApiPath, ciState, ciWord, settledSteps, commitPath, environmentPath, jobPath, ms, runPath, took as tookOf, DIDNT_START, repoParam } from "../../../../../lib/format";
 import { viewerCan } from "../../../../../lib/can";
-import { flash, load } from "../../../../../lib/page";
+import { flash, load, loadFound } from "../../../../../lib/page";
 import Counter from "../../../../../components/Counter.astro";
 import Pagination from "../../../../../components/Pagination.astro";
 import { withParam } from "../../../../../lib/paging";
-import { controlRun, runPage, type RunControl } from "../../../../../lib/ci/read";
+import { controlRun, deploys, runPage, type RunControl } from "../../../../../lib/ci/read";
+import { decideReviews, runReviews } from "../../../../../lib/repo/environments";
+import RunReviews from "../../../../../components/repo/RunReviews.astro";
 import { readRepo } from "../../../../../lib/repo/read";
 import { HttpError } from "@githost/lib/http-error";
 import { repoPage } from "../../../../../lib/repo/page";
-import { waitWhy, waitWord } from "../../../../../lib/ci";
+import { siteOf, waitWhy, waitWord } from "../../../../../lib/ci";
 
 const name = repoParam(Astro.params);
 const id = Astro.params.id!;
@@ -51,6 +55,20 @@ if (Astro.request.method === "POST") {
   const action = String(form.get("action") ?? "");
   const runN = /^\d+$/.test(id) ? Number(id) : null;
   const say = (key: "done" | "failed", text: string) => Astro.redirect(`${here}?${new URLSearchParams({ [key]: text })}`, 303);
+  // Jobs that wait at an environment, those the page showed: approved, or rejected with why.
+  if (runN !== null && (action === "approve-deployment" || action === "reject-deployment")) {
+    const state = action === "approve-deployment" ? "approved" : "rejected";
+    const where = String(form.get("where") ?? "its environment");
+    try {
+      const repo = await readRepo(Astro.locals.services, name);
+      if (repo.moved) return say("failed", "This repository moved: try again from its new name.");
+      await decideReviews(Astro.locals.services, repo.repoId, runN, { environments: [Number(form.get("environment"))], jobs: form.getAll("job").map(Number), state, note: String(form.get("note") ?? "") });
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return say("failed", e.status === 403 ? `You can't approve it: ${e.message}.` : `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}. Someone may have settled it already.`);
+    }
+    return say("done", state === "approved" ? `Approved. It deploys to ${where} next.` : `Rejected. Nothing went out to ${where}.`);
+  }
   if (runN === null || (action !== "rerun" && action !== "rerun-failed" && action !== "cancel" && action !== "approve")) return say("failed", "Unknown action.");
   try {
     const repo = await readRepo(Astro.locals.services, name);
@@ -58,7 +76,7 @@ if (Astro.request.method === "POST") {
     await controlRun(Astro.locals.services, repo.repoId, runN, action);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    return say("failed", e.status === 403 ? `You aren't allowed to do that here (${e.message}).` : e.message);
+    return say("failed", e.status === 403 ? notAllowed(e.message) : e.message);
   }
   return say("done", DONE[action]);
 }
@@ -75,6 +93,9 @@ const jobsCursor = Astro.url.searchParams.get("jobs_cursor") ?? undefined;
 const data = await load(Astro, () => runPage(Astro.locals.services, found.repoId, runId, attemptQ !== undefined && attemptQ >= 1 ? attemptQ : undefined, jobsCursor, Astro.locals.me !== null));
 if (data instanceof Response) return data;
 const { run, jobs, heldFor } = data;
+// What waits at its environments, and what was approved or rejected: for a run that deploys.
+const reviews = deploys(run, jobs) ? await loadFound(Astro, "This run's approvals", () => runReviews(Astro.locals.services, found, runId, run.head_sha)) : null;
+if (reviews instanceof Response) return reviews;
 const attempt = attemptQ && attemptQ >= 1 && attemptQ < run.run_attempt ? attemptQ : undefined;
 const note = flash(Astro.url);
 
@@ -179,10 +200,10 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
       </dl>
       {run.no_secrets !== null && !waiting && !attempt && <p class="small muted">{run.no_secrets}, so it runs without the repository's secrets and with a read-only token.</p>}
       {run.called.length > 0 && !attempt && (
-        <p class="small muted">Calls {run.called.map(({ uses, commit }, i) => {
+        <p class="small muted">Calls {run.called.map(({ uses, commit, here: from }, i) => {
           const file = uses.slice(0, uses.indexOf("@")).split("/");
-          return <>{i > 0 && ", "}<a href={`https://github.com/${file.slice(0, 2).join("/")}/blob/${commit}/${file.slice(2).join("/")}`}>{uses}</a> at <code>{commit.slice(0, 7)}</code></>;
-        })}, read from github.com.</p>
+          return <>{i > 0 && ", "}<a href={`${from ? "" : "https://github.com"}/${file.slice(0, 2).join("/")}/blob/${commit}/${file.slice(2).join("/")}`}>{uses}</a> at <code>{commit.slice(0, 7)}</code>{!from && " on github.com"}</>;
+        })}.</p>
       )}
       {approved && <Flash variant="attention" title="Approved, and queued.">It starts as soon as a runner takes it.</Flash>}
       {run.rerun_waiting && !attempt && !approved && (
@@ -191,6 +212,9 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
           : <Flash variant="danger" title={run.rerun_waiting.state === "refused" ? "The re-run was refused." : "The re-run couldn't be sent."}>{run.rerun_waiting.error ?? "githost gave no reason."}</Flash>
       )}
       </div>
+    </div>
+    <div class="stack-lg" data-live-part="reviews">
+      {reviews !== null && attempt === undefined && <RunReviews repo={name} here={here} reviews={reviews} jobs={jobs} head={run.head_sha} viewer={me?.name} />}
     </div>
     <div class="stack-lg" data-live-part="jobs">
     <section aria-labelledby="jobs-h" class="stack">
@@ -222,6 +246,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
                         <a class="job-name" href={jobPath(name, j.id)}>{j.name}</a>
                         <span class="small muted" title={j.waits_for ? waitWhy(j.waits_for) : undefined}>{j.waits_for ? waitWord(j.waits_for) : j.status === "queued" ? "queued" : j.conclusion === "skipped" ? "" : tookOf(j.started_at, j.completed_at, j.status === "completed", j.conclusion)}</span>
                         {j.ran_on !== null && j.status !== "queued" && <span class="small muted jc-on">on {j.ran_on}</span>}
+                        {j.environment !== null && <span class="small muted jc-on">to <a href={environmentPath(name, j.environment.name)}>{j.environment.name}</a>{siteOf(j.environment.url) !== undefined && <> · <a href={j.environment.url}>{siteOf(j.environment.url)}</a></>}</span>}
                         {(() => {
                           // Where it failed: the first step that didn't succeed (the job's steps are on the response).
                           const at = js === "failure" || js === "timed_out" || js === "cancelled" ? settledSteps(j).find((x) => x.conclusion === "failure" || x.conclusion === "timed_out" || x.conclusion === "cancelled") : null;

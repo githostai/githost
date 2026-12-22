@@ -9,6 +9,7 @@
  * at most a handful a draft), with the session cookie; api has the same read for tokens. Where it
  * answers 404 (a person, or nobody), no line shows.
  */
+import type * as Session from "@githost/auth/session";
 import {
   agentPath,
   issuePath,
@@ -63,7 +64,7 @@ export interface ReachRead {
   held: {
     person: string;
     on: "codespace" | "computer";
-    reason: "runner" | "sign-in" | "offline" | "stopped";
+    reason: Session.MachineAskReason;
     /** Which one: to that person alone. */
     machine: { name: string; display_name: string } | null;
   } | null;
@@ -217,13 +218,13 @@ export function statePieces(
       break;
     case "stopped":
       p.push({
-        text: ` is stopped. It reads this when ${r.owner} starts it again.`,
+        text: ` is stopped. It reads this when ${r.owner === viewer ? "you start" : `${r.owner} starts`} it again.`,
       });
       if (r.manage) p.push(...startIt(login));
       break;
     case "exhausted":
       p.push({
-        text: ` is out of budget. It reads this once ${r.funder} funds it.`,
+        text: ` is out of budget. It reads this once ${r.funder === viewer ? "you fund" : `${r.funder} funds`} it.`,
       });
       if (r.manage) p.push(...fundIt(login));
       break;
@@ -288,6 +289,7 @@ export function assignedPieces(
           reason,
           name: machine?.display_name ?? null,
           person: person === "" ? null : person,
+          mine: person === viewer,
         }).line,
       },
     ];

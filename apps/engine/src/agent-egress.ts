@@ -23,6 +23,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as AgentGithost from "./agent-githost.ts";
 import { GATEWAY_HOST } from "./agent-start.ts";
 import * as ClaudeUsage from "./claude-usage.ts";
+import * as CodespaceSecrets from "./codespace-secrets.ts";
 import * as Door from "./door.ts";
 import * as MachineTools from "./machine-tools.ts";
 
@@ -37,6 +38,11 @@ const RUNNER_CALLS: Door.Place["calls"] = [
   ["POST", /^\/api\/runner\/report$/],
   ["POST", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:state|token)$/],
   ["PUT", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:transcript|changes)$/],
+  // A picture its agent looked at (githost#764).
+  [
+    "PUT",
+    /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript\/pictures\/[0-9a-f]{64}$/,
+  ],
 ];
 /**
  * A codespace's as well: what it's opened on and its devcontainer.json as it is now, for its setup, and what its
@@ -113,8 +119,8 @@ const notServed = (): HttpError =>
 
 /**
  * What a codespace's container reaches here: the runner protocol, its own disk's save, its agents' conversations as
- * githostd keeps them outside that disk (/disk/, under its own prefix), and githost's own programs as the machine
- * image has them (machine-tools.ts), which anyone's machine has.
+ * githostd keeps them outside that disk (/disk/, under its own prefix), the secrets of an agent whose session runs
+ * there, and githost's own programs as the machine image has them (machine-tools.ts), which anyone's machine has.
  */
 interface CodespaceEgress {
   readonly of: AgentGithost.CodespaceOf;
@@ -131,6 +137,29 @@ interface CodespaceEgress {
 
 /** Where githostd in a codespace asks for its disk to be saved: answered {size, at} once it is. */
 const SAVED_DISK = "/saved-disk";
+
+/** Where githostd in a codespace asks for the secrets of the agent whose session it's launching there. */
+const AGENT_SECRETS = /^\/agent-secrets\/([\w-]{1,200})$/;
+
+/** What that agent is given (codespace-secrets.ts). One call to githost. */
+async function agentSecrets(
+  request: Request,
+  session: string,
+  egress: CodespaceEgress,
+): Promise<Response> {
+  if (request.method !== "POST")
+    throw new HttpError({ status: 405, type: "method", message: "POST" });
+  await request.body?.cancel();
+  return Response.json(
+    await CodespaceSecrets.forAgent(
+      egress.githost,
+      egress.of,
+      session,
+      egress.githost.keys.open,
+    ),
+    { headers: { "cache-control": "no-store" } },
+  );
+}
 
 /** One image's set of githost's own programs. One R2 call. */
 async function machineTools(
@@ -665,6 +694,9 @@ async function codespaceEgress(
       return await disk(request, url, egress);
     const tools = MachineTools.TOOLS_PATH.exec(url.pathname)?.[1];
     if (tools !== undefined) return await machineTools(request, tools, egress);
+    const session = AGENT_SECRETS.exec(url.pathname)?.[1];
+    if (session !== undefined)
+      return await agentSecrets(request, session, egress);
     if (
       KEEP_CALLS.some(
         ([method, path]) =>

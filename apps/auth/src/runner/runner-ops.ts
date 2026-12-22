@@ -108,13 +108,10 @@ function parsePickBody(body: unknown): Runner.PickBody {
 /** Where the agent last ran, in a pick's body. */
 function parseRan(ran: unknown): Runner.LastRan | null {
   if (ran === undefined || ran === null) return null;
-  if (!AccountOps.isRecord(ran)) throw invalid("ran: an object or null");
-  const { runner, place } = ran;
-  if (typeof runner !== "string" || runner.length > MAX_RUNNER_ID)
-    throw invalid("ran.runner: a runner's id");
-  if (place !== null && place !== "computer" && place !== "codespace")
-    throw invalid("ran.place: computer, codespace or null");
-  return { runner, place };
+  const last = Runner.ranFrom(ran);
+  if (last === undefined || last.runner.length > MAX_RUNNER_ID)
+    throw invalid("ran: {runner, onGithost}, or null");
+  return last;
 }
 
 /** Who a role asks for at an organization: its owners, or any member. */
@@ -288,7 +285,7 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
   );
   return RunnerSql.selectCodespaceLoads(sql, entity.accountId)
     .toSorted((a, b) => a.runner.name.localeCompare(b.runner.name))
-    .flatMap(({ runner, live }) => {
+    .flatMap(({ runner, live, placed }) => {
       const c = records.get(runner.id);
       // One that doesn't open, even for its person: nothing starts there.
       return c === undefined || Codespace.shutBy(c) !== undefined
@@ -300,10 +297,10 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
               displayName: c.displayName,
               capacity: runner.capacity,
               live,
+              placed,
               standingBy: c.standingBy,
               state: c.state,
               signedIn: c.signedIn,
-              sandboxRefused: c.sandboxRefused,
             },
           ];
     });
@@ -1156,7 +1153,7 @@ function pickContainer(
       createdBy: body.by,
       createdAt: now,
     });
-  return Runner.pickedOf({ runner, live: 0 }, now, {
+  return Runner.pickedOf({ runner, live: 0, placed: 0 }, now, {
     runnerId: runner.id,
     ownerType: type,
     name: runner.name,
@@ -1308,7 +1305,7 @@ async function pickRunner(
       heldTo === null ||
       (heldTo.place === "codespaces"
         ? isCodespace(load) && may(load)
-        : // One chosen that isn't here any more is still the only one it's kept to.
+        : // One chosen that isn't here anymore is still the only one it's kept to.
           heldTo.runner === null ||
           (load === chosen && (may(load) || !isCodespace(load)))),
   );
@@ -1394,7 +1391,7 @@ async function pickRunner(
   const ownAct = (load: Runner.Load): boolean => isOwnAct(body, load);
   // Where else it could go now, for a start that would wait: said so its person can choose (githost#583).
   const withOthers = (at: Runner.Pick): Runner.Pick => {
-    if (!at.picked || (at.online && at.live < at.capacity)) return at;
+    if (!at.picked || canTake(at)) return at;
     const others = every
       .filter(
         (load) =>
@@ -1405,7 +1402,9 @@ async function pickRunner(
           // A codespace that isn't up comes up for its person's start; a computer has to be on.
           (load.runner.kind === "codespace"
             ? load.runner.createdBy === body.by
-            : may(load) && Runner.isOnline(load.runner, now)),
+            : may(load) &&
+              Runner.isOnline(load.runner, now) &&
+              Runner.cannotStartNow(load.runner) === null),
       )
       .slice(0, MAX_OTHERS)
       .map(({ runner: { id, name, kind } }) => ({ id, name, kind }));
@@ -1448,7 +1447,7 @@ async function pickRunner(
   // Another computer the starter may use that's on and has room, for one whose own is offline (githost#237).
   const elsewhere = (): Runner.Pick | undefined => {
     const other = Runner.choose(allowed, now);
-    return other.picked && other.online && other.live < other.capacity
+    return other.picked && canTake(other)
       ? { ...other, moved: "offline" }
       : undefined;
   };
@@ -1463,9 +1462,10 @@ async function pickRunner(
         conversation.runner.kind === "codespace"
         ? one(conversation)
         : (elsewhere() ?? one(conversation));
-    // Beside the agent that starts it, while that computer is on and has room.
-    if (home !== undefined && online(home) && home.live < home.runner.capacity)
-      return Runner.pickedOf(home, now);
+    // Beside the agent that starts it, while that computer is on, has room and can start one.
+    const besideIt =
+      home === undefined ? undefined : Runner.pickedOf(home, now);
+    if (besideIt?.picked === true && canTake(besideIt)) return besideIt;
     // Refused as a computer they could be put on the list of; a codespace has none, so it's as no computer.
     const first = loads.find((load) => load.runner.kind !== "codespace");
     return allowed.length === 0 && first !== undefined
@@ -1489,6 +1489,11 @@ async function pickRunner(
     at === undefined ? pick : heldIfStopped(context, body, at, pick),
   );
 }
+
+/** Whether a computer picked can take a start now: it's on, has room, and says nothing stops every agent there. */
+const canTake = (
+  at: Extract<Runner.Pick, { readonly picked: true }>,
+): boolean => at.online && at.live < at.capacity && at.cannotStart === null;
 
 /** Whether this start is a codespace's person starting an agent there themselves, just now. */
 function isOwnAct(body: Runner.PickBody, load: Runner.Load): boolean {
@@ -1611,8 +1616,7 @@ function ranOn(
   ran: Runner.LastRan | null,
 ): Place.Ran | null {
   if (ran === null) return null;
-  if (ran.place !== null)
-    return ran.place === "codespace" ? "githost" : "computer";
+  if (ran.onGithost !== null) return ran.onGithost ? "githost" : "computer";
   const { accountId } = context.entity;
   return RunnerSql.selectByAgent(context.sql, accountId, agentId)?.id ===
     ran.runner

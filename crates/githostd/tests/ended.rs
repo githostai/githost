@@ -612,6 +612,42 @@ fn a_far_search_finds_deep_and_nested_clones_and_says_when_it_stopped() {
     let _ = std::fs::remove_dir_all(&wd);
 }
 
+/// What an agent's folder has that no end saves: files outside every clone, wherever they are.
+#[test]
+fn files_in_no_repository_are_counted_and_the_nearest_named() {
+    let wd = tmp("loose");
+    git(&wd, &["init", "-q", "work"]);
+    std::fs::create_dir_all(wd.join(".xdg/state")).unwrap();
+    std::fs::create_dir_all(wd.join("a/deep")).unwrap();
+    for f in ["work/in-a-clone.txt", ".xdg/state/tool", ".DS_Store"] {
+        std::fs::write(wd.join(f), "x").unwrap();
+    }
+    assert_eq!(ended::not_taken(&wd, true), None);
+    // A bundle is named for what it is, and not among them.
+    std::fs::create_dir_all(wd.join(ended::KEPT_DIR)).unwrap();
+    std::fs::write(wd.join(ended::KEPT_DIR).join("1-work.bundle"), "x").unwrap();
+    let none = ended::loose(&wd);
+    assert!(none.none(), "{none:?}");
+    for kept in [true, false] {
+        let said = ended::not_taken(&wd, kept).unwrap();
+        assert!(said.contains(".githost-kept/1-work.bundle (1 B)"), "{said}");
+    }
+    // Anything else in there is.
+    let half = wd.join(ended::KEPT_DIR).join("2-work.bundle.part");
+    std::fs::write(&half, "x").unwrap();
+    assert_eq!(ended::loose(&wd).files, 1);
+    std::fs::remove_file(&half).unwrap();
+    for f in ["a/deep/1.txt", "z.txt", "a/2.txt", "a/3.txt"] {
+        std::fs::write(wd.join(f), "x").unwrap();
+    }
+    let all = ended::loose(&wd);
+    assert_eq!(
+        all.said(),
+        "4 files in no repository: z.txt, a/2.txt, a/3.txt and 1 more"
+    );
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
 #[test]
 fn finds_repositories_without_following_symlinks() {
     let wd = tmp("find");

@@ -16,6 +16,9 @@ import migration0010 from "../../migrations/codespace/0010-made-with.sql";
 import migration0011 from "../../migrations/codespace/0011-locked.sql";
 import migration0012 from "../../migrations/codespace/0012-let-go.sql";
 import migration0013 from "../../migrations/codespace/0013-crashes.sql";
+import migration0014 from "../../migrations/codespace/0014-connection-line-kept.sql";
+import migration0015 from "../../migrations/codespace/0015-signed-out.sql";
+import migration0016 from "../../migrations/codespace/0016-save.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -47,12 +50,33 @@ const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 11, name: "locked", sql: migration0011 },
   { aspect: "codespace", version: 12, name: "let-go", sql: migration0012 },
   { aspect: "codespace", version: 13, name: "crashes", sql: migration0013 },
+  {
+    aspect: "codespace",
+    version: 14,
+    name: "connection-line-kept",
+    sql: migration0014,
+  },
+  {
+    aspect: "codespace",
+    version: 15,
+    name: "signed-out",
+    sql: migration0015,
+  },
+  { aspect: "codespace", version: 16, name: "save", sql: migration0016 },
 ];
 
+// Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
+// by RunnerPlacement's index. Codespace's own `agents` column was never written, and nothing reads it. Those
+// running are its runner's last word, and any placed since (as Runner's own room is counted); null until it has said.
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, orgSecrets, setup, unpushed, held, crashes, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, lockedBy, lockedStood, lockedUp, orgSecrets, setup, unpushed, held, crashes, savedAs, " +
+  "(SELECT count(*) FROM Account a CROSS JOIN RunnerPlacement p WHERE p.accountId = a.accountId " +
+  "AND p.runnerId = Codespace.id) AS agents, " +
+  "(SELECT r.taken + (SELECT count(*) FROM RunnerPlacement p WHERE p.accountId = r.accountId AND p.runnerId = r.id " +
+  "AND p.since > r.saidAt) FROM Account a CROSS JOIN Runner r WHERE r.accountId = a.accountId " +
+  "AND r.id = Codespace.id) AS working, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
@@ -366,20 +390,6 @@ function setSetup(sql: SqlStorage, id: string, setup: MachineSetup): void {
   );
 }
 
-/** Why Claude Code's sandbox can't start there, as its machine last said; null: it started, or nothing said. */
-function setSandboxRefused(
-  sql: SqlStorage,
-  id: string,
-  why: string | null,
-): void {
-  sql.exec(
-    "UPDATE Codespace SET sandboxRefused = ? WHERE id = ? AND sandboxRefused IS NOT ?",
-    why,
-    id,
-    why,
-  );
-}
-
 /**
  * Its person chose whether their agents may work there, as its queue took it: `choice` is that choice's
  * number, and one no newer than the one kept changes nothing.
@@ -516,6 +526,14 @@ function setAccess(
 }
 
 /**
+ * Whether a codespace is up, or on its way, at the time bound as ?1: one its person has just asked for is, whatever
+ * its last machine's end says (isWanted), and one they stopped isn't.
+ */
+const WAS_UP =
+  "coalesce((SELECT a.up FROM CodespaceAsk a WHERE a.id = Codespace.id), state NOT IN ('Shutdown', 'Failed', 'ShuttingDown') " +
+  "OR (state = 'Shutdown' AND coalesce(?1 - wantedAt < idleMinutes * 60000, 0)))";
+
+/**
  * Every codespace the tokens `tokenIds` made is locked since `now`, but one that already is; answers their ids. The
  * credentials of their terminals end with it. As many as the person has at most (their cap), by index.
  */
@@ -527,8 +545,11 @@ function lock(
 ): readonly string[] {
   const ids = sql
     .exec<{ readonly id: string }>(
-      "UPDATE Codespace SET lockedAt = ?1, lockedWith = coalesce((SELECT name FROM Token " +
-        "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), '') " +
+      "UPDATE Codespace SET lockedAt = ?1, lockedBy = 'token', lockedStood = standingBy, lockedUp = " +
+        WAS_UP +
+        ", lockedWith = coalesce((SELECT name FROM Token " +
+        "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), " +
+        "(SELECT clientName FROM ConnectorGrant WHERE id = Codespace.madeWithId), '') " +
         "WHERE madeWithId IN (SELECT value FROM json_each(?3)) AND lockedAt IS NULL RETURNING id",
       now,
       accountId,
@@ -536,15 +557,48 @@ function lock(
     )
     .toArray()
     .map((r) => r.id);
-  for (const id of ids)
+  for (const id of ids) {
     sql.exec("DELETE FROM CodespaceToken WHERE codespaceId = ?", id);
+    sql.exec("DELETE FROM CodespaceSave WHERE codespaceId = ?", id);
+  }
   return ids;
+}
+
+/**
+ * Its person signed out everywhere at `now`: every codespace of theirs is locked since then, but one that already
+ * is, which keeps its own reason; answers their ids. As many as they have at most (their cap).
+ */
+function lockAll(sql: SqlStorage, now: number): readonly string[] {
+  sql.exec(
+    "INSERT INTO CodespaceSignedOut (k, at) VALUES (1, ?) ON CONFLICT (k) DO UPDATE SET at = excluded.at",
+    now,
+  );
+  const ids = sql
+    .exec<{ readonly id: string }>(
+      "UPDATE Codespace SET lockedAt = ?1, lockedBy = 'signed-out', lockedStood = standingBy, lockedWith = '', lockedUp = " +
+        WAS_UP +
+        " " +
+        "WHERE lockedAt IS NULL RETURNING id",
+      now,
+    )
+    .toArray()
+    .map((r) => r.id);
+  sql.exec("DELETE FROM CodespaceToken");
+  sql.exec("DELETE FROM CodespaceSave");
+  return ids;
+}
+
+/** When they last signed out everywhere, ms; undefined: never, that githost has kept. */
+function selectSignedOut(sql: SqlStorage): number | undefined {
+  return sql
+    .exec<{ readonly at: number }>("SELECT at FROM CodespaceSignedOut")
+    .toArray()[0]?.at;
 }
 
 /** Its person starts it: it isn't locked any more. */
 function release(sql: SqlStorage, id: string): void {
   sql.exec(
-    "UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL WHERE id = ?",
+    "UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL, lockedBy = NULL, lockedStood = NULL, lockedUp = NULL WHERE id = ?",
     id,
   );
 }
@@ -571,6 +625,11 @@ type Untold = {
   readonly toldId: number | null;
   readonly due: number;
 };
+
+/** What's told of each from here on is under a number above `past`, and each is told again. */
+function numberPast(sql: SqlStorage, past: number): void {
+  sql.exec("UPDATE Codespace SET seq = max(seq + 1, CAST(? AS INTEGER))", past);
+}
 
 /** In order of id, past `after`. */
 function selectUntold(
@@ -911,7 +970,46 @@ function removeToken(sql: SqlStorage, hash: string): boolean {
   );
 }
 
-export type { Keep, Untold };
+/** What saves a retired agent's work, as CodespaceSave has it. */
+type Save = {
+  readonly hash: string;
+  readonly codespaceId: string;
+  readonly agent: string;
+  readonly ref: string;
+  readonly expiresAt: number;
+};
+
+/** The agent's newest, in place of any before. */
+function putSave(sql: SqlStorage, save: Save): void {
+  sql.exec(
+    "INSERT OR REPLACE INTO CodespaceSave (hash, codespaceId, agent, ref, expiresAt) VALUES (?, ?, ?, ?, ?)",
+    save.hash,
+    save.codespaceId,
+    save.agent,
+    save.ref,
+    save.expiresAt,
+  );
+}
+
+/** The one whose credential's hash is `hash`, and its codespace. */
+function selectSave(
+  sql: SqlStorage,
+  hash: string,
+): { readonly save: Save; readonly codespace: Codespace.Val } | undefined {
+  const save = sql
+    .exec<Save>(
+      "SELECT hash, codespaceId, agent, ref, expiresAt FROM CodespaceSave WHERE hash = ?",
+      hash,
+    )
+    .toArray()[0];
+  const codespace =
+    save === undefined ? undefined : selectById(sql, save.codespaceId);
+  return save === undefined || codespace === undefined
+    ? undefined
+    : { save, codespace };
+}
+
+export type { Keep, Save, Untold };
 export {
   addCrash,
   putCrashesAway,
@@ -931,6 +1029,7 @@ export {
   displayNamesTaken,
   heard,
   lock,
+  lockAll,
   insert,
   insertToken,
   isWanted,
@@ -938,6 +1037,8 @@ export {
   listExpired,
   migrations,
   nextExpiry,
+  numberPast,
+  putSave,
   release,
   remove,
   removeToken,
@@ -947,6 +1048,8 @@ export {
   selectStopped,
   selectById,
   selectMade,
+  selectSave,
+  selectSignedOut,
   selectToken,
   selectUntold,
   setAccess,
@@ -955,7 +1058,6 @@ export {
   setUnpushed,
   setSettings,
   setSetup,
-  setSandboxRefused,
   setSignedIn,
   setStandingBy,
   setState,

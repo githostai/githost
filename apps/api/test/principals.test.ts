@@ -1,6 +1,6 @@
 // Making people, organizations and agents over REST: each call on the caller's seal, and auth
 // deciding who may. What auth decides is tested in auth; here, what api sends and answers.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MADE_ACCOUNT_ID, claimAt, fakeWorld } from "./fakes.ts";
 import { call } from "./http.ts";
 
@@ -61,6 +61,8 @@ describe("POST /api/v3/admin/users and /admin/organizations", () => {
   });
 });
 
+const GIVEN = { repositories: ["acceptance/pin"], role: "triage" };
+
 describe("agents", () => {
   it("makes the caller's agent and answers its token once", async () => {
     const w = fakeWorld();
@@ -80,32 +82,36 @@ describe("agents", () => {
     expect(made?.authorization).toMatch(/^Bearer \S+$/);
   });
 
-  it("asks for the ordinary work where repositories are named and nothing else is, and for what's said where it is", async () => {
+  it("gives write where repositories are named and no role is, and the role that's said where it is", async () => {
     const w = fakeWorld();
-    const scopesOf = async (grant: unknown): Promise<unknown> => {
+    const given = async (asked: object): Promise<unknown> => {
       const r = await call(w, "POST", "/api/v3/user/agents", {
         auth: "Bearer " + w.accounts.person.token,
-        body: { name: "worker", grant },
+        body: { name: "worker", ...asked },
       });
       if (r.status !== 201) return r.status;
-      expect(r.body).toMatchObject({ not_given: [] });
+      expect(r.body).toMatchObject({ ...asked, not_given: [] });
       const made = w.sent.filter(
         (s) => s.to === "account" && s.path === "/agents",
       );
-      const asked: unknown = made.at(-1)?.body;
-      return Reflect.get(Object(Reflect.get(Object(asked), "grant")), "scopes");
+      return Reflect.get(Object(made.at(-1)?.body), "given");
     };
     const repositories = ["acceptance/pin"];
-    expect(await scopesOf({ repositories })).toEqual({
-      contents: "write",
-      issues: "write",
-      pull_requests: "write",
+    expect(await given({ repositories })).toEqual({
+      role: "write",
+      repos: [501],
     });
-    expect(
-      await scopesOf({ repositories, permissions: { issues: "read" } }),
-    ).toEqual({ issues: "read" });
-    // Every repository is a limit, so what it may do there has to be said.
-    expect(await scopesOf({ repositories: "all" })).toBe(422);
+    expect(await given({ repositories, role: "triage" })).toEqual({
+      role: "triage",
+      repos: [501],
+    });
+    expect(await given({ repositories: "all", role: "read" })).toEqual({
+      role: "read",
+      repos: "all",
+    });
+    expect(await given({})).toBeNull();
+    // A role is on repositories.
+    expect(await given({ role: "read" })).toBe(422);
   });
 
   it("says each repository that can't be given by the name it was asked by, with why", async () => {
@@ -113,8 +119,8 @@ describe("agents", () => {
     const w = fakeWorld({
       account: (s) => {
         if (s.path !== "/agents" || s.method !== "POST") return undefined;
-        const grant: unknown = Reflect.get(Object(s.body), "grant");
-        const repos: unknown = Reflect.get(Object(grant), "repos");
+        const given: unknown = Reflect.get(Object(s.body), "given");
+        const repos: unknown = Reflect.get(Object(given), "repos");
         const id: unknown = Array.isArray(repos) ? repos[0] : undefined;
         ids.push(id);
         const message =
@@ -138,7 +144,7 @@ describe("agents", () => {
     });
     const r = await call(w, "POST", "/api/v3/user/agents", {
       auth: "Bearer " + w.accounts.person.token,
-      body: { name: "worker", grant: { repositories: ["acceptance/pin"] } },
+      body: { name: "worker", repositories: ["acceptance/pin"] },
     });
     expect(ids).toHaveLength(1);
     const message = "There's no repository acceptance/pin that you can see";
@@ -158,17 +164,17 @@ describe("agents", () => {
     ]);
   });
 
-  it("makes an agent's agent at its owner, and answers its creator, chain, grant and budget", async () => {
+  it("makes an agent's agent at its owner, and answers its creator, chain, roles and budget", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.agent.token;
-    const grant = {
-      permissions: { contents: "read" },
+    const asked = {
       repositories: ["acceptance/pin"],
+      role: "read",
       budget_usd: 2.5,
     };
     const r = await call(w, "POST", "/api/v3/user/agents", {
       auth,
-      body: { name: "worker", display_name: "The Worker", grant },
+      body: { name: "worker", display_name: "The Worker", ...asked },
     });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     // Named as the list names it: the display name, not the login (githost#11).
@@ -180,19 +186,17 @@ describe("agents", () => {
     expect(r.body).toMatchObject({
       creator: { login: "mona", id: 101 },
       chain: [{ login: "mona", id: 101, type: "User" }],
-      grant: {
-        permissions: { contents: "read" },
-        repositories: ["acceptance/pin"],
-        refs: null,
-        paths: null,
-        expires_at: null,
-      },
+      repositories: ["acceptance/pin"],
+      role: "read",
+      may_start: true,
+      models: null,
+      max_effort: null,
       budget: { budget_usd: 2.5, spent_usd: 0, headroom_usd: 2.5 },
     });
 
     const org = await call(w, "POST", "/api/v3/orgs/acceptance/agents", {
       auth,
-      body: { name: "worker", grant },
+      body: { name: "worker", ...asked },
     });
     expect(org.status).toBe(403);
     expect(org.body).toMatchObject({
@@ -218,19 +222,17 @@ describe("agents", () => {
     ).toBe(404);
   });
 
-  it("gives either kind the grant asked for, its repositories as the caller reads them", async () => {
+  it("gives either kind what's asked for, its repositories as the caller reads them", async () => {
     for (const path of ["/user/agents", "/orgs/acceptance/agents"]) {
       const w = fakeWorld();
       const r = await call(w, "POST", "/api/v3" + path, {
         auth: "Bearer " + w.accounts.person.token,
         body: {
           name: "reader",
-          grant: {
-            permissions: { contents: "read" },
-            repositories: ["acceptance/pin"],
-            refs: ["main"],
-            expires_at: "2030-01-01T00:00:00Z",
-          },
+          ...GIVEN,
+          models: ["claude-sonnet-5-5"],
+          max_effort: "high",
+          may_start: false,
         },
       });
       expect(r.status, JSON.stringify(r.body)).toBe(201);
@@ -240,36 +242,28 @@ describe("agents", () => {
         name: "reader",
         displayName: null,
         budget: null,
-        grant: {
-          scopes: { contents: "read" },
-          repos: [501],
-          refs: ["main"],
-          paths: null,
-          expiresAt: Date.parse("2030-01-01T00:00:00Z"),
-          makesRepos: false,
-        },
-        mayStart: true,
+        given: { role: "triage", repos: [501] },
+        models: ["claude-sonnet-5-5"],
+        effort: "high",
+        mayStart: false,
         secrets: [],
       });
     }
   });
 
-  it("refuses what it wouldn't do, making nothing: a budget, an unknown field, a half-said grant", async () => {
+  it("refuses what it wouldn't do, making nothing: no budget at all, an unknown field, a role that isn't one", async () => {
     const w = fakeWorld();
-    const grant = { permissions: { contents: "read" }, repositories: "all" };
     for (const [body, said] of [
-      [{ budget_usd: 5 }, "budget_usd"],
-      [{ grant: { ...grant, budget_usd: 0 } }, "grant.budget_usd"],
+      [{ budget_usd: 0 }, "budget_usd"],
       [{ login: "reader" }, "login"],
       [{ permissions: { contents: "read" } }, "permissions"],
-      [{ grant: { ...grant, scopes: {} } }, "grant.scopes"],
-      [{ grant: "read" }, "grant"],
-      [{ grant: { permissions: {} } }, "grant.repositories"],
-      [{ grant: { repositories: "all" } }, "permissions"],
-      [
-        { grant: { ...grant, repositories: ["nobody/secret"] } },
-        "nobody/secret",
-      ],
+      [{ grant: { repositories: "all" } }, "grant"],
+      [{ ...GIVEN, role: "owner" }, "role"],
+      [{ ...GIVEN, repositories: ["nobody/secret"] }, "nobody/secret"],
+      [{ ...GIVEN, refs: ["main"] }, "refs"],
+      [{ models: "claude-sonnet-5-5" }, "models"],
+      [{ max_effort: 3 }, "max_effort"],
+      [{ may_start: "yes" }, "may_start"],
     ] as const)
       for (const path of ["/user/agents", "/orgs/acceptance/agents"]) {
         const r = await call(w, "POST", "/api/v3" + path, {
@@ -325,68 +319,6 @@ describe("agents", () => {
 });
 
 describe("managing an organization's agents", () => {
-  const grant = {
-    permissions: { issues: "write" },
-    repositories: ["acceptance/pin"],
-  };
-
-  it("makes one with a grant in a token's shape, its repositories as the caller reads them", async () => {
-    const w = fakeWorld();
-    const auth = "Bearer " + w.accounts.person.token;
-    const make = (asked: unknown) =>
-      call(w, "POST", "/api/v3/orgs/acceptance/agents", {
-        auth,
-        body: { name: "builder", grant: asked },
-      });
-    expect((await make({ ...grant, refs: ["main"] })).status).toBe(201);
-    expect(
-      w.sent.find((s) => s.to === "account" && s.path === "/agents")?.body,
-    ).toEqual({
-      name: "builder",
-      displayName: null,
-      budget: null,
-      grant: {
-        scopes: { issues: "write" },
-        repos: [501],
-        refs: ["main"],
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-      },
-      mayStart: true,
-      secrets: [],
-    });
-    // What it may start agents on goes as given, for auth to check the names.
-    expect(
-      (
-        await make({
-          ...grant,
-          models: ["claude-sonnet-5-5"],
-          max_effort: "high",
-        })
-      ).status,
-    ).toBe(201);
-    expect(
-      w.sent.filter((s) => s.to === "account" && s.path === "/agents").at(-1)
-        ?.body,
-    ).toMatchObject({
-      grant: { models: ["claude-sonnet-5-5"], effort: "high" },
-    });
-    // Every repository is said, never left out; one the caller can't read isn't there.
-    for (const wrong of [
-      { ...grant, models: "claude-sonnet-5-5" },
-      { ...grant, max_effort: 3 },
-      "all",
-      { permissions: {} },
-      { ...grant, repositories: ["nobody/secret"] },
-      { ...grant, permissions: { issues: "admin" } },
-    ])
-      expect((await make(wrong)).status, JSON.stringify(wrong)).toBe(422);
-    expect(
-      w.sent.filter((s) => s.to === "account" && s.path === "/agents").length,
-    ).toBe(2);
-  });
-
   it("makes one with no token where it's told to, and says so by leaving it out", async () => {
     const w = fakeWorld();
     const make = (token: unknown) =>
@@ -396,7 +328,7 @@ describe("managing an organization's agents", () => {
       });
     const made = await make(false);
     expect(made.status).toBe(201);
-    expect(made.body).toMatchObject({ not_given: [], takes_part: [] });
+    expect(made.body).toMatchObject({ not_given: [] });
     expect(made.body).not.toHaveProperty("token");
     expect(made.body).not.toHaveProperty("token_expires_at");
     expect((await make("no")).status).toBe(422);
@@ -423,70 +355,62 @@ describe("managing an organization's agents", () => {
     ]);
   });
 
-  it("reads an agent's grant, naming only the repositories the caller reads", async () => {
+  it("reads whether an agent may start agents and on what, and sets it, leaving out what isn't said", async () => {
     const w = fakeWorld();
-    const r = await call(w, "GET", "/api/v3/agents/acceptance/w/grant", {
-      auth: "Bearer " + w.accounts.person.token,
-    });
-    expect([r.status, r.body]).toMatchObject([
+    const auth = "Bearer " + w.accounts.person.token;
+    const at = "/api/v3/agents/acceptance/w/may_start";
+    const read = await call(w, "GET", at, { auth });
+    expect([read.status, read.body]).toMatchObject([
       200,
-      {
-        version: 3,
-        grant: {
-          permissions: { contents: "write" },
-          repositories: ["acceptance/pin"],
-          refs: null,
-          paths: null,
-          expires_at: null,
-        },
-        unlisted_repositories: 1,
-      },
+      { may_start: true, models: null, max_effort: null },
     ]);
+    const put = (body: unknown) => call(w, "PUT", at, { auth, body });
+    expect((await put({ may_start: false })).body).toMatchObject({
+      may_start: false,
+    });
+    expect(
+      (await put({ models: ["claude-sonnet-5-5"], max_effort: null })).status,
+    ).toBe(200);
+    const sent = () =>
+      w.sent.filter((s) => s.method === "PUT" && s.path === "/starts");
+    expect(sent().map((s) => s.body)).toEqual([
+      { mayStart: false },
+      { models: ["claude-sonnet-5-5"], effort: null },
+    ]);
+    for (const wrong of [{ may_start: "no" }, { role: "read" }])
+      expect((await put(wrong)).status, JSON.stringify(wrong)).toBe(422);
+    expect(sent().length).toBe(2);
   });
 
-  it("sets an agent's grant on the version it read, or takes it away", async () => {
-    const w = fakeWorld();
-    const put = (body: unknown) =>
-      call(w, "PUT", "/api/v3/agents/acceptance/w/grant", {
+  it("gives an agent that's made repositories at a role, saying those it wasn't by name", async () => {
+    let notGiven: readonly number[] = [];
+    const w = fakeWorld({
+      account: (s) =>
+        s.method === "POST" && s.path === "/repositories"
+          ? { status: 200, body: { notGiven } }
+          : undefined,
+    });
+    const give = (body: unknown) =>
+      call(w, "POST", "/api/v3/agents/acceptance/w/repositories", {
         auth: "Bearer " + w.accounts.person.token,
         body,
       });
-    const set = await put({ version: 3, grant });
-    expect([set.status, set.body]).toMatchObject([
-      200,
-      {
-        grant: {
-          permissions: { issues: "write" },
-          repositories: ["acceptance/pin"],
-        },
-        unlisted_repositories: 0,
-      },
+    expect((await give(GIVEN)).body).toMatchObject({
+      role: "triage",
+      not_given: [],
+    });
+    notGiven = [501];
+    expect((await give(GIVEN)).body).toMatchObject({
+      not_given: ["acceptance/pin"],
+    });
+    expect(
+      w.sent.filter((s) => s.path === "/repositories").map((s) => s.body),
+    ).toEqual([
+      { role: "triage", repos: [501] },
+      { role: "triage", repos: [501] },
     ]);
-    expect((await put({ version: 4, grant: null })).status).toBe(200);
-    const sent = () =>
-      w.sent.filter((s) => s.method === "PUT" && s.path === "/grant");
-    expect(sent().map((s) => s.body)).toEqual([
-      {
-        version: 3,
-        grant: {
-          scopes: { issues: "write" },
-          repos: [501],
-          refs: null,
-          paths: null,
-          expiresAt: null,
-          makesRepos: false,
-        },
-      },
-      { version: 4, grant: null },
-    ]);
-    // Neither is guessed when it's left out, and a budget isn't taken and dropped.
-    for (const wrong of [
-      { grant },
-      { version: 3 },
-      { version: 3, grant: { ...grant, budget_usd: 5 } },
-    ])
-      expect((await put(wrong)).status, JSON.stringify(wrong)).toBe(422);
-    expect(sent().length).toBe(2);
+    for (const wrong of [{}, { role: "read" }, { ...GIVEN, refs: ["main"] }])
+      expect((await give(wrong)).status, JSON.stringify(wrong)).toBe(422);
   });
 
   it("goes to auth on a fine-grained token with agents: write, which restores and retires nothing; any other is refused here", async () => {
@@ -495,7 +419,7 @@ describe("managing an organization's agents", () => {
       (
         await call(w, "POST", "/api/v3" + path, {
           auth: "Bearer " + w.accounts[as].token,
-          body: { name: "builder", grant },
+          body: { name: "builder", ...(path.endsWith("agents") ? GIVEN : {}) },
         })
       ).status;
     for (const [as, answer] of [
@@ -504,9 +428,9 @@ describe("managing an organization's agents", () => {
     ] as const)
       expect(
         (
-          await call(w, "PUT", "/api/v3/agents/acceptance/w/grant", {
+          await call(w, "PUT", "/api/v3/agents/acceptance/w/may_start", {
             auth: "Bearer " + w.accounts[as].token,
-            body: { version: 3, grant },
+            body: { may_start: false },
           })
         ).status,
         as,
@@ -524,6 +448,31 @@ describe("managing an organization's agents", () => {
       expect(await status("manager", path), path).toBe(403);
     for (const path of [made, agent + "/token", agent + "/revoke"])
       expect(await status("wide", path), path).toBe(403);
+  });
+});
+
+describe("what git and gh use in a codespace", () => {
+  it("makes no repository, token, agent or key, and answers no invitation", async () => {
+    const w = fakeWorld();
+    for (const [method, path, body] of [
+      ["POST", "/user/repos", { name: "pier" }],
+      ["POST", "/orgs/acceptance/repos", { name: "pier" }],
+      ["PATCH", "/user/repository_invitations/1", undefined],
+      ["DELETE", "/user/repository_invitations/1", undefined],
+      ["PATCH", "/user/memberships/orgs/acceptance", { state: "active" }],
+      ["POST", "/user/agents", { name: "builder" }],
+      ["POST", "/user/keys", { title: "k", key: "ssh-ed25519 AAAA" }],
+      ["POST", "/user/web-session", undefined],
+    ] as const)
+      expect(
+        (
+          await call(w, method, "/api/v3" + path, {
+            auth: "Bearer " + w.accounts.codespace.token,
+            ...(body === undefined ? {} : { body }),
+          })
+        ).status,
+        method + " " + path,
+      ).toBe(403);
   });
 });
 
@@ -718,7 +667,45 @@ describe("an organization's placeholder agents", () => {
     expect(
       (await at("octo-org", { name: "x", created_at: "yesterday" })).status,
     ).toBe(422);
-    expect((await at("octo-org", { name: "x", grant: null })).status).toBe(422);
+    expect((await at("octo-org", { name: "x", role: "read" })).status).toBe(
+      422,
+    );
     expect((await at("mona", { name: "x" })).status).toBe(404);
+  });
+});
+
+/** `w`, with auth's Worker answering `ms` after it's asked. */
+function slowAuth(
+  w: ReturnType<typeof fakeWorld>,
+  ms: number,
+): ReturnType<typeof fakeWorld> {
+  const { AuthService } = w.bindings;
+  return {
+    ...w,
+    bindings: {
+      ...w.bindings,
+      AuthService: {
+        ...AuthService,
+        fetch: (...args: Parameters<typeof AuthService.fetch>) => {
+          vi.setSystemTime(Date.now() + ms);
+          return AuthService.fetch(...args);
+        },
+      },
+    },
+  };
+}
+
+describe("a slow auth", () => {
+  it("is believed: its seal is judged by the clock once it answers, not by when it was asked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const w = slowAuth(fakeWorld(), 20_000);
+      const r = await call(w, "GET", "/api/v3/user", {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+      expect(r.status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

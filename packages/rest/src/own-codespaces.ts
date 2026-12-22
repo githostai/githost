@@ -6,15 +6,17 @@
 // - `POST /user/codespaces` ({repository_id, ref, machine, devcontainer_path, display_name, idle_timeout_minutes,
 //   retention_period_minutes}) and `POST /repos/{owner}/{repo}/codespaces` (the same, its repository by path):
 //   one made, as the person's Account makes it (auth's POST /codespaces), which decides whether they may.
-// - `GET /user/codespaces/{name}`, `POST …/start`, `POST …/stop`, `DELETE …`: one of their own, by name, at their
+// - `GET /user/codespaces/{name}`, `PATCH …` ({display_name, machine}, as `gh codespace edit` sends), `GET …/machines`,
+//   `POST …/start`, `POST …/stop`, `DELETE …`: one of their own, by name, at their
 //   own Account: 404 to anyone else, a site administrator or an organization's owner included.
 //
 // A person's codespace's name is its display name as an address writes it, then 16 random letters and digits
 // (auth's codespace.ts nameOf), and an agent's machine's ends with the agent's id in base36, 12 characters at
 // most (codespaces.ts codespaceName): the last word's length says which a name is, with no lookup.
 //
-// The repository's setup runs as on GitHub, except on a fork or a repository where the person holds no role,
-// whose setup is a stranger's code: the page that makes one asks first, and this API has nowhere to ask.
+// The repository's setup runs as on GitHub where the repository is the person's own or an organization's they're a
+// member of. Anybody else's, or a fork's, is a stranger's code: the page that makes one asks first, and this API
+// has nowhere to ask, so it's skipped and the answer says so (skippedSetup).
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as Codespace from "@githost/auth/codespace";
 import { reposByIds, type DirectoryRepo } from "@githost/directory/read";
@@ -38,6 +40,8 @@ export const OWN_BOUNDS = {
   // The act (1), the read after it (1), the person's name (1) and the repository as they read it (2).
   actOnOwnCodespace: 5,
   deleteOwnCodespace: 1,
+  // The Account's change, which answers it changed (1), the person's name (1) and the repository as they read it (2).
+  changeOwnCodespace: 4,
 } as const;
 
 /** Whether `name` is one a person's own codespace could have, so it's asked of their Account alone. */
@@ -90,17 +94,24 @@ const optionalMinutes = (
   return v;
 };
 
+const optionalName = (body: object): string | null =>
+  optionalString(body, "display_name", Codespace.MAX_DISPLAY_NAME);
+
+function optionalMachine(body: object): AgentSize | null {
+  const machine = optionalString(body, "machine", 64);
+  if (machine !== null && !isAgentSize(machine))
+    throw invalid("machine must be one of GET …/codespaces/machines's names");
+  return machine;
+}
+
 /** A create's body: GitHub's fields, each optional but the repository's. `location`, `geo` and the rest are GitHub's to place, and read as nothing here. */
 export function ownCreateOf(body: unknown): OwnCreate {
   const b = typeof body === "object" && body !== null ? body : {};
-  const machine = optionalString(b, "machine", 64);
-  if (machine !== null && !isAgentSize(machine))
-    throw invalid("machine must be one of GET …/codespaces/machines's names");
   return {
     ref: optionalString(b, "ref", 255),
-    machine,
+    machine: optionalMachine(b),
     devcontainerPath: optionalString(b, "devcontainer_path", 255),
-    displayName: optionalString(b, "display_name", 48),
+    displayName: optionalName(b),
     idleMinutes: optionalMinutes(
       b,
       "idle_timeout_minutes",
@@ -189,7 +200,7 @@ export function ownCodespaceShape(
     pending_operation: false,
     runtime_constraints: { allowed_port_privacy_settings: ["private"] },
     pending_operation_disabled_reason: null,
-    idle_timeout_notice: null,
+    idle_timeout_notice: null as string | null,
     retention_period_minutes: c.retentionMinutes,
     retention_expires_at: c.expiresAt === null ? null : iso(c.expiresAt),
     last_known_stop_notice: c.stateWhy,
@@ -201,7 +212,7 @@ export type OwnCodespaceShape = ReturnType<typeof ownCodespaceShape>;
 /**
  * `c` shaped, with its person's name and its repository as the caller reads it: null where they don't (any
  * more), as the agents' machines show one (#394): 3 calls. A fine-grained token (`narrowed`) gets 404 for one on a repository it
- * doesn't read: its name, ref and state are beyond the token's grant as the repository's are.
+ * doesn't read: its name, ref and state are beyond the token as the repository's are.
  */
 async function shaped(
   deps: Deps,
@@ -240,6 +251,33 @@ async function createdOn(
 }
 
 /**
+ * What whoever made `c` is told when its repository has a setup that was skipped, and how to run it; null when
+ * none was. GitHub's create has one field for telling them anything, `idle_timeout_notice`: gh prints it as
+ * "Notice: …".
+ */
+function skippedSetup(
+  origin: string,
+  c: Codespace.Val,
+  repo: DirectoryRepo,
+): string | null {
+  if (c.on === null || c.on.devcontainerPath === null) return null;
+  if (c.on.setupCommit !== null) return null;
+  const name = repo.owner + "/" + repo.name;
+  const page = new URLSearchParams({ repo: name, ref: c.on.ref });
+  return (
+    "The setup in " +
+    c.on.devcontainerPath +
+    " wasn't run, because " +
+    name +
+    " is a fork, or isn't yours or your organization's. To run it, make the codespace at " +
+    origin +
+    "/codespaces/new?" +
+    page.toString() +
+    ' with "Run the repository\'s setup" ticked.'
+  );
+}
+
+/**
  * `POST /user/codespaces` or `POST /repos/{owner}/{repo}/codespaces`: one made on `repo`, which the caller
  * reads (404 otherwise), as their Account makes it and refuses it (auth's POST /codespaces). 201 and the
  * codespace, Queued while its machine comes up. 4 calls.
@@ -266,8 +304,7 @@ export async function createOwnCodespace(
       repoId: found.id,
       ref: body.ref,
       devcontainerPath: body.devcontainerPath,
-      // A stranger's code, or a fork's, isn't run unasked.
-      setup: view.inside && view.sourceId === undefined,
+      setup: "if-yours",
       size: body.machine ?? "standard-1",
       idleMinutes: body.idleMinutes ?? Codespace.IDLE_MINUTES.default,
       retentionMinutes:
@@ -280,7 +317,10 @@ export async function createOwnCodespace(
   const names = await namesOf(deps, [], [person]);
   const account = names.accounts.get(person);
   if (account === undefined) throw notFound();
-  return ownCodespaceShape(deps.origin, made, account, found);
+  return {
+    ...ownCodespaceShape(deps.origin, made, account, found),
+    idle_timeout_notice: skippedSetup(deps.origin, made, found),
+  };
 }
 
 /**
@@ -337,7 +377,7 @@ async function act(
       status: 409,
       type: "locked",
       message:
-        "The token that made this codespace was revoked, so it's stopped. Start it from its page: " +
+        "This codespace stays stopped until you start it from its page: " +
         deps.origin +
         "/codespaces/" +
         encodeURIComponent(name),
@@ -355,6 +395,34 @@ export async function actOnOwnCodespace(
   const person = personOf(deps);
   await act(deps, person, name, what);
   return await getOwnCodespaceOf(deps, name, narrowed);
+}
+
+/**
+ * `PATCH /user/codespaces/{name}`: its `display_name` and `machine`, whichever are given, as their Account
+ * changes them and refuses them, then the codespace as it is now (4 calls). A new machine type is its next
+ * start's, as on GitHub: one that's running goes on as it is. GitHub's `recent_folders` is read as nothing here.
+ */
+export async function changeOwnCodespace(
+  deps: Deps,
+  name: string,
+  raw: unknown,
+  narrowed: boolean,
+): Promise<OwnCodespaceShape> {
+  const person = personOf(deps);
+  const body = typeof raw === "object" && raw !== null ? raw : {};
+  const displayName = optionalName(body);
+  const size = optionalMachine(body);
+  const changed = await CodespaceClient.change(
+    deps.auth,
+    { accountId: person },
+    name,
+    {
+      ...(displayName === null ? {} : { displayName }),
+      ...(size === null ? {} : { size }),
+      evenIfDue: false,
+    },
+  );
+  return await shaped(deps, person, changed, narrowed);
 }
 
 /** `DELETE /user/codespaces/{name}`: deleted, with everything on its disk (1 call). 202, as GitHub answers. */

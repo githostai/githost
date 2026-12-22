@@ -1,11 +1,12 @@
 // The form posts that issue and pull request pages share: comment, react, close / reopen, edit
 // the title and text, labels, assignees, milestone. Each page posts back to itself, then
 // redirects (303) with `done=` or `failed=` so a reload never repeats an action.
-import { refusedByRule } from "./rule-words";
+import { notAllowed, refusedByRule } from "./rule-words";
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
 import { titleAndBody, untouched, wasOf } from "./edit-conflict";
 import { formText } from "./form";
+import { RESTORE_WINDOW_DAYS } from "./restore";
 import type { LockReason, ReactionContent } from "./collab";
 import { LOCK_REASONS, REACTIONS, names } from "./collab";
 
@@ -168,6 +169,8 @@ export interface PullWrites {
   }): Promise<void>;
   /** Out of the queue (`queued`), or auto-merge off. */
   dequeue(queued: boolean): Promise<void>;
+  /** Deletes the merged pull's head branch, by name; refused when it isn't done with (Merge.MergeBox.doneWith). */
+  deleteHead(): Promise<string>;
 }
 
 /**
@@ -594,6 +597,13 @@ export async function pullAction(
         anchor: "merge",
       };
     }
+    case "delete-branch": {
+      const branch = await w.deleteHead();
+      return {
+        done: `Deleted ${branch}. It can be restored from Branches for ${RESTORE_WINDOW_DAYS} days.`,
+        anchor: "merge",
+      };
+    }
     case "dequeue": {
       const queued = formText(form, "queued") === "1";
       await w.dequeue(queued);
@@ -739,9 +749,9 @@ export function failure(e: unknown): string {
   if (e.status === 403) {
     const byRule = refusedByRule(e.message);
     if (byRule !== undefined) return byRule;
-    return `You aren't allowed to do that here (${e.message}).`;
+    return notAllowed(e.message);
   }
-  if (e.status === 404) return "It isn't there any more, or you can't see it.";
+  if (e.status === 404) return "It isn't there anymore, or you can't see it.";
   return e.message.endsWith(".") ? e.message : `${e.message}.`;
 }
 
@@ -829,16 +839,17 @@ export function refusedRelationship(
   };
 }
 
-/** The actions whose forms are in the merge box. */
 /** A comment's outcome. Where it was the merge box's "Ask … to rebase", the box's "You asked …" says it instead. */
 export const COMMENT_POSTED = "Comment posted.";
 
+/** The actions whose forms are in the merge box. */
 export const MERGE_BOX: ReadonlySet<string> = new Set([
   "merge",
   "enqueue",
   "dequeue",
   "ready",
   "update-branch",
+  "delete-branch",
 ]);
 
 /** The redirect after a post: back to `here` with the outcome, and to an anchor if given. */

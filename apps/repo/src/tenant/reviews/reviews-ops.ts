@@ -249,10 +249,9 @@ function list(
   context: Tenant.Context,
   asked: Directory.Reader,
   q: Reviews.Query,
-  now: number,
 ): Reviews.ReviewsAnswer {
   // One public repository's, which the reader's token or grant leaves out: a visitor's page.
-  const reader = DirectoryOps.readerOn(context, asked, q.repoId, now);
+  const reader = DirectoryOps.readerOn(context, asked, q.repoId);
   const sorted = q.narrow?.order;
   if (sorted?.startsWith("created-") === true && q.repoId === null)
     return contract("a created order is one repository's");
@@ -283,7 +282,7 @@ function list(
       ? {}
       : { withheld: closed.map(EventPermissions.neededForEntry) };
   const rank = DirectoryOps.readerRank(reader, q.repoId !== null);
-  const granted = DirectoryOps.readerGrants(reader, now);
+  const granted = DirectoryOps.readerGrants(reader);
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
   const narrow = q.narrow ?? {};
   // A title no live milestone has matches nothing: answered here, since the walk would read every entry.
@@ -471,12 +470,19 @@ function list(
     const own = namedFrom(true);
     if (own !== undefined) return fromNamed(own);
   }
+  // Stopped short of a full page with more to walk: what it lists isn't all there is so far. A first
+  // page has then walked all that a count would (MAX_COUNT entries of the order), so what it found is
+  // the count, "at least"; waiting's is counted from the person's own rows.
+  const short = out.length < q.limit;
+  const total =
+    short && !waiting && narrow.count === true && q.cursor === null
+      ? { total: totalOf({ n: out.length, cut: true }) }
+      : withTotal();
   return {
     reviews: out,
     cursor: after === null ? null : cursorOf(after, order),
-    ...withTotal(),
-    // Stopped short of a full page with more to walk: what it lists isn't all there is so far.
-    ...(out.length < q.limit ? { incomplete: true as const } : {}),
+    ...total,
+    ...(short ? { incomplete: true as const } : {}),
     ...withheld,
   };
 }

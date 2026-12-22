@@ -257,6 +257,17 @@ describe("a role's guide (GET /starts/guide)", () => {
       push(access, ZERO, A, T0);
       const none = await list(false);
       const listed = await list(true);
+      const listing = calls.length;
+      // One role's file by itself, as a program's start asks once its files are merged (program#493): past 50 roles too.
+      const wrong = async (role: string, config: CodeConfig | null = null) =>
+        StartsGuide.wrongWith(holding(access, true, config), READER, role);
+      const one = {
+        fine: await wrong("program-lead"),
+        gone: await wrong("project-lead"),
+        broken: await wrong("broken"),
+        config: await wrong("program-lead", { error: "line 1: x" }),
+      };
+      calls.splice(listing);
       let broken = "";
       try {
         await StartsGuide.roles(
@@ -266,7 +277,7 @@ describe("a role's guide (GET /starts/guide)", () => {
       } catch (error) {
         broken = error instanceof HttpError ? error.message : String(error);
       }
-      return { empty, none, listed, broken };
+      return { empty, none, listed, broken, one };
     });
     expect(out.empty).toEqual({
       folder: "roles",
@@ -276,6 +287,12 @@ describe("a role's guide (GET /starts/guide)", () => {
     });
     expect(out.none).toMatchObject({ commit: A, roles: [] });
     expect(out.broken).toBe(".githost/config doesn't parse: line 1: x");
+    expect(out.one).toEqual({
+      fine: null,
+      gone: "there's no roles/project-lead.md on main",
+      broken: expect.stringContaining("isn't a level") as string,
+      config: ".githost/config doesn't parse: line 1: x",
+    });
     const role = (name: string, rest: object = {}) => ({
       role: name,
       path: "roles/" + name + ".md",
@@ -628,17 +645,17 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
                   paths: [],
                   countsAs: null,
                   cappedBy: null,
-                  grantVersion: null,
+                  version: null,
+                  ended: false,
                   stopped: null,
                   teams: [],
-                  grant: null,
                 });
               },
-              grant: (_home, accountId) =>
+              standing: (_home, accountId) =>
                 Promise.resolve({
                   accountId,
                   version: 0,
-                  grant: null,
+                  ended: false,
                   stopped: null,
                   stoppedBy: null,
                   resumedAt: null,
@@ -790,8 +807,8 @@ describe("rows a start's reads cost (#220)", () => {
                 paths: [],
                 countsAs: null,
                 cappedBy: null,
-                grantVersion: null,
-                grant: null,
+                version: null,
+                ended: false,
                 stopped: null,
                 teams: [],
               }),

@@ -148,7 +148,7 @@ function goalReader(
     }),
   );
   const readable = new Set(
-    DirectoryOps.byName(access.context, reader, [...names], Date.now())
+    DirectoryOps.byName(access.context, reader, [...names])
       .repos.filter((r) => r.ownerId === entity.tenantId)
       .map((r) => r.name),
   );
@@ -176,23 +176,6 @@ function machineListed(
     repoId: reads ? repoId : null,
     mayOpen: loginOf === null || loginOf === reader,
   };
-}
-
-/**
- * Whom an agent waits on, as `reader` hears it, who is already told why it waits (null: a service, which
- * judges its own readers). A start held on its person names their machine and why, so it's theirs alone
- * (githost/program#474).
- */
-function asksHeardBy(
-  asks: Listing.Asks | null,
-  reader: number | null,
-): Listing.Asks | null {
-  return asks !== null &&
-    Listing.isHeldOn(asks.on) &&
-    reader !== null &&
-    reader !== asks.account
-    ? null
-    : asks;
 }
 
 /**
@@ -257,7 +240,7 @@ function withMeOf(
     asksReader && p.token === null
       ? TimelineSql.selectLastTo(sql, accountId, p.id, Listing.MAX_SAID)
       : undefined;
-  const asked = sent === undefined ? null : messageOf(sent);
+  const asked = sent === undefined ? null : { ...messageOf(sent), id: sent.id };
   if (last === undefined) return { chain, last: null, next: null, asked };
   const next = TimelineSql.selectFirstTo(
     sql,
@@ -330,7 +313,14 @@ async function listedOf(
       // Who stopped it, their words, and what went wrong are for whoever reads its words.
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.
-      asks: told ? asksHeardBy(row.asks, reader) : null,
+      asks: told
+        ? Listing.asksHeardBy(
+            row.asks,
+            reader,
+            entity.kind === "Organization" ? entity.tenantId : null,
+          )
+        : null,
+      wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
       readyForYou: told && row.readyForYou,
       unavailable,
@@ -360,7 +350,7 @@ async function listedOf(
 
 /**
  * Whether an agent of this Tenant asks only for those it made: below itself, or by itself as their
- * creator. It answers for them whatever repositories its grant names, so a grant narrowed to some
+ * creator. It answers for them whatever repositories it works in, so one with a role on some alone
  * (which isn't inside for the Tenant's people) still lists its own; each row's `reads` judges the rest.
  */
 function ownOnly(
@@ -545,7 +535,6 @@ async function rows(
 }
 
 export {
-  asksHeardBy,
   idsOf,
   incidents,
   incidentsOf,

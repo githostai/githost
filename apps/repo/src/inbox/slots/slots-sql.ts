@@ -37,8 +37,8 @@ const UNACKED =
   " WHERE s.fired IS NOT NULL AND (s.delivered IS NULL OR s.delivered != s.fired)" +
   " AND +th.unread = 1 AND +th.done = 0";
 
-/** facet → [value, version, tag]. In `now` the tag is the reason that set it; in `seen`, "w" (the state before the first change told) or "r" (read). */
-type Held = Record<string, [string, number, string]>;
+/** facet → [value, version, tag]. In `now` the tag is the reason that set it; in `seen`, "w" (the state before the first change told) or "r" (read). What an ask is read from says whose act set it, last (asks.ts asks). */
+type Held = Record<string, [string, number, string, by?: number]>;
 
 function heldOf(text: string): Held {
   const v = parseText(text);
@@ -47,9 +47,9 @@ function heldOf(text: string): Held {
   for (const [k, x] of Object.entries(v)) {
     if (!Array.isArray(x)) continue;
     const list: readonly unknown[] = x;
-    const [value, version, tag] = list;
+    const [value, version, tag, by] = list;
     if (isStr(value) && isInt(version) && isStr(tag))
-      out[k] = [value, version, tag];
+      out[k] = isInt(by) ? [value, version, tag, by] : [value, version, tag];
   }
   return out;
 }
@@ -912,7 +912,7 @@ type WaitingRow = {
 /**
  * What waits unacked in the channel (in a session's hands or not), oldest first: the wake's causes. A line whose
  * every part was only sent waits for the agent's next pause, so it's no cause, and neither is one
- * the agent's grant wouldn't let it take.
+ * the agent's token wouldn't let it take.
  */
 function waitingSlots(
   sql: SqlStorage,

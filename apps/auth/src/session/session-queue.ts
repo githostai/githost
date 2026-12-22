@@ -28,6 +28,7 @@ import type { Env } from "../cloudflare.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceClient from "../codespace/codespace-client.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
+import * as RepoStandsClient from "../repo-stands/repo-stands-client.ts";
 import * as SessionClient from "./session-client.ts";
 
 /** What one wake message came to (tests read it). */
@@ -74,10 +75,15 @@ async function wakeOne(
     AccountDomain: env.AccountDomain,
     token: await sealFor(env, "inbox/wake", "auth", message.agentId),
   };
-  if (message.kind === "took" || message.kind === "gone") {
+  if (
+    message.kind === "took" ||
+    message.kind === "gone" ||
+    message.kind === "gave-up"
+  ) {
     await SessionClient.sessionHeard(access, ref, {
       at: message.at,
       ...(message.kind === "gone" ? { gone: true } : {}),
+      ...(message.kind === "gave-up" ? { gaveUp: true } : {}),
     });
     return { heard: true };
   }
@@ -99,6 +105,7 @@ async function wakeOne(
     also: message.also,
     count: message.count,
     asked: message.asked,
+    wrote: message.wrote,
     newest: message.newest,
     at: message.at,
   });
@@ -185,12 +192,14 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
     await SessionClient.runnerBack(access, ref, message);
   else if (message.kind === "claude/saved")
     await SessionClient.claudeSaved(access, ref, message);
+  else if (message.kind === "repo/stands")
+    await RepoStandsClient.tell(access, ref, message);
   else if (message.kind === "runner/held")
     await SessionClient.setMachineAsk(access, ref, message.ask);
   else await SessionClient.sessionMoved(access, ref, message);
 }
 
-/** What a runner's queue puts on githost-session-moved, and an agent's home (`claude/saved`). */
+/** What a runner's queue puts on githost-session-moved, and an agent's home (`claude/saved`), or a repository's (`repo/stands`). */
 type RunnerMessage =
   | Inbound.SessionMovedMessage
   | Inbound.RunnerDiskMessage
@@ -202,6 +211,7 @@ type RunnerMessage =
   | Inbound.RunnerRemovedMessage
   | Inbound.RunnerBackMessage
   | Inbound.ClaudeSavedMessage
+  | Inbound.RepoStandsMessage
   | Inbound.RunnerHeldMessage;
 
 const isRunnerMessage = (v: unknown): v is RunnerMessage =>
@@ -215,6 +225,7 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRunnerRemovedMessage(v) ||
   Inbound.isRunnerBackMessage(v) ||
   Inbound.isClaudeSavedMessage(v) ||
+  Inbound.isRepoStandsMessage(v) ||
   Inbound.isRunnerHeldMessage(v);
 
 const RETRY_DELAYS = [2, 10, 30];

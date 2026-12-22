@@ -377,8 +377,8 @@ async function main(): Promise<void> {
     name: `read-${R}`,
     auto_init: true,
   });
-  // The person's agent, made as the owner makes one, with a grant that reaches these repositories
-  // and one branch: its ended work goes outside that, under the ended/ rule.
+  // The person's agent, made as the owner makes one, then given write in these repositories,
+  // on one branch: its ended work goes outside that, under the ended/ rule.
   const made = await ok<{ login: string }>(
     "POST",
     "/api/v3/user/agents",
@@ -386,11 +386,6 @@ async function main(): Promise<void> {
     {
       name: `pilot-${R}`,
       display_name: "Pilot",
-      grant: {
-        permissions: { contents: "write", issues: "write", metadata: "read" },
-        repositories: [repo.full_name, readOnly.full_name],
-        refs: ["refs/heads/topic"],
-      },
     },
   );
   await ok(
@@ -399,6 +394,7 @@ async function main(): Promise<void> {
     person.token,
     {
       permission: "push",
+      refs: ["refs/heads/topic"],
     },
   );
   await ok(
@@ -990,10 +986,8 @@ async function main(): Promise<void> {
           person.token,
           {
             name: `mover-${R}`,
-            grant: {
-              permissions: { metadata: "read" },
-              repositories: [repo.full_name],
-            },
+            repositories: [repo.full_name],
+            role: "read",
           },
         );
         const moverPath = `/api/v3/users/${mover}/sessions`;
@@ -1312,7 +1306,7 @@ async function main(): Promise<void> {
         ),
         "the ended branch moved",
       );
-      // Its grant still holds outside ended/: another branch is refused.
+      // What it's kept to still holds outside ended/: another branch is refused.
       let outside = false;
       try {
         git(
@@ -1325,7 +1319,7 @@ async function main(): Promise<void> {
       } catch {
         outside = true;
       }
-      must(outside, "a push outside the agent's grant wasn't refused");
+      must(outside, "a push outside the agent's branch wasn't refused");
     },
   );
 
@@ -1370,7 +1364,6 @@ async function main(): Promise<void> {
         person.token,
         {
           name: `remote-${R}`,
-          grant: { permissions: { metadata: "read" }, repositories: [] },
         },
       );
       const at = join(home, "agents", other.login);
@@ -1530,7 +1523,7 @@ async function main(): Promise<void> {
   );
 
   await check(
-    "retire: the agent's folder is reclaimed, with a record",
+    "retire: the agent's folder stays on its person's computer, and the record says so",
     async () => {
       const r = await call(
         "POST",
@@ -1538,22 +1531,14 @@ async function main(): Promise<void> {
         person.token,
       );
       must(r.status >= 200 && r.status < 300, `retire → ${r.status} ${r.text}`);
-      await until("the folder gone", 90, async () => {
-        try {
-          readFileSync(join(folder, ".fake-claude.json"));
-          return undefined;
-        } catch {
-          return true;
-        }
-      });
-      // The record follows the removal: wait for it.
-      await until("the reclaim record", 30, async () =>
+      await until("the record of it", 90, async () =>
         readFileSync(join(home, "records.jsonl"), "utf8").includes(
-          '"why":"retired"',
+          "for its person to delete",
         )
           ? true
           : undefined,
       );
+      readFileSync(join(folder, ".fake-claude.json"));
     },
   );
 
@@ -1576,11 +1561,9 @@ async function main(): Promise<void> {
           person.token,
           {
             name: `${name}-${R}`,
-            grant: {
-              permissions: { metadata: "read" },
-              repositories: [repo.full_name],
-              ...budget,
-            },
+            repositories: [repo.full_name],
+            role: "read",
+            ...budget,
           },
         );
         made.push(login);
@@ -1719,14 +1702,18 @@ async function main(): Promise<void> {
       // Retired whatever came of it: asleep, they hold the computer's places, which the next checks need.
       for (const login of made)
         await ok("POST", `/api/v3/users/${login}/retire`, person.token);
-      await until("their folders gone", 90, async () =>
-        made.every(
-          (login) =>
-            !existsSync(join(home, "agents", login, ".fake-claude.json")),
-        )
+      // Their folders stay, as above, so each one's record says when it's done.
+      await until("each retirement's record", 90, async () => {
+        const kept = readFileSync(join(home, "records.jsonl"), "utf8")
+          .split("\n")
+          .filter((l) => l.includes("for its person to delete"));
+        return made.every((login) => {
+          const name = login.slice(login.lastIndexOf("/") + 1);
+          return kept.some((l) => l.includes(name));
+        })
           ? true
-          : undefined,
-      );
+          : undefined;
+      });
       must(wrong.length === 0, wrong.join("; "));
     },
   );
@@ -1832,18 +1819,13 @@ async function main(): Promise<void> {
     {
       name: `second-${R}`,
       display_name: "Second",
-      grant: {
-        permissions: { contents: "write", metadata: "read" },
-        repositories: [repo.full_name],
-        refs: ["refs/heads/second"],
-      },
     },
   );
   await ok(
     "PUT",
     `/api/v3/repos/${repo.full_name}/collaborators/${encodeURIComponent(made2.login)}`,
     person.token,
-    { permission: "push" },
+    { permission: "push", refs: ["refs/heads/second"] },
   );
   const second: Agent = { login: made2.login };
   // The first agent is retired by now, and its token with it: the person reads the repository.

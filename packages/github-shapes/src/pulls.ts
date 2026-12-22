@@ -615,7 +615,7 @@ export function reviewShape(s: Shaping, v: ReviewFacts) {
   const html = `${repoPageUrl(s.origin, s.repo)}/pull/${v.pull}#pullrequestreview-${v.reviewId}`;
   return {
     id: v.reviewId,
-    node_id: nodeId("PullRequestReview", s.repo, v.reviewId),
+    node_id: nodeId("PullRequestReview", s.repo, `${v.pull}/${v.reviewId}`),
     user: actor(s, v.author),
     performed_via_github_app: performedVia(s, v.author),
     body: v.body,
@@ -691,7 +691,11 @@ export function threadShape(s: Shaping, t: ReviewThreadFacts) {
   const resolved = t.resolved !== null;
   return {
     id: t.threadId,
-    node_id: btoa(`PRRT_${t.threadId}`),
+    node_id: nodeId(
+      "PullRequestReviewThread",
+      s.repo,
+      `${t.pull}/${t.threadId}`,
+    ),
     url: `${repoApiUrl(s.origin, s.repo)}/pulls/${t.pull}/threads/${t.threadId}`,
     path: t.path,
     line: root.line,

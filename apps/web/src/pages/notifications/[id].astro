@@ -70,12 +70,15 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ done: `${from.login} has your reply: “${quote}”${waits === undefined ? "" : ` It ${waits}.`}` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError)) throw e;
-      failed = e.status >= 500 ? "Something went wrong here, and it may not have gone. What you wrote is still below." : e.status === 404 ? `${from.login} can't be reached any more: the account is gone or no longer yours.` : e.message;
+      failed = e.status >= 500 ? "Something went wrong here, and it may not have gone. What you wrote is still below." : e.status === 404 ? `${from.login} can't be reached anymore: the account is gone or no longer yours.` : e.message;
     }
   }
 }
+// One written to an agent since retired came as it was retired, and says when it was written (githost#741).
+const meantFor = t.retired_mention;
+const writtenAt = typeof meantFor?.at === "string" ? meantFor.at : t.updated_at;
 // Opening it reads it; what you sent an agent since is read beside it.
-const sentAt = t.updated_at === null ? 0 : Date.parse(t.updated_at);
+const sentAt = writtenAt === null ? 0 : Date.parse(writtenAt);
 const me = Astro.locals.me ?? null;
 /** Someone else's agent: whether the reader is in the organization it acts for is asked (2). */
 const othersAgent = from?.owner !== undefined && from.owner.toLowerCase() !== me?.name.toLowerCase();
@@ -110,7 +113,8 @@ const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.o
   </PageHeader>
   {note && <div class="note"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Sent." : "Not sent."} focus>{note.text}</Flash></div>}
   <div class="msg">
-    {user !== null && <Comment id="message" user={user} at={t.updated_at} verb="wrote" body={unwrap(text)} empty="The message is gone: only its first line was kept." forWhom={forWhom} via={from?.via} />}
+    {meantFor && <p class="meant">Written to {meantFor.login}, which has since been retired, so it comes to you.</p>}
+    {user !== null && <Comment id="message" user={user} at={writtenAt} verb="wrote" body={unwrap(text)} empty="The message is gone: only its first line was kept." forWhom={forWhom} via={from?.via} />}
     {replies === null && <CouldntRead what={`what you've sent ${name} since`} />}
     {meUser !== null && replies !== null && replies.length > 0 && (
       <section class="sent" aria-label={`What you've sent ${name} since`}>
@@ -145,6 +149,9 @@ const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.o
   }
 </script>
 <style>
+  .meant {
+    color: var(--fg-muted);
+  }
   .note {
     margin-bottom: var(--gap-rows);
   }

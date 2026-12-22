@@ -204,18 +204,9 @@ void describe("an agent waits for one thing", () => {
   void it("sleeps through its build, is woken when it finishes, and hears it once with its reason; then an issue closing", async () => {
     await rest("POST", "/api/v3/user/agents", person, {
       name: "scout",
-      grant: {
-        permissions: {
-          contents: "write",
-          // It commits a workflow, which takes workflows: write as well.
-          workflows: "write",
-          actions: "read",
-          checks: "read",
-          issues: "write",
-        },
-        repositories: [SHOP],
-        budget_usd: 5,
-      },
+      repositories: [SHOP],
+      role: "write",
+      budget_usd: 5,
     });
     await rest(
       "PUT",

@@ -13,6 +13,8 @@
 //!     16634, so the agent's own processes can't reach it;
 //!   - a port `StartRemoteServerAsync` started an sshd on (tunnel_sshd.rs) is bridged to that sshd
 //!     on 127.0.0.1. gh then runs the system `ssh` or `scp` through it, with its own key;
+//!   - the port it's told of when it asks for an SSH server with no key reads the creation log
+//!     (tunnel_log.rs), for `gh codespace logs`, served on the channel as 16634 is;
 //!   - any port the person's own programs listen on (`gh codespace ports forward`), on 127.0.0.1 or
 //!     ::1. gh waits to be told of a port before it connects, so once it has asked (`RefreshPorts`)
 //!     it's told of those listening, and of each that starts to while the tunnel is open: an app
@@ -84,7 +86,8 @@ fn host_key() -> russh::keys::PrivateKey {
     .clone()
 }
 
-fn config() -> Arc<russh::server::Config> {
+/// An SSH server's inside the tunnel: a client that got this far needs no key.
+pub fn config() -> Arc<russh::server::Config> {
     Arc::new(russh::server::Config {
         methods: MethodSet::from(&[MethodKind::None][..]),
         keys: vec![host_key()],
@@ -92,7 +95,10 @@ fn config() -> Arc<russh::server::Config> {
         auth_rejection_time_initial: Some(std::time::Duration::ZERO),
         // The socket's life is the relay's to decide; gh keeps it busy anyway (gRPC each minute).
         inactivity_timeout: None,
-        keepalive_interval: Some(std::time::Duration::from_secs(30)),
+        // Often, so that a person who comes back is soon known to have been cut off (ssh_shell.rs). Two minutes
+        // without an answer end it.
+        keepalive_interval: Some(std::time::Duration::from_secs(5)),
+        keepalive_max: 24,
         nodelay: true,
         ..Default::default()
     })
@@ -170,14 +176,16 @@ impl Host for State {
             return Err("this connection has started as many SSH servers as it may".into());
         }
         let user = crate::tunnel_sshd::user().ok_or("githost-runner's user has no name")?;
-        // `gh codespace ssh --config` asks with no key only to learn the user; it starts no session.
-        if key.trim().is_empty() {
-            return Ok((0, user));
-        }
-        let (sshd, _left_out) = crate::tunnel_sshd::start(&key, &user, &self.env).await?;
-        let port = sshd.port;
+        // gh sends no key to read the creation log (`logs`), and to learn only the user (`ssh --config`).
+        let port = if key.trim().is_empty() {
+            crate::tunnel_log::PORT
+        } else {
+            let (sshd, _left_out) = crate::tunnel_sshd::start(&key, &user, &self.env).await?;
+            let port = sshd.port;
+            self.sshds.lock().unwrap().push(sshd);
+            port
+        };
         self.ports.lock().unwrap().insert(port);
-        self.sshds.lock().unwrap().push(sshd);
         // Announce the port before answering, waiting for gh's reply: gh records the port before it
         // replies, so it knows it before it asks to wait for it. Told only after its RefreshPorts,
         // gh can miss the announcement and wait for ever (go/tunnels' WaitForForwardedPort drops a
@@ -331,6 +339,11 @@ impl russh::server::Handler for Tunnel {
             let _ = self.grpc.send(Ok(GrpcIo(channel.into_stream()))).await;
             return Ok(());
         }
+        if served && port == crate::tunnel_log::PORT {
+            reply.accept().await;
+            tokio::spawn(crate::tunnel_log::serve(channel.into_stream()));
+            return Ok(());
+        }
         // Some servers listen on ::1 alone (Vite's, where `localhost` is IPv6 first).
         let tcp = match tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
             Ok(tcp) => Ok(tcp),
@@ -394,7 +407,9 @@ pub fn serve(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, env: Vec<(String
     runtime().block_on(run(door, stream, read, env));
 }
 
-async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, env: Vec<(String, String)>) {
+async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, mut env: Vec<(String, String)>) {
+    let connection = crate::ssh_shell::Connection::open();
+    env.push(connection.env());
     if stream.set_nonblocking(true).is_err() {
         return;
     }
@@ -440,6 +455,7 @@ async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, env: Vec<(String
     let inbound = async {
         while let Some(Ok(m)) = ws_in.next().await {
             door.note(Use::Sign);
+            connection.heard();
             match m {
                 Message::Binary(b) => {
                     if to_ssh.write_all(&b).await.is_err() {

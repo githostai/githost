@@ -198,18 +198,9 @@ try {
   });
   const agent = await rest("POST", "/api/v3/user/agents", token, {
     name: "walker",
-    grant: {
-      permissions: { contents: "write", issues: "write" },
-      repositories: [shop],
-    },
+    repositories: [shop],
+    role: "write",
   });
-  // The grant bounds what it may do; its role on the repository is what lets it read and clone it.
-  await rest(
-    "PUT",
-    `/api/v3/repos/${shop}/collaborators/${encodeURIComponent(String(Reflect.get(Object(agent), "login")))}`,
-    token,
-    { permission: "push" },
-  );
   const started = await tool(token, "start_agent", {
     agent: Reflect.get(Object(agent), "login") as unknown,
     goal: {

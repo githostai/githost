@@ -43,9 +43,9 @@ const REPO_SERVICE_ROUTES: readonly Route[] = [
       service(["api"], "admin"),
       PROGRAM,
     ],
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "Create ({owner: {id}, name, visibility?, description?} → 201 {repoId, name, owner}): D1 claims the name, the payer's Tenant reserves the slot, RepoDomain constructs (and queues the slot's settle), D1 settles the row. 422 name taken, 409 a deleted repository holds it (restorable_until), 403 a caller the owner's Tenant doesn't let create there (an org's members may; it checks in the reserve, no call of its own) or over the limit, 404 no such owner. From a program's start, `cause` is its person's press, which the audit entry joins.",
+      "Create ({owner: {id}, name, visibility?, description?, template?} → 201 {repoId, name, owner}): a template, when one is named, is asked first, as the caller (1), so its refusal (404, 422) takes no name; D1 claims the name, the payer's Tenant reserves the slot, RepoDomain constructs (and queues the slot's settle), D1 settles the row. 422 name taken, 409 a deleted repository holds it (restorable_until), 403 a caller the owner's Tenant doesn't let create there (an org's members may; it checks in the reserve, no call of its own) or over the limit, 404 no such owner. From a program's start, `cause` is its person's press, which the audit entry joins.",
   },
 ];
 
@@ -158,7 +158,7 @@ const REPO_ROUTES: readonly Route[] = [
     summary:
       "Restore a deleted repository within its window (its owner, an owner of its organization, or whoever deleted it while they're still an admin of it): the payer reserves its slot, then it's live again, and its owner's Tenant (1) and the directory (1) hear it before it answers, so it reads at once. 409 while the delete is still settling; 404 once purged.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
-    rows: { read: 70, written: 35 },
+    rows: { read: 90, written: 40 },
   },
   {
     aspect: "repo",
@@ -178,9 +178,10 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo, was}, `was` what it is now, for /pitr/ended; 422 when the storage refuses the moment (no history, past 30 days) or it changed hands since. Served whatever the repository's state.",
+      "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo, was}, `was` what it is now, for /pitr/ended; 422 when the storage refuses the moment (no history, past 30 days) or it changed hands since; 503 pitr-waiting for a time asked while the audit log's last entries are on their way to its owner's Tenant, for at most 5 minutes. Served whatever the repository's state.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
-    rows: { read: 10, written: 5 },
+    // Its counters are read whole, a row for each table that numbers its own: about 45.
+    rows: { read: 70, written: 5 },
   },
   {
     aspect: "repo",
@@ -201,8 +202,10 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "{at, ownerId, name, was}: after /pitr/restart, on the recovered repository: it takes the name the directory has, is read by no more people than `was` (from POST /pitr) or its owner's Tenant (1) has it, and starts its streams over, telling its owner's lists all of itself again. 200 {keptNarrower}; again for the same recovery, it changes nothing. 422 changed-hands where it had another owner then, 404 where it wasn't there: undo the recovery.",
-    rows: { read: 60, written: 30 },
+      "{at, ownerId, name, was}: after /pitr/restart, on the recovered repository: it takes the name the directory has, is read by no more people than `was` (from POST /pitr) or its owner's Tenant (1) has it, and starts its streams over, telling its owner's lists all of itself again, with nothing it numbers next under a number it had given. 200 {keptNarrower}; again for the same recovery, it changes nothing. 422 changed-hands where it had another owner then, 404 where it wasn't there: undo the recovery.",
+    // Each counter is raised by its name, which nothing indexes: at most about 45 tables by 45 rows, and
+    // the schema's own to find them. It doesn't grow with the repository.
+    rows: { read: 2800, written: 100 },
   },
   {
     aspect: "repo",
@@ -255,9 +258,9 @@ const REPO_ROUTES: readonly Route[] = [
       service(["api"], "acceptance"),
       COLLAB,
     ],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "The ref log: `?before=` newest first (contents:read), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1).",
+      "The ref log: `?before=` newest first (contents:read), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1). In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
     // An update is its row and whether its tip is kept, its act, and the pull request at its commit (2).
     rows: { read: 20, written: 0, each: { read: 5, written: 0, most: 1000 } },
   },
@@ -266,9 +269,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/refs",
     accepts: [anonymous, principal, job, COLLAB],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "Refs under `prefix`, by name, paged by `after` (contents:read), `contains=` only those whose name has it, `count=1` with how many in all; or, with `leads=<path>`, the branches and tags whose name the path starts with.",
+      "Refs under `prefix`, by name, paged by `after` (contents:read), `contains=` only those whose name has it, `count=1` with how many in all; or, with `leads=<path>`, the branches and tags whose name the path starts with. In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
     rows: { read: 50, written: 0 },
   },
   {
@@ -288,9 +291,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/refs/branches",
     accepts: [anonymous, principal, job, COLLAB],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) and whether another follows (`more`), `?protected=true|false` only those.",
+      "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) and whether another follows (`more`), `?protected=true|false` only those. In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
     // A branch a row, and one more to know whether another page follows.
     rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
   },
@@ -299,8 +302,9 @@ const REPO_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/refs/counts",
     accepts: [anonymous, principal, job, COLLAB],
-    subrequests: 1,
-    summary: "How many branches and tags (contents:read).",
+    subrequests: 2,
+    summary:
+      "How many branches and tags (contents:read). In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 10, written: 0 },
   },

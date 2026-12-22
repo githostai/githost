@@ -82,6 +82,17 @@ function chooseDefault(
   if (name === undefined || name === was) return;
   const rules = ProtectionSql.list(context.sql).map(protectionSummary);
   if (mostSpecific(HEADS + was, rules) !== null) return;
+  setDefault(context, name, write.act, now);
+}
+
+/** An empty repository's default branch is `name`, by `act`: inside the caller's transaction. */
+function setDefault(
+  context: Repo.Context,
+  name: string,
+  act: Acts.Def,
+  now: number,
+): void {
+  const was = context.entity.defaultBranch;
   const after = RepoSql.update(
     context.sql,
     context.entity,
@@ -93,7 +104,7 @@ function chooseDefault(
     context,
     {
       type: "repo.edited",
-      actor: Acts.actorOf(write.act),
+      actor: Acts.actorOf(act),
       subject: { kind: "repo", id: String(after.repoId) },
       payload: {
         name: after.name,
@@ -105,7 +116,7 @@ function chooseDefault(
       },
     },
     now,
-    { act: ActsSql.put(context.sql, write.act) },
+    { act: ActsSql.put(context.sql, act) },
   );
 }
 
@@ -750,10 +761,32 @@ async function deleteRef(
 }
 
 /**
+ * A merged pull's head branch while deleting it loses nothing and nothing forbids it: this repository's,
+ * still at the merged head (a push since has work the merge didn't), not the default branch, and
+ * its protection allows deletions. Its full name, or undefined.
+ */
+function mergedHead(
+  context: Repo.Context,
+  head: { readonly ref: string; readonly oid: Repo.Oid },
+): string | undefined {
+  const { sql, entity } = context;
+  const short = head.ref.startsWith(HEADS)
+    ? head.ref.slice(HEADS.length)
+    : head.ref;
+  const ref = HEADS + short;
+  if (short === entity.defaultBranch) return undefined;
+  if (RefsSql.select(sql, ref)?.oid !== head.oid) return undefined;
+  const rule = mostSpecific(
+    ref,
+    ProtectionSql.list(sql).map(protectionSummary),
+  );
+  return rule !== null && (rule.lock || !rule.deletions) ? undefined : ref;
+}
+
+/**
  * The repository's delete_branch_on_merge, inside the merge's transaction (synchronous): delete the
- * merged pull's head branch when it's this repository's (a fork's head isn't ours to delete), is
- * still at the merged head (a push since keeps it), isn't the default branch, and protection allows
- * its deletion. Open pulls into it move to the base it merged into (merge-base-gone.ts). Written as the
+ * merged pull's head branch when it's this repository's (a fork's head isn't ours to delete) and
+ * `mergedHead` says it may go. Open pulls into it move to the base it merged into (merge-base-gone.ts). Written as the
  * merge's own update, by the merger; the tip is kept, so it can be restored. Whether it was deleted.
  */
 function deleteMergedHead(
@@ -762,19 +795,9 @@ function deleteMergedHead(
   head: { readonly ref: string; readonly oid: Repo.Oid },
   now: number,
 ): boolean {
-  const { sql, entity } = access.context;
-  if (!entity.settings.deleteBranchOnMerge) return false;
-  const short = head.ref.startsWith(HEADS)
-    ? head.ref.slice(HEADS.length)
-    : head.ref;
-  const ref = HEADS + short;
-  if (short === entity.defaultBranch) return false;
-  if (RefsSql.select(sql, ref)?.oid !== head.oid) return false;
-  const rule = mostSpecific(
-    ref,
-    ProtectionSql.list(sql).map(protectionSummary),
-  );
-  if (rule !== null && (rule.lock || !rule.deletions)) return false;
+  if (!access.context.entity.settings.deleteBranchOnMerge) return false;
+  const ref = mergedHead(access.context, head);
+  if (ref === undefined) return false;
   const [result] = applyRefs(
     access,
     [{ name: ref, old: head.oid, new: ZERO_OID, forced: false }],
@@ -798,7 +821,11 @@ function protectedOf(sql: SqlStorage): (ref: string) => boolean {
  * whether another follows. The whole list reads its page, one more, and those before it. Only the
  * protected or unprotected ones reads on until it has found that many, or the branches end.
  */
-function branches(sql: SqlStorage, q: Refs.BranchQuery): Refs.BranchPage {
+function branches(
+  sql: SqlStorage,
+  q: Refs.BranchQuery,
+  hideSaved: boolean,
+): Refs.BranchPage {
   const covered = protectedOf(sql);
   const from = (q.page - 1) * q.perPage;
   const found: Refs.Branch[] = [];
@@ -812,12 +839,18 @@ function branches(sql: SqlStorage, q: Refs.BranchQuery): Refs.BranchPage {
     protected: covered(r.name),
   });
   if (q.protected === null) {
-    const page = { prefix: HEADS, after: "", limit: q.perPage + 1, skip: from };
+    const page = {
+      prefix: HEADS,
+      after: "",
+      limit: q.perPage + 1,
+      skip: from,
+      hideSaved,
+    };
     found.push(...RefsSql.selectMany(sql, page).map(shown));
     return pageOf();
   }
   let skipped = 0;
-  for (const r of RefsSql.iterateBranches(sql)) {
+  for (const r of RefsSql.iterateBranches(sql, hideSaved)) {
     const b = shown(r);
     if (b.protected !== q.protected) continue;
     if (skipped < from) skipped += 1;
@@ -844,6 +877,7 @@ export {
   branch,
   branches,
   deleteMergedHead,
+  mergedHead,
   deleteRef,
   recordPushed,
   mayChoose,
@@ -851,5 +885,6 @@ export {
   removeAllKept,
   removeKept,
   restoreKept,
+  setDefault,
   withoutTakenBack,
 };

@@ -36,6 +36,8 @@ import {
 } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
+import { isEnded } from "../refs/refs.ts";
+import * as SavedOps from "../refs/saved-ops.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as MergeReviewers from "../merge/merge-reviewers.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
@@ -71,6 +73,21 @@ function orderOf(url: URL): Pulls.PageOrder {
     status: 400,
     type: "contract",
     message: "order must be asc or desc",
+  });
+}
+
+/** `?states=`: the submitted reviews' states a page keeps, comma-separated; undefined keeps every one. */
+function statesOf(url: URL): readonly Pulls.SubmittedState[] | undefined {
+  const v = url.searchParams.get("states");
+  if (v === null) return undefined;
+  return [...new Set(v.split(","))].map((name) => {
+    const state = Pulls.SUBMITTED_STATES.find((s) => s === name);
+    if (state !== undefined) return state;
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "states must be among " + Pulls.SUBMITTED_STATES.join(", "),
+    });
   });
 }
 
@@ -111,6 +128,26 @@ async function reviewer(
   const ref = "refs/heads/" + PullsOps.mustPull(access, number).base.ref;
   const answer = await can(access, "pulls:judge", { ref });
   return { acting: actingOf(access, answer), teams: answer.teams };
+}
+
+/**
+ * 422 for a branch of this repository that's saved work the caller isn't shown (refs/saved-ops.ts), as
+ * for one that doesn't exist: a pull request from it, or into it, would show what's there.
+ */
+async function requireShown(
+  access: Repo.ContextAccess,
+  branches: readonly string[],
+): Promise<void> {
+  const refs = branches.map((b) => "refs/heads/" + b);
+  if (await SavedOps.hidesAny(access, refs))
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message:
+        "branch " +
+        (branches.find((b) => isEnded("refs/heads/" + b)) ?? "") +
+        " doesn't exist",
+    });
 }
 
 /** A fork's branch as the head lent it: 422 when it has none, 409 when it moved off the oid given. */
@@ -283,6 +320,12 @@ async function routePulls(
       // A head in another repository must be in this one's fork network, readable by the author,
       // and its branch there must exist at the oid given: the head says so (1).
       const asked = parsed.create.head;
+      await requireShown(
+        access,
+        [asked, parsed.create.base].flatMap((b) =>
+          b.repoId === repoId ? [b.ref] : [],
+        ),
+      );
       const head =
         asked.repoId === repoId
           ? asked
@@ -373,6 +416,8 @@ async function routePulls(
       );
       PushHooksCalls.mustOnly(access, patch, ["state"]);
       const acting = await writerOrJob(access, "pulls:write");
+      if (patch.base !== undefined && patch.base.repoId === repoId)
+        await requireShown(access, [patch.base.ref]);
       const teamMentions = await NotifyTeams.expand(
         access.context,
         NotifyTeams.newlyMentioned(
@@ -445,6 +490,7 @@ async function routePulls(
           Parse.queryLimit(url, DEFAULT_LIMIT),
           orderOf(url),
           skipParam(url),
+          statesOf(url),
         ),
       );
     }
@@ -727,10 +773,11 @@ async function routePulls(
       );
     }
     case "GET /pulls/:number(\\d+)/threads": {
-      await allows(access, "pulls:read");
+      const answer = await can(access, "pulls:read");
       return json(
         PullsOps.threads(
           access,
+          readerOf(access, answer),
           number(),
           Parse.queryAfter(url),
           Parse.queryLimit(url, Pulls.PAGE_THREADS),
@@ -739,10 +786,14 @@ async function routePulls(
       );
     }
     case "GET /pulls/:number(\\d+)/threads/:threadId(\\d+)": {
-      await allows(access, "pulls:read");
+      const answer = await can(access, "pulls:read");
       return json(
-        PullsOps.thread(access, number(), threadId()) ??
-          notFound("review thread not found"),
+        PullsOps.thread(
+          access,
+          readerOf(access, answer),
+          number(),
+          threadId(),
+        ) ?? notFound("review thread not found"),
       );
     }
     case "GET /pulls/comments": {

@@ -39,7 +39,7 @@ export const RUN_SESSION = mint("s", BUILDER_ID);
 export const LIMITED_SESSION = mint("s", 104);
 /** A session met mid-deploy (a105's Account answers lib's changeover, 503 claims-invalid): updating. */
 export const CHANGEOVER_SESSION = mint("s", 105);
-/** ada's session too, but one a token opened: it makes no token and links no sign-in method. */
+/** ada's session too, but one her full-access token opened: it does all she can. */
 export const TOKEN_SESSION = mint("s", 101);
 /** ada's personal token: the stand-in opens SESSION for it at POST /sessions. */
 export const TOKEN = mint("p", 101);
@@ -58,7 +58,7 @@ function verified(): Credential.Verified {
     ...f.answer,
     seal: "v2.seal",
     principal: { ...f.answer.principal, login: "ada" },
-    viewer: { siteAdmin: true, signedIn: true, openedBy: null },
+    viewer: { siteAdmin: true, openedBy: null },
   };
 }
 
@@ -76,7 +76,7 @@ function verifiedAgent(): Credential.Verified {
       type: "Bot",
       ownerId: 101,
     },
-    viewer: { siteAdmin: false, signedIn: false, openedBy: null }, // only a person signs in: an agent's browser a token opened
+    viewer: { siteAdmin: false, openedBy: null },
   };
 }
 
@@ -238,7 +238,9 @@ function tokens(): {
  * ada's laptop runner (r1) on atlas's issue 3, renewing s1, which ended; s2's transcript is
  * empty so far. Its budget is auth's fixture's.
  */
-function sessions(): Record<
+function sessions(
+  limit: "none" | "minutes" | "cost",
+): Record<
   string,
   { readonly byId: Record<string, Session.Detail>; readonly budget: unknown }
 > {
@@ -334,6 +336,7 @@ function sessions(): Record<
     guide: null,
     usage: null,
     remoteControlLink: null,
+    asking: null,
     goal: { repo: "acceptance/atlas", number: Number(id.slice(1)) + 10 },
     ...extra,
   });
@@ -410,10 +413,25 @@ function sessions(): Record<
     modelFrom: "role",
     effortFrom: "role",
   });
+  // Past the month's limit on ada's machines (`limit`), builder-1 waits, though something asked it awake just now.
+  const s15 = waiting("s15", {
+    state: "asleep",
+    since: at - 300_000,
+    wakeRefused:
+      limit === "minutes"
+        ? "failed: ada has used 2,200 minutes this month"
+        : "failed: ada's cloud machines have reached their limit for the month",
+    stopCause: limit === "minutes" ? "machine-minutes" : "machine-limit",
+    waitsUntil: null,
+    wokenAt: Date.now() - 5_000,
+  });
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
-      byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 },
+      byId:
+        limit === "none"
+          ? { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 }
+          : { s1, s15 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
     // ledger-bot's, in ada's codespace, asleep since it wrote to ada for something it can't go on without.
@@ -592,6 +610,8 @@ export function mockAuth(
   codespaces = true,
   /** Whether saving ledger's unpushed work failed, rather than saved (its access ended). */
   saveFailed = false,
+  /** The limit ada's machines have reached this month. */
+  limit: "none" | "minutes" | "cost" = "none",
 ): WorkerOptions {
   return {
     config: {
@@ -608,7 +628,7 @@ export function mockAuth(
           type: "text",
           value: JSON.stringify({
             ...verified(),
-            viewer: { siteAdmin: true, signedIn: false, openedBy: null },
+            viewer: { siteAdmin: true, openedBy: "t1" },
           }),
         },
         VERIFIED_AGENT: {
@@ -625,13 +645,14 @@ export function mockAuth(
           type: "text",
           value: codespaces ? (saveFailed ? "save-failed" : "some") : "none",
         },
+        LIMIT: { type: "text", value: limit },
         TOKEN: { type: "text", value: TOKEN },
         ACCOUNT: { type: "text", value: JSON.stringify(account()) },
         RUNNER: { type: "text", value: JSON.stringify(runner()) },
         AGENTS: { type: "text", value: JSON.stringify(agents()) },
         SESSION: { type: "text", value: SESSION },
         TOKENS: { type: "text", value: JSON.stringify(tokens()) },
-        SESSIONS: { type: "text", value: JSON.stringify(sessions()) },
+        SESSIONS: { type: "text", value: JSON.stringify(sessions(limit)) },
         OPENED: {
           type: "text",
           value: JSON.stringify({

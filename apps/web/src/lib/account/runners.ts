@@ -1,4 +1,4 @@
-// Runners as the settings pages read and write them, a person's or an organization's, on the
+// Computers (an organization's Runners) as the settings pages read and write them, a person's or an organization's, on the
 // auth's and repo's clients with the viewer's seal: the owner's list, each runner's row and its credential on
 // the owner's Account (auth's runner client), and a runner's own view (when it last reported, its
 // free disk, its sessions, folders and newest jobs) on its RunnerQueue (repo). The shapes are
@@ -140,6 +140,7 @@ function runnerOf(
     diskFree: null,
     conditions: [...v.conditions],
     claudeSignedIn: v.claudeSignedIn,
+    cannotStart: v.cannotStart,
     runnerVersion: null,
     runnerInstalledVersion: null,
     claudeCodeVersion: null,
@@ -332,6 +333,7 @@ export async function loadRunner(
     diskFree: view.runner.diskFree,
     conditions: [...view.runner.conditions],
     claudeSignedIn: view.runner.claudeSignedIn,
+    cannotStart: view.runner.cannotStart,
     runnerVersion: view.runner.runnerVersion,
     runnerInstalledVersion: view.runner.runnerInstalledVersion,
     claudeCodeVersion: view.runner.claudeCodeVersion,
@@ -415,7 +417,7 @@ async function changeAllowed(
     done:
       change === "added"
         ? `${who} can start agents on this computer.`
-        : `${who} can't start agents on this computer any more.`,
+        : `${who} can't start agents on this computer anymore.`,
   };
 }
 
@@ -541,7 +543,7 @@ async function workflowsPost(
 }
 
 /**
- * Settings → Runners' writes: a code to add a computer (`join`), allow, disallow, remove. A redirect
+ * Settings → Computers' writes: a code to add a computer (`join`), allow, disallow, remove. A redirect
  * back with a flash, or, for a code, the code to show once in this response (never in a URL).
  * auth decides who may: a refusal comes back as the page's flash, a 5xx throws.
  */

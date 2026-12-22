@@ -892,14 +892,19 @@ const FEW = 1000;
 /**
  * The entries a search's own index names, where it has one its order's walk can't use: its words
  * (reviews_words), a parent's or a repository's sub-issues, an author's open pull requests, a person's
- * own entries for author: or involves: (#580), or a type across repositories (reviews_type).
+ * entries (#359; for author: or involves:, #580), or a type across repositories (reviews_type).
  * Undefined where it has none.
  */
 function namedBy(
   q: ReviewFilters,
   people: boolean,
 ):
-  | { readonly select: string; readonly args: readonly (number | string)[] }
+  | {
+      readonly select: string;
+      /** The same entries from the index alone, where `select` joins them to their rows. */
+      readonly count?: string | undefined;
+      readonly args: readonly (number | string)[];
+    }
   | undefined {
   const n = q.narrow;
   // The issues a search is held to (blocked-by:, blocking:), found by their keys: with words, those
@@ -968,6 +973,21 @@ function namedBy(
         "SELECT rowid AS id FROM reviews WHERE type_id IN (SELECT type_id FROM issue_types WHERE name = ? COLLATE NOCASE)",
       args: [n.type],
     };
+  // Whom it's assigned to, asks for a review, mentions or has a comment from (review_people_account):
+  // every entry the person is on, and the page's own conditions keep the part asked for. Their part isn't
+  // in the index, so asking it here could read all of a busy person's rows to find a few. Counted from
+  // the index alone, so this comes before the walk, which it saves (#359).
+  const person = people ? null : personOf(q);
+  if (person !== null)
+    return {
+      select:
+        "SELECT v.rowid AS id FROM review_people AS p CROSS JOIN reviews AS v " +
+        "ON v.repo_id = p.repo_id AND v.number = p.number WHERE p.account_id = ?" +
+        inRepo("p.repo_id"),
+      count:
+        "SELECT 1 FROM review_people WHERE account_id = ?" + inRepo("repo_id"),
+      args: [person.accountId, ...repo],
+    };
   // Only once the order's walk has come back short: a person's entries are often many, and the walk
   // finds them sooner than the index could say so.
   if (!people) return undefined;
@@ -1035,7 +1055,7 @@ function namedKeys(
   // Too many, learned from the index alone: its first FEW + 1 entries, none joined to its row.
   const [counted] = sql
     .exec<{ readonly n: number }>(
-      `SELECT COUNT(*) AS n FROM (${named.select} LIMIT ?)`,
+      `SELECT COUNT(*) AS n FROM (${named.count ?? named.select} LIMIT ?)`,
       ...named.args,
       FEW + 1,
     )
@@ -1308,7 +1328,7 @@ function reviewsByKeys(
 
 /**
  * How many entries match the filters on repositories the reader sees (rank above 0, and among
- * `granted` when an agent's grant limits them), counting at most `cap` + 1. Where the list walks its
+ * `granted` when a token limits them), counting at most `cap` + 1. Where the list walks its
  * order (walkOf), it counts among the first `cap` rows of the walk: `cut` says the walk went on past
  * them, so the caller says "at least", as it does past `cap`. One repository has one rank, so it's
  * worked out once, not again for each match.

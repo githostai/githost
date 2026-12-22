@@ -10,6 +10,9 @@
 //   author or reason, or a line settled since (a second message from the same person, after a wake its
 //   runner refused, wakes it again, however many tries the first had).
 //
+// Its tries spent and nothing listening since, auth is told once ("gave-up", githost#280), so whoever
+// answers for the agent hears it.
+//
 // A line only others asked for (slots-ops.ts onlyOthers) is no cause until a budget is known to cover
 // the agent: auth is asked once (a "cover" message on the same queue), whether or not it listens, and
 // lets the lines in (letIn) when one does. Until then they wait for a turn something else starts.
@@ -53,7 +56,6 @@ import {
 } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as AsksSql from "../asks/asks-sql.ts";
-import * as ChainSql from "../chain/chain-sql.ts";
 import * as Handed from "../slots/handed.ts";
 import * as SlotsSql from "../slots/slots-sql.ts";
 import * as WakeSql from "./wake-sql.ts";
@@ -130,6 +132,13 @@ const UNHEARD_AFTER_MS = 2 * 60 * 60_000;
 const REWAKE_MS = 60_000;
 /** The most wakes said for the same causes before a listen. */
 const WAKE_TRIES = 6;
+/**
+ * After the last of them, how long the agent has to listen before auth is told that nothing took what
+ * waits (githost#280): long enough to boot and begin. Said once for each time the tries are spent.
+ */
+const GAVE_UP_AFTER_MS = 5 * 60_000;
+/** Beside what a wake said: auth was told of giving up on it. Another wake takes it away. */
+const GAVE_UP = "gave-up";
 /** The most authors a wake names. */
 const WAKE_AUTHORS = 100;
 /** The most waiting lines one judgment reads for their causes. */
@@ -220,6 +229,39 @@ function causeOf(
   return undefined;
 }
 
+/**
+ * What each other account did last on a waiting line, and when: what they wrote there that the agent hasn't
+ * heard, their message, or their closing it with no words. A label, an assignment or a new title says nothing.
+ */
+function wroteOn(
+  r: SlotsSql.WaitingRow,
+  self: number,
+): readonly Inbound.WakeWrote[] {
+  const number = subjectOf(parseText(r.subject))?.number;
+  const on =
+    r.repoId === null || number === undefined
+      ? null
+      : { repoId: r.repoId, number };
+  if (on === null && r.reason !== "message") return [];
+  const seen = SlotsSql.heldOf(r.seen);
+  const now = SlotsSql.heldOf(r.now);
+  const last = new Map<number, number>();
+  const says = (by: number, at: number): void => {
+    if (by !== self && at > (last.get(by) ?? 0)) last.set(by, at);
+  };
+  for (const [k, [value]] of Object.entries(now)) {
+    const w = seen[k]?.[0] === value ? undefined : wroteOf(k, value);
+    if (w !== undefined) says(w.by, w.at);
+  }
+  // The line names only its newest event's actor, so someone's closing it counts until another acts there.
+  const to = now.state?.[0];
+  const closed = (to === "closed" || to === "merged") && seen.state?.[0] !== to;
+  const actor = stored(r.actor, actorOf);
+  if (actor !== undefined && (r.reason === "message" || closed))
+    says(actor.accountId, r.newestAt);
+  return [...last].map(([by, at]) => ({ by, at, on }));
+}
+
 const askedIn = (v: unknown): Inbound.WakeAsked | undefined =>
   Inbound.isWakeAsked(v) ? v : undefined;
 
@@ -237,15 +279,13 @@ function waiting(context: Ctx.Context): {
   readonly count: number;
   /** The newest of it that its owner or someone in its chain addressed to it. */
   readonly asked: Inbound.WakeAsked | undefined;
+  /** What each of them wrote last, in each conversation, newest first (≤ WAKE_WROTE). */
+  readonly wrote: readonly Inbound.WakeWrote[];
   readonly reasons: string[];
   /** When the newest waiting line's event happened. */
   readonly newest: number;
 } {
-  const rows = SlotsSql.waiting(
-    context.sql,
-    CAUSE_ROWS,
-    ChainSql.selectScope(context.sql),
-  );
+  const rows = SlotsSql.waiting(context.sql, CAUSE_ROWS, null);
   const authors = new Set<number>();
   const reasons = new Set<string>();
   const self = context.entity.accountId;
@@ -253,6 +293,7 @@ function waiting(context: Ctx.Context): {
   // oldest of what was still unheard when it did.
   const caused: { readonly row: SlotsSql.WaitingRow; readonly by: number }[] =
     [];
+  const wrote: Inbound.WakeWrote[] = [];
   let asked: Inbound.WakeAsked | undefined;
   let newest = 0;
   for (const r of rows) {
@@ -261,6 +302,7 @@ function waiting(context: Ctx.Context): {
     for (const id of causes) authors.add(id);
     const by = causes.find((id) => id !== self);
     if (by !== undefined) caused.push({ row: r, by });
+    wrote.push(...wroteOn(r, self));
     const a = stored(r.asked, askedIn);
     if (a !== undefined && (asked === undefined || a.at > asked.at)) asked = a;
     reasons.add(r.reason);
@@ -286,19 +328,21 @@ function waiting(context: Ctx.Context): {
     also,
     count: caused.length,
     asked,
+    wrote: wrote.toSorted((a, b) => b.at - a.at).slice(0, Inbound.WAKE_WROTE),
     reasons: [...reasons].toSorted(),
     newest,
   };
 }
 
 /** What a wake names of what woke it, as its message carries it. */
-type Named = Pick<Inbound.WakeMessage, "from" | "also" | "count">;
+type Named = Pick<Inbound.WakeMessage, "from" | "also" | "count" | "wrote">;
 
 /** What a wake names of what woke it: `also` and `count` only when there are others. */
 const namedOf = (w: ReturnType<typeof waiting>): Named => ({
   ...(w.from === undefined ? {} : { from: w.from }),
   ...(w.also.length === 0 ? {} : { also: w.also }),
   ...(w.count > 1 ? { count: w.count } : {}),
+  ...(w.wrote.length === 0 ? {} : { wrote: w.wrote }),
 });
 
 const NEWEST = "n:";
@@ -352,6 +396,12 @@ type Judgment =
       readonly before: number;
     }
   | { readonly kind: "cover"; readonly message: Inbox.WakeMessage }
+  | {
+      readonly kind: "gave-up";
+      readonly message: Inbox.WakeMessage;
+      readonly before: WakeSql.WakeRow;
+      readonly next: number | undefined;
+    }
   | {
       readonly kind: "wake";
       readonly message: Inbox.WakeMessage;
@@ -427,10 +477,7 @@ function checkWake(
 ): Exclude<Judgment, { kind: "took" | "gone" | "unheard" }> {
   const sql = context.sql;
   const agentId = context.entity.accountId;
-  if (
-    AsksSql.anyToAsk(sql) &&
-    SlotsSql.askOutside(sql, ChainSql.selectScope(sql))
-  )
+  if (AsksSql.anyToAsk(sql) && SlotsSql.askOutside(sql, null))
     return { kind: "cover", message: { kind: "cover", agentId, at } };
   // A channel is open: the session is there to hear it, and the channel's close judges again.
   if (listening) return { kind: "none", next: undefined };
@@ -454,13 +501,25 @@ function checkWake(
         : lostAgainAt(row);
     const soonest = fresh ? row.sentAt + WAKE_AFTER_MS : Infinity;
     const due = Math.min(again, soonest);
+    // Its tries are spent, and none was lost by the queue: whoever answers for it is owed a word.
+    if (due === Infinity && !known.has(GAVE_UP)) {
+      const told = row.sentAt + GAVE_UP_AFTER_MS;
+      if (at < told) return { kind: "none", next: told };
+      WakeSql.setSaid(sql, [...said, GAVE_UP]);
+      return {
+        kind: "gave-up",
+        message: { kind: "gave-up", agentId, at },
+        before: row,
+        next: undefined,
+      };
+    }
     if (due === Infinity) return { kind: "none", next: undefined };
     if (at < due) return { kind: "none", next: due };
     lost = row.tries >= WAKE_TRIES && due < soonest;
   }
   const tries = row.tries + 1;
   // Only the newest line's time is kept: one key, however many lines have come.
-  const kept = said.filter((k) => !k.startsWith(NEWEST));
+  const kept = said.filter((k) => k !== GAVE_UP && !k.startsWith(NEWEST));
   const newest = Math.max(w.newest, newestSaid(said));
   WakeSql.sayWake(
     sql,
@@ -482,7 +541,9 @@ function checkWake(
       at,
     },
     before: row,
-    next: tries < WAKE_TRIES ? at + REWAKE_MS * 2 ** (tries - 1) : undefined,
+    next:
+      at +
+      (tries < WAKE_TRIES ? REWAKE_MS * 2 ** (tries - 1) : GAVE_UP_AFTER_MS),
   };
 }
 
@@ -545,6 +606,20 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         next = at + SEND_RETRY_MS;
       }
       break;
+    case "gave-up":
+      try {
+        await context.ports.wake.send(j.message);
+        next = j.next;
+      } catch (error) {
+        console.warn("inbox wake: the gave-up send failed", error);
+        // Only that mark: another wake said since stands.
+        const { before } = j;
+        storage.transactionSync(() =>
+          WakeSql.unsayWake(sql, before.sentAt ?? at, before),
+        );
+        next = at + SEND_RETRY_MS;
+      }
+      break;
     case "wake":
       try {
         await context.ports.wake.send(j.message);
@@ -573,10 +648,7 @@ function listen(context: Ctx.Context, at: number): void {
 
 /** Whether a line that may wake the agent waits unacked: one row of the partial index, at most. */
 function anyWaiting(context: Ctx.Kept): boolean {
-  return (
-    SlotsSql.waiting(context.sql, 1, ChainSql.selectScope(context.sql)).length >
-    0
-  );
+  return SlotsSql.waiting(context.sql, 1, null).length > 0;
 }
 
 /**
@@ -694,10 +766,22 @@ function refused(
 
 /**
  * Why a message to the agent won't be taken up now, as auth last told it (githost#200): a key of the
- * causes table, or undefined while it will be (1 R).
+ * causes table, or what holds it on a person; nothing while it will be (1 R). Only
+ * that person hears which of their machines it's on. What they send it themselves lets it go on in a
+ * codespace they stopped (codespace-ops.ts asked), so that waits for nothing.
  */
-function waits(context: Ctx.Kept): string | undefined {
-  return WakeSql.selectWaits(context.sql)?.cause ?? undefined;
+function waits(
+  context: Ctx.Kept,
+  senderId: number,
+): Pick<Inbox.MessageAnswer, "waits" | "waitsOn"> {
+  const row = WakeSql.selectWaits(context.sql);
+  if (row === undefined || row.cause === null) return {};
+  const theirs = row.personId === senderId;
+  if (row.cause === "codespace-stopped" && theirs) return {};
+  return {
+    waits: row.cause,
+    ...(row.machine === null || !theirs ? {} : { waitsOn: row.machine }),
+  };
 }
 
 /** `session` went asleep at `at` on `runner`: its credential is refused until it runs again. In a transaction. */

@@ -25,14 +25,16 @@ interface Props {
 const { mod: m, repo, allRuns, file } = Astro.props;
 const now = Date.now();
 const whom = m.starts !== null && "agent" in m.starts ? m.starts.agent : "an agent";
-const on = m.failed?.on ?? null;
-/** What the run that failed was about, where that has a page. */
-const about =
+type On = NonNullable<Mod["failed"]>["on"];
+/** What a run was about, where that has a page. */
+const aboutOf = (on: On) =>
   on === null ? null
   : on.type === "issue" && /^\d+$/.test(on.id) ? { text: `#${on.id}`, href: issuePath(repo, on.id) }
   : on.type === "pull_request" ? { text: `#${on.id}`, href: pullPath(repo, on.id) }
   : on.type === "release" && on.id !== "" ? { text: on.id, href: releasePath(repo, on.id) }
   : null;
+const about = aboutOf(m.failed?.on ?? null);
+const left = aboutOf(m.stopped?.on ?? null);
 const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 ---
 <li class="mod" id={m.name}>
@@ -50,7 +52,7 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
     </div>
     {m.last !== null && m.last.trouble && m.last.why !== null && <p class="mod-why"><Icon name="alert" /> <span>Last time: {m.last.why}</span></p>}
     {m.failed !== null && <p class="mod-why"><Icon name="alert" /> <span>Failed <Time at={m.failed.at} />{about !== null && <> on <a href={about.href}>{about.text}</a></>}{m.failed.why !== null && `: ${m.failed.why.replace(/\.$/, "")}`}.{m.failed.wellSince && " Its runs since went well, or had nothing to do."}</span></p>}
-    {m.stopped !== null && <p class="mod-why"><Icon name="alert" /> <span>Stopped partway <Time at={m.stopped.at} />. It may have done some of its work, and githost won't run it again.</span></p>}
+    {m.stopped !== null && <p class="mod-why"><Icon name="alert" /> <span>Stopped partway <Time at={m.stopped.at} />{left !== null && <> on <a href={left.href}>{left.text}</a></>}. It may have done some of its work, and githost won't run it again.</span></p>}
     {m.wontStart !== null && <p class="mod-why"><Icon name="alert" /> <span>It won't start {whom}: {m.wontStart}</span></p>}
   </div>
   {m.next !== null && (

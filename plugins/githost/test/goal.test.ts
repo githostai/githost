@@ -7,6 +7,8 @@ import { describe, test } from "node:test";
 import {
   continueOrRest,
   GoalCheck,
+  Refused,
+  leftUnasked,
   type Hook,
   type Host,
   nextFire,
@@ -312,6 +314,94 @@ void describe("continue or rest", () => {
     githost(async () => answer("none", "idle"));
     await check.look(submit);
     assert.equal(prompts.length, 1);
+  });
+
+  void test("a turn that ends while githost can't be asked: asked about once it can be, and nudged once (githost#777)", async () => {
+    const { check, asked: calls, rested, githost } = setUp();
+    const prompts: string[] = [];
+    const submit = async (text: string) => void prompts.push(text);
+    const down = async (): Promise<unknown> => {
+      throw new Error("no answer in 10 seconds");
+    };
+    const turn = async (): Promise<void> => {
+      check.turn(true);
+      check.tool();
+      assert.equal(
+        await check.stopping({ background: false }, false),
+        undefined,
+      );
+      check.turn(false);
+    };
+    githost(down);
+    await turn();
+    // It answers a take, and not yet this: tried at the next.
+    await check.heard(submit);
+    assert.equal(prompts.length, 0);
+    githost(async () => answer());
+    // With a turn under way, that turn's end asks.
+    check.turn(true);
+    await check.heard(submit);
+    assert.equal(prompts.length, 0);
+    check.turn(false);
+    await check.heard(submit);
+    assert.equal(prompts.length, 1);
+    assert.match(prompts[0] ?? "", /\n> Index the field notes\n/);
+    // Each take after says nothing more, and the nudged turn's end is asked about as any is.
+    await turn();
+    const asks = calls.length;
+    await check.heard(submit);
+    assert.equal(calls.length, asks);
+    assert.equal(prompts.length, 1);
+    assert.equal(rested.at(-1)?.as, "idle");
+  });
+
+  void test("a session that slept before it could ask: its runner hears, and the next one asks (githost#777)", async () => {
+    const { check, githost } = setUp();
+    const said: boolean[] = [];
+    check.onUnasked = (unasked) => void said.push(unasked);
+    const prompts: string[] = [];
+    const submit = async (text: string) => void prompts.push(text);
+    githost(async () => {
+      throw new Error("no answer in 10 seconds");
+    });
+    await check.stopping({ background: false }, false);
+    await check.stopping({ background: false }, false);
+    assert.deepEqual(said, [true]);
+    const note = JSON.stringify({ since: null, goal_unasked: true });
+    assert.equal(leftUnasked(note), true);
+    assert.equal(leftUnasked('{"since":1}'), false);
+    assert.equal(leftUnasked(""), false);
+    // The woken session, a new process with what the note says.
+    const woken = setUp();
+    const then: boolean[] = [];
+    woken.check.onUnasked = (unasked) => void then.push(unasked);
+    woken.check.leftUnasked();
+    woken.githost(async () => answer());
+    await woken.check.heard(submit);
+    assert.equal(prompts.length, 1);
+    assert.deepEqual(then, [false]);
+  });
+
+  void test("a turn's end githost did answer, if only to refuse, isn't asked about again (githost#777)", async () => {
+    const { check, asked: calls, githost } = setUp();
+    const submit = async (): Promise<undefined> => {
+      throw new Error("nothing is to be said");
+    };
+    githost(async () => {
+      throw new Refused("turn_end: this session has ended", 410);
+    });
+    await check.stopping({ background: false }, false);
+    const asks = calls.length;
+    await check.heard(submit);
+    // Waiting on somebody, once asked: at rest, and not nudged.
+    githost(async () => {
+      throw new Error("cut off");
+    });
+    await check.stopping({ background: false }, false);
+    githost(async () => asked());
+    await check.heard(submit);
+    await check.heard(submit);
+    assert.equal(calls.length, asks + 2);
   });
 
   void test("the second look says whose answer never came; what each wait is goes back with the rest", async () => {

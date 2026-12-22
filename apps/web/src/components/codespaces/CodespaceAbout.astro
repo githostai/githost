@@ -17,14 +17,16 @@ interface Props {
   c: OwnCodespace;
   /** Under a heading that says how it stands, and why it couldn't start. */
   said?: boolean | undefined;
+  /** Its person just let the agents they stopped there go on, as in "scout goes on". */
+  wentOn?: string | undefined;
 }
-const { c, said = false } = Astro.props;
+const { c, said = false, wentOn } = Astro.props;
 ---
 {/* One on its way down is among those asleep, and their heading doesn't say that. */}
 <div class:list={["ca-in", { "ca-group": said }]}>
 <div class="ca" data-live-part={`about:${c.name}`} data-standing={c.standing} data-said={said && c.state !== "ShuttingDown" ? "" : undefined}>
   <p class="ca-title"><a href={ownCodespacePath(c.name)} class="ca-name">{c.displayName}</a> <span class="ca-said"><StateLabel kind="codespace" state={c.standing} size="sm" /></span></p>
-  <CodespaceFactsLine c={c} why={false} />
+  <CodespaceFactsLine c={c} why={false} wentOn={wentOn} />
   {c.why !== null && c.state === "Failed" && <p class="ca-why ca-said">{c.why}</p>}
 </div>
 </div>

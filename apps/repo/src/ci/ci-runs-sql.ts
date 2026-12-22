@@ -227,7 +227,10 @@ type RunRow = {
 
 const RUN_COLUMNS =
   "r.run_id AS runId, r.workflow_id AS workflowId, w.path AS workflowPath, w.name AS workflowName, " +
-  "w.state AS workflowState, r.run_number AS runNumber, r.attempt AS attempt, r.title AS title, r.event AS event, " +
+  "w.state AS workflowState, r.run_number AS runNumber, r.attempt AS attempt, " +
+  // The title of an issue deleted since isn't shown (githost#551).
+  "CASE WHEN r.issue IS NOT NULL AND EXISTS (SELECT 1 FROM issues_hidden h WHERE h.number = r.issue) " +
+  "THEN NULL ELSE r.title END AS title, r.event AS event, " +
   "r.head_oid AS headOid, r.head_branch AS headBranch, r.actor_id AS actorId, " +
   "r.actor_owner_id AS actorOwnerId, r.triggering_actor_id AS triggeringActorId, " +
   "r.triggering_actor_owner_id AS triggeringActorOwnerId, r.status AS status, " +
@@ -302,7 +305,11 @@ function fromRunRow(repoId: number, r: RunRow): Ci.RunVal {
             at: r.approvedAt,
           },
     noSecrets: r.noSecrets,
-    called: JSON.parse(r.called) as Ci.RunVal["called"],
+    called: (
+      JSON.parse(r.called) as (Omit<Ci.CalledFrom, "here"> & {
+        readonly here?: boolean;
+      })[]
+    ).map((c) => ({ ...c, here: c.here === true })),
     // A single run's read fills it (selectRun).
     dispatch: null,
     pulls: numbers(r.pulls),
@@ -316,6 +323,8 @@ function fromRunRow(repoId: number, r: RunRow): Ci.RunVal {
 interface RunInsert {
   readonly workflowId: number;
   readonly title: string | null;
+  /** The issue whose event started it, for one an issue or a comment did. */
+  readonly issue?: number | undefined;
   readonly event: string;
   readonly headOid: Repo.Oid;
   readonly headBranch: string | null;
@@ -359,6 +368,30 @@ function selectBy(sql: SqlStorage, repoId: number, runId: number): Events.By {
   return { act: row.act, foreign: row.fork === 1 || stranger };
 }
 
+/** Whether an issue started run `runId` and is deleted: its event isn't given to anything new. */
+function isIssueDeleted(sql: SqlStorage, runId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ci_runs r JOIN issues_hidden h ON h.number = r.issue WHERE r.run_id = ?",
+        runId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Issue `issue` is deleted for good: up to `limit` of the runs it started lose its title. How many did. */
+function forgetIssue(sql: SqlStorage, issue: number, limit: number): number {
+  return sql
+    .exec(
+      "UPDATE ci_runs SET title = NULL WHERE run_id IN (SELECT run_id FROM ci_runs WHERE issue = ? " +
+        "AND title IS NOT NULL LIMIT ?) RETURNING run_id",
+      issue,
+      limit,
+    )
+    .toArray().length;
+}
+
 /** A run, its suite, and its number: the workflow's next, past any a deleted run had. */
 function insertRun(
   sql: SqlStorage,
@@ -382,9 +415,9 @@ function insertRun(
     .exec<{ runId: number }>(
       "INSERT INTO ci_runs (workflow_id, run_number, title, event, head_oid, head_branch, actor_id, " +
         "actor_owner_id, triggering_actor_id, triggering_actor_owner_id, status, suite_id, pulls, created_at, " +
-        "updated_at, started_at, act, no_secrets) VALUES (?1, (SELECT MAX(w.deleted_number, " +
+        "updated_at, started_at, act, no_secrets, issue) VALUES (?1, (SELECT MAX(w.deleted_number, " +
         "COALESCE((SELECT MAX(run_number) FROM ci_runs WHERE workflow_id = ?1), 0)) + 1 " +
-        "FROM ci_workflows w WHERE w.workflow_id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?13, ?14, ?15) " +
+        "FROM ci_workflows w WHERE w.workflow_id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?13, ?14, ?15, ?16) " +
         "RETURNING run_id AS runId",
       run.workflowId,
       run.title,
@@ -401,6 +434,7 @@ function insertRun(
       now,
       run.act,
       run.noSecrets,
+      run.issue ?? null,
     )
     .one();
   sql.exec(
@@ -1061,14 +1095,39 @@ function setJobLog(
 
 /**
  * Job `jobId`, carried over by a re-run from job `from`, shows `from`'s stored log: the same key
- * (log_of, the job that stored it), size and times. A log `from` never stored stays none.
+ * (log_of, the job that stored it), size and times. A log `from` never stored stays none. Where `from`
+ * deployed goes with it.
  */
-function carryJobLog(sql: SqlStorage, jobId: number, from: number): void {
+function carryJob(sql: SqlStorage, jobId: number, from: number): void {
   sql.exec(
-    "UPDATE ci_checks SET (log_bytes, log_at, log_gone_at, log_of) = " +
-      "(SELECT log_bytes, log_at, log_gone_at, coalesce(log_of, check_id) FROM ci_checks WHERE check_id = ?) " +
+    "UPDATE ci_checks SET (log_bytes, log_at, log_gone_at, log_of, environment, environment_url, deployment_id) = " +
+      "(SELECT log_bytes, log_at, log_gone_at, coalesce(log_of, check_id), environment, environment_url, deployment_id FROM ci_checks WHERE check_id = ?) " +
       "WHERE check_id = ? AND kind = 'job'",
     from,
+    jobId,
+  );
+}
+
+/** Job `jobId` deploys to `environment`, which deployment `deploymentId` records, if one does. */
+function setEnvironment(
+  sql: SqlStorage,
+  jobId: number,
+  environment: string | null,
+  deploymentId: number | null,
+): void {
+  sql.exec(
+    "UPDATE ci_checks SET environment = ?, deployment_id = ? WHERE check_id = ? AND kind = 'job'",
+    environment,
+    deploymentId,
+    jobId,
+  );
+}
+
+/** Where job `jobId` deployed to. */
+function setEnvironmentUrl(sql: SqlStorage, jobId: number, url: string): void {
+  sql.exec(
+    "UPDATE ci_checks SET environment_url = ? WHERE check_id = ? AND kind = 'job'",
+    url,
     jobId,
   );
 }
@@ -1177,6 +1236,8 @@ function setApproved(
 }
 
 export {
+  forgetIssue,
+  isIssueDeleted,
   setCalled,
   putAsks,
   selectAct,
@@ -1184,12 +1245,14 @@ export {
   selectPeople,
   setApproved,
   setApprovers,
+  setEnvironment,
+  setEnvironmentUrl,
   selectApprovers,
   selectWaiting,
   selectRecent,
   RUN_WINDOW,
   setJobLog,
-  carryJobLog,
+  carryJob,
   MAX_JOBS_PAGE,
   registerWorkflow,
   selectWorkflow,

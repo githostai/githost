@@ -156,6 +156,10 @@ export function jobOf(c: Ci.CheckVal): CiJob {
     summary_bytes: c.summaryBytes,
     waits_for: c.waitsFor,
     ran_on: c.ranOn?.name ?? null,
+    environment:
+      c.environment === null
+        ? null
+        : { name: c.environment.name, url: c.environment.url },
     ended:
       c.status === "completed" && c.output.title !== null
         ? {
@@ -391,6 +395,16 @@ export async function runPage(
         : null,
   };
 }
+
+/** Whether a run has jobs that deploy, as far as a page of them says: its approvals are worth a read. */
+export const deploys = (run: CiRun, jobs: readonly CiJob[]): boolean =>
+  run.status === "waiting" ||
+  jobs.some(
+    (j) =>
+      j.environment !== null ||
+      j.waits_for?.for === "review" ||
+      j.waits_for?.for === "timer",
+  );
 
 /** The longest step summary a job's page draws; a longer one is a link to the whole. */
 const SUMMARY_DRAWN = 128 * 1024;

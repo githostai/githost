@@ -132,15 +132,7 @@ const agentBody = {
   name: "deployer",
   displayName: null,
   budget: null,
-  grant: {
-    scopes: { contents: "write" },
-    // An organization's agent names only its organization's repositories as it's made (githost#648), and these
-    // tests' are a person's: no list, since its roles decide where it works (githost#609).
-    repos: "all",
-    refs: null,
-    paths: null,
-    expiresAt: null,
-  },
+  given: { role: "write", repos: "all" },
 };
 
 beforeEach(async () => {
@@ -151,6 +143,36 @@ beforeEach(async () => {
 });
 
 describe("deleting an organization", () => {
+  it("is restored only where its maker has a place for it (githost#769)", async () => {
+    const owner = await signedIn("person");
+    const made = (id: number, login: string) =>
+      env.directory
+        .prepare(
+          "INSERT INTO accounts (id, login, login_lc, type, created_at, creator_id) VALUES (?, ?, ?, 'Organization', 0, ?)",
+        )
+        .bind(id, login, login, ACCOUNTS.person);
+    await env.directory.batch([
+      env.directory
+        .prepare("UPDATE accounts SET creator_id = ? WHERE id = ?")
+        .bind(ACCOUNTS.person, org),
+      ...Array.from({ length: 10 }, (_, i) =>
+        made(900 + i, "made-" + String(i)),
+      ),
+    ]);
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    const full = await call(org, owner, "DELETE", "/deletion");
+    expect(full.status).toBe(422);
+    expect(full.body).toMatchObject({ type: "too_many_organizations" });
+    expect(JSON.stringify(full.body)).toContain(
+      "you've made 10 organizations that still exist, and one person may have 10. Delete another you made",
+    );
+    // Still deleted, and still theirs to restore once there's a place.
+    await env.directory
+      .prepare("UPDATE accounts SET deleted_at = 1 WHERE id = 900")
+      .run();
+    expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(200);
+  });
+
   it("is an owner's, as themselves: never a fine-grained token, a member or anyone else", async () => {
     const refused = await call(
       org,

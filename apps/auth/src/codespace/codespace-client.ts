@@ -3,7 +3,6 @@ import type {
   RunnerCodespaceHeldMessage,
   RunnerCodespaceMessage,
 } from "@githost/lib/inbound";
-import type { OrgCodespaces } from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";
@@ -38,7 +37,7 @@ async function mayUseCodespaces(
   access: Client.AccountAccess,
   person: Account.Ref,
   repoId: number,
-): Promise<OrgCodespaces.Use> {
+): Promise<Codespace.Use> {
   const response = await Client.callAccount(
     access,
     person,
@@ -46,7 +45,7 @@ async function mayUseCodespaces(
     "/codespaces/use?repo=" + String(repoId),
     null,
   );
-  return response.json<OrgCodespaces.Use>();
+  return response.json<Codespace.Use>();
 }
 
 /**
@@ -248,6 +247,25 @@ async function actOnCodespaces(
 }
 
 /**
+ * `POST /codespaces/start` of locked ones, up to Codespace.MAX_AT_ONCE by name, once its person was shown that they
+ * are and said to start them: each is as it was before, up only if it was, with their agents let in only if they were.
+ */
+async function startLockedCodespaces(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  names: readonly string[],
+): Promise<readonly Codespace.Acted[]> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/start",
+    { json: { names, evenIfLocked: true, asBefore: true } },
+  );
+  return response.json<readonly Codespace.Acted[]>();
+}
+
+/**
  * `POST /codespaces/start`, letting what its person's Stop held in each go on. `act`'s "start" only brings them
  * up, so a page that opens one starts no agent.
  */
@@ -359,6 +377,24 @@ async function startSecretsOf(
   return start;
 }
 
+/** `POST /codespaces/agent-secrets`, on the engine's claim: what one agent's session there gets secrets by; null: none. */
+async function agentSecretsOf(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  codespace: string,
+  of: { readonly agentId: number; readonly session: string },
+): Promise<Codespace.AgentSecrets> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/agent-secrets",
+    { json: { codespace, ...of } },
+  );
+  const { start } = await response.json<{ start: Codespace.AgentSecrets }>();
+  return start;
+}
+
 /** `POST /codespaces/org-secrets`, on the engine's claim: keep that it's given these; whether they may be. */
 async function giveOrgSecrets(
   access: Client.AccountAccess,
@@ -440,7 +476,27 @@ async function heldIn(
   return response.json<Codespace.Held>();
 }
 
+/**
+ * `POST /codespaces/save` (S(auth, retired-work), acting for the retired agent): what saves its work from the
+ * person's codespace `codespace`; 404 when that isn't theirs, or nothing opens it now.
+ */
+async function saveCredential(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  body: { readonly codespace: string; readonly agent: string },
+): Promise<Codespace.SaveCredential> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/save",
+    { json: body },
+  );
+  return response.json<Codespace.SaveCredential>();
+}
+
 export {
+  saveCredential,
   actOnCodespaces as act,
   changeCodespace as change,
   codespaceCredential as credential,
@@ -455,10 +511,12 @@ export {
   mayUseCodespaces as mayUse,
   ownerStop,
   openedOn as opened,
+  agentSecretsOf as agentSecrets,
   startSecretsOf as startSecrets,
   giveOrgSecrets,
   relay,
   letCodespacesGo as letGo,
+  startLockedCodespaces as startLocked,
   standCodespaces as stand,
   toldOfCodespace as told,
   tunnel,

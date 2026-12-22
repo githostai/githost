@@ -187,6 +187,11 @@ interface AgentRepo {
 }
 
 interface AgentReposAnswer {
+  /**
+   * Its role on every repository of its home's, new ones included (its "all of" row, as withdrawal marks leave
+   * it): null for none, and for a person.
+   */
+  readonly every: Reach.Role | null;
   /** By repoId. */
   readonly repos: readonly AgentRepo[];
   /** The next page's `after`; null at the end. A page may be short, even empty, with more to follow. */
@@ -224,6 +229,26 @@ interface ActivityAnswer {
   readonly retainedSince: number;
 }
 
+/** `GET /views/writes`: most repositories it names, and most of an agent's own rows it looks at. */
+const WRITES_NAMED = 5;
+const WRITES_LOOKED = 100;
+/** Most repositories it's asked about at once (`among`). */
+const WRITES_AMONG = 200;
+
+/**
+ * `GET /views/writes`, to api as an agent starts (githost#755): where to ask whether it may write, as its home knows
+ * it. It can be a moment behind, so it never decides: each repository named is asked. One just given can be missed
+ * until the next start.
+ */
+interface Writes {
+  /** Those of the repositories asked about (`among`) that it writes in. */
+  readonly among: readonly number[];
+  /** The first repositories it writes in, by id, at most WRITES_NAMED. */
+  readonly first: readonly number[];
+  /** It writes in others too, or in all of its home's, however many those are today. */
+  readonly several: boolean;
+}
+
 /** `GET /views/public`: the repositories it answers, and how many the agent worked in it looks at, at most. */
 const PUBLIC_WORKED = 4;
 const PUBLIC_LOOKED = 200;
@@ -237,8 +262,17 @@ interface ViewsPublicWorked {
   readonly repoIds: readonly number[];
 }
 
-export { MAX_ACTIVITY_KINDS, MAX_RECEIVE_ITEMS, PUBLIC_LOOKED, PUBLIC_WORKED };
+export {
+  WRITES_AMONG,
+  WRITES_LOOKED,
+  WRITES_NAMED,
+  MAX_ACTIVITY_KINDS,
+  MAX_RECEIVE_ITEMS,
+  PUBLIC_LOOKED,
+  PUBLIC_WORKED,
+};
 export type {
+  Writes,
   ViewItem as Item,
   Reworded,
   ReceiveBody,

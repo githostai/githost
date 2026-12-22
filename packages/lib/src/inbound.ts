@@ -14,6 +14,8 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
+import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { machineUnpushedOf, type MachineUnpushed } from "./machine-unpushed.ts";
@@ -65,6 +67,9 @@ const MESSAGE_ID_MAX = 64;
 /** The most things one wake names beside `from`; it counts the rest (`count`). */
 const WAKE_ALSO = 4;
 
+/** The most of what others wrote that one wake says (`wrote`), newest first. */
+const WAKE_WROTE = 20;
+
 /**
  * One thing that woke an agent, as its page names and links it: whose it was (one of the wake's authors),
  * and where. A comment, review or line comment they wrote on an issue or pull request; their
@@ -99,6 +104,16 @@ interface InboundWakeAsked {
 }
 
 /**
+ * The last someone wrote to an agent, or did where it takes part, in one conversation: whose, when, and
+ * where. `on` null: a message to it.
+ */
+interface InboundWakeWrote {
+  readonly by: number;
+  readonly at: number;
+  readonly on: { readonly repoId: number; readonly number: number } | null;
+}
+
+/**
  * Something addressed to an agent waits and nothing is taking it. Whoever caused it, the agent's own
  * Account says whether that wakes a session: its state, its budget and its owner's Claude limit.
  */
@@ -124,6 +139,11 @@ interface InboundWakeMessage {
    * starts it again once its session was canceled. Absent when none of it is.
    */
   readonly asked?: InboundWakeAsked | undefined;
+  /**
+   * What each of them wrote last, in each conversation that waits, newest first, at most WAKE_WROTE: an
+   * agent that said it can't go on without someone's answer has it. Absent when nobody wrote.
+   */
+  readonly wrote?: readonly InboundWakeWrote[] | undefined;
   /** Why it's waiting ("message", "mention", …). */
   readonly reasons: readonly string[];
   /**
@@ -151,6 +171,14 @@ interface InboundGoneMessage {
   readonly at: number;
 }
 
+/** It was woken for what waits as many times as the Inbox tries, and nothing has listened since. */
+interface InboundGaveUpMessage {
+  readonly kind: "gave-up";
+  readonly agentId: number;
+  /** The Inbox's clock when it gave up. */
+  readonly at: number;
+}
+
 /** Lines only people and agents outside asked for wait: the Inbox lets them in if a budget covers it. */
 interface InboundCoverMessage {
   readonly kind: "cover";
@@ -162,6 +190,7 @@ type InboundWakeQueueMessage =
   | InboundWakeMessage
   | InboundTookMessage
   | InboundGoneMessage
+  | InboundGaveUpMessage
   | InboundCoverMessage;
 
 /** A session's states, as the runner reports them. */
@@ -198,6 +227,17 @@ interface InboundKeptWork {
 }
 
 /**
+ * What became of a retired agent's work in the codespace it ran in: all of it is on githost (`saved`); some is still
+ * only there, to try again (`later`), or that githost can't take, whose clone is of another host or not its person's to
+ * push to (`left`); its folder wasn't there (`none`); or the codespace was deleted first (`gone`).
+ */
+const RETIRED_WORK = ["saved", "later", "left", "none", "gone"] as const;
+type InboundRetiredWork = (typeof RETIRED_WORK)[number];
+
+const retiredWorkOf = (v: unknown): InboundRetiredWork | undefined =>
+  RETIRED_WORK.find((w) => w === v);
+
+/**
  * A runner moved an agent's session. `seq` is the RunnerQueue's outbox seq for this session's moves:
  * Account applies a move only when its seq is past the last one it applied for that session, so a
  * move that arrives after a newer one changes nothing.
@@ -228,6 +268,8 @@ interface InboundSessionMovedMessage {
    * Absent from a RunnerQueue older than it.
    */
   readonly remoteControlLink?: RemoteControlLink | null | undefined;
+  /** The question Claude Code has open in it as of the move; null for none. Absent from a RunnerQueue older than it. */
+  readonly asking?: SessionAsking | null | undefined;
   /**
    * What its newest answer really ran on, as of the move; null until a turn said. Absent from a
    * RunnerQueue older than it.
@@ -258,6 +300,12 @@ interface InboundSessionMovedMessage {
    * as it does a stop asked of the agent. Absent for any other move.
    */
   readonly by?: number | undefined;
+  /**
+   * A retire's answer in a person's codespace: what became of the agent's work there (RetiredWork). It's said of a
+   * session that had ended already, too. Absent for any other move. Any short word passes here, as `cause` does: one
+   * the reader doesn't have yet is read as none (retiredWorkOf).
+   */
+  readonly work?: string | undefined;
 }
 
 /**
@@ -319,8 +367,11 @@ interface InboundRunnerCodespaceMessage {
   readonly unpushed?: MachineUnpushed | null | undefined;
   /** It just stopped with nobody asking: said once. */
   readonly crash?: MachineCrash | undefined;
-  /** Why Claude Code's sandbox can't start there, in the sandbox's own words; null: it started, or nothing said. */
-  readonly sandbox: string | null;
+  /**
+   * Always null, and read by nobody: repo deploys before auth, and an auth from before program#474 dropped it
+   * refuses a message without it. Goes once githost.ai runs an auth that doesn't ask.
+   */
+  readonly sandbox: null;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
   readonly standing: { readonly on: boolean; readonly choice: number };
   readonly at: number;
@@ -380,8 +431,12 @@ interface InboundRunnerSaidMessage {
   readonly claudeSignedIn: boolean | null;
   /** What stands on it, a sentence each. */
   readonly conditions: readonly string[];
+  /** What stops every agent from starting there; null: nothing it knows of, or it hasn't said. */
+  readonly cannotStart: CannotStart | null;
   /** How many sessions it runs at once, as its own config file says. */
   readonly capacity: number;
+  /** How many of its places are taken: agents running there, and those starting or waking. Those asleep take none. At most its capacity. */
+  readonly taken: number;
   /** When it was told, ms: an older word than the one kept changes nothing. */
   readonly at: number;
 }
@@ -418,8 +473,22 @@ interface InboundClaudeSavedMessage {
 }
 
 /**
+ * A repository an agent has a role on was deleted, or restored (repo's repo-stands-actor.ts, githost#628). The
+ * agent's Account decides whether that ends its session, or brings back the one it ended.
+ */
+interface InboundRepoStandsMessage {
+  readonly kind: "repo/stands";
+  readonly agentId: number;
+  /** `name` as owner/name. */
+  readonly repo: { readonly id: number; readonly name: string };
+  readonly deleted: boolean;
+  /** When, by the repository's clock, ms: the latest word wins, whichever arrives first. */
+  readonly at: number;
+}
+
+/**
  * A start waits on its runner's person (program#474; RunnerQueue's held/): in their codespace, while
- * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
+ * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on a computer of theirs or their organization's while it's offline. Or it no longer does (`ask` null). The agent's
  * Account records it as an ask of that person (session's setMachineAsk), so every list says what the
  * start needs from them. Told again only when it changes.
  */
@@ -432,10 +501,11 @@ interface InboundRunnerHeldMessage {
 
 /** What a held start asks of its runner's person: session.ts's MachineAsk, as the queue tells it. */
 interface InboundRunnerHeldAsk {
-  /** The person, by account id. */
+  /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  readonly reason: "runner" | "sign-in" | "offline" | "stopped";
+  /** Of a codespace the first two and `stopped`; of a computer the rest. */
+  readonly reason: "runner" | "sign-in" | "offline" | "stopped" | CannotStart;
   /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when this start has been held on them. */
@@ -579,10 +649,30 @@ function isWakeAsked(v: unknown): v is InboundWakeAsked {
   return isRecord(v) && isId(v["by"]) && isTime(v["at"]);
 }
 
+/** Is `v` what others wrote, as a wake says it (`wrote`)? */
+const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
+  Array.isArray(v) &&
+  v.length <= WAKE_WROTE &&
+  v.every(
+    (w) =>
+      isRecord(w) &&
+      isAuthor(w["by"]) &&
+      isTime(w["at"]) &&
+      (w["on"] === null ||
+        (isRecord(w["on"]) &&
+          isId(w["on"]["repoId"]) &&
+          isId(w["on"]["number"]))),
+  );
+
 /** Is `v` a message auth's `githost-wake` consumer accepts? Fields it doesn't name are let by. */
 function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
-  if (v["kind"] === "took" || v["kind"] === "gone" || v["kind"] === "cover")
+  if (
+    v["kind"] === "took" ||
+    v["kind"] === "gone" ||
+    v["kind"] === "gave-up" ||
+    v["kind"] === "cover"
+  )
     return true;
   return (
     v["kind"] === "wake" &&
@@ -593,6 +683,7 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
     (v["also"] === undefined || isWakeAlso(v["also"])) &&
     (v["count"] === undefined || isId(v["count"])) &&
     (v["asked"] === undefined || isWakeAsked(v["asked"])) &&
+    (v["wrote"] === undefined || isWakeWrote(v["wrote"])) &&
     (v["newest"] === undefined || isTime(v["newest"])) &&
     isStrings(v["reasons"])
   );
@@ -861,7 +952,6 @@ function isRunnerCodespaceMessage(
       v["unpushed"] === null ||
       machineUnpushedOf(v["unpushed"]) !== undefined) &&
     (v["crash"] === undefined || machineCrashOf(v["crash"]) !== undefined) &&
-    (v["sandbox"] === null || typeof v["sandbox"] === "string") &&
     isRecord(v["standing"]) &&
     typeof v["standing"]["on"] === "boolean" &&
     isBytes(v["standing"]["choice"]) &&
@@ -905,7 +995,9 @@ function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
       typeof v["claudeSignedIn"] === "boolean") &&
     Array.isArray(v["conditions"]) &&
     v["conditions"].every((c) => typeof c === "string") &&
+    (v["cannotStart"] === null || cannotStartOf(v["cannotStart"]) !== null) &&
     isId(v["capacity"]) &&
+    isBytes(v["taken"]) &&
     isBytes(v["at"])
   );
 }
@@ -964,6 +1056,20 @@ function isClaudeSavedMessage(v: unknown): v is InboundClaudeSavedMessage {
   );
 }
 
+/** Is `v` a repository's deletion or restore, told to an agent, which auth's `githost-session-moved` consumer accepts too? */
+function isRepoStandsMessage(v: unknown): v is InboundRepoStandsMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "repo/stands" &&
+    isId(v["agentId"]) &&
+    isRecord(v["repo"]) &&
+    isId(v["repo"]["id"]) &&
+    typeof v["repo"]["name"] === "string" &&
+    typeof v["deleted"] === "boolean" &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a held start's ask, or its end, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
   if (
@@ -983,7 +1089,8 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
     isRecord(runner) &&
     typeof runner["name"] === "string" &&
     typeof runner["displayName"] === "string" &&
-    ((ask["on"] === "computer" && reason === "offline") ||
+    ((ask["on"] === "computer" &&
+      (reason === "offline" || cannotStartOf(reason) !== null)) ||
       (ask["on"] === "codespace" &&
         (reason === "runner" || reason === "sign-in" || reason === "stopped")))
   );
@@ -1035,6 +1142,9 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
     (v["remoteControlLink"] === undefined ||
       v["remoteControlLink"] === null ||
       remoteControlLinkOf(v["remoteControlLink"]) !== undefined) &&
+    (v["asking"] === undefined ||
+      v["asking"] === null ||
+      sessionAskingOf(v["asking"]) !== undefined) &&
     (v["ran"] === undefined ||
       v["ran"] === null ||
       ranOnOf(v["ran"]) !== undefined) &&
@@ -1048,7 +1158,9 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
       (typeof v["cut"] === "string" &&
         v["cut"] !== "" &&
         v["cut"].length <= INCIDENT_MAX)) &&
-    (v["by"] === undefined || isId(v["by"]))
+    (v["by"] === undefined || isId(v["by"])) &&
+    (v["work"] === undefined ||
+      (typeof v["work"] === "string" && v["work"].length <= MAX_CAUSE))
   );
 }
 
@@ -1093,6 +1205,7 @@ export type {
   InboundCredentialLeakedMessage as CredentialLeakedMessage,
   InboundWakeAsked as WakeAsked,
   InboundWakeFrom as WakeFrom,
+  InboundWakeWrote as WakeWrote,
   InboundWakeMessage as WakeMessage,
   InboundGoneMessage as GoneMessage,
   InboundTookMessage as TookMessage,
@@ -1100,6 +1213,7 @@ export type {
   InboundWakeQueueMessage as WakeQueueMessage,
   InboundSessionState as SessionState,
   InboundKeptWork as KeptWork,
+  InboundRetiredWork as RetiredWork,
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
@@ -1110,6 +1224,7 @@ export type {
   InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundClaudeSavedMessage as ClaudeSavedMessage,
+  InboundRepoStandsMessage as RepoStandsMessage,
   InboundRunnerHeldMessage as RunnerHeldMessage,
   InboundRunnerHeldAsk as RunnerHeldAsk,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
@@ -1142,11 +1257,13 @@ export {
   USAGE_METRICS,
   WAKE_AUTHORS,
   WAKE_ALSO,
+  WAKE_WROTE,
   SESSION_STATES,
   isAuthor,
   isWakeAsked,
   isWakeFrom,
   isWakeAlso,
+  isWakeWrote,
   isWakeQueueMessage,
   isRunnerDiskMessage,
   isRunnerMachineMessage,
@@ -1157,9 +1274,11 @@ export {
   isRunnerSaidMessage,
   isRunnerBackMessage,
   isClaudeSavedMessage,
+  isRepoStandsMessage,
   isRunnerHeldMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
+  retiredWorkOf,
   isMemberLeftMessage,
   isUsageNoticeMessage,
   isModStartMessage,

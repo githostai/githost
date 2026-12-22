@@ -1,7 +1,8 @@
 // A walk, not a test: a codespace of one's own (program#474), made and run by githost. rhea makes one through
 // GitHub's Codespaces API, starts an agent there before anything else, signs in to Claude in it (a made-up
 // sign-in answered by a made-up model), and types githost-runner. The agent put there earlier waits, then runs
-// on that sign-in with nothing more typed. It rests, a message wakes it, and Ctrl-C puts it to sleep.
+// on that sign-in with nothing more typed. It rests, a message wakes it, and Ctrl-C puts it to sleep. Then rhea
+// stops the codespace in the middle of the agent's turn: opening it starts nothing, and writing to the agent does.
 //
 //   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:main . &&
 //     node tests/system/walk-codespace-of-ones-own.ts
@@ -298,10 +299,7 @@ try {
   // An agent put there before anyone signed in, or said agents may work there, waits.
   const started = await tool(token, "start_agent", {
     agent: AGENT,
-    grant: {
-      permissions: { contents: "read" },
-      repositories: [`${PERSON}/${REPO}`],
-    },
+    new: { repositories: [`${PERSON}/${REPO}`], role: "read" },
     message: "RUN echo hello from $(hostname) > hello.txt; ls -la",
     runner: name,
   });
@@ -705,6 +703,97 @@ try {
     beforeKill[0]?.includes("You were given this") === true
       ? "lost with the machine, and given again"
       : "still in the conversation",
+  );
+
+  // Its person stops it in the middle of the agent's turn, with a commit of their own never pushed.
+  await tool(token, "send", {
+    to: [agent],
+    text: "RUN sleep 45; echo cut off",
+  });
+  await until(
+    "the turn to stop under way",
+    () =>
+      Promise.resolve(
+        standIn.answers.some(
+          (a) => "command" in a && a.command.includes("cut off"),
+        )
+          ? true
+          : undefined,
+      ),
+    300,
+  );
+  const clone = inside(
+    `find / -xdev -type d -name .git -path '*/${REPO}/.git' -not -path '*/agents/*' 2>/dev/null | head -1 | xargs -r dirname`,
+  );
+  note("its person's own clone", clone);
+  inside(
+    `cd '${clone}' && git -c user.name=${PERSON} -c user.email=${PERSON}@example.test commit -q --allow-empty -m 'Never pushed'`,
+    "agent",
+  );
+  await api("POST", `${at}/stop`, token);
+  const down = await until(
+    "the codespace stopped in the middle of a turn",
+    async () => {
+      const r = await api("GET", at, token);
+      return field(r, "state") === "Shutdown" ? r : undefined;
+    },
+    300,
+  );
+  check(
+    "stopped, it says what was never pushed",
+    field(down, "git_status", "ahead") === 1,
+    field(down, "git_status"),
+  );
+
+  // Opening it isn't starting its agents.
+  const acted = (): number =>
+    standIn.answers.filter((a) => "command" in a).length;
+  const calls = standIn.answers.length;
+  await api("POST", `${at}/start`, token);
+  container = await until(
+    "a container for it opened again",
+    () => Promise.resolve(ours().find((id) => !made.includes(id))),
+    300,
+  );
+  made.push(container);
+  toModel();
+  await until(
+    "the codespace open again",
+    async () =>
+      field(await api("GET", at, token), "state") === "Available"
+        ? true
+        : undefined,
+    300,
+  );
+  await new Promise((r) => setTimeout(r, 30_000));
+  const waits = field(
+    await tool(token, "agent", { agent }),
+    "structuredContent",
+    "held",
+  );
+  check(
+    "30 s after its person opened it, its agent has done nothing, and says it waits because they stopped it",
+    standIn.answers.length === calls && field(waits, "reason") === "stopped",
+    [standIn.answers.length - calls, waits, field(await first(), "state")],
+  );
+
+  // Writing to it is. It may be given the message it was cut off from first, so any command is it going on.
+  const doing = acted();
+  await tool(token, "send", { to: [agent], text: "RUN echo let go on" });
+  const letGo = Date.now();
+  await until(
+    "the agent goes on once its person writes to it",
+    () => Promise.resolve(acted() > doing ? true : undefined),
+    300,
+  );
+  check(
+    `its person's message let it go on, ${String(Date.now() - letGo)} ms on, and nothing holds it now`,
+    field(
+      await tool(token, "agent", { agent }),
+      "structuredContent",
+      "held",
+    ) === null,
+    field(await first(), "state"),
   );
 } catch (e) {
   failed = true;

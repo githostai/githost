@@ -36,7 +36,7 @@ interface Props {
   /** Who's reading, so their own notes read "You". */
   viewer: string;
   /** Where each of its sessions ran, by id, where the page knows; "its machine" otherwise. */
-  places?: Readonly<Record<string, "computer" | "codespace" | null>>;
+  places?: Readonly<Record<string, Ending.Place | null>>;
   /** A note it hasn't read yet, in the "On" card's words (agent-state.ts notHeard). */
   notHeard?: string;
 }
@@ -66,7 +66,8 @@ const whyOf = (e: Session): string | undefined =>
 /**
  * A change of one of its sessions as a sentence about the agent, with its mark. A stop someone chose
  * is a plain fact, as quiet as a start; attention for what nobody chose (its budget, a start or wake
- * that didn't happen, a lost computer), red only for a fault in its work.
+ * that didn't happen, a lost computer), red only for a fault in its work. It says what happened, never what
+ * would wake it: that's its header's, from how it stands now.
  */
 const line = (e: Session): Line => {
   if (e.state !== "none" && e.state !== "asleep")
@@ -81,13 +82,18 @@ const line = (e: Session): Line => {
         return { icon: "alert", words: `Its ${placeOf(e) ?? "computer"} wouldn't wake it`, tone: "attention" };
       case "turn-refused":
         return { icon: "alert", words: "A turn failed, so its session can't go on", tone: "danger" };
+      // Nothing it did failed: it goes on when its computer is back, or somewhere else (githost#237).
+      case "machine-lost":
+        return { icon: "stop", words: `Asleep: its ${placeOf(e) ?? "computer"} went offline`, tone: "attention" };
       default:
-        return { icon: "alert", words: "Asleep, and not woken by itself", tone: "attention", why: whyOf(e) };
+        return { icon: "alert", words: "Went to sleep", tone: "attention", why: whyOf(e) };
     }
   // Its session ended, which isn't stopping the agent: the header says "Session ended" too.
   switch (e.cause) {
     case "stopped":
       return { icon: "x-circle", words: "Session ended", tone: "quiet" };
+    case "repo-deleted":
+      return { icon: "stop", words: "Its session ended: its repository was deleted", tone: "quiet" };
     case null:
     case "ended":
     case "closed":
@@ -105,7 +111,7 @@ const line = (e: Session): Line => {
     case "revoked":
       return { icon: "x-circle", words: "Revoked", tone: "quiet" };
     case "moved":
-      return { icon: "history", words: "Went on in another window", tone: "quiet" };
+      return { icon: "history", words: "Went on somewhere else", tone: "quiet" };
     default:
       return e.first
         ? { icon: "alert", words: "Its session couldn't start", tone: "attention", why: whyOf(e) }

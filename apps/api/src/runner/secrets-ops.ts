@@ -6,7 +6,10 @@
 // at the agent's owner (POST /runner/start-secrets, which reads the agent: 1), never from the engine or the
 // container. Then R from the directory (1), and R's Repo (1): R counts only if the agent may write it as it
 // stands. Then the keys objects of P (user secrets), of R's owner when it's an organization, and of R (1
-// each), on api's own `codespaces-start` claim for the agent. At most 6.
+// each), on api's own `codespaces-start` claim for the agent. At most 6, and 26 for what the goal doesn't settle.
+//
+// An agent whose goal names no repository it may write in still has what was chosen for it (secrets-reach.ts,
+// githost#755), and is told by name what it doesn't.
 //
 // A person's own codespace (githost/program#474) gets their Codespaces secrets the same way, as its terminals are
 // theirs: whichever of their agents a secret is for, and its repository's and organization's where they may write
@@ -15,12 +18,17 @@
 // names Claude Code signs in with are left out: it would use one in place of the sign-in its person makes there,
 // and a codespace's agents work on that sign-in.
 //
+// An agent working in one has its own secrets, as in its own container (forAgent): auth says whose it is and what
+// its session is at (POST /codespaces/agent-secrets, 1), and the rest is the container start's. What it can't use
+// there is named in `left`, so githostd tells it: a held-back one, whose stand-in the key door would take from
+// anyone in that codespace, and a repository's or an organization's of an owner other than the codespace's
+// repository's: who may write to theirs is that owner's choice, and whose setup runs beside their secret would not
+// be. The person's own repositories' go to any codespace of theirs. With the runner's own word (1) and
+// the session's agent (1): at most 9, and the same 26.
+//
 // GitHub's precedence: a repository's secret over an organization's over a user's, each name once. A secret
 // with "where it may go" carries no box: its value goes only through the key door, never in the environment.
 // Each box is answered with the scope it's sealed for, which the engine names when it opens it.
-//
-// Assumed for cs-1: whether R is private isn't read (the directory doesn't keep it), so an organization's
-// "private" secrets don't apply. That fails toward fewer secrets, never more.
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as RunnerClient from "@githost/auth/runner-client";
 import type * as Runner from "@githost/auth/runner";
@@ -35,6 +43,7 @@ import * as CodespacesClient from "@githost/repo/codespaces-client";
 import * as CodespacesRepo from "@githost/repo/codespaces-repo-client";
 import type * as KeyPlace from "@githost/lib/key-place";
 import { STANDARD_NAMES } from "@githost/lib/secret-names";
+import * as SecretsReach from "./secrets-reach.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
 
@@ -62,8 +71,25 @@ interface StartSecret {
 interface StartSecretsAnswer {
   readonly secrets: readonly StartSecret[];
   readonly more: boolean;
+  /** What an agent is told it isn't given; none for a person's own codespace. */
+  readonly left: readonly LeftSecret[];
   /** Its Remote Control is on, as auth read it at the agent: the engine leaves Anthropic's two names out. */
   readonly remoteControl: boolean;
+}
+
+/** A secret an agent isn't given, and why: at any start (secrets-reach.ts), or in a person's codespace. */
+type LeftSecret =
+  | SecretsReach.Left
+  | {
+      readonly name: string;
+      readonly why: "held-back" | "other-owner";
+    };
+
+/** One agent's session in a person's own codespace, as the codespace's queue has it. */
+interface AgentThere {
+  readonly codespace: string;
+  readonly agentId: number;
+  readonly session: string;
 }
 
 interface SecretsCall {
@@ -116,6 +142,13 @@ interface Resolved {
   readonly remoteControl: boolean;
   readonly keys: CodespacesClient.Access;
   readonly query: Codespaces.StartQuery;
+  /** Other repositories its person's own secrets may be chosen for: theirs alone (queryAt). */
+  readonly alsoIn: readonly number[];
+  /** Whose secrets go with the start: its goal's repository, or the one it may write in when there's just one. */
+  readonly repo: DirectoryRepo | undefined;
+  /** What secrets-reach.ts found that it isn't given. */
+  readonly left: readonly SecretsReach.Left[];
+  readonly elsewhere: readonly SecretsReach.Elsewhere[];
   /** Nearest first: the repository's, its organization's, the person's. */
   readonly scopes: readonly { level: Level; scope: Codespaces.Scope }[];
 }
@@ -160,6 +193,14 @@ async function forWhom(call: SecretsCall): Promise<For | undefined> {
     call.access,
     call.ref,
   );
+  return await agentsStart(call, start);
+}
+
+/** What an agent's start is resolved from, as auth says of it: the directory (1) for its goal's repository. */
+async function agentsStart(
+  call: SecretsCall,
+  start: Runner.StartSecrets,
+): Promise<For> {
   const [owner, name, ...rest] = (start.repo ?? "").split("/");
   const named =
     owner !== undefined && name !== undefined && rest.length === 0
@@ -177,11 +218,31 @@ async function forWhom(call: SecretsCall): Promise<For | undefined> {
   };
 }
 
-/** forWhom (2), R's Repo (1): which levels apply to this start, and on what claim; undefined: none. */
-async function resolve(call: SecretsCall): Promise<Resolved | undefined> {
-  const { env } = call;
+/** forWhom (2), then resolveFor; undefined: this start gets none. */
+async function resolve(
+  call: SecretsCall,
+  use?: Use,
+): Promise<Resolved | undefined> {
   const start = await forWhom(call);
-  if (start === undefined) return undefined;
+  return start === undefined ? undefined : await resolveFor(call, start, use);
+}
+
+/** The one held-back secret the key door asks about: its level (scopeName) and its name. */
+interface Use {
+  readonly scope: string;
+  readonly name: string;
+}
+
+/**
+ * Which levels apply to a start, and on what claim: R's Repo (1), then for an agent what its goal's repository
+ * doesn't settle (secrets-reach.ts, at most 26; for one use, at most 16).
+ */
+async function resolveFor(
+  call: SecretsCall,
+  start: For,
+  use?: Use,
+): Promise<Resolved> {
+  const { env } = call;
   const named = start.repo;
   const token = await serviceClaim(
     env.SERVICE_KEYS,
@@ -196,20 +257,44 @@ async function resolve(call: SecretsCall): Promise<Resolved | undefined> {
   const keys: CodespacesClient.Access = { KeysDomain: env.KeysDomain, token };
   // A goal can name any repository. Its secrets, and its organization's, go only to an agent that may write
   // it as it stands, as GitHub gives them only to codespaces of those with write access.
-  const repo =
-    named !== undefined &&
-    (
-      await CodespacesRepo.mayWrite(
-        { RepoDomain: env.RepoDomain, token },
-        named.id,
-        { ownerId: start.ownerId, chain: start.chain },
-      )
-    ).may
-      ? named
-      : undefined;
+  const write =
+    named === undefined
+      ? undefined
+      : await CodespacesRepo.mayWrite(
+          { RepoDomain: env.RepoDomain, token },
+          named.id,
+          { ownerId: start.ownerId, chain: start.chain },
+        );
+  const goal = write?.may === true ? named : undefined;
+  const { agentId } = start.whose;
+  const persons = Codespaces.scopeName({
+    kind: "account",
+    accountId: start.personId,
+  });
+  // The person themself has every one for the repository, and a goal's repository settles its own level's.
+  const reach =
+    typeof agentId !== "number" ||
+    start.ownerId === null ||
+    (goal !== undefined && use !== undefined && use.scope !== persons)
+      ? SecretsReach.NONE
+      : await SecretsReach.of(
+          { env, directory: call.directory, token },
+          {
+            agentId,
+            homeId: start.ownerId,
+            chain: start.chain,
+            personId: start.personId,
+          },
+          goal,
+          use?.name ?? null,
+        );
+  const repo = goal ?? reach.only?.repo;
   const query: Codespaces.StartQuery = {
     repoId: repo?.id ?? null,
-    private: false,
+    private:
+      goal === undefined
+        ? reach.only?.private === true
+        : write?.may === true && write.private,
     ...start.whose,
   };
   const scopes: { level: Level; scope: Codespaces.Scope }[] = [];
@@ -229,29 +314,106 @@ async function resolve(call: SecretsCall): Promise<Resolved | undefined> {
     level: "user",
     scope: { kind: "account", accountId: start.personId },
   });
-  return { remoteControl: start.remoteControl, keys, query, scopes };
+  return {
+    remoteControl: start.remoteControl,
+    keys,
+    query,
+    alsoIn: reach.alsoIn,
+    scopes,
+    repo,
+    left: reach.left,
+    elsewhere: reach.elsewhere,
+  };
+}
+
+/**
+ * What a level is asked. Only the person's hears of the other repositories: an organization's secret chosen for one of
+ * those isn't for work in this one.
+ */
+const queryAt = (resolved: Resolved, level: Level): Codespaces.StartQuery =>
+  level === "user" && resolved.alsoIn.length > 0
+    ? { ...resolved.query, alsoIn: resolved.alsoIn }
+    : resolved.query;
+
+/** Each level's keys object (1 each, at most 3), and what they give between them. */
+async function askLevels(resolved: Resolved): Promise<StartSecret[]> {
+  const { keys, scopes } = resolved;
+  return merged(
+    await Promise.all(
+      scopes.map(async ({ level, scope }) => ({
+        level,
+        scope,
+        answer: await CodespacesClient.forStart(
+          keys,
+          scope,
+          queryAt(resolved, level),
+        ),
+      })),
+    ),
+  );
 }
 
 async function startSecrets(call: SecretsCall): Promise<StartSecretsAnswer> {
   const resolved = await resolve(call);
   if (resolved === undefined)
-    return { secrets: [], more: false, remoteControl: false };
-  const { remoteControl, keys, query, scopes } = resolved;
-  const answers = await Promise.all(
-    scopes.map(async ({ level, scope }) => ({
-      level,
-      scope,
-      answer: await CodespacesClient.forStart(keys, scope, query),
-    })),
-  );
-  const secrets = merged(answers);
+    return { secrets: [], left: [], more: false, remoteControl: false };
+  const { remoteControl } = resolved;
+  const secrets = await askLevels(resolved);
   return {
     secrets:
       call.codespace === null
         ? secrets
         : await forCodespace(call, call.codespace, secrets),
+    left: [
+      ...resolved.left,
+      ...resolved.elsewhere.map(SecretsReach.withGoalThere),
+    ],
     more: false,
     remoteControl,
+  };
+}
+
+/**
+ * What an agent's session in a person's own codespace is given: auth (1), the directory (1), the repository's Repo
+ * (1), its levels (at most 3), and auth again to keep which are the organization's (1). undefined: none is for that
+ * session there, because it isn't the agent's live one or its person may not be in the codespace now.
+ */
+async function forAgent(
+  call: SecretsCall,
+  agent: AgentThere,
+): Promise<StartSecretsAnswer | undefined> {
+  const start = await CodespaceClient.agentSecrets(
+    call.access,
+    call.ref,
+    agent.codespace,
+    agent,
+  );
+  if (start === null) return undefined;
+  const of = await agentsStart(call, start);
+  const resolved = await resolveFor(call, of);
+  const mayGive = (owner: number | undefined): boolean =>
+    owner === start.personId || owner === start.repoOwnerId;
+  const theirsToGive = mayGive(resolved.repo?.ownerId);
+  const usable: StartSecret[] = [];
+  // A goal there would bring only what may be used here.
+  const left: LeftSecret[] = [
+    ...resolved.left,
+    ...resolved.elsewhere
+      .filter((e) => !e.heldBack && mayGive(e.ownerId))
+      .map(SecretsReach.withGoalThere),
+  ].filter((l) => !STANDARD_NAMES.has(l.name));
+  for (const s of await askLevels(resolved)) {
+    if (STANDARD_NAMES.has(s.name)) continue;
+    if (s.level !== "user" && !theirsToGive)
+      left.push({ name: s.name, why: "other-owner" });
+    else if (s.standIn !== null) left.push({ name: s.name, why: "held-back" });
+    else usable.push(s);
+  }
+  return {
+    secrets: await forCodespace(call, agent.codespace, usable),
+    left,
+    more: false,
+    remoteControl: resolved.remoteControl,
   };
 }
 
@@ -295,7 +457,7 @@ async function useSecret(
   const [, scopeName, name] = m ?? [];
   if (scopeName === undefined || name === undefined)
     return { may: false, message: "no such held-back secret" };
-  const resolved = await resolve(call);
+  const resolved = await resolve(call, { scope: scopeName, name });
   const level = resolved?.scopes.find(
     (l) => Codespaces.scopeName(l.scope) === scopeName,
   );
@@ -304,13 +466,13 @@ async function useSecret(
       may: false,
       message:
         name +
-        " isn't given to this machine any more: whoever works here no longer writes the repository it's kept for",
+        " isn't given to this machine anymore: whoever works here no longer writes the repository it's kept for",
     };
   return await CodespacesClient.useFor(resolved.keys, level.scope, {
-    ...resolved.query,
+    ...queryAt(resolved, level.level),
     name,
   });
 }
 
-export type { StartSecret, StartSecretsAnswer, UseQuestion };
-export { startSecrets, useSecret };
+export type { AgentThere, StartSecret, StartSecretsAnswer, UseQuestion };
+export { forAgent, startSecrets, useSecret };

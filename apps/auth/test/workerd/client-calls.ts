@@ -4,6 +4,7 @@
 
 import type * as Account from "../../src/account/account.ts";
 import * as AccountClient from "../../src/account/account-client.ts";
+import type { Given } from "@githost/lib/agent-roles";
 import type * as Agents from "../../src/agents/agents.ts";
 import type * as Inbound from "@githost/lib/inbound";
 import * as AgentsClient from "../../src/agents/agents-client.ts";
@@ -41,6 +42,7 @@ import * as ServiceClient from "../../src/service/service-client.ts";
 import type * as Session from "../../src/session/session.ts";
 import type * as Goal from "../../src/goal/goal.ts";
 import * as GoalClient from "../../src/goal/goal-client.ts";
+import * as RepoStandsClient from "../../src/repo-stands/repo-stands-client.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import type * as Removal from "../../src/removal/removal.ts";
 import * as RemovalClient from "../../src/removal/removal-client.ts";
@@ -175,15 +177,21 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.verifyForFront(access, ref, f.body);
   },
-  "POST /sessions": (f: AnyFixture, sent: Sent[]) => {
+  "POST /sessions": (
+    f: Fixture<{ from: Credential.SignInFrom }, unknown>,
+    sent: Sent[],
+  ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return CredentialClient.openSession(access, ref);
+    return CredentialClient.openSession(access, ref, f.body.from);
   },
-  "POST /sessions/oidc": (f: AnyFixture, sent: Sent[]) => {
+  "POST /sessions/oidc": (
+    f: Fixture<Credential.OidcBody, unknown>,
+    sent: Sent[],
+  ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return CredentialClient.openOidcSession(access, ref);
+    return CredentialClient.openOidcSession(access, ref, f.body);
   },
   "POST /browser/code": (
     f: Fixture<Credential.BrowserCodeBody, unknown>,
@@ -206,6 +214,16 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.endSession(access, ref);
   },
+  "GET /web-sessions": (f: AnyFixture, sent: Sent[]) =>
+    CredentialClient.listWebSessions(
+      account(f, sent),
+      refOf(f),
+      null,
+      null,
+      null,
+    ),
+  "DELETE /web-sessions/:id": (f: AnyFixture, sent: Sent[]) =>
+    CredentialClient.endWebSession(account(f, sent), refOf(f), "none"),
   "GET /apps/:appId": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -298,6 +316,10 @@ const CALLS = {
   },
   "GET /tokens/:tokenId/line": (f: AnyFixture, sent: Sent[]) =>
     CredentialClient.readTokenLine(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /tokens/link-stands": (
+    f: Fixture<Credential.LinkMadeBody, unknown>,
+    sent: Sent[],
+  ) => CredentialClient.linkStands(account(f, sent), refOf(f), f.body),
   "POST /tokens/:tokenId/agents": (
     f: Fixture<Credential.TokenAgentBody, unknown>,
     sent: Sent[],
@@ -486,25 +508,12 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.getTree(access, ref);
   },
-  "GET /grant": (f: AnyFixture, sent: Sent[]) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return AgentsClient.getGrant(access, ref);
-  },
-  "PUT /grant": (f: Fixture<Agents.GrantBody, unknown>, sent: Sent[]) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return AgentsClient.setGrant(access, ref, f.body);
-  },
-  "POST /grant/repositories": (
-    f: Fixture<{ repoId: number }, unknown>,
-    sent: Sent[],
-  ) =>
-    AgentsClient.addGrantRepository(account(f, sent), refOf(f), f.body.repoId),
-  "POST /grant/named": (
-    f: Fixture<{ repos: readonly number[] }, unknown>,
-    sent: Sent[],
-  ) => AgentsClient.nameRepositories(account(f, sent), refOf(f), f.body.repos),
+  "GET /starts": (f: AnyFixture, sent: Sent[]) =>
+    AgentsClient.getStarts(account(f, sent), refOf(f)),
+  "PUT /starts": (f: Fixture<Agents.StartsBody, unknown>, sent: Sent[]) =>
+    AgentsClient.setStarts(account(f, sent), refOf(f), f.body),
+  "POST /repositories": (f: Fixture<Given, unknown>, sent: Sent[]) =>
+    AgentsClient.giveRepositories(account(f, sent), refOf(f), f.body),
   "POST /agents": (f: Fixture<Agents.CreateBody, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -567,14 +576,6 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.retireAgent(access, ref, f.body);
   },
-  "PUT /may-start": (
-    f: Fixture<{ readonly mayStart: boolean }, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return AgentsClient.setMayStart(access, ref, f.body.mayStart);
-  },
   "PUT /creator": (f: Fixture<Agents.CreatorBody, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -603,14 +604,6 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return AgentsClient.startMaking(access, ref, f.body);
-  },
-  "POST /tree/narrow": (
-    f: Fixture<Agents.NarrowBody, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return AgentsClient.narrowAgent(access, ref, f.body);
   },
   "DELETE /tree/making/:id": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
@@ -792,6 +785,23 @@ const CALLS = {
     sent: Sent[],
   ) =>
     CodespaceClient.startSecrets(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/agent-secrets": (
+    f: Fixture<
+      {
+        readonly codespace: string;
+        readonly agentId: number;
+        readonly session: string;
+      },
+      unknown
+    >,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.agentSecrets(
+      account(f, sent),
+      refOf(f),
+      f.body.codespace,
+      f.body,
+    ),
   "POST /codespaces/org-secrets": (
     f: Fixture<
       { readonly codespace: string; readonly names: readonly string[] },
@@ -820,6 +830,10 @@ const CALLS = {
       "harbor-0123456789abcdef",
       "ght1.x.y",
     ),
+  "POST /codespaces/save": (
+    f: Fixture<{ readonly codespace: string; readonly agent: string }, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.saveCredential(account(f, sent), refOf(f), f.body),
   "GET /codespaces/held/:id": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.heldIn(account(f, sent), refOf(f), arg(f, 0)),
   "POST /codespaces/owner-stop": (f: AnyFixture, sent: Sent[]) =>
@@ -850,6 +864,8 @@ const CALLS = {
       arg(f, 0),
       f.body,
     ),
+  "DELETE /proposals/:id": (f: AnyFixture, sent: Sent[]) =>
+    ProposalClient.giveUpProposal(account(f, sent), refOf(f), arg(f, 0)),
   "PUT /proposals/:id/plan": (
     f: Fixture<Proposal.PressBody, unknown>,
     sent: Sent[],
@@ -1126,8 +1142,6 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.sessionMoved(access, ref, f.body);
   },
-  "POST /session/retell": (f: AnyFixture, sent: Sent[]) =>
-    SessionClient.retellStanding(account(f, sent), refOf(f)),
   "POST /runner/link": (
     f: Fixture<Inbound.RunnerLinkMessage, unknown>,
     sent: Sent[],
@@ -1144,6 +1158,10 @@ const CALLS = {
     f: Fixture<Inbound.RunnerBackMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.runnerBack(account(f, sent), refOf(f), f.body),
+  "POST /session/repo-stands": (
+    f: Fixture<Inbound.RepoStandsMessage, unknown>,
+    sent: Sent[],
+  ) => RepoStandsClient.tell(account(f, sent), refOf(f), f.body),
   "POST /session/claude-saved": (
     f: Fixture<Inbound.ClaudeSavedMessage, unknown>,
     sent: Sent[],
@@ -1280,6 +1298,16 @@ const CALLS = {
       arg(f, 0),
       new Uint8Array(),
     ),
+  "GET /transcripts/:session/pictures/:sha256": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getPicture(account(f, sent), refOf(f), arg(f, 0), arg(f, 1)),
+  "PUT /transcripts/:session/pictures/:sha256": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.putPicture(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
+      new Uint8Array(),
+    ),
   "GET /budget": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -1364,6 +1392,11 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return PlanClient.getPlanUsage(access, ref);
+  },
+  "GET /machines/limit": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return PlanClient.getMachineLimit(access, ref);
   },
   "PUT /plan": (f: Fixture<Plan.Change, unknown>, sent: Sent[]) => {
     const access = account(f, sent);

@@ -42,6 +42,8 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   retired: null,
   resting: null,
   machineHeld: null,
+  lost: null,
+  neverRan: false,
   sessions: null,
   ...over,
 });
@@ -122,6 +124,7 @@ const endedSession: AgentSession = {
   ran: null,
   remoteControlUrl: null,
   remoteControlLink: null,
+  asking: null,
 };
 
 /** That agent as ada sees it. */
@@ -150,13 +153,13 @@ void test("written to while asleep, it reads Waking from the message's own time,
     endedWhy: null,
     wokenAt: null,
   };
-  const at = (sentAt: number | null) =>
+  const at = (sentAt: number | null, runner = asleep.runner) =>
     headerOf(
       facts({
         sessions: {
-          sessions: [asleep],
+          sessions: [{ ...asleep, runner }],
           compact: { state: "asleep", since: 1_000, session: "s1" },
-          live: asleep,
+          live: { ...asleep, runner },
           budget: null,
           yourLogin: false,
         },
@@ -169,6 +172,10 @@ void test("written to while asleep, it reads Waking from the message's own time,
   // A message from before it fell asleep woke nothing, and none at all leaves it done for now.
   assert.equal(at(900).state, "done");
   assert.equal(at(null).state, "done");
+  // On a person's own machine with no runner, nothing wakes it: it says the message waits (githost#167).
+  const there = at(2_000, "machine:0b5e2a4c");
+  assert.equal(there.state, "done");
+  assert.match(there.why ?? "", /What you send waits/);
 });
 
 void test("Fund… is offered to whoever may fund it, however their browser was signed in: a person, and an agent giving from its own budget", () => {
@@ -227,7 +234,7 @@ void test("its box says when it reads what's written: working, done for now, and
     at("exhausted", { next: "wait", why: "Out of Claude usage" }),
     "scout reads it once its Claude usage is back.",
   );
-  // Claude Code isn't open on its machine: the page says so, and nothing brings it back.
+  // Closed or cut off on its person's machine: the page says so, and nothing brings it back.
   assert.equal(at("done", { why: "Claude Code isn't open" }), null);
   assert.equal(waitsFor({ ...head, stateKnown: false }), null);
   // A start held for a machine is on no step: it reads what's sent as it starts.
@@ -251,6 +258,7 @@ const laptop: HeaderRunner = {
   name: "laptop",
   kind: "local",
   online: false,
+  cannotStart: null,
   capacity: 2,
   owner: "ada",
   sessions: [],
@@ -285,6 +293,15 @@ void test("a start queued on its person's own computer that's off waits for them
     full.words.line,
     /^Waiting for room on laptop: 2 of 2 are running/,
   );
+  // On, with room, but no agent can start there: its person's to put right.
+  const cannot = heldOf(
+    queued,
+    queued,
+    [{ ...laptop, online: true, cannotStart: "claude-missing" }],
+    "ada",
+  );
+  assert.equal(cannot?.yours, true);
+  assert.equal(cannot.words.head, "Waiting for Claude Code on laptop");
   // On, with room: it's only starting.
   assert.equal(
     heldOf(queued, queued, [{ ...laptop, online: true }], "ada"),
@@ -389,6 +406,103 @@ void test("a start held on its person's codespace says what to do to them, and o
   assert.equal(head.held?.yours, true);
 });
 
+void test("asleep, with whom it asked having written back: it waits for them no more, and says when they wrote (githost#666)", () => {
+  const asleep: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    stopCause: null,
+  };
+  const head = (
+    resting: HeaderFacts["resting"],
+    asleepWhy: AgentSession["asleepWhy"] = null,
+  ) => {
+    const live = { ...asleep, asleepWhy };
+    return headerOf(
+      facts({
+        resting,
+        sessions: {
+          sessions: [live],
+          compact: { state: "asleep", since: 1_000, session: "s1" },
+          live,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada" },
+      { fundedAt: null, now: 9_000 },
+      [],
+    );
+  };
+  const rests = {
+    kind: "waiting",
+    clauses: [],
+    since: 1_000,
+    asking: null,
+    wroteBack: null,
+  } as const;
+  const asked = head({ ...rests, asking: "ada" });
+  assert.deepEqual(
+    [asked.state.label, asked.wroteBack],
+    ["Waiting for you", null],
+  );
+  const back = { login: "ada", at: 2_000 };
+  const wrote = head({ ...rests, wroteBack: back });
+  assert.deepEqual([wrote.state.state, wrote.wroteBack], ["waiting", back]);
+  assert.equal(
+    waitsFor(wrote),
+    "scout hasn't read that answer yet. It reads this with it.",
+  );
+  // What holds it now is said in its state's own words, with theirs still said beside it.
+  const out = head(
+    { ...rests, wroteBack: back },
+    {
+      cause: "limit",
+      why: "it's out of Claude usage",
+      detail: null,
+      until: 20_000,
+      next: "wait",
+    },
+  );
+  assert.deepEqual(
+    [out.state.label, out.wroteBack],
+    ["Out of Claude usage", back],
+  );
+});
+
+void test("its computer offline, it waits: never waking or failed, and an open page reads itself again as it moves", () => {
+  const s: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    endedAt: null,
+    endedWhy: null,
+    since: 5,
+    wokenAt: 6,
+    wokenBy: "ada",
+  };
+  const sessions: HeaderFacts["sessions"] = {
+    sessions: [s],
+    compact: { state: "asleep", since: 5, session: s.id },
+    live: s,
+    budget: null,
+    yourLogin: false,
+  };
+  const head = headerOf(
+    facts({ lost: { computer: "studio", since: 5, movesAt: 900 }, sessions }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 9, sentAt: 7 },
+    [],
+  );
+  assert.equal(head.state.state, "waiting");
+  assert.equal(head.until, 900);
+  assert.equal(
+    waitsFor(head),
+    "scout reads this when studio is back, or when it starts somewhere else.",
+  );
+});
+
 void test("a restore says who gets its token, and who can make one when whoever restores it doesn't", () => {
   const its = { org: null, person: "ada", personRevoked: false, viewer: "ada" };
   assert.equal(restoreGives(its), "It gets a new token, shown once.");
@@ -408,4 +522,20 @@ void test("a restore says who gets its token, and who can make one when whoever 
     restoreGives(orgs),
     /^It gets a new token, shown once, if you own acceptance\. /,
   );
+});
+
+void test("with a goal and never a session, it hasn't started, and says so (githost#583)", () => {
+  const sessions: HeaderFacts["sessions"] = {
+    sessions: [],
+    compact: { state: "none", since: null, session: null },
+    live: undefined,
+    budget: null,
+    yourLogin: false,
+  };
+  assert.equal(
+    seen({ goal: {}, neverRan: true, sessions }).state.label,
+    "Not started",
+  );
+  // Its sessions let go since, it did run.
+  assert.equal(seen({ goal: {}, sessions }).state.label, undefined);
 });

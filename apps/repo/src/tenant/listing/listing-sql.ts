@@ -21,6 +21,7 @@ import listingRunCause0002 from "../../../migrations/listing-run-cause/0002-fill
 import listingClaudeWaits0001 from "../../../migrations/listing-claude-waits/0001-index.sql";
 import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
 import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
+import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
@@ -97,6 +98,13 @@ const listingMigrations: readonly Migration[] = [
     version: 2,
     name: "machine",
     sql: listingAsks0002,
+  },
+  // Whom it asked having written back: two more.
+  {
+    aspect: "listing-asks",
+    version: 3,
+    name: "answered",
+    sql: listingAsks0003,
   },
   // What deleting the organization stops, as one row: an aspect of its own.
   {
@@ -175,7 +183,7 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, run_resting AS runResting, run_cause AS runCause, run_last AS runLast, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "run_session AS runSession, run_resting AS runResting, run_cause AS runCause, run_last AS runLast, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, run_answered AS runAnswered, run_answered_at AS runAnsweredAt, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, stopped_top AS stoppedTop, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
@@ -213,6 +221,8 @@ type Row = {
   readonly runAsksThing: string | null;
   readonly runAsksMachine: string | null;
   readonly runAsksMachineName: string | null;
+  readonly runAnswered: number | null;
+  readonly runAnsweredAt: number | null;
   readonly goal: string | null;
   readonly stoppedAt: number | null;
   readonly stoppedBy: string | null;
@@ -319,6 +329,10 @@ function machineOf(r: Row): Listing.Machine | null {
   };
 }
 
+/** Whether it's between turns or asleep. */
+const restsAt = (state: Listing.RunState, r: Row): boolean =>
+  state === "asleep" || (state === "running" && r.runResting !== null);
+
 function fromRow(r: Row): Listing.Row {
   const state = RUN_STATES.find((s) => s === r.runState) ?? "none";
   return {
@@ -343,13 +357,16 @@ function fromRow(r: Row): Listing.Row {
       last: state === "none" ? r.runLast : null,
     },
     // Said between turns or asleep alone: a turn under way has moved past it. A start or a wake held on
-    // its person is said while it's starting or asleep.
+    // its person is said while it's starting or asleep. A question open in its session (githost#760) is
+    // said whatever its turn: that turn is what waits.
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
-      !(Listing.isHeldOn(r.runAsksOn)
-        ? state === "starting" || state === "asleep"
-        : state === "asleep" || (state === "running" && r.runResting !== null))
+      !(r.runAsksOn === "session"
+        ? state === "running" || state === "asleep"
+        : Listing.isHeldOn(r.runAsksOn)
+          ? state === "starting" || state === "asleep"
+          : restsAt(state, r))
         ? null
         : {
             account: r.runAsks,
@@ -360,6 +377,11 @@ function fromRow(r: Row): Listing.Row {
             machine: r.runAsksMachine,
             machineName: r.runAsksMachineName,
           },
+    // Said as its ask is: a turn under way has their answer.
+    wroteBack:
+      r.runAnswered === null || r.runAnsweredAt === null || !restsAt(state, r)
+        ? null
+        : { account: r.runAnswered, at: r.runAnsweredAt },
     goal: r.goal,
     held: goalOf(r),
     stop:
@@ -701,6 +723,7 @@ function setRun(
     readonly machine: string | null;
     readonly machineName: string | null;
   },
+  wroteBack: Listing.WroteBack | null,
   stopped: Ingest.AgentStopped | null,
   at: number,
 ): boolean {
@@ -738,6 +761,8 @@ function setRun(
         run_asks_thing: asks.account === null ? null : asks.thing,
         run_asks_machine: asks.account === null ? null : asks.machine,
         run_asks_machine_name: asks.account === null ? null : asks.machineName,
+        run_answered: wroteBack?.account ?? null,
+        run_answered_at: wroteBack?.at ?? null,
         goal,
         incident_cause: stopped?.cause ?? null,
         incident_about:
@@ -958,7 +983,7 @@ function setStatus(
 
 /**
  * A row for an agent whose row went as it retired, made again from what the Tenant holds of it: the
- * directory's account (login, name, chain, revoked), reach's stop on its grant, and the newest status
+ * directory's account (login, name, chain, revoked), reach's word on its stop, and the newest status
  * it said and hasn't removed. One already listed is left as it is. Its run, spend and choice come from
  * the agent as it next tells them. changed_at is 0, so it reads after anything changed since.
  */
@@ -974,7 +999,7 @@ function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
     }>(
       "SELECT a.login, a.name, a.chain, a.revoked_at AS revokedAt, g.stopped_at AS stoppedAt, " +
         "g.stopped_by AS stoppedBy FROM accounts a " +
-        "LEFT JOIN agent_grants g ON g.account_id = a.account_id " +
+        "LEFT JOIN agent_standing g ON g.account_id = a.account_id " +
         "WHERE a.account_id = ? AND a.owner_id = ? AND a.kind = 'Bot' AND a.retired_at IS NULL",
       accountId,
       ownerId,

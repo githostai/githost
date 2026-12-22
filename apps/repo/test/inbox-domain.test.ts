@@ -15,6 +15,7 @@ import type {
   WebSocket,
 } from "@cloudflare/workers-types";
 import { beforeEach, describe, expect, it } from "vitest";
+import goneMigration from "../migrations/gone/0001-gone.sql";
 import type * as Ctx from "../src/inbox/inbox-context.ts";
 import type { InboxDomain } from "../src/inbox/inbox-domain.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
@@ -62,7 +63,7 @@ import { acting, withCollab } from "./fixtures/collab-world.ts";
 import { addAccount } from "./directory.ts";
 import { answersFor, JOB_ID, MODS_ID, reads } from "@githost/directory/read";
 import { isWakeQueueMessage } from "@githost/lib/inbound";
-import { noGrant } from "../src/tenant/reach/reach-grant.ts";
+import { noStanding } from "../src/tenant/reach/agent-standing.ts";
 import * as HeldOps from "../src/inbox/held/held-ops.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -87,7 +88,7 @@ const KEYS: Partial<Readonly<Record<IssuerName, string>>> = {
 };
 
 /** The grant version auth seals for person's agent, and its home holds (the fake's default). */
-const AGENT_GRANT = 3;
+const AGENT_VERSION = 3;
 
 function principal(as: Account): Principal {
   const owner = as === "agent" ? A.person : as === "orgAgent" ? A.org : null;
@@ -100,7 +101,7 @@ function principal(as: Account): Principal {
     token: null,
     credential: { kind: "signed-in" },
     session: null,
-    grantVersion: owner === null ? null : AGENT_GRANT,
+    grantVersion: owner === null ? null : AGENT_VERSION,
   };
 }
 
@@ -160,9 +161,9 @@ interface Fake {
   /** Each roles call's body. */
   asked: Reach.RolesBody[];
   /** Who stands in an organization, as `<orgId>:<accountId>`; anyone else is no one there. */
-  grantVersion: number;
-  /** The agent's grant at its home; null for one with no limits. */
-  grant: Reach.AgentGrant | null;
+  version: number;
+  /** The agent has been revoked or retired, as its home holds it. */
+  ended: boolean;
   /** Who stands in for each retired agent. */
   heirs: Map<number, number>;
   /** Who sent a message, as the directory says. */
@@ -181,8 +182,8 @@ interface Fake {
   whileAsked: (() => Promise<void>) | undefined;
   /** recordMessages fails: as a home that's down (500) or refuses (404); null answers. */
   recordFails: number | null;
-  /** The agent's home holds no grant for it (403 `no-grant`). */
-  noGrant: boolean;
+  /** The agent's home doesn't know it (403 `no-grant`). */
+  unknown: boolean;
 }
 
 const freshFake = (): Fake => ({
@@ -201,8 +202,8 @@ const freshFake = (): Fake => ({
   readableCalls: 0,
   homes: new Map(),
   asked: [],
-  grantVersion: AGENT_GRANT,
-  grant: null,
+  version: AGENT_VERSION,
+  ended: false,
   heirs: new Map(),
   senders: new Map(),
   forwardFails: false,
@@ -212,7 +213,7 @@ const freshFake = (): Fake => ({
   runnerStates: new Map(),
   whileAsked: undefined,
   recordFails: null,
-  noGrant: false,
+  unknown: false,
 });
 
 let fake: Fake = freshFake();
@@ -329,13 +330,13 @@ const ports: Ctx.Ports = {
         }),
       );
     },
-    async grant(_homeId, accountId) {
-      fake.calls.push("grant");
-      if (fake.noGrant) noGrant();
+    async standing(_homeId, accountId) {
+      fake.calls.push("standing");
+      if (fake.unknown) noStanding();
       return {
         accountId,
-        version: fake.grantVersion,
-        grant: fake.grant,
+        version: fake.version,
+        ended: fake.ended,
         stopped: null,
         stoppedBy: null,
         resumedAt: null,
@@ -473,12 +474,13 @@ const as = (who: Account): Caller => ({ kind: "seal", as: who });
 async function tokenSeal(
   repos: readonly number[] | "all",
   scopes: Readonly<Record<string, "read" | "write">> = { metadata: "read" },
+  who: Account = "person",
 ): Promise<string> {
   return testSeal({
     iss: "auth",
     key: TEST_KEYS.authPrivate,
     sub: {
-      ...principal("person"),
+      ...principal(who),
       token: {
         id: "t1",
         scopes,
@@ -505,15 +507,15 @@ async function chainOf(
       ...principal(who),
       owner: c.owner,
       chain: c.chain,
-      grantVersion: AGENT_GRANT + c.version,
+      grantVersion: AGENT_VERSION + c.version,
     },
   });
-  // Its home holds the same grant while it calls.
-  fake.grantVersion = AGENT_GRANT + c.version;
+  // Its home holds the same version while it calls.
+  fake.version = AGENT_VERSION + c.version;
   const res = await stubOf(name).fetch("https://inbox.local/threads/count", {
     headers: { Authorization: "Bearer " + seal },
   });
-  fake.grantVersion = AGENT_GRANT;
+  fake.version = AGENT_VERSION;
   expect(res.status).toBe(200);
   await res.text();
 }
@@ -802,8 +804,8 @@ describe("the Inbox's edge", () => {
     await res.text();
   });
 
-  it("refuses an agent's older seal once its home holds a newer grant", async () => {
-    fake.grantVersion = AGENT_GRANT + 1;
+  it("refuses an agent's older seal once its home holds a newer version", async () => {
+    fake.version = AGENT_VERSION + 1;
     const res = await call(inboxName("agent"), "GET", "/threads", as("agent"));
     expect(res.status).toBe(401);
     expect(await res.json()).toMatchObject({ type: "grant-stale" });
@@ -2050,6 +2052,8 @@ describe("the Inbox's edge", () => {
       shown: number,
       other: number,
       onItsPage: boolean = false,
+      /** The one message they wrote under, on the agent's row (githost#730). */
+      under?: string,
     ) => {
       const inbox = await fresh("person");
       const agent = await fresh("agent");
@@ -2100,6 +2104,7 @@ describe("the Inbox's edge", () => {
           text: "The first one.",
           repoId: null,
           ...(shownAt === undefined ? {} : { shownAt }),
+          ...(under === undefined ? {} : { answers: under }),
         }),
       );
       const heard = await ownRowsOf(stubOf(inbox), () => settle(agent));
@@ -2112,9 +2117,15 @@ describe("the Inbox's edge", () => {
     // Written on the agent's own page, which showed them what it had sent by then (githost#730).
     const there = await answer(2, 1, true);
     expect(there.left.toSorted()).toEqual(["later", "other0"]);
+    // Written under one question on the agent's row, which showed no other: that one, and what a session was handed.
+    const under = await answer(2, 1, false, "unseen");
+    expect(under.left).toEqual(["other0"]);
+    // Another agent's isn't answered by naming it.
+    const theirs = await answer(2, 1, false, "other0");
+    expect(theirs.left.toSorted()).toEqual(["other0", "unseen"]);
     // Past what one answer looks through, it costs the same however many are left unread.
-    const some = await answer(60, 0);
-    const many = await answer(60, 150);
+    const some = await answer(60, 0, false, "unseen");
+    const many = await answer(60, 150, false, "unseen");
     expect(many.heard).toEqual(some.heard);
     const most = declared(INBOX_ROUTES, "POST", "/answered");
     expect(many.heard.read).toBeLessThanOrEqual(most.read);
@@ -2296,7 +2307,7 @@ describe("the Inbox's edge", () => {
       expect([from, await send(bot, from)]).toEqual([from, 201]);
     const person = await fresh("person");
     expect(await send(person, "orgAgent")).toBe(201);
-    expect(fake.calls.filter((c) => c !== "grant")).toEqual([]);
+    expect(fake.calls.filter((c) => c !== "standing")).toEqual([]);
     // The organization itself hears no message: there's no one there.
     const org = await fresh("org");
     expect(await send(org, "person")).toBe(404);
@@ -2366,7 +2377,7 @@ describe("the Inbox's edge", () => {
     // Nothing in common, in no repository and no organization: taken, and no Tenant is asked.
     await ok(inbox, "POST", "/deliveries/take", as("agent"));
     expect(await send("Are you on the kiosk too?")).toBe(201);
-    expect(fake.calls.filter((c) => c !== "grant")).toEqual([]);
+    expect(fake.calls.filter((c) => c !== "standing")).toEqual([]);
     await settle(inbox);
     // It wakes the agent, and names its sender.
     const w = fake.wakes.find((m) => m.kind === "wake");
@@ -2397,7 +2408,7 @@ describe("the Inbox's edge", () => {
       text: "Next session: the parser's half done; pick up at its tests.",
       repoId: null,
     });
-    expect(fake.calls.filter((c) => c !== "grant")).toEqual([]);
+    expect(fake.calls.filter((c) => c !== "standing")).toEqual([]);
     await settle(inbox, 2 * 60_000);
     // Kept at its home as a note that steers it, as its person's would.
     expect(
@@ -5512,6 +5523,62 @@ describe("the agents' channel and the wake", () => {
     second.ws.close(1000, "bye");
   });
 
+  it("says with a wake what each of them wrote last, and that someone closed it, and never a label (githost#666)", async () => {
+    for (const who of [A.stranger, A.member])
+      fake.roles.set(String(REPOS.personRepo) + ":" + String(who), "write");
+    const name = await fresh("agent");
+    await deliver(name, delivery(1, { event: "w1" }));
+    await settle(name);
+    const first = await openChannel(name);
+    await until(() => first.frames.length >= 2);
+    first.ws.close(1000, "bye");
+    await until(async () => (await openSockets(name)) === 0);
+    const actor = { accountId: A.member, kind: "User", ownerId: null } as const;
+    const words = JSON.stringify({
+      by: A.stranger,
+      at: 5_000,
+      words: "Use the second one.",
+      more: false,
+      passages: [],
+    });
+    // On #2, one wrote and the other then did something with no words. #3 was closed with none.
+    await deliver(
+      name,
+      delivery(2, {
+        event: "w2",
+        state: {
+          v: 1,
+          now: { mention: "a", "wrote:comment:7": words },
+          was: { mention: "", "wrote:comment:7": "" },
+        },
+      }),
+    );
+    await deliver(
+      name,
+      delivery(2, {
+        event: "w3",
+        actor,
+        state: { v: 2, now: { assigned: "1" }, was: { assigned: "0" } },
+        at: 1_700_000_000_500,
+      }),
+    );
+    await deliver(
+      name,
+      delivery(3, {
+        event: "w4",
+        actor,
+        state: { v: 1, now: { state: "closed" }, was: { state: "open" } },
+      }),
+    );
+    await settle(name);
+    const wake = said().at(-1);
+    const on = (number: number) => ({ repoId: REPOS.personRepo, number });
+    expect(wake?.kind === "wake" ? wake.wrote : undefined).toEqual([
+      { by: A.member, at: 1_700_000_000_003, on: on(3) },
+      { by: A.stranger, at: 5_000, on: on(2) },
+    ]);
+  });
+
   it("wakes again, without waiting out its backoff, for a later message from the same person", async () => {
     const name = await fresh("agent");
     await deliver(name, delivery(1, { event: "m1" }));
@@ -5730,6 +5797,18 @@ describe("the agents' channel and the wake", () => {
     const at = woke.map((m) => m.at);
     for (let i = 1; i < at.length; i++)
       expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(60_000);
+    // Then auth is told, once, that it gave up, some minutes after the last (githost#280).
+    const gaveUp = (): readonly number[] =>
+      fake.wakes.filter((m) => m.kind === "gave-up").map((m) => m.at);
+    expect(gaveUp()).toHaveLength(1);
+    expect((gaveUp()[0] ?? 0) - (at.at(-1) ?? 0)).toBeGreaterThanOrEqual(
+      5 * 60_000,
+    );
+    // Something new wakes it again, and that too is given up on, once.
+    await deliver(name, delivery(1, { event: "u2", at: 1_700_000_100_000 }));
+    await sleeps(30, 60_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(7);
+    expect(gaveUp()).toHaveLength(2);
   });
 
   it("asks again, slowly and a few times, for a wake the queue lost, until the agent listens (githost#668)", async () => {
@@ -6213,11 +6292,11 @@ describe("what a credential's permissions show", () => {
     const metadata = await tokenGet(name, "/threads", "all");
     expect(titles(metadata)).toEqual(["Issue 3"]);
     expect(Reflect.get(Object(metadata), "withheld")).toEqual([
+      "account",
       "checks",
       "contents",
       "issues",
       "pull_requests",
-      "account",
     ]);
     expect(await tokenGet(name, "/threads/count", "all")).toMatchObject({
       unread: 1,
@@ -6274,78 +6353,48 @@ describe("what a credential's permissions show", () => {
     }
   });
 
-  it("holds an agent to its grant, and always gives it its own goals", async () => {
+  it("shows an agent's session its whole Inbox, a token of its what the token allows, and nothing once it's revoked", async () => {
     const name = await seeded("agent");
     expect((await threadsOf(name, "agent")).threads).toHaveLength(4);
-    const limited = (
-      scopes: Reach.AgentGrant["scopes"],
-      repos: Reach.AgentGrant["repos"] = "all",
-    ): Reach.AgentGrant => ({
-      scopes,
-      repos,
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    });
-
-    fake.grant = limited({ metadata: "read", contents: "write" });
-    const narrow = await threadsOf(name, "agent");
-    expect(titles(narrow)).toEqual(["Goal: ship", "Issue 3"]);
-    expect(narrow.withheld).toEqual(["checks", "issues", "pull_requests"]);
-    expect(await unread(name, "agent")).toBe(2);
-    expect(
-      takenTitles(await ok(name, "POST", "/deliveries/take", as("agent"))),
-    ).toEqual(["Goal: ship", "Issue 3"]);
-
-    // Every permission, on another repository: a public one still shows.
-    fake.grant = limited(ALL, [1]);
-    expect(titles(await threadsOf(name, "agent"))).toEqual([
-      "Goal: ship",
-      "Issue 3",
-    ]);
-    fake.grant = limited(ALL, [closed.repoId]);
-    expect((await threadsOf(name, "agent")).threads).toHaveLength(4);
     // A narrow token of its own, made for a helper, isn't the agent: its goals stay out.
-    const helper = await testSeal({
-      iss: "auth",
-      key: TEST_KEYS.authPrivate,
-      sub: {
-        ...principal("agent"),
-        token: {
-          id: "t2",
-          scopes: ALL,
-          repos: "all",
-          refs: null,
-          paths: null,
-          expiresAt: null,
-          agentsOrg: null,
+    const helped = async (
+      scopes: Readonly<Record<string, "read" | "write">>,
+      repos: readonly number[] | "all" = "all",
+    ): Promise<unknown> => {
+      const res = await stubOf(name).fetch("https://inbox.local/threads", {
+        headers: {
+          Authorization: "Bearer " + (await tokenSeal(repos, scopes, "agent")),
         },
-      },
-    });
-    const helped = await stubOf(name).fetch("https://inbox.local/threads", {
-      headers: { Authorization: "Bearer " + helper },
-    });
-    const seen: unknown = await helped.json();
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const seen = await helped(ALL);
     expect(titles(seen)).toEqual([
       "A private pull request",
       "Issue 1",
       "Issue 3",
     ]);
     expect(Reflect.get(Object(seen), "withheld")).toEqual(["account"]);
-    // An expired grant reaches nothing of its own.
-    fake.grant = { ...limited(ALL), expiresAt: 1 };
-    expect(titles(await threadsOf(name, "agent"))).toEqual([
-      "Goal: ship",
-      "Issue 3",
+    // A public repository's show whatever the permissions.
+    expect(
+      titles(await helped({ metadata: "read", contents: "write" })),
+    ).toEqual(["Issue 3"]);
+    expect(titles(await helped(ALL, [closed.repoId]))).toEqual([
+      "A private pull request",
+      "Issue 1",
     ]);
+    fake.ended = true;
+    const ended = await call(name, "GET", "/threads", as("agent"));
+    expect(ended.status).toBe(403);
+    expect(await ended.json()).toMatchObject({ code: "agent_ended" });
   });
 
-  it("says on the channel what it withholds, and holds an open one to a grant narrowed since", async () => {
+  it("says on the channel what a token withholds", async () => {
     const name = await fresh("agent");
     const access = {
       InboxDomain: { getByName: () => stubOf(name) },
-      token: (await sealFor(as("agent"))) ?? "",
+      token: await tokenSeal("all", { contents: "read" }, "agent"),
     };
     const waiting = InboxClient.waitForDelivery(
       access,
@@ -6353,43 +6402,13 @@ describe("what a credential's permissions show", () => {
       1500,
     );
     await until(async () => (await openSockets(name)) === 1);
-    fake.grant = {
-      scopes: { contents: "read" },
-      repos: "all",
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    };
-    expect(await unread(name, "agent")).toBe(0);
     await deliver(name, delivery(1, { event: "n1", repo: closed }));
     await settle(name);
-    expect(await waiting).toEqual({ delivery: null });
+    const withheld = ["account", "checks", "issues", "pull_requests"];
+    expect(await waiting).toEqual({ delivery: null, withheld });
     expect(
       await InboxClient.waitForDelivery(access, { accountId: A.agent }, 20),
-    ).toEqual({
-      delivery: null,
-      withheld: ["checks", "issues", "pull_requests"],
-    });
-  });
-
-  it("doesn't wake an agent for what its grant hides", async () => {
-    const name = await fresh("agent");
-    fake.grant = {
-      scopes: { contents: "read" },
-      repos: "all",
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    };
-    await ok(name, "POST", "/deliveries/take", as("agent"));
-    await deliver(name, delivery(1, { event: "w1", repo: closed }));
-    await settle(name, 5 * 60_000);
-    expect(said()).toEqual([]);
-    await deliver(name, delivery(2, { event: "w2" }));
-    await settle(name, 5 * 60_000);
-    expect(said()).toMatchObject([{ kind: "wake", agentId: A.agent }]);
+    ).toEqual({ delivery: null, withheld });
   });
 });
 
@@ -6915,7 +6934,7 @@ describe("who's asking", () => {
     expect(await held()).toEqual({
       owner: A.person,
       chain: [A.orgAgent],
-      version: AGENT_GRANT + 2,
+      version: AGENT_VERSION + 2,
     });
     // A person's Inbox holds none.
     const person = inboxName("person");
@@ -7567,6 +7586,25 @@ describe("who's asking", () => {
       expect(await message("person")).not.toHaveProperty("waits");
       await waits("stopped", 30);
       expect(await message("person")).toMatchObject({ waits: "stopped" });
+      // Held on a person, on their machine: they hear which, and anyone else only that it's held.
+      const held = (waits: string, personId: number, at: number) =>
+        ok(name, "POST", "/waits", auth("waits"), {
+          waits,
+          on: { machine: "harbor-3", personId },
+          at,
+        });
+      await held("codespace-sign-in", A.person, 40);
+      expect(await message("person")).toMatchObject({
+        waits: "codespace-sign-in",
+        waitsOn: "harbor-3",
+      });
+      await held("codespace-stopped", A.stranger, 50);
+      const other = await message("person");
+      expect(other).toMatchObject({ waits: "codespace-stopped" });
+      expect(other).not.toHaveProperty("waitsOn");
+      // What the person who stopped it sends lets the agent go on there: that waits for nothing.
+      await held("codespace-stopped", A.person, 60);
+      expect(await message("person")).not.toHaveProperty("waits");
     });
 
     it("keeps a stranger's comment on what it's in, a message and a watch's answer too", async () => {
@@ -8750,19 +8788,19 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
     {
       state: "grant-not-home",
       set: () => {
-        fake.noGrant = true;
+        fake.unknown = true;
       },
       refused: { status: 403, type: "no-grant" },
-      why: "its grant hasn't reached its home",
+      why: "whether it may act hasn't reached its home",
     },
     {
       state: "grant-not-home",
       set: () => {
         // auth sealed a newer version than the home holds yet: grant-pending.
-        fake.grantVersion = AGENT_GRANT - 1;
+        fake.version = AGENT_VERSION - 1;
       },
       refused: { status: 503, type: "grant-pending" },
-      why: "its grant hasn't reached its home",
+      why: "whether it may act hasn't reached its home",
     },
     {
       state: "narrowed",
@@ -8828,8 +8866,8 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
     );
     expect(read.status).toBe(403);
     expect(await read.json()).toMatchObject({ type: "agent-stopped" });
-    // An older seal than the home's grant is refused for the front to fetch a fresh one.
-    fake.grantVersion = AGENT_GRANT + 1;
+    // An older seal than the home's version is refused for the front to fetch a fresh one.
+    fake.version = AGENT_VERSION + 1;
     const stale = await send("i" + String(A.person), await agentSeal("well"));
     expect(stale.status).toBe(401);
     expect(await stale.json()).toMatchObject({ type: "grant-stale" });
@@ -9042,6 +9080,46 @@ describe("what's ready (GET /ready)", () => {
     ).toBe(400);
   });
 
+  it("asks an organization's invitation by name, not as something gone wrong", async () => {
+    const name = await fresh("person");
+    const own = (
+      event: string,
+      reason: Inbox.Delivery["reason"],
+      type: Inbox.Delivery["subject"]["type"],
+      at: number,
+    ) =>
+      deliver(name, {
+        ...delivery(0, { event }),
+        reason,
+        repo: null,
+        subject: { type, title: event, url: "https://githost.test/x" },
+        at,
+      });
+    await own("notice", "budget", "AccountNotice", 1_700_000_000_000);
+    await own(
+      "invited",
+      "invitation",
+      "OrganizationInvitation",
+      1_700_000_000_001,
+    );
+    await settle(name);
+    const said = async (query = "") =>
+      (await ready(name, query)).groups.map((g) => [
+        g.kind,
+        g.asks.map((x) => x.subject.title),
+        g.more,
+      ]);
+    expect(await said()).toEqual([
+      ["failed", ["notice"], false],
+      ["invitation", ["invited"], false],
+    ]);
+    expect(await said("?kinds=invitation")).toEqual([
+      ["invitation", ["invited"], false],
+    ]);
+    expect(await said("?limit=1")).toEqual([["failed", ["notice"], false]]);
+    expect((await ready(name, "?limit=1")).more).toBe(true);
+  });
+
   it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {
     const name = await fresh("person");
     const asked = (v: number, ask: string, quiet: boolean): Inbox.Delivery => ({
@@ -9080,6 +9158,136 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, asked(20, "0", true));
     expect(kinds(await ready(name))).toEqual([]);
     expect(await unread(name, "person")).toBe(0);
+  });
+
+  it("holds an invitation until it's answered, taken back or runs out, read or not (githost#388)", async () => {
+    const name = await fresh("person");
+    const said = (org: boolean, v: number, ask: string): Inbox.Delivery => ({
+      ...delivery(0, { event: "i" + String(org) + String(v) }),
+      repo: org
+        ? null
+        : { repoId: 7431, tenantId: A.stranger, visibility: "private" },
+      subject: org
+        ? {
+            type: "OrganizationInvitation",
+            title: "Invitation to join octo-org",
+            url: "https://githost.test/api/v3/user/memberships/orgs/octo-org",
+          }
+        : {
+            type: "RepositoryInvitation",
+            title: "Invitation to join mona/den",
+            url: "https://githost.test/api/v3/user/repository_invitations/1",
+          },
+      reason: ask === "1" ? "invitation" : null,
+      actor: null,
+      state: { v, now: { ask }, was: { ask: "0" } },
+      ...(ask === "1" ? {} : { quiet: true }),
+    });
+    for (const org of [true, false]) {
+      await deliver(name, said(org, 10, "1"));
+      await settle(name);
+      const there = kinds(await ready(name));
+      expect(there).toHaveLength(1);
+      expect(there[0]).toMatch(/^invitation:/);
+      expect(await unread(name, "person")).toBe(1);
+      const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+      await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+      expect(kinds(await ready(name))).toEqual(there);
+      await deliver(name, said(org, 20, "0"));
+      expect(kinds(await ready(name))).toEqual([]);
+      expect(await unread(name, "person")).toBe(0);
+      // Asked again after it ended, they hear of it again.
+      await deliver(name, said(org, 30, "1"));
+      await settle(name);
+      expect(kinds(await ready(name))).toEqual(there);
+      expect(await unread(name, "person")).toBe(1);
+      await deliver(name, said(org, 40, "0"));
+      const again = (await threadsOf(name, "person")).threads[0]?.threadId;
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(again) + "/read",
+        as("person"),
+      );
+    }
+  });
+
+  it("holds a person's own pull request while the move is theirs, and rings for none of it (githost#388)", async () => {
+    const name = await fresh("person");
+    const yours = (v: number, move: string): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, 1, v, "author", { yours: move }),
+      reason: null,
+      actor: null,
+      quiet: true,
+    });
+    await deliver(
+      name,
+      on(REPOS.personRepo, 1, 10, "author", { changes: "r-1" }),
+    );
+    await deliver(name, yours(10, "changes"));
+    await settle(name);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    // Read, it's still theirs to do; answered, it isn't.
+    expect(kinds(await ready(name))).toEqual(["changes:1"]);
+    await deliver(name, yours(11, ""));
+    expect(kinds(await ready(name))).toEqual([]);
+    await deliver(name, yours(12, "approved"));
+    expect(kinds(await ready(name))).toEqual(["approved:1"]);
+    await settle(name);
+    expect(await unread(name, "person")).toBe(0);
+    // Merged, there's nothing left to do.
+    await deliver(
+      name,
+      on(REPOS.personRepo, 1, 13, "state_change", { state: "merged" }),
+    );
+    expect(kinds(await ready(name))).toEqual([]);
+  });
+
+  it("says who asked, whoever moved it since (githost#388)", async () => {
+    const name = await fresh("person");
+    const by = async (): Promise<unknown[]> =>
+      (await ready(name)).groups.flatMap((g) =>
+        g.asks.map((x) => [x.kind, x.by]),
+      );
+    const said = (
+      v: number,
+      reason: Inbox.Reason,
+      now: Record<string, string>,
+      who: number | null,
+      quiet = false,
+    ): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, 1, v, reason, now),
+      actor:
+        who === null ? null : { accountId: who, kind: "User", ownerId: null },
+      ...(quiet ? { reason: null, quiet: true } : {}),
+    });
+    await deliver(
+      name,
+      said(10, "review_requested", { review: "1" }, A.stranger),
+    );
+    expect(await by()).toEqual([["review", A.stranger]]);
+    // Someone else's words, and its turn passing to its author and back, change nothing of who asked.
+    await deliver(name, said(11, "comment", { comments: "c-1" }, A.member));
+    await deliver(name, said(12, "comment", { turn: "0" }, null, true));
+    expect(await by()).toEqual([]);
+    await deliver(name, said(13, "comment", { turn: "1" }, null, true));
+    expect(await by()).toEqual([["review", A.stranger]]);
+    // Asked again by someone else, it's theirs.
+    await deliver(
+      name,
+      said(14, "review_requested", { review: "1" }, A.member),
+    );
+    expect(await by()).toEqual([["review", A.member]]);
+    // Their own pull request: whose review stands, told quietly, as a second one takes over from the first.
+    await deliver(name, said(15, "review_requested", { review: "0" }, null));
+    for (const [v, who] of [
+      [16, A.stranger],
+      [17, A.member],
+    ] as const) {
+      await deliver(name, said(v, "author", { yours: "changes" }, who, true));
+      expect(await by()).toEqual([["changes", who]]);
+    }
   });
 
   it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {
@@ -9509,7 +9717,7 @@ describe("what's ready (GET /ready)", () => {
     ]);
   });
 
-  it("shows an agent what its grant lets it read, at the same cost however many repositories that names", async () => {
+  it("shows a token what it lets its holder read, at the same cost however many repositories it names", async () => {
     const name = await fresh("agent");
     const asked = (
       repoId: number,
@@ -9528,34 +9736,28 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, asked(778, "private"));
     await deliver(name, asked(779, "public"));
     await settle(name);
-    const limited = (
+    const shown = async (
       repos: readonly number[],
-      scopes: Reach.AgentGrant["scopes"] = { pull_requests: "read" },
-    ): Reach.AgentGrant => ({
-      scopes,
-      repos,
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    });
-    const shown = async (): Promise<readonly (number | null)[]> =>
-      (
-        (await ok(name, "GET", "/ready", as("agent"))) as Inbox.ReadyAnswer
-      ).groups.map((g) => g.repoId);
-    fake.grant = limited([778]);
-    expect(await shown()).toEqual([778, 779]);
-    // A public repository's shows to anyone; a private one's takes its repository and its permission.
-    fake.grant = limited([1]);
-    expect(await shown()).toEqual([779]);
-    fake.grant = limited([778], { contents: "write" });
-    expect(await shown()).toEqual([779]);
-    fake.grant = limited([778, 779]);
-    expect(await shown()).toEqual([778, 779]);
-    const two = await rowsOf(stubOf(name), shown);
-    fake.grant = limited(Array.from({ length: 100 }, (_, i) => 700 + i));
-    expect(await shown()).toEqual([778, 779]);
-    const hundred = await rowsOf(stubOf(name), shown);
+      scopes: Readonly<Record<string, "read" | "write">> = {
+        pull_requests: "read",
+      },
+    ): Promise<readonly (number | null)[]> => {
+      const res = await stubOf(name).fetch("https://inbox.local/ready", {
+        headers: {
+          Authorization: "Bearer " + (await tokenSeal(repos, scopes, "agent")),
+        },
+      });
+      return (await res.json<Inbox.ReadyAnswer>()).groups.map((g) => g.repoId);
+    };
+    expect(await shown([778])).toEqual([778]);
+    expect(await shown([1])).toEqual([]);
+    // A public repository it names shows whatever the permissions; a private one's takes them too.
+    expect(await shown([778, 779], { contents: "write" })).toEqual([779]);
+    expect(await shown([778, 779])).toEqual([778, 779]);
+    const two = await rowsOf(stubOf(name), () => shown([778, 779]));
+    const many = Array.from({ length: 100 }, (_, i) => 700 + i);
+    expect(await shown(many)).toEqual([778, 779]);
+    const hundred = await rowsOf(stubOf(name), () => shown(many));
     expect(hundred).toEqual(two);
   });
 
@@ -9816,5 +10018,515 @@ describe("what each of the Inbox's uses costs", () => {
       );
     });
     expect(over.map(([k]) => k)).toEqual([]);
+  });
+});
+
+describe("an issue deleted, and brought back (githost#551)", () => {
+  beforeEach(() => {
+    fake = freshFake();
+  });
+
+  /** When issue 6 is deleted: a minute before the tests' clock. */
+  const T = CLOCK - 60_000;
+  const SECRET = "zanzibar";
+  const wrote = (words: string): string =>
+    JSON.stringify({
+      by: A.stranger,
+      at: 11_000,
+      words,
+      more: false,
+      passages: [],
+    });
+  const quote = (words: string): string =>
+    JSON.stringify({ from: "here", number: 2, title: "Billing", words });
+  /** News of issue 6, whose title and words have SECRET in them. */
+  const news = (
+    over: Partial<Inbox.Delivery> & { readonly event: string },
+  ): Inbox.Delivery => {
+    const d = delivery(6, { at: T - 1_000, ...over });
+    return {
+      ...d,
+      subject: { ...d.subject, title: "The " + SECRET + " leak" },
+    };
+  };
+  /** What the repository says became of issue 6. */
+  const stands = (
+    how: Inbox.Stands,
+    at: number,
+    over: Partial<Inbox.Delivery> = {},
+  ): Inbox.Delivery => {
+    const d = delivery(6, {
+      event: "gone." + String(at),
+      reason: null,
+      actor: null,
+      ...over,
+    });
+    return { ...d, subject: { ...d.subject, title: "" }, stands: how, at };
+  };
+
+  const parsed = (v: unknown): unknown =>
+    typeof v === "string" ? JSON.parse(v) : v;
+
+  /** Every row the Inbox stores, by table, but its queue, its marks and what the gone aspect keeps. */
+  const stored = (
+    name: string,
+    skip = /^(sqlite_|_|actor_queue|gone_|wake$|\w+_state$|streams?$)/,
+  ): Promise<Record<string, unknown[]>> =>
+    runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+      const { sql } = state.storage;
+      const tables = sql
+        .exec<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
+        )
+        .toArray()
+        .map((r) => r.name)
+        .filter((t) => !skip.test(t) && !/^involved_fts_/.test(t));
+      return Object.fromEntries(
+        tables.flatMap((t) => {
+          const rows = sql.exec("SELECT * FROM " + t).toArray();
+          return rows.length === 0 ? [] : [[t, rows]];
+        }),
+      );
+    });
+
+  /** The agent's calls as session `id`. */
+  async function session(name: string, id: string) {
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: id },
+    });
+    const post = async (path: string): Promise<unknown> => {
+      const res = await stubOf(name).fetch("https://inbox.local" + path, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + seal },
+      });
+      expect(res.status, path).toBeLessThan(300);
+      const text = await res.text();
+      return text === "" ? null : JSON.parse(text);
+    };
+    return {
+      async take() {
+        const got = (await post("/deliveries/take")) as {
+          delivery: { deliveryId: string; threads: Inbox.Thread[] } | null;
+        };
+        return got.delivery;
+      },
+      ack: (id: string) => post("/deliveries/" + id + "/ack"),
+    };
+  }
+
+  /** An agent's Inbox that heard one comment on issue 6, and has another and a watch's answer waiting. */
+  async function heard(): Promise<string> {
+    const name = await fresh("agent");
+    const said = (
+      v: number,
+      words: string,
+      more: Record<string, string> = {},
+    ) =>
+      news({
+        event: "r" + String(REPOS.personRepo) + "." + String(v),
+        involved: {
+          kind: "issue",
+          key: "6",
+          title: "The " + SECRET + " leak",
+          authorId: A.stranger,
+          updatedAt: v,
+        },
+        state: {
+          v,
+          now: {
+            mention: "m" + String(v),
+            ["wrote:comment:" + String(v)]: wrote(words),
+            ...more,
+          },
+          was: { mention: "", ["wrote:comment:" + String(v)]: "" },
+        },
+      });
+    await deliver(name, said(11, "First " + SECRET));
+    await settle(name, 2 * 60_000);
+    const s = await session(name, "s-1");
+    const taken = await s.take();
+    await s.ack(taken?.deliveryId ?? "");
+    await deliver(name, said(12, "Second " + SECRET));
+    await deliver(
+      name,
+      news({
+        event: "o1",
+        reason: "watch_done",
+        state: {
+          v: 13,
+          now: {
+            done: JSON.stringify({
+              what: "closed",
+              how: "",
+              askedAt: 0,
+              why: SECRET + " is safe",
+            }),
+          },
+          was: { done: "" },
+        },
+      }),
+    );
+    await deliver(name, delivery(7, { event: "other", at: T - 1_000 }));
+    await settle(name, 2 * 60_000);
+    const { threads } = await threadsOf(name, "agent");
+    const own = threads.find(
+      (t) => t.reason === "mention" && t.subject.number === 6,
+    );
+    await ok(
+      name,
+      "PUT",
+      "/mutes/thread/" + String(own?.threadId),
+      as("agent"),
+      { label: "The " + SECRET + " leak", until: null },
+    );
+    return name;
+  }
+
+  it("leaves none of its words where anybody reads, and gives back exactly what was there", async () => {
+    const name = await heard();
+    // One more still settling, which the mute lets go of: news after it's lifted.
+    const before = await stored(name);
+    expect(Object.keys(before)).toEqual(
+      expect.arrayContaining([
+        "involved",
+        "involved_fts",
+        "mutes",
+        "session_acks",
+        "slots",
+        "threads",
+      ]),
+    );
+    expect(JSON.stringify(before)).toContain(SECRET);
+    const rows = await rowsOf(stubOf(name), () =>
+      ok(name, "POST", "/forwarded/deliveries", repoSvc("forward"), {
+        deliveries: [stands("deleted", T)],
+      }),
+    );
+    console.log("an issue set aside", JSON.stringify(rows));
+    const gone = await stored(name);
+    expect(JSON.stringify(gone)).not.toContain(SECRET);
+    expect((await threadsOf(name, "agent")).threads).toMatchObject([
+      { subject: { number: 7 } },
+    ]);
+    expect(await (await session(name, "s-2")).take()).toMatchObject({
+      threads: [{ subject: { number: 7 } }],
+    });
+    expect(gone.mutes).toMatchObject([{ label: "#6" }]);
+    // Told again, as by way of a retired agent, it's the same.
+    await deliver(name, stands("deleted", T));
+    await deliver(name, stands("restored", T + 5));
+    expect(await stored(name)).toEqual(before);
+    await settle(name, 2 * 60_000);
+    expect(await stored(name)).toEqual(before);
+    expect(
+      await ok(name, "GET", "/involved?q=" + SECRET, as("agent")),
+    ).toMatchObject({ items: [{ key: "6" }] });
+    // Once back, news of it is news.
+    await ok(
+      name,
+      "DELETE",
+      "/mutes/thread/" + String(Reflect.get(Object(before.mutes?.[0]), "key")),
+      as("agent"),
+    );
+  });
+
+  it("hands an agent the lines it hadn't heard once the issue is back, and wakes it for them", async () => {
+    const name = await fresh("agent");
+    const s = await session(name, "s-1");
+    await s.take();
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: now(),
+    });
+    await deliver(name, news({ event: "a1", at: T - 1 }));
+    await deliver(name, stands("deleted", T));
+    await settle(name, 2 * 60_000);
+    expect(said()).toEqual([]);
+    await deliver(name, stands("restored", T + 5));
+    await settle(name, 2 * 60_000);
+    expect(said()).toHaveLength(1);
+    expect(await (await session(name, "s-2")).take()).toMatchObject({
+      threads: [{ subject: { number: 6 } }],
+    });
+  });
+
+  it.each(["deleted", "purged"] as const)(
+    "lets go of news from before it was %s that comes after, and takes what's newer",
+    async (how) => {
+      const name = await fresh("stranger");
+      await deliver(name, stands(how, T));
+      for (const late of [
+        news({ event: "late", at: T }),
+        news({
+          event: "late.involved",
+          at: T - 1,
+          reason: null,
+          involved: {
+            kind: "issue",
+            key: "6",
+            title: "The " + SECRET + " leak",
+            authorId: 1,
+            updatedAt: 1,
+          },
+        }),
+      ])
+        await deliver(name, late);
+      await settle(name);
+      expect(JSON.stringify(await stored(name))).not.toContain(SECRET);
+      expect((await threadsOf(name, "stranger")).threads).toEqual([]);
+      // Its repository was brought back to an earlier time, and the issue with it.
+      await deliver(name, news({ event: "newer", at: T + 1 }));
+      await settle(name);
+      expect((await threadsOf(name, "stranger")).threads).toHaveLength(1);
+      // And an older word of what became of it changes nothing.
+      await deliver(name, stands("deleted", T - 5));
+      expect((await threadsOf(name, "stranger")).threads).toHaveLength(1);
+    },
+  );
+
+  it("changes nothing for an acknowledgment that comes after the issue is gone, or after it's back", async () => {
+    const name = await fresh("agent");
+    await deliver(name, news({ event: "a1" }));
+    await settle(name, 2 * 60_000);
+    const s = await session(name, "s-1");
+    const taken = await s.take();
+    expect(taken?.threads).toHaveLength(1);
+    const before = await stored(name);
+    await deliver(name, stands("deleted", T));
+    await s.ack(taken?.deliveryId ?? "");
+    expect(JSON.stringify(await stored(name))).not.toContain(SECRET);
+    await deliver(name, stands("restored", T + 5));
+    expect(await stored(name)).toEqual(before);
+  });
+
+  it("keeps nothing of one deleted for good, in its rows or its search's index", async () => {
+    const name = await heard();
+    await deliver(name, stands("deleted", T));
+    await deliver(name, stands("purged", T + 5));
+    await settle(name);
+    const words = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        return {
+          kept: sql.exec("SELECT * FROM gone_rows").toArray(),
+          index: sql
+            .exec<{ hex: string }>(
+              "SELECT hex(block) AS hex FROM involved_fts_data",
+            )
+            .toArray()
+            .map((r) => r.hex)
+            .join("\n"),
+        };
+      },
+    );
+    expect(words.kept).toEqual([]);
+    expect(words.index).not.toContain(
+      [...new TextEncoder().encode(SECRET)]
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("")
+        .toUpperCase(),
+    );
+    await deliver(name, stands("restored", T + 6));
+    expect(JSON.stringify(await stored(name, /^(sqlite_|_cf_)/))).not.toContain(
+      SECRET,
+    );
+  });
+
+  it("doesn't bring back what another issue's words said on its line", async () => {
+    const name = await fresh("stranger");
+    const REF = "referenced:7.2.11";
+    await deliver(
+      name,
+      news({
+        event: "x1",
+        reason: "subscribed",
+        state: {
+          v: 1,
+          now: { [REF]: quote("#6 is about the marmalade"), title: "t" },
+          was: { [REF]: "", title: "" },
+        },
+      }),
+    );
+    await settle(name);
+    expect(JSON.stringify(await stored(name))).toContain("marmalade");
+    await deliver(name, stands("deleted", T));
+    expect(JSON.stringify(await stored(name, /^(sqlite_|_cf_)/))).not.toContain(
+      "marmalade",
+    );
+    await deliver(name, stands("restored", T + 5));
+    await settle(name);
+    expect((await threadsOf(name, "stranger")).threads).toMatchObject([
+      { change: { items: [{ kind: "edited", field: "title" }] } },
+    ]);
+  });
+
+  it("puts a line back with its repository as it is now, private since it was told", async () => {
+    const name = await fresh("stranger");
+    await deliver(name, news({ event: "m1" }));
+    await settle(name);
+    const repos = async () => {
+      const rows = await stored(name);
+      return [...(rows["threads"] ?? []), ...(rows["slots"] ?? [])].map((r) =>
+        isObject(r) ? parsed(r["repo"]) : null,
+      );
+    };
+    const open = { ...personRepo, visibility: "public" };
+    expect(await repos()).toEqual([open, open]);
+    await deliver(name, stands("deleted", T));
+    const repo = { ...personRepo, visibility: "private" as const };
+    await deliver(name, stands("restored", T + 5, { repo }));
+    expect(await repos()).toEqual([repo, repo]);
+  });
+
+  it("takes words back from what its sessions had acknowledged seeing, however long ago", async () => {
+    const name = await fresh("agent");
+    const s = await session(name, "s-1");
+    const REF = "referenced:7.2.11";
+    const say = (v: number, now: Record<string, string>, rewrite: boolean) =>
+      deliver(
+        name,
+        delivery(7, {
+          event: "q" + String(v),
+          state: {
+            v,
+            now,
+            was: Object.fromEntries(Object.keys(now).map((k) => [k, ""])),
+          },
+          ...(rewrite ? { reason: null, rewrite } : {}),
+        }),
+      );
+    await say(1, { [REF]: quote("All about the marmalade") }, false);
+    for (const v of [2, 3, 4]) {
+      await settle(name, 2 * 60_000);
+      await s.ack((await s.take())?.deliveryId ?? "");
+      await say(v, { mention: "m" + String(v) }, false);
+    }
+    const acks = async () => (await stored(name))["session_acks"];
+    const had = (await acks())?.[0];
+    expect(isObject(had) ? had["before"] : "").toContain("marmalade");
+    expect(isObject(had) ? had["earlier"] : "").toContain("marmalade");
+    await say(5, { [REF]: "" }, true);
+    expect(await acks()).toHaveLength(1);
+    expect(JSON.stringify(await stored(name, /^(sqlite_|_cf_)/))).not.toContain(
+      "marmalade",
+    );
+  });
+
+  it("takes the title of what blocked an issue out of the lines stored with it (migrations/gone)", async () => {
+    const name = await heard();
+    const was = JSON.stringify({ number: 3, title: SECRET, how: "closed" });
+    const held = JSON.stringify({ unblocked: [was, 1, "assign"] });
+    const before = { seen: held, delivered: null };
+    const item = { kind: "unblocked", number: 3, title: SECRET, how: "closed" };
+    const kept = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql.exec("DELETE FROM threads");
+        sql.exec("DELETE FROM involved");
+        sql.exec(
+          "DELETE FROM slots WHERE json_extract(subject, '$.number') = 6",
+        );
+        sql.exec(
+          "UPDATE slots SET subject = '{}', now_facets = ?1, seen_facets = ?1, said_facets = ?1, change = ?2",
+          held,
+          JSON.stringify({
+            by: [],
+            items: [{ kind: "mentioned" }, item],
+            text: 'mentioned you, #3 "' + SECRET + '" closed',
+          }),
+        );
+        sql.exec(
+          "UPDATE session_acks SET before = ?, earlier = ?",
+          JSON.stringify(before),
+          JSON.stringify([
+            { at: 1, fired: "a", before },
+            { at: 2, fired: "b", before: { ...before, seen: "{}" } },
+          ]),
+        );
+        sql.exec("DROP TABLE gone_issues");
+        sql.exec("DROP TABLE gone_rows");
+        sql.exec(goneMigration);
+        return {
+          slots: sql
+            .exec<Record<string, string>>("SELECT * FROM slots")
+            .toArray(),
+          acks: sql
+            .exec<Record<string, string>>("SELECT * FROM session_acks")
+            .toArray(),
+        };
+      },
+    );
+    expect(JSON.stringify(kept)).not.toContain(SECRET);
+    const less = JSON.stringify({
+      unblocked: [JSON.stringify({ number: 3, how: "closed" }), 1, "assign"],
+    });
+    const { title: _title, ...left } = item;
+    expect(kept.slots).toMatchObject([
+      { now_facets: less, seen_facets: less, said_facets: less },
+    ]);
+    expect(JSON.parse(kept.slots[0]?.["change"] ?? "")).toEqual({
+      by: [],
+      items: [{ kind: "mentioned" }, left],
+      text: "mentioned you, #3 closed",
+    });
+    expect(kept.acks).toHaveLength(1);
+    expect(JSON.parse(kept.acks[0]?.["before"] ?? "")).toEqual({
+      ...before,
+      seen: less,
+    });
+    expect(JSON.parse(kept.acks[0]?.["earlier"] ?? "")).toEqual([
+      { at: 1, fired: "a", before: { ...before, seen: less } },
+      { at: 2, fired: "b", before: { ...before, seen: "{}" } },
+    ]);
+  });
+
+  it("lets go of what it kept a week past the last day the issue could come back", async () => {
+    const name = await heard();
+    const at = now();
+    await deliver(name, stands("deleted", at));
+    const kept = (): Promise<number> =>
+      runInDurableObject(
+        stubOf(name),
+        (_: InboxDomain, state) =>
+          state.storage.sql
+            .exec<{ n: number }>(
+              "SELECT (SELECT COUNT(*) FROM gone_rows) + (SELECT COUNT(*) FROM gone_issues) AS n",
+            )
+            .one().n,
+      );
+    await settle(name, 91 * 86_400_000);
+    expect(await kept()).toBeGreaterThan(1);
+    await settle(name, 7 * 86_400_000);
+    expect(await kept()).toBe(0);
+  });
+
+  it("goes from a retired agent's Inbox to the one above it, retired since too, and up to its person's", async () => {
+    const person = await fresh("person");
+    const above = await fresh("orgAgent");
+    const agent = await fresh("agent");
+    const chain = { owner: A.person, version: 1 };
+    await chainOf(agent, { ...chain, chain: [A.orgAgent] });
+    await chainOf(above, { ...chain, chain: [] }, "orgAgent");
+    for (const [name, n] of [
+      [person, 1],
+      [above, 2],
+      [agent, 3],
+    ] as const)
+      await deliver(name, news({ event: "n" + String(n) }));
+    for (const name of [person, above, agent]) await settle(name);
+    for (const name of [agent, above])
+      await ok(name, "PUT", "/retired", auth("retire"), { at: 5 });
+    fake.heirs.set(A.agent, A.person);
+    fake.heirs.set(A.orgAgent, A.person);
+    await deliver(agent, stands("deleted", T));
+    for (const name of [person, above, agent])
+      expect(JSON.stringify(await stored(name)), name).not.toContain(SECRET);
+    // One that never said who's above it: whoever stands in for it hears.
+    await deliver(agent, stands("restored", T + 5));
+    expect((await threadsOf(person, "person")).threads).toHaveLength(1);
   });
 });

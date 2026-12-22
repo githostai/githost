@@ -538,6 +538,31 @@ fn a_call_to_another_repository_is_named_whole_and_never_inherits_secrets_from_a
 }
 
 #[test]
+fn a_called_job_run_again_without_its_file_says_why_and_so_does_what_reads_its_outputs() {
+    let again = |again: &str| {
+        let mut r = Run::calling(
+            "  a:\n    uses: ./.github/workflows/shared.yml\n    with: {target: x}\n    secrets: inherit\n  b: {needs: a, runs-on: ubuntu-latest, steps: [{run: 'echo ${{ needs.a.outputs.url }}'}]}\n  c: {runs-on: ubuntu-latest, steps: [{run: x}]}\n",
+            &[(SHARED, SHARED_SRC)],
+        );
+        r.step();
+        for key in ["a / build", "a / ship", "b", "c"] {
+            r.done(key, "success", json!({}));
+        }
+        for key in [again, "c"] {
+            r.set(key, json!({"state": "waiting", "conclusion": null}));
+        }
+        r.calls = json!([{"path": SHARED, "why": "it's gone"}]);
+        r.step()
+    };
+    for (key, why) in [("a / ship", "it's gone"), ("b", "the outputs of a can't be read again: it's gone")] {
+        let o = again(key);
+        assert_eq!(ended(&o), [(key, "failure")]);
+        assert_eq!(o.end[0].error.as_deref(), Some(why));
+        assert_eq!(ready(&o), ["c"], "the run's other jobs go on");
+    }
+}
+
+#[test]
 fn a_call_that_cant_be_made_says_why() {
     // The calling job ends failed at its turn, saying why; the run's other jobs go on.
     let start = |jobs: &str, others: &[(&str, &str)]| {
@@ -577,4 +602,45 @@ fn a_called_jobs_matrix_comes_from_its_inputs_and_says_when_it_cant() {
     let o = call("    with: {systems: nope}\n").step();
     assert_eq!(ended(&o), [("c / build", "failure")]);
     assert!(o.end[0].error.as_ref().unwrap().contains("fromJSON: invalid JSON \"nope\""), "{o:?}");
+}
+
+#[test]
+fn a_jobs_environment_is_worked_out_as_its_turn_comes() {
+    let mut r = Run::new("  a: {runs-on: ubuntu-latest, steps: [{run: x}]}\n  b:\n    needs: a\n    strategy: {matrix: {at: [eu, us]}}\n    environment: {name: '${{ needs.a.outputs.to }}-${{ matrix.at }}', url: 'https://${{ steps.x.outputs.h }}'}\n    runs-on: ubuntu-latest\n    steps: [{run: x}]\n  c: {environment: \"${{ inputs.none }}\", runs-on: ubuntu-latest, steps: [{run: x}]}\n  d: {environment: {name: p, deployment: false}, runs-on: ubuntu-latest, steps: [{run: x}]}\n");
+    let at = |o: &StepOut| o.ready.iter().map(|r| r.environment.as_ref().map(|e| (e.name.clone(), e.deployment))).collect::<Vec<_>>();
+    assert_eq!(at(&r.step()), [None, None, Some(("p".into(), false))]);
+    let o = r.done("a", "success", json!({"to": "prod"}));
+    assert_eq!(at(&o), [Some(("prod-eu".into(), true)), Some(("prod-us".into(), true))]);
+}
+
+#[test]
+fn a_commit_that_says_so_starts_nothing() {
+    let files = [(PATH, "on: [push, pull_request, pull_request_target]\njobs: {a: {runs-on: x, steps: [{run: x}]}}"), ("bad.yml", "on: [")];
+    let started = |event: &str, message: &str, rest: Value| {
+        let mut e = push();
+        e["event"] = json!(event);
+        if event != "push" {
+            e["pr"] = json!({"number": 1, "headRef": "topic", "baseRef": "main", "baseSha": "b".repeat(40)});
+        }
+        let mut i = json!({"commit": {"message": message}});
+        i.as_object_mut().unwrap().extend(rest.as_object().unwrap().clone());
+        let out = start_with(&files[..1], e, i);
+        assert_eq!(out.runs.len() + out.others.len(), 1, "it's listed, started or not");
+        !out.runs.is_empty()
+    };
+    for words in ["[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]"] {
+        assert!(!started("push", &format!("1.2.3 {words}"), json!({})), "{words}");
+        assert!(!started("pull_request", &format!("1.2.3\n\nBy the release tool. {words}"), json!({})), "{words}");
+    }
+    assert!(!started("push", "1.2.3\n\n\nReviewed-by: Ann\nskip-checks: true\n", json!({})));
+    assert!(!started("push", "1.2.3\n\nskip-checks:true", json!({})));
+    // Not the trailer, or not the last.
+    assert!(started("push", "skip-checks: true", json!({})));
+    assert!(started("push", "1.2.3\n\nskip-checks: true\nReviewed-by: Ann", json!({})));
+    assert!(started("push", "Skip CI on docs", json!({})));
+    // Whoever can't change the default branch's workflows can't skip them there, and a run asked for by hand goes.
+    assert!(started("pull_request_target", "[skip ci]", json!({})));
+    assert!(started("push", "[skip ci]", json!({"only": [PATH]})));
+    // A file that can't be read isn't said to have failed.
+    assert!(start_with(&files, push(), json!({"commit": {"message": "[skip ci]"}})).runs.is_empty());
 }

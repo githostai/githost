@@ -15,7 +15,7 @@ import Time from "./Time.astro";
 import Who from "./Who.astro";
 import * as Inbox from "../lib/inbox/read";
 import { notificationsPath } from "../lib/format";
-import { askOf } from "../lib/inbox/subject";
+import { askOf, isPeopleNews } from "../lib/inbox/subject";
 import { READY_WORDS, readyAct, readyKindOf } from "../lib/ready";
 
 interface Props {
@@ -63,7 +63,7 @@ const ICON: Record<string, IconName | undefined> = {
   InstanceNotice: "alert",
   Incident: "alert",
 };
-const icon: IconName = ICON[t.subject.type] ?? "bell";
+const icon: IconName = isPeopleNews(t.subject) ? "person" : (ICON[t.subject.type] ?? "bell");
 
 /**
  * What the line asks, or what happened, in a person's words. Ready-for-you lines say what's asked
@@ -71,7 +71,7 @@ const icon: IconName = ICON[t.subject.type] ?? "bell";
  */
 const ASKS: Record<string, string> = {
   review_requested: "Review requested",
-  approval_requested: "Waits for your approval to run",
+  approval_requested: "Waits for your approval",
   mention: "Mentioned you",
   team_mention: "Mentioned your team",
   assign: "Assigned to you",
@@ -159,16 +159,21 @@ const at = t.updated_at === null ? 0 : Date.parse(t.updated_at);
 /**
  * Ready for you from someone (a review, a mention, an assignment): said as /agents says it, the
  * sender, the verb, then the item ("builder-7 requested your review on Fix sign-in"), with the same
- * button (lib/ready.ts), so the two lists read alike.
+ * button (lib/ready.ts), so the two lists read alike. A run's own line says what waits in its title ("Deploy
+ * to production: Fix sign-in"), so it goes first.
  */
-const kind = t.tier === "ready_for_you" && t.actor !== null && t.repository !== null ? readyKindOf(t.reason) : undefined;
+const kind = t.tier === "ready_for_you" && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(t.reason) : undefined;
+/** An issue template's assignment is the template's, on an issue its sender only filed (githost#711). */
+const template = kind === "assign" ? t.actor?.template : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
 const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : t.tier === "ready_for_you" && t.repository !== null ? readyAct(kind, n) : undefined;
 ---
 <li class:list={["nt-row", { unread: t.unread }]}>
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>
   <div class="n-body">
-    {kind !== undefined && t.actor !== null ? (
+    {template !== undefined ? (
+      <p class="n-said-by">{t.unread && <span class="sr-only">Unread: </span>}The <strong class="n-template">{template}</strong> template assigned you to <a class="n-title" href={href}>{label}</a></p>
+    ) : kind !== undefined && t.actor !== null ? (
       <p class="n-said-by">{t.unread && <span class="sr-only">Unread: </span>}<Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /> {READY_WORDS[kind]} <a class="n-title" href={href}>{label}</a></p>
     ) : (
       <a class="n-title" href={href}>{t.unread && <span class="sr-only">Unread: </span>}{label}</a>
@@ -184,6 +189,7 @@ const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? u
       {kind === undefined && what !== null && <span class="n-what">{what}</span>}
       {kind !== undefined && times > 1 && <span class="n-what">{times} times</span>}
       {kind === undefined && t.actor && <span class="n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
+      {template !== undefined && t.actor && <span>Filed by <Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
       {t.retired_mention && <span>meant for {t.retired_mention.login}, since retired{typeof t.retired_mention.at === "string" && <>, written <Time at={Date.parse(t.retired_mention.at)} /></>}</span>}
       {place !== null && <span class="n-where">{place}</span>}
       {archived && <span>Repository archived</span>}

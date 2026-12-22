@@ -339,7 +339,7 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
     if (method === "GET" && url.pathname === "/whoami") {
       const account = profiles.get(id);
       if (account === undefined || viewer?.accountId !== id) throw notFound();
-      return { account, session: null, budget: null, grant: null };
+      return { account, session: null, budget: null, starts: null };
     }
     // auth's /tree takes an account's seal: a stranger's call is refused.
     if (method === "GET" && url.pathname === "/tree" && viewer === undefined)
@@ -485,6 +485,7 @@ export const LISTED_ROW: Listing.Listed = {
   mayCall: false,
   creatorLeft: false,
   asks: null,
+  wroteBack: null,
 };
 
 /**
@@ -568,6 +569,7 @@ const entry = (
   pushedAt: null,
   lastPush: null,
   refs: 0,
+  isTemplate: false,
   openPulls: 0,
   archived: false,
   hasWiki: false,
@@ -1061,6 +1063,7 @@ function readsHandler(
           archived: f.repo.repoId === ARCHIVED,
           hasWiki: true,
           hasIssues: true,
+          isTemplate: f.repo.isTemplate ?? false,
         },
       })),
     } satisfies ReadableAnswer;
@@ -1326,6 +1329,7 @@ const readyAsk = (
   },
   reason: kind === "review" ? "review_requested" : kind,
   at: Date.UTC(2026, 0, at),
+  by: repoId === null || kind === "mention" ? null : HUBBER,
   mentions,
 });
 

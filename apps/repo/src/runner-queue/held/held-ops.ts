@@ -1,6 +1,6 @@
-// The held aspect's ops (program#474): a start held on the runner's person says so, wherever they look.
-// A person's own codespace holds its starts while githost-runner isn't standing by or nobody is signed in to Claude there (standing-by.ts); a person's own computer
-// while it's offline. A Stop of a codespace holds what was under way there, a start at a time (jobs' held_at). Each queued start held so is told to its agent's Account as an ask of its person
+// The held aspect's ops (program#474): a start held on the runner's person, or its organization, says so wherever they look.
+// A person's own codespace holds its starts while githost-runner isn't standing by or nobody is signed in to Claude there (standing-by.ts); a computer, a person's own
+// or an organization's (githost#763), while it's offline, or while no agent can start there (githost#639). A Stop of a codespace holds what was under way there, a start at a time (jobs' held_at). Each queued start held so is told to its agent's Account as an ask of its owner
 // (auth's setMachineAsk), told again when the reason changes, and cleared once it's taken or ends.
 //
 // `note` runs after every request and every alarm (runner-queue-domain.ts), so no change in what holds
@@ -11,7 +11,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
-import { heldBy } from "../codespace/standing-by.ts";
+import { cannotStart, heldBy } from "../codespace/standing-by.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as HeldSql from "./held-sql.ts";
@@ -20,15 +20,16 @@ import * as HeldSql from "./held-sql.ts";
 const IN_TOUCH_MS = 5 * 60_000;
 
 /**
- * What holds the runner's starts on its person now (a few R): the most pressing of a codespace's reasons,
- * or a person's own computer out of touch. Nothing for an organization's computer, whose offline isn't
- * one person's to answer, nor for an agent's container, which githost boots.
+ * What holds the runner's starts on its owner now (a few R): the most pressing of a codespace's reasons,
+ * or a computer out of touch, or where no agent can start now (githost#639). An organization's computer holds them on the organization, so every list
+ * says what they wait for and nobody is told it's theirs to answer (githost#763). Nothing for an agent's
+ * container, which githost boots.
  */
 function reasonNow(
   context: Ctx.Context,
   now: number,
 ): HeldSql.RunnerReason | null {
-  const { kind, ownerType, seenAt, revokedAt } = context.entity;
+  const { kind, seenAt, revokedAt } = context.entity;
   if (revokedAt !== null) return null;
   if (kind === "codespace") {
     const waits = heldBy(context);
@@ -36,12 +37,12 @@ function reasonNow(
     if (waits.includes("sign-in")) return "sign-in";
     return null;
   }
-  if (kind !== "local" || ownerType !== "User") return null;
+  if (kind !== "local") return null;
   const inTouch =
     LinkOps.online(context, now) ||
     now - context.held.runnerAt < IN_TOUCH_MS ||
     (seenAt !== null && now - seenAt < IN_TOUCH_MS);
-  return inTouch ? null : "offline";
+  return inTouch ? cannotStart(context) : "offline";
 }
 
 /**

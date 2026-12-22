@@ -34,7 +34,6 @@ export type ChangeFacts =
   | {
       readonly kind: "unblocked";
       readonly number: number;
-      readonly title: string;
       readonly how: "closed" | "unlinked";
     }
   | { readonly kind: "assigned"; readonly on: boolean }
@@ -152,6 +151,8 @@ export interface ThreadFacts {
     readonly ownerId: number | null;
     /** The program a person did it through, their token's name then (githost#112). */
     readonly via?: string | undefined;
+    /** The issue template that did it, on the issue they filed from it (githost#711). */
+    readonly template?: string | undefined;
   } | null;
   readonly retiredMentionId: number | null;
   /** When it was written, where that agent hadn't heard it as it was retired. */
@@ -196,6 +197,8 @@ export interface ThreadActor {
   readonly owner_deleted?: true | undefined;
   /** Ours: the program a person did it through, their token's name (githost#112). */
   readonly via?: string | undefined;
+  /** Ours: the issue template that did it, by name, on the issue they filed from it (githost#711). */
+  readonly template?: string | undefined;
 }
 
 const threadUrl = (origin: string, threadId: number): string =>
@@ -226,6 +229,31 @@ function pageByName(stored: string, fullName: string): string {
 const API_KINDS =
   /^\/repos\/\d+\/(issues|pulls?|commits|compare|releases)\/([^?#]+)$/;
 
+/** An organization's invitation as the Tenant stores it: GitHub's address for accepting it. */
+const ORG_INVITATION = /\/user\/memberships\/orgs\/([^/?#]+)$/;
+
+/**
+ * An invitation's links: GitHub's address for answering it, and the page that asks. A repository its
+ * invitee can't read yet may have no name here; the Inbox lists that one, and opens its page.
+ */
+function invitationLinks(
+  origin: string,
+  fullName: string | null,
+  stored: string,
+): { readonly url: string; readonly html_url: string } {
+  const org = ORG_INVITATION.exec(stored)?.[1];
+  const page =
+    org !== undefined
+      ? "/orgs/" + org + "/invitation"
+      : fullName !== null
+        ? "/" + fullName + "/invitations"
+        : INBOX_PAGE;
+  return {
+    url: stored.startsWith("/") ? origin + stored : stored,
+    html_url: origin + page,
+  };
+}
+
 /**
  * A subject's two links. `url` is GitHub's: the API resource (`/api/v3/repos/<owner>/<name>/…`) a
  * client fetches, or null where there's none, as GitHub sends for a CheckSuite (an overlap,
@@ -238,6 +266,8 @@ export function subjectLinks(
   type: string,
   stored: string,
 ): { readonly url: string | null; readonly html_url: string } {
+  if (type === "OrganizationInvitation" || type === "RepositoryInvitation")
+    return invitationLinks(origin, fullName, stored);
   if (!stored.startsWith("/")) return { url: null, html_url: stored };
   if (!BY_ID.test(stored)) return { url: null, html_url: origin + stored };
   if (fullName === null) return { url: null, html_url: origin + INBOX_PAGE };
@@ -261,7 +291,10 @@ function actorOf<R>(t: ThreadFacts, s: ThreadShaping<R>): ThreadActor | null {
   if (a === undefined) return null;
   // The Inbox may not know an agent's owner; the agent's own name comes with one.
   const owner = t.actor.ownerId === null ? a.owner : s.people(t.actor.ownerId);
-  const via = t.actor.via === undefined ? {} : { via: t.actor.via };
+  const via = {
+    ...(t.actor.via === undefined ? {} : { via: t.actor.via }),
+    ...(t.actor.template === undefined ? {} : { template: t.actor.template }),
+  };
   const named: ThreadActor =
     owner === undefined || owner === null
       ? { login: a.login, type: t.actor.kind, ...via }
@@ -774,6 +807,10 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
       ? []
       : (t.change?.by ?? []).flatMap((id) => s.people(id)?.login ?? []);
   const words = t.change?.text ?? "";
+  // What a template set is its doing: whoever filed the issue is `actor`.
+  const template = items.every((c) => c.kind === "assigned")
+    ? t.actor?.template
+    : undefined;
   const done = t.change?.items.find((c) => c.kind === "done");
   const actor = actorOf(t, {
     origin: s.origin,
@@ -803,7 +840,12 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
         ? doneWords(done, by)
         : words === ""
           ? t.reason.replace(/_/g, " ")
-          : words + (by.length === 0 ? "" : " by " + by.join(", ")),
+          : words +
+            (template !== undefined
+              ? " by the " + template + " template"
+              : by.length === 0
+                ? ""
+                : " by " + by.join(", ")),
     /** What was written, each by its own author, quoted (githost#96). */
     ...(said.length === 0 ? {} : { said }),
     /** Meant for this agent, retired since: you're its nearest active ancestor. */
@@ -1067,11 +1109,13 @@ function whyOf(s: SummaryFacts): string {
     case "team_mention":
       return "You were mentioned";
     case "assign":
-      return "Assigned to you";
+      return s.actor?.template === undefined
+        ? "Assigned to you"
+        : "Assigned to you by the " + s.actor.template + " template";
     case "review_requested":
       return "Review requested";
     case "approval_requested":
-      return "Waits for your approval to run";
+      return "Waits for your approval";
     case "author":
       return "You opened it";
     case "comment":
@@ -1202,7 +1246,6 @@ function changeOf(
       return (
         "Nothing blocks this now: #" +
         String(c.number) +
-        (c.title === "" ? "" : " “" + c.title + "”") +
         (c.how === "closed" ? " closed" : " no longer blocks it")
       );
     case "edited":

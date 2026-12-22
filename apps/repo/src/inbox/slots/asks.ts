@@ -8,10 +8,12 @@
 // - **Asked until answered:** a review request stands until the person reviews or it's withdrawn, and
 //   is ready while it's their move: not while the pull request waits on its author (`turn`), a
 //   run's approval until the run is approved, an assignment until it's removed, a key until it's given
-//   or declined, a computer's question about its transcripts until it's answered. Closing the issue or pull request ends them all; reopening it brings back what
+//   or declined, a computer's question about its transcripts until it's answered, an invitation until it's
+//   answered, taken back or runs out. A person's own pull request is theirs while the changes a review asked
+//   for wait on them, and while it's approved and not merged (`yours`, PullsOps.authorsMove). Closing the issue or pull request ends them all; reopening it brings back what
 //   nobody undid. Reading doesn't end them.
-// - **Ready until read:** a mention, and anything else whose reason wakes (a build failed, an
-//   invitation, a goal handed over): it stands while something is unread.
+// - **Ready until read:** a mention, and anything else whose reason wakes (a build failed, a goal handed
+//   over): it stands while something is unread.
 //
 // Done puts all of it away: only something asked since (a facet newer than `done`) is ready again.
 // A review put away, not given, stays away when its author answers: that's news in the conversation, not a new
@@ -31,6 +33,8 @@ import type { Held } from "./slots-sql.ts";
 const ASK_KINDS: readonly Inbox.AskKind[] = [
   "build",
   "review",
+  "changes",
+  "approved",
   "approval",
   "key",
   "transcripts",
@@ -82,6 +86,9 @@ function askOf(s: AskOf): Inbox.AskKind | null {
   if (open) {
     if (value("review") === "1" && since("review") && !onAuthor(now))
       return "review";
+    const yours = value("yours");
+    if ((yours === "changes" || yours === "approved") && since("yours"))
+      return yours;
     if (
       Object.entries(now).some(
         ([k, h]) => k.startsWith(APPROVAL) && h[0] !== "" && h[1] > done,
@@ -102,6 +109,9 @@ function askOf(s: AskOf): Inbox.AskKind | null {
     if (value("assigned") === "1" && since("assigned")) return "assigned";
     if (unread("mention")) return "mention";
   }
+  // One sent before it had a facet of its own stands until it's read.
+  if (INVITATIONS.has(s.subjectType) && value("ask") !== undefined)
+    return value("ask") === "1" && since("ask") ? "invitation" : null;
   if (s.reason === "message" || !wakes(s.reason)) return null;
   if (!Object.keys(now).some(unread)) return null;
   if (!open) return null;
@@ -123,9 +133,40 @@ function askOf(s: AskOf): Inbox.AskKind | null {
   }
 }
 
+/** The facet each kind is read from, where one facet says it (askOf). */
+const FACETS: Partial<Readonly<Record<Inbox.AskKind, string>>> = {
+  review: "review",
+  changes: "yours",
+  approved: "yours",
+  key: "ask",
+  transcripts: "ask",
+  invitation: "ask",
+  assigned: "assigned",
+};
+
+const ASKING: ReadonlySet<string> = new Set(Object.values(FACETS));
+
+/** Whether an ask is read from facet `k`, so the slot keeps whose act set it. */
+const asks = (k: string): boolean => ASKING.has(k) || k.startsWith(APPROVAL);
+
+/**
+ * Whose act asked `kind` of the owner, as the slot holds it: never whoever only moved it since, such as a
+ * push that made a review theirs to give again. Null where it isn't known: asked before slots kept it, or
+ * a review its author's answer asks for again. Of several runs waiting, the newest's.
+ */
+function askedBy(kind: Inbox.AskKind, now: Held): number | null {
+  const facet = FACETS[kind];
+  if (facet !== undefined) return now[facet]?.[3] ?? null;
+  if (kind !== "approval") return null;
+  const [newest] = Object.entries(now)
+    .flatMap(([k, h]) => (k.startsWith(APPROVAL) && h[0] !== "" ? [h] : []))
+    .toSorted((a, b) => b[1] - a[1]);
+  return newest?.[3] ?? null;
+}
+
 /** The newest version among the facets: what Done puts away. */
 const newestOf = (now: Held): number =>
   Math.max(0, ...Object.values(now).map((h) => h[1]));
 
 export type { AskOf };
-export { ASK_KINDS, askOf, askTier, isAskKind, newestOf };
+export { ASK_KINDS, askOf, askTier, askedBy, asks, isAskKind, newestOf };

@@ -212,7 +212,139 @@ async function deleteEnvironment(
   return new Response(null, { status: 204 });
 }
 
+/** @route GET /api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies */
+async function getRefPolicies(
+  call: RestCall,
+  owner: string,
+  name: string,
+  environment: string,
+): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  return json(
+    await Deployments.listRefPolicies(
+      deps,
+      owner,
+      name,
+      environment,
+      pageQueryOf(call.url),
+    ),
+  );
+}
+
+/** @route POST /api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies */
+async function postRefPolicy(
+  call: RestCall,
+  owner: string,
+  name: string,
+  environment: string,
+): Promise<Response> {
+  const deps = await writing(call);
+  const body = await bodyOf(call.request);
+  return json(
+    await Deployments.addRefPolicy(deps, owner, name, environment, body),
+  );
+}
+
+/** @route GET /api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id */
+async function getRefPolicy(
+  call: RestCall,
+  owner: string,
+  name: string,
+  environment: string,
+  id: string,
+): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  return json(
+    await Deployments.getRefPolicy(deps, owner, name, environment, idOf(id)),
+  );
+}
+
+/** @route PUT /api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id */
+async function putRefPolicy(
+  call: RestCall,
+  owner: string,
+  name: string,
+  environment: string,
+  id: string,
+): Promise<Response> {
+  const deps = await writing(call);
+  return json(
+    await Deployments.renameRefPolicy(
+      deps,
+      owner,
+      name,
+      environment,
+      idOf(id),
+      await bodyOf(call.request),
+    ),
+  );
+}
+
+/** @route DELETE /api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id */
+async function deleteRefPolicy(
+  call: RestCall,
+  owner: string,
+  name: string,
+  environment: string,
+  id: string,
+): Promise<Response> {
+  const deps = await writing(call);
+  await Deployments.removeRefPolicy(deps, owner, name, environment, idOf(id));
+  return new Response(null, { status: 204 });
+}
+
+/** @route GET /api/v3/repos/:owner/:repo/actions/runs/:run_id/pending_deployments */
+async function getPending(
+  call: RestCall,
+  owner: string,
+  name: string,
+  runId: string,
+): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  return json(
+    await Deployments.pendingDeployments(deps, owner, name, idOf(runId)),
+  );
+}
+
+/** @route POST /api/v3/repos/:owner/:repo/actions/runs/:run_id/pending_deployments */
+async function postPending(
+  call: RestCall,
+  owner: string,
+  name: string,
+  runId: string,
+): Promise<Response> {
+  const deps = await writing(call);
+  return json(
+    await Deployments.reviewDeployments(
+      deps,
+      owner,
+      name,
+      idOf(runId),
+      await bodyOf(call.request),
+    ),
+  );
+}
+
+/** @route GET /api/v3/repos/:owner/:repo/actions/runs/:run_id/approvals */
+async function getApprovals(
+  call: RestCall,
+  owner: string,
+  name: string,
+  runId: string,
+): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  return json(await Deployments.approvals(deps, owner, name, idOf(runId)));
+}
+
 export {
+  getRefPolicies,
+  postRefPolicy,
+  getRefPolicy,
+  putRefPolicy,
+  deleteRefPolicy,
+  getPending,
+  postPending,
+  getApprovals,
   getDeployments,
   postDeployment,
   getDeployment,

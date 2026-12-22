@@ -51,6 +51,11 @@ interface ActorRef {
    * (githost#112), as it was then. Absent for anything a person did themselves, and for an agent's.
    */
   readonly via?: string;
+  /**
+   * The issue template that did it, by its name, on the issue this account filed from it: "assigned to
+   * you by the Bug report template" (githost#711). Absent for anything an account did itself.
+   */
+  readonly template?: string;
 }
 
 type SubjectType =
@@ -177,7 +182,6 @@ interface Wrote {
 /** The issue whose closing left nothing open blocking the subject (githost#640). */
 interface Unblocked {
   readonly number: number;
-  readonly title: string;
   /** How it stopped blocking: it closed, or its link was taken off. */
   readonly how: "closed" | "unlinked";
 }
@@ -299,6 +303,12 @@ interface Delivery {
    * settles the line its going offline made, and makes none where its going stopped nobody (githost#229).
    */
   readonly settled?: boolean | undefined;
+  /**
+   * What became of the subject, an issue: it's deleted, back, or deleted for good, as of `at`. Everything
+   * here of it is set aside, put back, or let go (gone-ops.ts). It names no title, and tells nobody
+   * anything.
+   */
+  readonly stands?: Stands | undefined;
   /** The recipient reads the repository as a site administrator. */
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
@@ -310,6 +320,9 @@ interface Delivery {
   readonly home?: number | undefined;
   readonly at: number;
 }
+
+/** Whether an issue is there: deleted, with some days to bring it back; deleted for good; or back. */
+type Stands = "deleted" | "purged" | "restored";
 
 /**
  * How a mentioned agent hears a comment, as the Repo judged it (issues-reach.ts): `now` interrupts
@@ -463,18 +476,13 @@ interface Taken {
 }
 
 /**
- * What a narrowed credential sees (inbox-scope.ts): a fine-grained token's, an agent's grant's, or
- * both. Null in its place: nothing narrows the caller.
+ * What a fine-grained token sees (inbox-scope.ts). Null in its place: nothing narrows the caller.
  */
 interface Scope {
   /** The token's repositories; null: every one. */
   readonly repos: readonly number[] | null;
-  /** The grant's, which a public repository needn't be among; null: every one. */
-  readonly granted: readonly number[] | null;
   /** The permissions it leaves out, of those a line may ask for. */
   readonly lacks: readonly string[];
-  /** Whether it sees lines with no repository: notices, messages and goals. */
-  readonly own: boolean;
 }
 
 /**
@@ -537,10 +545,18 @@ interface LeftBody {
   readonly next: { readonly since: number } | { readonly to: string };
 }
 
+/** The machine an agent is held on, and its person by account id. */
+interface WaitsOn {
+  readonly machine: string;
+  readonly personId: number;
+}
+
 /** `POST /waits` (auth): why a message to the agent would wait now, as of `at` (githost#200). */
 interface WaitsBody {
-  /** A key of the causes table (@githost/lib/causes), or null while what's sent is taken up. */
+  /** A key of the causes table or what holds it on a person (@githost/lib/causes), or null while what's sent is taken up. */
   readonly waits: string | null;
+  /** Held on a person, on their codespace or computer: what that shows as, and who they are. */
+  readonly on?: WaitsOn | undefined;
   readonly at: number;
 }
 
@@ -721,14 +737,19 @@ type WakeMessage =
       readonly count?: number | undefined;
       /** The newest its owner, or someone in its chain, addressed to it. */
       readonly asked?: Inbound.WakeAsked | undefined;
+      /** What each of them wrote last, in each conversation. */
+      readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
       readonly reasons: readonly string[];
       /** When the newest of it happened. */
       readonly newest?: number | undefined;
       readonly at: number;
     }
   | {
-      /** It listens again after a wake or a gone; or nothing has listened for a while. */
-      readonly kind: "took" | "gone";
+      /**
+       * It listens again after a wake or a gone; or nothing has listened for a while; or it was woken as
+       * often as it's tried, and nothing has listened since.
+       */
+      readonly kind: "took" | "gone" | "gave-up";
       readonly agentId: number;
       readonly at: number;
     }
@@ -812,6 +833,12 @@ interface MessageBody {
    * to them are shown (its page): those from before then have been seen (githost#730). Absent elsewhere.
    */
   readonly shownAt?: number | undefined;
+  /**
+   * The id of the recipient's message to them that this one was written under, for a person who wrote it
+   * where only that one is shown (its row in the Agents list): that one has been seen, and no other
+   * (githost#730). Absent elsewhere.
+   */
+  readonly answers?: string | undefined;
 }
 
 interface MessageAnswer {
@@ -823,6 +850,8 @@ interface MessageAnswer {
    * words would start the agent's turn, never with `uncertain`. Absent while it will be.
    */
   readonly waits?: string;
+  /** The sender's own codespace or computer it's held on, as it shows; to anyone else, `waits` alone. */
+  readonly waitsOn?: string;
   /** Who has it, where the recipient is a retired agent; absent when the recipient does. */
   readonly to?: StandIn;
   /** Sent while the sender's other acts are refused (held-ops.ts): what it can't do, and why. */
@@ -879,6 +908,8 @@ interface AnsweredBody {
   readonly at: number;
   /** They wrote on a page that showed what `from` had sent them by then (MessageBody). */
   readonly shownAt?: number | undefined;
+  /** They wrote under this one message of `from`'s, by its id (MessageBody). */
+  readonly answers?: string | undefined;
 }
 
 /** `PUT /retired`. */
@@ -890,12 +921,14 @@ interface RetiredBody {
  * What's ready for the Inbox's owner on a subject (slots/asks.ts): something gone wrong (an account's
  * own notice: an agent stopped, a budget spent; a failed build), or something asked of them by name (a
  * review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason
- * wakes). Incidents, one cause stopping many agents, are Home's read 1, not the Inbox's.
+ * wakes), or their own pull request with changes requested or approved. Incidents, one cause stopping many agents, are Home's read 1, not the Inbox's.
  */
 type AskKind =
   | "failed"
   | "build"
   | "review"
+  | "changes"
+  | "approved"
   | "approval"
   | "key"
   | "transcripts"
@@ -909,6 +942,8 @@ const ASK_KIND_NAMES: readonly AskKind[] = [
   "failed",
   "build",
   "review",
+  "changes",
+  "approved",
   "approval",
   "key",
   "transcripts",
@@ -931,6 +966,8 @@ interface ReadyAsk {
   readonly reason: string;
   /** Since when it has been ready, with `times` only: a page shows no age. */
   readonly at?: number | undefined;
+  /** Whose act asked it: who asked for the review, invited them, asked for changes. Null where it isn't known. */
+  readonly by: number | null;
   /**
    * What was written there that @mentions someone, unheard by the owner, newest first: who wrote it and
    * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
@@ -1030,6 +1067,7 @@ export type {
   SubjectType,
   Subject,
   ReachChoice,
+  Stands,
   Reason,
   WatchMatch,
   SlotState,
@@ -1054,6 +1092,7 @@ export type {
   AsleepBody,
   LeftBody,
   WaitsBody,
+  WaitsOn,
   WatchCopy,
   WatchOnceCopy,
   DoneFacet,

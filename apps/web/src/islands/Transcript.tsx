@@ -32,6 +32,7 @@ import {
   type Act,
   type Answer,
   type DeliveryPart,
+  type Picture,
   HOLD_BYTES,
   holds,
   placeActs,
@@ -62,6 +63,8 @@ interface Props {
   page: string;
   /** The tail's read, `/-/read/transcript?agent=…&session=…[&repo=…]` (pages/-/read/transcript.ts). */
   api: string;
+  /** Where its pictures are, each at this and its name: `/-/read/picture?agent=…&session=…&picture=`. */
+  pictures: string;
   /** When the session started and ended. */
   start: number;
   end: number | null;
@@ -82,6 +85,8 @@ interface Props {
   acts: ActRow[];
   /** It used Claude: with none of its transcript here, that's said plainly. */
   reported: boolean;
+  /** Its computer sends no more of it, and the page above says why: no promise of new words here. */
+  noMore: boolean;
 }
 
 /** Failed polls in a row after which the tail pauses (each waits twice the last, up to 16×). */
@@ -525,6 +530,84 @@ function stepsWords(steps: readonly Step[]): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Where the page's pictures are (Props `pictures`). */
+const PicturesAt = createContext("");
+
+/** The most pictures a folded line of steps shows beside it, its newest. */
+const RUN_PICTURES = 4;
+/** How high a picture shows before it's pressed, in CSS pixels: beside others, and one alone, large enough to read. */
+const PICTURE_BOX = 180;
+const PICTURE_ALONE = 400;
+/** The tallest it shows for its width: a whole page's picture shows its top, not a sliver. */
+const PICTURE_TALL = 2.5;
+
+/**
+ * A picture the agent looked at, small; pressed, the browser shows it whole, where a phone can zoom it. Its
+ * bytes may be gone, or never have come, which only asking for them tells.
+ */
+function PictureView({
+  r,
+  of,
+  alone,
+}: {
+  r: Tool;
+  of: Picture;
+  alone: boolean;
+}) {
+  const at = useContext(PicturesAt);
+  const img = useRef<HTMLImageElement>(null);
+  const [lost, setLost] = useState<"gone" | "failed" | null>(null);
+  const src = of.id === null ? null : at + of.id;
+  const refused = (): void => {
+    if (src === null) return;
+    // An <img> doesn't say why it failed. Gone is for good; anything else may be back on a reload.
+    fetch(src, { method: "HEAD" }).then(
+      (a) => {
+        setLost(a.status === 404 ? "gone" : "failed");
+      },
+      () => {
+        setLost("failed");
+      },
+    );
+  };
+  // One that failed before this page was hydrated said so to nobody.
+  useEffect(() => {
+    const i = img.current;
+    if (i !== null && i.complete && i.naturalWidth === 0) refused();
+  }, []);
+  if (src === null || lost !== null)
+    return (
+      <span className="tx-pic-none">
+        {lost === "failed"
+          ? "a picture that couldn't be loaded"
+          : "a picture, not kept"}
+      </span>
+    );
+  const box = alone ? PICTURE_ALONE : PICTURE_BOX;
+  const { width, height } = of.size ?? { width: box, height: box };
+  const high = Math.min(height, width * PICTURE_TALL);
+  const scale = Math.min(1, box / high, (2 * box) / width);
+  return (
+    <a
+      className={`tx-pic${high < height ? " tx-pic-top" : ""}${alone ? " tx-pic-alone" : ""}`}
+      style={{ "--own": `${width}px` } as React.CSSProperties}
+      href={src}
+    >
+      <img
+        ref={img}
+        src={src}
+        alt={`The picture from ${r.name}${r.what === "" ? "" : ` ${r.what}`}`}
+        loading="lazy"
+        decoding="async"
+        width={Math.round(width * scale)}
+        height={Math.round(high * scale)}
+        style={{ aspectRatio: `${width} / ${high}` }}
+        onError={refused}
+      />
+    </a>
+  );
+}
+
 function StepView({ r, live }: { r: Step; live: boolean }) {
   if (r.kind === "thought")
     return (
@@ -554,7 +637,19 @@ function StepView({ r, live }: { r: Step; live: boolean }) {
         <div className="tx-step-detail">
           <p className="tx-label">Input</p>
           <pre className="tx-pre">{r.input}</pre>
-          {res !== null && (
+          {r.pictures.length > 0 && (
+            <div className="tx-pics">
+              {r.pictures.map((of, i) => (
+                <PictureView
+                  key={i}
+                  r={r}
+                  of={of}
+                  alone={r.pictures.length === 1}
+                />
+              ))}
+            </div>
+          )}
+          {res !== null && (res.shown !== "" || r.pictures.length === 0) && (
             <>
               <p className="tx-label">{r.error ? "Error" : "Answer"}</p>
               <pre className="tx-pre">
@@ -575,6 +670,13 @@ function StepView({ r, live }: { r: Step; live: boolean }) {
 
 function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
   const failed = steps.some((s) => s.kind === "tool" && s.error);
+  // Shown without opening the steps: "show me" is answered by the picture, not by the line that folds it.
+  const pictures = steps.flatMap((s) =>
+    s.kind === "tool"
+      ? s.pictures.filter((x) => x.id !== null).map((of) => ({ r: s, of }))
+      : [],
+  );
+  const more = pictures.length - RUN_PICTURES;
   return (
     <li className="tx-steps">
       <details>
@@ -588,6 +690,26 @@ function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
           ))}
         </ol>
       </details>
+      {pictures.length > 0 && (
+        <div className="tx-pics">
+          {pictures.slice(-RUN_PICTURES).map(({ r, of }, i) => (
+            <PictureView
+              key={`${r.n}-${i}-${of.id}`}
+              r={r}
+              of={of}
+              alone={pictures.length === 1}
+            />
+          ))}
+          {more > 0 && (
+            <span className="tx-pic-none">
+              {more === 1
+                ? "1 earlier picture is"
+                : `${more} earlier pictures are`}{" "}
+              in the steps above
+            </span>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -659,7 +781,13 @@ function answered(rows: Row[], answers: readonly Answer[]): Row[] {
     const a = by.get(r.id);
     return a === undefined
       ? r
-      : { ...r, result: a.result, error: a.error, resultAt: a.at };
+      : {
+          ...r,
+          result: a.result,
+          pictures: a.pictures,
+          error: a.error,
+          resultAt: a.at,
+        };
   });
 }
 
@@ -1049,89 +1177,94 @@ export default function Transcript(p: Props) {
       : paused === "signed-out"
         ? "Paused: you're signed out. Sign in again to follow it."
         : paused === "gone"
-          ? "Paused: this session can't be read any more."
+          ? "Paused: this session can't be read anymore."
           : paused === "failing"
             ? "Paused: the conversation couldn't be reached. Reload to follow it again."
             : notLiveUntil !== null
               ? notLive(notLiveUntil)
               : stoppedAt !== null
                 ? "Still going, past what this page holds."
-                : hydrated
-                  ? (STATE_WORDS[state] ?? STATE_WORDS.running)
-                  : state === "running"
-                    ? "Still going. Reload for more of it."
-                    : "Reload for anything after this.";
+                : p.noMore && state === "running"
+                  ? ""
+                  : hydrated
+                    ? (STATE_WORDS[state] ?? STATE_WORDS.running)
+                    : state === "running"
+                      ? "Still going. Reload for more of it."
+                      : "Reload for anything after this.";
   // Starting (or being woken) with nothing said yet, the box says so itself: "It worked, and no
   // transcript was received" over "Starting…" read as two states. The bar then only announces it.
   const startingEmpty = rows.length === 0 && state === "starting";
   return (
-    <Naming.Provider value={p.naming}>
-      <div className="tx" ref={root}>
-        {p.part && (
-          <p className="tx-more-page">
-            <a href={p.page}>From the start of the conversation</a>
-          </p>
-        )}
-        {/* Waiting for a place, the page above says so: no box saying it again. */}
-        {rows.length === 0 && state === "queued" ? null : rows.length === 0 ? (
-          <p className="empty">
-            {startingEmpty
-              ? STATE_WORDS.starting
-              : p.part
-                ? next.current !== null
-                  ? "Still reading."
-                  : live
-                    ? "Nothing after this yet."
-                    : "That's the end of the conversation."
-                : p.reported
-                  ? "It worked, and no transcript was received."
-                  : live
-                    ? "Nothing here yet: its computer sends the conversation at each turn's end."
-                    : "This session left no transcript."}
-          </p>
-        ) : (
-          <ol className="tx-list" aria-label="Conversation">
-            {heardRuns(out).map((e) =>
-              "node" in e ? (
-                e.node
-              ) : (
-                <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
-              ),
-            )}
-          </ol>
-        )}
-        {next.current !== null && !hydrated && (
-          <p className="tx-more-page">
-            <a href={after(next.current)}>More of the conversation</a> ·{" "}
-            <a href={`${p.page}?latest=1`}>Its latest words</a>
-          </p>
-        )}
-        {stoppedAt !== null && (
-          <p className="tx-more-page">
-            This page holds {HOLD_BYTES >> 20} MB of the conversation.{" "}
-            <a href={after(stoppedAt)}>What comes next</a> ·{" "}
-            <a href={`${p.page}?latest=1`}>Its latest words</a>
-          </p>
-        )}
-        <p className={status === "" || startingEmpty ? "sr-only" : "tx-bar"}>
-          {/* Not live just now, or paused, how the session stands isn't known: no mark says it does. */}
-          {status !== "" && paused === null && notLiveUntil === null && (
-            <span className={`tx-dot tx-dot-${look.v}`} aria-hidden="true">
-              <Svg name={look.icon} size={12} />
-            </span>
+    <PicturesAt.Provider value={p.pictures}>
+      <Naming.Provider value={p.naming}>
+        <div className="tx" ref={root}>
+          {p.part && (
+            <p className="tx-more-page">
+              <a href={p.page}>From the start of the conversation</a>
+            </p>
           )}
-          <span role="status" aria-live="polite">
-            {status}
-          </span>
-        </p>
-        {hydrated && away && rows.length > 0 && (
-          <div className="jump-latest">
-            <button type="button" className="btn btn-sm" onClick={jump}>
-              {live ? "Jump to latest" : "Jump to the end"}
-            </button>
-          </div>
-        )}
-      </div>
-    </Naming.Provider>
+          {/* Waiting for a place, the page above says so: no box saying it again. */}
+          {rows.length === 0 && state === "queued" ? null : rows.length ===
+            0 ? (
+            <p className="empty">
+              {startingEmpty
+                ? STATE_WORDS.starting
+                : p.part
+                  ? next.current !== null
+                    ? "Still reading."
+                    : live
+                      ? "Nothing after this yet."
+                      : "That's the end of the conversation."
+                  : p.reported
+                    ? "It worked, and no transcript was received."
+                    : live
+                      ? "Nothing here yet: its computer sends the conversation at each turn's end."
+                      : "This session left no transcript."}
+            </p>
+          ) : (
+            <ol className="tx-list" aria-label="Conversation">
+              {heardRuns(out).map((e) =>
+                "node" in e ? (
+                  e.node
+                ) : (
+                  <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
+                ),
+              )}
+            </ol>
+          )}
+          {next.current !== null && !hydrated && (
+            <p className="tx-more-page">
+              <a href={after(next.current)}>More of the conversation</a> ·{" "}
+              <a href={`${p.page}?latest=1`}>Its latest words</a>
+            </p>
+          )}
+          {stoppedAt !== null && (
+            <p className="tx-more-page">
+              This page holds {HOLD_BYTES >> 20} MB of the conversation.{" "}
+              <a href={after(stoppedAt)}>What comes next</a> ·{" "}
+              <a href={`${p.page}?latest=1`}>Its latest words</a>
+            </p>
+          )}
+          <p className={status === "" || startingEmpty ? "sr-only" : "tx-bar"}>
+            {/* Not live just now, or paused, how the session stands isn't known: no mark says it does. */}
+            {status !== "" && paused === null && notLiveUntil === null && (
+              <span className={`tx-dot tx-dot-${look.v}`} aria-hidden="true">
+                <Svg name={look.icon} size={12} />
+              </span>
+            )}
+            <span role="status" aria-live="polite">
+              {status}
+            </span>
+          </p>
+          {hydrated && away && rows.length > 0 && (
+            <div className="jump-latest">
+              <button type="button" className="btn btn-sm" onClick={jump}>
+                {live ? "Jump to latest" : "Jump to the end"}
+              </button>
+            </div>
+          )}
+        </div>
+      </Naming.Provider>
+    </PicturesAt.Provider>
   );
 }

@@ -65,6 +65,7 @@ interface Begun {
   session: string;
   transcripts: string;
   earlier: boolean;
+  pictures: boolean;
   yes?: string;
   again: boolean;
   live: number;
@@ -129,9 +130,10 @@ async function append(
   start: number,
   text: string,
   final = false,
-  yes?: string,
+  /** Null: a plugin that names none. */
+  yes?: string | null,
 ): Promise<unknown> {
-  const under = yes ?? (await yesNow(session)) ?? "";
+  const under = yes === null ? null : (yes ?? (await yesNow(session)) ?? "");
   return (
     await call(
       AGENT,
@@ -142,8 +144,7 @@ async function append(
         "?start=" +
         String(start) +
         (final ? "&final=true" : "") +
-        "&yes=" +
-        under,
+        (under === null ? "" : "&yes=" + under),
       text,
     )
   ).body;
@@ -297,6 +298,7 @@ describe("an agent's session on a person's own machine", () => {
       session: first.session,
       transcripts: "githost",
       earlier: false,
+      pictures: false,
       yes: expect.any(String) as string,
       again: true,
       live: first.live,
@@ -390,6 +392,7 @@ describe("an agent's session on a person's own machine", () => {
     expect(await asked()).toEqual({
       ok: true,
       earlier: false,
+      pictures: false,
       yes: expect.any(String) as string,
     });
     const withEarlier = await call(
@@ -406,6 +409,7 @@ describe("an agent's session on a person's own machine", () => {
     expect(await asked()).toEqual({
       ok: true,
       earlier: true,
+      pictures: false,
       yes: expect.any(String) as string,
     });
     expect((await begin()).earlier).toBe(true);
@@ -589,6 +593,25 @@ describe("an agent's session on a person's own machine", () => {
     expect(await append(session, held, LINE, false, "")).toEqual(changed);
     expect(await append(session, held, LINE, false, "ab12")).toEqual(changed);
 
+    // From a plugin too old to name one, and its readers hear so until a newer one sends (#752).
+    const old = async (): Promise<unknown> =>
+      (
+        (
+          await call(
+            AGENT,
+            await person(),
+            "GET",
+            "/transcripts/" + session,
+            null,
+          )
+        ).body as { pluginOld: boolean }
+      ).pluginOld;
+    expect(await old()).toBe(false);
+    expect(await append(session, held, LINE, false, null)).toEqual(changed);
+    expect(await old()).toBe(true);
+    await takes(first);
+    expect(await old()).toBe(false);
+
     // Choosing earlier conversations, or not, is no no.
     await machine("githost", true);
     await machine("githost");
@@ -601,6 +624,16 @@ describe("an agent's session on a person's own machine", () => {
     expect(second).not.toBe(first);
     expect(await append(session, held, LINE, false, first)).toEqual(changed);
     await takes(second);
+
+    // An old plugin, then a no: what stays there now is their choice, so its readers aren't sent to update it.
+    expect(await append(session, held, LINE, false, null)).toEqual(changed);
+    expect(await old()).toBe(true);
+    await machine("machine");
+    expect(await append(session, held, LINE, false, null)).toEqual({
+      refused: "not-chosen",
+    });
+    expect(await old()).toBe(false);
+    await machine("githost");
 
     // A no for this agent alone, taken back: the computer's yes never changed, this agent's answer did.
     await alone("machine");
@@ -635,6 +668,113 @@ describe("an agent's session on a person's own machine", () => {
       { nativeId: NATIVE, machine: MACHINE },
     );
     expect(back.body).toMatchObject({ back: true, yes: await now() });
+  });
+
+  it("takes pictures only under a yes that covers them, and one taken back makes the next another (githost/githost#764)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const { session } = await begin();
+    const say = async (path: string, body: object): Promise<unknown> => {
+      const r = await call(
+        path.startsWith("/machines") ? PERSON : AGENT,
+        await person(),
+        "PUT",
+        path + MACHINE.id,
+        body,
+      );
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const machine = (body: object): Promise<unknown> => say("/machines/", body);
+    const alone = (body: object): Promise<unknown> =>
+      say("/machine-choices/", body);
+    const now = async (): Promise<string> => {
+      const yes = await yesNow(session);
+      if (yes === undefined) throw new Error("no yes");
+      return yes;
+    };
+    let n = 0;
+    const put = async (yes: string | null): Promise<unknown> => {
+      const bytes = new Uint8Array([
+        0x89,
+        0x50,
+        0x4e,
+        0x47,
+        0x0d,
+        0x0a,
+        0x1a,
+        0x0a,
+        0,
+        0,
+        0,
+        0,
+        ++n,
+      ]);
+      const sha256 = Array.from(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+        (b) => b.toString(16).padStart(2, "0"),
+      ).join("");
+      const response = await env.AccountDomain.getByName(
+        Account.objectName({ accountId: AGENT }),
+      ).fetch(
+        `https://auth/transcripts/${session}/pictures/${sha256}${yes === null ? "" : "?yes=" + yes}`,
+        {
+          method: "PUT",
+          headers: { Authorization: "Bearer " + (await agent()) },
+          body: bytes,
+        },
+      );
+      return await response.json();
+    };
+    const notChosen = { refused: "not-chosen" };
+    const changed = { refused: "changed" };
+    const kept = { kept: true };
+
+    // Before any answer, and under a yes to the words alone, as every one given before this was.
+    expect(await put(null)).toEqual(notChosen);
+    expect(await machine({ answer: "githost" })).toMatchObject({
+      pictures: false,
+    });
+    const words = await now();
+    expect(await put(words)).toEqual(notChosen);
+
+    // Pictures added to a yes that stands: the same yes, so no words are held back.
+    expect(await machine({ answer: "githost", pictures: true })).toMatchObject({
+      pictures: true,
+    });
+    expect(await now()).toBe(words);
+    expect(await begin()).toMatchObject({ pictures: true, yes: words });
+    expect(await put(words)).toEqual(kept);
+    expect(await put(null)).toEqual(changed);
+    expect(await put("ab12")).toEqual(changed);
+
+    // Taken back and given again, unheard: a picture looked at in between was under no yes to it.
+    await machine({ answer: "githost" });
+    expect(await put(words)).toEqual(notChosen);
+    await machine({ answer: "githost", pictures: true });
+    expect(await put(words)).toEqual(changed);
+    expect(await put(await now())).toEqual(kept);
+
+    // The same for this agent alone, whatever the computer's answer is.
+    expect(await alone({ answer: "githost" })).toMatchObject({
+      choice: "githost",
+      pictures: false,
+    });
+    const own = await now();
+    expect(await put(own)).toEqual(notChosen);
+    expect(await alone({ answer: "githost", pictures: true })).toMatchObject({
+      pictures: true,
+    });
+    expect(await now()).toBe(own);
+    expect(await put(own)).toEqual(kept);
+    await alone({ answer: "githost" });
+    await alone({ answer: "githost", pictures: true });
+    expect(await put(own)).toEqual(changed);
+
+    // A no keeps none, whatever it says of pictures.
+    expect(await alone({ answer: "machine", pictures: true })).toMatchObject({
+      pictures: false,
+    });
+    expect(await put(own)).toEqual(notChosen);
   });
 
   it("is live in the window its person last typed in: from A to B and back, one session each, one live at every step (githost#315)", async () => {
@@ -771,7 +911,7 @@ describe("an agent's session on a person's own machine", () => {
         nativeId: NATIVE,
         machine: MACHINE,
       });
-    // A codespace start ended A's run, as moved, and went to sleep there.
+    // A start on githost ended A's run, as moved, and went to sleep there.
     const stub = env.AccountDomain.getByName(
       Account.objectName({ accountId: AGENT }),
     );
@@ -794,7 +934,7 @@ describe("an agent's session on a person's own machine", () => {
           message: null,
           renews: null,
           resumes: null,
-          place: "codespace",
+          place: "githost",
           metered: true,
         },
         Date.now(),
@@ -805,13 +945,13 @@ describe("an agent's session on a person's own machine", () => {
     expect(held.status).toBe(200);
     expect(held.body).toMatchObject({
       back: false,
-      held: { place: "codespace", state: "asleep" },
+      held: { place: "githost", state: "asleep" },
     });
     expect((await sessions()).filter((s) => s.state !== "ended")).toEqual([
       { id: "c0dec0dec0dec0dec0de", state: "asleep", endedWhy: null },
     ]);
 
-    // Someone ends the codespace's session: nothing holds the agent, and A begins again.
+    // Someone ends that session: nothing holds the agent, and A begins again.
     await runInDurableObject(stub, (_i, state) =>
       state.storage.sql.exec(
         "UPDATE Session SET state = 'ended', endedAt = ? WHERE id = 'c0dec0dec0dec0dec0de'",
@@ -983,8 +1123,8 @@ describe("a person's machines", () => {
             1_000 + i,
           );
         // m0 and m1, the oldest, are answered; m2 is the oldest still waiting.
-        MachineSql.setAnswer(sql, PERSON, "m0", "githost", false, 5_000);
-        MachineSql.setAnswer(sql, PERSON, "m1", "machine", false, 5_000);
+        MachineSql.setAnswer(sql, PERSON, "m0", "githost", false, false, 5_000);
+        MachineSql.setAnswer(sql, PERSON, "m1", "machine", false, false, 5_000);
         const listed = ids();
         MachineSql.ensureMachine(sql, PERSON, { id: "new", name: "m" }, 9_000);
         const afterOne = ids();
@@ -995,9 +1135,18 @@ describe("a person's machines", () => {
             "m" + String(i),
             "githost",
             false,
+            false,
             5_000,
           );
-        MachineSql.setAnswer(sql, PERSON, "new", "githost", false, 5_000);
+        MachineSql.setAnswer(
+          sql,
+          PERSON,
+          "new",
+          "githost",
+          false,
+          false,
+          5_000,
+        );
         MachineSql.ensureMachine(
           sql,
           PERSON,

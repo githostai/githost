@@ -73,6 +73,8 @@ interface SessionLeftMessage {
 interface SessionWaitsMessage {
   readonly type: "session/waits";
   readonly waits: string | null;
+  /** The person's machine it's held on, for what holds it on them. */
+  readonly on?: { readonly machine: string; readonly personId: number };
   readonly at: number;
   readonly attempt?: number | undefined;
 }
@@ -161,8 +163,8 @@ interface SessionLinkMessage {
 }
 
 /**
- * Look at a session that nothing took for while it was still coming up, once it's had COMING_UP_MS
- * (SessionOps.lookUnheard). `wake`: when what waits for it was said to, or null for a turn its plugin
+ * Look at a session that nothing took for while it was still coming up, or that was woken for something
+ * (SessionOps.lookAfterWake), once it's had COMING_UP_MS (SessionOps.lookUnheard). `wake`: when what waits for it was said to, or null for a turn its plugin
  * never reported.
  */
 interface SessionComingUpMessage {
@@ -291,9 +293,8 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     why: "Queued with the revoke or retire, or the stop of an organization's agent whose creator left: nothing else tells the runner, so if this is lost the session goes on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
     cost: 1,
     // Most runs read the session and queue the next look. One that ends an overdue session writes its
-    // end, what its home is told and the agent's grant, and reads each transcript kept with its session
-    // for when the next one goes: 200 at most (KEEP_SESSIONS).
-    rows: { read: 480, written: 40 },
+    // end and what its home is told.
+    rows: { read: 80, written: 40 },
   },
   "session/waited": {
     kind: "must-not-be-lost",

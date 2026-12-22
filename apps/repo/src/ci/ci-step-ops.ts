@@ -3,7 +3,8 @@
 // go, it was cancelled. The planner reads the workflow file again with the run's jobs as they stand
 // (the engine's /plan/step, one call) and says which are ready, which end without running, which
 // matrices can be worked out now, and which to stop; it's applied here in one transaction. A job
-// that's ready waits for its own concurrency group, then for a place (ci-pump-ops.ts).
+// that's ready waits for its environment's rules (ci-reviews-ops.ts), then its own concurrency group,
+// then for a place (ci-pump-ops.ts).
 //
 // Nothing here throws: a message that throws is held, and holds up everything queued behind it. A
 // call that fails is made again later, and a run whose steps can't be made for hours ends failed.
@@ -14,10 +15,13 @@ import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import * as CiCancelOps from "./ci-cancel-ops.ts";
 import * as CiConcurrencyOps from "./ci-concurrency-ops.ts";
+import * as CiEnvironmentOps from "./ci-environment-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
+import type * as Deployments from "../deployments/deployments.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import { messageOf, readOnly, retryDelay } from "./ci-retry.ts";
+import * as CiReviewsOps from "./ci-reviews-ops.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
 import * as CiSql from "./ci-sql.ts";
@@ -265,6 +269,28 @@ function apply(
     )
       continue;
     const { checkId } = job.check;
+    let met: Deployments.EnvironmentVal | undefined;
+    if (r.environment !== undefined) {
+      const at = CiReviewsOps.gate(sql, plan, checkId, r.environment.name, now);
+      if (at.kind === "refused") {
+        CiJobsOps.putFailed(
+          access,
+          job.check,
+          run,
+          { title: "Not started", why: at.why },
+          now,
+        );
+        ended.add(runId);
+        continue;
+      }
+      // Whether the run waits, and for whom, is part of how it stands: settled once, below.
+      ended.add(runId);
+      if (at.kind === "wait") {
+        CiPlansSql.ensureStep(sql, runId, at.until);
+        continue;
+      }
+      met = at.environment;
+    }
     const g = r.concurrency;
     const wrong = g === undefined ? null : CiConcurrencyOps.wrongGroup(g);
     if (wrong !== null) {
@@ -290,10 +316,30 @@ function apply(
             now,
           );
     if (place === "cancelled") continue;
+    const to = r.environment;
+    const env =
+      to === undefined
+        ? undefined
+        : // Begun whatever it met: that's what makes one there was none of.
+          (CiEnvironmentOps.begin(
+            access.context,
+            plan,
+            run,
+            job.check,
+            to,
+            now,
+          ) ?? met);
     CiPlansSql.setReady(
       sql,
       checkId,
       r,
+      to === undefined
+        ? undefined
+        : {
+            name: to.name,
+            id: env?.environmentId,
+            rules: env === undefined ? undefined : JSON.stringify(env.rules),
+          },
       place === "running" ? "place" : "group",
     );
     if (place === "running") CiPlansSql.armPump(sql, now);

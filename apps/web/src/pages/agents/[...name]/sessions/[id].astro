@@ -20,14 +20,14 @@ import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
-import { asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
+import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { placesOf } from "../../../../lib/account/profile";
 import NotPushed from "../../../../components/agents/NotPushed.astro";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import WokenFrom from "../../../../components/agents/WokenFrom.astro";
 import { ranWords } from "../../../../lib/runs-on";
-import { didntStartWords, heldWords, neverTaken } from "@githost/lib/held-words";
+import { didntStartWords, heldWords, isComputerWaits, neverTaken } from "@githost/lib/held-words";
 import { placeInCodespace } from "../../../../lib/machine-view";
 import { overflowWords } from "../../../../lib/where";
 import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
@@ -39,6 +39,7 @@ import SpentPanel from "../../../../components/sessions/SpentPanel.astro";
 import { headerOf, tabsUnder } from "../../../../lib/account/agent-header";
 import WriteBox from "../../../../components/agents/WriteBox.astro";
 import { writeToAgent, type WriteTo } from "../../../../lib/account/write-to";
+import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import { listMachines } from "../../../../lib/account/machines";
 
@@ -99,7 +100,7 @@ const linkIsDown = linkDown(s);
 const heldAsked = Astro.url.searchParams.get("held");
 const on = read.runners.find((r) => r.id === s.runner);
 const held =
-  (heldAsked === "offline" || heldAsked === "full") && s.state !== "ended" && read.codespace === undefined
+  isComputerWaits(heldAsked) && s.state !== "ended" && read.codespace === undefined
     ? heldWords({ on: "computer", name: runner ?? "its computer", waits: heldAsked, mine: on !== undefined && on.owner === me?.name, running: on?.sessions.length, capacity: on?.capacity })
     : null;
 const isLive = s.state !== "ended";
@@ -161,6 +162,7 @@ const inWords = s.goal !== null && !("repo" in s.goal) ? s.goal.text : null;
 const goalText = s.goal !== null && "repo" in s.goal ? (s.goal.text ?? null) : null;
 const tabs = tabsUnder(name, "sessions");
 const api = `/-/read/transcript?${new URLSearchParams({ agent: name, session: id, ...(goalFull !== null ? { repo: goalFull } : {}) })}`;
+const pictures = `/-/read/picture?${new URLSearchParams({ agent: name, session: id })}&picture=`;
 /** A login as its reader is told it: themself as "you", as the header has it. */
 const you = (l: string): string => (l === me?.name ? "you" : l);
 const ended = !isLive ? endedWords(s, newer?.startedBy ?? null, me?.name) : null;
@@ -175,9 +177,11 @@ const note = flash(Astro.url);
 // only they get the link. A person's own agent ran on their computer, named among the runners already
 // read; an organization's agent may have run on any member's, so the viewer's own list is read (1 more).
 const keptThere = onMachine(s.runner) && deleted === null && first !== null && first.rows.length === 0;
+// githost takes nothing more from a plugin older than it needs, and that plugin says nothing where it runs.
+const pluginOld = deleted === null && read.transcript?.pluginOld === true;
 const machineId = s.runner.slice(s.runner.indexOf(":") + 1);
 const machinePage = `/settings/runners/computers/${encodeURIComponent(machineId)}`;
-const mine: string | undefined = !keptThere || me === null || me.kind === "agent"
+const mine: string | undefined = (!keptThere && !pluginOld) || me === null || me.kind === "agent"
   ? undefined
   : owner === me.name && runner !== null
     ? runner
@@ -215,16 +219,17 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.wokenBy !== null && s.wokenAt !== null && (
           <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{you(s.wokenBy)}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from <WokenFrom {...s.wokenFrom} /></>}</span></>
         )}
+        {s.overflowed !== null && <span class="ss-fact">On {s.place === "githost" ? "githost" : "another computer"}, {overflowWords(s.overflowed, s.place !== "githost")}</span>}
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
         {ranOnWords?.differs != null && <span class="ss-fact ss-differs">{ranOnWords.differs}</span>}
       </p>
       {(asleep || s.queued || latest !== undefined) && (
         <p class="ss-latest ink-links">
           {waitingFor !== null && <span><WaitingWhy {...waitingFor} /></span>}
-          {asleep && !s.queued && (offThere
-            ? <span>{offWords(off ?? "").goesOn}.</span>
+          {asleep && !s.queued && !(inHeader && head.state.lost !== undefined) && (offThere
+            ? <span>{offWords(off ?? "", s.asleepWhy !== null && read.runners.some((r) => r.id === s.runner && r.owner === me?.name)).goesOn}.</span>
             : s.asleepWhy === null && closedThere(s)
-            ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
+            ? <span>{CLOSED_THERE}.</span>
             : s.asleepWhy === null
             // Beside what the header says it waits for, never "nothing to do".
             ? <span>{inHeader && head.resting !== null ? "" : "Nothing for it to do now. "}A comment, a message or an assignment wakes it.</span>
@@ -272,13 +277,13 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     <details class="ss-details">
       <summary>Details</summary>
       <dl class="facts ss-dl">
-        {!neverStarted && detail !== null && <><dt>Its {s.place ?? "machine"} said</dt><dd>{detail}</dd></>}
+        {!neverStarted && detail !== null && <><dt>Its {Ending.placeNoun(s.place)} said</dt><dd>{detail}</dd></>}
         {!isLive && !neverStarted && <><dt>Ran</dt><dd>{span(iso(s.startedAt), iso(s.endedAt))}</dd></>}
         {s.usage !== null && <><dt>Reported use</dt><dd><span title={s.usage.models.map((m) => `${m.model}: ${usageWords([m])}`).join("\n")}>{usageWords(s.usage.models)}</span></dd></>}
         {ranOnWords !== null && <><dt>Model</dt><dd>{ranOnWords.line}</dd></>}
         {s.role !== null && <><dt>Role</dt><dd>{s.role.role}, from <a href={s.role.files[0] !== undefined ? blobPath(s.role.program, s.role.commit, s.role.files[0]) : treePath(s.role.program, s.role.commit)} title={`The guide as read at ${s.role.commit}`}>{s.role.program}</a></dd></>}
         {(s.remoteControl || linkIsDown !== null) && <><dt>Remote Control</dt><dd>{linkIsDown !== null ? <span>{linkIsDown.why}, since <Time at={linkIsDown.since} /></span> : s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
-        <dt>{s.place === "codespace" ? "Ran on" : read.codespace !== undefined ? "Codespace" : "Computer"}</dt><dd>{read.codespace !== undefined ? <a href={isLive ? placeInCodespace(read.codespace.name, name) : ownCodespacePath(read.codespace.name)}>{read.codespace.displayName}</a> : s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : mine !== undefined ? <a href={machinePage}>{mine}</a> : ranOn(s, null)}</dd>
+        <dt>{s.place === "githost" ? "Ran on" : read.codespace !== undefined ? "Codespace" : "Computer"}</dt><dd>{read.codespace !== undefined ? <a href={isLive ? placeInCodespace(read.codespace.name, name) : ownCodespacePath(read.codespace.name)}>{read.codespace.displayName}</a> : s.place === "githost" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : mine !== undefined ? <a href={machinePage}>{mine}</a> : ranOn(s, null)}</dd>
         {s.workdir !== null && <><dt>Folder</dt><dd><span class="mono ss-path">{s.workdir}</span></dd></>}
         {older && <><dt>{byHandThere ? "Came after" : "Renewed from"}</dt><dd><a href={sessionPath(name, older.id)}>the session of <Time at={older.startedAt} /></a></dd></>}
         {s.resumes !== null && s.resumed !== false && <><dt>Resumed from</dt><dd>{resumedFrom !== undefined ? <a href={sessionPath(name, resumedFrom.id)}>the session of <Time at={resumedFrom.startedAt} /></a> : <a href={sessionPath(name, s.resumes)}>an earlier session</a>}{s.resumed === null && <span class="muted"> · not yet confirmed</span>}</dd></>}
@@ -289,6 +294,16 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
 
     <section aria-labelledby="tx-h" class="ss-conv">
       <h2 id="tx-h" class="sr-only">Conversation</h2>
+      {pluginOld && (
+        <div class="ss-old">
+          <Flash variant="attention" live={false} title={keptThere ? "This conversation isn't here." : "The rest of this conversation isn't here."}>
+            The githost plugin on <strong>{keptOn}</strong> is too old to send it. In a terminal on that computer, run:
+            <pre tabindex="0"><code>claude plugin marketplace update githost{"\n"}claude plugin update githost@githost</code></pre>
+            Then start Claude Code again. What's said before that stays on that computer, and this note goes once you've written to your agent again.
+            <p class="ss-old-else">If it says the plugin isn't found, run both in the folder of the repository you're working in.</p>
+          </Flash>
+        </div>
+      )}
       {deleted !== null ? (
         <p class="ss-deleted">{deleted.by === me?.name ? "You" : deleted.by} deleted this transcript for good{deleted.at !== null && <> <Time at={deleted.at} /></>}. What the agent was asked to do and the messages sent to it stay, with when the session began and ended, where it ran, and what it did on githost.</p>
       ) : first === null ? (
@@ -299,12 +314,12 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         </p>
       ) : neverStarted && first.rows.length === 0 ? (
         <p class="empty">It didn't start, so there's no conversation.</p>
-      ) : keptThere ? (
+      ) : keptThere && pluginOld ? null : keptThere ? (
         <p class="tx-empty">
           Its conversation is kept on {keptOn}, and none of it has been sent.
           {mine !== undefined && <> <a href={machinePage}>Choose whether it comes to githost</a>.</>}
         </p>
-      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
+      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
     </section>
 
     {confirmDelete ? (
@@ -352,6 +367,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-path { overflow-wrap: anywhere; }
   .ss-conv { min-width: 0; }
   .ss-note { margin-top: var(--space-inline); }
+  .ss-old { margin-block-end: var(--space-parts); }
+  .ss-old pre { margin-block: var(--space-inline); overflow-x: auto; }
+  .ss-old-else { margin-block-start: var(--space-inline); font-size: var(--text-sm); }
   .ss-deleted { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ss-delete-link { margin: 0; font-size: var(--text-sm); }
   .ss-delete-link a { color: var(--fg-muted); }
@@ -377,7 +395,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-md { grid-column: 2; min-width: 0; }
   .tx-plain { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-talk); line-height: var(--lh-talk); }
   .tx-from .tx-md { padding: var(--pad-row); background: var(--bg-canvas); border: 1px solid var(--border-surface); border-radius: var(--radius-container); box-shadow: var(--shadow-card); }
-  .tx-brief-goal { display: grid; gap: var(--space-pair); margin-bottom: var(--space-inline); }
+  .tx-brief-goal { grid-column: 2; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-pair); margin-bottom: var(--space-inline); }
+  .tx-brief-goal > .tx-md { grid-column: 1; }
   .tx-brief-label { font-size: var(--text-sm); color: var(--fg-muted); }
   .tx-disc { display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-full); color: var(--fg-muted); background: var(--bg-neutral); flex: none; }
   .tx-disc.tone-done { color: var(--fg-done); background: var(--bg-done-subtle); }
@@ -436,6 +455,11 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-step-detail { display: flex; flex-direction: column; gap: var(--space-pair); margin: var(--space-pair) 0 var(--space-parts); }
   .tx-label { margin: 0; font-size: var(--text-xs); font-weight: var(--fw-medium); color: var(--fg-muted); }
   .tx-pre { margin: 0 0 var(--space-inline); padding: var(--space-inline) var(--space-parts); max-height: 24rem; overflow: auto; background: var(--bg-inset); border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-default); }
+  .tx-pics { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline); margin-top: var(--space-inline); }
+  .tx-pic { display: block; max-width: 100%; border: 1px solid var(--border-muted); border-radius: var(--radius-control); overflow: hidden; }
+  .tx-pic img { display: block; max-width: 100%; height: auto; object-fit: contain; background: var(--bg-inset); }
+  .tx-pic-top img { object-fit: cover; object-position: top; } /* too tall to show whole: its full width, from the top */
+  .tx-pic-none { flex-basis: 100%; font-size: var(--text-meta); color: var(--fg-muted); }
   .tx-more { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .tx-thought { margin: 0; white-space: pre-wrap; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .tx-note { padding-left: calc(1.75rem + var(--space-parts)); font-size: var(--text-sm); color: var(--fg-muted); font-style: italic; } /* spacing: in line with the words after the mark above */
@@ -453,9 +477,13 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx .jump-latest .btn { pointer-events: auto; box-shadow: var(--shadow-overlay); }
   @media (max-width: 37.49rem) {
     /* On a phone the words take the width: the mark stays in the head, the body starts under it. */
-    .tx-md, .tx-fold { grid-column: 1 / -1; }
-    .tx-fold > .tx-md { grid-column: 1; }
+    .tx-md, .tx-fold, .tx-brief-goal { grid-column: 1 / -1; }
+    .tx-fold > .tx-md, .tx-brief-goal > .tx-md { grid-column: 1; }
     .tx-from .tx-md { padding: var(--space-parts); }
     .tx-steps, .tx-note, .tx-bar { padding-left: 0; }
+    /* Two pictures side by side, and one alone across most of the column. */
+    .tx-pic:not(.tx-pic-alone) { max-width: calc(50% - var(--space-inline)); }
+    .tx-pic-alone { width: min(85%, var(--own)); }
+    .tx-pic-alone img { width: 100%; }
   }
 </style>

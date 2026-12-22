@@ -10,9 +10,10 @@ import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
 import PageHeader from "../PageHeader.astro";
+import Time from "../Time.astro";
 import { modsPath } from "../../lib/format";
 import type { HooksOf } from "../../lib/repo/webhooks";
-import { eventsText, hookTarget, lastDelivery } from "../../lib/repo/webhooks-words";
+import { eventsText, failedLately, hookTarget, lastDelivery } from "../../lib/repo/webhooks-words";
 
 interface Props { of: HooksOf; hooks: readonly Webhooks.Val[] }
 const { of, hooks } = Astro.props;
@@ -23,13 +24,14 @@ const did = Astro.url.searchParams.get("did");
 </PageHeader>
 <div class="stack-lg">
   {did === "deleted" && <Flash variant="success" title="Deleted." focus>That webhook and its deliveries are gone.</Flash>}
-  {did === "gone" && <Flash title="That webhook isn't here any more." focus />}
+  {did === "gone" && <Flash title="That webhook isn't here anymore." focus />}
   <section class="set-sec" aria-label="Webhooks">
     <div class="set-sheet">
       {hooks.length === 0 ? <p class="set-empty">No webhooks yet.</p> : (
         <ul class="set-rows">
           {hooks.map((h) => {
             const last = lastDelivery(h);
+            const failed = failedLately(h, Date.now());
             return (
               <li class="set-row">
                 <div class="set-row-main hook-row">
@@ -37,7 +39,7 @@ const did = Astro.url.searchParams.get("did");
                   <p class="hook-meta">Hears {eventsText(h.events)}</p>
                   <p class="hook-meta">
                     {!h.active ? <span class="hook-off">Off</span> : last === undefined ? "Nothing sent yet" : last.ok ? (
-                      <span class="hook-mark"><Icon name="check" class="hook-ok" /><span>Last delivery answered {last.code}</span></span>
+                      <span class="hook-mark"><Icon name="check" class="hook-ok" /><span>Last delivery answered {last.code}{h.active && failed !== undefined && <>{" · "}<a href={`${of.list}/${String(h.webhookId)}?status=failure`}>one failed <Time at={failed} /></a></>}</span></span>
                     ) : (
                       <span class="hook-mark"><Icon name="alert" class="hook-bad" /><span>Last delivery failed: {last.code}{last.why !== undefined && `, ${last.why}`}</span></span>
                     )}

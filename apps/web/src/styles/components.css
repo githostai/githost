@@ -36,6 +36,20 @@ label {
   font-size: var(--text-xs);
   font-weight: var(--fw-normal);
 }
+/* Fields most people leave alone, behind one quiet line in a form (<details>). */
+.form-more > summary {
+  width: fit-content;
+  min-height: 24px;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.form-more > summary:hover {
+  color: var(--fg-default);
+}
+.form-more[open] > summary {
+  margin-block-end: var(--space-inline);
+}
 .input,
 input[type="text"],
 input[type="search"],
@@ -113,6 +127,10 @@ textarea {
   padding-block: var(--space-inline);
   resize: vertical;
   line-height: var(--lh-normal);
+}
+/* What's wrong with it is said beside it; the border says which one. */
+:is(input, textarea, select)[aria-invalid="true"] {
+  border-color: var(--fg-danger);
 }
 input:focus-visible,
 textarea:focus-visible,
@@ -240,6 +258,10 @@ legend {
    size it. */
 :where(input[type="radio"]) {
   accent-color: var(--bg-accent-emphasis);
+}
+/* A tick box, a radio or an icon keeps its size beside words that wrap. */
+:where(input:is([type="checkbox"], [type="radio"]), .octicon) {
+  flex-shrink: 0;
 }
 
 /* ---- Checkbox. Drawn, not the platform's: at night the platform fills an unchecked box gray,

@@ -125,6 +125,9 @@ const REPO_NOT_ENDED =
 const KEPT_NARROWER =
   "More people could read the repository at that moment than may now, so it stays as it is now. Change who can read it in its settings if that's not what you want";
 
+const NUMBERS_UNKNOWN =
+  "Its storage couldn't say how far its issue numbers had got, so a new issue may take the number of one opened after that moment. Projects and notifications elsewhere may take it for the old one";
+
 /** It's another owner's, or nobody's, and couldn't be put back: what it is now, and how to finish. */
 const notPutBack = (name: string, undo: string): HttpError =>
   new HttpError({
@@ -143,7 +146,7 @@ const unrecoverable = (error: unknown): boolean =>
 
 /** What going back undoes, which whoever asked may have to do again. */
 const BACK =
-  "The account is as it was at that moment. Tokens and keys revoked since work again, and a stop, a revocation, a retirement or a narrower grant given since is undone: do again any you still want";
+  "The account is as it was at that moment. Tokens and keys revoked since work again, and a stop, a revocation, a retirement, or a limit set on what it may start, since then is undone: do again any you still want";
 
 /**
  * @route POST /api/admin/pitr
@@ -200,7 +203,11 @@ async function postPitr(call: AdminCall): Promise<Response> {
       const { keptNarrower } = await end().catch((error: unknown) =>
         unrecoverable(error) ? Promise.reject(error) : end(),
       );
-      if (keptNarrower) note = KEPT_NARROWER;
+      const notes = [
+        ...(keptNarrower ? [KEPT_NARROWER] : []),
+        ...(set.was === null ? [NUMBERS_UNKNOWN] : []),
+      ];
+      if (notes.length > 0) note = notes.join(". ");
     } catch (error) {
       if (unrecoverable(error)) {
         // Back to just before, whose streams never stopped.

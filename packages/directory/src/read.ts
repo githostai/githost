@@ -217,6 +217,36 @@ export interface DeletedOrg {
   readonly restorableUntil: number;
 }
 
+/** Who made an organization, and how many of theirs exist now. */
+export interface OrgMaker {
+  readonly id: number;
+  readonly login: string;
+  /** Those they made that are neither deleted nor gone. */
+  readonly made: number;
+}
+
+/**
+ * Who made organization `id`, with how many organizations of theirs exist, for a restore to ask
+ * whether there's room (githost/githost#769). Undefined where nobody made it, or they're gone. The
+ * primary, one subrequest.
+ */
+export async function orgMaker(
+  r: Reads,
+  id: number,
+): Promise<OrgMaker | undefined> {
+  const [[row]] = await primary(r, [
+    statement<OrgMaker[]>({
+      sql:
+        "SELECT c.id, c.login, (SELECT count(*) FROM accounts x WHERE x.creator_id = c.id " +
+        "AND x.type = 'Organization' AND x.retired_at IS NULL AND x.deleted_at IS NULL) AS made " +
+        "FROM accounts a JOIN accounts c ON c.id = a.creator_id " +
+        "WHERE a.id = ? AND c.type = 'User' AND c.retired_at IS NULL",
+      params: [id],
+    }),
+  ]);
+  return row;
+}
+
 /**
  * A deleted organization by its login, any case, read on the primary: what its page shows its owners,
  * and what Restore acts on. Undefined for any other login, a live organization's included. One
@@ -495,7 +525,7 @@ export function reposByIdsQuery(ids: readonly number[]): Query<RepoRow[]> {
 }
 
 /**
- * reposByIdsQuery, and those deleted and still restorable: for a site administrator's export alone. A function of its own, so no ordinary list asks for them by a slip.
+ * reposByIdsQuery, and those deleted and still restorable: for a site administrator's export, and for whoever may restore the repository they go with. A function of its own, so no ordinary list asks for them by a slip.
  */
 export function restorableReposByIdsQuery(
   ids: readonly number[],
@@ -526,6 +556,16 @@ export async function reposByIds(
     [reposByIdsQuery(asked)],
     ([got]) => got.length < asked.length,
   );
+  return new Map(rows.map((x) => [x.id, repo(x)]));
+}
+
+/** reposByIds, and those deleted and still restorable, in one query: for whoever may restore what they go with. */
+export async function restorableReposByIds(
+  r: Reads,
+  ids: readonly number[],
+): Promise<Map<number, DirectoryRepo>> {
+  if (ids.length === 0) return new Map();
+  const [rows] = await batch(r, [restorableReposByIdsQuery(ids)]);
   return new Map(rows.map((x) => [x.id, repo(x)]));
 }
 

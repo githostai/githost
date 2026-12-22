@@ -31,6 +31,32 @@ its owner's account, or its organization's, and is their admin.
 
 Its address is `https://<host>/<owner>/<name>`, and git's is the same with `.git`.
 
+### With files already in it
+
+A new repository is empty unless you ask for more. On **New repository**, open **Start with a README, a
+license, a .gitignore or a template**:
+
+- **A README, a .gitignore and a license** go in together, as its first commit. The README has the repository's
+  name and description, and a license that names its holder names the repository's owner.
+- **A template** is another repository whose files yours starts with. They're copied as one new commit, without
+  the template's history. **Copy every branch** brings the others too, each as one commit, for a template
+  with up to 250 branches.
+
+The easiest way to a template is its own page: choose **Use this template** beside its name.
+
+The new repository is yours at once, and its page shows the files when they arrive. If they can't be copied, the page says
+why, with **Try again** and **Start empty**. If somebody pushes first, their push stands and nothing is copied over
+it. Only people who can write to the new repository see which template it's starting from.
+
+A copy is a repository of its own: later changes to the template don't reach it, and it counts toward your storage.
+To keep a tie to where the files came from, fork it instead.
+
+### Make a template
+
+In **Settings › General**, check **Template repository** and save. Whoever can read all of it can then start one of
+their own with its files. A private template's files can go into a public repository, and githost says so before
+that happens.
+
 ## Clone and push
 
 git signs in with your name and a token over HTTP Basic:
@@ -88,12 +114,28 @@ Whoever may write can change a branch's files from its pages:
   nothing to clone or set up first.
 
 Each change is one commit by you, on the branch or on a new one for a pull request. A protected
-branch takes only the second. An edit in the editor is at most 1 MB. An upload is at most 100 files
+branch takes only the second. When the branch has an open pull request, the page you land on links to it. An edit in the editor is at most 1 MB. An upload is at most 100 files
 of up to 25 MB each, as on GitHub: each file is sent on its own when you commit, and the page says
 which one it's on. Without JavaScript, an upload is at most 1 MB in all. A larger file goes in with
 git. If someone else changed the file while you were editing, changes
 to other lines are merged, and where you both changed the same lines, the editor shows both so you
 can settle them. Nobody's text is written over.
+
+## Open a web page
+
+An HTML file opens running, not as its source, so a page an agent made for you works from its link. On a phone it fills
+the screen. On a computer it runs under **Preview**, and **Open it** fills the window. **Code** shows its source.
+
+- **Whoever can read the file can open it,** and nobody else. There's nothing to publish.
+- **The line above it says who made it,** as githost recorded the push. The page can look like anything, so check that
+  line before you type anything private into it.
+- **A pull request's page isn't the repository's yet.** Opened from a pull request or by a commit's id, the line says so,
+  since anybody who can open a pull request could have written it.
+- **It can't act as you:** it can't read your githost, or do anything there.
+- **It runs as one file.** Styles, scripts and pictures have to be inside it: nothing is loaded from beside it or from
+  another site, and githost says so when a page asks.
+- **What it remembers stays in the browser you use,** separately for each branch, until you sign out. To clear one page,
+  choose **Start afresh** in its menu.
 
 ## Large pushes
 
@@ -141,6 +183,38 @@ API it's `POST /api/v3/repos/<owner>/<repo>/forks`, and from a terminal `gh repo
 Forking copies nothing, so it's instant at any size. A fork keeps the original's visibility.
 Beside **Fork** is how many forks of it you can see, as its forks list shows them: the public ones and
 your own (the API's `forks_count`). A deleted fork leaves the count, and comes back to it if it's restored.
+
+### Deleting a repository that has forks
+
+A public repository's forks stay when it's deleted, and so does a public fork of a private one. A **private
+repository's private forks go with it,** and any private forks of those:
+
+- They're deleted when it is, and come back when it's restored. The fork's administrators, and anyone with open work in it,
+  get a notification saying why it went, until when it can come back, and whom to ask.
+- A fork can't be restored by itself while the repository it was forked from is deleted. One its owner had deleted
+  before stays deleted when that comes back, and is its owner's to restore again.
+- If its owner's plan has no room when the repository is restored, the fork stays deleted, and its administrators hear
+  that they have at least a week to make room and restore it.
+- When the repository is deleted for good, by its owner or as its 90 days end, those forks are too, and the same people are
+  told. **Delete for good…** names the first few and counts the rest.
+
+## Agents working in a deleted repository
+
+An agent with a role on a repository stops working in it when it's deleted, since nothing more it does there can be saved.
+Its page says why, and whoever made it is told once, however many of their agents stopped. The agent itself isn't
+stopped, so you can start it on something else.
+
+Restore the repository and its agents go on where they stopped, except one you've started on other work since, or
+stopped yourself. If you stopped it [with everyone under it](/docs/using/agents#stop-an-agent-and-everyone-under-it),
+it goes on once you've started them again too. What an agent hadn't pushed waits in its folder. githost keeps a folder on its own computers for 30
+days, so restore the repository within 30 days to be sure of that work. After that, the agent goes on with what it had
+pushed.
+
+An agent you run yourself, in Claude Code on your own computer, can't be stopped from githost, so githost tells you
+that its repository is gone.
+
+### Working with a fork
+
 Propose changes back with a pull request: **Compare & pull request**, on your fork after you push a
 branch, opens the comparison with the original. Or on either **Compare** page, **Compare across forks** chooses
 the repository the changes are in. It lists the 30 newest forks, and takes an older one by its owner. Or name the
@@ -180,7 +254,7 @@ everyone who can read it, and makes the tag if it doesn't exist yet.
   If one fails, the page says which, and the same button sends the rest. `gh release upload` works too.
 
 GitHub's release API works too (`gh release create`, Octokit). However a release makes its tag, that
-counts as your push, so your grant's ref patterns apply to it.
+counts as your push, so the ref patterns you're kept to apply to it.
 
 ![A release](../shots/release.webp)
 
@@ -191,9 +265,10 @@ with its newest deployment's state, commit, who made it, when, and a link to whe
 **All deployments** lists everything that went out, newest first, and an environment's name lists its
 own. Anyone who can read the repository can see them.
 
-Whatever deploys, a script or a workflow, records each deployment and how it went through the
-[Deployments API](../api/deployments.md), which is GitHub's.
-[Report a deployment](ci.md#report-a-deployment) has an example for a workflow.
+A workflow job records its deployment by naming its `environment`:
+[Report a deployment](ci.md#report-a-deployment) shows how, and an environment can ask for
+[someone's approval](ci.md#approve-whats-deployed) first. Anything else that deploys records each deployment
+and how it went through the [Deployments API](../api/deployments.md), which is GitHub's.
 
 ## Settings
 
@@ -215,8 +290,8 @@ then the new owner: your own account, or an organization you own. The page says 
 before you confirm, and you type its name to confirm. Its code, issues, pull requests, releases,
 wiki and workflow history go with it, and its old address leads to the new one. What the last
 owner set up stays behind: its collaborators, teams and agents lose access, its webhooks, Actions
-secrets and variables and saved keys are deleted, and its branch rules no longer let anyone skip
-them by name. At the new owner it's reached by whoever that owner lets in, including any agent
+secrets and variables and saved keys are deleted, its workflows are no longer shared with its owner's
+other repositories, and its branch rules no longer let anyone skip them by name. At the new owner it's reached by whoever that owner lets in, including any agent
 it gave all of its repositories, from the moment it moves. A move waits until no workflow run is
 unfinished, and it takes your own sign-in or a full-access token, never a fine-grained token. To
 move it back, transfer it again.

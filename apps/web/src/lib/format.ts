@@ -134,6 +134,12 @@ export function momentDay(ms: number, now = Date.now()): string {
   }).format(ms);
 }
 
+/** A moment to the minute, its day first ("Dec 31 at 4:00 PM"), in the reader's zone; the day alone where the zone isn't known. */
+export const dayAndTime = (ms: number, now = Date.now()): string =>
+  currentZone() === undefined
+    ? momentDay(ms, now)
+    : `${momentDay(ms, now)} at ${timeOfDay(ms, now)}`;
+
 /** The day a moment fell on in the reader's zone, as a date field holds it ("2026-12-20"). */
 export const dateValue = (ms: number): string =>
   new Intl.DateTimeFormat("en-CA", {
@@ -323,7 +329,7 @@ export const sessionsPath = (login: string, q: Record<string, string> = {}) =>
 /** One session's page: its facts and its transcript. Target: `/agents/<name>/sessions/<id>`. */
 export const sessionPath = (login: string, id: string) =>
   `${agentPath(login)}/sessions/${seg(id)}`;
-/** Runners in settings: yours (`/settings/runners`) or an organization's (`/orgs/<org>/settings/runners`); one runner with `id`. */
+/** Computers in your settings (`/settings/runners`), or an organization's Runners (`/orgs/<org>/settings/runners`); one runner with `id`. */
 export const runnersPath = (org?: string | null, id?: string | null) =>
   `${org !== undefined && org !== null && org !== "" ? `/orgs/${seg(org)}/settings/runners` : "/settings/runners"}${id !== undefined && id !== null && id !== "" ? `/${seg(id)}` : ""}`;
 /** The agents `login`, a person, made, and those those made: a site administrator's list. */
@@ -346,6 +352,11 @@ export const teamPath = (org: string, slug?: string) =>
 export const newOrgPath = () => "/organizations/new";
 export const newRepoPath = (owner?: string) =>
   `/new${owner !== undefined && owner !== "" ? `?${new URLSearchParams({ owner })}` : ""}`;
+/** Create a repository from the template `name` (owner/name), at GitHub's address. */
+export const fromTemplatePath = (name: string) => {
+  const [template_owner = "", template_name = ""] = name.split("/");
+  return `/new?${new URLSearchParams({ template_owner, template_name })}`;
+};
 /** The organizations the signed-in account belongs to (GitHub: /settings/organizations). */
 export const yourOrgsPath = () => "/orgs";
 /** Target: `/orgs/<org>/people`. */
@@ -746,6 +757,7 @@ export const repoSettingsPath = (
     | "access"
     | "branches"
     | "actions"
+    | "environments"
     | "keys"
     | "mirror"
     | "hooks"
@@ -799,6 +811,9 @@ export const deploymentsPath = (repo: string) =>
  * An environment's deployments, newest first, as GitHub's environment html_url names the page:
  * `/<owner>/<repo>/deployments/activity_log?environments_filter=<name>`.
  */
+/** An environment's own settings, or its secrets: one that's named with slashes keeps them encoded. */
+export const environmentSettingsPath = (repo: string, name: string) =>
+  `${repoPath(repo)}/settings/environments/${encodeURIComponent(name)}`;
 export const environmentPath = (repo: string, name: string) =>
   `${deploymentsPath(repo)}/activity_log?${new URLSearchParams({ environments_filter: name })}`;
 /** "Draft a new release", its tag filled in when it's given. */
@@ -910,6 +925,15 @@ export function archivePath(
 /** The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). */
 export function rawPath(repo: string, ref: string, path: string): string {
   return `${repoPath(repo)}/raw?${fileQuery(ref, path)}`;
+}
+
+/** An HTML file filling the window, running (pages/[owner]/[repo]/open.astro). */
+export function openPath(repo: string, ref: string, path: string): string {
+  return `${repoPath(repo)}/open?${fileQuery(ref, path)}`;
+}
+/** What the frame on an HTML file's page loads (pages/[owner]/[repo]/frame.ts): nothing links it. */
+export function framePath(repo: string, ref: string, path: string): string {
+  return `${repoPath(repo)}/frame?${fileQuery(ref, path)}`;
 }
 
 /** A branch's merge queue page (GitHub's /<owner>/<repo>/queue/<branch>). */

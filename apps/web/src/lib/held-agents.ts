@@ -37,15 +37,29 @@ export const heldLine = (
  * nobody is held.
  */
 const goesOn = (press: string, held: HeldAgents): string =>
-  held.count === 0
-    ? press
-    : `${press}, and ${who(held)} ${held.count === 1 ? "goes" : "go"} on`;
+  held.count === 0 ? press : `${press}, and ${goOn(held)}`;
+
+/** "scout goes on", "2 agents go on": what a press that names them did, for the line that answers it. */
+export const goOn = (held: HeldAgents): string =>
+  `${who(held)} ${held.count === 1 ? "goes" : "go"} on`;
+
+/** Who a press's own line says goes on, read back out of it for the row it was about: "scout goes on". */
+export const whoWentOn = (line: string): string =>
+  /(?:^|, and )([^,]+ (?:goes|go) on)(?: in |\.$)/.exec(line)?.[1] ??
+  "The agents you stopped here go on";
 
 export const startWords = (held: HeldAgents): string => goesOn("Start", held);
 
 /** Where it's up already, and only they wait: "Let scout go on". */
 export const letGoWords = (held: HeldAgents): string =>
   `Let ${who(held)} go on`;
+
+/**
+ * Asleep, and agents were stopped there too: letting them go on starts it, which costs, so the press says that first
+ * and the line that answers it says agents may work there again.
+ */
+export const startLetWords = (held: HeldAgents): string =>
+  `Start, and let ${who(held)} go on`;
 
 export const letAgentsWords = (held: HeldAgents): string =>
   goesOn("Let agents work here", held);

@@ -1,11 +1,14 @@
 // Request bodies into the RunnerQueue contract's types, checked without casts: a body that doesn't
 // fit is a 400 `contract`, and a report past its caps a 413. The runner's own wire (specs, results,
 // reports) is checked field by field, since crates/runner and githost's callers both send it.
+import * as Inbound from "@githost/lib/inbound";
+import { cannotStartOf } from "@githost/lib/cannot-start";
 import { machineSetupOf } from "@githost/lib/machine-setup";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
+import { sessionAskingOf } from "@githost/lib/session-asking";
 import { versionsOf } from "@githost/lib/runner-versions";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
@@ -347,6 +350,7 @@ function specOf(v: unknown): JobSpec {
     goal: goalOf(v.goal),
     message: optStr(v, "message"),
     moved_from: movedFromOf(v.moved_from),
+    stopped_on: movedFromOf(v.stopped_on),
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
     transcripts: v.transcripts === false ? false : undefined,
@@ -579,6 +583,7 @@ function parseResult(body: Json): JobResult {
         ? { bytes: reclaimed.bytes, path: reclaimed.path }
         : undefined,
     saved: typeof body.saved === "boolean" ? body.saved : undefined,
+    work: Inbound.retiredWorkOf(body.work),
     save_failed: cutStr(body, "save_failed", MAX_WHY),
     ended: renewedOf(body.ended),
   };
@@ -612,6 +617,7 @@ function parseState(body: Json): StateBody {
           body.state === "asleep" &&
           (body.cut === "machine-stopped" ||
             body.cut === "harness-failed" ||
+            body.cut === "goal-unasked" ||
             body.cut === "credential")
             ? body.cut
             : undefined,
@@ -663,6 +669,7 @@ function parseReport(body: Json): Report {
         remote_control_url: linkOf(s.remote_control_url),
         remote_control_link: remoteControlLinkOf(s.remote_control_link),
         ran: ranOnOf(s.ran),
+        asking: sessionAskingOf(s.asking),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),
         cause: causeOfWire(s.cause) ?? undefined,
@@ -692,6 +699,7 @@ function parseReport(body: Json): Report {
       typeof body.claude_signed_in === "boolean"
         ? body.claude_signed_in
         : undefined,
+    cannot_start: cannotStartOf(body.cannot_start) ?? undefined,
     // Never refused, as with versions: a setup nobody can read is no word of one.
     setup: machineSetupOf(body.setup),
     // What can't be read is no longer known, and an older word mustn't stand for it.
@@ -699,7 +707,6 @@ function parseReport(body: Json): Report {
       body.unpushed === undefined
         ? undefined
         : (machineUnpushedOf(body.unpushed) ?? null),
-    sandbox_refused: cutStr(body, "sandbox_refused", MAX_WHY),
     standing_by: choiceSaid(body.standing_by),
     // Never refused: a number out of range leaves it as it is.
     capacity:

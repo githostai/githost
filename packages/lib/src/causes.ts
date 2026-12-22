@@ -59,6 +59,8 @@ const CAUSE_TABLE = {
   stopped: asked,
   /** Stopped, but its machine never confirmed the stop. */
   "stop-unconfirmed": asked,
+  /** The repository it worked in was deleted: a restore brings it back (githost#628). */
+  "repo-deleted": asked,
   /** The agent was retired. */
   retired: { ...asked, audited: true },
   /** Its access was revoked. */
@@ -91,8 +93,8 @@ const CAUSE_TABLE = {
   "role-unread": failed,
   /** No machine was free to run it. */
   "no-machine": failed,
-  /** Its owner's machine minutes are used up. */
-  "machine-minutes": failed,
+  /** Its owner's machine minutes for the month are used up: the month turned, or a plan with more, it goes on. */
+  "machine-minutes": waits,
   /** Its account's cloud machines reached their monthly limit: raised, or the month turned, it goes on. */
   "machine-limit": waits,
   /** As many of its owner's agents are running as may at once: it starts when one of them finishes. */
@@ -101,7 +103,10 @@ const CAUSE_TABLE = {
   "never-taken": failed,
   /** Its machine has no working credential for its model provider. */
   credential: failed,
-  /** Its provider refused the key it was given: a new one is saved first, or it fails the same way again. */
+  /**
+   * Its provider refused the key it was given, as it started or in the middle of its work: a new one is saved
+   * first, or it fails the same way again. Asleep, it goes on once there is one.
+   */
   "key-refused": failed,
   /** Its machine's disk is full. */
   "disk-full": failed,
@@ -112,7 +117,7 @@ const CAUSE_TABLE = {
   /** Its provider refused its last turn for good. */
   "turn-refused": waits,
   /** It was started or woken, and again by its runner, and never began on what it was told: started again, it's told it again. */
-  unanswered: { ...waits, needsNews: true },
+  unanswered: { ...waits, messageWakes: true, needsNews: true },
   /** Every command it ran failed, since Claude Code's sandbox can't run on its computer: started again once that's put right. */
   "sandbox-failed": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
@@ -123,6 +128,11 @@ const CAUSE_TABLE = {
   "provider-away": { ...waits, messageWakes: true },
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */
   "harness-failed": { ...waits, messageWakes: true },
+  /**
+   * githost couldn't be asked about its goal as its turn ended, several times in a row (GOAL_UNASKED), so it
+   * isn't woken to ask again. Nothing it did failed: a message starts a turn, whose end asks.
+   */
+  "goal-unasked": { ...waits, messageWakes: true },
   /** Its machine refused to wake it, for a reason none of the above names. */
   "wake-refused": failed,
   /** Its start failed, for a reason none of the above names. */
@@ -162,10 +172,52 @@ function causeOfWire(v: unknown): Cause | null {
 }
 
 /**
+ * What holds an agent's start on a person, on their machine (auth's MachineAsk): why, and what's said of it
+ * to whoever writes to the agent, `on` being what the machine shows as.
+ */
+const HELD_ON_PERSON = {
+  "codespace-stopped": (on: string) =>
+    `is in ${on}, which its person stopped: it reads this when they start it again`,
+  "codespace-sign-in": (on: string) =>
+    `is in ${on}, where nobody is signed in to Claude: it reads this once its person signs in there`,
+  "codespace-runner": (on: string) =>
+    `is in ${on}, where agents can't run until its person allows it: it reads this then`,
+  "computer-offline": (on: string) =>
+    `is on ${on}, which is offline: it reads this once that's back`,
+  "computer-claude-missing": (on: string) =>
+    `is on ${on}, where Claude Code is missing or too old: it reads this once that's put right`,
+  "computer-not-trusted": (on: string) =>
+    `is on ${on}, where Claude Code doesn't trust the agents' folder yet: it reads this once it does`,
+  "computer-signing-in": (on: string) =>
+    `is on ${on}, where a sign-in to Claude is under way: it reads this once that's done`,
+} as const satisfies Record<string, (on: string) => string>;
+
+type HeldOnPerson = keyof typeof HELD_ON_PERSON;
+
+const isHeldOnPerson = (v: string): v is HeldOnPerson =>
+  Object.hasOwn(HELD_ON_PERSON, v);
+
+/** Claude Code has a question open in the agent's session: what's sent waits behind it (githost#760). */
+const QUESTION_OPEN = "question-open";
+
+/**
  * Why a message to an agent waits, said to whoever wrote it (githost#200), after the agent's name:
  * "is out of budget: it reads this once it's funded". A cause where a message wakes it says nothing.
+ * `on`: the codespace or computer it's held on, for one of HELD_ON_PERSON; for QUESTION_OPEN, the kind of
+ * question, said only to who may answer it.
  */
-function waitWords(cause: string): string | undefined {
+function waitWords(cause: string, on?: string): string | undefined {
+  if (cause === QUESTION_OPEN)
+    return on === undefined
+      ? "is waiting for its person to answer a question: it reads this after that"
+      : (on === "permission prompt"
+          ? "is asking for your permission"
+          : "has a question open for you") +
+          ": it reads this once you've answered";
+  if (isHeldOnPerson(cause))
+    return HELD_ON_PERSON[cause](
+      on ?? (cause.startsWith("computer-") ? "a computer" : "a codespace"),
+    );
   if (!isCause(cause))
     return "isn't running: it reads this when it's started again";
   const row = causeRow(cause);
@@ -175,6 +227,7 @@ function waitWords(cause: string): string | undefined {
   switch (cause) {
     case "limit":
     case "machine-limit":
+    case "machine-minutes":
       return "is waiting for a usage limit to reset: it reads this then";
     case "no-place":
       return "is waiting for a place to run: it reads this when another of its owner's agents finishes";
@@ -182,12 +235,38 @@ function waitWords(cause: string): string | undefined {
       return "is retired";
     case "revoked":
       return "is revoked: nobody reads this";
+    case "machine-lost":
+      return "is on a computer that isn't answering: it reads this once that's back, or when it's started somewhere else";
     default:
       return row.asked
         ? "is stopped: it reads this when it's started again"
-        : `isn't running (${cause}): it reads this when it's started again`;
+        : "isn't running: it reads this when it's started again";
   }
 }
 
-export type { AuditedCause, Cause, CauseConclusion, CauseNext, CauseRow };
-export { CAUSES, causeOfWire, causeRow, isCause, waitWords };
+/**
+ * What a session's turn ended without, where nothing else cut it off: its plugin asks githost whether an agent
+ * short of its goal should go on, and couldn't (githost#777). Said by a runner's queue as how its turn was cut
+ * off. auth wakes only an agent still working on a goal for it, and githostd says nothing of it to the agent,
+ * whose plugin asks again (crates/githostd/src/runner.rs GOAL_UNASKED).
+ */
+const GOAL_UNASKED =
+  "githost couldn't be asked about its goal as its last turn ended";
+
+export type {
+  AuditedCause,
+  Cause,
+  CauseConclusion,
+  CauseNext,
+  CauseRow,
+  HeldOnPerson,
+};
+export {
+  CAUSES,
+  GOAL_UNASKED,
+  QUESTION_OPEN,
+  causeOfWire,
+  causeRow,
+  isCause,
+  waitWords,
+};

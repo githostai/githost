@@ -16,7 +16,7 @@ import { FOUND_RETRIES } from "@githost/directory/read";
 /**
  * An authenticated caller's fixed calls before its route's own: its address's limiter and auth's
  * verify on a cache miss, which charges the account's rate, or auth's POST /rate/charge on a hit
- * (no limiter: auth counts it exactly); and both of auth's, with no limiter, when an agent's grant
+ * (no limiter: auth counts it exactly); and both of auth's, with no limiter, when an agent
  * changed since its seal was cached. A conditional
  * read (If-None-Match, If-Modified-Since) that doesn't answer 304 makes one more, past its route's
  * number: its late charge, auth's POST /rate/late (rate-http.ts settleRate). And found()'s one
@@ -493,15 +493,6 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
-    method: "POST",
-    path: "/api/admin/users/:login/standing",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "An agent's standing told again (githost#200): its home its run, and its Inbox why a message to it would wait, as they stand, changed or not, for an operator making those copies again after a deploy. The caller, the site-admin check (1), the directory (1), the Account's POST /session/retell with S(api, standing) (1). 204; 403 for anyone not a site administrator; 404 for no such account.",
-  },
-  {
-    aspect: "admin",
     method: "GET",
     path: "/api/admin/users/:login/notification-stats",
     accepts: [raw],
@@ -526,6 +517,42 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS,
     summary:
       "The API's root, as GitHub's: where its main resources are. gh reads it for the credential's headers (gh auth status).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/licenses",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS,
+    summary:
+      "GitHub's licenses, by key; ?featured=true narrows to the featured ones: rest's own list, no call.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/licenses/:license",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS,
+    summary:
+      "One of GitHub's licenses with its text: rest's own list, no call. 404 for none.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/gitignore/templates",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS,
+    summary:
+      "The names of GitHub's .gitignore templates: rest's own list, no call.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/gitignore/templates/:name",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS,
+    summary:
+      "{name, source}: one .gitignore template, its name in its own case: rest's own list, no call. 404 for none.",
   },
   {
     aspect: "rest",
@@ -568,9 +595,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/users/:username",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "A person, an organization (as anyone sees it) or an owned agent (`owner/name`, retired too; its tree included for an account, its public face to a stranger): rest getUser (≤5).",
+      "A person, an organization (as anyone sees it) or an owned agent (`owner/name`, retired too; its tree included for an account, its public face to a stranger): rest getUser (≤4).",
   },
   {
     aspect: "rest",
@@ -646,6 +673,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/user/codespaces/:codespace_name",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GitHub's update, of one of the caller's own codespaces, as gh codespace edit sends it: {display_name, machine}, whichever are given. Their Account's PATCH /codespaces/:name, which decides and answers it changed (1), their name and its repository, if they read it (3). A new machine type is its next start's: one that's running goes on as it is. 404 for any other; 422 for an agent's machine, which takes both from its agent. rest changeOwnCodespace.",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces/machines",
     accepts: [raw, anonymous],
@@ -714,7 +750,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "The machine types a codespace may run on, for one who may open it (getOwnCodespace's 4). {total_count, machines}.",
+      "The machine types a codespace may run on, an agent's machine or one of the caller's own, for one who may open it (getOwnCodespace's 4). {total_count, machines}.",
   },
   {
     aspect: "rest",
@@ -1132,7 +1168,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A webhook's deliveries newest first, Link's next on the id (per_page ≤ 100): rest listDeliveries (≤2).",
+      "A webhook's deliveries newest first, Link's next on the id (per_page ≤ 100; ?status=success or failure): rest listDeliveries (≤2).",
   },
   {
     aspect: "rest",
@@ -1676,7 +1712,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{role: member|admin} (owners): the membership, `pending` while it's an invitation to accept, `active` for a role changed or an agent of the org's or the caller's, which joins at once as a member: org-v3 putMembership (≤4: the org and the user or agent in one directory batch, the Tenant's PUT /reach/members/:id; and, when that refuses a role of admin, auth's site-admin and the Tenant's PUT /reach/owners/:id, by which a site administrator names an owner, `active` at once, where no owner can act. Where one can, the refusal stands).",
+      "{role: member|admin} (owners): the membership, `pending` while it's an invitation to accept, `active` for a role changed or an agent of the org's or of a member's, which joins at once as a member: org-v3 putMembership (≤4: the org and the user or agent in one directory batch, the Tenant's PUT /reach/members/:id; and, when that refuses a role of admin, auth's site-admin and the Tenant's PUT /reach/owners/:id, by which a site administrator names an owner, `active` at once, where no owner can act. Where one can, the refusal stands).",
   },
   {
     aspect: "rest",
@@ -1685,7 +1721,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "204 (owners; a member for themselves; their team memberships and every role they were given go too): org-v3 deleteMember (≤2: one directory batch, the Tenant's DELETE /reach/members/:id; 409 for the last owner).",
+      "204 (owners; a member for themselves or for an agent of theirs; their team memberships and every role they were given go too): org-v3 deleteMember (≤2: one directory batch, the Tenant's DELETE /reach/members/:id; 409 for the last owner).",
   },
   {
     aspect: "rest",
@@ -2006,18 +2042,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/v3/orgs/:org/repos",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 7,
     summary:
-      "{name, private?, visibility?, description?, auto_init?}: a repository in the organization, made by repo's service on S(api, create) on the caller's seal; the org's Tenant lets only its owners create (main's rule), as it reserves the slot: rest createOrgRepo (≤5; auto_init's first commit, with a README.md, 1). 201 with Location; 403 for one it doesn't let; 404 no such org; 422 for a name taken.",
+      "{name, private?, visibility?, description?, auto_init?, license_template?, gitignore_template?}: a repository in the organization, made by repo's service on S(api, create) on the caller's seal; the org's Tenant lets only its owners create (main's rule), as it reserves the slot: rest createOrgRepo (≤7; the first commit, with its README.md, LICENSE and .gitignore, ≤2, and the owner's name for a license that says it, 1). 201 with Location; 403 for one it doesn't let; 404 no such org; 422 for a name taken.",
   },
   {
     aspect: "rest",
     method: "POST",
     path: "/api/v3/user/repos",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "{name, private?, visibility?, description?, auto_init?}: a repository under the caller's own account, made by repo's service on S(api, create) on the caller's seal: rest createUserRepo (≤4; auto_init's first commit, with a README.md, 1). 201 with Location; 422 for a name taken.",
+      "{name, private?, visibility?, description?, auto_init?, license_template?, gitignore_template?}: a repository under the caller's own account, made by repo's service on S(api, create) on the caller's seal: rest createUserRepo (≤6; the first commit, with its README.md, LICENSE and .gitignore, ≤2, and the owner's name for a license that says it, 1). 201 with Location; 422 for a name taken.",
   },
   {
     aspect: "rest",
@@ -2381,6 +2417,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "POST",
+    path: "/api/v3/repos/:owner/:repo/generate",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "{owner?, name, description?, include_all_branches?, private?}: a repository that starts with a template's files and none of its history, made by repo's service on S(api, create) on the caller's seal: rest generateRepo (≤5). 201 with the repository, its files still coming; 404 a template the caller can't read, 422 one that isn't a template or is empty, or a name taken.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
     path: "/api/v3/repos/:owner/:repo/forks",
     accepts: [raw],
     subrequests: CALLER_CALLS + 7,
@@ -2491,27 +2536,27 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/environments",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "GitHub's {total_count, environments} by name, paged by page and per_page (deployments:read): the repository (1), the Repo (1) (rest listEnvironments).",
+      "GitHub's {total_count, environments} by name, paged by page and per_page (deployments:read): the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest listEnvironments).",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/environments/:environment_name",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "An environment, its name one segment (%2F for a slash) (deployments:read): the repository (1), the Repo (1) (rest getEnvironment).",
+      "An environment, its name one segment (%2F for a slash) (deployments:read): the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest getEnvironment).",
   },
   {
     aspect: "rest",
     method: "PUT",
     path: "/api/v3/repos/:owner/:repo/environments/:environment_name",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "{wait_timer?, prevent_self_review?, reviewers?, deployment_branch_policy?}: the environment made or updated (an administrator's); 422 for a protection rule asked for, none being enforced yet: the repository (1), the Repo (1) (rest putEnvironment).",
+      "{wait_timer?, prevent_self_review?, reviewers?, deployment_branch_policy?}: the environment made or updated, its rules whole (an administrator's); 422 for a reviewer who can't read the repository: the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest putEnvironment).",
   },
   {
     aspect: "rest",
@@ -2520,7 +2565,124 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Delete an environment (an administrator's): 204; its deployments stay: the repository (1), the Repo (1) (rest deleteEnvironment).",
+      "Delete an environment, its rules and secrets (an administrator's): 204; its deployments stay, and a job that waits there fails: the repository (1), the Repo (1) (rest deleteEnvironment).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{total_count, branch_policies}: the names and patterns of the branches and tags that may deploy there (deployments:read): the repository (1), the Repo (1) (rest listRefPolicies).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name, type?: branch|tag}: 200 with it (an administrator's); 422 where the environment isn't kept to names (deployment_branch_policy.custom_branch_policies), 409 one it has: the repository (1), the Repo (1) (rest addRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One of them (deployments:read): the repository (1), the Repo (1) (rest getRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name}: another name or pattern (an administrator's): the repository (1), the Repo (1) (rest renameRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Take one off (an administrator's): 204: the repository (1), the Repo (1) (rest removeRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {total_count, secrets} of an environment, which only a job that deploys there gets: names and dates (secrets:write): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/public-key",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {key_id, key}: the repository's own, as actions/secrets/public-key answers it (secrets:write): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One of an environment's secrets, never its value (secrets:write): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{encrypted_value, key_id} as gh secret set --env sends it (secrets:write). 201 new, 204 replaced; 404 for no such environment: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete an environment's secret (secrets:write). 204: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/pending_deployments",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "The environments that jobs of the run wait at, who may approve them and whether the caller may (current_user_can_approve; ours why_not, job_ids, last_deployment) (actions:read): the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest pendingDeployments).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/pending_deployments",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{environment_ids, state: approved|rejected, comment, job_ids? (ours: only these)}: approve or reject the jobs that wait there (deployments:write, one of the environment's reviewers; 403 says why not). 200 [], as each deployment is made when its job goes: the repository (1), the Repo (1) (rest reviewDeployments).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/approvals",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Each approval and rejection: {environments, state, user, comment} (actions:read): the repository (1), the Repo (1), who (1) (rest approvals).",
   },
   {
     aspect: "rest",
@@ -3059,7 +3221,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{encrypted_value, key_id} sealed to the public key (as gh secret set sends it), or {value}: kept sealed under DATA_KEYS (secrets:write). 201 new, 204 replaced; 422 for GitHub's name rules, past 48 KB or 100 secrets: directory repoByName (1), the Repo (1).",
+      "{encrypted_value, key_id} sealed to the public key (as gh secret set sends it): kept sealed under DATA_KEYS (secrets:write). 201 new, 204 replaced; 422 for GitHub's name rules, past 48 KB or 100 secrets: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -3150,6 +3312,24 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "GitHub's {days, maximum_allowed_days}: how many days the repository keeps CI logs and logs ZIPs (90 until set, at most 90): directory repoByName (1), the Repo's GET /ci/retention, which decides who reads it (an admin: members:admin) (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/actions/permissions/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {access_level}: whether the owner's other repositories may call this one's workflows while it isn't public: none, or user or organization by whose it is: directory repoByName (1), the Repo's GET /ci/lends, an admin's (members:admin) (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/actions/permissions/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{access_level}: none, or user or organization by whose the repository is (422 otherwise). 204, as of the next run that calls one of its workflows: directory repoByName (1), the Repo's PUT /ci/lends, an admin's (members:admin) (1).",
   },
   {
     aspect: "rest",
@@ -3480,7 +3660,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A webhook's deliveries newest first, Link's next on the id (per_page ≤ 100): rest listDeliveries (≤2).",
+      "A webhook's deliveries newest first, Link's next on the id (per_page ≤ 100; ?status=success or failure): rest listDeliveries (≤2).",
   },
   {
     aspect: "rest",
@@ -4440,7 +4620,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "No mirror any more (members:admin). 204; 404 when there was none. Directory repoByName (1), the Repo (1).",
+      "No mirror anymore (members:admin). 204; 404 when there was none. Directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -5276,7 +5456,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{encrypted_value, key_id} or {value}, selected_repository_ids, githost's `held_back` (or `where`), `agents` and selected_agent_ids: kept sealed to the engine. A new one starts as access.md §5 says (lib's newSecretDefaults: the model login for all agents, held back; anything else for none until chosen). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: auth's claim (1), the repositories as the caller reads them (1) and the agents in the directory (1), the keys object (1).",
+      "{encrypted_value, key_id}, selected_repository_ids, githost's `held_back` (or `where`), `agents` and selected_agent_ids: kept sealed to the engine. A new one starts as access.md §5 says (lib's newSecretDefaults: the model login for all agents, held back; anything else for none until chosen). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: auth's claim (1), the repositories as the caller reads them (1) and the agents in the directory (1), the keys object (1).",
   },
   {
     aspect: "principals",
@@ -5390,7 +5570,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{encrypted_value, key_id} or {value}, visibility, selected_repository_ids, githost's `held_back`: kept sealed to the engine. A new ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN starts held back to Anthropic's API (lib's newSecretDefaults). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
+      "{encrypted_value, key_id}, visibility, selected_repository_ids, githost's `held_back`: kept sealed to the engine. A new ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN starts held back to Anthropic's API (lib's newSecretDefaults). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
   },
   {
     aspect: "principals",
@@ -5471,7 +5651,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): {encrypted_value, key_id} or {value}, visibility, selected_repository_ids: kept sealed under DATA_KEYS, which the repository's CI opens for a job. 201 new, 204 changed; 422 for held_back (a job reads the value) and for a Claude subscription's names: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): {encrypted_value, key_id}, visibility, selected_repository_ids: kept sealed under DATA_KEYS, which the repository's CI opens for a job. 201 new, 204 changed; 422 for held_back (a job reads the value) and for a Claude subscription's names: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
   },
   {
     aspect: "principals",
@@ -5633,7 +5813,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{encrypted_value, key_id} or {value}, githost's `held_back`: kept sealed to the engine (codespaces-secrets:admin, a person who chose to). A new ANTHROPIC_API_KEY starts held back to Anthropic's API (lib's newSecretDefaults). 201 new, 204 changed; 422 for CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON, an account's only: directory repoByName (1), the Repo (1).",
+      "{encrypted_value, key_id}, githost's `held_back`: kept sealed to the engine (codespaces-secrets:admin, a person who chose to). A new ANTHROPIC_API_KEY starts held back to Anthropic's API (lib's newSecretDefaults). 201 new, 204 changed; 422 for CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON, an account's only: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -5715,6 +5895,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "?offset=N[&limit=B]: a page of the session's transcript, Link to the next: the agent (1), auth's GET /transcripts/:session (1), which bounds the page.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/users/:agent/sessions/:session_id/transcript/pictures/:sha256",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "A picture the session's agent looked at, by the SHA-256 its transcript names it by, streamed from R2: the agent (1), auth's GET /transcripts/:session/pictures/:sha256 (1), to whoever may read the transcript. 404 once it's no longer kept: an agent keeps its last 200.",
   },
   {
     aspect: "principals",
@@ -6137,7 +6326,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{name, display_name?, grant?, may_start?, secrets?, token?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own; its secrets among those the maker uses): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1), and, when any repository named wasn't given, the names of those (1). Its token is answered once, or none is made with token: false. Any other field is 422. 201.",
+      "{name, display_name?, repositories?, role?, budget_usd?, models?, max_effort?, may_start?, secrets?, token?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (on `repositories` at `role`, write unless said, never more than the maker has there; left out, wherever the maker works; its budget_usd out of its own; its models, effort and secrets within the maker's): the repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1), and, when any repository named wasn't given, the names of those (1). Its token is answered once, or none is made with token: false. Any other field is 422. 201.",
   },
   {
     aspect: "principals",
@@ -6146,7 +6335,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "{name, display_name?, grant?, may_start?, secrets?, token?}: an agent of the organization's, by an owner's full credential or their token with agents: write for it (then grant is required, inside the token): the org by login (1), the grant's repositories as the caller reads them (1), its Account POST /agents on the caller's seal (1), the chain's names (1), and the names of the public repositories it only takes part in, if any (1). 403 for an agent, which makes its own on /user/agents. Any other field is 422. 201.",
+      "{name, display_name?, repositories?, role?, budget_usd?, models?, max_effort?, may_start?, secrets?, token?}: an agent of the organization's, by an owner's full credential or their token with agents: write for it (then what it's given lies inside the token): the org by login (1), the repositories, the organization's own, as the caller reads them (1), its Account POST /agents on the caller's seal (1), the chain's names (1), and the names of any it wasn't given after all (1). 403 for an agent, which makes its own on /user/agents. Any other field is 422. 201.",
   },
   {
     aspect: "principals",
@@ -6155,7 +6344,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{name, created_at?}: a placeholder agent of the organization for an identity from before githost (an import's author), made already retired, with no token, session, grant or budget: the org by login (1), its Account's POST /agents/placeholders on the caller's seal (1), which decides who may (an owner, or an org agent that may start agents). 201 made, 200 there already; 409 names a real agent of that name, live or retired; a reserved name 422. Any other field is 422.",
+      "{name, created_at?}: a placeholder agent of the organization for an identity from before githost (an import's author), made already retired, with no token, session, role or budget: the org by login (1), its Account's POST /agents/placeholders on the caller's seal (1), which decides who may (an owner, or an org agent that may start agents). 201 made, 200 there already; 409 names a real agent of that name, live or retired; a reserved name 422. Any other field is 422.",
   },
   {
     aspect: "rest",
@@ -6191,34 +6380,16 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "One new token, answered once, in place of every one the agent had; the agents it made, its roles and grant stay. Its owner's full credential, or their token with agents: write for the org: the owner (1), the agent (1), its POST /tokens/replace (1). 201; 409 for a revoked or retired agent.",
+      "One new token, answered once, in place of every one the agent had; the agents it made and its roles stay. Its owner's full credential, or their token with agents: write for the org: the owner (1), the agent (1), its POST /tokens/replace (1). 201; 409 for a revoked or retired agent.",
   },
   {
     aspect: "principals",
     method: "GET",
-    path: "/api/v3/agents/:owner/:name/grant",
+    path: "/api/v3/agents/:owner/:name/may_start",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "What an agent may do at most, and its version: the owner by login (1), the agent on its owner (1), its GET /grant (1), which decides who sees it (itself, its owner or an owner of its organization, its chain, an administrator), and its repositories as the caller reads them (1), the rest counted in unlisted_repositories.",
-  },
-  {
-    aspect: "principals",
-    method: "PUT",
-    path: "/api/v3/agents/:owner/:name/grant",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{version, grant: {permissions, repositories, refs?, paths?, expires_at?} | null}: set it, wider or narrower: its owner's full credential, or their token that manages the org's agents: the owner (1), the agent (1), the repositories as the caller reads them (1), its PUT /grant (1). 409 once the version has changed, or for a retired agent.",
-  },
-  {
-    aspect: "principals",
-    method: "POST",
-    path: "/api/v3/agents/:owner/:name/grant/repositories",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{repositories: [\"owner/name\"]}: one owner's repositories named for an agent that's made (githost#648), each checked on its owner's side on the caller's seal, added to its grant and given, as naming them at making does: the owner (1), the agent (1), the repositories as the caller reads them (1), its Account's POST /grant/named (1). 200 {login, version, not_given, takes_part}; 422 `repositories-not-given` naming each, or `too-many-owners` past one owner.",
+      "Whether an agent may make and start agents, and on which models and most effort (null: any): the owner by login (1), the agent on its owner (1), its GET /starts (1), which decides who sees it (itself, its owner or an owner of its organization, its chain, an administrator).",
   },
   {
     aspect: "principals",
@@ -6227,7 +6398,16 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{may_start}: whether the agent may make and start agents, for itself alone (githost#530): the owner (1), the agent (1), its PUT /may-start (1), which decides who may: its owner, an owner of its organization, or an agent above it, which turns it on only while its own is on.",
+      "{may_start?, models?, max_effort?}: whether the agent may make and start agents, and on which models and most effort, for itself alone (githost#530); what's left out stays: the owner (1), the agent (1), its PUT /starts (1), which decides who may: its owner, an owner of its organization, or an agent above it, which gives no more than it has.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/agents/:owner/:name/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{repositories: [\"owner/name\"] or \"all\", role?}: one owner's repositories given to an agent that's made (githost#648), at write unless said, each checked on its owner's side on the caller's seal, as naming them at making does: the owner (1), the agent (1), the repositories as the caller reads them (1), its Account's POST /repositories (1). 200 {login, id, role, not_given}; 422 `repositories-not-given` naming each, or `too-many-owners` past one owner.",
   },
 ];
 
@@ -6476,18 +6656,18 @@ const RUNNER_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/runner/secrets",
     accepts: [raw],
-    subrequests: 7,
+    subrequests: 32,
     summary:
-      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {secrets: [{name, level, scope, box | null, standIn | null}], more}. A badly signed claim charges the limiter instead of the keys objects.",
+      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For an agent, what its goal's repository doesn't settle (secrets-reach.ts, at most 26): its person's secrets chosen for it, where its home says it may write, up to 13 of those repositories asked, and with several and no goal the names of up to 5's secrets. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it isn't given in left: [{name, why: held-back | other-owner | no-write | no-repository | not-asked} | {name, why: goal, repo}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], left, more}. A badly signed claim charges the limiter instead of the keys objects.",
   },
   {
     aspect: "runner",
     method: "POST",
     path: "/api/runner/secrets/use",
     accepts: [raw],
-    subrequests: 4,
+    subrequests: 20,
     summary:
-      "The key door's ask for one use of a held-back codespace secret, {secret: <scope>:<NAME>}, on the engine's claim for that container alone (the wiki's How-an-agent-uses-a-key-it-never-sees): the start's levels as /api/runner/secrets resolves them (auth 1, the directory 1, the repository's Repo 1), then that one level's keys object (1, ≤ 3 R, 0 W). {may: true, box, place} while it still applies to this start and is held back; else {may: false, message}. The engine caches an answer for 10 s.",
+      "The key door's ask for one use of a held-back codespace secret, {secret: <scope>:<NAME>}, on the engine's claim for that container alone (the wiki's How-an-agent-uses-a-key-it-never-sees): the start's levels as /api/runner/secrets resolves them (auth 1, the directory 1, the repository's Repo 1, and at most 16 for what the goal's repository doesn't settle), then that one level's keys object (1, ≤ 3 R, 0 W). {may: true, box, place} while it still applies to this start and is held back; else {may: false, message}. The engine caches an answer for 10 s.",
   },
   {
     aspect: "runner",
@@ -6649,7 +6829,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 3,
     summary:
-      "What `git` and `gh` use in a codespace's terminal, its person's for its one repository, an hour: verify (1), its person's POST /codespaces/credential (1), and the name of an organization that doesn't allow it (1). Or null and why. 404 for a runner that isn't a codespace; 503 when it can't be asked.",
+      "What `git` and `gh` use in a codespace's terminal, its person's for every repository they can reach, an hour: verify (1), its person's POST /codespaces/credential (1), and the name of an organization that doesn't allow it (1). Or null and why. 404 for a runner that isn't a codespace; 503 when it can't be asked.",
   },
   {
     aspect: "runner",
@@ -6668,6 +6848,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "{clones: [{path, branch, commits, total, unsure, files: [{path, was, added, deleted, gone, new}]}]}, ≤ 128 KiB: what a session's agent has changed and not pushed, names and line counts only, replacing what was there: verify (1), the session's agent (1), the agent's PUT /transcripts/:session/changes (1). 409 where its conversation isn't kept.",
+  },
+  {
+    aspect: "runner",
+    method: "PUT",
+    path: "/api/runner/sessions/:id/transcript/pictures/:sha256",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "A picture the session's agent looked at, its bytes the body, ≤ 4 MiB (413 before any call past it), sent before the line that names it: verify (1), the session's agent (1), the agent's PUT /transcripts/:session/pictures/:sha256 (1), which puts it in R2. 415 for no PNG, JPEG, GIF or WebP; 409 where its conversation isn't kept.",
   },
   {
     aspect: "runner",

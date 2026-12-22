@@ -38,10 +38,22 @@ export interface StandIn {
   readonly unpushed: boolean;
 }
 
+/** The README people wrote to be read first, among a folder's entries. */
+export const readmeOf = (
+  entries: readonly MachineEntry[] | undefined,
+): string | undefined =>
+  entries?.find(
+    (e) => e.type === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name),
+  )?.name;
+
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
   readonly truncated: boolean;
+  /** Tells its names from another listing's, for the watch; not on one cut short. */
+  readonly names?: string | undefined;
+  /** One's own codespace while its repository is on its way: this is one's home, until it's there. */
+  readonly cloning?: boolean | undefined;
 }
 
 /** One file that changed lately, by its path in the agent's folder. */
@@ -212,9 +224,20 @@ export interface MachinePort {
   readonly address: string | null;
 }
 
+/** An app that stopped as its agent last did: the page says so, and offers to ask for it again. */
+export interface StoppedApp {
+  readonly port: number;
+  readonly program: string;
+  /** Its agent's Claude Code died, where otherwise the agent went to sleep. */
+  readonly crashed: boolean;
+  /** Whose it was, `owner/name`. */
+  readonly agent: string;
+}
+
 /** `GET /-/machine/ports`: what listens, and the name `gh codespace ports forward -c` knows the machine by. */
 export interface MachinePorts {
   readonly ports: readonly MachinePort[];
+  readonly stopped: readonly StoppedApp[];
   readonly codespace: string;
   /** On a person's own computer, what it's called (empty where it has no name); null in a machine of githost's. */
   readonly computer: string | null;
@@ -267,6 +290,11 @@ export interface AgentThere {
   readonly held: boolean;
   /** What its start waits for its person to do in the codespace: sign in to Claude, or run githost-runner. */
   readonly needs: "sign-in" | "runner" | null;
+  /**
+   * What keeps it from working or hearing, as githost knows it and its machine doesn't: "Not getting messages for 6
+   * minutes", "Out of budget". Null for nothing, and for one this wasn't asked of: only the agent whose place it is.
+   */
+  readonly trouble: string | null;
   /** Its mark, drawn for day and night (lib/critters). */
   readonly mark: { readonly day: string; readonly night: string };
 }
@@ -292,6 +320,7 @@ export function machineUrl(
     | "commit"
     | "tar"
     | "lately"
+    | "limit"
     | "ports"
     | "changes"
     | "crashes"
@@ -301,6 +330,7 @@ export function machineUrl(
     | "watch"
     | "follow"
     | "unpushed"
+    | "clear"
     | "shell"
     | "wake",
   query: Readonly<Record<string, string>> = {},
@@ -313,6 +343,18 @@ export function machineUrl(
           ...(whose.as === undefined ? {} : { as: whose.as }),
         };
   return `/-/machine/${op}?${new URLSearchParams({ ...at, ...query }).toString()}`;
+}
+
+/** The computer an answer came from (`x-computer-id`, `x-computer-name`); undefined from a machine of githost's. */
+export function answeredBy(headers: Headers): Computer | undefined {
+  const id = headers.get("x-computer-id") ?? "";
+  if (id === "") return undefined;
+  try {
+    const name = decodeURIComponent(headers.get("x-computer-name") ?? "");
+    return { id, name: name === "" ? "your computer" : name };
+  } catch {
+    return { id, name: "your computer" };
+  }
 }
 
 /**

@@ -17,15 +17,18 @@ import Time from "../components/Time.astro";
 import { statusWords } from "../lib/status-html";
 import Layout from "../layouts/Layout.astro";
 import LedAgents from "../components/home/LedAgents.astro";
+import MyRepos from "../components/home/MyRepos.astro";
 import Spend from "../components/home/Spend.astro";
 import SubNav from "../components/SubNav.astro";
 import Troubles from "../components/home/Troubles.astro";
 import { answerOf, troublesOf } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
-import { firstRunOf, readHome, UNREAD } from "../lib/home/read";
+import { readMine } from "../lib/home/mine";
+import { mineAnswer } from "../lib/home/mine-words";
+import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
-import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, repoPath } from "../lib/format";
+import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, pullsPath, repoPath } from "../lib/format";
 import { flash } from "../lib/page";
 
 const { me, services } = Astro.locals;
@@ -109,10 +112,15 @@ const newsExact = !(othersToo && (seen !== undefined || (home.readBackTo ?? 0) >
 const newsWords = news.length > 0 && newsExact ? `${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
 const latest = newsExact ? undefined : news[0];
 
-// First run: nothing ready, no agents, and no repository you can push to. Home is then the steps to
-// get started, in order. Asked only then (tests/web/budget.ts).
-const quiet = me !== null && !home.readyUnread && ready.length === 0 && !anyAgents && !home.agentsUnread;
-const firstRun = quiet && (await firstRunOf(services)) === true;
+// Somebody who works with people and has no agents (githost#388): what's ready for them, then their own pull
+// requests and repositories, and an agent as an offer beside them. Asked only then (tests/web/budget.ts).
+const mine = me !== null && !anyAgents && !home.agentsUnread ? await orUnread(readMine(services, me.name)) : null;
+/** Their pull requests that aren't among what's ready already, where the same thing would be said twice. */
+const pulls = mine === null || mine === UNREAD ? [] : mine.pulls.filter((p) => !ready.some((l) => l.href === p.href || l.href.startsWith(`${p.href}/`)));
+// First run: none of those either, so Home is the steps to get started, in order.
+const firstRun = mine !== null && mine !== UNREAD && !home.readyUnread && ready.length === 0 && mine.pulls.length === 0 && mine.repos.length === 0;
+/** Nothing's asked of them and they've nothing open: their repositories lead the page. */
+const reposLead = mine !== null && mine !== UNREAD && ready.length === 0 && !home.readyUnread && mine.pulls.length === 0;
 
 // The answer, from what stopped the agents they answer for and what those spent. An agent's own Home,
 // or a stranger's, has neither: then it's the page's name.
@@ -120,7 +128,10 @@ const totals = home.totals === UNREAD ? null : home.totals;
 const troubles = totals === null ? [] : troublesOf(totals.stops, me?.name ?? null);
 /** The repositories the work is in whose default branch is failing (lib/home/failing.ts). */
 const failing = home.failing === UNREAD ? [] : home.failing;
-const answer = home.totals === null ? null : answerOf({ stops: totals?.stops ?? null, spend: totals?.spend ?? null, troubles, failing, anyAgents });
+const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: ready.length, readyUnread: home.readyUnread, pulls: mine.pulls, morePulls: mine.morePulls });
+const answer = mine !== null && troubles.length + failing.length === 0 && totals?.stops.left_out.length === 0
+  ? mineSays === null ? null : { lead: mineSays, rest: "" }
+  : home.totals === null ? null : answerOf({ stops: totals?.stops ?? null, spend: totals?.spend ?? null, troubles, failing, anyAgents });
 /** What one agent last said, for the entry about it: what it was on when it stopped. */
 const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, statusWords(r.said.text)] as const])));
 /** Owners past the last one Home reads: their agents are on their own pages, so this says which. */
@@ -132,7 +143,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
     {firstRun || answer === null ? <h1>Home</h1> : (
       <h1 class="hm-answer">{answer.lead}{answer.rest !== "" && <>{" "}<span class="hm-rest">{answer.rest}</span></>}</h1>
     )}
-    {!firstRun && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (
+    {!firstRun && mine === null && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (
       <p class="hm-lede">
         {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : latest !== undefined || home.agentsUnread ? "." : <>, no agent said what it's on.</>}</>}
         {seen === undefined && newsWords !== "" && <>In the last hour, {newsWords}.</>}
@@ -172,22 +183,13 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
       <p class="hm-start-after">Either way, what your agents say they're on shows here once they start.</p>
       <p class="hm-start-self">Running an agent yourself? <a href="/docs/start/agent">Quickstart for agents</a></p>
     </section>
-  ) : quiet ? (
-    // Repositories, but no agents and nothing ready: one thing to do, not sections saying why they're empty.
-    <section aria-labelledby="start-h" class="sheet hm-start">
-      <h2 id="start-h">Start an agent</h2>
-      <div class="hm-begin">
-        <p>{AGENT_IS} Say where it works and what to do, and what it says it's on shows here.</p>
-        <Button variant="primary" href="/settings/agents?new=1" icon="cpu">New agent</Button>
-      </div>
-    </section>
   ) : (
     <>
       {troubles.length + failing.length > 0 && <Troubles troubles={troubles} failing={failing} more={(totals?.stops.incidents_count ?? 0) - troubles.length} said={saidBy} />}
 
       <div class="hm-cols">
       <div class="hm-col">
-      {home.orders === UNREAD || (home.agentsUnread && orders.length === 0) ? (
+      {mine !== null ? null : home.orders === UNREAD || (home.agentsUnread && orders.length === 0) ? (
         <section aria-labelledby="order-none" class="hm-sec">
           <div class="sec-head"><h2 id="order-none">What comes first</h2></div>
           <CouldntRead what="the order your work is in" />
@@ -270,8 +272,30 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
       </section>
       )}
 
+      {mine === UNREAD ? <CouldntRead what="your pull requests and repositories" /> : mine !== null && (
+        <>
+          {pulls.length > 0 && (
+            <section aria-labelledby="mine-h" class="hm-sec">
+              <div class="sec-head"><h2 id="mine-h">Your {pulls.length < mine.pulls.length && "other "}pull requests</h2><a class="see-all" href={pullsPath()}>All pull requests</a></div>
+              <ul class="sheet hm-mine">
+                {pulls.map((p) => (
+                  <li class="item-row">
+                    <div class="item-main">
+                      <a class="item-title" href={p.href}>{p.title}</a>
+                      <p class="meta-line facts-line"><span class:list={[p.yours && "hm-yours"]}>{p.words}</span><span><a href={repoPath(p.repo)}>{p.repo}</a> #{p.number}</span><span>updated <Time at={p.at} format="words" /></span></p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {reposLead && <MyRepos repos={mine.repos} more={mine.moreRepos} />}
+        </>
+      )}
+
       </div>
       <div class="hm-col">
+      {mine !== null && mine !== UNREAD && !reposLead && <MyRepos repos={mine.repos} more={mine.moreRepos} />}
       {home.done.length > 0 && (
         <section aria-labelledby="done-h" class="hm-sec">
           <div class="sec-head"><h2 id="done-h">{doneHeading}</h2>{home.doneMore && <a class="see-all" href="/activity">All activity</a>}</div>
@@ -288,9 +312,19 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
         </section>
       )}
 
-      {totals !== null && <Spend spend={totals.spend} />}
+      {mine !== null && (
+        <section aria-labelledby="start-h" class="sheet hm-start">
+          <h2 id="start-h">Start an agent</h2>
+          <div class="hm-begin">
+            <p>Give an agent something to make, fix or find out. It works in the repositories you choose, and opens a pull request when there's something for you to look at.</p>
+            <Button href="/settings/agents?new=1" icon="cpu">New agent</Button>
+          </div>
+        </section>
+      )}
 
-      {!goalsFirst && (
+      {mine === null && totals !== null && <Spend spend={totals.spend} />}
+
+      {mine === null && !goalsFirst && (
         <section aria-labelledby="agents-h" class="hm-sec">
           <div class="sec-head"><h2 id="agents-h">What your agents say</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what={led.length === 0 ? "your agents" : "some of your agents"} />}
@@ -316,7 +350,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   /* The answer first, at the size of one; what's gone wrong across the page under it; then the work
      on the left and what it costs and says on the right, one column where there isn't room. Sheets,
      rows, meta lines and section heads are the library's (styles/components/). */
-  .hm { max-width: 75rem; margin-inline: auto; display: flex; flex-direction: column; gap: var(--gap-section); }
+  .hm { display: flex; flex-direction: column; gap: var(--gap-section); }
   .hm-head { display: flex; flex-direction: column; gap: var(--space-inline); }
   .hm-head h1 { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
   .hm-answer { max-width: 26em; text-wrap: pretty; overflow-wrap: anywhere; }
@@ -343,7 +377,9 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   /* What's ready: each with its one act at the row's end. */
   .hm-ask.item-row { grid-template-columns: minmax(0, 1fr) auto; }
   /* What got done: the issue and its facts, nothing to press but the links. */
-  .hm-done .item-row { grid-template-columns: minmax(0, 1fr); }
+  .hm-mine .item-row, .hm-done .item-row { grid-template-columns: minmax(0, 1fr); }
+  /* Theirs to move: in ink, where the rest is muted. */
+  .hm-yours { color: var(--fg-default); font-weight: var(--fw-medium); }
   /* What an agent said to them: its own words, under what they're about. */
   .hm-quote { margin: var(--space-line) 0 0; padding: 0; border: 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */

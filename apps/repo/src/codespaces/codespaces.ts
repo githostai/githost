@@ -78,6 +78,14 @@ const ACTIONS_USE = "githost org actions secret v1";
 const boxContext = (scope: Scope, name: string): string =>
   "codespace-secret " + scopeName(scope) + " " + name;
 
+/**
+ * POST /codespaces/may-write: whether an account may write this repository as it stands, and then whether it's
+ * private, or internal, for an organization's "private" secrets.
+ */
+type MayWrite =
+  | { readonly may: true; readonly private: boolean }
+  | { readonly may: false };
+
 /** GitHub's: every repository, the private ones, or those selected. A repository's own is always "all". */
 type Visibility = "all" | "private" | "selected";
 
@@ -95,9 +103,11 @@ interface SecretVal {
   readonly agents: Agents;
 }
 
-/** A secret as GET /secrets lists it: with whether it's selected for no agent, one, or several. */
+/** A secret as GET /secrets lists it: with whether it's selected for no agent, one, or several, and for no repository. */
 interface SecretListed extends SecretVal {
   readonly selectedAgents: 0 | 1 | "several";
+  /** It's for the repositories selected, and none is: no start gets it. */
+  readonly forNoRepo: boolean;
 }
 
 interface Secrets {
@@ -161,8 +171,43 @@ interface StartQuery {
   readonly private: boolean;
   /** The agent starting, for a person's secrets selected by agent; null (or absent): only those for "all". */
   readonly agentId?: number | null;
+  /**
+   * Other repositories the agent may write, for its person's own secrets: at most MAX_ASKED. Beside a `repoId`, only
+   * for a secret chosen for this very agent.
+   */
+  readonly alsoIn?: readonly number[] | undefined;
   /** The person themself, in a codespace of their own: whichever of their agents a secret is for, it's theirs. */
   readonly person?: true | undefined;
+}
+
+/** Most repositories an agent is asked about for its person's secrets, at one start: a call to each. */
+const MAX_ASKED = 8;
+
+/** Most of one secret's repositories POST /codespaces/chosen names: at MAX_SECRETS secrets, 2,000 rows. */
+const MAX_CHOSEN = 20;
+
+/**
+ * POST /codespaces/chosen: a person's secrets for this agent that `repoId`, where it works, doesn't give it. With one,
+ * only those chosen for this very agent.
+ */
+interface ChosenQuery {
+  readonly agentId: number;
+  readonly repoId: number | null;
+  /** This one alone, for the key door's ask; null: every one. */
+  readonly name: string | null;
+}
+
+interface Chosen {
+  readonly name: string;
+  /** Its person chose this very agent, rather than all of theirs. */
+  readonly byName: boolean;
+  /** The repositories it's chosen for, by id, at most MAX_CHOSEN; `more`: there are others. */
+  readonly repoIds: readonly number[];
+  readonly more: boolean;
+}
+
+interface ChosenAnswer {
+  readonly secrets: readonly Chosen[];
 }
 
 /** POST /codespaces/use: may this start use this held-back secret now (the key door, per request). */
@@ -224,6 +269,9 @@ export type {
   AgentSecret,
   AgentSecrets,
   Agents,
+  Chosen,
+  ChosenAnswer,
+  ChosenQuery,
   SelectedAgents,
   SecretListed,
   StandInShape,
@@ -240,12 +288,15 @@ export type {
   StartQuery,
   StartSecret,
   ValueIn,
+  MayWrite,
   Visibility,
   Write,
 };
 export {
   ACTIONS_USE,
   LOGIN_NAME,
+  MAX_ASKED,
+  MAX_CHOSEN,
   MAX_SECRETS,
   MAX_SECRET_BYTES,
   MAX_SELECTED,

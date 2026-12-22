@@ -27,6 +27,8 @@ interface Props {
   pull: Pull;
   tab: "conversation" | "commits" | "files";
   note?: { kind: "ok" | "bad"; text: string } | null;
+  /** The part it is of a page that keeps up by itself (Follow). */
+  live?: string | undefined;
   /** Show an Edit button (the title and description), to the author and triagers. */
   editHref?: string | undefined;
   /** Being edited, on its Conversation tab: the form stands in for the head and its tabs. */
@@ -35,11 +37,13 @@ interface Props {
   me?: string | undefined;
   /** The viewer may review: a pull ready for review with no one named wants their view too. */
   canWeighIn?: boolean;
+  /** The viewer can merge it: approved, it's their own pull request's next step as much as its approvers'. */
+  canMerge?: boolean;
   /** Counts the page knows better than the pull's own fields (e.g. after loading the list). */
   commits?: number | null;
   files?: number | null;
 }
-const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false } = Astro.props;
+const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, canMerge = false, live } = Astro.props;
 // Why someone landed on a pull request they didn't open by hand (Start project on a branch that
 // takes pull requests only): not done, so neutral, never the green of "Done.".
 const proposed = Astro.url.searchParams.get("proposed") ?? "";
@@ -59,7 +63,9 @@ const open = pull.state === "open" && !pull.merged;
 const draft = open && pull.draft;
 const conflict = open && !draft && pull.mergeable === false;
 const failing = open && !draft && !conflict && checksFailing(pull);
-const w = conflict || failing ? { kind: "author" as const, logins: [pull.user.login] } : pull.waiting_on;
+const waits = conflict || failing ? { kind: "author" as const, logins: [pull.user.login] } : pull.waiting_on;
+// Approved, it waits on its approvers to merge, and as much on its author where they can merge it themself.
+const w = waits?.kind === "merger" && canMerge && me === pull.user.login && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
 // An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud".
 const bare = (login: string): string => login.slice(login.indexOf("/") + 1);
 const waitLine = !open || !w || w.kind === "nobody" ? null
@@ -86,7 +92,7 @@ const queued = open ? (pull.merge_queue_entry ?? null) : null;
 const restoring = Astro.url.searchParams.get("restore") ?? "";
 const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restoring) ? { ...note, restore: historyPath(repo, restoring, pullPath(repo, n)) } : note;
 ---
-<ItemHead class="pull-header" noun="pull request" number={n} title={pull.title} editing={editing} note={shown ?? null}>
+<ItemHead class="pull-header" noun="pull request" number={n} title={pull.title} editing={editing} note={shown ?? null} live={live}>
   <Fragment slot="meta">
       <IssueState state={pull.state} pull={pull} />
       {pushed ? (

@@ -12,6 +12,8 @@ export type Answers = ReadonlyMap<string, readonly string[]>;
 /** What a field's answer is posted as. */
 const PREFIX = "answer.";
 export const nameOf = (f: Asked): string => PREFIX + f.key;
+/** The id of its control on the page, the first of several: where a link to its answer goes. */
+export const idOf = (f: Asked): string => "answer-" + f.key;
 
 /** The New issue form's own link fields, which a field's id doesn't take. */
 const TAKEN = new Set([
@@ -101,6 +103,15 @@ export function postedAnswers(
   );
 }
 
+/** The questions whose answers are in `wrong`, in the form's order, each with where it is on the page. */
+export const wrongFields = (
+  fields: readonly Field[],
+  wrong: ReadonlyMap<string, string>,
+): { readonly label: string; readonly id: string }[] =>
+  askedOf(fields)
+    .filter((f) => wrong.has(f.key))
+    .map((f) => ({ label: f.label, id: idOf(f) }));
+
 /** What's wrong with each answer, by its field's key: nothing when the issue can be opened. */
 export function wrongAnswers(
   fields: readonly Field[],
@@ -144,10 +155,10 @@ function answerText(f: Asked, given: readonly string[]): string {
   if (f.type === "dropdown")
     return given.length === 0 ? NOTHING : given.join(", ");
   const text = given[0] ?? "";
-  if (text.trim() === "") return NOTHING;
-  return f.type === "textarea" && f.render !== ""
-    ? fenced(text.replace(/\n+$/, ""), f.render)
-    : text.trim();
+  // Left empty, one shown as code is an empty block, as GitHub's own form writes it.
+  if (f.type === "textarea" && f.render !== "")
+    return fenced(text.replace(/\s+$/, ""), f.render);
+  return text.trim() === "" ? NOTHING : text.trim();
 }
 
 const section = (heading: string, text: string): string =>

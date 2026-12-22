@@ -11,6 +11,7 @@ const VIEW: Session.View = {
   runnerOwnerId: 101,
   harness: "claude-code",
   place: null,
+  retiredWork: null,
   state: "asleep",
   since: 2000,
   startedAt: 1000,
@@ -32,6 +33,7 @@ const VIEW: Session.View = {
   remoteControl: true,
   remoteControlUrl: "https://claude.ai/code/made-up",
   remoteControlLink: null,
+  asking: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -90,7 +92,6 @@ function sessionAccount(s: Sent): Answer | undefined {
         yourLogin: false,
         held: null,
         lost: null,
-        prunedBefore: null,
       } satisfies Session.List,
     };
   // A start recorded, its guide and job still to do (202); asked again with message "again", the
@@ -151,6 +152,13 @@ function sessionAccount(s: Sent): Answer | undefined {
         "x-githost-transcript-complete": "true",
       },
     };
+  if (path?.startsWith("/transcripts/" + SESSION + "/pictures/") === true)
+    return {
+      status: 200,
+      body: null,
+      text: "a picture",
+      headers: { "content-type": "image/png" },
+    };
   if (path === "/transcripts/" + SESSION + "/changes")
     return {
       status: 200,
@@ -164,6 +172,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         text: '{"type":"user"}\n',
         next: 16,
         final: false,
+        pluginOld: false,
       } satisfies Session.TranscriptPage,
     };
   if (path === "/browser/code")

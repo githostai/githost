@@ -50,6 +50,7 @@ function agent(
     },
     stop: null,
     asks: null,
+    wroteBack: null,
     incident: null,
     spend: null,
     choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
@@ -217,9 +218,32 @@ describe("waiting_for_me", () => {
                 },
                 reason: "mention",
                 at: 5,
+                by: PERSON.id,
                 mentions: [
                   { by: PERSON.id, passages: ["@mona 1950 or 1900?"] },
                 ],
+              },
+            ],
+          },
+          {
+            kind: "review",
+            repoId: 8,
+            more: false,
+            asks: [
+              {
+                kind: "review",
+                key: "8:PullRequest:5",
+                repo: null,
+                subject: {
+                  type: "PullRequest",
+                  title: "Old names",
+                  url: "/repos/8/pulls/5",
+                  number: 5,
+                },
+                reason: "review_requested",
+                at: 6,
+                by: PERSON.id,
+                mentions: [],
               },
             ],
           },
@@ -231,6 +255,9 @@ describe("waiting_for_me", () => {
     expect(text).toContain("Mentions you: Which spelling? (mona/kiosk)");
     expect(text).toContain("1950 or 1900?");
     expect(text).toContain("/mona/kiosk/issues/4");
+    expect(text).toContain(
+      "Your review is asked for: Old names (mona/kiosk), by mona",
+    );
     expect(text).toContain("More waits in the Inbox");
     expect(text).toContain(
       "Only the 100 agents that changed last were looked at",

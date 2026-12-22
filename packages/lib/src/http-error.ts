@@ -14,7 +14,8 @@ type PlanLimitCode =
   | "storage_limit"
   | "ci_minutes_limit"
   | "repositories_limit"
-  | "agents_limit";
+  | "agents_limit"
+  | "machine_time_limit";
 
 /**
  * Why someone was refused, for a program that must choose what to do next: one fixed word, the same
@@ -25,11 +26,10 @@ type RefusalCode =
   // Ask for access.
   | "role_required"
   | "token_limit"
-  | "agent_grant"
   | "ref_limit"
   | "path_limit"
-  | "grant_expired"
   | "agent_stopped"
+  | "agent_ended"
   // Ask for money.
   | "budget_spent"
   | "budget_limit"
@@ -46,15 +46,15 @@ type RefusalCode =
 const REFUSAL_CODES: Readonly<Record<RefusalCode, true>> = {
   storage_limit: true,
   ci_minutes_limit: true,
+  machine_time_limit: true,
   repositories_limit: true,
   agents_limit: true,
   role_required: true,
   token_limit: true,
-  agent_grant: true,
   ref_limit: true,
   path_limit: true,
-  grant_expired: true,
   agent_stopped: true,
+  agent_ended: true,
   budget_spent: true,
   budget_limit: true,
   instance_limit: true,
@@ -70,7 +70,6 @@ const isRefusalCode = (v: unknown): v is RefusalCode =>
 /** The types that are one refusal each, wherever they're thrown. */
 const CODE_OF_TYPE: ReadonlyMap<string, RefusalCode> = new Map([
   ["agent-stopped", "agent_stopped"],
-  ["grant-expired", "grant_expired"],
   ["grant-pending", "grant_pending"],
   ["no-grant", "grant_pending"],
   ["budget", "budget_spent"],
@@ -83,23 +82,31 @@ const CODE_OF_TYPE: ReadonlyMap<string, RefusalCode> = new Map([
   ["too_many_repositories", "instance_limit"],
 ]);
 
+/** Who set a limit: the plan has it, the account chose it for itself, or whoever runs this githost did. */
+type PlanLimitSetBy = "plan" | "account" | "site";
+
+const PLAN_LIMIT_SET_BY: readonly unknown[] = ["plan", "account", "site"];
+
 /**
- * What a payer's plan refused, so whoever was refused can act on it without reading the sentence:
- * which limit, whose, its numbers (bytes of storage, minutes of CI, or a count), and the page where
- * the plan is raised. The API answers it as `plan_limit` (docs/api/billing.md).
+ * What a payer's limit refused, so whoever was refused can act on it without reading the sentence:
+ * which limit, whose, its numbers (bytes of storage, minutes, dollars of machine time, or a count), when
+ * it lifts by itself, and the page where it's raised. The API answers it as `plan_limit` (docs/api/billing.md).
  */
 interface PlanLimit {
   readonly code: PlanLimitCode;
   /** The payer's login: the person or organization whose plan it is. */
   readonly account: string;
-  /** The plan's name in the operator's configuration. */
-  readonly plan: string;
+  /** The plan's name in the operator's configuration; null for a limit that isn't the plan's. */
+  readonly plan: string | null;
+  readonly setBy: PlanLimitSetBy;
   readonly used: number;
   readonly included: number;
   /** Where refusing starts: the limit and its grace, or the count itself. */
   readonly refusedAt: number;
-  /** The payer's plan page, whole. */
-  readonly page: string;
+  /** When it lifts by itself, as a month turns, ms; null: it doesn't. */
+  readonly until: number | null;
+  /** The page where the payer raises it, whole; null: only whoever runs this githost can. */
+  readonly page: string | null;
 }
 
 const PLAN_LIMIT_CODES: readonly unknown[] = [
@@ -107,6 +114,7 @@ const PLAN_LIMIT_CODES: readonly unknown[] = [
   "ci_minutes_limit",
   "repositories_limit",
   "agents_limit",
+  "machine_time_limit",
 ];
 
 function isPlanLimit(v: unknown): v is PlanLimit {
@@ -115,11 +123,13 @@ function isPlanLimit(v: unknown): v is PlanLimit {
   return (
     PLAN_LIMIT_CODES.includes(at("code")) &&
     typeof at("account") === "string" &&
-    typeof at("plan") === "string" &&
+    (at("plan") === null || typeof at("plan") === "string") &&
+    PLAN_LIMIT_SET_BY.includes(at("setBy")) &&
     typeof at("used") === "number" &&
     typeof at("included") === "number" &&
     typeof at("refusedAt") === "number" &&
-    typeof at("page") === "string"
+    (at("until") === null || typeof at("until") === "number") &&
+    (at("page") === null || typeof at("page") === "string")
   );
 }
 
@@ -172,7 +182,7 @@ interface HttpErrorInit {
   /** Which refusal it is, where `type` or `planLimit` doesn't say already. */
   readonly code?: RefusalCode | undefined;
   /**
-   * What the route would have taken, for a refusal by a token's, a job's or an agent's grant's
+   * What the route would have taken, for a refusal by a token's or a job's
    * permissions: GitHub's `X-Accepted-GitHub-Permissions` value (acceptedPermissions), sent as that
    * header at every hop. Undefined for every other error.
    */
@@ -358,6 +368,7 @@ export type {
   HttpErrorResponse,
   PermissionSet,
   PlanLimit,
+  PlanLimitSetBy,
   RefusalCode,
 };
 export {

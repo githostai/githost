@@ -38,7 +38,10 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Oidc from "./oidc.ts";
 import * as Providers from "./providers.ts";
 import { randomToken, seal, sha256b64url, unseal } from "./seal.ts";
-import { tokenLine } from "./signin-line.ts";
+import { signInFrom } from "./sign-in-from.ts";
+import { identityId } from "./signin-changes.ts";
+import type * as SignInD1 from "./signin-d1.ts";
+import { linkStands, tokenLine } from "./signin-line.ts";
 import * as SignInOps from "./signin-ops.ts";
 
 const FLOW_COOKIE = "githost_signin";
@@ -280,6 +283,10 @@ async function sessionPerson(
 async function openSession(
   access: FlowAccess,
   ref: Account.Ref,
+  request: Request,
+  external: SignInOps.External,
+  /** They followed an administrator's sign-in link. */
+  link = false,
 ): Promise<Credential.SessionOpened | undefined> {
   const token = await signService({
     keys: access.env.SERVICE_KEYS,
@@ -292,6 +299,14 @@ async function openSession(
     return await CredentialClient.openOidcSession(
       { AccountDomain: access.env.AccountDomain, token },
       ref,
+      {
+        from: signInFrom(request),
+        method: {
+          provider: external.provider,
+          identity: await identityId(external),
+          link,
+        },
+      },
     );
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) return undefined;
@@ -467,6 +482,25 @@ async function linkInProgress(
   return typeof hash === "string" && hash !== "" ? hash : null;
 }
 
+/**
+ * The link `hash` is of, while it's good (signin, 1) and what its administrator made it on still stands
+ * (their Account, 1); else what to say. When their Account can't be asked, it's neither let through nor
+ * called dead: it's as it was, to try again.
+ */
+async function standingLink(
+  access: FlowAccess,
+  hash: string,
+): Promise<SignInD1.LinkRow | "link" | "later"> {
+  const link = await SignInOps.liveLink(access.signin, hash, access.now);
+  if (link === undefined) return "link";
+  try {
+    return (await linkStands(access, link)) ? link : "link";
+  } catch (error) {
+    console.error("sign-in link: its maker couldn't be asked", error);
+    return "later";
+  }
+}
+
 // ---- the routes
 
 /**
@@ -474,7 +508,7 @@ async function linkInProgress(
  * As with the claim, the code leaves the URL at once: its hash is sealed into a short-lived cookie,
  * and the browser goes on to web's /join/link, which names the account and offers the providers
  * (each starts with intent=account), or says the link is no good. The link is checked here (signin,
- * 1) and its person named (the directory, 1); it's used up only when a provider answers.
+ * 1; its administrator's Account, 1) and its person named (the directory, 1); it's used up only when a provider answers.
  */
 async function followLink(
   access: FlowAccess,
@@ -487,17 +521,16 @@ async function followLink(
     200,
   );
   const hash = code === "" ? "" : await sha256b64url(code);
-  const link =
-    hash === ""
-      ? undefined
-      : await SignInOps.liveLink(access.signin, hash, now);
-  const accounts =
-    link === undefined
-      ? undefined
-      : await accountsByIds(access.directory, [link.account_id]);
+  const link = hash === "" ? "link" : await standingLink(access, hash);
+  // The cookie stays, if they have one from opening it before.
+  if (link === "later") return redirect(errorPage("account", link), []);
   const person =
-    link === undefined ? undefined : accounts?.get(link.account_id);
-  if (link === undefined || person === undefined)
+    link === "link"
+      ? undefined
+      : (await accountsByIds(access.directory, [link.account_id])).get(
+          link.account_id,
+        );
+  if (link === "link" || person === undefined)
     return redirect(errorPage("account", "link"), [
       clearCookie(LINK_COOKIE, origin),
     ]);
@@ -686,6 +719,10 @@ async function callback(
   }
 
   if (intent === "account") {
+    // Asked again: it may have been revoked while they were at the provider.
+    const standing = await standingLink(access, flow.link ?? "");
+    if (typeof standing === "string")
+      return redirect(errorPage("account", standing), [done]);
     const used = await SignInOps.useLink(
       signin,
       flow.link ?? "",
@@ -694,7 +731,13 @@ async function callback(
     );
     if ("refused" in used)
       return redirect(errorPage("account", used.refused), [done]);
-    const opened = await openSession(access, { accountId: used.accountId });
+    const opened = await openSession(
+      access,
+      { accountId: used.accountId },
+      request,
+      external,
+      true,
+    );
     if (opened === undefined)
       return redirect(errorPage("account", "account"), [done]);
     return redirect(
@@ -709,7 +752,7 @@ async function callback(
 
   const accountId = await SignInOps.lookup(signin, external, now);
   if (accountId !== undefined) {
-    const opened = await openSession(access, { accountId });
+    const opened = await openSession(access, { accountId }, request, external);
     if (opened === undefined)
       return redirect(errorPage("signin", "account"), [done]);
     return redirect(flow.next, [done, sessionCookie(opened, origin, now)]);
@@ -825,7 +868,14 @@ async function join(access: FlowAccess, request: Request): Promise<Response> {
       type: "User",
       name,
     });
-    return await signedIn(access, made.id, pending.next, done);
+    return await signedIn(
+      access,
+      request,
+      external,
+      made.id,
+      pending.next,
+      done,
+    );
   }
   if (!admission.ok)
     return redirect(refusedUrl(admission.reason, external), [done]);
@@ -855,17 +905,26 @@ async function join(access: FlowAccess, request: Request): Promise<Response> {
   // sweep frees it once the join is a day old.
   if (linked !== null) return redirect(errorPage("signin", "linked"), [done]);
   await construct(access, { accountId, login, type: "User", name });
-  return await signedIn(access, accountId, pending.next, done);
+  return await signedIn(
+    access,
+    request,
+    external,
+    accountId,
+    pending.next,
+    done,
+  );
 }
 
 /** The session at a just-made account, and the browser on to `next`. */
 async function signedIn(
   access: FlowAccess,
+  request: Request,
+  external: SignInOps.External,
   accountId: number,
   next: string,
   done: string,
 ): Promise<Response> {
-  const opened = await openSession(access, { accountId });
+  const opened = await openSession(access, { accountId }, request, external);
   if (opened === undefined)
     return redirect(errorPage("signin", "account"), [done]);
   return redirect(next, [

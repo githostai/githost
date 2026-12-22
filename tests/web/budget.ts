@@ -63,8 +63,10 @@ export const CEILINGS: Record<string, number> = {
   "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
+  "-/read/starting.ts": 4, // whether a new repository's template files are there: the repository (2), plus the shell's 2
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
+  "-/read/picture.ts": 4, // the agent and one picture it looked at, plus the shell's 2
   "-/ui.astro": 2,
   "-/port.astro": 4, // a browser sent by an app's address: the agent's machine (1), then its name where it's asleep or a one-use code where it's up (1), plus the shell's 2; a wake (POST) is 1, then a redirect
   "404.astro": 2,
@@ -78,7 +80,7 @@ export const CEILINGS: Record<string, number> = {
   "[org].astro": 10, // the login (4 with a base role) and a page of repositories (1), plus the shell's 2; to a member, the team: its members and their names (2) and its agents (1)
   "[owner]/[repo]/actions/index.astro": 9, // +1 one workflow's file, for Run workflow (writers); a run by hand +1
   "[owner]/[repo]/actions/jobs/[id].astro": 12, // +4 for a job that wrote a step summary: the summary, then its Markdown rendered as a comment's is (at most 3: link facts, accounts, the render)
-  "[owner]/[repo]/actions/runs/[id].astro": 9, // +1 the run's artifacts (one page)
+  "[owner]/[repo]/actions/runs/[id].astro": 14, // +1 the run's artifacts (one page); +5 for a run that deploys: its approvals, the reviewers' names and teams, and what would go out to two environments
   // A download passes through: the shell's 2, the repository's name, the stream.
   "[owner]/[repo]/actions/jobs/[id]/logs.ts": 4,
   "[owner]/[repo]/actions/jobs/[id]/summary.ts": 4,
@@ -134,6 +136,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field].astro": 9, // the repository (2), the Project's fields and the issue's place in it (2), setting it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field]/menu.astro": 6, // the repository (2) and the Project's fields and the issue's place in it (2), plus the session's
   "[owner]/[repo]/codespaces/menu.astro": 7, // the repository (2), the viewer's codespaces on it (1) and whether they may make one, with the name of who said no (2), plus the session's
+  "[owner]/[repo]/open.astro": 9, // a web page filling the window: the repository (2), its refs and the file's newest changes, plus the shell's fixed calls; the page itself is frame.ts's
   "[owner]/[repo]/preview.astro": 8, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's fixed calls
   "[owner]/[repo]/activity.astro": 9, // 5; a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
   "[owner]/[repo]/activity/removals/index.astro": 6, // the shell's 2, the repository (2), and on a POST the ask (1) before the redirect
@@ -158,9 +161,11 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/tree.json.ts": 4, // a folder for a starting codespace's files: the code read (1), with the shell's 2 and its claim
   "[owner]/[repo]/branches.json.ts": 4, // the branch picker's search: the code read (1), with the shell's 2 and its claim
   "[owner]/[repo]/similar.ts": 5, // the shell's 2, the repository (2), the similar issues
-  "[owner]/[repo]/settings/actions.astro": 9, // the branches page's calls, plus the secrets' names, a page of variables and the computers offered, and the variable being changed or a write
+  "[owner]/[repo]/settings/actions.astro": 10, // the branches page's calls, plus the secrets' names, a page of variables, whether its workflows are shared (#578) and the computers offered, and the variable being changed or a write
   "[owner]/[repo]/settings/branches/index.astro": 5,
   "[owner]/[repo]/settings/branches/[...pattern].astro": 9, // the branches page's calls, plus the rule (GET …/protection) and the default branch's latest check runs (job names): two fixed calls (collab-lead's design); a save, its one PUT of the rule
+  "[owner]/[repo]/settings/environments/index.astro": 8, // the shell's and the repository's, the environments, their reviewers and teams
+  "[owner]/[repo]/settings/environments/[...path].astro": 11, // the shell's and the repository's, the environment, its secrets, the organization's teams, who administers here, and the names of reviewers and teams; a save, at most 3
   "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
   "[owner]/[repo]/settings/keys/index.astro": 9, // the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
   "[owner]/[repo]/settings/keys/asks/[id].astro": 10, // the keys, workflow secrets, the asks and the names (keysList), plus the shell's; answering or declining one more
@@ -176,6 +181,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/fork.astro": 14, // the repository (2), the owners you may fork into (2), and making it: rest's createFork (7), plus the shell's
   "[owner]/[repo]/forks.astro": 9, // the repository (2) and a page of its forks (4: its name, the list, which the viewer reads, their names), plus the shell's
   "[owner]/[repo]/rules/[...id].astro": 6, // the repository (2) and its rules (1), plus the shell's
+  "[owner]/[repo]/starting.ts": 5, // a new repository's template again, or starting empty: the repository (2) and the press (1), plus the shell's
   "[owner]/[repo]/sync.ts": 5, // Sync fork: the repository (2) and the sync (1), plus the shell's
   // Watch or Unwatch: the session's calls, then at most your watches here and one write.
   "[owner]/[repo]/watch.ts": 6,
@@ -183,7 +189,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/wiki/[...page].astro": 14, // a wiki page (lib/wiki.ts): the repository (2), its wiki's (2), the wiki's file list (1: where the page's file is), then at once the page rendered, _Sidebar.md, _Footer.md rendered and the page's last edit (4), plus the shell's fixed calls (2); the worst case is a page deleted from a folder, below; a save that overlaps: the first five, the save and whose the other was (7); one edit: the first five, its history, then the page before and after, rendered, and _Sidebar.md (9); two versions compared: those, and the edit the older one was (10); undoing one: the first five, the edit, the page before and after, and the save (9); a page that isn't there (no footer, as it shows under a page's text): the first five, _Renamed.md, _Sidebar.md, then at once the file's history at the root, the latest edits and commit search for its deletion, then, for a page that was in a folder, the deletion's files to find its path (11); renaming one: the first five, the save, the page read back if it was merged, _Sidebar.md, _Renamed.md, and the move (10)
   "[owner]/[repo]/tree.astro": 18, // on a fork, at the top, its parent and how the branch stands (3, lib/repo/forks.ts); the root lists who is added directly (+1); at the top, Code's front page: repo, refs, the ref log, open pulls, the tree, the latest commit, each entry's last commit (one tree/commits walk), README, plus the shell's; below it repo, refs (the branch picker), the tree, each entry's last commit (which names the folder's latest too) and the viewer's watches, plus the shell's
   "activity.astro": 5,
-  "agents/[...name].astro": 21, // what its statuses name (1), which makes 21, web's limit (lib/budget.ts); what it may use, its keys and whether it holds the viewer's Claude login (+2); the agent, its activity, its account, its sessions (docs/api/runners.md), and the owner's runners (names), plus the shell's, and on the Sessions tab its budget ledger; on the overview the agents it started, and, stopped, what the stop put down (+2); waiting for a place instead, how many of its owner's agents run at once (1, never with a stop's)
+  "agents/[...name].astro": 21, // what its statuses name (1), which makes 21, web's limit (lib/budget.ts); what it may use, its keys and whether it holds the viewer's Claude login (+2); the agent, its activity, its account, its sessions (docs/api/runners.md), and the owner's runners (names), plus the shell's, and on the Sessions tab its budget ledger; on the overview the agents it started, and, stopped, what the stop put down (+2); waiting for a place instead, how many of its owner's agents run at once (1, never with a stop's), or which limit for the month its account is past (1, never with either)
   // An agent's codespace: the shell's alone; its island reads the codespace itself, through -/machine/[op].ts.
   "agents/[...name]/codespace.astro": 2,
   // What you and an agent have written to each other (lib/account/exchange.ts, 7), plus the shell's 2.
@@ -209,8 +215,8 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/runners/index.astro": 10, // the org, its runners, whether githost runs containers, plus the shell's (a code adds one write)
   "orgs/[org]/settings/runners/[id].astro": 11, // the org, the runner, who may start agents on it, the repositories whose workflows it runs, plus the shell's
   "settings/runners/index.astro": 8, // the runners, whether githost runs containers, the person's computers, plus the shell's (a code adds one write)
-  "settings/runners/join/[id].astro": 7, // the join, or a press's one write and who it names (2), plus the shell's
-  "orgs/[org]/settings/runners/join/[id].astro": 10, // the org, the join, or a press's one write and who it names (2), plus the shell's
+  "settings/runners/join/[id].astro": 8, // the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
+  "orgs/[org]/settings/runners/join/[id].astro": 11, // the org, the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
   "settings/runners/computers/[id].astro": 4, // the person's computers, plus the shell's (an answer redirects after its one write)
   "settings/runners/[id].astro": 8, // the runner, who may start agents on it, the repositories whose workflows it runs, plus the shell's (a write redirects before it)
   // Home's rows: its calls declare at most 1,099 read, within a budget of 1,100 (the wiki's "What the main
@@ -218,8 +224,8 @@ export const CEILINGS: Record<string, number> = {
   // githost#157, 60). Measured on a program-sized team: 671.
   // Its calls are web's 21 for a site administrator, 20 for anyone else: whatever Home reads next takes a
   // call away first.
-  "index.astro": 22, // a site administrator's security fix waiting (1); the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts), and what the agents you lead asked you there, in their words (1, only when one did); a first run's 1 comes only with no agents, so never with the orders
-  "new.astro": 6,
+  "index.astro": 22, // a site administrator's security fix waiting (1); the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts), and what the agents you lead asked you there, in their words (1, only when one did); somebody with no agents has their own pull requests and repositories instead (4, lib/home/mine.ts), so never with the orders
+  "new.astro": 12, // at most a refused post with first files for an organization: whom one may create for (2), the organization (1), the owner's name for the license (1), the create (1), the templates offered (5); a template named is 2 (4 under an old name) and offers none; plus the shell's 2
   "new/program.astro": 14, // the shell's 2, a proposal (1), whom it may belong to and where it could run (4), whether the lead's name is free (1), a repository they have (3) or whether a new one's name is free (1), and the press (1): what it makes is auth's, from its own queue
   "new/program/[id].astro": 11, // the shell's 2; the proposal (1), then the issue, the session and the budget (3) and the comments' HTML (3); telling the lead names whom it mentions and comments (2), or a stopped start goes on (1)
   "notifications/index.astro": 18, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names), and which of the asks' repositories are archived (1)
@@ -326,16 +332,16 @@ export const CEILINGS: Record<string, number> = {
   "settings/blocked_users.astro": 5, // whom they block and their names (2), plus the shell's; a block, the login and the write
   // A person's own codespaces (lib/account/codespaces.ts): the shell's 2, then a page of them, their
   // repositories' names and which the viewer still reads (3).
-  "codespaces/index.astro": 5,
+  "codespaces/index.astro": 6, // and whether a limit stops them (1)
   // The shell's 2, the month's machine time (1), and the viewer's repositories to offer (2).
-  "codespaces/new.astro": 9, // the month's machine time (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
+  "codespaces/new.astro": 10, // the month's machine time (1), whether a limit is reached (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
   // A codespace of the viewer's own: the codespace (lib/own-codespace.ts, 1), plus the shell's 2; its island reads the rest through -/machine/[op].ts.
-  "codespaces/[name].astro": 7, // its codespace (1), who's at work there and their names (2), and while it isn't running its repository's name (2), with the shell's 2
+  "codespaces/[name].astro": 8, // its codespace (1), whether a limit stops it (1), who's at work there and their names (2), and while it isn't running its repository's name (2), with the shell's 2
   // Every terminal on one page: the shell's 2, then a page of them as the list reads it (3); a press is 1 (2 past
   // 20), then a redirect. Each terminal is a socket of its own, its own request.
   "codespaces/terminals.astro": 5,
   // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
-  "codespaces/[name]/settings.astro": 6,
+  "codespaces/[name]/settings.astro": 7, // and whether a limit stops it (1)
   "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
   "settings/codespaces/[...path].astro": 12, // a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": 14, // the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
@@ -356,8 +362,10 @@ export const CEILINGS: Record<string, number> = {
   "settings/instance/organizations.astro": 14,
   // The shell's 2 and the sign-in info, then auth's one answer.
   "settings/instance/version.astro": 4,
-  // The shell's 2, the person's identities, the enabled providers.
-  "settings/sign-in.astro": 4,
+  // The shell's 2, the person's identities, the enabled providers, the browsers they're signed in on;
+  // and signing out everywhere with no linked account, whether they're a stand-in;
+  // and their codespaces, which it stops.
+  "settings/sign-in.astro": 7,
   "settings/index.astro": 2,
   // Every watch you keep (one Inbox DO read; the first 100), plus the shell's fixed calls; Unwatch adds its one write.
   "settings/watching.astro": 6, // +1 the repositories watched whole
@@ -416,6 +424,7 @@ export const CEILINGS: Record<string, number> = {
   // Downloads, and deleted repositories to restore: the shell's 2, then what each file's header says.
   "[owner]/[repo]/archive/[...file].ts": 4,
   "[owner]/[repo]/raw.ts": 4,
+  "[owner]/[repo]/frame.ts": 4, // the file, as raw reads it
   "signin.astro": 2,
   // A provider sign-in's own steps: who's asking (2), then the enabled providers.
   "join.astro": 3,

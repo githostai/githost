@@ -209,6 +209,17 @@ async function promoteItem(
 }
 
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
+/** `DELETE /issues/:n`: an admin deletes the issue; it's restorable until the window ends. */
+async function deleteIssue(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+): Promise<Issues.Deleted> {
+  return (
+    await callRepo(access, repoId, "DELETE", issuePath(number))
+  ).json<Issues.Deleted>();
+}
+
 /** `GET /issues/:n/deleted`: who deleted it, when, and until when it can come back. */
 async function readDeleted(
   access: CollabAccess,
@@ -1224,6 +1235,27 @@ async function issueTexts(
   ).json<Issues.Texts>();
 }
 
+/** `GET /issues/reactors`: who reacted to each of these issues and comments. */
+async function reactors(
+  access: CollabAccess,
+  repoId: number,
+  ask: Issues.ReactorsAsk,
+): Promise<Issues.Reactors> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/issues/reactors" +
+        query({
+          issues: ask.issues,
+          comments: ask.comments,
+          most: ask.most,
+        }),
+    )
+  ).json<Issues.Reactors>();
+}
+
 /** `GET /issues/versions`: a thing's history, newest first. */
 async function listVersions(
   access: CollabAccess,
@@ -1266,6 +1298,7 @@ async function deleteRevision(
 
 export type { CollabAccess, Mentions, Method };
 export {
+  deleteIssue,
   readDeleted,
   restoreIssue,
   purgeIssue,
@@ -1280,6 +1313,7 @@ export {
   issueTemplates as templates,
   finishedIssues as finished,
   issueTexts as texts,
+  reactors,
   openIssue as open,
   getIssue as get,
   getHanded,

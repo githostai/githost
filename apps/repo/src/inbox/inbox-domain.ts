@@ -59,8 +59,9 @@ import {
   readObject,
   type Json,
 } from "../tenant/tenant-parse.ts";
-import type { ServedGrant } from "../tenant/reach/reach.ts";
+import { agentEnded } from "../tenant/reach/agent-standing.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
+import * as GoneSql from "./gone/gone-sql.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
 import * as HeirOps from "./heir/heir-ops.ts";
 import * as InboxActor from "./inbox-actor.ts";
@@ -123,6 +124,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...ChainSql.migrations,
   ...InboxTimelineSql.migrations,
   ...InboxMentionsSql.migrations,
+  // Last: it corrects what the slots' and the wake's tables hold.
+  ...GoneSql.migrations,
 ];
 
 /** Who sends a message: the principal, and the program a person sent it through (githost#112). */
@@ -450,7 +453,15 @@ function waitsBodyOf(body: Json): Inbox.WaitsBody {
   const waits = body["waits"];
   if ((waits !== null && !isStr(waits)) || !isInt(body.at))
     return contract("waits takes {waits: a cause or null, at}");
-  return { waits, at: body.at };
+  const { on } = body;
+  if (on === undefined) return { waits, at: body.at };
+  if (!isObject(on) || !isStr(on.machine) || !isInt(on.personId))
+    return contract("on is {machine, personId}");
+  return {
+    waits,
+    at: body.at,
+    on: { machine: on.machine, personId: on.personId },
+  };
 }
 
 function markOf(body: Json): Inbox.MarkBody {
@@ -753,9 +764,8 @@ class InboxDomain extends DurableObject<Env> {
       isMessage && principal?.stopped !== undefined
         ? stoppedRefusal(principal.login, principal.stopped)
         : undefined;
-    let grant: ServedGrant | null = null;
     try {
-      grant = await this.freshGrant(opened);
+      await this.requireFreshSeal(opened);
     } catch (error) {
       if (!isMessage || !HeldOps.holds(error)) throw error;
       held ??= error;
@@ -816,20 +826,14 @@ class InboxDomain extends DurableObject<Env> {
         chain: principal.chain,
         version: principal.grantVersion ?? 0,
       };
-      const grantScope = scopeOf(
-        { ...principal, token: null },
-        grant,
-        context.ports.now(),
-      );
-      const heard = JSON.stringify([chain, grantScope]);
+      const heard = JSON.stringify(chain);
       if (context.chainHeard !== heard) {
         ChainSql.hear(context.sql, chain);
-        ChainSql.hearScope(context.sql, grantScope);
         context.chainHeard = heard;
       }
     }
-    // What a token, or an agent's grant, lets its caller see of this Inbox.
-    const scope = scopeOf(principal, grant, context.ports.now());
+    // What a token lets its caller see of this Inbox.
+    const scope = scopeOf(principal);
     if (scope !== null && WHOLE.has(key))
       throw new HttpError({
         status: 403,
@@ -1001,7 +1005,7 @@ class InboxDomain extends DurableObject<Env> {
         if (key === "POST /waits") {
           const body = waitsBodyOf(await readObject(request));
           context.storage.transactionSync(() =>
-            WakeSql.setWaits(context.sql, body.waits, body.at),
+            WakeSql.setWaits(context.sql, body),
           );
           console.log(
             "inbox: a message to the agent would wait",
@@ -1066,22 +1070,19 @@ class InboxDomain extends DurableObject<Env> {
   }
 
   /**
-   * An agent's seal names the grant version auth sealed; its home Tenant (its owner's) holds the
-   * latest. An older one is 401 `grant-stale`, and the front fetches a fresh seal once. This is the
-   * +1 subrequest every principal route counts. The grant it answers narrows what the agent is shown
-   * (inbox-scope.ts); null for anyone else, and for an agent with no limits.
+   * An agent's seal names the version auth sealed; its home Tenant (its owner's) holds the latest. An older
+   * one is 401 `grant-stale`, and the front fetches a fresh seal once; an agent that has been revoked or
+   * retired is 403 `no-grant`. This is the +1 subrequest every principal route counts.
    */
-  async freshGrant(
-    opened: OpenedClaims | undefined,
-  ): Promise<ServedGrant | null> {
+  async requireFreshSeal(opened: OpenedClaims | undefined): Promise<void> {
     const context = this.context;
     const c = actingAgent(opened);
     if (context === undefined || opened === undefined || c === undefined)
-      return null;
-    if (c.owner === null) return null;
-    const latest = await context.ports.tenant.grant(c.owner, c.id);
+      return;
+    if (c.owner === null) return;
+    const latest = await context.ports.tenant.standing(c.owner, c.id);
     checkGrantVersion(opened.claims, latest.version);
-    return latest.grant;
+    if (latest.ended) agentEnded();
   }
 
   /**
@@ -1171,7 +1172,7 @@ class InboxDomain extends DurableObject<Env> {
         countItems(deliveries.length);
         if (context.entity.retiredAt !== null)
           await HeirOps.forward(context, deliveries);
-        else HeirOps.take(context, deliveries);
+        HeirOps.take(context, deliveries);
         return noContent();
       }
       case "POST /forwarded/message": {
@@ -1255,7 +1256,7 @@ class InboxDomain extends DurableObject<Env> {
         if (typeof d === "string") return contract(d);
         if (context.entity.retiredAt !== null)
           await HeirOps.forward(context, [d]);
-        else ThreadsOps.deliver(context, d);
+        ThreadsOps.deliver(context, d);
         return noContent();
       }
       case "GET /threads": {

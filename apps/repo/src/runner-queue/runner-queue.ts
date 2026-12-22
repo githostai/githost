@@ -6,10 +6,13 @@
 // ReportAnswer, KeptWork) is snake_case, because githostd speaks it.
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
+import type * as Inbound from "@githost/lib/inbound";
+import type { CannotStart } from "@githost/lib/cannot-start";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
+import type { SessionAsking } from "@githost/lib/session-asking";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -128,6 +131,8 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly workflowsRefused: string | null;
   /** Whether Claude Code is signed in on it, as githostd last said; null: not said. */
   readonly claudeSignedIn: boolean | null;
+  /** What stops every agent from starting on it, as githostd last said; null: nothing, or not said. */
+  readonly cannotStart: CannotStart | null;
   /** What its owner's Account was last told it says of itself (said-actor.ts); null: nothing yet. */
   readonly saidTold: string | null;
 }
@@ -262,6 +267,8 @@ interface Placement {
   readonly online: boolean;
   /** How many more sessions it runs at once, less the starts already waiting for it. */
   readonly room: number;
+  /** What stops every agent from starting on it now, whatever room it has: a start waits there. */
+  readonly cannotStart: CannotStart | null;
 }
 
 /** How a self-hosted runner's socket closed: §8's `ShuttingDown`/`Shutdown`, or `Failed`. */
@@ -373,6 +380,8 @@ interface Job {
   readonly message?: string | undefined;
   /** A start's, when its agent moved here: the session it left, and the computer that went offline. */
   readonly moved_from?: JobMovedFrom | undefined;
+  /** Where the agent was stopped, for a start on another machine, which has none of that conversation (githost#742). */
+  readonly stopped_on?: JobMovedFrom | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;
@@ -516,6 +525,8 @@ interface JobResult {
     | undefined;
   /** A remove's: whether its saved home was saved again without the folder; false says `why`. */
   readonly saved?: boolean | undefined;
+  /** A retire's: what became of the agent's work (Inbound.RetiredWork); absent from a githostd older than it. */
+  readonly work?: Inbound.RetiredWork | undefined;
   /**
    * In a container: why the agent's folder couldn't be saved before this was answered, so what's only
    * in it goes with the container.
@@ -576,6 +587,8 @@ interface AckAnswer {
 type CutCause =
   | "machine-stopped"
   | "harness-failed"
+  /** Its turn ended while its plugin couldn't ask githost about its goal: woken, the plugin asks (githost#777). */
+  | "goal-unasked"
   /** Claude refused its turn for want of a sign-in. Only in a codespace, whose person signs in there again. */
   | "credential";
 
@@ -618,6 +631,8 @@ interface Report {
     readonly remote_control_link?: RemoteControlLink | undefined;
     /** What its newest answer really ran on, once a turn has said. */
     readonly ran?: RanOn | undefined;
+    /** The question Claude Code has open in it, or had when it went to sleep with nobody having answered. */
+    readonly asking?: SessionAsking | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
     /** Ended: what ended it, as the causes table names it. */
@@ -659,6 +674,8 @@ interface Report {
     | undefined;
   /** Whether Claude Code is signed in there. Absent: githostd can't say. */
   readonly claude_signed_in?: boolean | undefined;
+  /** What stops every agent from starting there. Absent: nothing githostd knows of. */
+  readonly cannot_start?: CannotStart | undefined;
   /** A codespace's: how its setup stands. Absent: there's been no word of one. */
   readonly setup?: MachineSetup | undefined;
   /**
@@ -666,8 +683,6 @@ interface Report {
    * can't be read, so nobody knows. Absent: not a codespace.
    */
   readonly unpushed?: MachineUnpushed | null | undefined;
-  /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
-  readonly sandbox_refused?: string | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.

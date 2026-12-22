@@ -18,7 +18,6 @@ import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
-import * as AuditActs from "../audit/audit-acts.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as ConnectorOps from "../connector/connector-ops.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
@@ -66,7 +65,7 @@ function parseLeakedBody(body: unknown): Credential.LeakedBody {
 /**
  * End each live credential of this account that `hashes` names, and tell its people; a computer's key
  * is told and left working. Whether an
- * agent's grant version went up, for the route to deliver.
+ * agent's version went up, for the route to deliver.
  */
 function revokeLeaked(
   context: Account.Context,
@@ -158,7 +157,7 @@ function revokeLeaked(
 
 /**
  * The connection a live connector access or refresh token with this hash belongs to, ended with every
- * token it issued; undefined when the hash names no live one, or its connection no longer stands.
+ * token it issued and what was made through it; undefined when the hash names no live one, or its connection no longer stands.
  */
 function endConnection(
   context: Account.Context,
@@ -177,8 +176,11 @@ function endConnection(
     return undefined;
   const grant = ConnectorSql.selectGrant(sql, token.grantId);
   if (grant === undefined || !ConnectorOps.stands(grant, now)) return undefined;
-  const ended = AuditActs.following(context, now, "credential-leaked", () =>
-    ConnectorSql.revokeGrant(sql, grant.id, now),
+  const ended = ConnectorOps.endFollowing(
+    context,
+    grant.id,
+    "credential-leaked",
+    now,
   );
   return ended ? grant : undefined;
 }

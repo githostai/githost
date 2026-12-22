@@ -70,8 +70,8 @@ export interface AuditChange {
 /** A value in words, or a moment the page writes with Time, in its reader's zone. */
 export type AuditValue = string | { readonly at: number };
 
-/** Each kind of change in words; one not listed reads as its word. */
-const WHAT: Readonly<Record<string, string>> = {
+/** Each kind of change in words, and `export`, which githost no longer writes and a log may still hold. */
+const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   repository: "repository",
   account: "account",
   role: "role",
@@ -93,6 +93,8 @@ const WHAT: Readonly<Record<string, string>> = {
   "computer-use": "who may use a computer",
   codespaces: "who may use codespaces",
   codespace: "codespace",
+  "computer-workflows": "which repositories' workflows a computer runs",
+  "workflow-calls": "whether other repositories may call its workflows",
   "writers-bring": "whether people may bring their own agents",
   block: "blocked",
   computer: "computer",
@@ -119,8 +121,8 @@ const WHAT: Readonly<Record<string, string>> = {
   issue: "issue",
 };
 
-/** What a change followed from, in words; one not listed reads as its word. */
-const WHY: Readonly<Record<string, string>> = {
+/** What a change followed from, in words; null where the entry says it already. */
+const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "already-there": "already there when recording began",
   restored: "put back as it was earlier",
   "during-upgrade": "while githost was being upgraded",
@@ -134,11 +136,12 @@ const WHY: Readonly<Record<string, string>> = {
   "window-ended": "as a deleted repository's 90 days ended",
   "codespace-kept": "as it had been asleep for as long as its person keeps one",
   "with-repository": "with the repository it belongs to",
+  "with-parent": "with the repository it was forked from",
   "maker-shut-out": "as its maker was shut out",
   "maker-left": "as its maker left the organization",
   "maker-demoted": "as its maker is no longer an owner of the organization",
   "token-ended": "as the token it was added with ended",
-  "maker-token-revoked": "as the token it was made with was revoked",
+  "maker-token-revoked": "as the token or app it was made with was revoked",
   "maker-not-admin": "as its maker can no longer act as a site administrator",
   "adder-gone": "as whoever added it can no longer add one there",
   "adopted-above": "as an agent above it was adopted",
@@ -163,6 +166,8 @@ const WHY: Readonly<Record<string, string>> = {
   granted: "as its grant names them",
   "key-deleted": "as the key was deleted",
   reassigned: "as it was moved",
+  // The budget, and whose the money was, are under it.
+  "budget-moved": null,
   "instance-claimed": "as this instance was set up",
   "app-gave-back": "as the app ended it",
   "credential-reused": "as a code or token of the app's was used twice",
@@ -170,6 +175,19 @@ const WHY: Readonly<Record<string, string>> = {
   joined: "on joining",
   "credential-leaked": "as it was found somewhere it shouldn't be",
 };
+
+const hasWords = <K extends string>(
+  words: Readonly<Record<K, unknown>>,
+  word: string,
+): word is K => Object.hasOwn(words, word);
+
+/** A kind of change in words; one this version doesn't know reads as its word. */
+export const whatWords = (what: string): string =>
+  hasWords(WHAT, what) ? WHAT[what] : what;
+
+/** What a change followed from, in words: null where the entry says it already. */
+export const whyWords = (why: string): string | null =>
+  hasWords(WHY, why) ? WHY[why] : why;
 
 /** A provider's name (auth's providers); one not listed reads as its id. */
 const PROVIDER: Readonly<Record<string, string>> = {
@@ -249,7 +267,11 @@ const MODS_FIELD: Readonly<Record<string, string>> = {
 };
 /** Where a secret goes, as a sentence says it (`for`). */
 const secretFor = (st: Audit.State | null): string =>
-  st?.["for"] === "actions" ? "Actions secret" : "Codespaces secret";
+  typeof st?.["environment"] === "string"
+    ? `${st["environment"]} secret`
+    : st?.["for"] === "actions"
+      ? "Actions secret"
+      : "Codespaces secret";
 /** Which repositories or agents get a secret, in words. */
 const SECRET_REACH: Readonly<Record<string, string>> = {
   all: "all repositories",
@@ -270,14 +292,19 @@ const GOAL_STATE: Readonly<Record<string, string>> = {
   done: "done",
   cleared: "cleared",
 };
-/** A grant's own words for a field, where another kind's differ: a choice's effort is what it runs at. */
-const GRANT_FIELD: Readonly<Record<string, string>> = {
+/** What says which models an agent may start others on: its switch, and its grant in entries from before roles decided. */
+const STARTS_ON: ReadonlySet<string> = new Set(["may-start", "grant"]);
+/** Their own words for a field, where another kind's differ: a choice's effort is what it runs at. */
+const STARTS_FIELD: Readonly<Record<string, string>> = {
   models: "Can start agents on",
   effort: "Starts agents at most at",
 };
 const fieldName = (k: string, what = ""): string => {
-  const own =
-    what === "grant" ? GRANT_FIELD : what === "mods" ? MODS_FIELD : {};
+  const own = STARTS_ON.has(what)
+    ? STARTS_FIELD
+    : what === "mods"
+      ? MODS_FIELD
+      : {};
   const known =
     own[k] ??
     (what === "secret" && k === "visibility" ? "Repositories" : FIELD[k]);
@@ -343,8 +370,8 @@ function valueWords(
   named: (id: number) => string,
   what = "",
 ): AuditValue {
-  // What a grant lets its agent start agents on: any, left out; models by their names.
-  if (what === "grant" && (k === "models" || k === "effort")) {
+  // What an agent may start others on: any, left out; models by their names.
+  if (STARTS_ON.has(what) && (k === "models" || k === "effort")) {
     if (v === undefined || v === null) return "any";
     if (Array.isArray(v))
       return v.length === 0
@@ -521,7 +548,11 @@ function changesOf(
             (k !== "from" || after[k] !== null)),
       )
       // A rule's branches are in its sentence.
-      .filter((k) => what !== "rule" || (k !== "pattern" && k !== "refs"))
+      .filter(
+        (k) =>
+          what !== "rule" ||
+          (k !== "pattern" && k !== "refs" && k !== "environment"),
+      )
       .map((k) => ({
         name:
           what === "funds" && k === "from" && lowered(before, after)
@@ -634,6 +665,10 @@ function sentenceOf(
         : `${by} stopped ${whose} codespace on ${r.on}`;
     case "block":
       return made ? `${by} blocked ${who}` : `${by} unblocked ${who}`;
+    case "workflow-calls":
+      return after?.["allowed"] === true
+        ? `${by} let the owner's other repositories call ${r.on}'s workflows`
+        : `${by} stopped the owner's other repositories calling ${r.on}'s workflows`;
     case "writers-bring":
       return after?.["allowed"] === false
         ? `${by} stopped people bringing their own agents to ${r.on}'s private repositories`
@@ -645,6 +680,14 @@ function sentenceOf(
           ? `${by} deleted ${r.on}`
           : `${by} changed ${r.on}`;
     case "rule": {
+      // An environment's: who approves what deploys there, and the rest it asks of a job.
+      const environment = (after ?? before)?.["environment"];
+      if (typeof environment === "string")
+        return made
+          ? `${by} added the environment ${environment} to ${r.on}`
+          : gone
+            ? `${by} deleted the environment ${environment} from ${r.on}`
+            : `${by} changed what the environment ${environment} asks for on ${r.on}`;
       const p = (after ?? before)?.["pattern"] ?? (after ?? before)?.["refs"];
       const on = typeof p === "string" ? ` for ${branch(p)}` : "";
       return `${by} ${made ? "added" : gone ? "removed" : "changed"} a branch rule on ${r.on}${on}`;
@@ -711,6 +754,8 @@ function sentenceOf(
     case "sign-in":
       if (after?.["link"] === "used")
         return `${by} signed in on the web with a link a token made`;
+      if (typeof before?.["session"] === "string")
+        return `${by} signed out one of ${whose} browsers`;
       if (made) return `${by} made a link to sign in to ${whose} account`;
       return r.by !== null && r.by === r.who
         ? `${by} used a link to sign in to ${whose} account`
@@ -731,10 +776,23 @@ function sentenceOf(
       return `${by} ${MACHINE[String(after?.["op"])] ?? "was in"} ${r.on}'s machine`;
     case "export":
       return `${by} took a backup with a backup token`;
+    case "key":
+      return `${by} ${made ? "saved" : gone ? "removed" : "changed"} ${r.on}`;
+    case "key-use":
+      return made
+        ? `${by} let ${who} use ${r.on}`
+        : gone
+          ? `${by} stopped ${who} using ${r.on}`
+          : `${by} changed how ${who} may use ${r.on}`;
     case "funds":
+      // An old one written down from its Ledger row, which didn't say who moved it (githost#732).
+      if (r.by === null && after?.["recorded"] !== undefined)
+        return `${r.on}'s budget was ${made ? "set" : "changed"}, and who did it wasn't kept`;
       return `${by} ${made ? "set" : "changed"} ${r.on}'s budget`;
     case "may-start":
-      return `${by} changed whether ${r.on} may start agents`;
+      return before?.["mayStart"] === after?.["mayStart"]
+        ? `${by} changed what ${r.on} may start agents on`
+        : `${by} changed whether ${r.on} may start agents`;
     case "shut-out":
       return made
         ? `${by} shut ${who} out of ${r.on}`
@@ -912,9 +970,9 @@ export function rowOf(
     by: e.by === null ? null : named(e.by.id),
     admin: e.admin,
     what: e.what,
-    whatWords: WHAT[e.what] ?? e.what,
+    whatWords: whatWords(e.what),
     why,
-    whyWords: why === null ? null : (WHY[why] ?? why),
+    whyWords: why === null ? null : whyWords(why),
     through:
       e.by?.kind !== "user" || e.through === null
         ? null

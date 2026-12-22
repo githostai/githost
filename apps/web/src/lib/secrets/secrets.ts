@@ -25,6 +25,7 @@ import * as CodespacesClient from "@githost/repo/codespaces-client";
 import * as CodespacesRepo from "@githost/repo/codespaces-repo-client";
 import * as ReadsClient from "@githost/repo/reads";
 import { checkSelections, heldBackPlace } from "@githost/rest/secrets";
+import { environmentSettingsPath } from "../format";
 import { onRepo } from "../repo/collab";
 import type { Services } from "../services/request";
 
@@ -39,7 +40,13 @@ export type Level =
       readonly id: number;
       readonly login: string;
     }
-  | { readonly kind: "repository"; readonly id: number; readonly name: string };
+  | {
+      readonly kind: "repository";
+      readonly id: number;
+      readonly name: string;
+      /** One of its environments, whose own (Actions) secrets these are; undefined: the repository's. */
+      readonly environment?: string | undefined;
+    };
 
 /** A level's secrets of one kind. */
 export interface Place {
@@ -78,6 +85,8 @@ export interface Secret {
 export interface ListedSecret extends Secret {
   /** Whether it's selected for no agent, one or several: those `agents` "selected" gives it to, named on its own page. */
   readonly selectedAgents: Codespaces.SecretListed["selectedAgents"];
+  /** It's for the repositories chosen, and none is: nobody gets it. */
+  readonly forNoRepo: boolean;
 }
 
 /** The most a level keeps (GitHub's 100), so one page lists them all. */
@@ -103,6 +112,8 @@ export function pagePath(
         : `/settings/codespaces/secrets/${seg(rest.edit)}/edit`;
   if (l.kind === "organization")
     return `/orgs/${seg(l.login)}/settings/secrets/${p.kind}${tail}`;
+  if (l.environment !== undefined)
+    return `${environmentSettingsPath(l.name, l.environment)}/secrets${tail}`;
   const [owner = "", repo = ""] = l.name.split("/");
   return `/${seg(owner)}/${seg(repo)}/settings/secrets/${p.kind}${tail}`;
 }
@@ -196,18 +207,27 @@ export async function listSecrets(
     ).secrets.map((v) => ({
       ...secretOf(l, v),
       selectedAgents: v.selectedAgents,
+      forNoRepo: v.forNoRepo,
     }));
   if (p.kind === "actions")
     return (
       await onRepo(s, "repo ci secrets", (a) =>
-        CiClient.listSecrets(a, l.id, SECRETS_LISTED, 0),
+        CiClient.listSecrets(a, l.id, l.environment, SECRETS_LISTED, 0),
       )
-    ).secrets.map((v) => ({ ...ciSecretOf(v), selectedAgents: 0 as const }));
+    ).secrets.map((v) => ({
+      ...ciSecretOf(v),
+      selectedAgents: 0 as const,
+      forNoRepo: false,
+    }));
   return (
     await onRepo(s, "repo codespaces secrets", (a) =>
       CodespacesRepo.list(a, l.id, SECRETS_LISTED, 0),
     )
-  ).secrets.map((v) => ({ ...secretOf(l, v), selectedAgents: 0 as const }));
+  ).secrets.map((v) => ({
+    ...secretOf(l, v),
+    selectedAgents: 0 as const,
+    forNoRepo: false,
+  }));
 }
 
 /** A person's Codespaces secrets as making an agent offers them (2 calls). */
@@ -250,7 +270,7 @@ export async function getSecret(
     if (p.kind === "actions")
       return ciSecretOf(
         await onRepo(s, "repo ci secret", (a) =>
-          CiClient.getSecret(a, l.id, name),
+          CiClient.getSecret(a, l.id, l.environment, name),
         ),
       );
     return secretOf(
@@ -324,7 +344,7 @@ export async function putSecret(
         : { encrypted_value: sealed.encryptedValue, key_id: sealed.keyId };
     if (p.kind === "actions")
       await onRepo(s, "repo ci secret put", (a) =>
-        CiClient.putSecret(a, l.id, name, value),
+        CiClient.putSecret(a, l.id, l.environment, name, value),
       );
     else
       await onRepo(s, "repo codespaces secret put", (a) =>
@@ -389,7 +409,7 @@ export async function deleteSecret(
     );
   else if (p.kind === "actions")
     await onRepo(s, "repo ci secret delete", (a) =>
-      CiClient.deleteSecret(a, l.id, name),
+      CiClient.deleteSecret(a, l.id, l.environment, name),
     );
   else
     await onRepo(s, "repo codespaces secret delete", (a) =>

@@ -14,7 +14,8 @@ void test("one that agents may start on says so, asleep too, and asks for a sign
     ["Available", true, false, 0, "sign_in"],
     ["Available", true, true, 0, "standing_by"],
     ["Available", true, null, 0, "standing_by"],
-    ["Available", true, true, 2, "working"],
+    // Those there may be at work or asleep: awake is true of both.
+    ["Available", true, true, 2, "awake"],
     ["Shutdown", false, false, 0, "asleep"],
     ["Shutdown", true, false, 0, "sign_in"],
     ["Shutdown", true, true, 0, "standing_by"],
@@ -26,6 +27,7 @@ void test("one that agents may start on says so, asleep too, and asks for a sign
         standingBy,
         signedIn,
         agents,
+        working: null,
         held: null,
         accessEndedAt: null,
         locked: null,
@@ -50,6 +52,7 @@ void test("one between the two, or that failed, says only that", () => {
         standingBy: true,
         signedIn: true,
         agents: 1,
+        working: null,
         held: null,
         accessEndedAt: null,
         locked: null,
@@ -68,6 +71,7 @@ void test("one whose person's access to its repository ended says that, whatever
         standingBy: true,
         signedIn: true,
         agents: 2,
+        working: null,
         held: null,
         accessEndedAt: 1,
         locked: null,
@@ -85,6 +89,7 @@ void test("one that's locked says it's stopped, whatever its machine is doing", 
         standingBy: true,
         signedIn: true,
         agents: 0,
+        working: null,
         held: { count: 1 },
         accessEndedAt: null,
         locked: { at: 1, token: "deploys" },
@@ -112,9 +117,26 @@ void test("one its person stopped with agents held there reads asleep, though ag
     signedIn: true,
     standingBy: true,
     agents: 0,
+    working: null,
     accessEndedAt: null,
     locked: null,
   } as const;
   assert.equal(codespaceStanding({ ...stopped, held: null }), "standing_by");
   assert.equal(codespaceStanding({ ...stopped, held: { count: 1 } }), "asleep");
+});
+
+void test("one up with agents there says whether any is awake, once its runner has said", () => {
+  const up = {
+    state: "Available",
+    signedIn: true,
+    standingBy: true,
+    agents: 2,
+    held: { count: 1 },
+    accessEndedAt: null,
+    locked: null,
+  } as const;
+  assert.equal(codespaceStanding({ ...up, working: 1 }), "working");
+  assert.equal(codespaceStanding({ ...up, working: 0 }), "standing_by");
+  assert.equal(codespaceStanding({ ...up, working: null }), "awake");
+  assert.equal(BY_KIND.codespace["working"]?.word, "Agents awake");
 });

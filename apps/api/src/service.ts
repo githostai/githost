@@ -12,7 +12,6 @@ import * as AcceptanceOps from "./acceptance/acceptance-ops.ts";
 import * as AdminRevoke from "./admin/admin-revoke.ts";
 import * as AdminMakeAccount from "./admin/admin-make-account.ts";
 import * as AdminGrants from "./admin/admin-grants.ts";
-import * as AdminStanding from "./admin/admin-standing.ts";
 import * as AdminInstance from "./admin/admin-instance.ts";
 import * as AdminPitr from "./admin/admin-pitr.ts";
 import * as AdminCaps from "./admin/admin-caps.ts";
@@ -357,14 +356,6 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return method === "PATCH"
       ? await AdminAccount.patchRateLimit(call, named)
       : notAllowed();
-  // An agent's standing told again (githost#200): its `owner/name` as one segment or two.
-  if (what === "users" && s.at(-1) === "standing") {
-    return s.length === 3 || (s.length === 4 && !(named ?? "").includes("/"))
-      ? method === "POST"
-        ? await AdminStanding.postStanding(call, s.slice(1, -1).join("/"))
-        : notAllowed()
-      : notFound();
-  }
   // How much reached someone: an agent's `owner/name` as one segment or two.
   if (what === "users" && s.at(-1) === "notification-stats") {
     return s.length === 3 || (s.length === 4 && !(named ?? "").includes("/"))
@@ -683,36 +674,23 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   )
     return await post(() => PrincipalsOps.postAgentState(call, b, c, act));
   if (
-    s.length === 5 &&
+    s.length === 4 &&
     a === "agents" &&
     b !== undefined &&
     c !== undefined &&
-    act === "grant" &&
-    s[4] === "repositories" &&
-    routing.request.method === "POST"
+    act === "repositories"
   )
-    return await post(() =>
-      PrincipalsOps.postAgentGrantRepositories(call, b, c),
-    );
+    return await post(() => PrincipalsOps.postAgentRepositories(call, b, c));
   if (
     s.length === 4 &&
     a === "agents" &&
     b !== undefined &&
     c !== undefined &&
-    act === "grant"
+    act === "may_start"
   )
     return routing.request.method === "PUT"
-      ? await PrincipalsOps.putAgentGrant(call, b, c)
-      : await get(() => PrincipalsOps.getAgentGrant(call, b, c));
-  if (
-    s.length === 4 &&
-    a === "agents" &&
-    b !== undefined &&
-    c !== undefined &&
-    act === "may_start" &&
-    routing.request.method === "PUT"
-  )
-    return await PrincipalsOps.putAgentMayStart(call, b, c);
+      ? await PrincipalsOps.putAgentStarts(call, b, c)
+      : await get(() => PrincipalsOps.getAgentStarts(call, b, c));
   if (s.length === 2 && a === "users" && b !== undefined)
     return await get(() => RestOps.getUser(call, b));
   if (s.length === 2 && a === "apps" && b !== undefined)
@@ -861,7 +839,7 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   const under = underUser(s);
   if (under !== undefined) {
     const { login, what, rest } = under;
-    if (what === "sessions" && login.includes("/") && rest.length <= 3)
+    if (what === "sessions" && login.includes("/") && rest.length <= 4)
       return await SessionsOps.sessionsRoute(call, login, rest);
     if (what === "goal" && login.includes("/") && rest.length <= 1)
       return await GoalOps.goalRoute(call, login, rest);
@@ -1262,6 +1240,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => CodeOps.searchWikis(call));
   if (s.length === 1 && a === "meta")
     return await get(() => RestOps.getMeta(call));
+  if (s.length === 1 && a === "licenses")
+    return await get(() => ReposOps.getLicenses(call));
+  if (s.length === 2 && a === "licenses" && b !== undefined)
+    return await get(() => ReposOps.getLicense(call, b));
+  if (s.length === 2 && a === "gitignore" && b === "templates")
+    return await get(() => ReposOps.getGitignores(call));
+  if (s.length === 3 && a === "gitignore" && b === "templates")
+    return await get(() => ReposOps.getGitignore(call, s[2] ?? ""));
   if (s.length === 1 && a === "rate_limit")
     return await get(() => RestOps.getRateLimit(call));
   if (s.length === 2 && a === "repositories" && b !== undefined)
@@ -1337,6 +1323,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         : notAllowed();
     if (tail.length === 1 && tail[0] === "merge-upstream")
       return await post(() => ReposOps.postMergeUpstream(call, b, c));
+    if (tail.length === 1 && tail[0] === "generate")
+      return await post(() => ReposOps.postGenerate(call, b, c));
     if (tail.length === 1 && tail[0] === "restore")
       return await post(() => DeletedRepos.postRestoreNamed(call, b, c));
     if (tail.length === 1 && tail[0] === "transfer")
@@ -1488,7 +1476,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         return await GitObjectsOps.postGit(call, b, c, what);
       if (
         (what === "refs" && m === "GET") ||
-        ((what === "ref" || what === "matching-refs") && tail.length >= 3)
+        // With no name after it, matching-refs is every ref, as on GitHub.
+        what === "matching-refs" ||
+        (what === "ref" && tail.length >= 3)
       )
         return await get(() =>
           CodeOps.getGitRefs(
@@ -1698,6 +1688,21 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
           ? await CiOps.postRunAction(call, b, c, id, more)
           : notAllowed();
     }
+    // Jobs that wait at environments: …/actions/runs/:id/{pending_deployments,approvals}.
+    if (
+      tail.length === 4 &&
+      tail[0] === "actions" &&
+      tail[1] === "runs" &&
+      tail[2] !== undefined &&
+      (tail[3] === "pending_deployments" || tail[3] === "approvals")
+    ) {
+      const runId = tail[2];
+      if (tail[3] === "approvals")
+        return await get(() => DeploymentsOps.getApprovals(call, b, c, runId));
+      if (routing.request.method === "POST")
+        return await DeploymentsOps.postPending(call, b, c, runId);
+      return await get(() => DeploymentsOps.getPending(call, b, c, runId));
+    }
     // Artifacts: …/actions/artifacts[/:id[/:format]] and …/actions/runs/:id/artifacts.
     if (
       tail[0] === "actions" &&
@@ -1823,6 +1828,16 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await get(() => CiOps.getLogRetention(call, b, c));
     }
     if (
+      tail.length === 3 &&
+      tail[0] === "actions" &&
+      tail[1] === "permissions" &&
+      tail[2] === "access"
+    ) {
+      if (routing.request.method === "PUT")
+        return await CiOps.putAccess(call, b, c);
+      return await get(() => CiOps.getAccess(call, b, c));
+    }
+    if (
       tail[0] === "check-runs" ||
       tail[0] === "statuses" ||
       tail[0] === "branches" ||
@@ -1894,21 +1909,7 @@ async function routeSecrets(
 ): Promise<Response> {
   const [, area, one] = s;
   if (area === "secrets") {
-    if (one === undefined)
-      return method === "GET"
-        ? await SecretsOps.getSecrets(call, owner, name)
-        : notAllowed();
-    if (one === "public-key")
-      return method === "GET"
-        ? await SecretsOps.getSecretsKey(call, owner, name)
-        : notAllowed();
-    if (method === "GET")
-      return await SecretsOps.getOneSecret(call, owner, name, one);
-    if (method === "PUT")
-      return await SecretsOps.putOneSecret(call, owner, name, one);
-    if (method === "DELETE")
-      return await SecretsOps.deleteOneSecret(call, owner, name, one);
-    return notAllowed();
+    return await secretsRoute(call, method, owner, name, undefined, one);
   }
   if (one === undefined) {
     if (method === "GET")
@@ -2223,6 +2224,61 @@ async function routePulls(
   return notFound();
 }
 
+/** The repository's Actions secrets, or `environment`'s: the list, their key, or one. */
+async function secretsRoute(
+  call: RestOps.RestCall,
+  method: string,
+  owner: string,
+  name: string,
+  environment: string | undefined,
+  one: string | undefined,
+): Promise<Response> {
+  if (one === undefined)
+    return method === "GET"
+      ? await SecretsOps.getSecrets(call, owner, name, environment)
+      : notAllowed();
+  // An environment's are sealed to the repository's key.
+  if (one === "public-key")
+    return method === "GET"
+      ? await SecretsOps.getSecretsKey(call, owner, name)
+      : notAllowed();
+  if (method === "GET")
+    return await SecretsOps.getOneSecret(call, owner, name, one, environment);
+  if (method === "PUT")
+    return await SecretsOps.putOneSecret(call, owner, name, one, environment);
+  if (method === "DELETE")
+    return await SecretsOps.deleteOneSecret(
+      call,
+      owner,
+      name,
+      one,
+      environment,
+    );
+  return notAllowed();
+}
+
+/** …/environments/:name/deployment-branch-policies[/:branch_policy_id] */
+async function routeRefPolicies(
+  call: RestOps.RestCall,
+  method: string,
+  owner: string,
+  name: string,
+  environment: string,
+  id: string | undefined,
+): Promise<Response> {
+  const at = [call, owner, name, environment] as const;
+  if (id === undefined) {
+    if (method === "GET") return await DeploymentsOps.getRefPolicies(...at);
+    if (method === "POST") return await DeploymentsOps.postRefPolicy(...at);
+    return notAllowed();
+  }
+  if (method === "GET") return await DeploymentsOps.getRefPolicy(...at, id);
+  if (method === "PUT") return await DeploymentsOps.putRefPolicy(...at, id);
+  if (method === "DELETE")
+    return await DeploymentsOps.deleteRefPolicy(...at, id);
+  return notAllowed();
+}
+
 /** @route /api/v3/repos/:owner/:repo/{deployments,environments} */
 async function routeDeployments(
   call: RestOps.RestCall,
@@ -2237,7 +2293,12 @@ async function routeDeployments(
       return method === "GET"
         ? await DeploymentsOps.getEnvironments(call, owner, name)
         : notAllowed();
-    if (s.length !== 2 || b === undefined) return notFound();
+    if (b === undefined || s.length > 4) return notFound();
+    if (c === "secrets")
+      return await secretsRoute(call, method, owner, name, b, d);
+    if (c === "deployment-branch-policies")
+      return await routeRefPolicies(call, method, owner, name, b, d);
+    if (s.length !== 2) return notFound();
     if (method === "GET")
       return await DeploymentsOps.getEnvironment(call, owner, name, b);
     if (method === "PUT")

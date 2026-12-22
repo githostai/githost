@@ -4,6 +4,7 @@
 // that runs in one (the wiki's What-we-learned-about-Cloudflare-Containers): nobody registers it,
 // and it speaks the same protocol, signed for by the engine Worker.
 
+import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
 import * as Caps from "../caps/caps.ts";
 import type * as Codespace from "../codespace/codespace.ts";
 import type * as InCodespaces from "../place/in-codespaces.ts";
@@ -91,6 +92,8 @@ interface RunnerView {
   readonly claudeSignedIn: boolean | null;
   /** What stands on it, as it last said, a sentence each. */
   readonly conditions: readonly string[];
+  /** What stops every agent from starting there, as it last said; null: nothing it knows of, or it hasn't said. */
+  readonly cannotStart: CannotStart | null;
 }
 
 /** Where a computer's credential was last found leaked: it still works, and its owner ends it. */
@@ -153,6 +156,7 @@ interface RunnerVal extends RunnerDef {
   /** What it says of itself, as its queue last told it: null and none before it has. */
   readonly claudeSignedIn: boolean | null;
   readonly conditions: readonly string[];
+  readonly cannotStart: CannotStart | null;
 }
 
 /** The SQL row: its kind as text, checked on the way out. */
@@ -175,6 +179,7 @@ type RunnerRow = {
   readonly endsAt: number | null;
   readonly claudeSignedIn: number | null;
   readonly conditions: string | null;
+  readonly cannotStart: string | null;
 };
 
 function isRunnerKind(value: unknown): value is RunnerKind {
@@ -221,6 +226,7 @@ function fromRunnerRow(row: RunnerRow): RunnerVal {
     claudeSignedIn:
       row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
     conditions: conditionsOf(row.conditions),
+    cannotStart: cannotStartOf(row.cannotStart),
   };
 }
 
@@ -259,6 +265,7 @@ function viewOfRunner(runner: RunnerVal, now: number): RunnerView {
     endsAt: runner.endsAt,
     claudeSignedIn: runner.claudeSignedIn,
     conditions: runner.conditions,
+    cannotStart: runner.cannotStart,
   };
 }
 
@@ -276,8 +283,10 @@ type RunnerPlacement = {
 /** A runner with its load, as pick weighs it. */
 interface RunnerLoad {
   readonly runner: RunnerVal;
-  /** The owner's agents with a live session on it. */
+  /** The owner's agents running, starting or waking on it, which take its places. Those asleep take none. */
   readonly live: number;
+  /** All of its owner's agents there, asleep ones included. */
+  readonly placed: number;
 }
 
 /** GET /runners. */
@@ -300,15 +309,15 @@ interface RunnerCodespace {
   readonly displayName: string;
   /** How many agents it takes at once, as githost-runner there last said. */
   readonly capacity: number;
-  /** The person's agents with a live session there. */
+  /** The person's agents running, starting or waking there, which take its places. */
   readonly live: number;
+  /** All of their agents there, asleep ones included. */
+  readonly placed: number;
   /** Whether its person said agents may work there, and githost-runner stands by. */
   readonly standingBy: boolean;
   readonly state: Codespace.Val["state"];
   /** Whether Claude is signed in there, as it last said; null: it hasn't said. */
   readonly signedIn: boolean | null;
-  /** Why Claude Code's sandbox can't start there, as it last said; null: it can. */
-  readonly sandboxRefused: string | null;
 }
 
 /** POST /runner/verify's answer: runner claims for its RunnerQueue, and whose it is. */
@@ -347,7 +356,7 @@ interface RunnerAllowedList {
   readonly allowed: readonly RunnerAllowed[];
 }
 
-/** A change to a computer's list, as it's recorded: who, through what (a token's id, or "session"), when. */
+/** A change to a computer's list, as it's recorded: who, through what (a token's or a connected app's connection's id, or "session"), when. */
 interface RunnerAllowedChange {
   readonly allowedId: number;
   readonly change: "added" | "removed";
@@ -408,10 +417,36 @@ interface RunnerPickBody {
   readonly asked?: boolean;
 }
 
-/** The runner an agent's last session ran on, and what kind (null: from before sessions kept it). */
+/**
+ * The runner an agent's last session ran on, and whether that was githost's own container (null: from before
+ * sessions kept it).
+ */
 interface LastRan {
   readonly runner: string;
-  readonly place: "computer" | "codespace" | null;
+  readonly onGithost: boolean | null;
+}
+
+/**
+ * LastRan as one object sends it to another. The release before (49) reads `place` alone, with "codespace" for
+ * githost's container, and works it out where that's null. It goes once none of that release can be running.
+ */
+const sentRan = (
+  runner: string,
+  onGithost: boolean | null,
+): LastRan & { readonly place: null } => ({ runner, onGithost, place: null });
+
+/** LastRan as an object sent it, of this release or the one before; undefined for neither. */
+function ranFrom(value: unknown): LastRan | undefined {
+  if (typeof value !== "object" || value === null || !("runner" in value))
+    return undefined;
+  const { runner } = value;
+  if (typeof runner !== "string") return undefined;
+  if ("onGithost" in value && typeof value.onGithost === "boolean")
+    return { runner, onGithost: value.onGithost };
+  const place = "place" in value ? value.place : null;
+  if (place === "codespace") return { runner, onGithost: true };
+  if (place === "computer") return { runner, onGithost: false };
+  return { runner, onGithost: null };
 }
 
 /** A container's runner, as its RunnerQueue's row needs it beside the job's agent and owner. */
@@ -435,10 +470,12 @@ type RunnerPick =
        */
       readonly others?: readonly RunnerOther[];
       readonly capacity: number;
-      /** The owner's agents with a live session on it. */
+      /** The owner's agents running, starting or waking on it (RunnerLoad). */
       readonly live: number;
       readonly seenAt: number | null;
       readonly online: boolean;
+      /** A computer's, as it last said: what stops every agent from starting on it, so a start waits there. */
+      readonly cannotStart: CannotStart | null;
       /** For a container: what its RunnerQueue is constructed with. Null for a computer. */
       readonly container: RunnerContainer | null;
       /** A computer, for an agent that goes to githost when it's offline or full, and can. */
@@ -533,6 +570,11 @@ interface RunnerOther {
   readonly kind: RunnerKind;
 }
 
+/** What stops every agent from starting on a computer, as it last said; a codespace's own reasons hold it instead. */
+const cannotStartNow = (
+  runner: Pick<RunnerVal, "kind" | "cannotStart">,
+): CannotStart | null => (runner.kind === "local" ? runner.cannotStart : null);
+
 /** How a runner stands, as pick answers it. */
 function pickedOf(
   load: RunnerLoad,
@@ -549,25 +591,30 @@ function pickedOf(
     live: load.live,
     seenAt,
     online: isOnline(load.runner, now),
+    cannotStart: cannotStartNow(load.runner),
     container,
   };
 }
 
 /**
  * The runner a start that names none goes to: an online one with room, the one
- * with the most room, then the most recently seen; else the most recently seen, online or not, full
+ * with the most room, then the fewest agents asleep there, then the most recently seen; else the most recently seen, online or not, full
  * or not, because its queue holds the start until it has a place. Ties go to the lower id. Only an
  * owner with no runner gets none.
  */
 function chooseRunner(loads: readonly RunnerLoad[], now: number): RunnerPick {
   const online = (l: RunnerLoad): boolean => isOnline(l.runner, now);
   const roomy = (l: RunnerLoad): boolean =>
-    online(l) && l.live < l.runner.capacity;
+    online(l) &&
+    l.live < l.runner.capacity &&
+    cannotStartNow(l.runner) === null;
   const room = (l: RunnerLoad): number => l.runner.capacity - l.live;
   const seen = (l: RunnerLoad): number => l.runner.lastUsedAt ?? -1;
   const best = [...loads].sort((x, y) => {
     if (roomy(x) !== roomy(y)) return roomy(x) ? -1 : 1;
     if (roomy(x) && room(x) !== room(y)) return room(y) - room(x);
+    // Those asleep there will want its room when they wake.
+    if (roomy(x) && x.placed !== y.placed) return x.placed - y.placed;
     if (seen(x) !== seen(y)) return seen(y) - seen(x);
     return x.runner.id < y.runner.id ? -1 : 1;
   })[0];
@@ -620,9 +667,12 @@ export {
   SEEN_MS,
   removedRetryMs,
   RUNNER_KINDS,
+  cannotStartNow,
   chooseRunner as choose,
   fromRunnerRow as fromRow,
   pickedOf,
+  ranFrom,
+  sentRan,
   isRunnerKind as isKind,
   isOnline,
   viewOfRunner as viewOf,

@@ -1,8 +1,16 @@
 // Why an agent's start waits, or can't go where it was sent, in the words every page and every chat says it with. Each
 // speaks to the person whose agent it is; a chat's tool adds what Claude should do about it.
 
+import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
+
+/** Why a start waits for a computer: it's offline, runs as many as it may, or no agent can start there now. */
+export type ComputerWaits = "offline" | "full" | CannotStart;
+
+export const isComputerWaits = (v: unknown): v is ComputerWaits =>
+  v === "offline" || v === "full" || cannotStartOf(v) !== null;
+
 /**
- * Why a start waits where it was sent: a computer offline or running as many as it may, or a person's own codespace
+ * Why a start waits where it was sent: on a computer (ComputerWaits), or in a person's own codespace
  * that's waking, can't start Claude Code's sandbox (with the sandbox's own reason: nothing typed there fixes it, so
  * it's said first), isn't standing by (nobody has typed `githost-runner` there, or pressed for it), or has nobody
  * signed in to Claude. `name` is the place's name, or
@@ -12,8 +20,8 @@ export type Held =
   | {
       readonly on: "computer";
       readonly name: string;
-      readonly waits: "offline" | "full";
-      /** The viewer's own computer: offline, it waits for them, said as "Waiting for you…". */
+      readonly waits: ComputerWaits;
+      /** The viewer's own computer: unless it's only full, it waits for them, said as "Waiting for you…". */
       readonly mine?: boolean | undefined;
       readonly running?: number | undefined;
       readonly capacity?: number | undefined;
@@ -53,8 +61,44 @@ export function didntStartWords(name: string, mine: boolean): HeldWords {
 export const neverTaken = (detail: string | null): boolean =>
   detail !== null && /^never started: no runner took it/i.test(detail);
 
+/**
+ * A start on a computer where no agent can start now: what's wrong there, and, to the person whose it is, what
+ * puts it right. githost-runner looks again by itself, so nothing has to be started again.
+ */
+const CANNOT_START: Readonly<
+  Record<CannotStart, (n: string, mine: boolean) => HeldWords>
+> = {
+  "claude-missing": (n, mine) => ({
+    head: `Waiting for Claude Code on ${n}`,
+    line: `Waiting for Claude Code on ${n}: it isn't installed there, or it's too old. ${mine ? "Install or update it there, and it starts by itself." : "It starts by itself once that's installed or updated there."}`,
+  }),
+  "not-trusted": (n, mine) =>
+    mine
+      ? {
+          head: `Waiting for you to trust the agents' folder on ${n}`,
+          line: `Waiting for you to trust the agents' folder on ${n}: run githost-runner trust there. It starts by itself then.`,
+        }
+      : {
+          head: `Waiting for ${n}`,
+          line: `Waiting for ${n}, where Claude Code doesn't trust the agents' folder. It starts by itself once githost-runner trust is run there.`,
+        },
+  "signing-in": (n, mine) =>
+    mine
+      ? {
+          head: `Waiting for you to sign in to Claude on ${n}`,
+          line: `Waiting for you to sign in to Claude on ${n}: finish the sign-in that's open in its terminal. It starts by itself then.`,
+        }
+      : {
+          head: `Waiting for ${n}`,
+          line: `Waiting for ${n}, where a sign-in to Claude is open in the terminal. It starts by itself once that's finished.`,
+        },
+};
+
 export function heldWords(h: Held): HeldWords {
   const n = h.name;
+  const cannot = h.on === "computer" ? cannotStartOf(h.waits) : null;
+  if (cannot !== null)
+    return CANNOT_START[cannot](n, h.on === "computer" && h.mine === true);
   if (h.on === "computer" && h.waits === "offline" && h.mine === true)
     return {
       head: `Waiting for you to start ${n}`,
@@ -100,23 +144,30 @@ export function heldWords(h: Held): HeldWords {
 }
 
 /**
- * A start held on the agent's person: their codespace not ready for it, or their computer off. To that person
+ * A start held on the agent's person: their codespace not ready for it, or their computer off or unable to start it. To that person
  * `name` is the machine's, with what to do; to anyone else it's null, and only that it waits on them is said, since
- * the machine and why are theirs.
+ * the machine and why are theirs. Their organization's computer is named to them all and is nobody's in particular
+ * (`mine` false; githost#763).
  */
 export function heldOnWords(h: {
   readonly on: "codespace" | "computer";
-  readonly reason: "runner" | "sign-in" | "offline" | "stopped";
+  readonly reason: "runner" | "sign-in" | "offline" | "stopped" | CannotStart;
   readonly name: string | null;
   readonly person: string | null;
+  readonly mine: boolean;
 }): HeldWords {
-  if (h.name === null)
+  if (h.name === null || (!h.mine && h.on === "codespace"))
     return {
       head: "Waiting",
       line: `Waiting for ${h.person ?? "its person"} before it can start. It starts by itself then.`,
     };
   return h.on === "computer"
-    ? heldWords({ on: "computer", name: h.name, waits: "offline", mine: true })
+    ? heldWords({
+        on: "computer",
+        name: h.name,
+        waits: cannotStartOf(h.reason) ?? "offline",
+        mine: h.mine,
+      })
     : heldWords({
         on: "codespace",
         name: h.name,

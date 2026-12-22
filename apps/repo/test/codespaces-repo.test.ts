@@ -110,19 +110,13 @@ async function addAgent(id: number, ownerId: number): Promise<void> {
         name: "",
       },
       {
-        type: "account/grant",
+        type: "account/standing",
         seq: 2,
         at: 0,
         accountId: id,
         version: 0,
-        grant: {
-          scopes: { contents: "write" },
-          repos: "all",
-          refs: null,
-          paths: null,
-          expiresAt: null,
-          makesRepos: false,
-        },
+        state: "live",
+        given: { role: "write", repos: "all" },
         stopped: null,
       },
       { type: "account/chain", seq: 3, at: 0, accountId: id, chain: [ownerId] },
@@ -428,7 +422,7 @@ describe("Repo's /codespaces", () => {
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       return res.body;
     };
-    expect(await may(AGENT, OWNER)).toEqual({ may: true });
+    expect(await may(AGENT, OWNER)).toEqual({ may: true, private: false });
     expect(await may(STRANGERS_AGENT, STRANGER)).toEqual({ may: false });
     // Only api's start claim asks it, and a person's credential manages, never asks.
     expect(

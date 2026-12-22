@@ -14,6 +14,7 @@ import * as CodespaceOpenOps from "./codespace-open-ops.ts";
 import * as CodespaceOpenedOps from "./codespace-opened-ops.ts";
 import * as CodespaceSecretsOps from "./codespace-secrets-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
+import * as CodespaceSaveOps from "./codespace-save-ops.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import * as Codespace from "./codespace.ts";
 
@@ -181,8 +182,12 @@ function parseMake(fields: Fields): Codespace.Make {
     throw invalid("repoId: a repository's id, or null for none");
   const ref = lineOrNull(fields, "ref", MAX_REF);
   const devcontainerPath = lineOrNull(fields, "devcontainerPath", MAX_PATH);
-  const setup = flag(fields, "setup");
-  if (repoId === null && (ref !== null || devcontainerPath !== null || setup))
+  const setup =
+    fields["setup"] === "if-yours" ? "if-yours" : flag(fields, "setup");
+  if (
+    repoId === null &&
+    (ref !== null || devcontainerPath !== null || setup !== false)
+  )
     throw invalid("ref, devcontainerPath and setup: only with a repository");
   return {
     displayName: displayName(fields),
@@ -252,7 +257,7 @@ function parseNames(fields: Fields): readonly string[] {
   return names;
 }
 
-/** POST /codespaces/start {names, letGo?, evenIfLocked?}, /stop, /delete {names} and /standing {names, on, letGo?}. */
+/** POST /codespaces/start {names, letGo?, evenIfLocked?, asBefore?}, /stop, /delete {names} and /standing {names, on, letGo?}. */
 async function postAct(
   access: Account.ContextAccess,
   key:
@@ -271,6 +276,7 @@ async function postAct(
         await CodespaceActOps.start(access, names, {
           letGo,
           evenIfLocked: fields["evenIfLocked"] === true,
+          asBefore: fields["asBefore"] === true,
         }),
       );
     case "POST /codespaces/stop":
@@ -313,14 +319,23 @@ async function postMachine(
 }
 
 /** What the engine asks about one codespace's machine: which, by its runner's id, and the rest as it came. */
-async function machineBody(
-  request: Request,
-): Promise<{ readonly codespace: string; readonly names: unknown }> {
+async function machineBody(request: Request): Promise<{
+  readonly codespace: string;
+  readonly names: unknown;
+  readonly agentId: unknown;
+  readonly session: unknown;
+}> {
   const body: unknown = Object(await AccountOps.readJson(request));
   const id: unknown = Reflect.get(Object(body), "codespace");
   if (typeof id !== "string" || id === "")
     throw invalid("codespace: one's runner id");
-  return { codespace: id, names: Reflect.get(Object(body), "names") };
+  const of = (key: string): unknown => Reflect.get(Object(body), key);
+  return {
+    codespace: id,
+    names: of("names"),
+    agentId: of("agentId"),
+    session: of("session"),
+  };
 }
 
 /** POST /codespaces/start-secrets {codespace}. */
@@ -331,6 +346,24 @@ async function postStartSecrets(
   const { codespace } = await machineBody(request);
   return AccountOps.json({
     start: await CodespaceSecretsOps.forStart(access, codespace),
+  });
+}
+
+/** POST /codespaces/agent-secrets {codespace, agentId, session}. */
+async function postAgentSecrets(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const { codespace, agentId, session } = await machineBody(request);
+  if (typeof agentId !== "number" || !Number.isSafeInteger(agentId))
+    throw invalid("agentId: the agent's account");
+  if (typeof session !== "string" || session === "")
+    throw invalid("session: the agent's session there");
+  return AccountOps.json({
+    start: await CodespaceSecretsOps.forAgent(access, codespace, {
+      agentId,
+      session,
+    }),
   });
 }
 
@@ -349,6 +382,22 @@ async function postOrgSecrets(
   return AccountOps.json({
     given: CodespaceSecretsOps.given(access, codespace, names),
   });
+}
+
+/** POST /codespaces/save. */
+async function postSave(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const { codespace, agent } = (body ?? {}) as Record<string, unknown>;
+  if (typeof codespace !== "string" || codespace === "")
+    throw invalid("codespace: its id");
+  if (typeof agent !== "string" || agent === "")
+    throw invalid("agent: its login");
+  return AccountOps.json(
+    await CodespaceSaveOps.give(access, codespace, agent, Date.now()),
+  );
 }
 
 /** GET /codespaces/held/:id. */
@@ -399,8 +448,10 @@ export {
   postMachine,
   postOrgSecrets,
   postStartSecrets,
+  postAgentSecrets,
   postOwnerStop as ownerStop,
   postOpened,
+  postSave,
   postTold,
   postTunnel as tunnel,
 };

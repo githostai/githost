@@ -4,6 +4,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import { agentAct } from "./profile";
+import { startedWords } from "./start";
 
 /** What bringing it back takes. */
 export interface Again {
@@ -37,7 +38,7 @@ export async function startAgain(
   if (how.by === null)
     return {
       started: true,
-      text: `${short} isn't stopped any more, and can act on githost again. githost never ran it, so start it where it runs.`,
+      text: `${short} isn't stopped anymore, and can act on githost again. It hasn't run on githost yet.`,
     };
   try {
     await agentAct(
@@ -58,11 +59,35 @@ export async function startAgain(
     if (!how.stopped || !(e instanceof HttpError) || e.status >= 500) throw e;
     return {
       started: false,
-      text: `${short} isn't stopped any more, so a message can start it, but it didn't start now: ${e.message}.`,
+      text: `${short} isn't stopped anymore, so a message can start it, but it didn't start now: ${e.message}.`,
     };
   }
   return {
     started: true,
     text: `${short} is starting again, from where it was.`,
+  };
+}
+
+/**
+ * Start `login`, asleep on a computer that went offline, somewhere else now, in place of when it would move by
+ * itself: where auth would put it then, which refuses (HttpError) where that's nowhere. Its session there, and
+ * what's said of it. Bounds: 2 subrequests.
+ */
+export async function moveNow(
+  s: Services,
+  login: string,
+): Promise<{ readonly session: string | null; readonly said: string }> {
+  const r = await agentAct(s, login, {
+    kind: "start",
+    runner: null,
+    wait: false,
+    goal: null,
+    message: null,
+    model: undefined,
+    effort: undefined,
+  });
+  return {
+    session: r.session,
+    said: startedWords(login.slice(login.indexOf("/") + 1), r),
   };
 }

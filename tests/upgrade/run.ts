@@ -4,7 +4,8 @@
 //
 //   node tests/upgrade/run.ts --from <commit>      (the version an instance runs: /api/v3/meta says)
 //
-// 1. Every migration `from` has is here with the same SQL (shipped.ts).
+// 1. Every migration `from` has is here with the same SQL (shipped.ts), and each route its code asks for
+//    that's gone here is named, for whoever deploys to look at (routes.ts).
 // 2. `from` is checked out beside this one, installed, and served on an empty state folder. Its own
 //    seed (tests/upgrade/seed.ts, as `from` has it) fills it through its API and git, so the rows are
 //    what that version writes, and seed-more.ts adds what that leaves out. This checkout's reader
@@ -51,8 +52,8 @@ import { differing, shapes } from "./objects.ts";
 import { makeProject, projectFacts } from "./project.ts";
 import { seed as seedNew } from "./seed.ts";
 import { joinComputer } from "../runner/join.ts";
-import { GRANT_PERMISSIONS } from "../../packages/lib/src/claims.ts";
 import { notRead, seedMore } from "./seed-more.ts";
+import { goneSince } from "./routes.ts";
 import { changedSince } from "./shipped.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -80,9 +81,19 @@ const CHANGED = [
     why: "every view kept so far shows its counts, as it did whatever this said (projects/0030)",
   },
   {
+    re: /^principals\..+\.public\.(?:grant|narrowed)$/,
+    kind: "ignore" as const,
+    why: "an agent has no grant, nor anything that narrows one: its roles decide what it may do (githost#734)",
+  },
+  {
     re: /^session (?:running|asleep|ended|stopping|starting)\.failed$/,
     kind: "ignore" as const,
     why: "a session no longer answers `failed`: `ending` says why it stopped (#373)",
+  },
+  {
+    re: /^repos\.[^.]+\.pull\.\d+\.(?:reviews|threads)\.\d+\.node_id$/,
+    kind: "ignore" as const,
+    why: "a review's or a thread's node id names its pull request, so GraphQL can read it by that (githost#614)",
   },
 ];
 /** What the backup's compare allows to differ, and a page's address, which is worked out and never stored. */
@@ -203,6 +214,9 @@ async function main(): Promise<void> {
     "every migration it has is here with the same SQL",
     changedSince(root, from, git(root, "rev-parse", "HEAD")),
   );
+  // Said, not failed: a feature may go whole. A rename among them refuses requests until every object has moved.
+  for (const r of goneSince(root, from, git(root, "rev-parse", "HEAD")))
+    log(`LOOK a route is gone that the older code asks for: ${r}`);
   const old = checkedOut(from);
   log(`${from.slice(0, 10)}: checked out and installed after ${since(t0)}`);
   // `from`'s own code: what these files said then, as far as this uses them.
@@ -246,11 +260,14 @@ async function main(): Promise<void> {
     client,
     project,
     join: joining,
-    grants: (
-      await theirs<{ GRANT_PERMISSIONS: readonly string[] }>(
-        "../../packages/lib/src/claims.ts",
-      )
-    ).GRANT_PERMISSIONS,
+    // A version from before githost#734 gives an agent a grant.
+    grants: existsSync(join(old, "packages/lib/src/grant.ts"))
+      ? (
+          await theirs<{ GRANT_PERMISSIONS: readonly string[] }>(
+            "../../packages/lib/src/claims.ts",
+          )
+        ).GRANT_PERMISSIONS
+      : null,
   });
   check("seed-more.ts makes the rest", more.stopped);
   const people = manifest.principals;
@@ -389,7 +406,7 @@ async function main(): Promise<void> {
       client,
       project: { makeProject, projectFacts },
       join: { joinComputer },
-      grants: GRANT_PERMISSIONS,
+      grants: null,
     });
     check("seed-more.ts makes the rest on a new instance", itsMore.stopped);
   } finally {

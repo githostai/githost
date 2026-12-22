@@ -1,5 +1,9 @@
 // The outbox aspect's tables: session moves on their way to each agent's Account, and the send's
 // mark. Only this module writes them.
+import {
+  type SessionAsking,
+  sessionAskingOfRow,
+} from "@githost/lib/session-asking";
 import type { Cause } from "@githost/lib/causes";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0004 from "../../../migrations/runner-queue/outbox/0004-tables.sql";
@@ -8,6 +12,7 @@ import migration0005 from "../../../migrations/runner-queue/outbox/0005-link.sql
 import cut0001 from "../../../migrations/runner-queue/outbox-cut/0001-cut.sql";
 import stop0001 from "../../../migrations/runner-queue/outbox-stop/0001-by.sql";
 import cause0001 from "../../../migrations/runner-queue/outbox-cause/0001-cause.sql";
+import work0001 from "../../../migrations/runner-queue/outbox-work/0001-work.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import { linkOfRow } from "../sessions/sessions-sql.ts";
@@ -34,6 +39,11 @@ const causeMigrations: readonly Migration[] = [
   { aspect: "outbox-cause", version: 1, name: "cause", sql: cause0001 },
 ];
 
+/** The outbox's `work`, in an aspect of its own. */
+const workMigrations: readonly Migration[] = [
+  { aspect: "outbox-work", version: 1, name: "work", sql: work0001 },
+];
+
 /** A move as the outbox holds it, before the runner's id is added on the way out. */
 interface OutboxMove {
   readonly seq: number;
@@ -54,12 +64,16 @@ interface OutboxMove {
   readonly remoteControlLink: RemoteControlLink | null;
   /** What its newest answer really ran on as of the move; null until a turn said. */
   readonly ran: RanOn | null;
+  /** The question Claude Code has open in it as of the move; null for none. */
+  readonly asking: SessionAsking | null;
   /** The cause it shares with other moves (`runner:<id>:<report>`); null for its own. */
   readonly incident: string | null;
   /** Asleep because its machine stopped under its turn, and how; absent or null for any other move. */
   readonly cut?: string | null | undefined;
   /** Who asked for a stopping move of the runner itself (stopSessions); absent or null for any other. */
   readonly by?: number | null | undefined;
+  /** A retire's end in a codespace: what became of the agent's work there; null for any other. */
+  readonly work: string | null;
 }
 
 type OutboxRow = {
@@ -77,20 +91,22 @@ type OutboxRow = {
   readonly remoteControlUrl: string | null;
   readonly remoteControlLink: string | null;
   readonly ran: string | null;
+  readonly asking: string | null;
   readonly incident: string | null;
   readonly cut: string | null;
   readonly by: number | null;
+  readonly work: string | null;
 };
 
 const COLUMNS =
   "seq, session, agent_id AS agentId, state, why, cause, native_id AS nativeId, workdir, kept, until, " +
-  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, incident, cut, by_id AS by";
+  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, asking, incident, cut, by_id AS by, work";
 
 function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
   return sql
     .exec<{ readonly seq: number }>(
-      "INSERT INTO outbox (session, agent_id, state, why, cause, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, incident, cut, by_id) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
+      "INSERT INTO outbox (session, agent_id, state, why, cause, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, asking, incident, cut, by_id, work) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
       move.session,
       move.agentId,
       move.state,
@@ -107,9 +123,11 @@ function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
         ? null
         : JSON.stringify(move.remoteControlLink),
       move.ran === null ? null : JSON.stringify(move.ran),
+      move.asking === null ? null : JSON.stringify(move.asking),
       move.incident,
       move.cut ?? null,
       move.by ?? null,
+      move.work,
     )
     .one().seq;
 }
@@ -127,6 +145,7 @@ function selectUnsent(sql: SqlStorage, limit: number): OutboxMove[] {
       kept: r.kept === null ? null : readKept(r.kept),
       remoteControlLink: linkOfRow(r.remoteControlLink),
       ran: r.ran === null ? null : (ranOnOf(JSON.parse(r.ran)) ?? null),
+      asking: sessionAskingOfRow(r.asking),
     }));
 }
 
@@ -213,6 +232,7 @@ export {
   cutMigrations,
   stopMigrations,
   causeMigrations,
+  workMigrations,
   outboxMigrations as migrations,
   clearSend,
   deleteThrough,

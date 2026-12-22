@@ -8,10 +8,12 @@ import {
   agentState,
   agentWord,
   offOf,
+  offWords,
   restingSince,
   stateWords,
   UNHEARD,
   notHeard,
+  questionWords,
 } from "../src/lib/account/agent-state.ts";
 import type { AgentSession, AsleepWhy, Usage } from "../src/lib/sessions.ts";
 
@@ -19,7 +21,7 @@ const RESET = Date.UTC(2026, 11, 18, 12);
 
 // Only what agentState reads of a live session: its id and what's against it.
 const session = (asleepWhy: AsleepWhy | null, runner = "r1") =>
-  ({ id: "s1", runner, asleepWhy }) as AgentSession;
+  ({ id: "s1", runner, asleepWhy, asking: null }) as AgentSession;
 
 const asleep = (why: AsleepWhy | null) =>
   agentState({
@@ -65,6 +67,24 @@ void test("waiting for a place among its owner's agents, it says so, and that it
     gone: null,
   });
   assert.equal(out.state, "exhausted");
+});
+
+void test("past its account's limit for the month it waits, and nothing says it broke (githost#739)", () => {
+  const until = 1_800_000_000_000;
+  for (const cause of ["machine-minutes", "machine-limit"] as const) {
+    const s = asleep({
+      cause,
+      why: "its account's cloud machines reached their limit for the month",
+      until,
+      next: "wait",
+      detail: null,
+    });
+    assert.deepEqual(
+      [s.state, s.label, s.limited, s.until],
+      ["asleep", "Waiting", true, until],
+    );
+    assert.match(notHeard(s), /when it carries on/);
+  }
 });
 
 void test("asleep with nothing against it is done for now", () => {
@@ -120,12 +140,43 @@ void test("asleep on a computer that's off, it says so and what starts it again,
     detail: "laptop was stopped by its person",
   };
   assert.equal(on(stopped, false).label, "Asleep: laptop is off");
+  // The press beside it starts it elsewhere; there's nothing to move where nothing was under way.
+  assert.equal(on(stopped, false).stoppedOn, "laptop");
+  assert.equal(off.stoppedOn, undefined);
   // On, it's done for now; gone without a word is its own case (githost#237).
   assert.equal(on(null, true).state, "done");
   assert.equal(
     on({ ...stopped, detail: "machine-lost: laptop went offline" }, false)
       .label,
     "Failed",
+  );
+});
+
+void test("asleep since its computer went offline, it waits, and says for which: it hasn't failed (githost#470)", () => {
+  const why: AsleepWhy = {
+    cause: "machine-lost",
+    why: "lost contact with its computer",
+    until: null,
+    next: "restart",
+    detail: "machine-lost: studio went offline",
+  };
+  const lost = { computer: "studio", since: 5, movesAt: 900 };
+  const s = agentState({
+    compact: { state: "asleep", since: 5, session: "s1" },
+    newest: Object.assign(session(why), { state: "asleep" as const }),
+    budget: null,
+    gone: null,
+    lost,
+  });
+  assert.equal(s.state, "waiting");
+  assert.equal(s.next, "none");
+  assert.deepEqual(s.lost, lost);
+});
+
+void test("asleep on a computer the viewer stopped, it says they did, and what carries it on", () => {
+  assert.equal(
+    offWords("studio", true).goesOn,
+    "You stopped githost-runner on studio. It carries on when you run it again",
   );
 });
 
@@ -137,7 +188,10 @@ void test("asleep on a person's own machine, it says githost can't start it ther
     gone: null,
   });
   assert.equal(s.state, "done");
-  assert.match(s.why ?? "", /^Claude Code isn't open on its machine/);
+  assert.match(
+    s.why ?? "",
+    /^githost can't hear from Claude Code on its machine/,
+  );
   assert.equal(s.next, "none");
 });
 
@@ -309,8 +363,7 @@ void test("its turn over with something it started still going, it's waiting, no
     up("idle", 160, "running", { waits: "started", wakeAt: null }),
     "running",
   );
-  assert.equal(s.state, "done");
-  assert.equal(s.label, "Waiting");
+  assert.equal(s.state, "waiting");
   assert.equal(s.why, "It's waiting for something it started");
   assert.equal(s.at, 160);
   assert.equal(s.until, undefined);
@@ -422,4 +475,62 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
     notHeard({ ...st, why: "As many are running as may" }),
     "Not read yet",
   );
+});
+
+void test("a message to an agent whose computer is offline says what it waits for", () => {
+  const st = {
+    state: "waiting",
+    label: undefined,
+    at: 1,
+    live: true,
+    by: null,
+    why: "Its computer, studio, is offline",
+    session: null,
+    next: "none",
+  } as const;
+  assert.equal(
+    notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: 2 } }),
+    "Not read yet. It reads this once studio is back, or when it starts somewhere else.",
+  );
+  assert.equal(
+    notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: null } }),
+    "Not read yet. It reads this once studio is back.",
+  );
+});
+
+void test("a question open in its session is waited on, never work (githost#760)", () => {
+  const on = (state: "running" | "asleep", kind: string | null) =>
+    agentState({
+      compact: { state, since: 5, session: "s1" },
+      newest: Object.assign(session(null), {
+        state,
+        asking: { for: kind, since: 7 },
+      }),
+      budget: null,
+      gone: null,
+    });
+  const mine = on("running", "permission prompt");
+  assert.deepEqual(
+    [mine.state, mine.label, mine.at],
+    ["asking", "Waiting for you", 7],
+  );
+  assert.ok(mine.question !== undefined);
+  assert.match(
+    questionWords(mine.question, "ada"),
+    /asking for your permission/,
+  );
+  assert.match(notHeard(mine), /once you've answered it/);
+  // Told no kind, the viewer isn't who may answer.
+  const theirs = on("running", null);
+  assert.equal(theirs.label, "Waiting for an answer");
+  assert.ok(theirs.question !== undefined);
+  assert.match(questionWords(theirs.question, "ada"), /until ada answers/);
+  // Nobody answered in time: its person's message brings it back, and to anyone else it's done for now.
+  const slept = on("asleep", "input needed");
+  assert.ok(slept.question !== undefined);
+  assert.match(
+    questionWords(slept.question, "ada"),
+    /Write to it and it goes on/,
+  );
+  assert.equal(on("asleep", null).state, "done");
 });

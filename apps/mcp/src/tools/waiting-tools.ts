@@ -36,6 +36,8 @@ const SAID: Readonly<Record<ReadyShape["groups"][number]["kind"], string>> = {
   failed: "Something stopped",
   build: "A build failed",
   review: "Your review is asked for",
+  changes: "Changes are asked for on your pull request",
+  approved: "Your pull request is approved",
   approval: "A run waits for your approval",
   key: "Asks for a key",
   transcripts: "Asks to read transcripts",
@@ -230,9 +232,11 @@ function asksYouOf(
 const HELD_WORDS: Readonly<Record<string, string>> = {
   "sign-in": "sign in to Claude in",
   runner: "run githost-runner in",
-  sandbox: "fix Claude Code's sandbox, which can't start in",
   offline: "start",
   stopped: "start",
+  "claude-missing": "install or update Claude Code on",
+  "not-trusted": "run `githost-runner trust` on",
+  "signing-in": "finish signing in to Claude on",
 };
 
 const asksYouLine = (w: AsksYou, name: Naming): string =>
@@ -318,7 +322,9 @@ const askLine = (kind: string, repo: string | null, a: ReadyItem): string =>
   (a.subject.title === "" ? "" : ": " + a.subject.title) +
   (repo === null ? "" : " (" + repo + ")") +
   (a.mention === null
-    ? ""
+    ? a.by === null
+      ? ""
+      : ", by " + a.by
     : "\n  " + (a.mention.author ?? "Someone") + ": " + a.mention.quote) +
   "\n  " +
   a.subject.html_url;
@@ -390,6 +396,7 @@ const waitingForMe: Tool = {
         repo: g.repository?.full_name ?? null,
         page: ask.subject.html_url,
         since: ask.ready_since,
+        by: ask.by,
         mention: ask.mention,
       })),
     );

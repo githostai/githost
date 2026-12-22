@@ -21,6 +21,7 @@ import type * as Ctx from "../inbox-context.ts";
 import { isSubjectType } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
+import * as GoneOps from "../gone/gone-ops.ts";
 import * as InvolvedSql from "../involved/involved-sql.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
@@ -70,6 +71,8 @@ interface AnsweredMessage {
   readonly at: number;
   /** When the page they wrote on was drawn, if it showed them what the agent had sent. */
   readonly shownAt?: number | undefined;
+  /** The one message of the agent's they wrote under, if they were shown that one alone. */
+  readonly answers?: string | undefined;
 }
 
 const answeredPolicy: Queue.TypePolicy = {
@@ -91,6 +94,7 @@ async function tellAsker(
     from: entity.accountId,
     at: message.at,
     shownAt: message.shownAt,
+    answers: message.answers,
   });
 }
 
@@ -101,23 +105,43 @@ function answeredOf(
   if (
     !isInt(body.from) ||
     !isInt(body.at) ||
-    (body.shownAt !== undefined && !isInt(body.shownAt))
+    (body.shownAt !== undefined && !isInt(body.shownAt)) ||
+    (body.answers !== undefined && !isStr(body.answers))
   )
-    return contract("answered takes {from, at, shownAt?}");
-  return { from: body.from, at: body.at, shownAt: body.shownAt };
+    return contract("answered takes {from, at, shownAt?, answers?}");
+  return {
+    from: body.from,
+    at: body.at,
+    shownAt: body.shownAt,
+    answers: body.answers,
+  };
 }
 
 /**
  * `POST /answered`: the owner wrote to `from`, so what it had sent them is read. Only what a session
- * of theirs was handed, or the page they wrote on showed them: answering one question mustn't hide
- * another they never saw.
+ * of theirs was handed, or the page they wrote on showed them, or the one they wrote under: answering
+ * one question mustn't hide another they never saw.
  */
 function answered(
   context: Ctx.Context,
   body: Inbox.AnsweredBody,
   now: number,
 ): void {
-  readKeys(context, ThreadsSql.shownFrom(context.sql, body, READ_PAGE), now);
+  const keys = ThreadsSql.shownFrom(context.sql, body, READ_PAGE);
+  // By its key, so it's found however many unread lines are newer.
+  const under =
+    body.answers === undefined
+      ? undefined
+      : ThreadsSql.unreadFrom(
+          context.sql,
+          SlotsOps.messageKey(body.answers),
+          body.from,
+        );
+  readKeys(
+    context,
+    under === undefined || keys.includes(under) ? keys : [...keys, under],
+    now,
+  );
 }
 
 /** `POST /threads/read`: a page now, and the rest a turn at a time. */
@@ -194,8 +218,14 @@ function deliverIn(
   t: number,
 ): void {
   const sql = context.sql;
+  // A retired agent's Inbox too: it still has what it was told before.
+  if (delivery.stands !== undefined) {
+    GoneOps.apply(context, delivery, delivery.stands, t);
+    return;
+  }
   // A retired agent keeps nothing: what was addressed to it has gone on (heir-ops.ts).
   if (context.entity.retiredAt !== null) return;
+  if (GoneOps.isLate(context, delivery)) return;
   // Muted or not: what's held still follows the text. It isn't remembered as seen: one that comes again
   // changes nothing (its version says), most who get one hold nothing, and an heir's own copy mustn't
   // stop the one that follows a line passed on to it.
@@ -232,7 +262,8 @@ function deliverIn(
     d.repo !== null ||
     d.subject.type === "Session" ||
     d.subject.type === "Message" ||
-    d.subject.type === "TranscriptAsk"
+    d.subject.type === "TranscriptAsk" ||
+    d.subject.type === "OrganizationInvitation"
   ) {
     // Muted: nothing waits, nothing is told, but for what they asked for by name.
     const key = SlotsOps.keyOf(d);
@@ -320,11 +351,14 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
     return contract("repoId must be an id or null");
   if (body.shownAt !== undefined && !isInt(body.shownAt))
     return contract("shownAt must be a time");
+  if (body.answers !== undefined && !isStr(body.answers))
+    return contract("answers must be a message's id");
   return {
     text: body.text,
     repoId: body.repoId,
     ...(body.asks === true ? { asks: true } : {}),
     ...(body.shownAt === undefined ? {} : { shownAt: body.shownAt }),
+    ...(body.answers === undefined ? {} : { answers: body.answers }),
   };
 }
 
@@ -444,6 +478,7 @@ function message(
           personId: sender.id,
           at,
           shownAt: m.shownAt,
+          answers: m.answers,
         },
         { priority: PRIORITY_BACKGROUND, scheduled: at },
       );
@@ -452,9 +487,12 @@ function message(
   // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
   if (SlotsOps.mayWait(context, sender, how.home))
     return { messageId: id, uncertain: true };
-  const waits =
-    sender.id === context.entity.accountId ? undefined : WakeOps.waits(context);
-  return { messageId: id, ...(waits === undefined ? {} : { waits }) };
+  return {
+    messageId: id,
+    ...(sender.id === context.entity.accountId
+      ? {}
+      : WakeOps.waits(context, sender.id)),
+  };
 }
 
 /**

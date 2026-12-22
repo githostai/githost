@@ -28,6 +28,7 @@ import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, type OwnCodespace } from "../../lib/account/codespaces";
 import { formText } from "../../lib/form";
 import { codespacesPath, newCodespacePath, plural, terminalsPath } from "../../lib/format";
+import { NOBODY_HELD, whoWentOn } from "../../lib/held-agents";
 import { flash } from "../../lib/page";
 import { machineUrl } from "../../lib/machine-view";
 import { keyAt, keyLinks } from "../../lib/paging";
@@ -39,13 +40,14 @@ if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(here)}
 // Only a person has codespaces of their own.
 if (me.kind !== "user") return Astro.rewrite("/404");
 /** What a press here does, to one or to several: wake them, or let agents work there, which opens Claude's sign-in where it's needed. */
-const SAID = {
-  start: (what: string, n: number) =>
+const SAID: Record<"start" | "stand-by" | "stand-by-let-go" | "let-go", (what: string, n: number, goes: string) => string> = {
+  start: (what, n) =>
     n === 1 ? `${what} is waking. Its terminal opens here once it's up.` : `${plural(n, "codespace")} are waking. Their terminals open here once they're up.`,
-  "stand-by": (what: string, n: number) => (n === 1 ? `Agents may work in ${what} now.` : `Agents may work in ${plural(n, "codespace")} now.`),
-  "stand-by-let-go": (what: string) => `Agents may work in ${what} now, and those you stopped there go on.`,
-  "let-go": (what: string) => `Agents you stopped in ${what} go on now.`,
-} as const;
+  "stand-by": (what, n) => (n === 1 ? `Agents may work in ${what} now.` : `Agents may work in ${plural(n, "codespace")} now.`),
+  // With the agents, as the press named them: "scout goes on".
+  "stand-by-let-go": (what, _, goes) => `Agents may work in ${what} now, and ${goes}.`,
+  "let-go": (what, _, goes) => `${goes} in ${what}.`,
+};
 /** Which act on a codespace each press is, and whether those its person's Stop cut off go on with it. */
 const ACT = {
   start: { act: "start", letGo: false },
@@ -65,7 +67,7 @@ if (Astro.request.method === "POST") {
   try {
     const done = await actOnOwn(services, ACT[act].act, names, ACT[act].letGo);
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
-    return back({ done: SAID[act](formText(form, "said", "The codespace"), done) });
+    return back({ done: SAID[act](formText(form, "said", "The codespace"), done, formText(form, "goes", "those you stopped there go on")), ...(ACT[act].letGo && first !== "" ? { let: first } : {}) });
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return back({ failed: `${e.message}.` });
@@ -75,6 +77,9 @@ const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
 const page = await ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) });
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
+/** The one whose stopped agents a press here just let go on. Its queue takes a few seconds to hear, and the message above is out of sight on a phone, so its row answers the press. */
+const letIn = note?.kind === "ok" ? Astro.url.searchParams.get("let") : null;
+const wentOn = (c: OwnCodespace): string | undefined => (c.name === letIn && c.state === "Available" ? whoWentOn(note?.text ?? "") : undefined);
 /** Waiting for a sign-in first, then the ones with a terminal to show, then asleep, then failed; by name within each, so working down the page keeps its place. */
 const RANK: Record<OwnCodespace["standing"], number> = {
   sign_in: 0,
@@ -93,6 +98,7 @@ const byName = new Intl.Collator("en", { numeric: true });
 /** One whose access to its repository ended, or that's locked, doesn't open, so it isn't here; the list says why. */
 const shown = page.rows
   .filter((c) => c.accessEnded === null && c.locked === null)
+  .map((c) => (wentOn(c) !== undefined ? { ...c, held: NOBODY_HELD } : c))
   .toSorted((a, b) => RANK[a.standing] - RANK[b.standing] || byName.compare(a.displayName, b.displayName));
 /** Whether there's a terminal to join, or one on its way. */
 const live = (c: OwnCodespace) => c.state === "Available" || c.state === "Starting" || c.state === "Queued";
@@ -177,7 +183,7 @@ const moving = shown.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown
               {tiles.map((c) => (
                 <li class="sheet padded tt-tile" id={c.name}>
                   <div class="tt-head">
-                    <CodespaceAbout c={c} />
+                    <CodespaceAbout c={c} wentOn={wentOn(c)} />
                     <CodespaceActs c={c} here={here} />
                   </div>
                   <div class="tt-term">
@@ -201,7 +207,7 @@ const moving = shown.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown
               <ul class="sheet-rows">
                 {q.rows.map((c) => (
                   <li class="tt-q-row" id={c.name}>
-                    <CodespaceAbout c={c} said />
+                    <CodespaceAbout c={c} said wentOn={wentOn(c)} />
                     <CodespaceActs c={c} here={here} />
                   </li>
                 ))}

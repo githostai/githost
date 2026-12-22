@@ -36,6 +36,7 @@ import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import { isEnded } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Reach from "../tenant/reach/reach.ts";
 
@@ -276,24 +277,75 @@ function turnAt(
   return Math.max(clock, latest + 1);
 }
 
+/** The relations that may usually write in a repository, and so merge there. */
+const WRITERS: ReadonlySet<string> = new Set([
+  "owner",
+  "member",
+  "collaborator",
+]);
+
+/**
+ * What `row`'s author has to do next, now that it `waits`: null while it's somebody else's move, or
+ * nobody has reviewed it. An agent's is null: a review wakes it by itself, and it isn't woken twice.
+ * Whether the author may merge is taken from how they stood as they opened it, not asked for now.
+ */
+function authorsMove(
+  access: Repo.ContextAccess,
+  row: PullsSql.PullRow,
+  waits: Pulls.WaitingOn,
+): Pulls.AuthorsMove | null {
+  if (waits.kind === "nobody" || row.draft !== 0) return null;
+  const issue = mustIssueRow(access, row.number);
+  if (isAgentId(issue.authorId)) return null;
+  if (row.decision === "changes_requested")
+    return waits.kind === "author" ? "changes" : null;
+  return row.decision === "approved" && WRITERS.has(issue.authorRelation)
+    ? "approved"
+    : null;
+}
+
+/** Whose review made `move` the author's: the newest that stands for it (decide's own read). */
+const movedBy = (
+  sql: SqlStorage,
+  row: PullsSql.PullRow,
+  move: Pulls.AuthorsMove,
+): Repo.AccountId | null =>
+  PullsSql.selectStanding(sql, row.number, row.revision).findLast(
+    (r) => r.state === (move === "changes" ? "CHANGES_REQUESTED" : "APPROVED"),
+  )?.authorId ?? null;
+
 /**
  * `row`'s waiting-on as it now stands, for the caller to store, when that isn't what it holds.
  * Everyone asked to review hears whether it's the author's move when that changes, and one just
  * `asked` while it is, so what's ready for them follows (NotifyRecord.recordTurn). So do those whose
  * review the author's answer hands back to them (selectAnswerable), though not when it passes to
- * whoever merges it.
+ * whoever merges it. Its author hears when what they have to do next changes (authorsMove).
  */
 function nextWaiting(
   access: Repo.ContextAccess,
   row: PullsSql.PullRow,
   asked: readonly Repo.AccountId[] = [],
-): Pulls.WaitingOn | undefined {
+): Pulls.StoredWaitingOn | undefined {
   const { context } = access;
   const { number } = row;
-  const next = waitingOn(access, row, {
+  const waits = waitingOn(access, row, {
     requiredChecksFailing:
       PullsChecks.failingRequired(context.sql, row).length > 0,
   });
+  const yours = authorsMove(access, row, waits);
+  const by = yours === null ? null : movedBy(context.sql, row, yours);
+  const next: Pulls.StoredWaitingOn = {
+    ...waits,
+    ...(yours === null ? {} : { yours }),
+    ...(by === null ? {} : { yoursBy: by }),
+  };
+  const before = PullsSql.authorsMoveOf(row.waitingOn);
+  if (yours !== before.move || by !== before.by) {
+    const now = Date.now();
+    ReplicationOps.batched(context, now, (outbox) => {
+      NotifyRecord.recordYours(context, number, yours, by, outbox, now);
+    });
+  }
   const onAuthor = next.kind === "author";
   const turned =
     onAuthor !== (PullsSql.waitingOnOf(row.waitingOn).kind === "author");
@@ -578,6 +630,9 @@ function openProposal(
   const title = IssuesOps.checkTitle(proposal.title);
   const body = IssuesOps.checkBody(proposal.body);
   const here = context.entity.repoId;
+  // Saved work can't be merged into, and its difference would show it: for everyone, as no branch.
+  if (isEnded("refs/heads/" + proposal.base))
+    invalid("base branch " + proposal.base + " doesn't exist");
   return context.storage.transactionSync(() => {
     const base = tipOf(
       context.sql,
@@ -2434,6 +2489,15 @@ function deleteLineComment(
   });
 }
 
+/** Whether `acting` may resolve this pull's threads: resolveThread's rule, asked ahead. */
+const mayResolve = (
+  issue: { readonly authorId: number; readonly locked: number },
+  acting: Issues.Acting | null,
+): boolean =>
+  acting !== null &&
+  (IssuesOps.atLeast(acting, "write") ||
+    (issue.locked === 0 && issue.authorId === acting.actor.accountId));
+
 /** Resolve or unresolve the thread a comment is in: the pull's author or write access. */
 function resolveThread(
   access: Repo.ContextAccess,
@@ -2499,45 +2563,44 @@ function resolveThread(
   });
 }
 
-/** GET /pulls/:n/threads: a page of threads, each with its live comments. */
+/** GET /pulls/:n/threads: a page of threads, each with its live comments (`acting` null signed out). */
 function threads(
   access: Repo.ContextAccess,
+  acting: Issues.Acting | null,
   number: number,
   after: number,
   limit: number,
   order: Pulls.PageOrder = "asc",
-): Repo.Page<Pulls.ReviewThreadVal> {
+): Pulls.ReviewThreadsPage {
   mustPullRow(access, number);
-  return PullsSql.selectThreads(
-    access.context.sql,
-    access.context.entity.repoId,
-    number,
-    after,
-    limit,
-    THREAD_COMMENTS,
-    Pulls.MAX_THREAD_BYTES,
-    order,
-  );
+  return {
+    ...PullsSql.selectThreads(
+      access.context.sql,
+      access.context.entity.repoId,
+      number,
+      after,
+      limit,
+      THREAD_COMMENTS,
+      Pulls.MAX_THREAD_BYTES,
+      order,
+    ),
+    canResolve: mayResolve(mustIssueRow(access, number), acting),
+  };
 }
 
 /** GET /pulls/:n/threads/:id: one thread with its live comments (at most 100), or undefined. */
 function thread(
   access: Repo.ContextAccess,
+  acting: Issues.Acting | null,
   number: number,
   threadId: number,
-): Pulls.ReviewThreadVal | undefined {
-  mustPullRow(access, number);
+): Pulls.ReviewThreadRead | undefined {
   // The page from just before it: the thread itself when it's this pull's and has live comments.
-  const [t] = PullsSql.selectThreads(
-    access.context.sql,
-    access.context.entity.repoId,
-    number,
-    threadId - 1,
-    1,
-    THREAD_COMMENTS,
-    Pulls.MAX_THREAD_BYTES,
-  ).items;
-  return t?.threadId === threadId ? t : undefined;
+  const page = threads(access, acting, number, threadId - 1, 1);
+  const [t] = page.items;
+  return t?.threadId === threadId
+    ? { ...t, canResolve: page.canResolve }
+    : undefined;
 }
 
 /**

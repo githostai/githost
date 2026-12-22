@@ -1,4 +1,4 @@
-// The agents aspect's DO SQL: AgentGrant, one row at an agent's object, by primary key.
+// The agents aspect's DO SQL: AgentStanding, one row at an agent's object, by primary key.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as ChainSince from "@githost/lib/chain-since";
 import { MAX_CLAIMS_CHAIN } from "@githost/lib/claims";
@@ -9,6 +9,7 @@ import migration0018 from "../../migrations/agents/0018-owner-demoted.sql";
 import migration0019 from "../../migrations/agents/0019-no-retell.sql";
 import migration0020 from "../../migrations/agents/0020-walks-kept.sql";
 import migration0021 from "../../migrations/agents/0021-may-start.sql";
+import migration0022 from "../../migrations/agents/0022-standing.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import * as Agents from "./agents.ts";
 
@@ -19,6 +20,7 @@ const agentsMigrations: readonly Migration[] = [
   { aspect: "agents", version: 19, name: "no-retell", sql: migration0019 },
   { aspect: "agents", version: 20, name: "walks-kept", sql: migration0020 },
   { aspect: "agents", version: 21, name: "may-start", sql: migration0021 },
+  { aspect: "agents", version: 22, name: "standing", sql: migration0022 },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
 ];
@@ -112,6 +114,27 @@ function selectOwned(sql: SqlStorage, accountId: number): Owned | undefined {
     )
     .toArray()[0];
   return row === undefined ? undefined : fromOwnedRow(row);
+}
+
+/** What the attempt that made it asked for, or may have, while it's half made; null: not known. */
+const selectAsking = (sql: SqlStorage, accountId: number): string | null =>
+  sql
+    .exec<{ asking: string | null }>(
+      "SELECT asking FROM OwnedAgent WHERE accountId = ?",
+      accountId,
+    )
+    .one().asking;
+
+function setAsking(
+  sql: SqlStorage,
+  accountId: number,
+  asking: string | null,
+): void {
+  sql.exec(
+    "UPDATE OwnedAgent SET asking = ? WHERE accountId = ?",
+    asking,
+    accountId,
+  );
 }
 
 /** Hold a name and an id for an agent whose construction is starting. */
@@ -357,7 +380,7 @@ function selectCreators(
 }
 
 // ---- The owner's tree (docs/contributing/agents.md#the-row-every-list-reads): its order and counts are here; each agent's state is
-// its home Tenant's listing row (account/run, account/spend, account/grant), read by id. 0010's
+// its home Tenant's listing row (account/run, account/spend, account/standing), read by id. 0010's
 // state columns are no longer written or read; a later landing drops them.
 
 /** The tree's columns past the owned ones. */
@@ -500,108 +523,92 @@ function setBlock(sql: SqlStorage, first: number, last: number): void {
     .one();
 }
 
-type GrantRow = {
+/** The current block gives out no more ids: the next agent takes a new one (setBlock). */
+function spendBlock(sql: SqlStorage): void {
+  sql.exec("UPDATE AgentIds SET next = last + 1 WHERE id = 1 AND next <= last");
+}
+
+type StandingRow = {
   version: number;
-  limits: string | null;
+  mayStart: number;
+  models: string | null;
+  effort: string | null;
 };
 
-/** The agent's grant and its version; undefined when the row is missing (not an agent). */
-function selectGrant(
-  sql: SqlStorage,
-  accountId: number,
-): Agents.GrantView | undefined {
-  const row = sql
-    .exec<GrantRow>(
-      "SELECT version, limits FROM AgentGrant WHERE accountId = ?",
-      accountId,
-    )
-    .toArray()[0];
-  if (row === undefined) return undefined;
+const STANDING_COLUMNS = "version, mayStart, models, effort";
+
+/** A stored limit: written from a checked one, so a failure is a damaged row. */
+function fromStandingRow(row: StandingRow): Agents.Standing {
+  const models = Agents.readModels(
+    row.models === null ? null : JSON.parse(row.models),
+  );
+  if (models !== null && "why" in models)
+    throw new Error("AgentStanding: malformed models");
   return {
     version: row.version,
-    grant: row.limits === null ? null : Agents.decodeGrant(row.limits),
+    mayStart: row.mayStart === 1,
+    models,
+    effort: row.effort,
   };
 }
 
-/** Write the agent's grant at `version`, made or replaced. */
-function upsertGrant(
+/** What the agent may do, as its Account keeps it; undefined when the row is missing (not an agent). */
+function selectStanding(
   sql: SqlStorage,
   accountId: number,
-  view: Agents.GrantView,
-): Agents.GrantView {
+): Agents.Standing | undefined {
   const row = sql
-    .exec<GrantRow>(
-      "INSERT INTO AgentGrant (accountId, version, limits) VALUES (?, ?, ?) " +
-        "ON CONFLICT (accountId) DO UPDATE SET version = excluded.version, limits = excluded.limits " +
-        "RETURNING version, limits",
+    .exec<StandingRow>(
+      "SELECT " + STANDING_COLUMNS + " FROM AgentStanding WHERE accountId = ?",
       accountId,
-      view.version,
-      view.grant === null ? null : JSON.stringify(view.grant),
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : fromStandingRow(row);
+}
+
+/** An agent is made, at version 0. */
+function insertStanding(
+  sql: SqlStorage,
+  accountId: number,
+  starts: Agents.Starts,
+): void {
+  sql
+    .exec(
+      "INSERT INTO AgentStanding (accountId, version, mayStart, models, effort) VALUES (?, 0, ?, ?, ?) RETURNING accountId",
+      accountId,
+      starts.mayStart ? 1 : 0,
+      starts.models === null ? null : JSON.stringify(starts.models),
+      starts.effort,
     )
     .one();
-  return {
-    version: row.version,
-    grant: row.limits === null ? null : Agents.decodeGrant(row.limits),
-  };
 }
 
-/**
- * Whether the agent may make and start agents (githost#530); undefined when there's no grant row
- * (not an agent). It applies to this agent alone.
- */
-function selectMayStart(
-  sql: SqlStorage,
-  accountId: number,
-): boolean | undefined {
-  const row = sql
-    .exec<{ readonly mayStart: number }>(
-      "SELECT mayStart FROM AgentGrant WHERE accountId = ?",
+/** Its version goes up to `version`. */
+function setVersion(sql: SqlStorage, accountId: number, version: number): void {
+  sql
+    .exec(
+      "UPDATE AgentStanding SET version = ? WHERE accountId = ? RETURNING accountId",
+      version,
       accountId,
     )
-    .toArray()[0];
-  return row === undefined ? undefined : row.mayStart === 1;
+    .one();
 }
 
-/** Turn the agent's switch on or off; whether it changed. */
-function setMayStart(sql: SqlStorage, accountId: number, on: boolean): boolean {
-  return (
-    sql
-      .exec(
-        "UPDATE AgentGrant SET mayStart = ? WHERE accountId = ? AND mayStart <> ? RETURNING accountId",
-        on ? 1 : 0,
-        accountId,
-        on ? 1 : 0,
-      )
-      .toArray().length > 0
-  );
-}
-
-/** A person's choice of the agent's grant (#105), or undefined: none, or no grant row. */
-function selectChosen(
+/** Whether it may start agents, and on what (githost#236, #530). It applies to this agent alone. */
+function setStarts(
   sql: SqlStorage,
   accountId: number,
-): Agents.Chosen | undefined {
-  const row = sql
-    .exec<{ chosen: string | null }>(
-      "SELECT chosen FROM AgentGrant WHERE accountId = ?",
-      accountId,
-    )
-    .toArray()[0];
-  if (row === undefined || row.chosen === null) return undefined;
-  return Agents.decodeChosen(row.chosen);
-}
-
-/** Record a person's choice of the agent's grant, or clear it (null). */
-function setChosen(
-  sql: SqlStorage,
-  accountId: number,
-  chosen: Agents.Chosen | null,
+  starts: Agents.Starts,
 ): void {
-  sql.exec(
-    "UPDATE AgentGrant SET chosen = ? WHERE accountId = ?",
-    chosen === null ? null : JSON.stringify(chosen),
-    accountId,
-  );
+  sql
+    .exec(
+      "UPDATE AgentStanding SET mayStart = ?, models = ?, effort = ? WHERE accountId = ? RETURNING accountId",
+      starts.mayStart ? 1 : 0,
+      starts.models === null ? null : JSON.stringify(starts.models),
+      starts.effort,
+      accountId,
+    )
+    .one();
 }
 
 /** An agent's place in its tree, at its own object. */
@@ -1133,9 +1140,12 @@ export {
   selectPath,
   pathSegment,
   isBelow,
-  selectGrant,
-  selectMayStart,
-  setMayStart,
+  selectAsking,
+  setAsking,
+  selectStanding,
+  setStarts,
+  setVersion,
+  insertStanding,
   selectLiveByName,
   selectCreatedCount,
   selectLiveCount,
@@ -1143,8 +1153,6 @@ export {
   selectSince,
   selectTree,
   setBlock,
+  spendBlock,
   takeId,
-  upsertGrant,
-  selectChosen,
-  setChosen,
 };

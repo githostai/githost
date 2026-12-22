@@ -29,6 +29,7 @@ const start = {
     runnerOwnerId: ACCOUNTS.person,
     harness: "claude-code",
     place: null,
+    retiredWork: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -50,6 +51,7 @@ const start = {
     remoteControl: false,
     remoteControlUrl: null,
     remoteControlLink: null,
+    asking: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -133,6 +135,7 @@ const sessionById = {
     runnerOwnerId: ACCOUNTS.person,
     harness: "claude-code",
     place: null,
+    retiredWork: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -154,6 +157,7 @@ const sessionById = {
     remoteControl: false,
     remoteControlUrl: null,
     remoteControlLink: null,
+    asking: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -225,19 +229,6 @@ const moved = {
   answer: null,
   match: [],
 } satisfies Fixture<Session.MovedBody, null>;
-
-const retell = {
-  name: "a site administrator has an agent's standing told again (githost#200)",
-  method: "POST",
-  route: "/session/retell",
-  path: "/session/retell",
-  account: "agent",
-  caller: { kind: "service", iss: "api", purpose: "standing", for: "person" },
-  body: {},
-  status: 204,
-  answer: null,
-  match: [],
-} satisfies Fixture<Record<string, never>, null>;
 
 const disk = {
   name: "the session-moved consumer tells of a disk filling",
@@ -367,6 +358,30 @@ const claudeSaved = {
   answer: null,
   match: [],
 } satisfies Fixture<Inbound.ClaudeSavedMessage, null>;
+
+const repoStands = {
+  name: "the session-moved consumer tells an agent a repository was deleted",
+  method: "POST",
+  route: "/session/repo-stands",
+  path: "/session/repo-stands",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "repo/stands",
+    agentId: ACCOUNTS.agent,
+    repo: { id: 900, name: "mona/site" },
+    deleted: true,
+    at: 1,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.RepoStandsMessage, null>;
 
 const removeStranger = {
   name: "a stranger can't remove an agent's folder",
@@ -1065,7 +1080,6 @@ const reach = {
     exhausted: false,
     manage: true,
     sees: true,
-    grant: null,
   },
   match: ["ownerId", "session", "exhausted", "manage", "sees"],
 } satisfies Fixture<null, Session.Reach>;
@@ -1095,7 +1109,6 @@ const reachStranger = {
     exhausted: false,
     manage: false,
     sees: false,
-    grant: null,
   },
   match: ["ownerId", "manage", "sees"],
 } satisfies Fixture<null, Session.Reach>;
@@ -1138,12 +1151,12 @@ const SESSION_FIXTURES = {
   stopStranger,
   liftStop,
   moved,
-  retell,
   disk,
   machine,
   removed,
   back,
   claudeSaved,
+  repoStands,
   removeStranger,
   wakeCheck,
   mod,

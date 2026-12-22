@@ -48,9 +48,13 @@ interface ForksPort {
     caller: Principal | null,
   ): Promise<Forks.Lent | "refused" | "unreadable">;
   /**
-   * Tell base `baseRepoId` that branch `body.ref` here moved (its `forks/synchronized`): how many
-   * of its open pulls it heads, or "gone" once the base isn't live.
+   * Tell fork `forkId` that this repository was deleted, restored or purged: "gone" when there's no such
+   * repository (purged, or not made yet).
    */
+  parentTold(
+    forkId: number,
+    told: Forks.ParentTold,
+  ): Promise<Forks.ParentToldAnswer | "gone">;
   /**
    * Tell `baseRepoId` that a head of its pulls was deleted, or is back: it marks them, ≤ 100 a call.
    * "gone" once the base isn't live.
@@ -59,6 +63,10 @@ interface ForksPort {
     baseRepoId: number,
     told: Forks.HeadGone,
   ): Promise<Forks.HeadGoneAnswer | "gone">;
+  /**
+   * Tell base `baseRepoId` that branch `body.ref` here moved (its `forks/synchronized`): how many
+   * of its open pulls it heads, or "gone" once the base isn't live.
+   */
   synchronized(
     baseRepoId: number,
     body: Forks.Synchronized,

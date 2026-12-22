@@ -5,6 +5,7 @@
 //   node --test plugins/githost/test/transcript.test.ts
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { findLeaks } from "../../../packages/lib/src/leaked.ts";
@@ -31,6 +32,7 @@ import {
   logged,
   PIECE_BYTES,
   Shipper,
+  Unreached,
   shipId,
   maskKnown,
   scrub,
@@ -262,11 +264,14 @@ const say = (text: string, at = NOW): string => line("user", message(text), at);
 /**
  * A transcript file and githost, in memory. `sent` is every text handed to githost, taken or not.
  * `earlier`, true unless said: a yes sends what came before it too, as these tests mostly want; the
- * yes that sends from then on has tests of its own.
+ * yes that sends from then on has tests of its own. `pictured` is every picture handed to githost, taken
+ * or not, by its name's first letters.
  */
 function world(opts: {
   answer: "githost" | "unasked" | "machine";
   earlier?: boolean;
+  /** The yes covers pictures too: true unless said. */
+  pictures?: boolean;
 }) {
   let file = new Uint8Array();
   /** Each githost session's copy, and those closed: RUN's is `held`, and `final` says it's closed. */
@@ -279,7 +284,9 @@ function world(opts: {
   const closed = new Set<string>();
   const held = copyOf(RUN.session);
   const sent: { session: string; text: string }[] = [];
+  const pictured: string[] = [];
   let answer = opts.answer;
+  let pictures = opts.pictures ?? true;
   let yeses = 1;
   const state = {
     get answer(): Heard["transcripts"] {
@@ -289,6 +296,14 @@ function world(opts: {
     set answer(now) {
       if (now === "githost" && answer !== "githost") yeses++;
       answer = now;
+    },
+    get pictures(): boolean {
+      return pictures;
+    },
+    /** One that takes pictures back makes the next another, as a no does. */
+    set pictures(now) {
+      if (pictures && !now) yeses++;
+      pictures = now;
     },
     earlier: opts.earlier ?? true,
     final: false,
@@ -324,8 +339,14 @@ function world(opts: {
         bytes: githostBytes(session),
         final: closed.has(session),
         earlier: state.earlier,
+        pictures: state.pictures,
         yes: mark(),
       };
+    },
+    picture: async (_session, { name }, yes) => {
+      pictured.push(name.slice(0, 6));
+      if (state.answer !== "githost" || !state.pictures) return "not-chosen";
+      return yes === mark() ? undefined : "changed";
     },
     size: async () => file.byteLength,
     read: async (_p, offset, length) => file.slice(offset, offset + length),
@@ -352,9 +373,11 @@ function world(opts: {
   const heard = (): Heard => ({
     transcripts: state.answer,
     earlier: state.earlier,
+    pictures: state.pictures,
     yes: mark(),
   });
   return {
+    pictured,
     dock,
     heard,
     write,
@@ -1247,7 +1270,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.ok(!w.sent.some((c) => c.text.includes("under no")));
     assert.ok(!w.sent.some((c) => c.text.includes("of the yes")));
     assert.deepEqual(notes(w.githost()), [
-      "This conversation began before it was shared. What was said until then was kept on the computer.",
+      "This conversation began earlier. What was said before this was kept on the computer.",
     ]);
   });
 
@@ -1304,7 +1327,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.equal(w.githost(), say("a") + KEPT_BEFORE + say("c"));
     assert.ok(!w.sent.some((c) => c.text.includes("under no")));
     assert.deepEqual(notes(w.githost()), [
-      "What was said here, while it wasn't shared, was kept on the computer.",
+      "What was said here was kept on the computer.",
     ]);
   });
 
@@ -1368,8 +1391,8 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
         say("two"),
     );
     assert.deepEqual(notes(w.githost()), [
-      "This conversation began before it was shared. What was said until then was sent later, and is at the end.",
-      "Sent later: what follows was said earlier, while this conversation wasn't shared.",
+      "This conversation began earlier. What was said before this was sent later, and is at the end.",
+      "Sent later: what follows was said earlier.",
       "That's the end of what was sent later.",
     ]);
     // Once, however often it's asked.
@@ -1442,8 +1465,8 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
       r.kind === "note" && r.kept !== undefined ? [r.text] : [],
     );
     assert.deepEqual(kept, [
-      "This conversation began before it was shared. What was said until then was sent later, and is at the end.",
-      "What was said here, while it wasn't shared, was sent later, and is at the end.",
+      "This conversation began earlier. What was said before this was sent later, and is at the end.",
+      "What was said here was sent later, and is at the end.",
     ]);
   });
 
@@ -1790,6 +1813,161 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     }
   });
 
+  /** A line in which a tool answered with the `n`th of these tests' pictures, as Claude Code writes one. */
+  const looked = (n: number): string =>
+    line("user", {
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t" + String(n),
+            content: [
+              {
+                type: "image",
+                source: { type: "base64", data: picture(n).toString("base64") },
+              },
+            ],
+          },
+        ],
+      },
+    });
+  const picture = (n: number): Buffer =>
+    Buffer.concat([
+      Buffer.from("GIF89a\x20\x03\x58\x02", "latin1"),
+      Buffer.from([n]),
+    ]);
+  const nameOf = (n: number): string =>
+    createHash("sha256").update(picture(n)).digest("hex");
+  /** What's sent of that line, naming its picture or not. */
+  const shown = (n: number, named: boolean): string =>
+    line("user", {
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t" + String(n),
+            is_error: false,
+            content: [
+              named
+                ? {
+                    type: "image",
+                    picture: nameOf(n),
+                    media_type: "image/gif",
+                    bytes: 11,
+                    width: 800,
+                    height: 600,
+                  }
+                : { type: "image" },
+            ],
+          },
+        ],
+      },
+    });
+  const short = (...n: number[]): string[] =>
+    n.map((i) => nameOf(i).slice(0, 6));
+
+  void test("a picture goes before the line that names it, and its name isn't masked as a key (#764)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    w.dock.redact = async (t) => t.replace(/[0-9a-f]{40,}/g, "****");
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(say("look") + looked(1) + looked(1));
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("look") + shown(1, true) + shown(1, true));
+    // The same one again is asked of githost once.
+    assert.deepEqual(w.pictured, short(1));
+  });
+
+  void test("a yes to the words alone sends no picture, nor its name; one that covers pictures sends those looked at from the next prompt on (#764)", async () => {
+    const w = world({ answer: "githost", earlier: false, pictures: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(looked(1));
+    await ship.ship(N1);
+    w.write(looked(2));
+    w.state.pictures = true;
+    // The end of the turn that was under way as they chose: what it looked at stays.
+    await ship.ship(N1);
+    const before = shown(1, false) + shown(2, false);
+    assert.equal(w.githost(), before);
+    assert.deepEqual(w.pictured, []);
+    await ship.hear(N1, true, forever);
+    await asks();
+    w.write(looked(3));
+    await ship.ship(N1);
+    assert.equal(w.githost(), before + shown(3, true));
+    assert.deepEqual(w.pictured, short(3));
+
+    // githost has less than was kept here: the same lines are made again, and it goes on.
+    const sent = w.kept.get("transcript-sent/" + N1);
+    assert.ok(typeof sent === "object" && sent !== null);
+    w.kept.set("transcript-sent/" + N1, { ...sent, local: 0, remote: 0 });
+    w.write(looked(4));
+    await ship.ship(N1);
+    assert.equal(w.githost(), before + shown(3, true) + shown(4, true));
+  });
+
+  void test("pictures taken back and given again, with githost out of reach between: what was looked at meanwhile stays (#764)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(looked(1));
+    await ship.ship(N1);
+    w.state.pictures = false;
+    const out = unreachable(w);
+    await ship.hear(N1, true, forever);
+    await asks();
+    w.write(looked(2));
+    out.back();
+    w.state.pictures = true;
+    await ship.ship(N1);
+    await ship.hear(N1, true, forever);
+    await asks();
+    w.write(looked(3));
+    await ship.ship(N1);
+    assert.equal(w.githost(), shown(1, true) + KEPT_BEFORE + shown(3, true));
+    assert.deepEqual(w.pictured, short(1, 3));
+  });
+
+  void test("taken back between githost's answer and the picture: the words go, without its name (#764)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.dock.picture = async () => "not-chosen";
+    w.write(looked(1) + say("said"));
+    await ship.ship(N1);
+    assert.equal(w.githost(), shown(1, false) + say("said"));
+  });
+
+  void test("a picture that can't be sent never holds the words up for good (#764)", async () => {
+    // Not a tool this session was given when it connected: the words go at once.
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.dock.picture = () =>
+      Promise.reject(
+        new Unreached(
+          'Error: $.mcp.call: no connected MCP tool "append_picture" on a server named "githost"',
+        ),
+      );
+    w.write(looked(1));
+    await ship.ship(N1);
+    assert.equal(w.githost(), shown(1, true));
+    // No answer: both wait for the next try, three times at most.
+    let tries = 0;
+    w.dock.picture = () => {
+      tries++;
+      return Promise.reject(new Unreached("no answer in 30 seconds"));
+    };
+    w.write(looked(2));
+    await ship.ship(N1);
+    await ship.ship(N1);
+    assert.equal(w.githost(), shown(1, true));
+    await ship.ship(N1);
+    assert.equal(w.githost(), shown(1, true) + shown(2, true));
+    assert.equal(tries, 3);
+  });
+
   /** Every ask fails, or every answer to one, until it's `back`: githost can't be reached. */
   const unreachable = (w: ReturnType<typeof world>): { back: () => void } => {
     const append = w.dock.append.bind(w.dock);
@@ -1826,6 +2004,35 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     await ship.ship(N1);
     assert.equal(w.githost(), say("shared") + KEPT_BEFORE + say("after"));
     assert.ok(!w.sent.some((c) => c.text.includes("under no")));
+  });
+
+  void test("githost out of reach is said once in plain words, and again only after something got through", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const logged: string[] = [];
+    w.dock.log = (text) => void logged.push(text);
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    const append = w.dock.append.bind(w.dock);
+    const cut = async (): Promise<void> => {
+      w.dock.append = () =>
+        Promise.reject(
+          new Unreached(
+            'Error: $.mcp.call: no connected MCP tool "append_transcript" on a server named "githost"',
+          ),
+        );
+      w.write(say("cut off"));
+      await ship.ship(N1);
+      await ship.ship(N1);
+    };
+    await cut();
+    const words =
+      "githost: transcript: githost can't be reached, so nothing more of this conversation is sent for now";
+    assert.deepEqual(logged, [words]);
+    w.dock.append = append;
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("cut off"));
+    await cut();
+    assert.deepEqual(logged, [words, words]);
   });
 
   void test("a no and a yes between githost's answer and the text it lets go: the text isn't taken (#657)", async () => {
@@ -2014,6 +2221,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     await ship.begun({ nativeId: "n1", path: PATH, size: 0, at: NOW }, RUN, {
       transcripts: "githost",
       earlier: false,
+      pictures: false,
       yes: undefined,
     });
     await ship.hear(N1, true, forever);
@@ -2057,9 +2265,9 @@ void describe("the plugin's log", () => {
   void test("doesn't say githost twice: Claude Code puts the plugin's name in front", () => {
     assert.equal(
       logged(
-        "githost: transcript kept on this machine until you choose on githost (Ready for you)",
+        "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
       ),
-      "transcript kept on this machine until you choose on githost (Ready for you)",
+      "transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
     );
     assert.equal(logged("githost delivery x: y"), "githost delivery x: y");
   });

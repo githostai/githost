@@ -178,6 +178,112 @@ const foundThere = (at: number): MachineUnpushed => {
   };
 };
 
+describe("who is at work in a codespace", () => {
+  it("is each agent whose live session is there, until it ends or moves", async () => {
+    await world();
+    const [harbor, plan] = [await made("harbor"), await made("plan")];
+    const seen = await inPerson(({ sql }) => {
+      const idOf = (name: string): string =>
+        CodespaceSql.select(sql, name)?.id ?? "";
+      const place = (agentId: number, name: string): void => {
+        RunnerSql.place(sql, {
+          accountId: ACCOUNTS.person,
+          agentId,
+          runnerId: idOf(name),
+          since: 1,
+        });
+      };
+      const now = (): readonly (number | undefined)[] => [
+        CodespaceSql.select(sql, harbor)?.agents,
+        CodespaceSql.select(sql, plan)?.agents,
+      ];
+      const out = [now()];
+      place(901, harbor);
+      place(902, harbor);
+      out.push(now());
+      place(902, plan);
+      out.push(now());
+      RunnerSql.unplace(sql, ACCOUNTS.person, 901);
+      out.push(now());
+      return out;
+    });
+    expect(seen).toEqual([
+      [0, 0],
+      [2, 0],
+      [1, 1],
+      [0, 1],
+    ]);
+    // The list says the same.
+    const list = await get(
+      await principalSeal("person", "session"),
+      "/codespaces",
+    );
+    const rows = field(list.body, "codespaces");
+    const there = (Array.isArray(rows) ? rows : []).find(
+      (c: unknown) => field(c, "name") === plan,
+    ) as unknown;
+    expect(field(there, "agents")).toBe(1);
+  });
+});
+
+describe("how many agents work in a codespace", () => {
+  it("is its runner's last word and any placed since; not known until it has said", async () => {
+    await world();
+    const harbor = await made("harbor");
+    const seen = await inPerson(({ sql }) => {
+      const id = CodespaceSql.select(sql, harbor)?.id ?? "";
+      // Its runner, as it's made with it.
+      RunnerSql.insert(sql, {
+        accountId: ACCOUNTS.person,
+        id,
+        name: harbor,
+        kind: "codespace",
+        capacity: 4,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: 1,
+      });
+      const working = (): number | null | undefined =>
+        CodespaceSql.select(sql, harbor)?.working;
+      const place = (agentId: number, since: number): void => {
+        RunnerSql.place(sql, {
+          accountId: ACCOUNTS.person,
+          agentId,
+          runnerId: id,
+          since,
+        });
+      };
+      const says = (taken: number, at: number): void => {
+        RunnerSql.said(
+          sql,
+          { accountId: ACCOUNTS.person, id },
+          {
+            claudeSignedIn: true,
+            conditions: [],
+            cannotStart: null,
+            capacity: 4,
+            taken,
+            at,
+          },
+        );
+      };
+      place(901, 1);
+      place(902, 1);
+      const out = [working()];
+      // One is asleep there.
+      says(1, 10);
+      out.push(working());
+      place(903, 11);
+      out.push(working());
+      says(0, 12);
+      out.push(working());
+      return out;
+    });
+    expect(seen).toEqual([null, 1, 2, 0]);
+  });
+});
+
 describe("whose a codespace is", () => {
   it("is its person's to read, on a session or a full token", async () => {
     await world();
@@ -363,9 +469,19 @@ describe("whose a codespace is", () => {
           now - day,
           now - day,
         );
-        // What the made-with trigger names of the credential aspect's Token, whose own migrations run first.
+        // What the made-with triggers name of the credential aspect's Token and the connector aspect's
+        // ConnectorGrant, whose own migrations run first.
         sql.exec(
           "CREATE TABLE Token (tokenId TEXT, kind TEXT, revokedAt INTEGER, madeWithId TEXT)",
+        );
+        // And what the count of agents there reads.
+        sql.exec(
+          "CREATE TABLE Account (accountId INTEGER); " +
+            "CREATE TABLE RunnerPlacement (accountId INTEGER, runnerId TEXT, since INTEGER); " +
+            "CREATE TABLE Runner (accountId INTEGER, id TEXT, taken INTEGER, saidAt INTEGER)",
+        );
+        sql.exec(
+          "CREATE TABLE ConnectorGrant (id TEXT, revokedAt INTEGER, madeWithId TEXT)",
         );
         // 0003, and whatever came after it.
         for (const m of CodespaceSql.migrations)
@@ -1011,8 +1127,10 @@ describe("what a codespace says of itself", () => {
             ownerId: ACCOUNTS.person,
             runner: id,
             claudeSignedIn: null,
+            cannotStart: null,
             conditions: ["Low on disk"],
             capacity,
+            taken: 0,
             at,
           }),
         },

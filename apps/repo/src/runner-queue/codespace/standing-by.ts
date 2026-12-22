@@ -12,6 +12,7 @@
 // Claude Code's sandbox can't start, agents run without it, as on a laptop that has none (program#474).
 //
 // Apart from codespace-ops.ts, which imports the boot, since the boot and the jobs read this.
+import type { CannotStart } from "@githost/lib/cannot-start";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
@@ -27,13 +28,28 @@ function heldBy(context: Ctx.Context): readonly RunnerQueue.Wait[] {
   ];
 }
 
+/**
+ * What stops every agent from starting on a computer now, as its githost-runner last said (githost#639); null
+ * for a codespace, whose own reasons hold it (`heldBy`), and an agent's container.
+ */
+const cannotStart = (context: Ctx.Context): CannotStart | null =>
+  context.entity.kind === "local" ? context.entity.cannotStart : null;
+
 /** Whether it's locked: nothing starts there, whoever asks, until its person starts it (1 R). */
 const isLocked = (context: Ctx.Context): boolean =>
   context.entity.kind === "codespace" &&
   CodespaceSql.select(context.sql)?.locked === true;
 
+/**
+ * Whether the machine asked to stop as it was locked hasn't ended yet. Everything that ran there ends with it, so a
+ * start meanwhile neither calls its stop off nor hands it work: it's for the machine after (1 R).
+ */
+const isEnding = (context: Ctx.Context): boolean =>
+  context.entity.kind === "codespace" &&
+  CodespaceSql.select(context.sql)?.ending === true;
+
 const isHeld = (context: Ctx.Context): boolean =>
-  heldBy(context).length > 0 || isLocked(context);
+  heldBy(context).length > 0 || isLocked(context) || isEnding(context);
 
 /** The choice as it stands, as its githostd is told it; undefined for any other runner (1 R). */
 function standing(context: Ctx.Context): RunnerQueue.StandingBy | undefined {
@@ -78,4 +94,13 @@ function press(
   if (next.choice !== now.choice) CodespaceSql.setStanding(context.sql, next);
 }
 
-export { choose, heldBy, isHeld, isLocked, press, standing };
+export {
+  cannotStart,
+  choose,
+  heldBy,
+  isEnding,
+  isHeld,
+  isLocked,
+  press,
+  standing,
+};

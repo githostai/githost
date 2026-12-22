@@ -870,7 +870,7 @@ describe("the engine's claim for a container", () => {
             message: null,
             renews: null,
             resumes: null,
-            place: "codespace",
+            place: "githost",
             metered: true,
             ...(chosen === null ? {} : { chosen }),
             ...(limit === undefined ? {} : { limit }),

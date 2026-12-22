@@ -16,7 +16,7 @@ Put a new reason not to merge there, and nowhere else.
 
 **Whether it merges cleanly is stored,** not worked out when someone looks, or a list could show it for only a few rows. It's null until the engine has answered.
 
-**A merge arranged for later is judged as its person or agent stands then.** Auto-merge and a queue entry merge as whoever asked. If they can't merge any more, or the agent has been stopped, it doesn't happen. Auto-merge is accepted even when the pull request could merge now, unlike on GitHub, so an agent can say "merge this when it may" without asking first.
+**A merge arranged for later is judged as its person or agent stands then.** Auto-merge and a queue entry merge as whoever asked. If they can't merge anymore, or the agent has been stopped, it doesn't happen. Auto-merge is accepted even when the pull request could merge now, unlike on GitHub, so an agent can say "merge this when it may" without asking first.
 
 ## Whose approval counts
 
@@ -95,6 +95,15 @@ An overlap is two open branches changing the same file. githost says so early, b
 - **A check whose list changed runs again those that joined or left it.** That run reads rows only, and stops when its own list is the same, or two pull requests would set each other off for ever.
 
 The same rows say who has open work here, so a change to `AGENTS.md` or `CODEOWNERS` on the default branch is told to those agents once.
+
+## A private repository's forks go with it
+
+GitHub deletes a private repository's private forks with it, and so does githost (`forks-with-parent.ts`), except that they come back when it does. The repository tells its forks four a step (`forks/tell-forks`), and each fork decides for itself.
+
+- **The fork decides by its own row.** The parent's `forks` table has each fork's visibility from when it was made, so every fork is told, and a public one stays.
+- **`fork_parent_told` keeps what was decided as the parent went:** the fork stays, goes with it, or had been deleted by its own people. A fork made private later isn't taken when the parent goes for good.
+- **A fork that went with its parent isn't purged by its own clock.** It waits for its parent's word, because that word may be a restore still on its way as the window ends. The parent's purge keeps its own packs until every fork has heard.
+- **Nobody is recorded as deleting it,** because whoever deletes a repository may restore it, and the parent's owner has no say in the fork.
 
 ## A pull request from a fork
 

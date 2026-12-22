@@ -4,14 +4,15 @@
 //   GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-start-program.ts
 //
 // It goes through what a person meets: nowhere to run yet, the key added, the press, the page a minute later before and
-// after the lead writes, a repository they have already with files of its own, a press that stops partway (its default
-// branch takes no direct commits) and the press after it, and the same form sent twice at once. After each it reads what was really made, through
+// after the lead writes, a repository they have already with files of its own, a repository whose default branch
+// takes changes only by pull request (the start waits for that to be merged, closed and reopened on the way), and the same form sent twice at once. After each it reads what was really made, through
 // the API. It prints what each press cost: web's own subrequests, and every Worker's and object's invocations below it.
 //
+// GITHOSTD=target/debug/githost-runner: the person's own computer too, where Claude Code's sandbox can be stood in for (Linux).
 // WALK_SHOTS=<dir>: pictures of each page at 390, 1024 (just above two columns, at their narrowest) and 1440, light and dark, by the browser at PROGRAM_BROWSER (a DevTools
 // endpoint). WALK_KEEP=1: go on serving afterwards, until it's stopped. SYSTEM_LOG=1 shows the serve's log.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   mkdirSync,
@@ -27,12 +28,15 @@ import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
 import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
 import { servePort } from "../port.ts";
+import { joinComputer, writeRunnerHome } from "../runner/join.ts";
 import { countSubrequests } from "./subrequests.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const PERSON = "ines";
 const SHOTS = process.env.WALK_SHOTS;
+/** A built githost-runner: a start on the person's own computer is walked too (Linux; away.ts). */
+const GITHOSTD = process.env.GITHOSTD;
 const tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "walk-start-"));
 const say = (s: string): void => console.log(s);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -145,6 +149,61 @@ async function presses(): Promise<void> {
   }
 }
 
+/** The person's computer, studio: joined with a code, its githost-runner running at the fake Claude. */
+async function ownComputer(program: string): Promise<{ readonly id: string }> {
+  // Short, for its socket's path.
+  mkdirSync("/tmp/claude", { recursive: true });
+  home = mkdtempSync("/tmp/claude/sp-");
+  mkdirSync(join(home, "claude"), { recursive: true });
+  writeFileSync(join(home, "claude", ".claude.json"), '{"numStartups": 1}');
+  const { id, token, account } = await joinComputer(BASE, {
+    session,
+    name: "studio",
+    capacity: 2,
+  });
+  writeRunnerHome(home, { host: BASE, token, account, capacity: 2 });
+  // githost-runner starts no agent unless Claude Code's sandbox can run; the fake has none, so these stand in.
+  const stand = join(tmp, "stand-ins");
+  mkdirSync(stand, { recursive: true });
+  for (const name of ["bwrap", "socat"])
+    writeFileSync(join(stand, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const env = {
+    ...process.env,
+    CLAUDE_CONFIG_DIR: join(home, "claude"),
+    PATH: `${stand}:${process.env.PATH ?? ""}`,
+    GITHOSTD_BWRAP_PATH: stand,
+  };
+  execFileSync(program, ["trust", "--home", home], { env, stdio: "inherit" });
+  const config = join(home, "config.json");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      ...(JSON.parse(readFileSync(config, "utf8")) as object),
+      claude: join(ROOT, "crates/githostd/tests/fake-claude.ts"),
+      helper: "tcp:127.0.0.1:0",
+      tick_secs: 1,
+      report_secs: 5,
+      min_free_bytes: 0,
+    }),
+  );
+  const folder = join(home, "agents", PERSON, "ferry-lead");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    join(folder, ".fake-claude.json"),
+    JSON.stringify({ sh: ["true"], idleMs: 300_000 }),
+  );
+  computer = spawn(program, ["--home", home], { env, stdio: "ignore" });
+  for (let i = 0; i < 60; i++) {
+    const { body } = await rest("GET", "/api/v3/user/runners", admin);
+    if (get(body, "runners", 0, "online") === true) return { id };
+    await sleep(1000);
+  }
+  throw new Error("the computer never came online");
+}
+
+let home: string | undefined;
+let computer: ChildProcess | undefined;
+let admin = "";
 let session = "";
 interface Page {
   readonly status: number;
@@ -327,6 +386,7 @@ try {
   const claimed = await claimFirstAdminSession(BASE, code, PERSON);
   const { token } = claimed;
   session = claimed.session;
+  admin = token;
   const WORDS =
     "I want a site where people can look up old street names in Lisbon.\n\n@AGENTS.md isn't a file to bring in, and names since 1900 are enough.";
 
@@ -493,21 +553,36 @@ try {
   );
   strictEqual(stopped.status, 303);
   const partway = stopped.to ?? "";
-  const shown = await settled(partway);
-  ok(
-    shown.html.includes("takes changes only by pull request") &&
-      shown.html.includes(">Go on<"),
-    "it says why it stopped, and goes on from there",
-  );
-  await shoot("7-stopped", partway);
-  // The form it came from says the same, with what's made settled.
-  const id = partway.split("/").at(-1) ?? "";
-  const form = await page(`/new/program?proposal=${id}`);
-  ok(form.html.includes("takes changes only by pull request"), "the form too");
-  await shoot("7-stopped-form", `/new/program?proposal=${id}`);
-  await rest("DELETE", `${theirs}/branches/main/protection`, token);
+  // Its files are in a pull request, and nothing starts until somebody merges that (program#493).
+  const until = async (text: string): Promise<string> => {
+    for (let i = 0; i < 40; i++) {
+      const { html } = await page(partway);
+      if (html.includes(text)) return html;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    throw new Error(
+      `never said "${text}": ${said((await page(partway)).html)}`,
+    );
+  };
+  const waits = await until("Your program starts when");
+  const pull = /\/pull\/(\d+)"/.exec(waits)?.[1] ?? "";
+  ok(waits.includes("Approval required"), "it says what the merge needs");
+  await shoot("7-waits", partway);
+  await shoot("7-pull", `/${PERSON}/field-guide/pull/${pull}`);
+  // Closed unmerged, it stops and says who closed it; reopened, it waits again.
+  const patch = (state: string) =>
+    rest("PATCH", `${theirs}/pulls/${pull}`, token, { state });
+  strictEqual((await patch("closed")).status, 200);
+  await until("without being merged");
+  await shoot("7-closed", partway);
+  strictEqual((await patch("open")).status, 200);
   const again = await page(partway, { action: "start" });
   strictEqual(again.status, 303, said(again.html));
+  await until("Your program starts when");
+  await rest("DELETE", `${theirs}/branches/main/protection`, token);
+  const merged = await rest("PUT", `${theirs}/pulls/${pull}/merge`, token, {});
+  strictEqual(merged.status, 200, JSON.stringify(merged.body));
+  // Nothing more is pressed.
   ok((await settled(partway)).html.includes("Tell your lead"), "it went on");
   const kept = (await rest("GET", `${theirs}/contents/AGENTS.md`, token)).body;
   strictEqual(
@@ -516,8 +591,10 @@ try {
     "their AGENTS.md is as it was",
   );
   strictEqual(
-    ((await rest("GET", `${theirs}/issues?state=all`, token)).body as unknown[])
-      .length,
+    // GitHub's list has pull requests in it too, and the start's is one.
+    (
+      (await rest("GET", `${theirs}/issues?state=all`, token)).body as unknown[]
+    ).filter((i) => get(i, "pull_request") === undefined).length,
     1,
     "one issue there",
   );
@@ -589,7 +666,7 @@ try {
   );
 
   // ---- in an organization's repository ----
-  // An organization's own lead gets its role from the organization's Tenant once its grant is heard there, later: the
+  // An organization's own lead gets its role from the organization's Tenant once its making is heard there, later: the
   // press gives it at once (architect's read). What shows it: the lead writes to its repository straight away.
   const ORG = "valley-club";
   const org = await rest("POST", "/api/v3/admin/organizations", token, {
@@ -656,6 +733,59 @@ try {
   strictEqual(wrote.status, 201, JSON.stringify(wrote.body));
   if (orgStart.to !== null) await shoot("11-organization", orgStart.to);
 
+  // ---- on their own computer ----
+  if (GITHOSTD === undefined)
+    say("their own computer: not walked (GITHOSTD names no githost-runner)");
+  else {
+    const { id: studio } = await ownComputer(GITHOSTD);
+    const blank = (await page("/new/program")).html;
+    ok(blank.includes("studio"), "the form offers the computer by name");
+    const mine = await page(
+      "/new/program",
+      filled(blank, {
+        words: "A timetable of the ferries, for whoever has no phone.",
+        name: "ferry-times",
+        lead: "ferry-lead",
+        where: studio,
+      }),
+    );
+    say(
+      `on a computer: ${String(mine.status)} ${mine.to ?? said(mine.html)}, ${String(mine.spent)} subrequests`,
+    );
+    strictEqual(mine.status, 303);
+    ok(
+      (await settled(mine.to ?? "")).html.includes("Tell your lead"),
+      "it's started",
+    );
+    const runs = async () =>
+      get(
+        (
+          await rest(
+            "GET",
+            `/api/v3/users/${encodeURIComponent(`${PERSON}/ferry-lead`)}/sessions`,
+            token,
+          )
+        ).body,
+        "sessions",
+        0,
+      );
+    let ran = await runs();
+    for (let i = 0; i < 60 && get(ran, "state") === "starting"; i++) {
+      await sleep(1000);
+      ran = await runs();
+    }
+    say(
+      `  it's ${String(get(ran, "state"))} on ${String(get(ran, "place"))} ${String(get(ran, "runner"))}`,
+    );
+    strictEqual(get(ran, "place"), "computer", JSON.stringify(ran));
+    strictEqual(get(ran, "runner"), studio, "the one they chose");
+    ok(get(ran, "started_at") !== null && get(ran, "state") !== "failed");
+    if (mine.to !== null) await shoot("12-computer", mine.to);
+    // Its session, on its own page, says which computer it's on.
+    const lead = await page(`/agents/${PERSON}/ferry-lead?tab=sessions`);
+    ok(lead.html.includes("studio"), "its session names the computer");
+  }
+
   // ---- the lead, running ----
   for (let i = 0; i < 60; i++) {
     const p = await page(started);
@@ -673,6 +803,8 @@ try {
   failed = true;
   console.error(e);
 } finally {
+  computer?.kill("SIGKILL");
+  if (home !== undefined) rmSync(home, { recursive: true, force: true });
   serve.kill("SIGTERM");
   await new Promise((r) => setTimeout(r, 3000));
   await idp.close();

@@ -18,8 +18,8 @@ type StreamFact = Ingest.AccountEvent extends infer E
 interface StreamCursor {
   readonly lastSeq: number;
   readonly acked: number;
-  /** The newest grant recorded, whether or not it was acked; null when none has been since it was kept. */
-  readonly grantSeq: number | null;
+  /** The newest standing recorded, whether or not it was acked; null when none has been since it was kept. */
+  readonly standingSeq: number | null;
   /** Which run of the stream this is: 0, or when it was last started over, in ms (start-over-ops.ts). */
   readonly epoch: number;
 }

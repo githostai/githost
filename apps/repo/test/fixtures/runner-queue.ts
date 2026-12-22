@@ -41,6 +41,7 @@ const runnerVal: RunnerQueue.Val = {
   arch: null,
   workflowsRefused: null,
   claudeSignedIn: null,
+  cannotStart: null,
   saidTold: null,
 };
 

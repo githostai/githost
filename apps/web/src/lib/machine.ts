@@ -48,9 +48,14 @@
 //   viewer, on a new `branch` when it's given, and pushes. Answers a JSON object a line: `{said}` as git and its hooks
 //   print, then `{done:{commit,pushed,why}}`, `why` as crates/githostd/src/commit.rs has it. The commit stays when
 //   the push fails. In an agent's machine nothing is pushed (`agents-machine`): it would go out as the agent.
+// - PUT `clear?retired=<owner/name>&looked=<ms>`, in the viewer's own codespace: deletes the folder that retired agent
+//   left there, as it was when githost-runner looked at it (`looked`, its report's). `{bytes}` freed. Nothing goes on
+//   409 `changed` (something in it has changed since: ask again with what's there now), `not-retired` or `busy`, or
+//   404 `no-folder`. On a person's own computer it's 404: they delete those themselves.
 // - `auto=1` on `file` or `ls`: the page asks by itself, on news, so nobody counts as being there.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
-// reached, or will be this month as it's going: the machine stops ten minutes after.
+// reached, or will be this month as it's going: the machine stops ten minutes after. One from a computer of the
+// viewer's own names it: `x-computer-id`, and `x-computer-name` percent-encoded.
 //
 // Refusals come as JSON `{message, type}`: 403 `machine-login-person-only` (it runs on someone's Claude
 // login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 409 `starting` (starting or held: it opens once it runs; `codespace` says which of the person's codespaces holds it, and why), 409 `in-codespace` (it works in a codespace of the viewer's own, which `codespace` names), 404 (no such agent, or not yours to open).
@@ -63,7 +68,7 @@ import { tunnelAccountOf } from "@githost/auth/tunnel-token";
 import { isOwnName } from "@githost/rest/own-codespaces";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
-import type { MachinePort, MachinePorts } from "./machine-view";
+import type { MachinePort, MachinePorts, StoppedApp } from "./machine-view";
 import { appOrigin, appsApart } from "@githost/lib/app-address";
 import type { DirectoryAgent } from "@githost/directory/read";
 import { codespaceName } from "@githost/rest/codespaces";
@@ -86,6 +91,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   search: ["GET"],
   unpushed: ["GET"],
   commit: ["PUT"],
+  clear: ["PUT"],
 };
 
 /** Whether `op` is one of the door's, called with a method it takes. */
@@ -155,8 +161,7 @@ export async function startCodespace(
     throw new HttpError({
       status: 409,
       type: "locked",
-      message:
-        "The token that made this codespace was revoked, so it's stopped until you start it",
+      message: "This codespace stays stopped until you start it from its page",
     });
   throw new HttpError({ status: 404, message: "Not found" });
 }
@@ -216,6 +221,8 @@ async function withAddresses(
   if (!res.ok) return res;
   const door = (await res.json()) as {
     readonly ports: readonly Omit<MachinePort, "address">[];
+    // A githostd from before it said so (a codespace not started since the deploy, a computer not updated).
+    readonly stopped?: readonly StoppedApp[];
     readonly computer?: string;
   };
   const answer: MachinePorts = {
@@ -225,6 +232,7 @@ async function withAddresses(
       since: p.since,
       address: address(p.port),
     })),
+    stopped: door.stopped ?? [],
     codespace,
     computer: door.computer ?? null,
   };
@@ -286,6 +294,61 @@ export async function codespaceCall(
       session,
     );
   });
+}
+
+/** What became of deleting a retired agent's folder: the bytes freed, or githost-runner's word for why it stayed. */
+export type ClearedFolder =
+  | { readonly bytes: number }
+  | {
+      readonly kept:
+        | "changed"
+        | "not-retired"
+        | "busy"
+        | "no-folder"
+        | "failed";
+    };
+
+/**
+ * Delete the folder the retired `agent` left in the viewer's own codespace, as they saw it when it was looked at at
+ * `looked` (ms); anything changed since and it stays (githost#778). Bounds: 1.
+ */
+export async function clearFolder(
+  s: Services,
+  codespace: string,
+  agent: string,
+  looked: number,
+): Promise<ClearedFolder> {
+  const asked = new URL("https://machine/clear");
+  asked.search = new URLSearchParams({
+    retired: agent,
+    looked: String(looked),
+  }).toString();
+  const res = await codespaceCall(
+    s,
+    codespace,
+    "clear",
+    new Request(asked, { method: "PUT" }),
+    null,
+  );
+  const said: unknown = await res.json().catch(() => null);
+  const of = (key: string): unknown =>
+    typeof said === "object" && said !== null
+      ? Reflect.get(said, key)
+      : undefined;
+  if (res.ok) {
+    const bytes = of("bytes");
+    return { bytes: typeof bytes === "number" ? bytes : 0 };
+  }
+  const type = of("type");
+  return {
+    kept:
+      type === "changed" ||
+      type === "not-retired" ||
+      type === "busy" ||
+      type === "no-folder"
+        ? type
+        : "failed",
+  };
 }
 
 /**

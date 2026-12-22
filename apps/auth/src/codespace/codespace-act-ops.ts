@@ -17,11 +17,11 @@ import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
+import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
 import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
-import * as CodespaceMakeOps from "./codespace-make-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as Codespace from "./codespace.ts";
@@ -74,25 +74,50 @@ function askUp(
 /**
  * POST /codespaces/start: up, each that isn't, but one whose person's access to its repository ended, which
  * can't be opened, and one that's locked unless `evenIfLocked`: its person was shown that it is, and said to start it.
- * 403 `machine-limit` for all of them (1 call). `letGo`: what their Stop held there goes on too; otherwise each only
- * comes up.
+ * 403 `over-limit` for all of them (1 call). `letGo`: what their Stop held there goes on too; otherwise each only
+ * comes up. `asBefore`: one that's locked is as it was until then: up only if it was, with their agents
+ * let in only if they were, and what the lock's stop held goes on.
  */
 async function start(
   access: Account.ContextAccess,
   names: readonly string[],
-  how: { readonly letGo: boolean; readonly evenIfLocked: boolean },
+  how: {
+    readonly letGo: boolean;
+    readonly evenIfLocked: boolean;
+    readonly asBefore: boolean;
+  },
 ): Promise<readonly Codespace.Acted[]> {
   const { context, rid } = access;
   CodespaceOps.requirePerson(access);
-  await CodespaceMakeOps.requireMachineTime(context, rid);
+  await MachineLimitOps.requireRoom(context, rid);
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
       const shut = Codespace.shutBy(c);
       if (shut === "access-ended" || (shut === "locked" && !how.evenIfLocked))
         return shut;
-      if (shut === "locked") CodespaceSql.release(context.sql, c.id);
-      askUp(context.sql, c, { letGo: how.letGo }, now);
+      // Until its queue has heard of the stop, a start would take that stop's place.
+      if (
+        shut === "locked" &&
+        CodespaceSql.selectAsk(context.sql, c.id)?.up === false
+      )
+        return shut;
+      if (shut === "locked") {
+        CodespaceOps.requireStillIn(access, now);
+        CodespaceSql.release(context.sql, c.id);
+      }
+      const before = how.asBefore ? c.locked : null;
+      const standing = before?.stood === true ? { standing: true } : {};
+      // It was asleep, so it stays so until something needs it, and what an earlier Stop held stays held.
+      if (before?.wasUp === false)
+        CodespaceActor.ask(context.sql, c.id, standing, now);
+      else
+        askUp(
+          context.sql,
+          c,
+          { letGo: how.letGo || before?.stood === true, ...standing },
+          now,
+        );
       return undefined;
     }),
   );
@@ -147,7 +172,22 @@ function lock(
   now: number,
 ): void {
   const { sql, entity } = context;
-  for (const id of CodespaceSql.lock(sql, entity.accountId, tokenIds, now)) {
+  locked(context, CodespaceSql.lock(sql, entity.accountId, tokenIds, now), now);
+}
+
+/** Its person signs out everywhere: every codespace of theirs is locked (`lock`). In the sign-out's own act. */
+function lockAll(context: Account.Context, now: number): void {
+  locked(context, CodespaceSql.lockAll(context.sql, now), now);
+}
+
+/** Each of `ids`, locked now, stops. In the caller's transaction. */
+function locked(
+  context: Account.Context,
+  ids: readonly string[],
+  now: number,
+): void {
+  const { sql } = context;
+  for (const id of ids) {
     const c = CodespaceSql.selectById(sql, id);
     if (c === undefined) continue;
     if (Codespace.shutBy(c) === "locked") stopLocked(context, c, now);
@@ -330,7 +370,6 @@ function told(context: Account.Context, said: Codespace.Told): void {
             ? null
             : (machineUnpushedOf(said.unpushed) ?? null),
         );
-      CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
     }
     // Said once, so it's kept though a newer word of its state came first.
     if (said.crash !== undefined)
@@ -447,7 +486,7 @@ async function hear(context: Account.Context, id: string): Promise<boolean> {
   if (asked === undefined || c === undefined) return true;
   try {
     if (asked.up !== false || asked.standing !== null)
-      await putOrFail(context, c, asked);
+      await putOrSleep(context, c, asked);
     if (asked.up === false && !(await down(context, c)))
       settle(context, id, asked, stateNow("Shutdown", Date.now()));
   } catch (error) {
@@ -461,8 +500,11 @@ async function hear(context: Account.Context, id: string): Promise<boolean> {
   return true;
 }
 
-/** A start its month's limit refuses fails with the reason; what they pressed stands all the same. */
-async function putOrFail(
+/**
+ * A start its month's limit refuses leaves it asleep: its page asks the limit now for why
+ * (`GET /machines/limit`). What they pressed stands all the same.
+ */
+async function putOrSleep(
   context: Account.Context,
   c: Codespace.Val,
   asked: Codespace.Ask,
@@ -477,7 +519,7 @@ async function putOrFail(
   } catch (error) {
     if (!(error instanceof HttpError && error.type === "over-limit"))
       throw error;
-    settle(context, c.id, asked, stateNow("Failed", Date.now(), error.message));
+    settle(context, c.id, asked, stateNow("Shutdown", Date.now()));
     // The queue took the press before it refused the start, so it isn't pressed twice.
     await put(context, c, { start: false, press: null });
   }
@@ -604,6 +646,7 @@ export {
   expire,
   hear,
   lock,
+  lockAll,
   ownerStop,
   remove,
   stand,

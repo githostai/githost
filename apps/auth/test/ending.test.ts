@@ -2,6 +2,7 @@
 // writes today reads as a plain sentence with a fixed cause and the act beside it, and the
 // runner's text stays as detail.
 
+import { causeRow } from "@githost/lib/causes";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Cause } from "@githost/lib/causes";
@@ -14,6 +15,7 @@ import {
   type EndingFacts,
   endingOf,
   folds,
+  type Place,
   toldOf,
 } from "../src/session/ending.ts";
 
@@ -70,6 +72,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "stopped, not confirmed: session 1 of 2 is still running: claude stop failed",
     "stop-unconfirmed",
     "ended by lead; its machine didn't confirm it",
+    "none",
+  ],
+  [
+    "stopped: its repository was deleted",
+    "repo-deleted",
+    "stopped: its repository was deleted",
     "none",
   ],
   ["renewed", "renewed", "ended for a fresh session by lead", "none"],
@@ -185,6 +193,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
   ],
   ["ended on its machine", "closed", "closed on its computer", "none"],
   ["moved to another window", "moved", "went on in another window", "none"],
+  [
+    "moved: its computer was offline",
+    "moved",
+    "moved, since its computer was offline",
+    "none",
+  ],
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 
@@ -263,6 +277,26 @@ void describe("ending: a session that isn't running", () => {
     assert.equal(e.next, "fund");
   });
 
+  void it("held by its account's limit for the month, waits until the month turns", () => {
+    const now = Date.UTC(2026, 11, 21, 9);
+    for (const [wakeRefused, cause] of [
+      [
+        "failed: githost couldn't run it: ann has used 2,100 minutes of machine time and CI in December",
+        "machine-minutes",
+      ],
+      [
+        "failed: its account's cloud machines reached their limit for the month",
+        "machine-limit",
+      ],
+    ] as const)
+      for (const named of [cause, null]) {
+        const e = endingOf(asleep({ wakeRefused, cause: named }), now);
+        assert.equal(e?.cause, cause);
+        assert.equal(e.until, Date.UTC(2027, 0, 1));
+        assert.equal(e.next, "wait");
+      }
+  });
+
   void it("a refused wake says why, plainly", () => {
     assert.equal(
       endingOf(
@@ -278,7 +312,7 @@ void describe("ending: a session that isn't running", () => {
       asleep({
         wakeRefused:
           "failed: stopped 3 times in a row while it worked, the last time because Claude Code crashed in the middle of its turn",
-        place: "codespace",
+        place: "githost",
       }),
     );
     assert.ok(crashed !== null);
@@ -288,6 +322,19 @@ void describe("ending: a session that isn't running", () => {
       "Claude Code kept crashing in the middle of its turn",
     );
     assert.equal(crashed.next, "restart");
+    // githost away as its turn ended, the third time in a row (githost#777): not a crash, and a message wakes it.
+    const unasked = endingOf(
+      asleep({
+        cause: "goal-unasked",
+        wakeRefused:
+          "failed: githost couldn't be reached as its turn ended, 3 times in a row, so its goal was never asked about: write to it and it goes on",
+      }),
+    );
+    assert.equal(
+      unasked?.why,
+      "couldn't reach githost as its turn ended, several times in a row",
+    );
+    assert.equal(causeRow("goal-unasked").messageWakes, true);
     assert.equal(
       endingOf(
         asleep({
@@ -363,6 +410,7 @@ void describe("ending: one cause over many agents", () => {
       [
         "stopped",
         "stop-unconfirmed",
+        "repo-deleted",
         "retired",
         "revoked",
         "closed",
@@ -374,9 +422,10 @@ void describe("ending: one cause over many agents", () => {
 });
 
 void describe("ending: where it ran", () => {
-  void it("is its codespace, its computer, or its machine where that isn't known", () => {
-    const lost = (place: "codespace" | "computer" | null) =>
+  void it("is its container, its codespace, its computer, or its machine where that isn't known", () => {
+    const lost = (place: Place | null) =>
       endingOf({ ...ended("lost: its runner stopped reporting"), place })?.why;
+    assert.equal(lost("githost"), "lost contact with its container");
     assert.equal(lost("codespace"), "lost contact with its codespace");
     assert.equal(lost("computer"), "lost contact with its computer");
     assert.equal(lost(null), "lost contact with its machine");
@@ -523,6 +572,25 @@ void describe("ending: a failure in a notice, in plain words", () => {
           "has no Claude secret it can use. Choose one for it in Settings › Codespaces, then start it again",
         act: "start",
       },
+    );
+  });
+  void it("says an asleep agent goes on by itself once it has a key Claude takes, and one that never started doesn't", () => {
+    const lacking = (cause: "key-refused" | "no-key", kept: boolean) =>
+      toldOf({ cause, detail: null }, kept).words;
+    assert.equal(
+      lacking("key-refused", true),
+      "stopped: Claude refused its key or sign-in. Save a new one, and it goes on by itself",
+    );
+    assert.equal(
+      lacking("key-refused", false),
+      "couldn't start: Claude refused its key. Save a new one, then start it again",
+    );
+    assert.match(lacking("no-key", true) ?? "", /, and it goes on by itself$/);
+    assert.match(lacking("no-key", false) ?? "", /, then start it again$/);
+    assert.equal(
+      endingOf(asleep({ wakeRefused: "Login expired", cause: "key-refused" }))
+        ?.why,
+      "Claude refused its key or sign-in: save a new one, and it goes on by itself",
     );
   });
   void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {

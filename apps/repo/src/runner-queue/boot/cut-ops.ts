@@ -11,9 +11,12 @@
 //
 // A session whose own work stops its container (it runs out of memory, say) would go round for ever, at
 // its person's expense. So MAX_CUTS in a row leaves it asleep with the reason, as a wake that couldn't
-// start does. A row ends when the session goes to sleep by itself, or has run RAN_WELL_MS.
+// start does. A row ends when the session goes to sleep by itself, or has run RAN_WELL_MS. A codespace's
+// person stopping it isn't its work stopping it, however often they do, so that's no part of a row.
 //
 // The caller's transaction. Synchronous, with no subrequest.
+import { GOAL_UNASKED } from "@githost/lib/causes";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as RunnerQueue from "../runner-queue.ts";
@@ -25,6 +28,21 @@ import * as SessionsSql from "../sessions/sessions-sql.ts";
 const MAX_CUTS = 3;
 /** A session that ran this long before a cut wasn't stopped by starting. */
 const RAN_WELL_MS = 30 * 60_000;
+
+/** This cut counted, as how many in a row it makes: the row as it was where its codespace's person stopped it. */
+function countCut(
+  { sql, entity }: Ctx.Context,
+  s: SessionsSql.SessionRow,
+  /** It's the first of a row: whatever cut it off before is over. */
+  first: boolean,
+): number {
+  const byPerson =
+    entity.kind === "codespace" &&
+    (CodespaceSql.select(sql)?.stoppedAt ?? null) !== null;
+  return byPerson
+    ? s.cuts
+    : SessionsSql.setCuts(sql, s.id, first ? 1 : s.cuts + 1);
+}
 
 /**
  * Put to sleep, for its Account to wake, what was running when the container ended. A session with a
@@ -84,10 +102,10 @@ function stopped(
   const cuts =
     cause === "credential"
       ? 0
-      : SessionsSql.setCuts(
-          sql,
-          s.id,
-          afterTurn || (!lost && now - s.since >= RAN_WELL_MS) ? 1 : s.cuts + 1,
+      : countCut(
+          context,
+          s,
+          afterTurn || (!lost && now - s.since >= RAN_WELL_MS),
         );
   const how = CUT_HOW[cause];
   return {
@@ -98,21 +116,26 @@ function stopped(
       "asleep",
       now,
       cuts < MAX_CUTS
-        ? { cut: how, cause }
+        ? { cut: how, cause: cause === "goal-unasked" ? undefined : cause }
         : {
             cause,
-            why: `failed: stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`,
+            why:
+              "failed: " +
+              // It wasn't stopped, and nothing it did failed: whoever reads it isn't to look for a crash.
+              (cause === "goal-unasked"
+                ? `githost couldn't be reached as its turn ended, ${String(cuts)} times in a row, so its goal was never asked about: write to it and it goes on`
+                : `stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`),
           },
     ),
   };
 }
 
-/** How a session's machine stopped under it, as its runner says it. */
+/** How a session's machine stopped under it, as its runner says it. githostd reads these words too (runner.rs PUT_TO_SLEEP). */
 const MACHINE_STOPPED = "its machine stopped in the middle of its turn";
 /** How Claude Code crashed under it. auth reads these words for the cause (ending.ts). */
 const CRASHED = "Claude Code crashed in the middle of its turn";
 
-/** How a codespace's sign-in ran out under it. */
+/** How a codespace's sign-in ran out under it. githostd reads these words for what to tell the session (runner.rs). */
 const SIGNED_OUT = "nobody was signed in to Claude there any more";
 
 /** Each cut's words, as auth and the woken session read them. */
@@ -120,6 +143,7 @@ const CUT_HOW: Readonly<Record<RunnerQueue.CutCause, string>> = {
   "machine-stopped": MACHINE_STOPPED,
   "harness-failed": CRASHED,
   credential: SIGNED_OUT,
+  "goal-unasked": GOAL_UNASKED,
 };
 
 /** One running session of a container cut off: asleep, saying how for its Account to wake it, unless it's been cut MAX_CUTS in a row. */
@@ -130,11 +154,7 @@ function cut(
   now: number,
 ): RunnerQueue.QueueSession | undefined {
   const { sql } = context;
-  const cuts = SessionsSql.setCuts(
-    sql,
-    s.id,
-    now - s.since >= RAN_WELL_MS ? 1 : s.cuts + 1,
-  );
+  const cuts = countCut(context, s, now - s.since >= RAN_WELL_MS);
   const wakes = JobsSql.selectAgent(sql, s.id) !== undefined && cuts < MAX_CUTS;
   return SessionsOps.moveSession(
     context,

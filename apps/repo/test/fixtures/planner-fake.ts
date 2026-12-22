@@ -28,6 +28,8 @@ interface FakeJob {
   readonly instance?: Plan.Instance;
   /** `runs-on: self-hosted`: what it asks of a computer. */
   readonly computer?: Plan.Computer;
+  /** Where it deploys. */
+  readonly environment?: Pick<Plan.Deploys, "name" | "deployment">;
   readonly permissions?: { readonly [scope: string]: string };
   /** It calls the reusable workflow at this path, passing these of its secrets on: the called name, then its own. */
   readonly uses?: string;
@@ -170,6 +172,7 @@ function start(i: Plan.Start): Plan.Started {
         github: {
           repository: i.event.repo,
           sha: i.event.sha,
+          ref: i.event.ref,
           actor: i.event.actor,
           server_url: i.event.serverUrl ?? "",
           run_id: RUN_ID,
@@ -250,7 +253,15 @@ function step(i: Plan.Step): Plan.Stepped {
         changed = true;
       };
       if (i.cancelled || sibling(j)) end("cancelled");
-      else if (needs.some((q) => q.state !== "done")) continue;
+      else if (unread.has(j.call?.path ?? "")) {
+        jobs[n] = { ...j, state: "done", conclusion: "failure" };
+        out.end.push({
+          key: j.key,
+          conclusion: "failure",
+          error: unread.get(j.call?.path ?? "") ?? "",
+        });
+        changed = true;
+      } else if (needs.some((q) => q.state !== "done")) continue;
       else if (
         def.always !== true &&
         needs.some((q) => result(q) !== "success")
@@ -321,6 +332,15 @@ function step(i: Plan.Step): Plan.Stepped {
           allSecrets: def.allSecrets ?? false,
           ...(def.instance === undefined ? {} : { instance: def.instance }),
           ...(def.computer === undefined ? {} : { computer: def.computer }),
+          ...(def.environment === undefined
+            ? {}
+            : {
+                environment: {
+                  ...def.environment,
+                  secrets: def.secrets ?? [],
+                  allSecrets: def.allSecrets ?? false,
+                },
+              }),
         });
       }
     }
@@ -342,6 +362,8 @@ const fakePlanner = (log: {
   >;
   readonly reads: string[][];
   readonly elsewhereDown: () => boolean;
+  /** What another repository here answers. */
+  readonly lent: PlanPort.Port["lent"];
 }): PlanPort.Port => {
   const answer = <I extends Plan.Start | Plan.Step, T>(
     i: I,
@@ -358,6 +380,7 @@ const fakePlanner = (log: {
   return {
     start: (i) => answer(i, start),
     step: (i) => answer(i, step),
+    lent: log.lent,
     called: ({ uses }) => {
       log.reads.push([...uses]);
       if (log.down() || log.elsewhereDown())
@@ -378,6 +401,7 @@ const fakePlanner = (log: {
 const NO_PLANNER: PlanPort.Port = {
   start: () => Promise.reject(new Error("no planner in this test")),
   step: () => Promise.reject(new Error("no planner in this test")),
+  lent: () => Promise.reject(new Error("no planner in this test")),
   called: () => Promise.reject(new Error("no planner in this test")),
 };
 

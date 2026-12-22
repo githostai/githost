@@ -5,9 +5,10 @@
 // again after the put, since another append may have landed meanwhile; a loser's object goes to the
 // gone list. A reader gets a page: the part holding `from`, read from R2 from there (1).
 //
-// Retention: a transcript goes when its session's record is let go (past KEEP_SESSIONS) or its days
-// pass after its session ends; its parts' keys, and those of parts dropped past MAX_BYTES, are
-// deleted from R2 after GONE_GRACE_MS by the transcript/retention message (one batched delete).
+// Retention: a transcript is kept for good (githost#765), whatever became of its session's row, unless its
+// program set a number of days, counted from its session's end, or a person deletes it. The keys of what
+// goes, and of parts dropped past MAX_BYTES, are deleted from R2 after GONE_GRACE_MS by the
+// transcript/retention message (one batched delete).
 //
 // Merging, on the actor queue: an append that leaves MERGE_AT small parts at a
 // transcript's end marks it due, and queues the one transcript/merge message. A merge folds the
@@ -24,9 +25,10 @@
 // .githost/config), read once as the session starts (session-ops.ts keptDays) and kept with it
 // (begin): a later change is for later sessions, and deletes nothing already kept. Off (0 days),
 // every append is refused as closed, whatever the runner sends.
-import type { R2UploadedPart } from "@cloudflare/workers-types";
+import type { R2ObjectBody, R2UploadedPart } from "@cloudflare/workers-types";
 import * as ChainSince from "@githost/lib/chain-since";
 import { HttpError } from "@githost/lib/http-error";
+import { SNIFF_BYTES, sniffType } from "@githost/lib/image-type";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -42,6 +44,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
 import * as TranscriptChanges from "./transcript-changes.ts";
+import * as PicturesSql from "./transcript-pictures-sql.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
 
 const noSession = (): HttpError =>
@@ -61,7 +64,7 @@ const deleted = (): HttpError =>
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
 
-/** A new session's transcript is kept `days`: 0 none, null the default. In the start's transaction. */
+/** A new session's transcript is kept `days`: 0 none, null for good. In the start's transaction. */
 function begin(
   context: Account.Context,
   session: string,
@@ -129,13 +132,15 @@ function parseCheckBody(body: unknown): Session.TranscriptCheckBody {
 }
 
 /**
- * A session the caller may append to, and on a person's machine whether what was said there before
- * the person's yes may go too, and which yes that is (both undefined for a runner's, which sends all
- * of it).
+ * A session the caller may append to, and on a person's machine what its person's yes covers, and
+ * which yes that is (undefined for a runner's, which sends all of it).
  */
 type Appending = {
   readonly row: Session.Val;
+  /** What was said there before the yes may go too. */
   readonly earlier: boolean | undefined;
+  /** The pictures looked at there may go too. */
+  readonly pictures: boolean | undefined;
   readonly yes: string | undefined;
 };
 
@@ -165,7 +170,7 @@ async function appendersSession(
     row.runnerOwnerId !== claims.owner
   )
     return "no-session";
-  return { row, earlier: undefined, yes: undefined };
+  return { row, earlier: undefined, pictures: undefined, yes: undefined };
 }
 
 /**
@@ -197,12 +202,21 @@ async function machinesSession(
     id: on.machineId,
     name: on.name,
   });
-  if (answer.answer !== "githost") return "not-chosen";
+  if (answer.answer !== "githost") {
+    // What stays there now is their choice, not an old plugin's doing: the page stops asking for an update.
+    MachineSql.setPluginOld(context.sql, ref.accountId, session, false);
+    return "not-chosen";
+  }
   // After the await: the session as it stands now.
   const kept = SessionSql.select(context.sql, ref);
   return kept === undefined
     ? "no-session"
-    : { row: kept, earlier: answer.earlier, yes: answer.yes };
+    : {
+        row: kept,
+        earlier: answer.earlier,
+        pictures: answer.pictures,
+        yes: answer.yes,
+      };
 }
 
 /**
@@ -221,12 +235,11 @@ function goesOn(
   });
   if (t !== undefined && (t.deletedAt !== null || t.finalAt !== null))
     return false;
-  const days =
-    t?.keepDays !== undefined && t.keepDays !== null && t.keepDays > 0
-      ? t.keepDays
-      : Transcript.TRANSCRIPT_DAYS;
+  const days = t?.keepDays ?? 0;
   return (
-    session.endedAt === null || now - session.endedAt < days * Transcript.DAY_MS
+    session.endedAt === null ||
+    days === 0 ||
+    now - session.endedAt < days * Transcript.DAY_MS
   );
 }
 
@@ -293,7 +306,12 @@ async function checkTranscript(
   armIfFull(access.context, t);
   const c = checkAt(appending, t, body.start, body.length, now);
   return "ok" in c && appending.earlier !== undefined
-    ? { ok: true, earlier: appending.earlier, yes: appending.yes }
+    ? {
+        ok: true,
+        earlier: appending.earlier,
+        pictures: appending.pictures,
+        yes: appending.yes,
+      }
     : c;
 }
 
@@ -354,12 +372,18 @@ async function appendTranscript(
   const length = bytes.byteLength;
   // Its text was read before it was sent, and the yes it names stands now, so that yes stood while it
   // was said. Under another, or none, a no may have come between that nobody told the plugin of.
-  if (
-    Machine.onMachine(row.runner) &&
-    length > 0 &&
-    (appending.yes === undefined || params.get("yes") !== appending.yes)
-  )
-    return { refused: "changed" };
+  if (Machine.onMachine(row.runner) && length > 0) {
+    const named = params.get("yes");
+    // Every plugin that knows of yeses names one: text without it is from an older one.
+    MachineSql.setPluginOld(
+      context.sql,
+      row.accountId,
+      session,
+      named === null,
+    );
+    if (appending.yes === undefined || named !== appending.yes)
+      return { refused: "changed" };
+  }
   const before = transcriptOf(context, session);
   armIfFull(context, before);
   const first = checkAt(appending, before, start, length, now);
@@ -439,6 +463,18 @@ async function appendTranscript(
   });
 }
 
+/** Whose computer the session ran on, a past one's too; undefined for a runner's. */
+function askedOf(
+  context: Account.Context,
+  session: string,
+): number | undefined {
+  const { accountId } = context.entity;
+  return (
+    MachineSql.selectSessionMachine(context.sql, accountId, session)?.askedId ??
+    SessionSql.selectPastAsked(context.sql, { accountId, id: session })
+  );
+}
+
 /**
  * Who may read its transcripts: the agent itself, its person owner, or its chain (still a member,
  * 1), and no one else: not a site administrator, not an organization's owner outside the
@@ -450,7 +486,7 @@ async function appendTranscript(
  * none. One that goes on with a conversation from before counts as from before: its transcript may
  * hold what was said then, or a summary of it.
  * The one exception is the person asked about this session's computer (its SessionMachine row's
- * askedId), with a full credential, for an organization's agent only and while they're still a member
+ * askedId, or its SessionPast's), with a full credential, for an organization's agent only and while they're still a member
  * of it (1): they read this session only, whatever the adoption (it came off their own computer). A
  * person's agent has no such exception: its owner is the one asked, and nobody else reads it by that.
  */
@@ -472,8 +508,7 @@ async function requireReader(
     !own &&
     orgOwned &&
     principal.kind === "user" &&
-    MachineSql.selectSessionMachine(context.sql, accountId, session)
-      ?.askedId === principal.id
+    askedOf(context, session) === principal.id
   ) {
     const { member } = await AccountOps.orgStandingOf(
       access,
@@ -523,6 +558,18 @@ async function deleteTranscript(
   });
 }
 
+/** What goes beside a conversation is taken while the conversation is kept, until a day after its session ended. */
+function stillTaken(
+  t: Transcript.Val,
+  endedAt: number | null,
+  now: number,
+): boolean {
+  return (
+    t.keepDays !== 0 &&
+    (endedAt === null || now - endedAt <= Transcript.OPEN_AFTER_END_MS)
+  );
+}
+
 /**
  * PUT /transcripts/:session/changes: what the session's agent has changed and not pushed, from whoever
  * may append its transcript, replaced whole. Refused as an append is where the conversation isn't kept,
@@ -542,11 +589,7 @@ async function putChanges(
   const t = transcriptOf(context, session);
   if (t.deletedAt !== null) return { refused: "deleted" };
   const { endedAt } = appending.row;
-  if (
-    t.keepDays === 0 ||
-    (endedAt !== null && now - endedAt > Transcript.OPEN_AFTER_END_MS)
-  )
-    return { refused: "closed" };
+  if (!stillTaken(t, endedAt, now)) return { refused: "closed" };
   context.storage.transactionSync(() => {
     TranscriptSql.putChanges(
       context.sql,
@@ -554,8 +597,6 @@ async function putChanges(
       JSON.stringify(clones),
       now,
     );
-    // It may have made the row of a session that has ended, which goes when its days pass.
-    if (endedAt !== null) scheduleAfterChange(context);
   });
   return { at: now };
 }
@@ -574,6 +615,114 @@ async function readChanges(
   // Written by putChanges alone, from what parseChanges let through.
   const clones: unknown = JSON.parse(held.changes);
   return { at: held.at, clones: TranscriptChanges.parseChanges({ clones }) };
+}
+
+const lowerHex = (bytes: ArrayBuffer): string =>
+  Array.from(new Uint8Array(bytes), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+
+/**
+ * PUT /transcripts/:session/pictures/:sha256: a picture the agent looked at (githost/githost#764), from
+ * its session's runner, before the line that names it. The same one again changes only when it was last
+ * looked at. Past MAX_PICTURES the agent's oldest goes. A session on a person's own computer sends its
+ * own, only while its person's yes covers pictures, and naming that yes.
+ */
+async function putPicture(
+  access: Account.ContextAccess,
+  session: string,
+  sha256: string,
+  bytes: ArrayBuffer,
+  yes: string | undefined,
+  now: number,
+): Promise<Session.PictureTaken> {
+  const appending = await appendersSession(access, session);
+  if (typeof appending === "string") return { refused: appending };
+  const { row } = appending;
+  if (Machine.onMachine(row.runner)) {
+    if (appending.pictures !== true) return { refused: "not-chosen" };
+    // Sent under a yes they've since taken back, pictures included (githost/githost#657).
+    if (yes === undefined || yes !== appending.yes)
+      return { refused: "changed" };
+  }
+  const { context } = access;
+  const type = sniffType(
+    new Uint8Array(bytes, 0, Math.min(bytes.byteLength, SNIFF_BYTES)),
+  );
+  if (type === undefined) return { refused: "not-a-picture" };
+  if (lowerHex(await crypto.subtle.digest("SHA-256", bytes)) !== sha256)
+    throw new HttpError({
+      status: 422,
+      type: "changed",
+      message: "The bytes aren't the ones the address names",
+    });
+  const ref = { accountId: context.entity.accountId, session };
+  const refusal = (): Session.PictureTaken | undefined => {
+    const t = transcriptOf(context, session);
+    if (t.deletedAt !== null) return { refused: "deleted" };
+    return stillTaken(t, row.endedAt, now) ? undefined : { refused: "closed" };
+  };
+  const refused = refusal();
+  if (refused !== undefined) return refused;
+  if (PicturesSql.seeAgain(context.sql, ref, sha256, now))
+    return { kept: true };
+  const objectKey = Transcript.pictureKey(ref, sha256, crypto.randomUUID());
+  await context.env.transcripts.put(objectKey, bytes, {
+    httpMetadata: { contentType: type },
+  });
+  // After the put: what the record holds now decides.
+  return context.storage.transactionSync((): Session.PictureTaken => {
+    const after = now + Transcript.GONE_GRACE_MS;
+    const since = refusal();
+    if (
+      since !== undefined ||
+      PicturesSql.seeAgain(context.sql, ref, sha256, now)
+    ) {
+      PicturesSql.letGo(context.sql, ref.accountId, objectKey, after);
+      scheduleGone(context);
+      return since ?? { kept: true };
+    }
+    PicturesSql.insert(
+      context.sql,
+      ref,
+      sha256,
+      { objectKey, type, bytes: bytes.byteLength },
+      now,
+      Transcript.MAX_PICTURES,
+      after,
+    );
+    // It may have made the row of a session that has ended, which goes when its days pass.
+    if (row.endedAt === null) scheduleGone(context);
+    else scheduleAfterChange(context);
+    return { kept: true };
+  });
+}
+
+/** GET /transcripts/:session/pictures/:sha256: one of them, to whoever may read the transcript. */
+async function readPicture(
+  access: Account.ContextAccess,
+  session: string,
+  sha256: string,
+): Promise<{
+  readonly picture: PicturesSql.Picture;
+  readonly body: R2ObjectBody["body"];
+}> {
+  await requireReader(access, session);
+  const { context } = access;
+  if (transcriptOf(context, session).deletedAt !== null) throw deleted();
+  const ref = { accountId: context.entity.accountId, session };
+  const picture = PicturesSql.select(context.sql, ref, sha256);
+  const object =
+    picture === undefined
+      ? null
+      : await context.env.transcripts.get(picture.objectKey);
+  if (picture === undefined || object === null)
+    throw new HttpError({
+      status: 404,
+      type: "no-picture",
+      message: "That picture isn't kept",
+    });
+  return { picture, body: object.body };
 }
 
 /**
@@ -597,8 +746,14 @@ async function readTranscript(
     t.keptFrom,
   );
   const final = t.finalAt !== null;
+  const pluginOld = MachineSql.selectPluginOld(
+    context.sql,
+    ref.accountId,
+    session,
+  );
   const part = TranscriptSql.selectPartAt(context.sql, ref, from);
-  if (part === undefined) return { from, text: "", next: null, final };
+  if (part === undefined)
+    return { from, text: "", next: null, final, pluginOld };
   const at = Math.max(from, part.start);
   // At most `limit` bytes (default and most: PAGE_BYTES), never the whole of a large part.
   const limit = Math.min(
@@ -634,15 +789,20 @@ async function readTranscript(
   const newline = broken ? bytes.subarray(0, kept).indexOf(NEWLINE) : -1;
   const skip = !broken ? 0 : newline === -1 ? kept : newline + 1;
   const text = new TextDecoder().decode(bytes.subarray(skip, kept));
-  return { from: at + skip, text, next: end < t.bytes ? end : null, final };
+  return {
+    from: at + skip,
+    text,
+    next: end < t.bytes ? end : null,
+    final,
+    pluginOld,
+  };
 }
 
 // ---- Retention
 
 /**
  * Have the retention pass run when it's next due (not before `notBefore`), for a change to when a
- * transcript goes or to the gone list. It reads every transcript kept. Call it in the transaction of
- * the change.
+ * transcript goes or to the gone list. Call it in the transaction of the change.
  */
 function scheduleAfterChange(context: Account.Context, notBefore = 0): void {
   const { sql } = context;
@@ -656,9 +816,36 @@ function scheduleAfterChange(context: Account.Context, notBefore = 0): void {
 }
 
 /**
- * The same for a change to the gone list alone, which moves no transcript's own time: the transcripts
- * kept aren't read. The pass finds both when it runs.
+ * The session ended at `endedAt`, so its transcript goes its days after, if its program set any. In the
+ * transaction of the end.
  */
+function sessionEnded(
+  context: Account.Context,
+  session: string,
+  endedAt: number,
+): void {
+  const ref = { accountId: context.entity.accountId, session };
+  if (TranscriptSql.setEnded(context.sql, ref, endedAt))
+    scheduleAfterChange(context);
+}
+
+/** An ended session goes on again, and its transcript isn't due to go while it does. */
+function sessionReopened(context: Account.Context, session: string): void {
+  const ref = { accountId: context.entity.accountId, session };
+  TranscriptSql.setEnded(context.sql, ref, null);
+}
+
+/** A start that never reached its runner: the row that said how long to keep its transcript goes. */
+function forgetUnstarted(context: Account.Context, session: string): void {
+  TranscriptSql.dropTranscript(
+    context.sql,
+    { accountId: context.entity.accountId, session },
+    Date.now() + Transcript.GONE_GRACE_MS,
+    Transcript.MOVE_PER_PASS,
+  );
+}
+
+/** The same for a change to the gone list alone, which moves no transcript's own time. */
 function scheduleGone(context: Account.Context): void {
   const dueAt = TranscriptSql.nextGone(context.sql, context.entity.accountId);
   if (dueAt !== null) schedulePass(context, dueAt);
@@ -1181,6 +1368,11 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 }
 
 export {
+  sessionEnded,
+  sessionReopened,
+  forgetUnstarted,
+  putPicture,
+  readPicture,
   putChanges,
   readChanges,
   appendTranscript,

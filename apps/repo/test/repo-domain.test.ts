@@ -16,6 +16,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Pitr from "../src/repo/pitr.ts";
+import * as PitrOps from "../src/repo/pitr-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -132,13 +133,13 @@ function fakes(
             paths: [],
             countsAs: null,
             cappedBy: null,
-            grantVersion: null,
-            grant: null,
+            version: null,
+            ended: false,
             stopped: null,
             teams: [],
           };
         },
-        grant: () => Promise.reject(new Error("no grant reads here")),
+        standing: () => Promise.reject(new Error("no standing reads here")),
         reserve: async (_t, r) => {
           calls.push(`reserve ${String(r.repoId)}`);
           return tenant.full
@@ -189,6 +190,7 @@ function fakes(
           states: b.agents.map(() => "could" as const),
         }),
         expandTeams: async () => ({ members: [], next: null }),
+        teamMembers: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async (_t, id) => tenant.owners.has(id),
         issueTypes: async () => [],
@@ -240,7 +242,12 @@ function fakes(
       },
       directory: {
         kin: () =>
-          Promise.resolve({ ids: new Map(), movedFrom: [], parentOwners: [] }),
+          Promise.resolve({
+            ids: new Map(),
+            repos: [],
+            movedFrom: [],
+            parentOwners: [],
+          }),
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async (repoId) => {
@@ -1945,7 +1952,28 @@ describe("Repo shell", () => {
         )
         .one(),
     );
-  const was = { epoch: 0, version: 40 };
+  const was = { epoch: 0, version: 40, counters: {} };
+  /** The last number its audit log gave, and those of the entries that say it was restored. */
+  const numbered = (
+    stub: DurableObjectStub<RepoDomain>,
+  ): Promise<readonly [number, readonly number[]]> =>
+    runInDurableObject(
+      stub,
+      (_i: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+        [
+          sql
+            .exec<{ seq: number }>(
+              "SELECT seq FROM sqlite_sequence WHERE name = 'audit_log'",
+            )
+            .one().seq,
+          sql
+            .exec<{ seq: number }>(
+              "SELECT seq FROM audit_log WHERE json_extract(entry, '$.from.why') = 'restored'",
+            )
+            .toArray()
+            .map((r) => r.seq),
+        ] as const,
+    );
   const queued = (
     stub: DurableObjectStub<RepoDomain>,
     type: string,
@@ -2040,6 +2068,11 @@ describe("Repo shell", () => {
       const left = then === "public" && now !== "public";
       expect(await queued(stub, "issues/deps-private")).toBe(left ? 1 : 0);
       const after = await standing(stub);
+      // What the audit log says from here on is numbered above all its owner's Tenant has of it.
+      const [next, restored] = await numbered(stub);
+      expect(next).toBeGreaterThanOrEqual(at);
+      expect(restored.length > 0).toBe(then !== now);
+      for (const seq of restored) expect(seq).toBeGreaterThan(at);
       const visibility = now;
       expect(after).toMatchObject({ name: "web-now", visibility });
       // Past every version it had, which its wiki and whoever kept an answer go by.
@@ -2060,6 +2093,115 @@ describe("Repo shell", () => {
       expect([f.sent.length, await standing(stub)]).toEqual([told, after]);
     },
   );
+
+  /** Its counters, by table; and, with `to`, as a recovery puts them back. */
+  const counters = (
+    stub: DurableObjectStub<RepoDomain>,
+    to?: Readonly<Record<string, number>>,
+  ): Promise<Record<string, number>> =>
+    runInDurableObject(
+      stub,
+      (_i: RepoDomain, { storage: { sql } }: DurableObjectState) => {
+        if (to !== undefined) {
+          sql.exec("DELETE FROM issue_numbers");
+          sql.exec("DELETE FROM sqlite_sequence");
+          for (const [name, seq] of Object.entries(to))
+            sql.exec(
+              "INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)",
+              name,
+              seq,
+            );
+        }
+        return Object.fromEntries(
+          sql
+            .exec<{ name: string; seq: number }>(
+              "SELECT name, seq FROM sqlite_sequence",
+            )
+            .toArray()
+            .map((r) => [r.name, r.seq]),
+        );
+      },
+    );
+  /** Give the next issue number. */
+  const give = (
+    stub: DurableObjectStub<RepoDomain>,
+  ): Promise<readonly number[]> =>
+    runInDurableObject(
+      stub,
+      (_i: RepoDomain, { storage: { sql } }: DurableObjectState) => [
+        sql
+          .exec<{ n: number }>(
+            "INSERT INTO issue_numbers (kind, at) VALUES ('issue', 1) RETURNING number AS n",
+          )
+          .one().n,
+      ],
+    );
+
+  it("gives no number twice after a recovery, nor after that recovery is undone", async () => {
+    const { stub } = await repo("public", fakes());
+    await drain(stub);
+    const then = await counters(stub);
+    const given = [...(await give(stub)), ...(await give(stub))];
+    /** What it is, as POST /pitr says just before a recovery. */
+    const standingNow = (): Promise<Pitr.Was | null> =>
+      runInDurableObject(
+        stub,
+        (_i: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+          PitrOps.standing(sql),
+      );
+    const before = await counters(stub);
+    let at = Date.now();
+    const end = async (was: Pitr.Was | null): Promise<void> => {
+      // Later than the epoch of the one before.
+      at += 60_000;
+      expect(
+        await endPitr(stub, { at, ownerId: OWNER, name: "web", was }),
+      ).toEqual({
+        status: 200,
+        body: { keptNarrower: false },
+      });
+    };
+    // Recovered to before both, then written to.
+    let was = await standingNow();
+    await counters(stub, then);
+    await end(was);
+    given.push(...(await give(stub)));
+    const recovered = await counters(stub);
+    // Undone: as it was before the recovery, and written to again.
+    was = await standingNow();
+    await counters(stub, before);
+    await end(was);
+    given.push(...(await give(stub)));
+    expect(given).toEqual([...new Set(given)]);
+    // People see these, so the gap is small.
+    expect(given).toEqual([1, 2, 13, 24]);
+    // The rest are past what they had too, in the undone one as well.
+    const last = await counters(stub);
+    for (const [name, seq] of Object.entries(recovered))
+      if (name !== "ref_log" && name !== "pack_roots_changed")
+        expect([name, last[name] ?? 0]).toEqual([
+          name,
+          expect.toSatisfy((n: number) => n > seq),
+        ]);
+  });
+
+  it("leaves only the numbers people read where nobody can say how far they had got", async () => {
+    const { stub } = await repo("public", fakes());
+    await drain(stub);
+    await give(stub);
+    const before = await counters(stub);
+    const at = Date.now();
+    expect(
+      await endPitr(stub, { at, ownerId: OWNER, name: "web", was: null }),
+    ).toMatchObject({ status: 200 });
+    const after = await counters(stub);
+    expect(after["issue_numbers"]).toBe(1);
+    expect(after["ref_log"]).toBe(before["ref_log"]);
+    expect(after["repo_events"]).toBeGreaterThanOrEqual(at);
+    expect(after["issue_comments"]).toBeGreaterThanOrEqual(1_000_000);
+    // GraphQL's Int.
+    expect(after["issue_comments"]).toBeLessThan(2 ** 31);
+  });
 
   it("starts its streams over where its owner's Tenant has taken more than it ever sent", async () => {
     const f = fakes();
@@ -2228,14 +2370,20 @@ describe("the record of who changed whether a repository can be reached", () => 
         AuditSql.act(
           state.storage,
           { actor: Audit.NOBODY, now: 1, homes: [] },
-          () =>
+          () => {
             q.exec(
               "INSERT INTO ci_secrets (name, value, created_at, updated_at) VALUES ('DEPLOY', 'sealed', 1, 1)",
-            ),
+            );
+            q.exec(
+              "INSERT INTO ci_environment_secrets (environment_id, environment, name, value, created_at, updated_at) " +
+                "VALUES (1, 'production', 'DEPLOY', 'sealed', 1, 1)",
+            );
+          },
         );
         q.exec(
           "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
         );
+        q.exec("INSERT INTO ci_lends (id, allowed) VALUES (1, 1)");
         q.exec("INSERT INTO auto_add_projects (project_id) VALUES (7)");
         q.exec(
           "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, " +
@@ -2249,7 +2397,7 @@ describe("the record of who changed whether a repository can be reached", () => 
     expect((await left(66)).status).toBe(403);
     expect(await (await left(OWNER)).json()).toEqual({
       hooks: 1,
-      secrets: 1,
+      secrets: 2,
       variables: 1,
       bypassRules: 1,
     });
@@ -2281,6 +2429,9 @@ describe("the record of who changed whether a repository can be reached", () => 
         adding: q
           .exec<{ n: number }>("SELECT count(*) AS n FROM auto_add_projects")
           .one().n,
+        // Whether the owner's other repositories may call its workflows (ci-lend-ops.ts).
+        lends: q.exec<{ allowed: number }>("SELECT allowed FROM ci_lends").one()
+          .allowed,
         // Whom it moved from, for good: a workflow here may still name them (ci-called-ops.ts).
         past: q
           .exec<{ id: number }>("SELECT owner_id AS id FROM repo_past_owners")
@@ -2292,6 +2443,7 @@ describe("the record of who changed whether a repository can be reached", () => 
       secrets: 0,
       variables: 0,
       adding: 0,
+      lends: 0,
       past: [{ id: OWNER }],
     });
   });
@@ -2578,6 +2730,13 @@ describe("point-in-time recovery (S(api, admin))", () => {
     expect((await pitr(await as(OWNER), { at: Date.now() })).status).toBe(401);
     for (const bad of [{}, { at: "yesterday" }, { bookmark: "" }, []])
       expect([bad, (await pitr(admin, bad)).status]).toEqual([bad, 400]);
+    // Its making is still on its way to its owner's audit log, and going back would lose it.
+    const early = await pitr(admin, { at: Date.now() - 60_000 });
+    expect([early.status, await early.json()]).toEqual([
+      503,
+      expect.objectContaining({ type: "pitr-waiting" }),
+    ]);
+    await drain(stub);
     // workerd keeps no history: the moment is refused with the storage's reason, not a 500.
     for (const to of [{ at: Date.now() - 60_000 }, { bookmark: "nonsense" }]) {
       const refused = await pitr(admin, to);
@@ -2648,10 +2807,10 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
         ...f.ports,
         tenant: {
           ...f.ports.tenant,
-          grant: async (_homeId, accountId) => ({
+          standing: async (_homeId, accountId) => ({
             accountId,
             version: 0,
-            grant: null,
+            ended: false,
             stopped: null,
             stoppedBy: null,
             resumedAt: null,

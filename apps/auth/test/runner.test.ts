@@ -14,6 +14,8 @@ function load(
   seenAgo: number | null,
   capacity: number,
   live: number,
+  /** All its agents, asleep ones included. */
+  placed = live,
 ): Runner.Load {
   return {
     runner: {
@@ -33,9 +35,11 @@ function load(
       madeWith: null,
       endsAt: null,
       claudeSignedIn: null,
+      cannotStart: null,
       conditions: [],
     },
     live,
+    placed,
   };
 }
 
@@ -59,6 +63,7 @@ void describe("choose", () => {
       seenAt: NOW - 5000,
       online: true,
       container: null,
+      cannotStart: null,
     });
   });
 
@@ -97,7 +102,16 @@ void describe("choose", () => {
       seenAt: null,
       online: false,
       container: null,
+      cannotStart: null,
     });
+  });
+
+  void it("takes the one with fewer agents asleep there, of two with the same room", () => {
+    const loads = [load("a", 1000, 4, 1, 4), load("b", 5000, 4, 1)];
+    assert.equal(idOf(Runner.choose(loads, NOW)), "b");
+    // But those asleep take no room, so more of it goes first.
+    const roomier = [load("a", 1000, 4, 0, 4), load("b", 5000, 4, 1)];
+    assert.equal(idOf(Runner.choose(roomier, NOW)), "a");
   });
 
   void it("breaks a tie by the lower id, whatever the order given", () => {
@@ -134,6 +148,7 @@ const row: Runner.Row = {
   madeWith: null,
   endsAt: null,
   claudeSignedIn: null,
+  cannotStart: null,
   conditions: null,
 };
 
@@ -160,6 +175,7 @@ void describe("fromRow and viewOf", () => {
       revokedBy: null,
       endsAt: null,
       claudeSignedIn: null,
+      cannotStart: null,
       conditions: [],
     });
   });
@@ -232,5 +248,32 @@ void describe("the runner credential", () => {
 
   void it("names nothing with a login where its version and id go", () => {
     assert.equal(Credential.parse("ghn_" + "A".repeat(43) + "mona"), undefined);
+  });
+});
+
+void describe("where an agent last ran, between objects", () => {
+  void it("is read from what this release sends", () => {
+    for (const onGithost of [true, false, null])
+      assert.deepEqual(Runner.ranFrom(Runner.sentRan("r1", onGithost)), {
+        runner: "r1",
+        onGithost,
+      });
+  });
+
+  void it("is read from what release 49 sends, whose codespace was githost's own container", () => {
+    const from49 = (place: string | null) =>
+      Runner.ranFrom({ runner: "r1", place })?.onGithost;
+    assert.equal(from49("codespace"), true);
+    assert.equal(from49("computer"), false);
+    assert.equal(from49(null), null);
+  });
+
+  void it("sends what release 49 takes: a place it knows, or null, which it works out", () => {
+    assert.equal(Runner.sentRan("r1", true).place, null);
+  });
+
+  void it("is nothing it can't read", () => {
+    for (const bad of [null, "r1", {}, { runner: 7 }])
+      assert.equal(Runner.ranFrom(bad), undefined);
   });
 });

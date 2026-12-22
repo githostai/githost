@@ -89,6 +89,8 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     // The agent's line (githost#145): between turns it's done for now, whatever its machine is
     // doing; reaching it brings it back, so no machine state shows.
     done: { v: "default", icon: "check", word: "Done for now" },
+    // Between turns, and it goes on by itself: something it started is still running, or its computer is offline.
+    waiting: { v: "default", icon: "clock", word: "Waiting" },
     // Between turns, and it said it can't go on without someone's answer: theirs to act on, so attention.
     asking: { v: "attention", icon: "comment", word: "Waiting for you" },
     stopping: { v: "attention", icon: "clock", word: "Stopping" },
@@ -99,10 +101,32 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     unavailable: { v: "default", icon: "stop", word: "Not available" },
   },
   // A runner, by what somebody can do with it: standing by means an agent started there runs. Full is calm:
-  // the next one waits its turn. The API keeps GitHub's words, online and offline.
+  // the next one waits its turn. With no Claude Code sign-in found there, agents most likely can't work, so it isn't
+  // green: its own page says what to do. The API keeps GitHub's words, online and offline.
   runner: {
     online: { v: "success", icon: "dot-fill", word: "Standing by" },
     full: { v: "default", icon: "dot-fill", word: "Full" },
+    "no-sign-in": {
+      v: "attention",
+      icon: "alert",
+      word: "No Claude sign-in found",
+    },
+    // Certain, where the sign-in above isn't: no agent starts there until somebody puts it right (lib's cannot-start.ts).
+    "claude-missing": {
+      v: "attention",
+      icon: "alert",
+      word: "Needs Claude Code",
+    },
+    "not-trusted": {
+      v: "attention",
+      icon: "alert",
+      word: "Folder not trusted",
+    },
+    "signing-in": {
+      v: "attention",
+      icon: "alert",
+      word: "Waiting for sign-in",
+    },
     offline: { v: "default", icon: "dot-fill", word: "Offline" },
   },
   // A codespace of a person's own, by its standing (lib/codespace-words.ts). Awake and able to work is
@@ -116,7 +140,8 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
       word: "Waiting for you to sign in",
     },
     standing_by: { v: "success", icon: "dot-fill", word: "Standing by" },
-    working: { v: "success", icon: "dot-fill", word: "Agents working" },
+    // One that has finished can stay up a while, for a build or an app it left running, so it isn't said to work.
+    working: { v: "success", icon: "dot-fill", word: "Agents awake" },
     awake: { v: "default", icon: "dot-fill", word: "Awake" },
     stopping: { v: "default", icon: "clock", word: "Going to sleep" },
     asleep: { v: "default", icon: "moon", word: "Asleep" },

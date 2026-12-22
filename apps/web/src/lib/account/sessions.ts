@@ -81,6 +81,8 @@ export interface TranscriptChunk {
   readonly final: boolean;
   /** The byte this chunk reaches: where a live tail asks next once `next` is null. */
   readonly end: number;
+  /** The rest isn't here: githost's plugin on the computer it ran on is too old to send it (#752). */
+  readonly pluginOld: boolean;
 }
 
 /** How many of the agent's latest shown acts a session page reads. */
@@ -116,6 +118,7 @@ export async function transcriptPage(
       next,
       final: page.final,
       end: next,
+      pluginOld: page.pluginOld,
     };
   }
   return {
@@ -125,6 +128,7 @@ export async function transcriptPage(
     final: page.final,
     // Where auth says the next page starts, else what this one holds.
     end: page.next ?? page.from + bytesOf(page.text),
+    pluginOld: page.pluginOld,
   };
 }
 
@@ -137,6 +141,25 @@ export async function transcriptChunk(
 ): Promise<TranscriptChunk> {
   const agent = await agentNamed(s, login, "retired-too");
   return transcriptPage(s, agent.id, session, from);
+}
+
+/** A picture in agent `login`'s conversation `session`, by its bytes' SHA-256: auth's answer, its body unread. */
+export async function transcriptPicture(
+  s: Services,
+  login: string,
+  session: string,
+  picture: string,
+): Promise<Awaited<ReturnType<typeof SessionClient.getPicture>>> {
+  const agent = await agentNamed(s, login, "retired-too");
+  return s.withSeal(async (on) => {
+    s.budget.spend("auth picture");
+    return SessionClient.getPicture(
+      { AccountDomain: (await s.env()).AccountDomain, token: on ?? undefined },
+      { accountId: agent.id },
+      session,
+      picture,
+    );
+  });
 }
 
 /** The agent's Account, on the viewer's seal. */
@@ -267,6 +290,7 @@ export function sessionFrom(
     remoteControl: d.remoteControl,
     remoteControlUrl: remoteControlUrlOf(d.remoteControlUrl),
     remoteControlLink: d.remoteControlLink,
+    asking: d.asking,
     resumed: d.resumed,
     freshWhy: d.freshWhy,
     kept: keptListOf(d.kept),

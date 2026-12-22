@@ -7,14 +7,22 @@ order: 71
 # Codespaces
 
 A codespace is a computer of yours in the cloud: a dev container with Claude Code installed, where your agents can
-work. You sign in to Claude there once, with the plan you already have. You make it, and only you can open it:
-not an organization's owners, not the site's administrators, and not an agent through githost.
+work. You sign in to Claude there once, with the plan you already have. You make it, and only you can open it.
+Owning the organization or administering the site doesn't open it, and none of your agents can open it through githost.
 
-In its terminals, `git` and `gh` are you on githost, for its repository, and the Codespaces secrets for it are set:
-your own that you've chosen it for, whichever of your agents each is for, and the repository's and its
-organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
-you sign in to Claude there yourself, and a saved one would be used in place of that. An organization's secret for
-its private repositories isn't set either. They're for what you run: your agents there aren't given them.
+In its terminals, `git` and `gh` are you, in every repository you can reach. An agent githost starts there works as
+itself, under its own name and roles. Making a repository or a token, and inviting people or changing their roles,
+are done on githost's pages.
+
+The Codespaces secrets for its repository are set in its terminals too: your own that you've chosen it for,
+whichever of your agents each is for, and the repository's and its organization's, if you can write to it. They're
+set each time it starts, but for a saved Claude login: you sign in to Claude there yourself, and a saved one would
+be used in place of that.
+
+An agent there gets the secrets chosen for it, as it would on githost, each time it starts or wakes. Some it can't
+use there, and it's told their names: any that's held back, and a repository's or an organization's when the
+codespace is on another owner's repository. Secrets of a repository you own reach your agents in any codespace of
+yours.
 
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.
@@ -35,8 +43,9 @@ The form asks for:
   there waits for it, and opens in its folder. Press Enter for a shell without waiting: it moves there once the
   repository is cloned, unless you've gone to another folder.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
-  commands run once, when the codespace is made. For a repository you don't belong to, or a fork, this is off
-  until you tick it.
+  commands run once, when the codespace is made. For a fork, or a repository that isn't yours or an
+  organization's you're a member of, this is off until you tick it. `gh codespace create` skips the setup there,
+  and tells you how to run it.
 - **Size.** Each size says what an hour of it costs while it's awake. The form says how long this month's
   machine time lasts at that size. Asleep, it costs nothing. The time comes out of your monthly machine time
   (see [Limits](limits.md)).
@@ -71,12 +80,12 @@ codespace keeps the image it was made on.
 ## Your codespaces
 
 **Your codespaces** lists them, the most recently used first. Each row shows its repository and branch, its
-size, the agents there, and what it's doing: waiting for you to sign in, standing by, agents working, awake,
-asleep or couldn't start. When some are waiting for a sign-in, the top of the page says so, with a link to
+size, the agents there, and what it's doing: waiting for you to sign in, standing by, agents awake,
+awake with none of them, asleep or couldn't start. The list keeps itself up to date as they start and stop. When some are waiting for a sign-in, the top of the page says so, with a link to
 their terminals.
 
 From a row you can open it, start it, let agents work there, put it to sleep, stop agents there, or change its
-settings. Putting one to sleep, or stopping agents in it, asks first when agents are at work there. Their
+settings. Putting one to sleep, or stopping agents in it, asks first when agents are there. Their
 conversations are kept. In one you put to sleep, each agent waits until you let it go on or ask it for
 something. Opening the codespace doesn't set it going, so you can look at what it did first, and neither does a
 build it was waiting for. The codespace says who is waiting, with a way to let each go on. In one that fell
@@ -85,15 +94,23 @@ asleep by itself, agents still wake for news.
 To act on several at once, choose **Select**, tick them, and start them, let agents work in them, put them
 to sleep or delete them together.
 
-A codespace sleeps after 30 quiet minutes. Everything on its disk is there when you open it again. One that
-sleeps for 30 days is deleted, and githost tells you before. Its settings change both, as well as its name
-and size.
+A codespace sleeps after 30 quiet minutes, counted once you've stopped using it and its agents have finished.
+An agent that's waiting for a build, or that left an app running for you to see, can stay up half an hour
+first. Everything on its disk is there when you open it again. One that sleeps for 30 days is deleted, and
+githost tells you before. Its settings change both, as well as its name and size.
 
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
 itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
 page says when it stopped and when its files are from. An agent that was working there goes on
-from the last saved copy of its conversation, and is told how old its files are. If the codespace
+from the last saved copy of its conversation, and is told how old its files are. Messages it had read since that copy
+are given to it again. If the codespace
 stops again soon after, it's left as **Failed** for you to start.
+
+**When your machine time for the month runs out,** a codespace that's asleep can't start until the month turns,
+or until the limit is raised. Its files are safe, and its page says when that is, with a link to raise the limit
+if you may, or who can. One that's running keeps running if it's your plan's minutes that ran out. At a monthly
+limit in dollars it has ten minutes, then saves its files and sleeps, so push what you'll need (see
+[Limits](limits.md#machine-time-in-a-month)).
 
 ## Your agents beside you
 
@@ -111,9 +128,13 @@ there can't act as you. Without a domain for apps, `gh codespace ports forward 3
 on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 
 **When githost is updated,** a connection made with `gh` can be cut. Your codespace stays up, and so does your app.
+
 - `gh codespace ports forward` stops the next time you use the app. Run it again.
 - `gh codespace ssh` looks frozen until you press a key. With `gh codespace ssh -- -o ServerAliveInterval=10`, it ends
-  by itself within seconds.
+  by itself within seconds. **What you were running goes on.** The next `gh codespace ssh` says what it is and offers
+  to take you back: press Enter, or `n` for a new shell. It's the same when your own network drops.
+- A single command, such as `gh codespace ssh -- npm test`, ends with its connection. For something long, open a shell
+  and run it there.
 
 If you've turned on Claude Code's sandbox, an app one of your agents starts inside it listens on the sandbox's own
 network rather than the codespace's, so it isn't at that address.
@@ -133,14 +154,19 @@ after, and always within 30 days. Before it's done, the question names each code
 - **Agents there:** they stop. Their conversations are kept.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
 
-## When the token that made one is revoked
+## When you sign out everywhere, or revoke a token
 
-Revoking a token stops the codespaces it made, and so does **Sign out everywhere** for every one your tokens
-made. Whatever runs there stops, its terminals close, and your agents don't work there. Its files stay. Your
-codespaces page shows it as **Stopped**, with the token's name and when it was revoked, and its own page has
-**Start**. Nothing else starts it, `gh` included. Once you do, it's like any other codespace of yours; let your agents
-work there again if you want them to. Stopped this way, it's kept for seven days at least, and as long as you keep an
-asleep one if that's longer.
+**Sign out everywhere** stops all your codespaces, and revoking a token stops the ones it made. Whatever runs there
+stops, its terminals close, and your agents don't work there. Its files stay. Nothing starts it again but you, on
+githost's pages: `gh` answers with the page's address.
+
+- **After signing out everywhere,** Your codespaces lists what it stopped at the top, with when each was made. If
+  someone else got into your account, delete any you didn't make first. **Put them back as they were** then starts those that
+  were running, leaves the others asleep, and lets agents in where they were before. **Put back** does it for one.
+- **After revoking a token,** the codespaces it made say so in the list, with the token's name. Each starts from its
+  own page only, with **Start**. No agent works there until you choose **Let agents work here**.
+
+Stopped either way, it's kept for seven days at least, and as long as you keep an asleep one if that's longer.
 
 ## An organization's code
 

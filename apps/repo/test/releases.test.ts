@@ -81,8 +81,8 @@ function fakes(
                   ],
             countsAs: null,
             cappedBy: null,
-            grantVersion: 0,
-            grant: null,
+            version: 0,
+            ended: false,
             stopped: null,
             teams: [],
           };
@@ -127,6 +127,7 @@ function fakes(
           states: b.agents.map(() => "could" as const),
         }),
         expandTeams: async () => ({ members: [], next: null }),
+        teamMembers: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async () => false,
         issueTypes: async () => [],
@@ -138,7 +139,7 @@ function fakes(
         audit: () => Promise.resolve(),
         isPublic: async () => true,
         unlist: async () => undefined,
-        grant: () => Promise.reject(new Error("no grant reads here")),
+        standing: () => Promise.reject(new Error("no standing reads here")),
       },
       engine: noEngine,
       forks: unusedForks,
@@ -154,7 +155,12 @@ function fakes(
       },
       directory: {
         kin: () =>
-          Promise.resolve({ ids: new Map(), movedFrom: [], parentOwners: [] }),
+          Promise.resolve({
+            ids: new Map(),
+            repos: [],
+            movedFrom: [],
+            parentOwners: [],
+          }),
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => undefined,

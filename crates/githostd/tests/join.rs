@@ -473,10 +473,18 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
 
     // Finished: it stands by, with nothing left to do.
     let c = Computer::new("signs-in");
-    claude(&c, "touch signed-in");
+    let before = g.calls("/api/runner/report").len();
+    claude(&c, "sleep 5; touch signed-in");
     let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
     assert!(ok && said.contains("THE SIGN-IN"), "{said}");
     assert!(!unwrapped(&said).contains("Couldn't find"), "{said}");
+    // githost heard this computer while the sign-in was open, and what it waited for.
+    let heard: Vec<_> = g.calls("/api/runner/report")[before..]
+        .iter()
+        .map(|r| r["cannot_start"].clone())
+        .collect();
+    assert_eq!(heard.first(), Some(&json!("signing-in")), "{heard:?}");
+    assert_eq!(heard.last(), Some(&json!(null)), "{heard:?}");
 }
 
 #[cfg(unix)]

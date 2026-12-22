@@ -791,6 +791,7 @@ export function eventOf(
     event: d.event,
     created_at: iso(e.at),
     commit_id: null,
+    ...("template" in d ? { template: d.template } : {}),
   };
   const from = (h: { readonly accountId: number } | undefined) =>
     h === undefined ? {} : { handed_from: who(h.accountId) };
@@ -1579,6 +1580,7 @@ export function withMergeBox(
   return {
     ...pull,
     merge_blockers: unmet.map(blockerOf),
+    done_with: box.doneWith,
     ...(box.canMerge && g.bypassed.length > 0
       ? { merge_bypass: g.bypassed.map(blockerOf) }
       : {}),

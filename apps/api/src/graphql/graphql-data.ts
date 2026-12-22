@@ -91,6 +91,17 @@ interface GraphqlLinked {
   readonly issue: Issues.Val;
 }
 
+/** One read of who reacted, gathering what one place in the query asks until it's sent. */
+interface GraphqlReactorsRead {
+  readonly things: Map<
+    string,
+    { readonly subject: "issue" | "issue-comment"; readonly id: number }
+  >;
+  most: number;
+  sent: boolean;
+  readonly answer: Promise<Named<Issues.Reactors>>;
+}
+
 /** A link's issue; null for one the caller can't open, or `unread` past what one request reads. */
 type GraphqlLinkRead = GraphqlLinked | "unread" | null;
 
@@ -271,6 +282,8 @@ class GraphqlData {
   >();
   private readonly closings = new Memo<Issues.Closing>();
   private readonly families = new Memo<Issues.Family>();
+  private readonly reactorReads = new Map<string, GraphqlReactorsRead>();
+  private reactorsSent = 0;
   private readonly editReads = new Memo<Named<
     readonly VersionListed[]
   > | null>();
@@ -279,6 +292,9 @@ class GraphqlData {
   >();
   private readonly pullViews = new Memo<Named<Pulls.View>>();
   private readonly reviewPages = new Memo<Named<Repo.Page<Pulls.ReviewVal>>>();
+  private readonly draftReads = new Memo<Named<Pulls.ReviewVal | undefined>>();
+  private readonly reviewReads = new Memo<Named<Pulls.ReviewVal>>();
+  private readonly threadPages = new Memo<Named<Pulls.ReviewThreadsPage>>();
   private readonly rollups = new Memo<Ci.Rollup>();
   private readonly searchReads = new Memo<GraphqlSearches>();
   /** The accounts the plan's `logins` name, by lower-cased login, from the batch that opened the repositories. */
@@ -1092,6 +1108,66 @@ class GraphqlData {
     });
   }
 
+  /**
+   * `reactors` source: who reacted to an issue or a comment, and which reactions are the caller's own
+   * (1), and names (1). Every object at one place in the query is read together, `reads` times at
+   * most in a request: the plan charged one for each place.
+   */
+  reactors(
+    r: GraphqlRepo,
+    ask: {
+      readonly place: string;
+      readonly reads: number;
+      readonly subject: "issue" | "issue-comment";
+      readonly id: number;
+      readonly most: number;
+    },
+  ): Promise<Named<Issues.Reactors>> {
+    const key = String(r.dir.id) + " " + ask.place;
+    const thing = ask.subject + " " + String(ask.id);
+    const had = this.reactorReads.get(key);
+    if (had !== undefined && (!had.sent || had.things.has(thing))) {
+      had.things.set(thing, ask);
+      had.most = Math.max(had.most, ask.most);
+      return had.answer;
+    }
+    this.reactorsSent += 1;
+    if (this.reactorsSent > ask.reads)
+      return Promise.reject(
+        new Error("graphql: the plan let through too many reads of reactions"),
+      );
+    const batch: GraphqlReactorsRead = {
+      things: new Map([[thing, ask]]),
+      most: ask.most,
+      sent: false,
+      answer: failing(
+        // The place's other objects ask before this.
+        new Promise((next) => setTimeout(next, 0)).then(async () => {
+          batch.sent = true;
+          const things = [...batch.things.values()];
+          const of = (subject: "issue" | "issue-comment"): number[] =>
+            things.flatMap((t) => (t.subject === subject ? [t.id] : []));
+          const found = await IssuesClient.reactors(
+            this.deps.collab,
+            r.dir.id,
+            {
+              issues: of("issue"),
+              comments: of("issue-comment"),
+              most: batch.most,
+            },
+          );
+          return await this.named(
+            found,
+            [],
+            found.items.flatMap((i) => i.people.map((p) => p.account)),
+          );
+        }),
+      ),
+    };
+    this.reactorReads.set(key, batch);
+    return batch.answer;
+  }
+
   /** `commentsLast` source: a conversation's last `last` comments, oldest first (1), and names (1). */
   lastComments(
     r: GraphqlRepo,
@@ -1150,7 +1226,10 @@ class GraphqlData {
   reviews(
     r: GraphqlRepo,
     number: number,
-    page: Repo.PageParams,
+    page: Repo.PageParams & {
+      readonly order?: Pulls.PageOrder;
+      readonly states?: readonly Pulls.SubmittedState[] | undefined;
+    },
   ): Promise<Named<Repo.Page<Pulls.ReviewVal>>> {
     return this.reviewPages.once(
       "reviews " + r.dir.id + " " + number + " " + JSON.stringify(page),
@@ -1168,6 +1247,265 @@ class GraphqlData {
         );
       },
     );
+  }
+
+  /** The caller's own pending review on a pull (1); undefined when they have none. */
+  private async draft(
+    r: GraphqlRepo,
+    number: number,
+  ): Promise<Pulls.PendingReviewVal | undefined> {
+    try {
+      return await PullsClient.pendingReview(
+        this.deps.collab,
+        r.dir.id,
+        number,
+      );
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return undefined;
+      throw failOf(error);
+    }
+  }
+
+  /** The caller's pending review, which is `reviewId` when that's given: refused when it isn't. 1 call. */
+  private async ownDraft(
+    r: GraphqlRepo,
+    number: number,
+    reviewId: number | undefined,
+  ): Promise<Pulls.PendingReviewVal> {
+    const p = await this.draft(r, number);
+    if (
+      p !== undefined &&
+      (reviewId === undefined || p.review.reviewId === reviewId)
+    )
+      return p;
+    throw new GqlFail(
+      "NOT_FOUND",
+      reviewId === undefined
+        ? "You have no pending review on this pull request."
+        : "That isn't your pending review: it's been submitted or discarded, or it's someone else's.",
+    );
+  }
+
+  /** `pendingReview` source: the caller's own (1) and its author's name (1). */
+  pendingReview(
+    r: GraphqlRepo,
+    number: number,
+  ): Promise<Named<Pulls.ReviewVal | undefined>> {
+    return this.draftReads.once(
+      "draft " + r.dir.id + " " + number,
+      async () => {
+        const v = (await this.draft(r, number))?.review;
+        return await this.named(
+          v,
+          [],
+          v === undefined ? [] : actorIds(v.author),
+        );
+      },
+    );
+  }
+
+  /**
+   * `addDraftThread`: a comment added to the caller's pending review `reviewId` (1); without an id,
+   * to the one they have on that pull (1, 1), or to one begun with it (1, 1, 1). Then the comment as
+   * it's stored (1) and its author's name (1).
+   */
+  async addDraftThread(
+    r: GraphqlRepo,
+    number: number,
+    reviewId: number | undefined,
+    comment: PullsClient.WireLineComment,
+  ): Promise<Named<Pulls.ReviewCommentVal>> {
+    const { collab } = this.deps;
+    const to =
+      reviewId ?? (await this.draft(r, number))?.review.reviewId ?? undefined;
+    if (to === undefined)
+      await failing(
+        PullsClient.submitReview(collab, r.dir.id, number, {
+          body: "",
+          comments: [comment],
+        }),
+      );
+    const now = await failing(
+      to === undefined
+        ? PullsClient.pendingReview(collab, r.dir.id, number)
+        : PullsClient.addPendingComments(collab, r.dir.id, number, to, [
+            comment,
+          ]),
+    );
+    // The drafts as they stand with this one: ids only grow, so it's the highest.
+    const added = Math.max(...now.comments.map((c) => c.commentId));
+    return await this.reviewComment(r, added);
+  }
+
+  /** `submitDraft`: the caller's pending review (1), whom it @mentions (1), sent (1), and its author's name (1). */
+  async submitDraft(
+    r: GraphqlRepo,
+    number: number,
+    reviewId: number | undefined,
+    event: Pulls.ReviewVerdict,
+    body: string | undefined,
+  ): Promise<Named<Pulls.ReviewVal>> {
+    const p = await this.ownDraft(r, number, reviewId);
+    const said = [body ?? p.review.body, ...p.comments.map((c) => c.body)];
+    const mentionsIn = await this.mentioned(r, said);
+    // Nothing was told while it was a draft: the whole review tells everyone it names, once.
+    const told = said.map((t) => mentionsIn(t));
+    const mentions = [...new Set(told.flatMap((m) => m.mentions ?? []))];
+    const mentionedTeams = [
+      ...new Set(told.flatMap((m) => m.mentionedTeams ?? [])),
+    ];
+    const v = await failing(
+      PullsClient.submitPending(this.deps.collab, r.dir.id, number, {
+        event,
+        ...(body === undefined ? {} : { body }),
+        ...(mentions.length === 0 ? {} : { mentions }),
+        ...(mentionedTeams.length === 0 ? {} : { mentionedTeams }),
+      }),
+    );
+    return await failing(this.named(v, [], actorIds(v.author)));
+  }
+
+  /** `discardDraft`: the caller's pending review (1) discarded (1), as it was, with its author's name (1). */
+  async discardDraft(
+    r: GraphqlRepo,
+    number: number,
+    reviewId: number,
+  ): Promise<Named<Pulls.ReviewVal>> {
+    const { review } = await this.ownDraft(r, number, reviewId);
+    await failing(
+      PullsClient.discardPending(this.deps.collab, r.dir.id, number),
+    );
+    return await failing(this.named(review, [], actorIds(review.author)));
+  }
+
+  private namedThreads<T>(
+    value: T,
+    threads: readonly Pulls.ReviewThreadVal[],
+  ): Promise<Named<T>> {
+    return this.named(
+      value,
+      [],
+      threads.flatMap((t) => [
+        ...(t.resolved === null ? [] : actorIds(t.resolved.by)),
+        ...t.comments.flatMap((c) => actorIds(c.author)),
+      ]),
+    );
+  }
+
+  /** `reviewThreads` source: a page of a pull's line conversations (1) and its names (1). */
+  reviewThreads(
+    r: GraphqlRepo,
+    number: number,
+    page: { readonly cursor?: string; readonly limit: number } & {
+      readonly order: Pulls.PageOrder;
+    },
+  ): Promise<Named<Pulls.ReviewThreadsPage>> {
+    return this.threadPages.once(
+      "threads " + r.dir.id + " " + number + " " + JSON.stringify(page),
+      async () => {
+        const p = await PullsClient.listThreads(
+          this.deps.collab,
+          r.dir.id,
+          number,
+          page,
+        );
+        return await this.namedThreads(p, p.items);
+      },
+    );
+  }
+
+  /** `reviewThread` source: one line conversation by its first comment's id (1) and its names (1). */
+  async reviewThread(
+    r: GraphqlRepo,
+    number: number,
+    threadId: number,
+  ): Promise<Named<Pulls.ReviewThreadRead>> {
+    const t = await failing(
+      PullsClient.getThread(this.deps.collab, r.dir.id, number, threadId),
+    );
+    return await failing(this.namedThreads(t, [t]));
+  }
+
+  /** `review` source: one review (1) and its author's name (1). */
+  review(
+    r: GraphqlRepo,
+    number: number,
+    reviewId: number,
+  ): Promise<Named<Pulls.ReviewVal>> {
+    return this.reviewReads.once(
+      "review " + r.dir.id + " " + number + " " + reviewId,
+      async () => {
+        const v = await PullsClient.getReview(
+          this.deps.collab,
+          r.dir.id,
+          number,
+          reviewId,
+        );
+        return await this.named(v, [], actorIds(v.author));
+      },
+    );
+  }
+
+  /** `reviewComment` source: one line comment (1) and its author's name (1). */
+  async reviewComment(
+    r: GraphqlRepo,
+    commentId: number,
+  ): Promise<Named<Pulls.ReviewCommentVal>> {
+    const c = await failing(
+      PullsClient.getLineComment(this.deps.collab, r.dir.id, commentId),
+    );
+    return await failing(this.named(c, [], actorIds(c.author)));
+  }
+
+  /**
+   * `resolveThread`: the thread read as that pull request's (1), the Repo's PUT
+   * /pulls/comments/:id/resolution (1), and the thread as it is after with its names (2).
+   */
+  async resolveThread(
+    r: GraphqlRepo,
+    number: number,
+    threadId: number,
+    resolved: boolean,
+  ): Promise<Named<Pulls.ReviewThreadRead>> {
+    const { collab } = this.deps;
+    await failing(PullsClient.getThread(collab, r.dir.id, number, threadId));
+    await failing(
+      PullsClient.resolveThread(collab, r.dir.id, threadId, resolved),
+    );
+    return await this.reviewThread(r, number, threadId);
+  }
+
+  /** `replyInThread`, held in the caller's pending review: added there (1), read back (1), its name (1). */
+  async draftReply(
+    r: GraphqlRepo,
+    number: number,
+    reviewId: number,
+    threadId: number,
+    body: string,
+  ): Promise<Named<Pulls.ReviewCommentVal>> {
+    return await this.addDraftThread(
+      r,
+      number,
+      reviewId,
+      RestPulls.replyOf({ body }, threadId),
+    );
+  }
+
+  /** `replyInThread`: its @mentions (1), the Repo's POST /pulls/:n/comments (1) and its names (1). */
+  async replyInThread(
+    r: GraphqlRepo,
+    number: number,
+    threadId: number,
+    body: string,
+  ): Promise<Named<Pulls.ReviewCommentVal>> {
+    const mentionsIn = await this.mentioned(r, [body]);
+    const c = await failing(
+      PullsClient.commentOnLine(this.deps.collab, r.dir.id, number, {
+        ...RestPulls.replyOf({ body }, threadId),
+        ...mentionsIn(body),
+      }),
+    );
+    return await failing(this.named(c, [], actorIds(c.author)));
   }
 
   /** `checks` source: a commit's checks rolled up, a page of contexts from `cursor` (1). */
@@ -1499,6 +1837,11 @@ class GraphqlData {
     return await failing(this.named(c, [], actorIds(c.author)));
   }
 
+  /** `deleteIssue`: the Repo's DELETE /issues/:n (1), a repository admin's; restorable for the window. */
+  async deleteIssue(r: GraphqlRepo, number: number): Promise<void> {
+    await failing(IssuesClient.deleteIssue(this.deps.collab, r.dir.id, number));
+  }
+
   /** `deleteIssueComment`: the Repo's DELETE /issues/comments/:id (1). */
   async deleteComment(r: GraphqlRepo, commentId: number): Promise<void> {
     await failing(
@@ -1748,12 +2091,10 @@ class GraphqlData {
   }
 
   /**
-   * `createRepository`: REST's createUserRepo (@githost/rest, its BOUNDS: 4 at most), on the caller's
-   * seal: repo's service and the Tenant decide who may create, the token's limits included.
-   */
-  /**
-   * `createRepository` source: in the caller's account (an agent's owner's), or in `ownerId`'s
-   * (the caller's own, or an organization's, which costs its directory row first).
+   * `createRepository` source: REST's createUserRepo, on the caller's seal, in the caller's account
+   * (an agent's owner's), or in `ownerId`'s (the caller's own, or an organization's, which costs
+   * its directory row first). repo's service and the Tenant decide who may create, the token's
+   * limits included.
    */
   async createRepository(
     body: Parameters<typeof RestRepos.createUserRepo>[2],
@@ -1765,6 +2106,14 @@ class GraphqlData {
         ? RestRepos.createUserRepo(this.deps, create, body)
         : RestRepos.createOwnedRepo(this.deps, create, ownerId, body),
     );
+  }
+
+  /** `cloneTemplateRepository` source: a repository that starts with a template's files. */
+  async cloneTemplateRepository(
+    ask: Parameters<typeof RestRepos.cloneTemplateRepo>[2],
+    create: Parameters<typeof RestRepos.cloneTemplateRepo>[1],
+  ): Promise<RestRepos.RepoFound> {
+    return await failing(RestRepos.cloneTemplateRepo(this.deps, create, ask));
   }
 }
 

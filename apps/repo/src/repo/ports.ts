@@ -4,6 +4,8 @@ import * as WebhooksPort from "../webhooks/webhooks-port.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import type * as Forks from "../forks/forks.ts";
 import type * as ForksPort from "../forks/forks-port.ts";
+import type * as TemplatesPort from "../templates/templates-port.ts";
+import type * as Templates from "../templates/templates.ts";
 import * as NetworkClient from "../network/network-client.ts";
 import type { Env } from "../cloudflare.ts";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
@@ -40,6 +42,7 @@ import * as PlanClient from "@githost/engine/plan-client";
 import type * as JobsPort from "./jobs-port.ts";
 import * as RunnerQueueClient from "../runner-queue/runner-queue-client.ts";
 import { mintPacksGrant, mintRepoSeal } from "./mint.ts";
+import type * as Plan from "@githost/engine/plan";
 import type * as PlanPort from "./plan-port.ts";
 import type * as Repo from "./repo.ts";
 import type * as Tenant from "./tenant-port.ts";
@@ -87,9 +90,9 @@ function tenantPort(env: Env): Tenant.Port {
         body,
       );
     },
-    async grant(homeId, accountId) {
+    async standing(homeId, accountId) {
       const ref = { tenantId: homeId };
-      return TenantClient.grant(
+      return TenantClient.agentStanding(
         await tenantAccess(env, ref, "authorize"),
         ref,
         accountId,
@@ -246,13 +249,22 @@ function tenantPort(env: Env): Tenant.Port {
         { slugs, actorId, after },
       );
     },
-    async approvers(tenantId, repoId, except) {
+    async teamMembers(orgId, ids, after) {
+      const ref = { tenantId: orgId };
+      return TenantClient.expandTeams(
+        await tenantAccess(env, ref, "teams"),
+        ref,
+        { ids, after },
+      );
+    },
+    async approvers(tenantId, repoId, except, ownerId) {
       const ref = { tenantId };
       const answer = await TenantClient.approvers(
         await tenantAccess(env, ref, "authorize"),
         ref,
         repoId,
         except,
+        ownerId,
       );
       return answer.ids;
     },
@@ -331,14 +343,14 @@ function directoryPort(env: Env, r: Reads): Directory.Port {
     async wikiOf(parentId) {
       return (await wikiOf(writer().reads, parentId))?.id ?? null;
     },
-    // packages/directory's markDeleted and restoreRepo, statement for statement: its wiki's row goes
-    // and comes back with it.
+    // packages/directory's markDeleted and restoreRepo: its wiki's row goes and comes back with it. One
+    // deleted already takes a later time, as a fork's window that now ends later (RepoOps.moveWindow).
     async markDeleted(repoId, deletedBy, at) {
       await env.directory
         .prepare(
-          "UPDATE repos SET state = 'deleted', at = ?, deleted_by = ? WHERE (id = ? OR wiki_of = ?) AND state = 'ready'",
+          "UPDATE repos SET state = 'deleted', at = ?, deleted_by = ? WHERE (id = ? OR wiki_of = ?) AND (state = 'ready' OR (state = 'deleted' AND at < ?))",
         )
-        .bind(at, deletedBy, repoId, repoId)
+        .bind(at, deletedBy, repoId, repoId, at)
         .run();
     },
     async restore(repoId) {
@@ -457,22 +469,29 @@ function directoryPort(env: Env, r: Reads): Directory.Port {
       for (const found of rows) for (const r of found) out.set(r.asked, r.id);
       return out;
     },
-    async kin(repoId, parentId, ids, names) {
-      const [own, named, moved, parent] = await DirectoryRead.batch(r, [
-        DirectoryRead.accountsByIdsQuery(ids),
-        DirectoryRead.accountsByLoginsQuery(names),
-        DirectoryRead.movedFromQuery(
-          parentId === null ? [repoId] : [repoId, parentId],
-        ),
-        DirectoryRead.restorableReposByIdsQuery(
-          parentId === null ? [] : [parentId],
-        ),
-      ]);
+    async kin(repoId, parentId, ids, names, repos) {
+      const [own, named, moved, parent, ...found] = await DirectoryRead.batch(
+        r,
+        [
+          DirectoryRead.accountsByIdsQuery(ids),
+          DirectoryRead.accountsByLoginsQuery(names),
+          DirectoryRead.movedFromQuery(
+            parentId === null ? [repoId] : [repoId, parentId],
+          ),
+          DirectoryRead.restorableReposByIdsQuery(
+            parentId === null ? [] : [parentId],
+          ),
+          ...repos.map(({ owner, name }) =>
+            DirectoryRead.repoByNameQuery(owner, name),
+          ),
+        ],
+      );
       const out = new Map<string, number>();
       for (const a of own) out.set(a.login.toLowerCase(), a.id);
       for (const a of named) out.set(a.asked, a.id);
       return {
         ids: out,
+        repos: found.map(([row]) => row?.id),
         movedFrom: moved
           .filter((m) => m.repoId === repoId)
           .map((m) => m.ownerId),
@@ -784,6 +803,54 @@ function planPort(env: Env): PlanPort.Port {
     async called(input) {
       return PlanClient.called(await access(), input);
     },
+    async lent(repoId, asked) {
+      const seal = await mintRepoSeal(env.SERVICE_KEYS, {
+        sub: { kind: "service", purpose: "workflows", anonymous: true },
+        rid: crypto.randomUUID(),
+      });
+      const res = await env.RepoDomain.getByName(storageKey(repoId)).fetch(
+        "https://repo/ci/lend",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + seal,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(asked),
+        },
+      );
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return "gone";
+      }
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      return await res.json<Plan.Called>();
+    },
+  };
+}
+
+/** A template's loan to a repository started from it (templates-port.ts). */
+function templatesPort(env: Env): TemplatesPort.Port {
+  return {
+    async lend(source, loan) {
+      const token = await mintRepoSeal(env.SERVICE_KEYS, {
+        sub: { kind: "service", purpose: "fork", anonymous: true },
+        rid: crypto.randomUUID(),
+      });
+      const res = await env.RepoDomain.getByName(storageKey(source)).fetch(
+        "https://repo/template/lend",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(loan),
+        },
+      );
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      return await res.json<Templates.Lent>();
+    },
   };
 }
 
@@ -915,6 +982,25 @@ function forksPort(env: Env): ForksPort.Port {
       }
       if (!res.ok) throw await fromHttpErrorResponse(res);
       return await res.json<Forks.HeadGoneAnswer>();
+    },
+    async parentTold(forkId, told) {
+      const res = await env.RepoDomain.getByName(storageKey(forkId)).fetch(
+        "https://repo/forks/parent-told",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + (await seal("fork")),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(told),
+        },
+      );
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return "gone";
+      }
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      return await res.json<Forks.ParentToldAnswer>();
     },
     async synchronized(baseRepoId, body) {
       const res = await env.RepoDomain.getByName(storageKey(baseRepoId)).fetch(
@@ -1140,6 +1226,7 @@ function portsFromEnv(env: Env, r: Reads, exports?: unknown): Repo.Ports {
     projectFacts: projectFactsPort(env),
     webhooks: WebhooksPort.portFromEnv(env, r),
     forks: forksPort(env),
+    templates: templatesPort(env),
     tenant: tenantPort(env),
     planner: planPort(env),
     jobs: jobsPort(env),
@@ -1149,4 +1236,4 @@ function portsFromEnv(env: Env, r: Reads, exports?: unknown): Repo.Ports {
   };
 }
 
-export { directoryPort, forksPort, portsFromEnv, tenantPort };
+export { directoryPort, forksPort, portsFromEnv, templatesPort, tenantPort };

@@ -584,6 +584,42 @@ describe("a held-back secret goes somewhere new, or into machines, only with its
   });
 });
 
+describe("a secret held back for githost itself is refused as it's saved: no agent would ever get it (#772)", () => {
+  it.each([
+    ["a person's", "auth", "codespaces-user", "a"],
+    ["an organization's", "auth", "codespaces", "a"],
+    ["a repository's", "repo", "codespaces", "r"],
+  ] as const)("%s", async (_level, iss, purpose, prefix) => {
+    const id = fresh();
+    const token = await claim(iss, purpose, id);
+    const own = "githost.example.com";
+    await runInDurableObject(
+      env.KeysDomain.getByName(prefix + String(id)),
+      (held) => {
+        Object.defineProperty(held, "env", {
+          value: {
+            ...env,
+            PUBLIC_ORIGIN: "https://" + own,
+            OWN_HOSTS: own + ",api." + own,
+          },
+        });
+      },
+    );
+    const put = (hosts: readonly string[]) =>
+      call(prefix + String(id), token, "PUT", "/secrets/CLOUDFLARE_API_TOKEN", {
+        value: { value: VALUE },
+        place: { ...WHERE, hosts },
+      });
+    for (const hosts of [[own], ["api.example.com", "api." + own]])
+      expect(await put(hosts)).toMatchObject({
+        status: 422,
+        body: { type: "own-address" },
+      });
+    // Another githost beside it is a service like any other.
+    expect((await put(["try." + own])).status).toBe(201);
+  });
+});
+
 describe("a new model login is held back to Anthropic's API unless its setter says otherwise", () => {
   it.each([
     ["an organization's", "auth", "a"],
@@ -698,6 +734,79 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     expect((await ask("/start", { repoId: 501, person: "yes" })).status).toBe(
       422,
     );
+  });
+
+  it("says what's chosen for an agent beyond its repository, and gives it where it may write in any of those", async () => {
+    const p = await person();
+    const put = (name: string, body: Record<string, unknown>) =>
+      p.put(name, { value: { value: VALUE }, ...body });
+    const many = Array.from({ length: 21 }, (_, i) => 600 + i);
+    await put("HERE", { selected: [501], selectedAgents: [AGENT] });
+    await put("THERE", { selected: [502, 503], selectedAgents: [AGENT] });
+    await put("EVERYONES", { selected: [503], agents: "all" });
+    await put("NOWHERE", { selected: [], selectedAgents: [AGENT] });
+    await put("MANY", { selected: many, selectedAgents: [AGENT] });
+    await put("OTHERS", { selected: [502], selectedAgents: [OTHER] });
+    const ask = async <T>(path: string, body: Record<string, unknown>) =>
+      await call<T>(
+        p.name,
+        await claim("api", "codespaces-start", AGENT),
+        "POST",
+        path,
+        body,
+      );
+    const chosen = async (repoId: number | null, name: string | null = null) =>
+      (
+        await ask<Codespaces.ChosenAnswer>("/chosen", {
+          agentId: AGENT,
+          repoId,
+          name,
+        })
+      ).body.secrets;
+    expect(await chosen(501)).toEqual([
+      { name: "MANY", byName: true, repoIds: many.slice(0, 20), more: true },
+      { name: "NOWHERE", byName: true, repoIds: [], more: false },
+      { name: "THERE", byName: true, repoIds: [502, 503], more: false },
+    ]);
+    // Where nothing says where it's working, those for all of their agents too.
+    expect((await chosen(null)).slice(0, 2)).toEqual([
+      { name: "EVERYONES", byName: false, repoIds: [503], more: false },
+      { name: "HERE", byName: true, repoIds: [501], more: false },
+    ]);
+    expect((await chosen(null, "THERE")).map((s) => s.name)).toEqual(["THERE"]);
+    const given = async (repoId: number | null, alsoIn: readonly number[]) =>
+      (
+        await ask<Codespaces.StartAnswer>("/start", {
+          repoId,
+          private: false,
+          agentId: AGENT,
+          alsoIn,
+        })
+      ).body.secrets.map((s) => s.name);
+    expect(await given(501, [503])).toEqual(["HERE", "THERE"]);
+    expect(await given(null, [503])).toEqual(["EVERYONES", "THERE"]);
+    expect(await given(null, [502])).toEqual(["THERE"]);
+    expect(await given(null, [])).toEqual([]);
+    expect(
+      (
+        await ask("/start", {
+          repoId: null,
+          private: false,
+          agentId: AGENT,
+          alsoIn: many,
+        })
+      ).status,
+    ).toBe(422);
+    // A start's question alone.
+    expect(
+      (
+        await call(p.name, p.token, "POST", "/chosen", {
+          agentId: AGENT,
+          repoId: null,
+          name: null,
+        })
+      ).status,
+    ).toBe(401);
   });
 
   it("asks Anthropic whether it takes a Claude API key, and keeps none it refuses", async () => {
@@ -929,6 +1038,26 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
       ["EVERY", "all", 0],
       ["NONE", "selected", 0],
       ["ONE", "selected", 1],
+    ]);
+  });
+
+  it("says in its list which secrets are for no repository, so nobody gets them", async () => {
+    const p = await person();
+    await p.put("NOWHERE", { value: { value: VALUE }, visibility: "selected" });
+    await p.put("SOMEWHERE", {
+      value: { value: VALUE },
+      visibility: "selected",
+      selected: [501],
+    });
+    const listed = await call<Codespaces.Secrets>(
+      p.name,
+      p.token,
+      "GET",
+      "/secrets",
+    );
+    expect(listed.body.secrets.map((x) => [x.name, x.forNoRepo])).toEqual([
+      ["NOWHERE", true],
+      ["SOMEWHERE", false],
     ]);
   });
 

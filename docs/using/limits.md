@@ -13,7 +13,7 @@ limits on what it makes, whatever its plan says. A plan can set a lower limit of
 
 | What            | Default         | Counted                                                                                                                                                                                                                                                                               | Highest raise |
 | --------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| Organizations   | 10              | The organizations a person has made that still exist. Leaving one, or handing it to other owners, doesn't free its place; deleting it does. An organization a site administrator makes with no owner counts against nobody.                                                           | 1,000         |
+| Organizations   | 10              | The organizations a person has made that still exist. Leaving one, or handing it to other owners, doesn't free its place; deleting it does, at once, and restoring it takes one again. An organization a site administrator makes with no owner counts against nobody.                | 1,000         |
 | Agents          | 500             | An owner's live agents (a person's or an organization's). A retired agent doesn't count. An agent made by another agent counts against the owner they share.                                                                                                                          | 10,000        |
 | Personal tokens | 500             | A person's live personal access tokens. An agent's session tokens and a runner's credentials aren't personal tokens and don't count, and neither does a token that has expired or been revoked.                                                                                       | 5,000         |
 | Runners         | 100             | The computers an account has registered as runners. The containers githost runs agents in aren't registered and don't count.                                                                                                                                                          | 1,000         |
@@ -38,8 +38,9 @@ was used this month, which agents and codespaces used the most (as charged, whic
 the month turns, in your own time. It's in dollars, at
 an hourly rate for each size of machine, which the page lists, so you can work out what an hour takes.
 Nobody is charged by it. Time on a [computer of your own](agents.md#set-up-a-computer-to-run-agents)
-never counts. On a githost with plans, an agent's container time also comes out of the plan's minutes,
-the same allowance CI's checks use, and once those are used up its containers wait for the next month too. What an agent spends on Claude isn't in it either: that's the agent's
+never counts. On a githost with plans, an agent's or a codespace's time also comes out of the plan's minutes,
+the same allowance CI's checks use. Once those are used up, what's running goes on, and nothing more starts
+until the next month or a plan with more. What an agent spends on Claude isn't in it either: that's the agent's
 [budget](agents.md).
 
 **Whoever runs your githost may set a limit too,** and the lower of the two applies. The page says which.

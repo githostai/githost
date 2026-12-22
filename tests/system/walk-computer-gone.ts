@@ -200,10 +200,8 @@ try {
     field(
       await rest("POST", "/user/agents", {
         name: "mover",
-        grant: {
-          permissions: { contents: "write", issues: "write" },
-          repositories: [SHOP],
-        },
+        repositories: [SHOP],
+        role: "write",
       }),
       "login",
     ),
@@ -410,9 +408,7 @@ try {
   );
   check(
     "woken, it starts again in githost's container, saying its computer was offline",
-    up !== null &&
-      moved?.place === "codespace" &&
-      moved.overflowed === "offline",
+    up !== null && moved?.place === "githost" && moved.overflowed === "offline",
     `after ${String(up ?? UP_SECS)} s: ${JSON.stringify(moved)}, ${String(containers().length)} container(s)`,
   );
   const old = (await sessions()).find((s) => s.id === started);

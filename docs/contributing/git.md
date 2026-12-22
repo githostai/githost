@@ -38,6 +38,14 @@ When repositories were grown one way at a time (bytes, commits, refs, files) unt
 
 A repository's status and plan are files, but no page reads git to show them. Shortly after a branch moves, one pass reads them and stores a summary (`apps/repo/src/record/`), and a burst of pushes shares it. The pass remembers which folders are projects and at which commit, and walks the tree again only when that could have changed. Keep it to one engine call, whatever the repository's size.
 
+## Starting from a template
+
+A repository made from a template gets its files and none of its history (`apps/repo/src/templates/`). The create asks the template as the caller before it claims the name, so a refusal leaves nothing behind, and answers at once. The new repository's queue does the rest: the engine writes one new commit for each branch and one pack of all they hold, in a single call however large the template.
+
+- **Who may have the files is asked twice:** at the press, and again when the copy runs, for the same person as their account stands then. A template that was closed to them, unmarked or force-pushed in between fails the copy, and only people who can write in the new repository are told which template it was.
+- **The copy is the new repository's own.** It doesn't share the template's packs as a fork does, so deleting either changes nothing in the other, and it counts against the new repository's owner.
+- **A push wins.** The step that writes the branches looks for others in the same transaction, and lets its own pack go if it finds one.
+
 ## Serving a clone
 
 A full clone of at most 8 packs that don't overlap is streamed straight from R2, with no Container. That makes the number of packs what a clone costs, and it's why githost repacks.
@@ -59,7 +67,7 @@ The Container's size follows the repository's (`apps/engine/src/engine-size.ts`)
 
 ## Reclaiming what nothing reaches
 
-In time, the engine rewrites a pack without the objects nothing needs any more. **This is the part of githost that could lose somebody's work,** so most of it is about knowing what to keep. The code is `apps/repo/src/packs/reclaim-ops.ts` and `crates/engine/src/reclaim.rs`.
+In time, the engine rewrites a pack without the objects nothing needs anymore. **This is the part of githost that could lose somebody's work,** so most of it is about knowing what to keep. The code is `apps/repo/src/packs/reclaim-ops.ts` and `crates/engine/src/reclaim.rs`.
 
 **What to keep is whatever the roots reach.** A root is a ref, a kept tip, a pull request's head, base or merge commit, a release's target, a merge queue's entry, or an object made through the API. Each aspect lists its own in a `ROOTS` query. Reading every root for every job cost millions of rows an hour on a busy repository, so:
 

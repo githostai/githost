@@ -2,6 +2,7 @@
 // githost's plugin with no runner, and the person's answer for what leaves it (requirements §7).
 // The session such an agent runs is the session aspect's (a Session whose runner is
 // `machine:<id>`); this aspect keeps which machine, and whether its transcript may come up.
+import type { Place } from "../session/ending.ts";
 
 /** What the person said about a machine's transcripts: up to githost, kept on it, or not yet asked. */
 type MachineAnswer = "githost" | "machine" | "unasked";
@@ -22,6 +23,11 @@ type MachineVal = {
    * a yes sends what's said from then on (githost/githost#479). Always false with another answer.
    */
   readonly earlier: boolean;
+  /**
+   * With `githost`: the pictures an agent looks at go too (githost/githost#764). False for a yes given
+   * before the question named them. Always false with another answer.
+   */
+  readonly pictures: boolean;
   readonly askedAt: number;
   readonly answeredAt: number | null;
 };
@@ -45,8 +51,8 @@ interface MachineBeginBody {
 
 /** What holds an agent whose window it left: where, in what state, and since when (githost#725). */
 interface MachineHeld {
-  /** A codespace, or a person's own computer; null where githost doesn't say. */
-  readonly place: "codespace" | "computer" | null;
+  /** Null where githost doesn't say. */
+  readonly place: Place | null;
   readonly state: string;
   readonly since: number;
 }
@@ -62,6 +68,8 @@ interface MachineBegun {
   readonly transcripts: MachineAnswer;
   /** With `githost`: what the conversation held before the yes may go too (MachineVal's). */
   readonly earlier: boolean;
+  /** With `githost`: the pictures looked at from here on may go too (MachineVal's). */
+  readonly pictures: boolean;
   /** With `githost`: which yes it is (MachineAsked's), for the plugin to name with what it sends. */
   readonly yes: string | undefined;
   /** The live run for this conversation was found, or its own run taken back, not started. */
@@ -88,9 +96,12 @@ interface MachineAsked {
   readonly answer: MachineAnswer;
   /** MachineVal's. */
   readonly earlier: boolean;
+  /** MachineVal's. */
+  readonly pictures: boolean;
   /**
    * With `githost`: which yes this is. It stays the same for as long as that yes stands, and any other
-   * answer in between makes the next yes another (githost/githost#657). Undefined with another answer.
+   * answer in between makes the next yes another (githost/githost#657), as taking pictures back does.
+   * Undefined with another answer.
    */
   readonly yes: string | undefined;
 }
@@ -100,6 +111,8 @@ interface MachineAnswerBody {
   readonly answer: "githost" | "machine";
   /** With `githost`: also send what was said before (MachineVal's). Absent is false. */
   readonly earlier: boolean;
+  /** With `githost`: also send the pictures looked at from now on (MachineVal's). Absent is false. */
+  readonly pictures: boolean;
 }
 
 /**
@@ -114,6 +127,8 @@ type MachineChoice = {
   readonly choice: "githost" | "machine" | null;
   /** With a `githost` choice: what was said before it goes too (MachineVal's). */
   readonly earlier: boolean;
+  /** With a `githost` choice: the pictures it looks at there go too (MachineVal's). */
+  readonly pictures: boolean;
 };
 
 /** GET /machine-choices, at an agent's object: the machines the caller answers for there. */
@@ -126,6 +141,8 @@ interface MachineChoiceBody {
   readonly answer: "githost" | "machine" | null;
   /** With `githost`: also send what was said before (MachineVal's). Absent is false. */
   readonly earlier: boolean;
+  /** With `githost`: also send the pictures looked at from now on (MachineVal's). Absent is false. */
+  readonly pictures: boolean;
 }
 
 /** GET /machines: the person's machines, those still waiting for their answer first. */

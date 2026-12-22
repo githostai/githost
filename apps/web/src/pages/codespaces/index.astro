@@ -4,9 +4,12 @@
 // counted at the top, with the way to all their terminals; one says so on its own row.
 //
 // `?select=1` puts a box beside each, for one act on several. What takes something away asks first, on this same
-// page (`?ask=`, `?name=`): deleting always, and stopping where agents are at work.
+// page (`?ask=`, `?name=`): deleting always, and stopping where agents are.
 //
-// Calls: a page of them and their repositories (3, lib/account/codespaces.ts), beside the shell's; a press 1 or
+// After a press, and while one starts, stops or waits for its sign-in, the page asks for itself again
+// (lib/live-ask.ts) and each row moves on by itself.
+//
+// Calls: a page of them and their repositories (3, lib/account/codespaces.ts) and whether a limit stops them (1), beside the shell's; a press 1 or
 // 2, then a redirect.
 import { HttpError } from "@githost/lib/http-error";
 import * as Codespace from "@githost/auth/codespace";
@@ -15,18 +18,24 @@ import Button from "../../components/Button.astro";
 import Confirm from "../../components/Confirm.astro";
 import CodespaceFactsLine from "../../components/codespaces/CodespaceFactsLine.astro";
 import DeleteCodespaces from "../../components/codespaces/DeleteCodespaces.astro";
+import LetGo from "../../components/codespaces/LetGo.astro";
+import MachineLimitNote from "../../components/codespaces/MachineLimitNote.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
 import Menu from "../../components/Menu.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import StateLabel from "../../components/StateLabel.astro";
+import StoppedBySignOut from "../../components/codespaces/StoppedBySignOut.astro";
+import { BY_KIND } from "../../components/states";
 import Layout from "../../layouts/Layout.astro";
-import { actOnOwn, ownCodespaces, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
+import { actOnOwn, ownCodespaces, putBack, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
+import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
-import { letAgentsWords, letGoWords, startWords } from "../../lib/held-agents";
+import { NOBODY_HELD, whoWentOn } from "../../lib/held-agents";
 import { flash } from "../../lib/page";
+import { backWords } from "../../lib/sign-out-words";
 import { keyAt, keyLinks } from "../../lib/paging";
 
 const { services, me } = Astro.locals;
@@ -34,10 +43,10 @@ if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(codesp
 // Only a person has codespaces of their own.
 if (me.kind !== "user") return Astro.rewrite("/404");
 const here = codespacesPath();
-/** What each press did, said of one or of several. */
+/** What each press did, said of one or of several: true still once the row below has moved on. */
 const SAID: Record<CodespaceAct, (what: string, n: number) => string> = {
-  start: (what, n) => `${what} ${n === 1 ? "is" : "are"} starting.`,
-  stop: (what, n) => `${what} ${n === 1 ? "is" : "are"} going to sleep.`,
+  start: (what) => `You started ${what}.`,
+  stop: (what) => `You put ${what} to sleep.`,
   delete: (what, n) => `${what} ${n === 1 ? "is" : "are"} deleted.`,
   "stand-by": (what, n) => `Agents may work in ${what} now${n === 1 ? "" : ", once you've signed in to Claude there"}.`,
   "stop-agents": (what) => `No agent starts in ${what} until you let them again.`,
@@ -48,25 +57,60 @@ if (Astro.request.method === "POST") {
   const back = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q).toString()}`, 303);
   const act = formText(form, "action");
   const names = form.getAll("name").filter((n) => typeof n === "string");
-  if (!isAct(act)) return back({ failed: "That isn't something this page does." });
+  const puts = act === "put-back";
+  if (!puts && !isAct(act)) return back({ failed: "That isn't something this page does." });
   if (names.length === 0) return back({ failed: "Choose at least one codespace.", select: "1" });
   try {
+    if (puts) {
+      const did = backWords(new Set(names).size, await putBack(services, names), { name: formText(form, "said", "The codespace"), up: form.get("up") === "1" });
+      return back(did.ok ? { done: did.said } : { failed: did.said });
+    }
     const done = await actOnOwn(services, act, names, form.get("letGo") === "1");
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
     const what = names.length === 1 ? formText(form, "said", "The codespace") : plural(done, "codespace");
-    if (act === "start" && form.get("up") === "1") return back({ done: `Agents you stopped in ${what} go on now.` });
-    return back({ done: SAID[act](what, done) });
+    const [first] = names;
+    const went = form.get("letGo") === "1" && names.length === 1 && first !== undefined ? { let: first } : {};
+    const pressed = { ...went, pressed: String(Date.now()) };
+    // A press that lets agents go on is answered with them, as it named them.
+    const goes = formText(form, "letGo") === "1" ? formText(form, "goes", "those you stopped there go on") : null;
+    if (goes === null) return back({ done: SAID[act](what, done), ...pressed });
+    if (act === "start" && form.get("up") === "1") return back({ done: `${goes} in ${what}.`, ...pressed });
+    return back({ done: `${SAID[act](what, done).slice(0, -1)}, and ${goes}.`, ...pressed });
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    // The page says why at its top, and until when, in the reader's own time.
+    if (e.type === "over-limit") return back({ limit: "1" });
     return back({ failed: `${e.message}.` });
   }
 }
 const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
-const page = await ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) });
+const [page, limit] = await Promise.all([ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) }), ownMachineLimit(services)]);
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
 const q = Astro.url.searchParams;
+/** The one whose stopped agents a press here just let go on. Its queue takes a few seconds to hear, so its row answers the press. */
+const letIn = note?.kind === "ok" ? q.get("let") : null;
+const wentOn = (c: OwnCodespace): string | undefined =>
+  c.name === letIn && (c.state === "Available" || c.state === "Queued" || c.state === "Starting")
+    ? // Named as the line above names them, once they aren't held anymore.
+      whoWentOn(note?.text ?? "")
+    : undefined;
+const rows = page.rows.map((c) => (wentOn(c) !== undefined ? { ...c, held: NOBODY_HELD } : c));
+/**
+ * How long the page follows after a press, whatever its rows say: what a press changes can be a moment coming, and
+ * one that's stopping may say it's awake again before it says it's asleep.
+ */
+const FOLLOW_MS = 2 * 60_000;
+const since = Date.now() - Number(q.get("pressed") ?? "0");
+const standingWord = (s: OwnCodespace["standing"]): string => BY_KIND.codespace[s]?.word ?? s;
+const MOVING: ReadonlySet<OwnCodespace["standing"]> = new Set(["queued", "starting", "stopping", "sign_in"]);
+const moving = (since >= 0 && since < FOLLOW_MS) || rows.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown");
+/** How they all stand, for whoever hears the page and not sees it: said as it changes. */
+const stands = rows.length === 1 ? rows.map((c) => `${c.displayName}: ${standingWord(c.standing)}`).join("") : [...Map.groupBy(rows, (c) => c.standing)].map(([s, of]) => `${String(of.length)} ${standingWord(s).toLowerCase()}`).join(", ");
 const selecting = q.get("select") === "1";
+/** Those signing out everywhere stopped, on their own above the rest; choosing several, they're in the list with the others. */
+const stoppedOut = selecting ? [] : rows.filter((c) => c.locked?.why === "signed-out");
+const rest = rows.filter((c) => !stoppedOut.includes(c));
 /** What's asked about first, and of which: only those this page shows. */
 const ask = q.get("ask");
 const of = ask === null ? [] : page.rows.filter((c) => q.getAll("name").includes(c.name));
@@ -74,24 +118,17 @@ const [only] = of;
 const busy = of.reduce((n, c) => n + c.agents, 0);
 const asking = (what: string, name: string): string => {
   const u = new URL(Astro.url);
-  for (const k of ["done", "failed", "select", "name"]) u.searchParams.delete(k);
+  for (const k of ["done", "failed", "select", "name", "limit", "let", "pressed"]) u.searchParams.delete(k);
   u.searchParams.set("ask", what);
   u.searchParams.set("name", name);
   return u.pathname + u.search;
 };
-/** What stopping does to the agents at work there, and what sets them going again. */
-const theirs = ((): string => {
-  const stops = busy === 1 ? "The agent working there stops now, and its conversation is kept." : `The ${String(busy)} agents working there stop now, and their conversations are kept.`;
-  if (ask !== "stop") return `${stops} ${busy === 1 ? "It" : "They"} can carry on when you let agents work here again.`;
-  return busy === 1 ? `${stops} It goes on from where it was when you let it, or ask it for something. Until then it waits, even if you open its codespace.` : `${stops} Each goes on from where it was when you let it, or ask it for something. Until then they wait, even if you open their ${of.length === 1 ? "codespace" : "codespaces"}.`;
-})();
-/**
- * Stopped with agents cut off there, who may work there still: the press that lets them go on is on the row and names
- * them, whether it starts the codespace or that's up already. Where agents are stopped too, "Let agents work here"
- * says it, and a plain Start leaves them waiting.
- */
+/** What stopping does to any agent at work there, and what sets it going again. Those there may be asleep. */
+const theirs = ask === "stop"
+  ? `An agent at work there stops now, and its conversation is kept. It goes on from where it was when you let it, or ask it for something. Until then it waits, even if you open its codespace.`
+  : "An agent at work there stops now, and its conversation is kept. It goes on from where it was when you let agents work here again.";
+/** Stopped with agents cut off there, who may work there still: the press on the row lets them go on (LetGo), and a plain Start leaves them waiting. */
 const goes = (c: OwnCodespace): boolean => c.accessEnded === null && c.locked === null && (c.state === "Shutdown" || c.state === "Available") && c.standingBy && c.held.count > 0;
-const goesWords = (c: OwnCodespace): string => (c.state === "Available" ? letGoWords(c.held) : startWords(c.held));
 const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" : ""}`;
 const waiting = page.waiting.count;
 /** How many stand by when none waits and none is at work, where this page has them all: what's next is an agent. */
@@ -99,18 +136,22 @@ const whole = page.next === null && at.after === null;
 const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page.rows.filter((c) => c.standing === "standing_by").length : 0;
 ---
 <Layout title="Your codespaces">
+  <div data-live-page data-live={moving ? "" : undefined}>
+  <span hidden data-live-part="stands" data-state={stands}></span>
+  <p class="sr-only" role="status" data-live-say></p>
   <PageHeader title="Your codespaces">
     {page.all.count > 0 && <Fragment slot="description">Computers of yours in the cloud, with Claude Code installed, where your agents can work. Only you can open them.</Fragment>}
     {page.all.count > 0 && (
       <Fragment slot="actions">
         {page.rows.length > 1 && !selecting && <Button href={`${here}?select=1`} variant="invisible">Select</Button>}
         <Button href={terminalsPath()} icon="terminal">All terminals</Button>
-        <Button href={newCodespacePath()} variant="primary" icon="plus">New codespace</Button>
+        <Button href={newCodespacePath()} variant={stoppedOut.length > 0 ? "default" : "primary"} icon="plus">New codespace</Button>
       </Fragment>
     )}
   </PageHeader>
   <div class="stack">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+    {page.all.count > 0 && <MachineLimitNote limit={limit} on={{ as: "all" }} focus={q.get("limit") === "1"} />}
     {ask === "delete" && of.length > 0 && <DeleteCodespaces of={of} action={here} cancel={here} />}
     {(ask === "stop" || ask === "stop-agents") && only !== undefined && (
       <Confirm neutral level={2} title={ask === "stop" ? `Put ${of.length === 1 ? only.displayName : `${String(of.length)} codespaces`} to sleep?` : `Stop agents in ${only.displayName}?`} action={here} value={ask} confirm={ask === "stop" ? "Put to sleep" : "Stop agents here"} cancel={here}>
@@ -128,14 +169,17 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
       </Blankslate>
     ) : (
       <>
+        <div class="cs-count" data-live-part="count">
         {waiting > 1 && (
           <Flash variant="attention" title={`${said(page.waiting)} are waiting for you to sign in to Claude.`} live={false}>
             Agents can start there once you have. <a href={terminalsPath()}>Open their terminals</a>
           </Flash>
         )}
         {idle > 0 && <p class="cs-next">{idle} standing by, with no agents there. <a href={agentsPath()}>Start an agent</a></p>}
+        </div>
+        {stoppedOut.length > 0 && <StoppedBySignOut of={stoppedOut} action={here} asking={(name) => asking("delete", name)} />}
         <section aria-labelledby="cs-h">
-          <h2 id="cs-h" class="sr-only">Codespaces</h2>
+          <h2 id="cs-h" class="sr-only">{stoppedOut.length > 0 ? "Other codespaces" : "Codespaces"}</h2>
           <Pagination label="Codespaces pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>
             {selecting && (
               <form method="post" action={here} id="cs-many" class="cs-many" data-cs-many>
@@ -147,39 +191,30 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                 <Button href={here} size="sm" variant="invisible">Cancel</Button>
               </form>
             )}
-            <ul class="set-sheet set-rows">
-              {page.rows.map((c) => (
+            {rest.length > 0 && <ul class="set-sheet set-rows">
+              {rest.map((c) => (
                   <li class="set-row cs-row">
-                    <div class="set-row-main cs-main">
+                    <div class="set-row-main cs-main" data-live-part={`about:${c.name}`} data-standing={c.standing}>
                       <p class="cs-title">{selecting && <input type="checkbox" name="name" value={c.name} form="cs-many" class="cs-pick" aria-label={c.displayName} />}{c.accessEnded === null ? <a href={ownCodespacePath(c.name)} class="cs-name">{c.displayName}</a> : <span class="cs-name">{c.displayName}</span>} <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
-                      <CodespaceFactsLine c={c} />
+                      <CodespaceFactsLine c={c} wentOn={wentOn(c)} />
                     </div>
-                    {!selecting && <div class="cs-acts">
+                    {!selecting && <div class="cs-acts" data-live-part={`acts:${c.name}`}>
                       {c.accessEnded === null && c.locked === null && c.state === "Failed" && (
-                        <form method="post" action={here}>
+                        <form method="post" action={here} data-live-key="again">
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
                           <Button type="submit" size="sm" name="action" value="start" aria-label={`Start again: ${c.displayName}`}>Start again</Button>
                         </form>
                       )}
-                      {goes(c) && (
-                        <form method="post" action={here} class="cs-goes">
+                      <LetGo c={c} size="sm" />
+                      {c.accessEnded === null && c.locked === null && !c.standingBy && c.state !== "Failed" && c.held.count === 0 && (
+                        <form method="post" action={here} data-live-key="stand-by">
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
-                          <input type="hidden" name="letGo" value="1" />
-                          {c.state === "Available" && <input type="hidden" name="up" value="1" />}
-                          <Button type="submit" size="sm" name="action" value="start" aria-label={`${goesWords(c)}: ${c.displayName}`}>{goesWords(c)}</Button>
+                          <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`Let agents work here, in ${c.displayName}`}>Let agents work here</Button>
                         </form>
                       )}
-                      {c.accessEnded === null && c.locked === null && !c.standingBy && c.state !== "Failed" && (
-                        <form method="post" action={here} class:list={[c.held.count > 0 && "cs-goes"]}>
-                          <input type="hidden" name="name" value={c.name} />
-                          <input type="hidden" name="said" value={c.displayName} />
-                          {c.held.count > 0 && <input type="hidden" name="letGo" value="1" />}
-                          <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`${letAgentsWords(c.held)}, in ${c.displayName}`}>{letAgentsWords(c.held)}</Button>
-                        </form>
-                      )}
-                      {c.accessEnded === null && (c.locked !== null || c.state !== "Failed") && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
+                      {c.accessEnded === null && (c.locked !== null || c.state !== "Failed") && <Button href={ownCodespacePath(c.name)} size="sm" data-live-key="open" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
                       <Menu label={`More for ${c.displayName}`} icon="kebab-horizontal" align="end" summaryClass="icon-btn">
                         <ul class="menu-list">
                           {c.accessEnded === null && c.locked === null && c.state === "Shutdown" && !goes(c) && (
@@ -197,14 +232,17 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                     </div>}
                   </li>
               ))}
-            </ul>
+            </ul>}
           </Pagination>
         </section>
       </>
     )}
   </div>
+  </div>
 </Layout>
 <script>
+  import { keepAsking } from "../../lib/live-ask";
+  keepAsking((stands) => stands);
   // One box for the page's, where there's a script to tick them.
   const all = document.querySelector<HTMLInputElement>("[data-cs-all]");
   all?.closest("label")?.removeAttribute("hidden");
@@ -217,6 +255,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   .cs-all { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-sm); }
   .cs-all[hidden] { display: none; }
   .cs-pick { margin: 0; }
+  .cs-count:not(:has(> *)) { display: none; }
   .cs-next { margin: 0; color: var(--fg-muted); }
   .cs-row { align-items: center; }
   .cs-main { flex: 1; gap: var(--space-pair); }
@@ -226,6 +265,6 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   @media (max-width: 40rem) {
     .cs-row { flex-direction: column; align-items: stretch; }
     .cs-acts { flex-wrap: wrap; }
-    .cs-goes { flex-basis: 100%; }
+    .cs-acts > .cs-goes { flex-basis: 100%; }
   }
 </style>

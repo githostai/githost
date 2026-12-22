@@ -1,5 +1,7 @@
 // An agent's sessions and the runners they run on (docs/api/runners.md) as the pages show them: their
 // shapes and their words. lib/account/sessions.ts and runners.ts read and write them.
+import type * as Session from "@githost/auth/session";
+import type { CannotStart } from "@githost/lib/cannot-start";
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import type * as Started from "@githost/auth/started";
@@ -109,8 +111,8 @@ export interface AgentSession {
   /** What woke it, as the viewer reads it (lib/account/woken-from.ts wokenFromOf); null when that's
    *  nothing it names, or only its own act. */
   wokenFrom: WokenFrom | null;
-  /** On githost because its agent's computer was offline or full; null otherwise. */
-  overflowed: "offline" | "full" | "removed" | null;
+  /** Why it's on githost, or another computer, rather than on its agent's own; null otherwise. */
+  overflowed: Session.Overflow | null;
   /** The role it was started in, and the guide githost read for it, pinned to a commit. */
   role: Role | null;
   /** What its harness says it used, turn by turn (docs/api/runners.md "Usage"); null before a report. */
@@ -134,6 +136,11 @@ export interface AgentSession {
   remoteControlUrl: string | null;
   /** Whether the Claude app can reach it over that link; null while it isn't running, or its runner hasn't said. */
   remoteControlLink: RemoteControlLink | null;
+  /**
+   * A question Claude Code has open in it, such as whether it may run a command (githost#760); null for none.
+   * `for`, its kind, only for the person who may answer it. Asleep, it's one nobody answered in time.
+   */
+  asking: { readonly for: string | null; readonly since: number } | null;
 }
 
 /** One repository's work at a session's end, as its runner kept it (or couldn't). */
@@ -352,6 +359,8 @@ export interface Runner {
   conditions: string[];
   /** Whether Claude Code is signed in there, as it last said; null: it hasn't. */
   claudeSignedIn: boolean | null;
+  /** What stops every agent from starting there, as it last said; null: nothing it knows of, or it hasn't said. */
+  cannotStart: CannotStart | null;
   /** What it runs, as githost-runner last reported it: null where it hasn't said. */
   runnerVersion: string | null;
   runnerInstalledVersion: string | null;
@@ -410,9 +419,10 @@ export function shownState(s: AgentSession, budget?: Budget | null): string {
  * runs in their own Claude Code is on no computer that's registered. Never an id.
  */
 export function ranOn(s: AgentSession, runner: string | null): string {
-  if (s.place === "codespace") return "githost";
+  if (s.place === "githost") return "githost";
   if (runner !== null) return runner;
   if (onMachine(s.runner)) return "a person's own computer";
+  if (s.place === "codespace") return "a codespace";
   return s.place === "computer" ? "a computer" : "its machine";
 }
 

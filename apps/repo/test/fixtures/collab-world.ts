@@ -83,7 +83,7 @@ const ports: Repo.Ports = {
   tenant: {
     role: () => Promise.reject(new Error("collab ops never ask the Tenant")),
     roles: () => Promise.reject(new Error("no roles batch here")),
-    grant: () => Promise.reject(new Error("no grant reads here")),
+    standing: () => Promise.reject(new Error("no standing reads here")),
     reserve: () => Promise.reject(new Error("collab ops never reserve")),
     countImages: () => Promise.resolve(),
     chargeCi: () => Promise.resolve(),
@@ -108,6 +108,7 @@ const ports: Repo.Ports = {
       states: b.agents.map(() => "could" as const),
     }),
     expandTeams: () => Promise.resolve({ members: [], next: null }),
+    teamMembers: () => Promise.resolve({ members: [], next: null }),
     approvers: () => Promise.resolve([]),
     owns: async () => false,
     issueTypes: async () => [],
@@ -123,7 +124,12 @@ const ports: Repo.Ports = {
   },
   directory: {
     kin: () =>
-      Promise.resolve({ ids: new Map(), movedFrom: [], parentOwners: [] }),
+      Promise.resolve({
+        ids: new Map(),
+        repos: [],
+        movedFrom: [],
+        parentOwners: [],
+      }),
     claimWiki: () => Promise.reject(new Error("unused")),
     settle: () => Promise.reject(new Error("unused")),
     wikiOf: async () => null,

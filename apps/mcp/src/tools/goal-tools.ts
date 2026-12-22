@@ -42,6 +42,7 @@ const goalOut = (view: Goal.View) =>
         sentence: view.goal.sentence,
         issue: view.goal.issue,
         state: view.goal.state,
+        started: view.goal.started,
         version: view.goal.version,
       };
 

@@ -95,6 +95,72 @@ afterEach(() => {
   console.error = originals.error;
 });
 
+void describe("CodespaceSecrets.forAgent", () => {
+  const withLeft = (secrets: unknown[], left: unknown[]): Response =>
+    Response.json({ secrets, left, more: false, remoteControl: false });
+
+  void it("opens an agent's own, asked for by its session, and names what it isn't given with why", async () => {
+    const left = [
+      { name: "NPM_TOKEN", why: "held-back" },
+      { name: "ORG", why: "other-owner" },
+    ];
+    const one = await entry("DB_URL", "a101", "postgres://v", "user");
+    const wrong = { ...one, name: "MOVED" };
+    const { githost, asked } = githostWith(() =>
+      withLeft(
+        [one, wrong, { ...one, name: "NODE_EXTRA_CA_CERTS" }],
+        [...left, 7],
+      ),
+    );
+    assert.deepEqual(
+      await CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS),
+      {
+        secrets: { DB_URL: "postgres://v" },
+        left: [
+          ...left,
+          { name: "MOVED", why: "unreadable" },
+          { name: "NODE_EXTRA_CA_CERTS", why: "unreadable" },
+        ],
+      },
+    );
+    assert.deepEqual(asked, [
+      {
+        method: "POST",
+        path: "/api/runner/secrets",
+        owner: "101",
+        codespace: "runner-c",
+      },
+    ]);
+    assert.equal(logged.length, 1);
+    assert.match(logged[0] ?? "", /MOVED NODE_EXTRA_CA_CERTS$/);
+    assert.ok(!logged.join("").includes("postgres://v"));
+  });
+
+  void it("fails rather than answer none: githost's refusal as it is, anything else to be tried again", async () => {
+    for (const [answer, status] of [
+      [() => Response.json({}, { status: 409 }), 409],
+      [() => Response.json({}, { status: 500 }), 503],
+      [() => new Response("not JSON"), 503],
+      [() => Promise.reject(new Error("away")), 503],
+    ] as const) {
+      const { githost } = githostWith(answer);
+      await assert.rejects(
+        CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS),
+        { status, type: "secrets-unread" },
+      );
+    }
+  });
+
+  void it("refuses the person's own list, which an answer without `left` is", async () => {
+    const mine = await entry("MINE", "a101", "persons-own", "user");
+    const { githost } = githostWith(() => answered([mine]));
+    await assert.rejects(
+      CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS),
+      { status: 503, type: "secrets-unread" },
+    );
+  });
+});
+
 void describe("CodespaceSecrets.forStart", () => {
   void it("asks nothing and adds nothing without KEYS_PRIVATE_KEYS", async () => {
     const { githost, asked } = githostWith(() => answered([]));
@@ -304,6 +370,43 @@ void describe("CodespaceSecrets.forStart", () => {
   });
 });
 
+void describe("what an agent is told it isn't given", () => {
+  const goal = { name: "DEPLOY_KEY", why: "goal", repo: "harbor/site" };
+
+  void it("goes to its own container even when it's given none, with what couldn't be opened", async () => {
+    const one = await entry("OLD", "a101", "v", "user");
+    const { githost } = githostWith(() =>
+      Response.json({
+        secrets: [{ ...one, scope: "a102" }],
+        left: [goal, 7],
+        more: false,
+        remoteControl: false,
+      }),
+    );
+    const got = await CodespaceSecrets.forStart(githost, OF, OPENS);
+    const env = CodespaceSecrets.leftEnv(got);
+    assert.deepEqual(JSON.parse(env.GITHOST_SECRETS_LEFT ?? ""), [
+      goal,
+      { name: "OLD", why: "unreadable" },
+    ]);
+    assert.deepEqual(got.env, {});
+  });
+
+  void it("adds nothing when there's none, and an api that says nothing of it is no failure", async () => {
+    const { githost } = githostWith(() => answered([]));
+    const got = await CodespaceSecrets.forStart(githost, OF, OPENS);
+    assert.deepEqual(CodespaceSecrets.leftEnv(got), {});
+  });
+
+  void it("stays small, however many there are", () => {
+    const env = CodespaceSecrets.leftEnv({
+      ...CodespaceSecrets.NONE,
+      left: Array.from({ length: 2000 }, () => goal),
+    });
+    assert.ok((env.GITHOST_SECRETS_LEFT ?? "").length <= 16_000);
+  });
+});
+
 void describe("a start with codespace secrets", () => {
   void it("names them in GITHOST_SECRET_ENV, never in GITHOST_PASS_ENV, and a saved key's stand-in keeps its name", async () => {
     const secrets = [
@@ -338,6 +441,7 @@ void describe("a start with codespace secrets", () => {
         secretNames: ["MINE"],
         userOf: 101,
         held: [],
+        left: [],
       },
       { env: { API: "stand-in", SSL_CERT_FILE: "/ca" }, hosts: new Map() },
     );

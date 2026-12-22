@@ -46,6 +46,7 @@ export const HIDDEN = [
   "begin_session",
   "come_back",
   "append_transcript",
+  "append_picture",
   "end_session",
   TURN_END,
   TURN_REST,
@@ -76,6 +77,8 @@ const TICK_MS = 1000;
 const MAX_ACK_TRIES = 5;
 /** The longest pause after failures (githost unreachable, not connected yet), in ticks. */
 const MAX_BACKOFF_TICKS = 60;
+/** The same while Claude Code isn't connected to githost: a try goes nowhere then, and costs nothing. */
+const CUT_OFF_BACKOFF_TICKS = 4;
 
 // ---- the wire (githost's take_delivery / ack_delivery) ----
 
@@ -2200,6 +2203,12 @@ export class GoalCheck {
   private left: Machine = { background: false };
   private usedTool = false;
   private toolless = 0;
+  /** Its last turn ended while githost couldn't be asked about its goal, and hasn't been since (githost#777). */
+  private unasked = false;
+  /** It's being asked now. */
+  private asking = false;
+  /** Told when that changes, for a runner to know as the session sleeps. */
+  onUnasked: ((unasked: boolean) => void) | undefined;
   /** What waits on the agent that this session has been told of here, each by its page and when it was asked. */
   private readonly named = new Set<string>();
   private readonly ask: (args: Obj) => Promise<unknown>;
@@ -2240,7 +2249,10 @@ export class GoalCheck {
       end = parseTurnEnd(
         await this.ask(nudged ? { nudged: { used_tool: usedTool } } : {}),
       );
-    } catch {
+      this.owes(false);
+    } catch (err) {
+      // githost's own no is an answer. Anything else is asked again once it can be (heard).
+      this.owes(!(err instanceof Refused));
       return undefined;
     }
     if (end === undefined) return undefined;
@@ -2292,6 +2304,37 @@ export class GoalCheck {
       as,
       ...(as === "waiting" ? waitingOn(end, machine) : {}),
     }).catch(() => undefined);
+  }
+
+  /** `unasked`, said where it's new. */
+  private owes(unasked: boolean): void {
+    if (this.unasked === unasked) return;
+    this.unasked = unasked;
+    this.onUnasked?.(unasked);
+  }
+
+  /** A session before this one slept with its goal still to be asked about: this one asks (heard). */
+  leftUnasked(): void {
+    this.unasked = true;
+  }
+
+  /**
+   * githost answers: where the last turn ended while it didn't, the goal is looked at now, or the agent
+   * would stay stopped short of it (githost#777). With a turn under way, that turn's end asks.
+   */
+  async heard(
+    submit: (text: string) => Promise<string | undefined>,
+  ): Promise<void> {
+    if (!this.unasked || this.running || this.asking) return;
+    this.asking = true;
+    try {
+      await this.look(submit);
+      this.owes(false);
+    } catch (err) {
+      this.owes(!(err instanceof Refused));
+    } finally {
+      this.asking = false;
+    }
   }
 
   /** A turn of the main conversation starts, or is over. */
@@ -2623,11 +2666,13 @@ export function leftText(name: string, where?: string): string {
 export function heldWhere(held: unknown, now: number): string | undefined {
   if (!isObj(held)) return undefined;
   const where =
-    held.place === "codespace"
-      ? "a session in a codespace"
-      : held.place === "computer"
-        ? "another window on a computer"
-        : "another session";
+    held.place === "githost"
+      ? "a session in githost's own container"
+      : held.place === "codespace"
+        ? "a session in a codespace"
+        : held.place === "computer"
+          ? "another window on a computer"
+          : "another session";
   if (typeof held.state !== "string") return where;
   if (typeof held.since !== "number") return `${where} (${held.state})`;
   const said = ago(held.since, now);
@@ -2649,9 +2694,48 @@ const RECHECK_TRIES = 3;
 /** What the person sees above their prompt while nothing can be taken, whatever the reason (githost#758). */
 export const DEAF_LINE =
   "githost can't deliver messages here right now. Anything sent to this agent is waiting on githost.";
+/**
+ * The same where Claude Code has given up on githost's server: it tries a few times, then never again
+ * by itself, and `$.mcp.connect` doesn't redial it, so only the person can (seen with 2.1.354).
+ */
+export const CUT_OFF_LINE =
+  DEAF_LINE +
+  " To reconnect, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
+/** Claude Code's answer to a call on a server it isn't connected to (or, rarely, one without the tool). */
+const notConnected = (err: unknown): boolean =>
+  /no (connected MCP )?tool "[^"]*" on a server named/i.test(String(err));
+/**
+ * How long Claude Code must have been without githost's server before a runner is told: past its own tries to
+ * reconnect (five, over about 15 seconds when refused; longer where nothing answers). Where it was never
+ * connected at all, a slow machine may still be getting there, so that waits as long as the line does.
+ */
+export const CUT_OFF_MS = 60_000;
+/** What a runner reads in the file it named (`GITHOST_CUT_OFF`). */
+export interface CutOffNote {
+  /** When Claude Code gave up on githost's server, or null while it hasn't. */
+  readonly since: number | null;
+  /**
+   * The last turn ended while githost couldn't be asked about its goal, and it hasn't been since: a session
+   * that sleeps so is woken once, and asks then (githost#777).
+   */
+  readonly goal_unasked: boolean;
+}
+/** Whether the note a session before this one left (`text`) says its goal is still to be asked about. */
+export function leftUnasked(text: string): boolean {
+  try {
+    const v: unknown = JSON.parse(text);
+    return isObj(v) && v.goal_unasked === true;
+  } catch {
+    return false;
+  }
+}
 /** The same for the model, once, beside its next prompt: silence would read as nobody having written. */
 export const DEAF_TEXT =
   "githost: messages can't reach this session right now, whatever you've been sent. They're waiting on githost, and come here when they can; you'll be told.";
+/** The model's, with CUT_OFF_LINE: so it can tell somebody who asks why nothing arrives. */
+export const CUT_OFF_TEXT =
+  DEAF_TEXT +
+  " Claude Code has lost its connection to githost and won't reconnect by itself. If somebody here asks, they can type /mcp, choose githost, then Reconnect.";
 /** Once it works again, where the model heard that it didn't. */
 export const HEARS_TEXT = "githost: messages reach this session again.";
 
@@ -2704,6 +2788,8 @@ export class Courier {
   private goalsSaid = 0;
   /** githost asks the agent to look at the goal it has (GoalCheck.look). */
   lookAgain: (() => Promise<void>) | undefined;
+  /** githost has answered a take: what it couldn't be asked meanwhile can be now. */
+  onHeard: (() => Promise<void>) | undefined;
   private busy = false;
   private failures = 0;
   private skip = 0;
@@ -2731,12 +2817,20 @@ export class Courier {
   private leftUnheard = false;
   /** When the takes began to fail, with none working since. */
   private failingSince: number | undefined;
-  /** Nothing has been taken for DEAF_MS, and it's been said. */
-  private deaf = false;
+  /** The line the person sees, once nothing has been taken for DEAF_MS. */
+  private deaf: string | undefined;
+  /** Why the session couldn't be read, the last time it couldn't. */
+  private unreadFor: unknown;
   /** Said to the model beside its next prompt, once: that messages can't reach it, or do again. */
   private hearing: string | undefined;
   /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
   onDeaf: ((line: string | undefined) => void) | undefined;
+  /** Tells a runner Claude Code has lost githost's server, as only a new process connects again (githost#775). */
+  onCutOff: ((since: number | null) => void) | undefined;
+  /** A take has worked since this copy started, so Claude Code was connected. */
+  private took = false;
+  /** The runner's been told, and not yet that it's over. */
+  private saidCutOff = false;
   /** What githost said this session had acknowledged when it started. */
   private acked: readonly AckedLine[] | undefined;
   /** Rechecks that failed though the take after them worked. */
@@ -2773,14 +2867,22 @@ export class Courier {
         return;
       // Nothing is taken until githost has said whose session this is: a failed read could be a
       // person's. Thrown, so the loop backs off as for any failure.
-      if (this.session === undefined) throw new Unread();
+      if (this.session === undefined)
+        throw new Unread(undefined, { cause: this.unreadFor });
       const missed = !this.rechecked && !(await this.recheck());
-      const answer = await this.port.take(WAIT_S, this.live);
+      // After a failure it doesn't wait for something to come: that it's answered is news by itself, and the
+      // person may just have reconnected (githost#775).
+      const answer = await this.port.take(
+        this.failures > 0 ? 0 : WAIT_S,
+        this.live,
+      );
       this.failures = 0;
       this.hears();
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
         this.rechecked = true;
       if (isMoved(answer)) return this.leave();
+      // Not in a window the agent has left: what it couldn't ask is still owed there if it comes back.
+      void this.onHeard?.().catch(() => undefined);
       const d = parseDelivery(answer);
       if (d === undefined)
         this.warn(
@@ -2791,23 +2893,41 @@ export class Courier {
     } catch (err) {
       // githost isn't reachable, or the session hasn't connected it yet: back
       // off, doubling to a minute, and try again.
+      const cutOff = notConnected(err instanceof Unread ? err.cause : err);
       this.failures++;
-      this.skip = Math.min(MAX_BACKOFF_TICKS, 2 ** this.failures);
+      this.skip = Math.min(
+        cutOff ? CUT_OFF_BACKOFF_TICKS : MAX_BACKOFF_TICKS,
+        2 ** this.failures,
+      );
       if (this.failures === 3)
         this.warn(
           "unreachable",
-          "githost can't be reached, so messages and goals for this session wait until it can; tried again at most a minute apart" +
-            (err instanceof Unread ? "" : ` (${String(err)})`),
+          "githost can't be reached, so messages and goals for this session wait until it can" +
+            (err instanceof Unread || cutOff
+              ? ""
+              : `; tried again at most a minute apart (${String(err)})`),
         );
       this.failingSince ??= this.now();
       if (
-        !this.deaf &&
+        cutOff &&
+        !this.saidCutOff &&
+        this.now() - this.failingSince >=
+          // Its session read here is proof as good as a take, which may not have come back yet.
+          (this.took || this.session !== undefined ? CUT_OFF_MS : DEAF_MS)
+      ) {
+        this.saidCutOff = true;
+        this.onCutOff?.(this.now());
+      }
+      // Said again where the reason changes: only one of them is the person's to put right.
+      const line = cutOff ? CUT_OFF_LINE : DEAF_LINE;
+      if (
+        this.deaf !== line &&
         this.failures >= 3 &&
         this.now() - this.failingSince >= DEAF_MS
       ) {
-        this.deaf = true;
-        this.hearing = DEAF_TEXT;
-        this.onDeaf?.(DEAF_LINE);
+        this.deaf = line;
+        this.hearing = cutOff ? CUT_OFF_TEXT : DEAF_TEXT;
+        this.onDeaf?.(line);
       }
     } finally {
       this.busy = false;
@@ -2817,8 +2937,12 @@ export class Courier {
   /** A take worked: what was said of it not working is taken back, or said to be over. */
   private hears(): void {
     this.failingSince = undefined;
-    if (!this.deaf) return;
-    this.deaf = false;
+    // At the first too: a copy of this plugin before a reload may have said it was cut off.
+    if (!this.took || this.saidCutOff) this.onCutOff?.(null);
+    this.took = true;
+    this.saidCutOff = false;
+    if (this.deaf === undefined) return;
+    this.deaf = undefined;
     this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
     this.onDeaf?.(undefined);
     this.port.log("messages reach this session again");
@@ -2866,7 +2990,7 @@ export class Courier {
       const here = new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH)));
       acked = this.acked.filter((a) => !here.has(a.line));
     } catch (err) {
-      this.rechecked = err instanceof Refused || lacksTool(err);
+      this.rechecked = err instanceof Refused;
       return this.rechecked;
     }
     if (acked.length > 0) {
@@ -2922,10 +3046,9 @@ export class Courier {
         );
       else this.session = s;
     } catch (err) {
-      // Signed in as a person, the connection has none of the plugin's tools.
-      if (/unknown tool/i.test(String(err))) return this.person();
       // Not reachable now: deliveries still go, with the session as last read
       // (each delivery reads it again).
+      this.unreadFor = err;
       if (err instanceof Refused)
         this.warn("session", `can't read the session: ${err.message}`);
     }
@@ -3273,6 +3396,8 @@ export class Courier {
     this.forPerson = true;
     this.session = null;
     this.inbox.clear();
+    // githost answered: a line that it couldn't be reached goes.
+    this.hears();
     this.warn("person", PERSON_SAID);
   }
 
@@ -3578,6 +3703,9 @@ export interface On {
 /** githost hasn't said whose session this is yet: nothing is taken until it has. */
 class Unread extends Error {}
 
+/** A piece of the transcript that got no answer: githost, or its connection here, can't be reached. */
+export class Unreached extends Error {}
+
 /** githost answered, and refused: an error result, not an unreachable server. */
 export class Refused extends Error {
   /** The HTTP status githost refused with, and its kind (`type`), where its answer says. */
@@ -3598,20 +3726,13 @@ const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
 
 /**
- * Whether a call failed because this githost doesn't have the tool: in githost's words, or in Claude
- * Code's, which refuses a tool the server didn't list before githost hears of it (githost#758). The
- * plugin is installed from main and can be ahead of the githost it talks to, so a tool that isn't there
- * yet may cost only what that tool does. `readSession` doesn't ask this: its answer lasts the whole
- * session, and it hasn't been seen whether Claude Code says the same before it has the server's list.
- */
-export const lacksTool = (err: unknown): boolean =>
-  /unknown tool|no tool "[^"]*" on a server named/i.test(String(err));
-
-/**
  * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude
  * Code hands a plugin both alike, an outage, a rate limit and a cut connection included, with only the
  * text to go by: it leaves out an error's structured content. githost's own no ends in a line of JSON
- * that says what and why (apps/mcp toolResult), or is that this connection has no such tool.
+ * that says what and why (apps/mcp toolResult). Nothing else is read from an error, and never its words:
+ * Claude Code refuses a tool the server didn't list in words of its own, before githost hears, and may
+ * say the same while githost isn't connected yet (githost#287, githost#758). So a call to a tool that may be
+ * missing has to be harmless however it fails, as `recheck` is, and whose session it is comes from `session`.
  */
 export function errorOf(
   tool: string,
@@ -3626,8 +3747,7 @@ export function errorOf(
     } catch {
       no = undefined;
     }
-  if (!isObj(no) || typeof no.error !== "string")
-    return /unknown tool/i.test(text) ? new Refused(said) : new Error(said);
+  if (!isObj(no) || typeof no.error !== "string") return new Error(said);
   const status = typeof no.status === "number" ? no.status : undefined;
   if (status !== undefined && (status === 429 || status >= 500))
     return new Error(said);
@@ -4659,6 +4779,7 @@ const asTurn = (t: KeptTurn): Turn => ({
 
 const BEGIN = "begin_session";
 const APPEND = "append_transcript";
+const PICTURE = "append_picture";
 
 /** Bytes read from the transcript for one piece: scrubbed, it stays under githost's 1 MiB. */
 export const READ_BYTES = 512 << 10;
@@ -4689,6 +4810,8 @@ const MACHINE = "machine";
 const SHIP_DAYS = 30;
 /** How often one sending asks again as the person's answer changes under it. */
 const CHANGES = 3;
+/** How often a picture githost didn't answer is tried before its words go without it. */
+const PICTURE_TRIES = 3;
 /** Another live session may still be sending one touched this recently: left to it. */
 const BUSY_MS = 120_000;
 
@@ -4753,6 +4876,12 @@ export interface Sent {
    * with its KEPT_BEFORE not sent yet: the next thing to go.
    */
   skips: [number, number][];
+  /**
+   * Spans of the file whose pictures go, [from, to), in order: a line there names its picture, and any
+   * other only says one was there. The last is open (`to` null) while the yes it's sent under covers
+   * pictures. Where one closed is kept, as githost's copy is found again by making the same lines.
+   */
+  pictures: [number, number | null][];
   /** Where in githost's copy each skip's KEPT_BEFORE is, by skip: a Late block names it. */
   marks: number[];
   /** The skips sent after all, a block at a time, in order: the last may be under way. */
@@ -4846,15 +4975,28 @@ function toldIn(text: string): string {
   return out + words.slice(at);
 }
 
-/** A tool's answer as the page shows it: its text, and where an image was. */
-function answerOf(content: unknown): unknown {
+/** An image Claude Code keeps whole in a tool's answer, as base64; undefined for any other part. */
+const imageData = (b: unknown): string | undefined =>
+  isObj(b) &&
+  b.type === "image" &&
+  isObj(b.source) &&
+  typeof b.source.data === "string"
+    ? b.source.data
+    : undefined;
+
+/** What a line says of a picture in it, by the picture's base64 (Shipper.piece). */
+type Named = ReadonlyMap<string, object>;
+const NONE_NAMED: Named = new Map();
+
+/** A tool's answer as the page shows it: its text, and where an image was, `named` where it goes too. */
+function answerOf(content: unknown, named: Named): unknown {
   if (!Array.isArray(content))
     return typeof content === "string" ? content : "";
   return content.flatMap((b: unknown) =>
     !isObj(b)
       ? []
       : b.type === "image"
-        ? [{ type: "image" }]
+        ? [named.get(imageData(b) ?? "") ?? { type: "image" }]
         : typeof b.text === "string"
           ? [{ type: "text", text: b.text }]
           : [],
@@ -4862,7 +5004,7 @@ function answerOf(content: unknown): unknown {
 }
 
 /** One part of a message, with only the fields the page shows; undefined for a part it doesn't. */
-function partOf(b: unknown): object | undefined {
+function partOf(b: unknown, named: Named): object | undefined {
   if (!isObj(b)) return undefined;
   const { type } = b;
   if (type === "text" && typeof b.text === "string")
@@ -4876,7 +5018,7 @@ function partOf(b: unknown): object | undefined {
       type,
       tool_use_id: b.tool_use_id,
       is_error: b.is_error === true,
-      content: answerOf(b.content),
+      content: answerOf(b.content, named),
     };
   return undefined;
 }
@@ -4889,7 +5031,10 @@ function partOf(b: unknown): object | undefined {
  * the model about the person), so what goes is built from the fields named here. A type or field a
  * later Claude Code adds stays on the machine until it's named.
  */
-function conversation(line: unknown): object | undefined {
+function conversation(
+  line: unknown,
+  named: Named = NONE_NAMED,
+): object | undefined {
   if (!isObj(line)) return undefined;
   const { type, timestamp, cwd } = line;
   const when = { type, timestamp, cwd };
@@ -4915,7 +5060,7 @@ function conversation(line: unknown): object | undefined {
   const said = line.message.content;
   const parts = (
     Array.isArray(said) ? said : [{ type: "text", text: said }]
-  ).flatMap((b: unknown) => partOf(b) ?? []);
+  ).flatMap((b: unknown) => partOf(b, named) ?? []);
   const answers = parts.filter((p) => isObj(p) && p.type === "tool_result");
   let content: object[] = parts;
   if (type === "user") {
@@ -4941,6 +5086,121 @@ function conversation(line: unknown): object | undefined {
       });
   }
   return content.length === 0 ? undefined : { ...when, message: { content } };
+}
+
+/** The most a picture may be, in bytes: as base64, its call stays under githost's 4 MiB. Larger, it stays here. */
+const MOST_PICTURE = 2_900_000;
+
+/** A picture in a line: its name (the SHA-256 of its bytes), its base64, and what its line says of it. */
+interface Picture {
+  readonly name: string;
+  readonly data: string;
+  readonly says: object;
+}
+
+/** What a picture's first bytes say it is, as githost takes them (packages/lib/src/image-type.ts). */
+function kindOf(b: Uint8Array): string | undefined {
+  const at = (from: number, text: string): boolean =>
+    text.split("").every((c, i) => b[from + i] === c.charCodeAt(0));
+  if (at(0, "\x89PNG\r\n\x1a\n")) return "image/png";
+  if (at(0, "\xff\xd8\xff")) return "image/jpeg";
+  if (at(0, "GIF87a") || at(0, "GIF89a")) return "image/gif";
+  if (at(0, "RIFF") && at(8, "WEBP")) return "image/webp";
+  return undefined;
+}
+
+/**
+ * How wide and how high a picture is, where its first parts say, so its page can hold a place for it: as
+ * githost-runner reads them (crates/githostd/src/pictures.rs; said-cases.json holds the two to the same lines).
+ */
+function sizeOf(
+  b: Uint8Array,
+  kind: string,
+): { width: number; height: number } | undefined {
+  const byte = (at: number): number => b[at] ?? Number.NaN;
+  const be = (at: number, n: number): number => {
+    let v = 0;
+    for (let i = 0; i < n; i++) v = v * 256 + byte(at + i);
+    return v;
+  };
+  const le = (at: number, n: number): number => {
+    let v = 0;
+    for (let i = n - 1; i >= 0; i--) v = v * 256 + byte(at + i);
+    return v;
+  };
+  const tag = String.fromCharCode(...b.subarray(12, 16));
+  let width = Number.NaN;
+  let height = Number.NaN;
+  if (kind === "image/png" && tag === "IHDR")
+    [width, height] = [be(16, 4), be(20, 4)];
+  else if (kind === "image/gif") [width, height] = [le(6, 2), le(8, 2)];
+  else if (kind === "image/webp" && tag === "VP8 ")
+    [width, height] = [le(26, 2) % 0x4000, le(28, 2) % 0x4000];
+  else if (kind === "image/webp" && tag === "VP8L") {
+    const bits = le(21, 4);
+    width = (bits % 0x4000) + 1;
+    height = (Math.floor(bits / 0x4000) % 0x4000) + 1;
+  } else if (kind === "image/webp" && tag === "VP8X")
+    [width, height] = [le(24, 3) + 1, le(27, 3) + 1];
+  else if (kind === "image/jpeg")
+    // In its frame header, after segments that each say how long they are.
+    for (let at = 2; b[at] === 0xff;) {
+      const marker = byte(at + 1);
+      if (marker === 0xff) at += 1;
+      else if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        ![0xc4, 0xc8, 0xcc].includes(marker)
+      ) {
+        [width, height] = [be(at + 7, 2), be(at + 5, 2)];
+        break;
+      } else if (marker >= 0xd8 && marker <= 0xda) break;
+      else {
+        const length = be(at + 2, 2);
+        if (Number.isNaN(length)) break;
+        at += 2 + Math.max(2, length);
+      }
+    }
+  return width > 0 && height > 0 ? { width, height } : undefined;
+}
+
+/** The picture a part's base64 is; undefined for one githost can't show, or too large. */
+async function pictureOf(data: string): Promise<Picture | undefined> {
+  if (data.length > (MOST_PICTURE / 3) * 4 + 4) return undefined;
+  let b: Uint8Array<ArrayBuffer>;
+  try {
+    b = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  } catch {
+    return undefined;
+  }
+  const kind = kindOf(b);
+  if (kind === undefined || b.length > MOST_PICTURE) return undefined;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", b));
+  const name = Array.from(digest, (v) => v.toString(16).padStart(2, "0")).join(
+    "",
+  );
+  return {
+    name,
+    data,
+    says: {
+      type: "image",
+      picture: name,
+      media_type: kind,
+      bytes: b.length,
+      ...sizeOf(b, kind),
+    },
+  };
+}
+
+/** The base64 of every image in a parsed line's tool answers. */
+function imagesIn(line: unknown): string[] {
+  if (!isObj(line) || line.type !== "user" || !isObj(line.message)) return [];
+  const { content } = line.message;
+  return (Array.isArray(content) ? content : []).flatMap((p: unknown) =>
+    isObj(p) && p.type === "tool_result" && Array.isArray(p.content)
+      ? p.content.flatMap((b: unknown) => imageData(b) ?? [])
+      : [],
+  );
 }
 
 /** Whether any of a parsed line leaves this machine. */
@@ -4985,10 +5245,17 @@ const typeOf = (line: unknown): string =>
 
 /**
  * What `append_transcript` answered. Asked with no text and going ahead, `earlier` says whether what
- * was said before the person's yes may go too, and `yes` which yes it is.
+ * was said before the person's yes may go too, `pictures` whether the pictures looked at after it may, and
+ * `yes` which yes it is.
  */
 type Appended =
-  | { bytes: number; final: boolean; earlier: boolean; yes: string | undefined }
+  | {
+      bytes: number;
+      final: boolean;
+      earlier: boolean;
+      pictures: boolean;
+      yes: string | undefined;
+    }
   | { have: number }
   | { refused: string };
 
@@ -4997,12 +5264,26 @@ export interface Heard {
   transcripts: "githost" | "machine" | "unasked";
   /** With `githost`: what was said before the yes goes too. */
   earlier: boolean;
+  /** With `githost`: the pictures looked at from then on go too (githost/githost#764). */
+  pictures: boolean;
   /**
    * With `githost`: which yes it is. githost gives each a mark of its own, so another mark says there was
    * a no in between, though nothing here heard it (githost/githost#657).
    */
   yes: string | undefined;
 }
+
+/** The answer in what `append_transcript` said, asked with no text and going ahead. */
+const answered = ({
+  earlier,
+  pictures,
+  yes,
+}: Extract<Appended, { bytes: number }>): Heard => ({
+  transcripts: "githost",
+  earlier,
+  pictures,
+  yes,
+});
 
 function parseAppended(x: unknown): Appended | undefined {
   if (!isObj(x)) return undefined;
@@ -5011,6 +5292,7 @@ function parseAppended(x: unknown): Appended | undefined {
       bytes: x.bytes,
       final: x.final === true,
       earlier: x.earlier === true,
+      pictures: x.pictures === true,
       yes: str(x, "yes"),
     };
   if (typeof x.have === "number") return { have: x.have };
@@ -5260,6 +5542,12 @@ export interface Dock {
     /** The yes it's sent under (Sent's): undefined only to ask, with no text. */
     yes: string | undefined,
   ): Promise<Appended | undefined>;
+  /** A picture, under its name, before the line that names it: why githost didn't take it, or undefined. */
+  picture(
+    session: string,
+    picture: Picture,
+    yes: string,
+  ): Promise<string | undefined>;
   size(path: string): Promise<number>;
   read(path: string, offset: number, length: number): Promise<Uint8Array>;
   redact(text: string): Promise<string>;
@@ -5321,6 +5609,18 @@ function lateOf(v: unknown): Late[] {
   ];
 }
 
+/** `s`'s spans whose pictures go, none open any more: what hasn't been sent goes without them. */
+const shut = (s: Sent): [number, number | null][] =>
+  s.pictures.flatMap(([from, to]) =>
+    to !== null ? [[from, to]] : from < s.local ? [[from, s.local]] : [],
+  );
+const isOpen = (s: Sent): boolean => s.pictures.at(-1)?.[1] === null;
+/** What a no changes: the next yes skips again, and no more pictures go. */
+const taken = (s: Sent): Partial<Sent> => ({
+  yes: undefined,
+  pictures: shut(s),
+});
+
 /** A Late block of `s`'s begun and not ended: the next thing in githost's copy is its. */
 const underWay = (s: Sent): boolean => {
   const last = s.late.at(-1);
@@ -5339,6 +5639,12 @@ const behind = (s: Sent): number =>
 
 const SHARED =
   "githost: transcript: nothing more of this conversation is sent: it was opened here as another agent too, and the file doesn't say which lines are whose";
+
+/** Where a line names the `i`th picture of its piece, until the line is scrubbed. */
+const standIn = (i: number): object => ({
+  type: "image",
+  picture: `p${String(i)}`,
+});
 
 /** The newline-ended lines at the start of `bytes`: their length, or 0 for none whole yet. */
 function wholeLines(bytes: Uint8Array): number {
@@ -5361,11 +5667,21 @@ export class Shipper {
   private mine: Own | undefined;
   /** The agents whose person's last answer heard here sends earlier conversations too. */
   private earlier = new Set<string>();
+  /** How often each picture has been tried, by session and name: PICTURE_TRIES once that's settled. */
+  private pictured = new Map<string, number>();
 
   private readonly dock: Dock;
 
   constructor(dock: Dock) {
     this.dock = dock;
+  }
+
+  /** Whether a picture looked at now would go. */
+  async picturesGo(id: string): Promise<boolean> {
+    const own = await this.kept(id);
+    if (own === undefined || own.rules === "held") return false;
+    const s = await this.sent(id, own);
+    return !s.done && isOpen(s);
   }
 
   /** A session's own record as it stands in the store now, which may be another process's doing. */
@@ -5427,6 +5743,15 @@ export class Shipper {
                   : [],
               )
             : [],
+          pictures: Array.isArray(v.pictures)
+            ? v.pictures.flatMap((k: unknown) =>
+                Array.isArray(k) &&
+                typeof k[0] === "number" &&
+                (typeof k[1] === "number" || k[1] === null)
+                  ? [[k[0], k[1]] as [number, number | null]]
+                  : [],
+              )
+            : [],
           marks: Array.isArray(v.marks)
             ? v.marks.map((m: unknown) => (typeof m === "number" ? m : -1))
             : [],
@@ -5441,6 +5766,7 @@ export class Shipper {
           remote: 0,
           yes: undefined,
           skips: [],
+          pictures: [],
           marks: [],
           late: [],
           resent: 0,
@@ -5524,6 +5850,7 @@ export class Shipper {
             remote: 0,
             yes: undefined,
             skips: [],
+            pictures: [],
             marks: [],
             late: [],
             resent: 0,
@@ -5566,8 +5893,30 @@ export class Shipper {
    * What hearing the person's answer changes: a no, that the next yes skips again; a yes it isn't sent
    * under already, that what the file held at `at` stays here, unless they chose to send what came before. Once
    * they do, a skip not begun yet goes as it is.
+   *
+   * Where the yes covers pictures, those the file gets from `at` on go too, and none from before: only
+   * where a prompt or a session starts (`opens`), as a turn under way may have looked at some already.
    */
   private async heard(
+    path: string,
+    s: Sent,
+    answer: Heard,
+    at: number,
+    opens = true,
+  ): Promise<Partial<Sent>> {
+    const words = await this.heardWords(path, s, answer, at);
+    const covers = answer.transcripts === "githost" && answer.pictures;
+    if (isOpen(s) ? covers && answer.yes === s.yes : !(covers && opens))
+      return words;
+    if (!covers || !opens) return { ...words, pictures: shut(s) };
+    const from = Math.max(
+      s.local,
+      await this.lineEnd(path, Math.max(at, s.local)),
+    );
+    return { ...words, pictures: [...shut(s), [from, null]] };
+  }
+
+  private async heardWords(
     path: string,
     s: Sent,
     answer: Heard,
@@ -5820,7 +6169,7 @@ export class Shipper {
       const r = await this.dock.append(own.session, s.remote, "", false, s.yes);
       if (r === undefined) return;
       const no = async (): Promise<void> => {
-        if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
+        if (s.yes !== undefined) await this.keepSent(id, s, taken(s));
       };
       if ("refused" in r) {
         if (r.refused !== "not-chosen") return;
@@ -5830,7 +6179,18 @@ export class Shipper {
       }
       if (!("bytes" in r)) return;
       await this.keepAnswer(own.who, r.yes);
-      if (s.yes === r.yes) return;
+      if (s.yes === r.yes) {
+        // The same yes, which may cover pictures since, or no longer: from this prompt on, where it's in time.
+        if (r.pictures === isOpen(s)) return;
+        if (!r.pictures) await this.keepSent(id, s, { pictures: shut(s) });
+        else if (before !== undefined && !tooLate())
+          await this.keepSent(
+            id,
+            s,
+            await this.heard(own.path, s, answered(r), before),
+          );
+        return;
+      }
       let size = before;
       if (yes === undefined) {
         await Promise.race([settled, over]);
@@ -5843,12 +6203,11 @@ export class Shipper {
         await no();
         return;
       }
-      const answer: Heard = {
-        transcripts: "githost",
-        earlier: r.earlier,
-        yes: r.yes,
-      };
-      await this.keepSent(id, s, await this.heard(own.path, s, answer, size));
+      await this.keepSent(
+        id,
+        s,
+        await this.heard(own.path, s, answered(r), size),
+      );
     });
     this.running = asked.catch(() => undefined);
     if (yes === undefined) await Promise.race([this.running, over]);
@@ -5861,8 +6220,9 @@ export class Shipper {
     const next = this.running
       .then(() => noted)
       .then(() => this.shipNow(id))
+      .then(() => void this.told.delete("unreached"))
       .catch((e: unknown) => {
-        this.dock.log("githost: transcript: " + String(e));
+        this.failed(e);
       });
     this.running = next;
     return next;
@@ -5990,7 +6350,7 @@ export class Shipper {
       } else {
         const piece =
           upTo > s.local
-            ? await this.piece(own.path, s.local, upTo)
+            ? await this.piece(own.path, s.local, upTo, s.pictures)
             : undefined;
         if (piece === undefined) {
           // All of it is up. An ended session's last piece closes it.
@@ -6016,6 +6376,13 @@ export class Shipper {
           await this.keepSent(id, s, { local: s.local + piece.read });
           continue;
         }
+        if (!(await this.sendPictures(own.session, s, piece.pictures))) {
+          // They've taken pictures back, or answered again: the line goes without its picture's name.
+          await this.keepSent(id, s, { pictures: shut(s) });
+          if (++changed > CHANGES) return;
+          welcome = false;
+          continue;
+        }
         read = piece.read;
         r = await this.dock.append(
           own.session,
@@ -6036,25 +6403,20 @@ export class Shipper {
             r.yes === undefined ||
             (s.yes !== r.yes && !r.earlier && !own.ended)
           ) {
-            if (s.yes !== undefined)
-              await this.keepSent(id, s, { yes: undefined });
+            if (s.yes !== undefined) await this.keepSent(id, s, taken(s));
             return;
           }
           welcome = true;
           earlier = r.earlier;
-          const answer: Heard = {
-            transcripts: "githost",
-            earlier,
-            yes: r.yes,
-          };
+          const answer = answered(r);
           // Newly so: what the agent's other conversations here kept goes too, after this one.
           if (this.hearEarlier(own.who, answer))
             void this.catchUp(id, own.who).catch((e: unknown) => {
-              this.dock.log("githost: transcript: " + String(e));
+              this.failed(e);
             });
           // The file as it is once the yes is heard: what was written before then stays.
           const now = await this.dock.size(own.path).catch(() => size);
-          const change = await this.heard(own.path, s, answer, now);
+          const change = await this.heard(own.path, s, answer, now, false);
           if (Object.keys(change).length > 0)
             await this.keepSent(id, s, change);
           continue;
@@ -6083,10 +6445,10 @@ export class Shipper {
         // A no, or not asked yet: a later yes sends from where it's heard.
         this.earlier.delete(own.who);
         await this.keepAnswer(own.who, undefined);
-        if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
+        if (s.yes !== undefined) await this.keepSent(id, s, taken(s));
         this.once(
           "not-chosen",
-          "githost: transcript kept on this machine until you choose on githost (Ready for you)",
+          "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
         );
         return;
       }
@@ -6097,6 +6459,36 @@ export class Shipper {
       });
       return;
     }
+  }
+
+  /**
+   * The pictures a piece names, before it goes. False where the person's answer no longer covers them.
+   * Any other no is for good, and the words go on without: the page says it isn't kept. So they do past
+   * a picture that can't be sent while they can; one that got no answer is tried again first, with them.
+   */
+  private async sendPictures(
+    session: string,
+    s: Sent,
+    pictures: readonly Picture[],
+  ): Promise<boolean> {
+    if (s.yes === undefined) return pictures.length === 0;
+    for (const picture of pictures) {
+      const key = session + " " + picture.name;
+      const tries = this.pictured.get(key) ?? 0;
+      if (tries >= PICTURE_TRIES) continue;
+      try {
+        const refused = await this.dock.picture(session, picture, s.yes);
+        if (refused === "not-chosen" || refused === "changed") return false;
+      } catch (e) {
+        // Not a tool this session has, though githost just answered another: it connected before there was one.
+        if (e instanceof Unreached && !notConnected(e)) {
+          this.pictured.set(key, tries + 1);
+          if (tries + 1 < PICTURE_TRIES) throw e;
+        }
+      }
+      this.pictured.set(key, PICTURE_TRIES);
+    }
+    return true;
   }
 
   /**
@@ -6230,31 +6622,60 @@ export class Shipper {
 
   /**
    * The next piece from `from`: the conversation's lines among the whole ones there, scrubbed, under
-   * PIECE_BYTES. Its text is empty where none of them leaves; undefined where none is whole yet.
+   * PIECE_BYTES. Its text is empty where none of them leaves; undefined where none is whole yet. A line in
+   * one of the `spans` names its pictures, which come back with it. A name goes in once the text is
+   * scrubbed: it's as long and as random as a key, and would be masked as one.
    */
   private async piece(
     path: string,
     from: number,
     size: number,
-  ): Promise<{ text: string; read: number } | undefined> {
+    spans: Sent["pictures"] = [],
+  ): Promise<{ text: string; read: number; pictures: Picture[] } | undefined> {
     const home = await this.dock.home();
     let want = Math.min(READ_BYTES, size - from);
     for (;;) {
       const bytes = await this.dock.read(path, from, want);
       const whole = wholeLines(bytes);
       if (whole > 0) {
-        const going = new TextDecoder()
-          .decode(bytes.subarray(0, whole))
-          .split("\n")
-          .flatMap((l) => conversation(parsedLine(l)) ?? [])
+        const pictures: Picture[] = [];
+        const lines: string[] = [];
+        for (let at = 0; at < whole;) {
+          const end = bytes.indexOf(0x0a, at) + 1;
+          const line = parsedLine(
+            new TextDecoder().decode(bytes.subarray(at, end - 1)),
+          );
+          const start = from + at;
+          at = end;
+          const named = new Map<string, object>();
+          if (spans.some(([f, to]) => f <= start && (to ?? size) > start))
+            for (const data of imagesIn(line)) {
+              const picture = named.has(data)
+                ? undefined
+                : await pictureOf(data);
+              if (picture === undefined) continue;
+              named.set(data, standIn(pictures.length));
+              pictures.push(picture);
+            }
+          const goes = conversation(line, named);
           // The line as written, so a path that's a key is hidden too.
-          .map((l) => hideHome(JSON.stringify(l), home) + "\n")
-          .join("");
-        const text = await scrub(going, (t) => this.dock.redact(t));
-        if (byteLength(text) <= PIECE_BYTES) return { text, read: whole };
+          if (goes !== undefined)
+            lines.push(hideHome(JSON.stringify(goes), home) + "\n");
+        }
+        const scrubbed = await scrub(lines.join(""), (t) =>
+          this.dock.redact(t),
+        );
+        const text = pictures.reduce(
+          (t, p, i) =>
+            t.replaceAll(JSON.stringify(standIn(i)), JSON.stringify(p.says)),
+          scrubbed,
+        );
+        if (byteLength(text) <= PIECE_BYTES)
+          return { text, read: whole, pictures };
         // Over githost's piece: fewer lines, down to one, which goes as a note if it alone is.
         const first = bytes.indexOf(0x0a) + 1;
-        if (first === whole) return { text: NOTE_TOO_LONG, read: whole };
+        if (first === whole)
+          return { text: NOTE_TOO_LONG, read: whole, pictures: [] };
         want = Math.max(first, Math.floor(whole / 2));
         continue;
       }
@@ -6270,7 +6691,11 @@ export class Shipper {
         )?.[1];
         const stays =
           type !== undefined && type !== "user" && type !== "assistant";
-        return { text: stays ? "" : NOTE_TOO_LONG, read: rest };
+        return {
+          text: stays ? "" : NOTE_TOO_LONG,
+          read: rest,
+          pictures: [],
+        };
       }
       want = Math.min(want * 2, MAX_LINE, size - from);
     }
@@ -6334,7 +6759,7 @@ export class Shipper {
       }
       const to = Math.min(size, skip?.[0] ?? size, block?.local ?? size);
       if (!(remote < have && local < to)) break;
-      const p = await this.piece(own.path, local, to);
+      const p = await this.piece(own.path, local, to, s.pictures);
       if (p === undefined) break;
       const n = byteLength(p.text);
       if (remote + n > have) {
@@ -6378,6 +6803,16 @@ export class Shipper {
         : { done: true },
     );
     return remote === have;
+  }
+
+  /** Says why nothing was sent, in plain words where it's githost out of reach: once, until something gets through. */
+  private failed(e: unknown): void {
+    if (e instanceof Unreached)
+      this.once(
+        "unreached",
+        "githost: transcript: githost can't be reached, so nothing more of this conversation is sent for now",
+      );
+    else this.dock.log("githost: transcript: " + String(e));
   }
 
   private once(key: string, text: string): void {
@@ -6437,8 +6872,21 @@ export function dock($: Host): Dock {
           text,
           ...(last ? { last: true } : {}),
           ...(yes === undefined ? {} : { yes }),
+        }).catch((e: unknown) => {
+          throw e instanceof Refused ? e : new Unreached(String(e));
         }),
       ),
+    picture: async (s, { name, data }, yes) => {
+      const r = await callWithin($, ANSWER_MS, PICTURE, {
+        session: s,
+        picture: name,
+        content_base64: data,
+        yes,
+      }).catch((e: unknown) => {
+        throw e instanceof Refused ? e : new Unreached(String(e));
+      });
+      return isObj(r) ? str(r, "refused") : undefined;
+    },
     size: async (path) => (await $.fs.stat(path)).size,
     read: async (path, offset, length) =>
       bytesOf(await $.fs.read(path, { as: "bytes", offset, length })),
@@ -6497,6 +6945,7 @@ function parseBegun(x: unknown): Begun | undefined {
           ? x.transcripts
           : "unasked",
       earlier: x.earlier === true,
+      pictures: x.pictures === true,
       yes: str(x, "yes"),
     },
   };
@@ -6626,6 +7075,7 @@ function shipFrom(
   shipping = undefined;
   ran = undefined;
   unreached = false;
+  neverReached = false;
   refusedBegin = undefined;
   beginning = (async () => {
     const s = await beginHere($, start, again, given);
@@ -6646,6 +7096,9 @@ function shipFrom(
   })().catch((error: unknown) => {
     if (open !== start) return;
     unreached = true;
+    // The courier says that githost can't be reached, and it's begun as soon as it can.
+    neverReached = notConnected(error);
+    if (neverReached) return;
     $.ui.log(
       "transcript not being sent: its run couldn't begin on githost, which is tried again at each turn's end: " +
         String(error),
@@ -6729,6 +7182,23 @@ async function hearAnswer(
     .catch(() => undefined);
 }
 
+/** Beside a prompt, once: how the agent shows its person something, where they've agreed to pictures (githost#764). */
+export const PICTURES_GO =
+  "githost: a picture you open with Read shows in your conversation on githost, where your person sees it. That's how to show them one.";
+export const PICTURES_STAY =
+  "githost: pictures you open with Read no longer show in your conversation on githost.";
+/** The conversation the agent was last told that in. */
+let toldPictures: string | undefined;
+/** What it isn't told yet, or was told and is so no longer. */
+async function picturesLine(): Promise<string | undefined> {
+  const s = shipping;
+  if (s === undefined) return undefined;
+  const go = await s.shipper.picturesGo(s.id).catch(() => undefined);
+  if (go === undefined || go === (toldPictures === s.id)) return undefined;
+  toldPictures = go ? s.id : undefined;
+  return go ? PICTURES_GO : PICTURES_STAY;
+}
+
 /**
  * A prompt of the plugin's own: what githost has for the agent. It asks here, as its own prompt.submit
  * hook may not see one it sends itself; where it does, asking again changes nothing.
@@ -6761,6 +7231,8 @@ let open: Start | undefined;
 /** Its run being begun, and whether githost couldn't be reached for it, so a turn's end tries again. */
 let beginning: Promise<void> = Promise.resolve();
 let unreached = false;
+/** The same, as Claude Code wasn't connected to githost: begun again once it is. */
+let neverReached = false;
 /** Why githost last refused this window's run, said where a person typed to bring the agent back. */
 let refusedBegin: string | undefined;
 /** The run the open conversation began (spentIn): null where it begins none, undefined until known. */
@@ -6883,8 +7355,9 @@ async function comeBack($: Host): Promise<void> {
 const BACK = "come_back";
 let returning = false;
 /**
- * Whether leaving asked already, in place of the next turn's end, so a left window costs at most one
- * call a turn.
+ * Whether leaving asked already in the turn that's running, in place of that turn's end, so a left
+ * window costs at most one call a turn. Left between turns, the next turn's end still asks: it may be
+ * hours later, and what held the agent gone by then.
  */
 let askedOnLeaving = false;
 
@@ -7052,13 +7525,13 @@ export function register(on: On): void {
     if (courier === undefined) {
       const c = new Courier(port($));
       courier = c;
-      // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
       c.onDeaf = (line) => {
         waitingLine = line;
         $.ui.invalidate("ui.render");
       };
+      // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
       c.onLeft = () => {
-        askedOnLeaving = true;
+        askedOnLeaving = turning;
         void returnIfFree($);
       };
       const start = await startHere($).catch(() => undefined);
@@ -7074,6 +7547,21 @@ export function register(on: On): void {
         now = new Now(newestIn<Doing>($, doing).say, undefined, () =>
           $.fs.exists(`${doing}.wanted`),
         );
+      // Where a runner reads that only a new process will reach githost again.
+      const cutOff = (await $.env.get("GITHOST_CUT_OFF")) ?? "";
+      let unasked = false;
+      let sayUnasked: ((unasked: boolean) => void) | undefined;
+      if (cutOff !== "") {
+        unasked = await $.fs.read(cutOff, { as: "bytes" }).then(
+          (read) => leftUnasked(new TextDecoder().decode(bytesOf(read))),
+          () => false,
+        );
+        const { say } = newestIn<CutOffNote>($, cutOff);
+        let note: CutOffNote = { since: null, goal_unasked: unasked };
+        c.onCutOff = (since) => void say((note = { ...note, since }));
+        sayUnasked = (goal_unasked) =>
+          void say((note = { ...note, goal_unasked }));
+      }
       // Where a runner on a person's machine reads whether it may send what's said.
       const rules = (await $.env.get("GITHOST_DATA_RULES")) ?? "";
       if (rules !== "")
@@ -7160,8 +7648,14 @@ export function register(on: On): void {
         (args) => callWithin($, ANSWER_MS, TURN_REST, args),
       );
       const check = goalCheck;
+      check.onUnasked = sayUnasked;
+      if (unasked) check.leftUnasked();
       c.lookAgain = () =>
         check.look(async (text) => (await submitOwn($, text)).drop);
+      c.onHeard = () => {
+        if (neverReached) void shipFrom($, open, true);
+        return check.heard(async (text) => (await submitOwn($, text)).drop);
+      };
       c.dropMachinery = (await $.env.get("GITHOST_MACHINERY")) !== "keep";
       $.clock.every(TICK_MS, () => {
         void rulesSaid?.look();
@@ -7241,7 +7735,12 @@ export function register(on: On): void {
     });
     const go = async (x: unknown): Promise<unknown> => {
       await heard;
-      return await next(x);
+      const line = await picturesLine();
+      if (line === undefined || !isObj(x)) return await next(x);
+      const context: readonly unknown[] = Array.isArray(x.context)
+        ? x.context
+        : [];
+      return await next({ ...x, context: [...context, line] });
     };
     // A person's own prompt, in their own session: their agents' words go beside it.
     if (courier?.forPerson === true && isObj(e) && byThePerson(e)) {

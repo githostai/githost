@@ -9,7 +9,7 @@ import * as DirectorySql from "./directory/directory-sql.ts";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { mintRepoSeal } from "../repo/mint.ts";
-import { noGrant, served, storedGrant } from "./reach/reach-grant.ts";
+import { noStanding } from "./reach/agent-standing.ts";
 import * as ReachSql from "./reach/reach-sql.ts";
 import type * as Reach from "./reach/reach.ts";
 import * as TenantClient from "./tenant-client.ts";
@@ -51,6 +51,22 @@ function removedId(access: Tenant.ContextAccess): number | undefined {
     o.claims.acting.kind === "for"
     ? o.claims.acting.id
     : undefined;
+}
+
+/** S(api, codespaces-start): the agent whose start api asks for. */
+function startingId(access: Tenant.ContextAccess): number {
+  const o = access.opened;
+  if (
+    o?.claims.kind === "service" &&
+    o.claims.purpose === "codespaces-start" &&
+    o.claims.acting.kind === "for"
+  )
+    return o.claims.acting.id;
+  throw new HttpError({
+    status: 401,
+    type: "unauthenticated",
+    message: "This route takes a claim for an agent",
+  });
 }
 
 /** Whether the claims are a principal's (a route that also takes service claims branches on it). */
@@ -121,8 +137,8 @@ function isOwner(access: Tenant.ContextAccess, p: ClaimsPrincipal): boolean {
 }
 
 /**
- * Whether an agent may act with an org's owner rights: its token and grant give
- * `administration: write` on every repository, as the org's other admin acts judge them, and it's
+ * Whether an agent may act with an org's owner rights: it holds admin on every repository and its token gives
+ * `administration: write` there, as the org's other admin acts judge them, and it's
  * capped by its people as its roles are: its person, when a person owns it, and every person in its
  * chain are the org's owners, and there is at least one. A maker who is only a member makes no
  * owner (githost#133).
@@ -145,33 +161,85 @@ function ownsAsAgent(
 }
 
 /**
- * The owner, or any member of the org: who may read the Tenant's people and teams, a member's view.
- * An agent is inside an org when its grant and token read every repository (so one narrowed to some
- * doesn't read who's here; a retired or revoked agent's grant reads nothing) and it belongs: the org
- * owns it, or its owner is a person who is an active member now (#64). Every agent
- * in its chain has its owner (auth: an agent makes agents for its own owner only), so the owner
- * answers for the chain's agents; each person in a person's agent's chain (the top) must be an
- * active member too, while a person at the top of an org's chain needn't still be. An agent that is
- * itself a member, with everyone in its chain and its person, is inside as before. Read at the
- * call from this Tenant's rows, never cached.
+ * The owner, or any member of the org: who may read the Tenant's people and teams, a member's view, on a
+ * credential for every repository. An agent is inside while an owner has made it, or an agent above it, a
+ * member; without that, another owner's agent is a collaborator, outside like any other, and the org's own is
+ * inside only while it has "all of" the org's repositories, so one working in some doesn't read who's here.
+ * Every person a member's agent answers to must be a member too; the person at the top of an org's own
+ * agent's chain needn't be (#64, githost#734). Read at the call from this Tenant's rows, never cached.
  */
 function isInside(access: Tenant.ContextAccess, p: ClaimsPrincipal): boolean {
   if (isOwner(access, p)) return true;
   const t = access.context.entity;
   if (t.kind === "User") return p.kind === "agent" && p.owner === t.tenantId;
   const { sql } = access.context;
-  if (p.kind !== "agent") return ReachSql.selectMember(sql, p.id) !== undefined;
-  if (refusalWithin(access, p, null, "metadata", "read") !== null) return false;
   const member = (id: number): boolean =>
     ReachSql.selectMember(sql, id) !== undefined;
-  const belongs =
-    p.owner === t.tenantId ||
-    (p.owner !== null &&
-      member(p.owner) &&
-      p.chain.every((id) => isAgentId(id) || member(id)));
-  if (belongs) return true;
-  const owner = p.owner === null ? [] : [p.owner];
-  return [p.id, ...p.chain, ...owner].every(member);
+  if (p.kind !== "agent") return member(p.id);
+  if (reposWithin(p) !== null) return false;
+  const madeMember = [p.id, ...p.chain].some(
+    (id) => isAgentId(id) && member(id),
+  );
+  if (p.owner === t.tenantId)
+    return (
+      madeMember || refusalWithin(access, p, null, "metadata", "read") === null
+    );
+  return madeMember && peopleOf(p).every(member);
+}
+
+/** Whom an agent answers to: its owner, and any person in its chain. */
+const peopleOf = (p: ClaimsPrincipal): readonly number[] => [
+  ...(p.owner === null ? [] : [p.owner]),
+  ...p.chain.filter((id) => !isAgentId(id)),
+];
+
+/**
+ * Why an agent outside the org is outside, where making it a member would change that and it may know so:
+ * the org's own, or one whose people are all members. Null for anyone else, who hears what a stranger does,
+ * and for one on a token for some repositories, which stays outside whatever it's made.
+ */
+function membersOnly(
+  access: Tenant.ContextAccess,
+  p: ClaimsPrincipal,
+): string | null {
+  const { sql, entity } = access.context;
+  if (
+    p.kind !== "agent" ||
+    p.owner === null ||
+    entity.kind !== "Organization" ||
+    reposWithin(p) !== null ||
+    isInside(access, p)
+  )
+    return null;
+  if (
+    p.owner !== entity.tenantId &&
+    !peopleOf(p).every((id) => ReachSql.selectMember(sql, id) !== undefined)
+  )
+    return null;
+  const org = DirectorySql.selectAccount(sql, entity.tenantId)?.login;
+  if (org === undefined) return null;
+  return (
+    `Only ${org}'s members can see this. An owner of ${org} can make ${p.login} a member: ` +
+    `${access.context.env.PUBLIC_ORIGIN}/orgs/${encodeURIComponent(org)}/people`
+  );
+}
+
+/**
+ * Whether a refusal may say what it takes to someone who can't do it: whoever is inside, and an agent that hears
+ * why it's outside (membersOnly). What only an owner may do says so to it at once: being made a member first
+ * wouldn't help. Anyone else gets a stranger's 404.
+ */
+const mayKnow = (access: Tenant.ContextAccess, p: ClaimsPrincipal): boolean =>
+  isInside(access, p) || membersOnly(access, p) !== null;
+
+/** The refusal of someone who isn't inside: a stranger's 404, or why, where membersOnly may say it. */
+function refuseOutside(
+  access: Tenant.ContextAccess,
+  p: ClaimsPrincipal,
+): never {
+  const message = membersOnly(access, p);
+  if (message === null) return notFound();
+  throw new HttpError({ status: 403, type: "members-only", message });
 }
 
 /**
@@ -186,13 +254,11 @@ function standingOf(
 }
 
 /**
- * What a principal's token and an acting agent's grant leave it on one repository (or, `repoId`
- * null, org-wide): the repository in both lists, a live grant, and `permission` at `level` in both
- * scopes, as can() bounds a repository's own routes. An org-wide route takes a token and a grant
- * that name every repository, or an organization's own agent's "all of" them, at the role asked
- * for (allOfNeeded). On one repository such an agent passes whatever it holds there, so a caller
- * judges its rank too. 404 where the repository is outside them (as can() answers), 401 for
- * an expired grant, 403 for a missing permission.
+ * What a principal's token leaves it on one repository (or, `repoId` null, org-wide): the repository in
+ * its list and `permission` at `level` in its scopes, as can() bounds a repository's own routes. An
+ * org-wide route takes a token for every repository, and of an agent "all of" them, at the role asked
+ * for (allOfNeeded). On one repository an agent passes whatever it holds there, so a caller judges its
+ * rank too. 404 where the repository is outside the token (as can() answers), 403 for a missing permission.
  */
 function requireWithin(
   access: Tenant.ContextAccess,
@@ -206,15 +272,15 @@ function requireWithin(
 }
 
 /**
- * The rank "all of" an organization's repositories has to give its agent before that agent acts for the
- * organization: admin to administer it, write to change anything else, read to read.
+ * The rank "all of" an account's repositories has to give an agent before that agent acts for the
+ * account: admin to administer it, write to change anything else, read to read.
  */
 function allOfNeeded(permission: string, level: "read" | "write"): number {
   if (level === "read") return ReachSql.rankOf("read");
   return ReachSql.rankOf(permission === "administration" ? "admin" : "write");
 }
 
-/** requireWithin's refusal, or null where the token and grant allow it. */
+/** requireWithin's refusal, or null where the token and an agent's roles allow it. */
 function refusalWithin(
   access: Tenant.ContextAccess,
   p: ClaimsPrincipal,
@@ -222,78 +288,49 @@ function refusalWithin(
   permission: string,
   level: "read" | "write",
 ): HttpError | null {
-  const grant = access.grant;
-  const lists: Reach.ServedGrant["repos"][] = [];
-  const scopes: Readonly<Record<string, "read" | "write">>[] = [];
-  if (grant !== null) {
-    if (grant.expiresAt !== null && grant.expiresAt <= Date.now())
-      return new HttpError({
-        status: 401,
-        type: "grant-expired",
-        message: "This agent's grant has expired",
-      });
-    lists.push(grant.repos);
-    scopes.push(grant.scopes);
-  }
-  if (p.token !== null) {
-    lists.push(p.token.repos);
-    scopes.push(p.token.scopes);
-  }
-  // An organization's own agent stands for the organization only while it holds "all of" its
-  // repositories, at a role that would allow as much; on one repository its role decides, which each caller asks (githost#609).
-  const outside = (repos: Reach.ServedGrant["repos"]): boolean =>
-    repos === "roles"
-      ? repoId === null &&
-        ReachSql.heldAll(access.context.sql, p.id) <
-          allOfNeeded(permission, level)
-      : repos !== "all" && (repoId === null || !repos.includes(repoId));
-  for (const repos of lists)
-    if (outside(repos))
-      return repoId === null
-        ? new HttpError({
-            status: 403,
-            type: "forbidden",
-            message:
-              "An org-wide change takes a token and access for every repository",
-          })
-        : new HttpError({
-            status: 404,
-            type: "not-found",
-            message: "Not Found",
-          });
+  const { token } = p;
+  // An agent stands for the account only while it holds "all of" its repositories, at a role that would allow
+  // as much; on one repository its role decides, which each caller asks (githost#609).
+  const outside =
+    (p.kind === "agent" &&
+      repoId === null &&
+      ReachSql.heldAll(access.context.sql, p.id) <
+        allOfNeeded(permission, level)) ||
+    (token !== null &&
+      token.repos !== "all" &&
+      (repoId === null || !token.repos.includes(repoId)));
+  if (outside)
+    return repoId === null
+      ? new HttpError({
+          status: 403,
+          type: "forbidden",
+          message:
+            "An org-wide change takes a token and access for every repository",
+        })
+      : new HttpError({
+          status: 404,
+          type: "not-found",
+          message: "Not Found",
+        });
   // Metadata read comes with reaching a repository, whatever the scopes name, as repo's can()
   // (actions.ts, `token: []`) and GitHub hold it. Org-wide (`repoId` null) that means lists of
-  // "all", the only ones the check above lets by: a grant that reaches every repository reads
-  // every repository's metadata, so its agent is inside as isInside says (#64).
+  // "all", the only ones the check above lets by: an agent that reads every repository
+  // reads every one's metadata, so it's inside as isInside says (#64).
   if (permission === "metadata" && level === "read") return null;
-  for (const scope of scopes) {
-    const has = scope[permission];
-    if (has === undefined || (level === "write" && has !== "write"))
-      return new HttpError({
+  if (token === null) return null;
+  const has = token.scopes[permission];
+  return has === undefined || (level === "write" && has !== "write")
+    ? new HttpError({
         status: 403,
         type: "forbidden",
-        message: "This token or grant lacks " + permission + ":" + level,
-      });
-  }
-  return null;
+        message: "This token lacks " + permission + ":" + level,
+      })
+    : null;
 }
 
-/**
- * The repositories a principal's token and an acting agent's grant leave it: null for any (an
- * organization's own agent's are those it has a role on, which each caller ranks), else the ids both name. 401 for an expired grant.
- */
-function reposWithin(
-  access: Tenant.ContextAccess,
-  p: ClaimsPrincipal,
-): readonly number[] | null {
-  const refused = refusalWithin(access, p, null, "metadata", "read");
-  if (refused?.status === 401) throw refused;
-  let ids: readonly number[] | null = null;
-  for (const repos of [access.grant?.repos ?? "all", p.token?.repos ?? "all"])
-    if (repos !== "all" && repos !== "roles")
-      ids = ids === null ? repos : ids.filter((id) => repos.includes(id));
-  return ids;
-}
+/** The repositories a principal's token leaves it: null for any. An agent's are those it has a role on, which each caller ranks. */
+const reposWithin = (p: ClaimsPrincipal): readonly number[] | null =>
+  p.token === null || p.token.repos === "all" ? null : p.token.repos;
 
 /**
  * An invitation is answered on a person's own credential: never an agent (its owner answers for
@@ -309,7 +346,7 @@ function requireOwnCredential(p: ClaimsPrincipal): void {
 
 /**
  * A principal's rank on a repository as a read of it judges: the least over it and its chain, and
- * 0 where its token or grant doesn't reach the repository's metadata (as can() reads a
+ * 0 where its token doesn't reach the repository's metadata (as can() reads a
  * repository's routes). `public` counts a public repository as read; `direct` counts direct grants.
  */
 function rankWithin(
@@ -331,7 +368,7 @@ function rankWithin(
  * An owner, or 403 (404 when the principal isn't inside at all, so the Tenant's existence stays
  * private). A change (`write`) is the owner's own act, on a full credential: never a fine-grained
  * token or a connector, as main's fineGrainedWrite refused every org-level write. A read takes a
- * token and grant for every repository, with administration:read.
+ * token for every repository, with administration:read.
  */
 function requireOwner(
   access: Tenant.ContextAccess,
@@ -343,7 +380,7 @@ function requireOwner(
     else requireWithin(access, p, null, "administration", "read");
     return p;
   }
-  if (!isInside(access, p)) return notFound();
+  if (!mayKnow(access, p)) return notFound();
   return forbidden("Only an owner may do this");
 }
 
@@ -360,8 +397,8 @@ function requireOwnerInPerson(access: Tenant.ContextAccess): void {
  * Whether a principal maintains team `teamId` here: its own row on that same team says `maintainer`,
  * so a maintainer of one team has nothing over another. A person's row is enough (a row stands only
  * while they're the org's member). An agent holds no such row (putTeamMember refuses one: agents work
- * through grants, never teams) and maintains a team only as ownsAsAgent lets one own: its
- * token and grant give `administration: write` on every repository, and every person it answers to
+ * through grants, never teams) and maintains a team only as ownsAsAgent lets one own: it
+ * administers every repository, within its token, and every person it answers to
  * (its person, when a person owns it, and each person in its chain), at least one, maintains that
  * team too or owns the org. So no row makes an agent a maintainer where its people couldn't act so.
  */
@@ -408,7 +445,7 @@ function requireTeamManager(
     requireFullCredential(p);
     return "maintainer";
   }
-  if (!isInside(access, p)) return notFound();
+  if (!mayKnow(access, p)) return notFound();
   return forbidden("Only an owner or a maintainer of this team may do this");
 }
 
@@ -425,7 +462,7 @@ function requireFullCredential(p: ClaimsPrincipal): void {
 
 function requireInside(access: Tenant.ContextAccess): ClaimsPrincipal {
   const p = principalOf(access);
-  if (!isInside(access, p)) return notFound();
+  if (!isInside(access, p)) return refuseOutside(access, p);
   return p;
 }
 
@@ -479,7 +516,7 @@ function requireRepoMaintainer(
 }
 
 /**
- * At least `role` on a repository here, or 403/404: within the principal's token and its grant
+ * At least `role` on a repository here, or 403/404: within the principal's token
  * (requireWithin, `administration` at `level`), then by the one rule, the lowest over the principal
  * and every link of its chain, as GET /reach/role ranks it (an owner has every role; an agent the
  * org owns is capped by whoever made it).
@@ -511,7 +548,7 @@ function requireRepoRole(
 
 /**
  * Who a directory read is for: a principal's seal, bare or under a front's service claim, is that
- * principal with its chain, grant and token; a service acting for an id is Account's own listing,
+ * principal with its chain and token; a service acting for an id is Account's own listing,
  * which reads every repository; anyone else (signed out, a job) reads what's public.
  */
 function readerOf(access: Tenant.ContextAccess): Directory.Reader {
@@ -525,7 +562,6 @@ function readerOf(access: Tenant.ContextAccess): Directory.Reader {
     return {
       kind: "account",
       accounts: [sealed.id, ...sealed.chain],
-      grant: access.grant,
       tokenRepos:
         sealed.token === null || sealed.token.repos === "all"
           ? null
@@ -536,68 +572,60 @@ function readerOf(access: Tenant.ContextAccess): Directory.Reader {
   return { kind: "public" };
 }
 
-/** An agent's grant at its home: the version, the grant (null: unrestricted), and its stop (null: none). */
-interface HomeGrant {
-  readonly version: number;
-  readonly grant: Reach.ServedGrant | null;
-  readonly stopped: Reach.AgentStop | null;
-}
+/** Whether an agent may act, as its home has it: the version, whether it's ended, and its stop (null: none). */
+type HomeStanding = Pick<Reach.StandingAnswer, "version" | "ended" | "stopped">;
 
-/** The grant of an agent homed here, from this Tenant's rows; none (or one unreadable) is 403 `no-grant`. */
-function heldGrant(context: Tenant.Context, accountId: number): HomeGrant {
-  const row = ReachSql.selectGrant(context.sql, accountId);
-  const grant = row === undefined ? undefined : storedGrant(row.limits);
-  if (row === undefined || grant === undefined) return noGrant();
+/** The standing of an agent homed here, from this Tenant's rows; none (or a denied one) is 403 `no-grant`. */
+function heldStanding(
+  context: Tenant.Context,
+  accountId: number,
+): HomeStanding {
+  const row = ReachSql.selectStanding(context.sql, accountId);
+  if (row === undefined || row.state === "denied") return noStanding();
   return {
     version: row.version,
-    grant: served(context.entity.kind, grant, row.early),
+    ended: row.state === "ended",
     stopped: row.stopped,
   };
 }
 
 /**
- * An agent's grant, from this Tenant's rows when it's the agent's home, else from the home's
- * `GET /reach/grants/:accountId` (one Tenant → Tenant call, repo's own seal). An agent whose home
- * holds no grant row (or one that doesn't parse) is refused, 403 `no-grant`: auth delivers every
- * agent's grant at its construction, so a missing row is never read as unrestricted.
+ * Whether an agent may act, from this Tenant's rows when it's the agent's home, else from the home's
+ * `GET /reach/standings/:accountId` (one Tenant → Tenant call, repo's own seal). An agent its home doesn't
+ * know, or is denied, is refused, 403 `no-grant`: auth says so of every agent at its construction, so a
+ * missing row is never read as leave to act.
  */
-async function homeGrant(
+async function homeStanding(
   context: Tenant.Context,
   accountId: number,
   homeId: number,
-): Promise<HomeGrant> {
-  if (homeId === context.entity.tenantId) {
-    return heldGrant(context, accountId);
-  }
+): Promise<HomeStanding> {
+  if (homeId === context.entity.tenantId)
+    return heldStanding(context, accountId);
   const home: Tenant.Ref = { tenantId: homeId };
   const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "authorize", for: accountId },
     rid: crypto.randomUUID(),
   });
   try {
-    const answer = await TenantClient.grant(
+    return await TenantClient.agentStanding(
       { TenantDomain: context.env.TenantDomain, token },
       home,
       accountId,
     );
-    return {
-      version: answer.version,
-      grant: answer.grant,
-      stopped: answer.stopped,
-    };
   } catch (error) {
-    if (error instanceof HttpError && error.status === 404) return noGrant();
+    if (error instanceof HttpError && error.status === 404) return noStanding();
     throw error;
   }
 }
 
-export type { HomeGrant };
 export {
   actsAsPrincipal,
   forbidden,
-  heldGrant,
-  homeGrant,
+  heldStanding,
+  homeStanding,
   isInside,
+  membersOnly,
   standingOf,
   rankWithin,
   reposWithin,
@@ -611,6 +639,7 @@ export {
   notFound,
   principalOf,
   removedId,
+  startingId,
   readerOf,
   requireFullCredential,
   requireInside,

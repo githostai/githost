@@ -98,12 +98,6 @@ const TOKEN_PERMISSIONS = [
   // GitHub's deployments and their statuses (repo's deployments aspect).
   "deployments",
 ] as const;
-/**
- * What an agent's grant may name: a token's permissions. Whether it makes and starts agents is its
- * own switch, `mayStart` (githost#530), never a permission. Taking one out reaches every stored copy of
- * a grant: docs/contributing/access.md, "Where a grant is kept", lists them.
- */
-const GRANT_PERMISSIONS = TOKEN_PERMISSIONS;
 /** What a job token may carry: write at most; never secrets, variables, repository_hooks, administration. */
 const JOB_PERMISSIONS = [
   "contents",
@@ -502,24 +496,6 @@ function permissionsOfToken(
 }
 
 /**
- * What an agent may do with `token` (null: a full one) inside its grant's permissions: what both allow, at the
- * lower level. Named and ordered as permissionsOfToken has it.
- */
-function permissionsWithin(
-  token: Pick<ClaimsToken, "scopes" | "agentsOrg"> | null,
-  grantScopes: ClaimsToken["scopes"],
-): readonly (readonly [string, "read" | "write"])[] {
-  const granted = permissionsOfToken({ scopes: grantScopes, agentsOrg: null });
-  if (token === null) return granted;
-  const held = new Map(permissionsOfToken(token));
-  return granted.flatMap(([name, level]) => {
-    const own = held.get(name);
-    if (own === undefined) return [];
-    return [[name, own === "read" ? own : level] as const];
-  });
-}
-
-/**
  * The kinds of principal with an account: a person or an agent. An app a person connected is that
  * person, through a `connector` credential (githost#583).
  */
@@ -573,7 +549,7 @@ type ClaimsCredential =
       readonly app: string;
       /**
        * Which connection of theirs: its grant's id at their Account, so what's made through it can say so.
-       * Absent for now: every Worker reads it a deploy before auth writes it ("Changing the seal", above).
+       * Absent only in a seal from before auth wrote it.
        */
       readonly connection?: string;
     }
@@ -588,7 +564,24 @@ type ClaimsCredential =
       readonly kind: "keep";
       readonly codespace: string;
       readonly repo: number;
+    }
+  /**
+   * The same for what a retired agent hadn't pushed in its person's codespace, saved as that codespace next starts
+   * (auth's codespace-save-ops.ts): made as the person, whose access it goes by, for `agent`, their login. No
+   * repository is its codespace's own (`repo` null): each takes it only where the person may push now.
+   */
+  | {
+      readonly kind: "keep";
+      readonly codespace: string;
+      readonly repo: null;
+      readonly agent: string;
     };
+
+/** A keep's id where an act or the audit log names its credential: its codespace, and whose work it saves there. */
+const keepIdOf = (
+  c: Extract<ClaimsCredential, { readonly kind: "keep" }>,
+): string =>
+  c.repo === null ? c.codespace + " for retired " + c.agent : c.codespace;
 
 /**
  * A principal with an account: who, and the credential's own ceiling, never what they may do. No
@@ -830,6 +823,12 @@ interface ClaimsOpened {
   readonly claims: Claims;
 }
 
+/** What opening one now answers. */
+interface ClaimsOpenedNow extends ClaimsOpened {
+  /** When the caller's seal was signed, ms since the epoch: a principal's own, where a front acts on it. */
+  readonly signedAt: number;
+}
+
 /**
  * A WebCrypto key as this runtime's crypto.subtle makes it. workerd and Node name the class alike,
  * but only the Workers types declare it as a global type, so it's named from the function that
@@ -990,6 +989,10 @@ function mayState(
   return row.ring === ring && row.iss.includes(iss);
 }
 
+/** When a seal that lives its kind's whole time was signed, ms: a little before it was, for one cut shorter. */
+const signedAtOf = (kind: ClaimsSub["kind"], exp: number): number =>
+  exp - lifetimeOf(kind);
+
 /** How long claims of `kind` may live, ms. */
 function lifetimeOf(kind: (ClaimsSub | Claims)["kind"]): number {
   return keysOf(kind).lifetime;
@@ -1142,6 +1145,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   "opened",
   // A keep's (program#474): a release before it refuses its seal as a later release's.
   "codespace",
+  "agent",
   "at",
   "by",
 ]);
@@ -1232,9 +1236,18 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
           }
         : undefined;
     case "keep":
-      return hasOnly(value, ["kind", "codespace", "repo"]) &&
-        isName(value.codespace) &&
-        isId(value.repo)
+      if (!isName(value.codespace)) return undefined;
+      if (value.repo === null)
+        return hasOnly(value, ["kind", "codespace", "repo", "agent"]) &&
+          isName(value.agent)
+          ? {
+              kind: "keep",
+              codespace: value.codespace,
+              repo: null,
+              agent: value.agent,
+            }
+          : undefined;
+      return hasOnly(value, ["kind", "codespace", "repo"]) && isId(value.repo)
         ? { kind: "keep", codespace: value.codespace, repo: value.repo }
         : undefined;
     case "token":
@@ -1306,7 +1319,7 @@ function parsePrincipal(
         : undefined;
   // Absent is not stopped; there and unreadable is refused, never read as absent.
   const stopped = parseStopped(value.stopped);
-  // As its owner is: without one, nothing says where an agent's grant is.
+  // As its owner is: without one, nothing says where an agent's standing is.
   const owner =
     kind === "agent"
       ? isId(value.owner)
@@ -1847,10 +1860,11 @@ function sealedOf(sub: ClaimsSub): ClaimsSealed {
 async function openClaims(
   token: string,
   params: ClaimsOpenParams,
-): Promise<ClaimsOpened> {
+): Promise<ClaimsOpenedNow> {
   const opened = await verifySeal(token, params, false);
   const { iss, sub } = opened;
-  if (sub.kind !== "service") return { iss, claims: sub };
+  const signedAt = signedAtOf(sub.kind, opened.exp);
+  if (sub.kind !== "service") return { iss, claims: sub, signedAt };
   const base = { kind: "service", purpose: sub.purpose } as const;
   if ("on" in sub) {
     const inner = await verifySeal(sub.on, params, true);
@@ -1860,11 +1874,20 @@ async function openClaims(
         ...base,
         acting: { kind: "on", claims: sealedOf(inner.sub), seal: sub.on },
       },
+      signedAt: signedAtOf(inner.sub.kind, inner.exp),
     };
   }
   if ("anonymous" in sub)
-    return { iss, claims: { ...base, acting: { kind: "anonymous" } } };
-  return { iss, claims: { ...base, acting: { kind: "for", id: sub.for } } };
+    return {
+      iss,
+      claims: { ...base, acting: { kind: "anonymous" } },
+      signedAt,
+    };
+  return {
+    iss,
+    claims: { ...base, acting: { kind: "for", id: sub.for } },
+    signedAt,
+  };
 }
 
 /**
@@ -1882,7 +1905,7 @@ async function openClaims(
 async function getAuthClaims(
   request: Request,
   params: ClaimsAuthParams,
-): Promise<ClaimsOpened | undefined> {
+): Promise<ClaimsOpenedNow | undefined> {
   const header = request.headers.get("Authorization");
   if (header === null) return undefined;
   const token = /^Bearer (.+)$/i.exec(header)?.[1]?.trim() ?? "";
@@ -2253,6 +2276,7 @@ export type {
   ClaimsKindRow as KindRow,
   ClaimsMod as Mod,
   ClaimsOpened as OpenedClaims,
+  ClaimsOpenedNow as OpenedNow,
   ClaimsOpenParams as OpenParams,
   ClaimsPacks as Packs,
   ClaimsPacksScope as PacksScope,
@@ -2321,10 +2345,9 @@ export {
   SEALED_KINDS,
   SEAL_PREFIX,
   SEAL_VERSION,
-  GRANT_PERMISSIONS,
   TOKEN_PERMISSIONS,
   permissionsOfToken,
-  permissionsWithin,
+  keepIdOf,
   viaOf,
   viaAppOf,
   newTokenAppId,

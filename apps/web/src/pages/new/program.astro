@@ -36,8 +36,7 @@ const state = p.claude?.containers === true ? (p.claude.credential ?? null) : nu
 const whose = owner.org ? `${owner.login}'s` : "your";
 const computers = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
 const nowhere = p.choices.length === 0;
-const signedIn = me.signedIn !== false;
-const canStart = !nowhere && signedIn;
+const canStart = !nowhere;
 // githost is where it would run, and there's no Claude key for it: adding one is the page's next step, not Start.
 const needsKey = d.where === ON_GITHOST && (state?.state === "none" || state?.state === "not-chosen");
 // Said only while githost is where it would run, or may be.
@@ -75,7 +74,6 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
           : <>Nothing was made yet. Press Start to try again.</>}
       </Flash>
     )}
-    {!signedIn && <Flash variant="attention" title="Sign in yourself to start one.">This browser was opened with a token, and starting a program hands out access and money. <a href={`/signin?${new URLSearchParams({ next: action, again: "1" })}`}>Sign in</a></Flash>}
 
     <div class="sp-cols">
     <div class="sp-main">
@@ -212,7 +210,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
             {p.there.length > 0 && <> {p.there.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)} {p.there.length === 1 ? "is" : "are"} there already and {p.there.length === 1 ? "stays as it is" : "stay as they are"}.</>}
           </span></li>
           <li><span class="sp-mark"><Icon name="issue-opened" /></span><span>An issue with your words. It's the lead's goal, and where you answer it.</span></li>
-          <li><span class="sp-mark"><Icon name="cpu" /></span><span><strong data-sp-lead-name>{leadShown}</strong>, an agent. It can change code, issues and pull requests in <strong data-sp-repo>{repoShown}</strong>, and nothing anywhere else. It may start other agents, which can do no more than it can.</span></li>
+          <li><span class="sp-mark"><Icon name="cpu" /></span><span><strong data-sp-lead-name>{leadShown}</strong>, an agent. It can change any file in <strong data-sp-repo>{repoShown}</strong>, workflow files and hooks included, and work on its issues and pull requests. It's given no other repository. It may start other agents, which can do no more than it can.</span></li>
         </ul>
         <p class="sp-plain"><strong>Then your lead begins.</strong> It first tells you what it understood and what it's doing first, on the page you land on. If it got something wrong, say so there. You don't have to stay.</p>
         <p class="sp-public" data-sp-public hidden={!isPublic}><span class="sp-mark"><Icon name="globe" /></span> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>

@@ -12,9 +12,8 @@
 // agents' newest words and their totals (3 and 3), beside the owners' names (1); then which Projects
 // the named issues are on (at most ORDER_REPOS) and the orders shown (at most ORDERS_SHOWN), 4
 // together, beside the people (1), which of the repositories the agents and the asks name the
-// viewer reads (1), and what the agents they lead asked them, in their words (1, only when one did). A
-// first run asks 1 more (the viewer's repositories), only with no agents, so never
-// with the orders.
+// viewer reads (1), and what the agents they lead asked them, in their words (1, only when one did). Somebody
+// with no agents has 4 more, their own pull requests and repositories (./mine.ts), so never with the orders.
 
 import * as ReadsClient from "@githost/repo/reads";
 import { SubrequestBudgetExceeded } from "../budget";
@@ -34,15 +33,12 @@ import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
 import type { Services } from "../services/request";
 
-/** The repositories a first-run check reads: one page. */
-const FIRST_RUN_REPOS = 100;
-
 /** A read that failed, where the viewer should have had it: its section says so (githost#135). */
 export const UNREAD = Symbol("unread");
 export type Unread = typeof UNREAD;
 
 /** `p`, or UNREAD where it failed. A spent budget isn't a failed read: it's a bug, and fails the page. */
-async function orUnread<T>(p: Promise<T>): Promise<T | Unread> {
+export async function orUnread<T>(p: Promise<T>): Promise<T | Unread> {
   try {
     return await p;
   } catch (e) {
@@ -160,7 +156,7 @@ export async function readHome(
   const teams = readsOf(s);
   const visit = orUnread(visitSince(s));
   const [ready, seen, saying, totals, version] = await Promise.all([
-    orUnread(readReady(s)),
+    orUnread(readReady(s, viewer)),
     visit,
     // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
     teams.then((t) => agentsSaid(s, t, viewer)),
@@ -256,25 +252,6 @@ export async function readHome(
         : (version.newer.find((r) => r.urgent)?.version ?? null),
     who,
   };
-}
-
-/** Whether the viewer has a repository they can push to: 1 call. Agents of their own are Home's own read. */
-export async function firstRunOf(s: Services): Promise<boolean | null> {
-  if (s.viewerId === null) return null;
-  const repos = await s
-    .withSeal(async (on) => {
-      const { reads } = await s.rest(on);
-      s.budget.spend("repo reads repos");
-      return ReadsClient.repos(reads, {
-        cursor: null,
-        limit: FIRST_RUN_REPOS,
-      });
-    })
-    .catch((): null => null);
-  if (repos === null) return null;
-  return !repos.repos.some(
-    (r) => r.role === "write" || r.role === "maintain" || r.role === "admin",
-  );
 }
 
 /**

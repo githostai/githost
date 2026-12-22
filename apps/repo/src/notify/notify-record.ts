@@ -12,6 +12,7 @@ import * as ActorRef from "../inbox/actor-ref.ts";
 import type * as Events from "../events/events.ts";
 import * as InboxJson from "../inbox/inbox-json.ts";
 import type * as Inbox from "../inbox/inbox.ts";
+import * as CiReviewsSql from "../ci/ci-reviews-sql.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import * as Words from "../events/words.ts";
@@ -19,6 +20,7 @@ import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesRefs from "../issues/issues-refs.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import type * as Pulls from "../pulls/pulls.ts";
 import * as ReleasesSql from "../releases/releases-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
@@ -133,6 +135,8 @@ interface TeamPageMessage {
   readonly after: number;
   /** Failures in a row at this page. */
   readonly tries: number;
+  /** In place of `slugs`: an environment's reviewer teams, by id (a run's event, githost#579). */
+  readonly ids?: readonly number[] | undefined;
   /** The teams a text mentioned before an edit or a delete: their members hold what it says now. */
   readonly words?: true | undefined;
 }
@@ -316,26 +320,73 @@ function recordTurn(
   outbox: Notify.Outbox,
   at: number,
 ): void {
-  const { sql, entity } = context;
-  const row = IssuesSql.selectRow(sql, number);
+  const row = IssuesSql.selectRow(context.sql, number);
   if (row === undefined) return;
+  const delivery = quietly(
+    context,
+    row,
+    ".t",
+    NotifyState.flag("turn", onAuthor, !onAuthor),
+    at,
+  );
+  for (const id of accounts)
+    outbox.put(Notify.inboxDest(id), { type: "inbox/delivery", at, delivery });
+}
+
+/**
+ * What the author of pull request `number` has to do next, for the author: it's ready for them while
+ * they do (inbox slots/asks.ts, githost#388). Quiet, as recordTurn is: the review told them.
+ */
+function recordYours(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  number: number,
+  move: Pulls.AuthorsMove | null,
+  /** Whose review made it theirs. */
+  by: number | null,
+  outbox: Notify.Outbox,
+  at: number,
+): void {
+  const row = IssuesSql.selectRow(context.sql, number);
+  if (row === undefined) return;
+  outbox.put(Notify.inboxDest(row.authorId), {
+    type: "inbox/delivery",
+    at,
+    delivery: {
+      ...quietly(
+        context,
+        row,
+        ".y",
+        { now: { yours: move ?? "" }, was: {} },
+        at,
+      ),
+      actor: by === null ? null : ActorRef.actorRef(by, null),
+    },
+  });
+}
+
+/** A facet of an issue or pull request that's so and is no news, its version this log's newest. */
+function quietly(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  row: IssuesSql.IssueRow,
+  tag: string,
+  change: NotifyState.Change,
+  at: number,
+): Inbox.Delivery {
+  const { sql, entity } = context;
   const v = EventsSql.lastSeq(sql);
-  const { now, was } = NotifyState.flag("turn", onAuthor, !onAuthor);
-  const delivery: Inbox.Delivery = {
+  return {
     ...subjectBase(
       entity,
       row,
-      "r" + String(entity.repoId) + ".t" + String(v) + "." + String(number),
+      "r" + String(entity.repoId) + tag + String(v) + "." + String(row.number),
       null,
       at,
     ),
     reason: null,
     involved: null,
     quiet: true,
-    state: { v, now, was },
+    state: { v, now: change.now, was: change.was },
   };
-  for (const id of accounts)
-    outbox.put(Notify.inboxDest(id), { type: "inbox/delivery", at, delivery });
 }
 
 /** The reference's facet as its text stands: what notify-state.ts wrote at first, or "" when it names `number` no more. */
@@ -559,6 +610,16 @@ function hear(
       tries: 0,
     });
   if (event.subject.kind === "run") {
+    const { teams } = event.payload;
+    if (InboxJson.isIdList(teams) && teams.length > 0)
+      enqueueTeamPage(context.sql, {
+        seq: event.seq,
+        orgId: context.entity.ownerId,
+        slugs: [],
+        ids: teams,
+        after: 0,
+        tries: 0,
+      });
     recordRun(context, event, outbox, told);
     return;
   }
@@ -706,12 +767,18 @@ function recordRun(
   // where they're kept: the event doesn't hold them (events/words.ts).
   const said =
     approval === null
-      ? event.payload.title
+      ? (rejectedIn(context, Number(runId)) ?? event.payload.title)
       : ((typeof pull === "number"
           ? IssuesSql.selectRow(context.sql, pull)?.title
           : CiRunsSql.selectRun(context.sql, entity.repoId, Number(runId))
               ?.title) ?? event.payload.workflow);
-  const title = typeof said === "string" ? said : "Build " + runId;
+  const { environment } = event.payload;
+  const its = typeof said === "string" ? said : "Build " + runId;
+  // What an environment's reviewer is asked, wherever the line is shown: "Deploy to production: Fix sign-in".
+  const title =
+    approval !== null && typeof environment === "string"
+      ? "Deploy to " + environment + ": " + its
+      : its;
   const subject: Inbox.Subject =
     approval !== null && typeof pull === "number"
       ? {
@@ -727,8 +794,9 @@ function recordRun(
           url: "/repos/" + String(entity.repoId) + "/actions/runs/" + runId,
         };
   const approver =
-    event.type === "runs.approved" &&
-    told.some((t) => t.accountId === event.actor?.accountId)
+    event.type === "runs.reviewed" ||
+    (event.type === "runs.approved" &&
+      told.some((t) => t.accountId === event.actor?.accountId))
       ? event.actor
       : null;
   const all: [number, Inbox.Reason | null][] = [...recipients];
@@ -767,6 +835,30 @@ function recordRun(
         at: event.at,
       },
     });
+}
+
+/** The most of a rejection's words a run's line says. */
+const REJECTED_MAX = 300;
+
+/**
+ * Who kept run `runId` from an environment and why, when its latest attempt was rejected (githost#579): whoever
+ * started it hears that, not only that it failed. Read where it's kept, since the event holds no words.
+ */
+function rejectedIn(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  runId: number,
+): string | undefined {
+  const { sql, entity } = context;
+  const { repoId } = entity;
+  const rejected = CiReviewsSql.selectOfRun(sql, runId).findLast(
+    (r) => r.state === "rejected",
+  );
+  if (rejected === undefined) return undefined;
+  const run = CiRunsSql.selectRun(sql, repoId, runId);
+  const job = CiRunsSql.selectJob(sql, repoId, rejected.jobId);
+  const why = job?.output.summary ?? null;
+  if (job?.attempt !== run?.attempt || why === null) return undefined;
+  return why.length > REJECTED_MAX ? why.slice(0, REJECTED_MAX) + "…" : why;
 }
 
 /** The line a run is told on: a failure's, its workflow's on its branch (finishedTell); else its own. */
@@ -835,6 +927,28 @@ function recordTeamPage(
   outbox: Notify.Outbox,
   members: readonly number[],
 ): void {
+  if (event.subject.kind === "run") {
+    // An environment's reviewers: those not named themselves, and not kept from approving this run.
+    const { except } = event.payload;
+    const not = new Set([
+      ...toldOf(event).map((t) => t.accountId),
+      ...(InboxJson.isIdList(except) ? except : []),
+    ]);
+    recordRun(
+      context,
+      event,
+      outbox,
+      members
+        .filter((id) => !not.has(id))
+        .map((accountId) => ({
+          accountId,
+          reason: "approval_requested",
+          reach: null,
+          mine: event.type === "runs.review_requested",
+        })),
+    );
+    return;
+  }
   deliver(context, event, outbox, { kind: "team", members });
 }
 
@@ -883,13 +997,17 @@ function itemBase(
   event: Events.Val,
   row: IssuesSql.IssueRow,
 ): Inbox.Delivery {
+  const { template } = event.payload;
   return subjectBase(
     entity,
     row,
     "r" + String(entity.repoId) + "." + String(event.seq),
     event.actor === null
       ? null
-      : ActorRef.actorRef(event.actor.accountId, event.actor.ownerId),
+      : {
+          ...ActorRef.actorRef(event.actor.accountId, event.actor.ownerId),
+          ...(typeof template === "string" ? { template } : {}),
+        },
     event.at,
   );
 }
@@ -1124,6 +1242,7 @@ export {
   recordParticipantPage,
   recordTeamPage,
   recordTurn,
+  recordYours,
   recordWatcherPage,
   rewriteTeamPage,
 };

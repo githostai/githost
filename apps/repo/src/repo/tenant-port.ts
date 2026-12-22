@@ -59,13 +59,13 @@ interface TenantPort {
     body: Reach.RolesBody,
   ): Promise<Reach.RolesAnswer>;
   /**
-   * `GET /reach/grants/:accountId` at the agent's home: its grant and version. Rejects with 404
-   * `not-found` when the home holds none (the caller refuses the agent: closed).
+   * `GET /reach/standings/:accountId` at the agent's home: whether it may act. Rejects with 404
+   * `not-found` when the home doesn't know it (the caller refuses the agent: closed).
    */
-  grant(
+  standing(
     homeId: Repo.AccountId,
     accountId: Repo.AccountId,
-  ): Promise<Reach.GrantAnswer>;
+  ): Promise<Reach.StandingAnswer>;
   reserve(
     tenantId: Repo.AccountId,
     r: Usage.ReserveBody,
@@ -153,13 +153,24 @@ interface TenantPort {
     after: number,
   ): Promise<Reach.TeamsExpandAnswer>;
   /**
+   * The same, by the teams' ids, whoever asks: the reviewers an administrator chose for an environment
+   * (githost#579).
+   */
+  teamMembers(
+    orgId: Repo.AccountId,
+    ids: readonly number[],
+    after: number,
+  ): Promise<Reach.TeamsExpandAnswer>;
+  /**
    * `GET /reach/approvers`: the people who administer the repository, by id, at most 20, but for
-   * `except`. ci tells them of a run held for approval.
+   * `except`. ci tells them of a run held for approval. `ownerId`, its owner, for a deleted one, which the
+   * Tenant no longer lists.
    */
   approvers(
     tenantId: Repo.AccountId,
     repoId: number,
     except: Repo.AccountId | null,
+    ownerId?: Repo.AccountId,
   ): Promise<readonly Repo.AccountId[]>;
   /** `POST /reach/members/which`: whether this account is an owner of the organization, as it stands. */
   owns(orgId: Repo.AccountId, accountId: Repo.AccountId): Promise<boolean>;

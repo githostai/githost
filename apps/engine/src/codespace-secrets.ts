@@ -14,7 +14,11 @@
 // - A box that doesn't open, or one for no scope, is left out and named in the log. A list that can't be had
 //   starts the container without secrets: its programs then fail as they would without them, and nothing leaks.
 //
+// An agent working in a person's own codespace isn't what that machine was started for, so githostd asks for its
+// secrets as its session is launched there (forAgent, by agent-egress.ts), and keeps them for that session.
+//
 // Subrequests: one, at a start.
+import { HttpError } from "@githost/lib/http-error";
 import { refusedInMachine, secretName } from "@githost/lib/secret-names";
 import { openBox } from "@githost/lib/sealed-box";
 import * as AgentGithost from "./agent-githost.ts";
@@ -57,9 +61,17 @@ interface StartSecrets {
   readonly userOf: number | null;
   /** The held-back ones, as the key door takes them: a stand-in each, toward its hosts only. */
   readonly held: readonly AgentKeys.HeldKey[];
+  /** What the agent is told it isn't given (leftEnv). */
+  readonly left: readonly Left[];
 }
 
-const NONE: StartSecrets = { env: {}, secretNames: [], userOf: null, held: [] };
+const NONE: StartSecrets = {
+  env: {},
+  secretNames: [],
+  userOf: null,
+  held: [],
+  left: [],
+};
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -119,6 +131,120 @@ function entriesOf(answer: unknown): {
   return { entries, remoteControl: answer.remoteControl !== false };
 }
 
+/** Whether a secret of `name` can't go in as a variable, for its name or for Remote Control. */
+const kept = (name: string, remoteControl: boolean): boolean =>
+  refused(name) !== null ||
+  (remoteControl && NOT_UNDER_REMOTE_CONTROL.has(name));
+
+/** A plain secret's value; undefined for one that can't go in: no box, no scope, or one that doesn't open. */
+const opened = async (e: Entry, opens: string): Promise<string | undefined> =>
+  e.box === null || !SCOPE.test(e.scope)
+    ? undefined
+    : await openBox(opens, boxContext(e.scope, e.name), e.box);
+
+const unreadable = (names: readonly string[]): Left[] =>
+  names.map((name) => ({ name, why: "unreadable" }));
+
+/** What an agent's session in a person's own codespace is given, as githostd asks for it (agent-egress.ts). */
+interface AgentsSecrets {
+  readonly secrets: Readonly<Record<string, string>>;
+  /** Chosen for it, and not given there: each with why, as api says it, or `unreadable` when it can't be opened or set. */
+  readonly left: readonly Left[];
+}
+
+/** One it isn't given, and why; `repo`: where its goal would bring it. */
+interface Left {
+  readonly name: string;
+  readonly why: string;
+  readonly repo?: string;
+}
+
+/** api's `left`, read with care: anything else in it is left out. */
+const leftOf = (raw: readonly unknown[]): Left[] =>
+  raw.flatMap((l) =>
+    isRecord(l) && typeof l.name === "string" && typeof l.why === "string"
+      ? [
+          {
+            name: l.name,
+            why: l.why,
+            ...(typeof l.repo === "string" ? { repo: l.repo } : {}),
+          },
+        ]
+      : [],
+  );
+
+/**
+ * The secrets of the agent whose session it is, in a person's own codespace. The codespace's githostd keeps them for
+ * that session alone. Throws as githost refused, or a 503 when it didn't answer: the agent's start fails then, as in
+ * a container of its own, since nothing would say they're missing.
+ */
+async function forAgent(
+  githost: AgentGithost.Githost,
+  of: AgentGithost.CodespaceOf,
+  session: string,
+  opens: string | undefined,
+): Promise<AgentsSecrets> {
+  if (opens === undefined || opens.trim() === "")
+    return { secrets: {}, left: [] };
+  const unread = (status: number, said: string): HttpError =>
+    new HttpError({
+      status,
+      type: "secrets-unread",
+      message: "its secrets couldn't be read: githost " + said,
+    });
+  let response: Response;
+  try {
+    response = await AgentGithost.callAs(
+      githost,
+      of,
+      "POST",
+      "/api/runner/secrets",
+      { session },
+    );
+  } catch {
+    throw unread(503, "didn't answer");
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw unread(
+      response.status >= 400 && response.status < 500 ? response.status : 503,
+      "answered " + String(response.status),
+    );
+  }
+  let read: ReturnType<typeof entriesOf>;
+  let notGiven: readonly unknown[];
+  try {
+    const answer: unknown = await response.json();
+    // Only an answer about an agent's session has `left`. One without it lists what the codespace's person is given.
+    if (!isRecord(answer) || !Array.isArray(answer.left))
+      throw new Error("no left");
+    notGiven = answer.left;
+    read = entriesOf(answer);
+  } catch {
+    throw unread(503, "gave an answer of no known form");
+  }
+  const secrets: Record<string, string> = {};
+  const unopened: string[] = [];
+  for (const e of read.entries) {
+    const value =
+      e.standIn !== null || kept(e.name, read.remoteControl)
+        ? undefined
+        : await opened(e, opens);
+    if (value === undefined) unopened.push(e.name);
+    else secrets[e.name] = value;
+  }
+  if (unopened.length > 0)
+    console.log(
+      "codespace-secrets: left out of session " +
+        session +
+        " in " +
+        JSON.stringify(AgentGithost.saidOf(of)) +
+        ": " +
+        unopened.join(" "),
+    );
+  return { secrets, left: [...leftOf(notGiven), ...unreadable(unopened)] };
+}
+
 /** The secrets of the start, opened. */
 async function forStart(
   githost: AgentGithost.Githost,
@@ -127,6 +253,7 @@ async function forStart(
 ): Promise<StartSecrets> {
   if (opens === undefined || opens.trim() === "") return NONE;
   let read: { entries: Entry[]; remoteControl: boolean };
+  let notGiven: Left[];
   try {
     const response = await AgentGithost.callAs(
       githost,
@@ -144,7 +271,11 @@ async function forStart(
         response.status >= 400 && response.status < 500,
       );
     }
-    read = entriesOf(await response.json());
+    const answer: unknown = await response.json();
+    read = entriesOf(answer);
+    // An api from before `left` says nothing of it.
+    notGiven =
+      isRecord(answer) && Array.isArray(answer.left) ? leftOf(answer.left) : [];
   } catch (error) {
     if (error instanceof ContainerLife.StartRefused) throw error;
     // Not answered, or not understood: asked again, it may be. The start never goes on without them,
@@ -164,25 +295,17 @@ async function forStart(
     if (
       e.standIn !== null &&
       SCOPE.test(e.scope) &&
-      refused(e.name) === null &&
-      !(read.remoteControl && NOT_UNDER_REMOTE_CONTROL.has(e.name))
+      !kept(e.name, read.remoteControl)
     ) {
       held.push(e.standIn);
       // A machine holding a person's held-back secret holds a way to use it: it opens for that person alone.
       if (e.level === "user") userOf = Number(e.scope.slice(1));
       continue;
     }
-    if (
-      e.standIn !== null ||
-      e.box === null ||
-      !SCOPE.test(e.scope) ||
-      refused(e.name) !== null ||
-      (read.remoteControl && NOT_UNDER_REMOTE_CONTROL.has(e.name))
-    ) {
-      left.push(e.name);
-      continue;
-    }
-    const value = await openBox(opens, boxContext(e.scope, e.name), e.box);
+    const value =
+      e.standIn !== null || kept(e.name, read.remoteControl)
+        ? undefined
+        : await opened(e, opens);
     if (value === undefined) {
       left.push(e.name);
       continue;
@@ -199,7 +322,8 @@ async function forStart(
         left.join(" "),
     );
   const secretNames = Object.keys(env).sort();
-  return secretNames.length === 0 && held.length === 0
+  const told = [...notGiven, ...unreadable(left)];
+  return secretNames.length === 0 && held.length === 0 && told.length === 0
     ? NONE
     : {
         env:
@@ -209,7 +333,26 @@ async function forStart(
         secretNames,
         userOf,
         held,
+        left: told,
       };
+}
+
+/** Most of GITHOST_SECRETS_LEFT, so a start's environment stays small: past it, the rest go unsaid. */
+const MAX_LEFT_BYTES = 16_000;
+
+/** What githostd tells the agent it isn't given, as JSON (crates/githostd secrets.rs Left); nothing without any. */
+function leftEnv(secrets: StartSecrets): Readonly<Record<string, string>> {
+  const said: Left[] = [];
+  let bytes = 2;
+  for (const l of secrets.left) {
+    // Names are ASCII, and so are repositories'.
+    bytes += JSON.stringify(l).length + 1;
+    if (bytes > MAX_LEFT_BYTES) break;
+    said.push(l);
+  }
+  return said.length === 0
+    ? {}
+    : { GITHOST_SECRETS_LEFT: JSON.stringify(said) };
 }
 
 /**
@@ -263,12 +406,14 @@ function ofPerson(
   };
 }
 
-export type { StartSecrets };
+export type { AgentsSecrets, StartSecrets };
 export {
   NONE,
   NOT_UNDER_REMOTE_CONTROL,
   ofPerson,
   besides,
   boxContext,
+  forAgent,
   forStart,
+  leftEnv,
 };

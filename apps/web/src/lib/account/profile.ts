@@ -88,7 +88,7 @@ import type { Spoke } from "./spoke-words";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
-import { mayDo, mayDoRepos, type MayDo } from "./may-do";
+import { mayDo, type MayDo, type RolesRead } from "./may-do";
 
 const accountAccess = async (s: Services, on: string | null) => ({
   AccountDomain: (await s.env()).AccountDomain,
@@ -348,18 +348,31 @@ export const pausedSince = (
 
 /**
  * An account's live tokens, for its profile's Credentials card, where auth lists them to the
- * viewer (the account itself, an administrator); null otherwise. One call.
+ * viewer (the account itself, an administrator); null otherwise. `theirs`, the viewer is one of those:
+ * any refusal or failure is then "unread", for the card to say, since they come here to end what
+ * somebody else got hold of, and nothing on the page is worth losing that for. One call.
  */
 export async function accountTokens(
   s: Services,
   accountId: number,
-): Promise<ShownCredential[] | null> {
-  const list = await unlessRefused(
-    onAccount(s, "auth tokens", (a) =>
-      CredentialClient.listTokens(a, { accountId }),
-    ),
-  );
-  return list === null ? null : liveTokens(list, Date.now());
+  theirs: boolean,
+): Promise<ShownCredential[] | "unread" | null> {
+  const list = await onAccount(s, "auth tokens", (a) =>
+    CredentialClient.listTokens(a, { accountId }),
+  ).catch((e: unknown) => {
+    if (!(e instanceof HttpError)) throw e;
+    if (theirs) {
+      console.error(
+        `profile: account ${String(accountId)}'s tokens couldn't be read: ${String(e.status)} ${e.type}`,
+      );
+      return "unread" as const;
+    }
+    if (e.status === 403 || e.status === 404) return null;
+    throw e;
+  });
+  return list === null || list === "unread"
+    ? list
+    : liveTokens(list, Date.now());
 }
 
 // ---- An agent ----
@@ -368,17 +381,8 @@ export async function accountTokens(
 export interface AgentRepoRow {
   readonly name: string;
   readonly role: Tenant.Reach.Role;
-  /** Its role there, capped by its chain; false: as granted there, its people page says more. */
+  /** Its role there; false: as granted there, its people page says more. */
   readonly effective: boolean;
-}
-
-/** Where the agent's chain capped a role it held, by name. */
-export interface Narrowed {
-  /** Null for a repository the viewer doesn't read. */
-  readonly repo: string | null;
-  readonly was: Agents.Role;
-  readonly now: Agents.Role | null;
-  readonly by: string;
 }
 
 /** A token of the agent's as its Credentials card lists it. */
@@ -525,6 +529,10 @@ export interface AgentProfile {
   readonly resting: RestShown | null;
   /** A start held on its person, from its sessions' list (auth's `held`); null for none. */
   readonly machineHeld: Session.ListHeld | null;
+  /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
+  readonly lost: Session.Lost | null;
+  /** It has never had a session here, one since let go included. */
+  readonly neverRan: boolean;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
   readonly retired: AgentRetired | null;
   /**
@@ -533,7 +541,6 @@ export interface AgentProfile {
    */
   readonly imported: boolean;
   readonly cascade: Agents.Cascade | null;
-  readonly narrowed: readonly Narrowed[];
   /** Its repositories on the first page its home lists; `more`: there are more. */
   readonly repoCount: { readonly n: number; readonly more: boolean };
   /** The Repositories tab's page, and the next one's key. */
@@ -604,8 +611,10 @@ export interface AgentProfile {
   readonly outran: Outran | null;
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
   readonly uses: AgentKeys;
-  /** What it may do, in sentences (may-do.ts); null off the overview and Sessions, or where auth refuses the viewer. */
-  readonly mayDo: MayDo;
+  /** What it may do, in sentences (may-do.ts); null off the overview, or where neither part is shown to the viewer. */
+  readonly mayDo: MayDo | null;
+  /** Its roles as `mayDo` read them, for its start form; null where its home doesn't show them to the viewer. */
+  readonly roles: RolesRead | null;
   /**
    * The viewer's computers its kept sessions ran on, each with their choice for it alone (auth's
    * machine choices): empty off the overview, and for anyone whose computer it never ran on.
@@ -1120,9 +1129,7 @@ async function profileOf(
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
-  // What it may do: its repositories' names join the batch below.
-  const mayDoRead =
-    tab === "overview" || tab === "sessions" ? partOrNull(page.grant) : null;
+  const starts = tab === "overview" ? partOrNull(page.starts) : null;
   const transcripts =
     tab === "overview" ? (partOrNull(page.machines)?.machines ?? []) : [];
   const pullEntries = pullsRead?.reviews ?? [];
@@ -1148,7 +1155,6 @@ async function profileOf(
           }),
         )
       : null;
-  const narrowed = tree.narrowed ?? [];
   const sessions = list?.sessions ?? [];
   const ledger = tab === "sessions" ? (budget?.ledger ?? []) : [];
   // Its newest status leads the overview, so the stream after it starts with what came before.
@@ -1192,7 +1198,6 @@ async function profileOf(
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
     ...restIds(goalView?.rest ?? null),
     ...(creatorLeft === null ? [] : [creatorLeft.orgId]),
-    ...narrowed.map((n) => n.byId),
     ...sessions.flatMap(sessionIds),
     ...ledger.flatMap((e) => [
       ...(e.by === null ? [] : [e.by]),
@@ -1216,8 +1221,6 @@ async function profileOf(
     peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
-      ...narrowed.map((n) => n.repoId),
-      ...mayDoRepos(mayDoRead),
       ...restRepos(goalView?.rest ?? null),
       ...(repos?.repos ?? []).map((r) => r.repoId),
       ...(left?.pulls ?? []).map((p) => p.repoId),
@@ -1233,12 +1236,6 @@ async function profileOf(
     return name === undefined
       ? []
       : [{ name, role: r.role, effective: r.effective }];
-  });
-  // The merged reads only answer what the viewer reads; its home's copy is re-checked, as are its
-  // repositories (a grant elsewhere can be in a repository the viewer doesn't read).
-  const narrowedNames = narrowed.flatMap((n) => {
-    const name = repo(n.repoId);
-    return name === undefined ? [] : [name];
   });
   // The session the stop ended, and where its runner kept what it hadn't pushed.
   const ended =
@@ -1286,7 +1283,6 @@ async function profileOf(
   const shownSessions = sessions.map((d) =>
     sessionFrom(d, agent.login, loginOf),
   );
-  const mayDoNames = mayDoRepos(mayDoRead).flatMap((id) => repo(id) ?? []);
   // What its statuses and its goal name, each with its title and state: 1. Which of them the viewer sees is that
   // read's own to say.
   const linksRead = readStatusLinks(s, [
@@ -1305,10 +1301,8 @@ async function profileOf(
       const name = repo(id);
       return name === undefined ? [] : [name];
     }),
-    ...mayDoNames,
     ...rows.map((r) => r.repo),
     ...repoRows.map((r) => r.name),
-    ...narrowedNames,
     ...leftPulls.map((p) => p.repo),
     ...leftRuns.map((r) => r.repo),
     ...keptRefs.map((k) => k.repo),
@@ -1322,6 +1316,15 @@ async function profileOf(
   const roleNow = shownSessions[0]?.role ?? null;
   const reads = (n: string) => readable.has(n.toLowerCase());
   const shownRepos = repoRows.filter((r) => reads(r.name));
+  // Its first page alone says these: a later one, the Repositories tab's, lists no more than its own.
+  const roles: RolesRead | null =
+    repos === null || (tab === "repositories" && at !== null)
+      ? null
+      : {
+          every: repos.every,
+          rows: shownRepos,
+          more: repos.next !== null || shownRepos.length < repos.repos.length,
+        };
   const statusOf = (
     st: Pick<
       NonNullable<Tenant.Timeline.Page["latest"]>,
@@ -1421,6 +1424,8 @@ async function profileOf(
       return name !== undefined && reads(name) ? name : undefined;
     }),
     machineHeld: list?.held ?? null,
+    lost: list?.lost ?? null,
+    neverRan: list !== null && list.sessions.length === 0,
     unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
@@ -1466,39 +1471,8 @@ async function profileOf(
           },
     cascade: tree.cascade,
     transcripts,
-    mayDo: mayDo(
-      mayDoRead,
-      (id) => {
-        const name = repo(id);
-        return name !== undefined && reads(name) ? name : undefined;
-      },
-      agent.ownerType === "Organization",
-      Date.now(),
-      // Its home lists every repository it has a role in, unless there are more pages of them.
-      (id) => {
-        const name = repo(id);
-        return name === undefined ||
-          !reads(name) ||
-          repos === null ||
-          repos.next !== null ||
-          tab !== "overview" ||
-          agent.ownerType === "Organization" ||
-          repos.repos.some((r) => r.repoId === id)
-          ? undefined
-          : isPublic(name)
-            ? "public"
-            : "private";
-      },
-    ),
-    narrowed: narrowed.map((n) => {
-      const name = repo(n.repoId);
-      return {
-        repo: name !== undefined && reads(name) ? name : null,
-        was: n.was,
-        now: n.now,
-        by: loginOf(n.byId),
-      };
-    }),
+    mayDo: tab === "overview" ? mayDo(roles, starts, agent.owner) : null,
+    roles,
     repoCount: {
       n: shownRepos.length,
       more: repos === null ? false : repos.next !== null,
@@ -1692,8 +1666,8 @@ interface FeedRead {
 
 /**
  * Sign the person `accountId` out everywhere, as themselves or an administrator: their tokens, web
- * sessions (the one that asks too, when it's theirs) and connected apps end, and their agents keep
- * working. Each stops within a minute. One subrequest, at their Account.
+ * sessions (the one that asks too, when it's theirs) and connected apps end, their
+ * codespaces stop until they start them, and their agents elsewhere keep working. Each stops within a minute. One subrequest, at their Account.
  */
 export async function signOutEverywhere(
   s: Services,
@@ -1706,7 +1680,7 @@ export async function signOutEverywhere(
 
 /**
  * Sign the person `login` out everywhere, as an administrator: auth ends their
- * tokens, web sessions and connected apps; their agents keep working. auth's refusal throws
+ * tokens, web sessions and connected apps and stops their codespaces; their agents elsewhere keep working. auth's refusal throws
  * (HttpError). Bounds, in subrequests: 2 (the directory's login, then their Account).
  */
 export async function personCutOff(s: Services, login: string): Promise<void> {
@@ -1734,6 +1708,8 @@ export type AgentAct =
   | {
       readonly kind: "start";
       readonly runner: string | null;
+      /** False: now, wherever else it may, without waiting for a computer that has just gone offline. */
+      readonly wait?: false;
       readonly goal: Goal | null;
       readonly message: string | null;
       /** Chosen in the form; null chooses nothing, undefined leaves each as it is. */
@@ -1786,8 +1762,8 @@ export interface Acted {
   readonly left: number | null;
   readonly session: string | null;
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
-  readonly place: "computer" | "codespace" | null;
-  readonly overflowed: "offline" | "full" | "removed" | null;
+  readonly place: Session.View["place"];
+  readonly overflowed: Session.Overflow | null;
   readonly waits: Session.StartWaits | null;
   /** The computer or codespace it went to; null where auth doesn't say. */
   readonly on: Session.On | null;
@@ -1917,7 +1893,7 @@ export async function setStartsAgents(
 ): Promise<void> {
   const agent = await agentNamed(s, login);
   await onAccount(s, "auth set may start", (a) =>
-    AgentsClient.setMayStart(a, { accountId: agent.id }, may),
+    AgentsClient.setStarts(a, { accountId: agent.id }, { mayStart: may }),
   );
 }
 
@@ -1984,6 +1960,9 @@ export async function agentAct(
           model: act.model,
           effort: act.effort,
           ...(act.kind === "start" ? { role: act.role } : {}),
+          ...(act.kind === "start" && act.wait === false
+            ? { wait: false }
+            : {}),
           // A renew ends its live session and starts afresh in its folder, on its runner.
           fresh: act.kind === "renew",
           // Starting a stopped agent goes on from where it was.

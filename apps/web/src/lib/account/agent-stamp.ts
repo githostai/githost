@@ -18,6 +18,8 @@ export interface StampRow {
   readonly revokedAt: number | null;
   readonly run: Listed["run"];
   readonly stop: At;
+  readonly wroteBack: At;
+  readonly asks: At;
   readonly incident: Pick<NonNullable<Listed["incident"]>, "cause"> | null;
   readonly held: {
     readonly state: NonNullable<Listed["held"]>["state"];
@@ -49,6 +51,8 @@ export function nowOf(row: StampRow): AgentNow {
     run.since,
     run.resting,
     stop?.at,
+    row.wroteBack?.at,
+    row.asks?.at,
     held?.claim?.at,
     held?.lastCall?.at,
     row.spend?.exhaustedAt,

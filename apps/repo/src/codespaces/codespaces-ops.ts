@@ -35,7 +35,14 @@ import * as CodespacesClaudeOps from "./codespaces-claude-ops.ts";
 import * as CodespacesSql from "./codespaces-sql.ts";
 
 interface Context {
-  readonly env: Pick<Env, "CLAUDE_API" | "DATA_KEYS" | "KEYS_PUBLIC_KEYS">;
+  readonly env: Pick<
+    Env,
+    | "CLAUDE_API"
+    | "DATA_KEYS"
+    | "KEYS_PUBLIC_KEYS"
+    | "OWN_HOSTS"
+    | "PUBLIC_ORIGIN"
+  >;
   readonly storage: DurableObjectStorage;
   readonly sql: SqlStorage;
   readonly scope: Codespaces.Scope;
@@ -303,6 +310,19 @@ async function putSecret(
   // A job gets the value itself, so a secret that says where it may go would be told something untrue.
   if (isActions(scope) && body.place !== undefined && body.place !== null)
     invalid("an Actions secret can't be held back: a job reads its value");
+  // An agent reaches githost as itself, and the engine never swaps a value in on the way there, so one held back for
+  // githost would be saved and never used (#772).
+  if (
+    body.place !== undefined &&
+    body.place !== null &&
+    KeysOps.toItself(env, body.place)
+  )
+    throw new HttpError({
+      status: 422,
+      type: "own-address",
+      message:
+        "githost's own address can't be one of these hosts: an agent already reaches githost as itself",
+    });
   // So no name starts one held back either: jobs would never get it, and nothing would say so.
   const starts = isActions(scope)
     ? undefined
@@ -553,6 +573,7 @@ function forStart(
     secrets: CodespacesSql.selectForStart(
       context.sql,
       query.repoId,
+      query.alsoIn ?? [],
       query.private,
       query.agentId ?? null,
       query.person === true,
@@ -576,6 +597,7 @@ function useFor(
     context.sql,
     name,
     query.repoId,
+    query.alsoIn ?? [],
     query.private,
     query.agentId ?? null,
     query.person === true,
@@ -585,20 +607,34 @@ function useFor(
       may: false,
       message:
         name +
-        " isn't given to this machine any more: it was deleted, or no longer selected for this repository or agent",
+        " isn't given to this machine anymore: it was deleted, or no longer selected for this repository or agent",
     };
   if (found.place === null)
     return {
       may: false,
       message:
         name +
-        " isn't held back any more: it reaches a machine as its value, from the machine's next start",
+        " isn't held back anymore: it reaches a machine as its value, from the machine's next start",
     };
   return {
     may: true,
     box: found.box,
     place: found.place,
     ...(found.sealedAs === null ? {} : { sealedAs: found.sealedAs }),
+  };
+}
+
+/** What a person chose for an agent that the repository it works in doesn't give it (githost#755). */
+function chosenFor(
+  context: Context,
+  query: Codespaces.ChosenQuery,
+): Codespaces.ChosenAnswer {
+  return {
+    secrets: CodespacesSql.selectChosen(context.sql, query).map((s) => ({
+      ...s,
+      repoIds: s.repoIds.slice(0, Codespaces.MAX_CHOSEN),
+      more: s.repoIds.length > Codespaces.MAX_CHOSEN,
+    })),
   };
 }
 
@@ -755,6 +791,7 @@ function placeIn(raw: unknown): KeyPlace.Place | null | undefined {
 
 export type { Context };
 export {
+  chosenFor,
   act,
   addSelected,
   addSelectedAgent,

@@ -22,11 +22,17 @@ const write = [principal, COLLAB];
 /** The writes a job's token may make too, within its `permissions`: never secrets, variables or settings. */
 const jobWrite = [principal, job, COLLAB];
 
+/** The most commits of one repository here that an event's calls of its workflows may name. */
+const MAX_COMMITS = 4;
+
+/** A run's jobs, of a few attempts, that waited at an environment: each attempt has at most 256. */
+const MAX_REVIEWS = 1024;
+
 /**
  * A page of a run's jobs: the attempt's jobs read once for its counts (at most 256, MAX_JOBS), then at
  * most 100 shown, each with its plan, its summary and whether its run is held.
  */
-const JOBS_PAGE_ROWS = { read: 256 + 100 * 5 + 10, written: 0 };
+const JOBS_PAGE_ROWS = { read: 256 + 100 * 6 + 10, written: 0 };
 
 /**
  * Each run of the page asked for (at most 100), with its workflow, and each passed over to reach a
@@ -1025,6 +1031,45 @@ const CI_ROUTES: readonly Route[] = [
   {
     aspect: "ci",
     method: "GET",
+    path: "/ci/environments/:name/secrets",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "An environment's secrets, names and dates only (secrets:write), as /ci/secrets. 404 when there's no such environment.",
+    rows: { read: 10 + 2 * 100, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
+    path: "/ci/environments/:name/secrets/:secret",
+    accepts: write,
+    subrequests: 1,
+    summary: "One of them, its name and dates (secrets:write): Ci.SecretVal.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "PUT",
+    path: "/ci/environments/:name/secrets/:secret",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Keep a secret of an environment's (secrets:write), sent and answered as PUT /ci/secrets/:name: only a job that names the environment and has met its rules is given it.",
+    rows: { read: 14 + 100, written: 6 },
+  },
+  {
+    aspect: "ci",
+    method: "DELETE",
+    path: "/ci/environments/:name/secrets/:secret",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Delete a secret of an environment's (secrets:write). 204; 404 when there's none.",
+    rows: { read: 12, written: 5 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
     path: "/ci/variables",
     accepts: write,
     subrequests: 1,
@@ -1161,6 +1206,37 @@ const CI_ROUTES: readonly Route[] = [
   },
   {
     aspect: "ci",
+    method: "GET",
+    path: "/ci/lends",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Whether the owner's other repositories may call this one's workflows while it isn't public (members:admin; githost#578): Ci.Lends {allowed}, no until an administrator says so.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "PUT",
+    path: "/ci/lends",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Let the owner's other repositories call this one's workflows, or stop (members:admin): {allowed}, else 422. As of the next run that calls one. In the audit log. Ci.Lends.",
+    rows: { read: 20, written: 12 },
+  },
+  {
+    aspect: "ci",
+    method: "POST",
+    path: "/ci/lend",
+    accepts: [service(["repo"], "workflows")],
+    subrequests: MAX_COMMITS + 1,
+    summary:
+      "In a repository whose workflows a run of another of its owner's calls (its object, planning the run): {from: {repoId, ownerId, visibility}, uses}, at most 20. {files}: each at the commit its ref names now, or why not. Only for the same owner's, no more widely read than this one, and, unless it's public, while its setting (PUT /ci/lends) says so; the same words whether that or no such repository. One a branch or tag names is lent while whoever moved that ref last may change workflows, or it's the default branch's own. The engine's read of each commit (at most 4) and of the default branch's.",
+    // Each call's ref, its last move and its act, and the grant's live packs at each read (kept few by repacking).
+    rows: { read: 10 + 20 * 6, written: 0 },
+  },
+  {
+    aspect: "ci",
     method: "POST",
     path: "/ci/job/rate",
     accepts: [job],
@@ -1193,6 +1269,36 @@ const CI_ROUTES: readonly Route[] = [
   },
   {
     aspect: "ci",
+    method: "GET",
+    path: "/ci/runs/:id(\\d+)/reviews",
+    accepts: read,
+    subrequests: 1,
+    summary:
+      "The environments a run's jobs wait at, each with its rules, what stands there now and whether the caller may approve, and every approval and rejection so far (actions:read): Ci.Reviews.",
+    // Every job of every attempt that named an environment with rules, and who set the run going.
+    rows: {
+      read: 60,
+      written: 0,
+      each: { read: 3, written: 0, most: MAX_REVIEWS },
+    },
+  },
+  {
+    aspect: "ci",
+    method: "POST",
+    path: "/ci/runs/:id(\\d+)/reviews",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Ci.ReviewDecision → Ci.Reviews: approve or reject the run's jobs that wait at these environments, all of them or none. Only a reviewer the environment names, never a workflow, nor an agent for a run on its own line; 403 says which. 422 where nothing waits. An approved job goes at the run's next step; a rejected one fails, with the note.",
+    // A rejected job ends as any does: its check run, its events and its run's state.
+    rows: {
+      read: 200,
+      written: 40,
+      each: { read: 40, written: 20, most: MAX_REVIEWS },
+    },
+  },
+  {
+    aspect: "ci",
     method: "POST",
     path: "/ci/runs/:id(\\d+)/cancel",
     accepts: jobWrite,
@@ -1221,4 +1327,4 @@ const CI_ROUTES: readonly Route[] = [
   },
 ];
 
-export { CI_ROUTES, CI_SERVICE_ROUTES };
+export { MAX_COMMITS, CI_ROUTES, CI_SERVICE_ROUTES };
