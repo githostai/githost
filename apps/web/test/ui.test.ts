@@ -3347,7 +3347,7 @@ void describe("server rendering", () => {
     assert.ok(line !== undefined, String(theirs.status));
     assert.match(
       line,
-      /From pull request #9, not part of atlas\. Not a githost page\./,
+      /From pull request #9 .*Not a githost page · not part of atlas|Not a githost page · From pull request #9, not part of atlas/,
     );
     // Opened by itself, or framed by another site, it's the file's page.
     for (const other of [
@@ -10351,12 +10351,32 @@ void describe("in a browser", () => {
       // Whose it is stays in sight, and on a phone nothing else of the file's page does.
       assert.match(
         (await page.locator(".rp-who").innerText()).replace(/\s+/g, " "),
-        /^Made by .+ in atlas\. Not a githost page\.$/,
+        /^Made by .+ Not a githost page · atlas$/,
       );
       assert.equal(
         await page.locator("[data-file-bar]").isVisible(),
         width > 767,
       );
+      // Two rows, whatever it's called, when it's the reader's own agent's: only its names are cut.
+      if (width < 768)
+        assert.deepEqual(
+          await page.locator(".rp-who").evaluate((who) => {
+            const strong = who.querySelector("strong");
+            const inside = who.querySelector(".rp-in");
+            who.classList.add("rp-theirs");
+            const before = who.getBoundingClientRect().height;
+            if (strong !== null)
+              strong.textContent = "Made by your agent " + "tide-".repeat(20);
+            if (inside !== null)
+              inside.textContent = " · harbor/" + "tide-".repeat(20);
+            const not = who.querySelector<HTMLElement>(".rp-not");
+            return {
+              taller: who.getBoundingClientRect().height - before,
+              cut: not !== null && not.scrollWidth > not.clientWidth,
+            };
+          }),
+          { taller: 0, cut: false },
+        );
       await page.reload();
       assert.equal(await count(), "2");
 
