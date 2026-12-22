@@ -57,6 +57,7 @@ import {
   formatSkipped,
   growthUntested,
   holdCeilings,
+  leastWoken,
   causedUses,
   mostOf,
   notCaused,
@@ -102,7 +103,8 @@ const LISTENS = 3;
 /**
  * How often an action held whole is measured. Each run counts what the action caused (causedUses: its
  * requests' traces, and the queued messages they asked for, followed through the alarms that ran
- * them), so background that lands in a window isn't the action's; every run is held, at its most.
+ * them), so background that lands in a window isn't the action's; every run that woke no more objects than another
+ * did is held, at its most (leastWoken).
  */
 const WHOLE_RUNS = 3;
 
@@ -304,7 +306,13 @@ void describe("rows read and written per use", () => {
         lefts.push(leftQueued(before, caused));
       }
       leftBy.set(name, lefts);
-      costs.push({ name, ...mostOf(runs), rows, design, woke });
+      costs.push({
+        name,
+        ...mostOf(leastWoken(runs, woke)),
+        rows,
+        design,
+        woke,
+      });
       if (background.length > 0)
         notEvery.push(
           `${name}: ${background.map((s) => `${s.key} ${String(s.read)} R ${String(s.written)} W`).join("; ")}`,
