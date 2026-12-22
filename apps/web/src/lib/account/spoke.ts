@@ -11,7 +11,7 @@ import * as Agents from "@githost/rest/agents";
 import * as Home from "@githost/rest/home";
 import type { Services } from "../services/request";
 import { goalsRead } from "./tree";
-import { isHeldStart, withIssuesRead } from "./spoke-words";
+import { isHeldStart, isQuestion, withIssuesRead } from "./spoke-words";
 import type {
   HeldGoal,
   Spoke,
@@ -126,8 +126,11 @@ export function spokeOf(a: Row): Spoke {
     trouble === null &&
     a.run?.status === "queued" &&
     a.machine?.state === "Queued";
-  // Held on a codespace or computer, whoever is told which: it isn't at work (githost#763).
-  const held = a.waiting_for !== null && isHeldStart(a.waiting_for);
+  // Held on a codespace or computer, whoever is told which (githost#763), or on a question open in its session
+  // (githost#760): it isn't at work.
+  const held =
+    a.waiting_for !== null &&
+    (isHeldStart(a.waiting_for) || isQuestion(a.waiting_for));
   return {
     id: a.id,
     login: a.login,

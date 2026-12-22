@@ -10,7 +10,7 @@ import Oid from "../Oid.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
 import type { CiJob } from "../../lib/api";
-import { oneOfThem, waitFor } from "../../lib/environment-words";
+import { oneOfThem, waitFor, youFirst } from "../../lib/environment-words";
 import { commitPath, comparePath, jobPath, plural, subject } from "../../lib/format";
 import type { RunReviews, WaitingAt } from "../../lib/repo/environments";
 
@@ -22,13 +22,17 @@ interface Props {
   jobs: readonly CiJob[];
   /** The run's commit. */
   head: string;
-  signedIn: boolean;
+  /** The reader's login; undefined signed out. */
+  viewer: string | undefined;
 }
-const { repo, here, reviews, jobs, head, signedIn } = Astro.props;
+const { repo, here, reviews, jobs, head, viewer } = Astro.props;
 const jobName = (id: number): string => jobs.find((j) => j.id === id)?.name ?? `job ${id}`;
 const waitsForSomeone = (w: WaitingAt) => w.rules.reviewers.length > 0 && w.jobs.some((j) => !j.approved);
 const until = (w: WaitingAt) => Math.min(...w.jobs.map((j) => j.askedAt)) + w.rules.waitMinutes * 60_000;
-const who = (w: WaitingAt) => oneOfThem(w.rules.reviewers.map((r) => (r.kind === "account" ? r.user.login : r.name)));
+const who = (w: WaitingAt) => {
+  const names = w.rules.reviewers.map((r) => (r.kind === "account" ? r.user.login : r.name));
+  return oneOfThem(w.whyNot === null ? youFirst(names, viewer) : names);
+};
 ---
 {reviews.waiting.map((w) => {
   const asks = waitsForSomeone(w);
@@ -79,7 +83,7 @@ const who = (w: WaitingAt) => oneOfThem(w.rules.reviewers.map((r) => (r.kind ===
             <Button type="submit" variant="outline-danger" icon="x" name="action" value="reject-deployment">Reject</Button>
           </div>
         </form>
-      ) : signedIn && <p class="small muted">You can't approve it: {w.whyNot}.</p>)}
+      ) : viewer !== undefined && <p class="small muted">You can't approve it: {w.whyNot}.</p>)}
     </section>
   );
 })}
