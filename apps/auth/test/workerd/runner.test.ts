@@ -1053,6 +1053,8 @@ describe("pick", () => {
           retentionMinutes: 60,
           standingBy: false,
           key: null,
+          madeWith: "signed-in",
+          madeWithId: null,
         },
         now,
       );
