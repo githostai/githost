@@ -771,7 +771,7 @@ try {
       "a key refused while it's up",
       "Home",
       "/",
-      /Claude refused.{0,120}Save a new one, and it goes on by itself/,
+      /Claude refused the key or sign-in of unlucky.{0,40}Save a new one/,
     );
     await goesOn("the refused key replaced", unlucky.login, () =>
       set("/user/codespaces/secrets", "ANTHROPIC_API_KEY", {
@@ -836,7 +836,7 @@ try {
       "out of usage",
       "Home",
       "/",
-      /out of Claude usage.{0,80}by itself when it resets/i,
+      /limited waits until your Claude limit lifts.{0,40}goes on by itself/i,
     );
     check(
       "out of usage: that was before the limit reset",
