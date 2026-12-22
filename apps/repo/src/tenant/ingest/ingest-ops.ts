@@ -22,7 +22,7 @@ import { ZERO_OID } from "../../refs/refs.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
 import * as OrgHooksActor from "../org-hooks/org-hooks-actor.ts";
 import * as MadeOps from "../reach/made-ops.ts";
-import { standingOf, standingOfGrant } from "../reach/agent-standing.ts";
+import { standingOf } from "../reach/agent-standing.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as AccessSetOps from "../reach/access-set-ops.ts";
 import * as AccessSetSql from "../reach/access-set-sql.ts";
@@ -681,17 +681,13 @@ function parseEvent(v: unknown): StreamEvent | null {
         : null;
     }
     case "account/standing":
-    // Until auth's half of githost#734 has deployed too (githost#369).
-    case "account/grant":
       return isInt(v.accountId) && isInt(v.version) && v.version >= 0
         ? {
             ...base,
-            type: "account/standing",
+            type: v.type,
             accountId: v.accountId,
             version: v.version,
-            ...(v.type === "account/grant"
-              ? standingOfGrant(v)
-              : standingOf(v)),
+            ...standingOf(v),
           }
         : null;
     case "repo/created":
@@ -1564,9 +1560,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<
 
 /** The event type in a raw body, if it carries one as a string. */
 function rawEventType(raw: unknown): string | undefined {
-  const type = isObject(raw) && isStr(raw.type) ? raw.type : undefined;
-  // Its name until githost#734 (parseEvent).
-  return type === "account/grant" ? "account/standing" : type;
+  return isObject(raw) && isStr(raw.type) ? raw.type : undefined;
 }
 
 /** How AUTHORITY ranks a raw type (undefined: not an authority type, or no type). */

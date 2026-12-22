@@ -1100,6 +1100,7 @@ async function counted(
       context: { ...context, env: countedEnv },
       caller,
       rid: "test",
+      admitted: { onlyAsAdmin: false, reason: undefined },
     });
   });
   return calls;
@@ -1410,12 +1411,18 @@ describe("merging small parts", () => {
                     ),
                   },
                   rid: "test",
+                  admitted: { onlyAsAdmin: false, reason: undefined },
                 },
                 "s1",
                 new URLSearchParams("from=0"),
               );
               const appended = await TranscriptOps.appendTranscript(
-                { context, caller, rid: "test" },
+                {
+                  context,
+                  caller,
+                  rid: "test",
+                  admitted: { onlyAsAdmin: false, reason: undefined },
+                },
                 "s1",
                 new URLSearchParams("start=" + String(text.length)),
                 new TextEncoder().encode(late).buffer,

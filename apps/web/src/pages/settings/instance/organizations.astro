@@ -11,6 +11,7 @@ import { HttpError } from "@githost/lib/http-error";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
 import { nameOwner, orgsWithoutOwner, type Named } from "../../../lib/account/orgs-without-owner";
 import { accountPath } from "../../../lib/format";
+import { MAX_REASON, WHY_FIELD, WHY_MISSING, whyOf } from "../../../lib/account/stepping-in";
 import { flash } from "../../../lib/page";
 import { keyAt, keyLinks } from "../../../lib/paging";
 
@@ -19,20 +20,21 @@ if (!me?.admin) return Astro.rewrite("/404");
 const here = "/settings/instance/organizations";
 
 // A refusal redraws the page with what was typed, beside the organization it was for.
-let refused: { org: string; login: string; why: string } | null = null;
+let refused: { org: string; login: string; why: string; reason: string | undefined } | null = null;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const org = String(form.get("org") ?? "").trim();
   const login = String(form.get("login") ?? "").trim();
+  const reason = whyOf(form);
   let named: Named;
   try {
-    named = login === "" ? { ok: false, why: "Type the username of the person to make an owner." } : await nameOwner(services, org, login);
+    named = login === "" ? { ok: false, why: "Type the username of the person to make an owner." } : reason === undefined ? { ok: false, why: WHY_MISSING } : await nameOwner(services, org, login, reason);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     named = { ok: false, why: `${e.message}.` };
   }
   if (named.ok) return Astro.redirect(`${here}?${new URLSearchParams({ done: `${named.owner} is an owner of ${named.org}. Its audit log says you named them.` })}`, 303);
-  refused = { org, login, why: named.why };
+  refused = { org, login, why: named.why, reason };
 }
 
 const at = keyAt(Astro.url);
@@ -70,6 +72,8 @@ const note = flash(Astro.url);
                       <input type="hidden" name="org" value={o.login} />
                       <label class="sr-only" for={`owner-${o.id}`}>New owner of {o.login}</label>
                       <input id={`owner-${o.id}`} name="login" type="text" required maxlength="100" placeholder="Username" autocomplete="off" autocapitalize="none" spellcheck="false" value={again?.login} aria-invalid={again !== null ? "true" : undefined} aria-describedby="owner-hint" />
+                      <label class="sr-only" for={`why-${o.id}`}>Why</label>
+                      <input id={`why-${o.id}`} name={WHY_FIELD} type="text" required maxlength={MAX_REASON} placeholder="Why" autocomplete="off" value={again?.reason} aria-describedby="owner-hint" />
                       <Button type="submit" size="sm">Make owner<span class="sr-only"> of {o.login}</span></Button>
                     </form>
                   </li>
@@ -78,7 +82,7 @@ const note = flash(Astro.url);
             </ul>
           )}
         </div>
-        {list.organizations.length > 0 && <p class="owner-note" id="owner-hint">They own it at once, with no invitation to accept. You can name yourself.</p>}
+        {list.organizations.length > 0 && <p class="owner-note" id="owner-hint">They own it at once, with no invitation to accept. You can name yourself. The new owner is told that you did this, and why.</p>}
       </Pagination>
     </section>
   </div>

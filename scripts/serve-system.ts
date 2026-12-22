@@ -19,6 +19,8 @@
 // scripts/claude-key-stand-in.ts, which takes made-up keys, sk-ant-stand-in-…),
 // GITHOST_ENGINE_CLASS_OBJECTS and _BYTES (the engine's classes' first limits, apps/engine/src/engine-size.ts),
 // GITHOST_NOTIFY_SETTLE (the inbox's settle waits as a factor of production's, e.g. 0.1),
+// GITHOST_CRONS=1 (auth's cron runs each minute, as deployed: it takes changes to how people sign in to their
+// security log, and asks GitHub for a newer githost; without it no cron runs here),
 // GITHOST_AGENT_CONTAINERS=1 (agents run in githost's own containers here too: githostd under Docker,
 // scripts/agent-container-host.ts, which says what else it takes),
 // GITHOST_RUNNER_MCP_ORIGIN (where runners are told MCP is, when a walk puts something between
@@ -471,6 +473,14 @@ try {
   await shutdown(1);
 }
 log(`Workers up (${since()})`);
+if (env("GITHOST_CRONS") === "1") {
+  const auth = await miniflare?.getWorker("githost-auth");
+  setInterval(() => {
+    auth?.scheduled({ cron: "* * * * *" }).catch((e: unknown) => {
+      log(`auth's cron failed: ${String(e)}`);
+    });
+  }, 60_000).unref();
+}
 
 // Each D1 a system Worker owns, migrated as a deploy migrates it: a local D1 starts empty.
 try {
