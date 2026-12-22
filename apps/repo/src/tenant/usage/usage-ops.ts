@@ -826,14 +826,17 @@ function minutesRefusal(
 
 const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
 
-/** Whether charge `chargeKey` is new here: kept, so the next with it isn't. Counted in no meter. */
+/**
+ * Whether charge `chargeKey` is new here: kept, so the next with it isn't. Counted in no meter. Each forgets
+ * two old ones for the one it keeps, so they go even where nothing else is charged.
+ */
 function isFirst(
   sql: SqlStorage,
   chargeKey: string,
   seconds: number,
   now: number,
 ): boolean {
-  UsageSql.pruneCharges(sql, now - KEEP_MS, PRUNE_PAGE);
+  UsageSql.pruneCharges(sql, now - KEEP_MS, 2);
   return UsageSql.insertCharge(sql, chargeKey, periodOf(now), seconds, now);
 }
 

@@ -10,6 +10,7 @@ import * as AgentTimeSql from "../src/tenant/agent-time/agent-time-sql.ts";
 import type * as AgentTime from "../src/tenant/agent-time/agent-time.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts";
+import * as UsageSql from "../src/tenant/usage/usage-sql.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { applyDirectory } from "./directory.ts";
@@ -282,6 +283,14 @@ describe("what agents used besides model calls", () => {
             { agentId: i + 1, size: "standard-1" },
             true,
             Date.now(),
+          );
+          // Charges old enough to forget, more than one telling does.
+          UsageSql.insertCharge(
+            sql,
+            "old:" + String(n) + ":" + String(i),
+            "2026-01",
+            1,
+            i,
           );
         }
       });
