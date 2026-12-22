@@ -7887,7 +7887,9 @@ void describe("server rendering", () => {
     const said = question.replace(/<[^>]*>/g, "").replace(/&#39;/g, "'");
     assert.match(said, /These get their access back:/);
     assert.match(said, /Write: grace and [^.]*scout[^.]*\./);
-    assert.match(said, /Read: hopper\./);
+    assert.match(said, /Read: hopper and 1 more\./);
+    assert.match(said, /Everyone: it's public, so anyone can read it\./);
+    assert.match(said, /Invited: one person or agent, whose invitation/);
     assert.match(
       said,
       /Agents: the 2 with a role on all of ada's repositories\./,
@@ -7897,6 +7899,7 @@ void describe("server rendering", () => {
     ).replace(/<[^>]*>/g, "");
     assert.match(orgs, /Maintain: the Core team\./);
     assert.match(orgs, /Read: every member of acceptance\./);
+    assert.doesNotMatch(orgs, /anyone can read it/);
     const back = await post("/settings/repositories", {
       action: "restore",
       id: "11",

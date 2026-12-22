@@ -778,7 +778,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Who gets access back when a deleted repository is restored, for the question before it: {accounts: [{accountId, role}], teams: [{slug, name, role}], base, all, more}, at most 100 of each, as the grants hold now. Its owner's, or an organization's owners'; 404 for one that isn't deleted. The directory, for whom agents act where their chain isn't kept here (1).",
+      "Who gets access back when a deleted repository is restored, for the question before it: {accounts: [{accountId, role}], teams: [{slug, name, role}], base, all, invited, more}, at most 100 of each, as the grants hold now; `invited` counts the invitations still open. Its owner's, or an organization's owners'; 404 for one that isn't deleted. The directory, for whom agents act where their chain isn't kept here (1).",
     rows: { read: 4_000, written: 0 },
   },
   {

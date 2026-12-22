@@ -961,6 +961,8 @@ interface ReturningAnswer {
   readonly base: Role | null;
   /** How many agents reach it by a role on all of the owner's repositories. */
   readonly all: number;
+  /** How many invitations to it can still be accepted once it's back. */
+  readonly invited: number;
   /** There's more of one of these than is said here. */
   readonly more: boolean;
 }

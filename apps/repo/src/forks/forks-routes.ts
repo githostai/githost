@@ -175,7 +175,7 @@ const FORKS_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "Of a deleted repository, for whoever may restore it: {count, more, first}, the private forks that go for good if it does, and the first 3 by id. can(members:admin) ≤2.",
+      "Of a deleted repository, for whoever may restore it: {count, more, first, visibility}, the private forks that go for good if it does, and the first 3 by id; and its own visibility. can(members:admin) ≤2.",
     // Its forks, a row each, at most 1,001.
     rows: { read: 1_030, written: 0 },
   },

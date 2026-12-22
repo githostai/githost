@@ -16,7 +16,9 @@ const RETURNING_MAX = 100;
 
 /**
  * `GET /reach/repos/:repoId/returning`: the owner's, in their own Tenant, as restoring it from its settings is. An
- * agent is said at what it would act with: no more than the person it acts for has there. Calls: at most one, the
+ * agent is said at what it would act with: no more than the person it acts for has there. Where that person isn't
+ * known, or an organization has since refused an agent somebody brought, it's said at its own role: this may say too
+ * much, never too little. Calls: at most one, the
  * directory's, for whom agents act where this Tenant doesn't keep their chain.
  */
 async function returning(
@@ -63,6 +65,7 @@ async function returning(
       .map((t) => ({ slug: t.slug, name: t.name, role: t.role })),
     base: entity.kind === "Organization" ? ReachSql.selectBase(sql) : null,
     all: Math.min(all, RETURNING_MAX),
+    invited: ReachSql.countRepoInvitations(sql, repoId, Date.now()),
     more:
       held.length > RETURNING_MAX ||
       teams.length > RETURNING_MAX ||
