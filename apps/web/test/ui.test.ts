@@ -9904,6 +9904,19 @@ void describe("server rendering", () => {
         await (await ask("/codespaces?select=1")).text(),
         starts,
       );
+      assert.match(
+        await (await ask("/codespaces/wren-1111111111111111/settings")).text(),
+        />\s*Asleep\s*</,
+      );
+      // No press there that can only be refused.
+      const settings = await (
+        await ask("/codespaces/week-numbers-3333333333333333/settings")
+      ).text();
+      assert.match(
+        settings,
+        /can(?:'|&#39;)t start until this month(?:'|&#39;)s limit lifts\./,
+      );
+      assert.doesNotMatch(settings, /name="action" value="(?:start|stand-by)"/);
       // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
       // says it failed, or is waking.
       const waits = await (await ask("/agents/ada/builder-1")).text();

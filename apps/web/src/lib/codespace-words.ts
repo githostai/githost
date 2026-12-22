@@ -94,14 +94,20 @@ export const whileLimited = <
 
 /**
  * What may still be offered of one under that limit: nothing that starts a machine, and agents only where it stays up
- * for them. Letting them into one asleep starts nothing, and holds for when it can.
+ * for them. Letting them into one asleep starts nothing, and holds for when it can; letting those its person stopped
+ * there go on starts it (LetGo).
  */
 export const offeredAt = (
   limit: "minutes" | "cost" | undefined,
   state: MachineState,
-): { readonly start: boolean; readonly agents: boolean } => ({
+): {
+  readonly start: boolean;
+  readonly agents: boolean;
+  readonly letGo: boolean;
+} => ({
   start: limit === undefined,
   agents: limit !== "cost" || state === "Shutdown",
+  letGo: limit === undefined || (limit === "minutes" && state === "Available"),
 });
 
 /**

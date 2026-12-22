@@ -55,16 +55,25 @@ void test("at a limit for the month nothing asks for what a codespace can't do (
     assert.deepEqual(offeredAt(limit, "Shutdown"), {
       start: false,
       agents: true,
+      letGo: false,
     });
   }
   // At the plan's minutes one that's up stays up while it's used; at a limit on cost it's about to sleep.
   assert.equal(at("minutes", "Available", "sign_in"), "sign_in");
   assert.equal(at("cost", "Available", "sign_in"), "awake");
-  assert.equal(offeredAt("minutes", "Available").agents, true);
-  assert.equal(offeredAt("cost", "Available").agents, false);
+  for (const [limit, may] of [
+    ["minutes", true],
+    ["cost", false],
+  ] as const)
+    assert.deepEqual(offeredAt(limit, "Available"), {
+      start: false,
+      agents: may,
+      letGo: may,
+    });
   assert.deepEqual(offeredAt(undefined, "Shutdown"), {
     start: true,
     agents: true,
+    letGo: true,
   });
 });
 

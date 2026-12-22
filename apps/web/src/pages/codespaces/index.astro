@@ -213,7 +213,7 @@ const idle = limit?.kind !== "cost" && whole && waiting < 2 && !page.rows.some((
                           <Button type="submit" size="sm" name="action" value="start" aria-label={`Start again: ${c.displayName}`}>Start again</Button>
                         </form>
                       )}
-                      {(c.state === "Available" ? offeredAt(limit?.kind, c.state).agents : offeredAt(limit?.kind, c.state).start) && <LetGo c={c} size="sm" />}
+                      {offeredAt(limit?.kind, c.state).letGo && <LetGo c={c} size="sm" />}
                       {c.accessEnded === null && c.locked === null && !c.standingBy && c.state !== "Failed" && c.held.count === 0 && offeredAt(limit?.kind, c.state).agents && (
                         <form method="post" action={here} data-live-key="stand-by">
                           <input type="hidden" name="name" value={c.name} />
