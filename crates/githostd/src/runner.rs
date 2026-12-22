@@ -1867,14 +1867,35 @@ fn homeless(said: &str) -> String {
     home_as_tilde(said, &person_home())
 }
 
+/// `home` as `~` where a path in `said` begins with it, by its own name or by where links lead (a Mac's
+/// `/var` is `/private/var`), and never partway through one.
 fn home_as_tilde(said: &str, home: &Path) -> String {
-    let home = home.to_string_lossy();
-    let home = home.trim_end_matches(std::path::is_separator);
-    if home.is_empty() {
-        return said.to_string();
-    }
     let sep = std::path::MAIN_SEPARATOR;
-    said.replace(&format!("{home}{sep}"), &format!("~{sep}"))
+    let mut said = said.to_string();
+    for home in [home.real().unwrap_or_default(), home.to_path_buf()] {
+        let home = home.to_string_lossy();
+        let home = home.trim_end_matches(std::path::is_separator);
+        if home.is_empty() {
+            continue;
+        }
+        let folder = format!("{home}{sep}");
+        let mut out = String::new();
+        let mut rest = said.as_str();
+        while let Some(at) = rest.find(&folder) {
+            let (before, after) = rest.split_at(at);
+            out.push_str(before);
+            if out.ends_with(|c: char| c.is_alphanumeric() || "/\\_-.~".contains(c)) {
+                out.push_str(&folder);
+            } else {
+                out.push('~');
+                out.push(sep);
+            }
+            rest = &after[folder.len()..];
+        }
+        out.push_str(rest);
+        said = out;
+    }
+    said
 }
 
 /// A job under way, counted (`Runner::at_work`) until it's dropped.
@@ -7862,6 +7883,11 @@ impl Runner {
         record(&self.home, json!({ "removed": true, "stopped": stopped }));
     }
 
+    /// Whether githost said this computer was removed there, which `stop_removed` tells its person.
+    pub fn was_removed(&self) -> bool {
+        self.removed.load(Ordering::Relaxed)
+    }
+
     /// `githostd leave`'s first half: end every session this computer holds, and tell githost.
     ///
     /// With `save`, each is ended as a stop ends it (`end`): Claude Code's session stopped, what it
@@ -11103,6 +11129,19 @@ mod tests {
         assert_eq!(tilde("in /h/adam/x", "/h/ada"), p("in /h/adam/x"));
         assert_eq!(tilde("in /h/ada/x", "/h/ada/"), p("in ~/x"));
         assert_eq!(tilde("in /x", ""), p("in /x"));
+        // Nor is one with the same name further in.
+        assert_eq!(tilde("in /srv/h/ada/x", "/h/ada"), p("in /srv/h/ada/x"));
+        // Named by where links lead, it's the home still.
+        #[cfg(unix)]
+        {
+            let d = crate::util::TestDir::new("tilde");
+            let real = d.real().unwrap().join("ada");
+            std::fs::create_dir(&real).unwrap();
+            let home = d.join("home");
+            std::os::unix::fs::symlink(&real, &home).unwrap();
+            let said = format!("in {}/x and {}/y", real.display(), home.display());
+            assert_eq!(home_as_tilde(&said, &home), "in ~/x and ~/y");
+        }
     }
 
     #[test]
