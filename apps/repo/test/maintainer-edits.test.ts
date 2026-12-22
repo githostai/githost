@@ -56,6 +56,8 @@ const person = (
 const NO_ROLE: Reach.RoleAnswer = {
   role: null,
   inside: false,
+  named: false,
+  blocked: false,
   epoch: 1,
   refs: [],
   paths: [],
