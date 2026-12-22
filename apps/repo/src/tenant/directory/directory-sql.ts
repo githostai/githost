@@ -721,6 +721,8 @@ function selectReadable(
   q: {
     readonly rank: ReachSql.RankSql;
     readonly granted: readonly number[] | null;
+    /** Public ones too, though `granted` leaves them out: a read a visitor could make. */
+    readonly orPublic: boolean;
     readonly archived: boolean | null;
     readonly publicOnly: boolean;
     readonly limit: number;
@@ -729,7 +731,10 @@ function selectReadable(
   const where = ["(" + q.rank.sql + ") > 0"];
   const args: (number | string)[] = [...q.rank.args];
   if (q.granted !== null) {
-    where.push("r.repo_id IN (SELECT value FROM json_each(?))");
+    where.push(
+      "(r.repo_id IN (SELECT value FROM json_each(?))" +
+        (q.orPublic ? " OR r.visibility = 'public')" : ")"),
+    );
     args.push(JSON.stringify(q.granted));
   }
   if (q.archived !== null)
