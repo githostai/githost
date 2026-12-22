@@ -378,7 +378,7 @@ describe("billing", () => {
       for (let i = 0; i < 12; i++) await runDurableObjectAlarm(stubOf("org"));
     };
     // The stand-in remembers a subscription from test to test, so these are this test's alone.
-    for (const status of ["active", "past_due", "trialing"])
+    for (const status of ["active", "past_due", "trialing", "unpaid"])
       await fetch(
         `https://stripe.test/test/subscriptions/sub_ends_${status}_${orgId}`,
         { method: "POST", body: JSON.stringify({ status }) },
@@ -437,6 +437,10 @@ describe("billing", () => {
     expect(await atStripe("ends_past_due")).toMatchObject({
       status: "canceled",
     });
+    // Nor one Stripe gave up collecting for, which would go on making invoices.
+    await deliver(event("evt_o4", "ends_unpaid"));
+    await settle();
+    expect(await atStripe("ends_unpaid")).toMatchObject({ status: "canceled" });
     // One bought as the organization was being deleted doesn't renew either.
     await deliver(event("evt_o3", "ends_trialing"));
     await settle();

@@ -28,18 +28,22 @@ const paying = (
 void test("a plan paid up isn't renewed, and lasts until the date it's paid to", () => {
   assert.match(
     planEndsWords(paying({})) ?? "",
-    /^Team isn't renewed, so nothing more is charged\. If you restore the organization before .*15.*2027, it has Team until then\.$/,
+    /^The Team plan isn't renewed, so you don't pay for another period\. If you restore the organization before .*15.*2027, it has the plan until then\.$/,
   );
   assert.equal(
     planEndsWords(paying({ currentPeriodEnd: null })),
-    "Team isn't renewed, so nothing more is charged.",
+    "The Team plan isn't renewed, so you don't pay for another period.",
   );
 });
 
 void test("a plan whose payment failed ends now", () => {
   assert.equal(
     planEndsWords(paying({ status: "past_due" })),
-    "Team is canceled now, and its failed payment isn't tried again.",
+    "The Team plan is canceled now, and its failed payment isn't tried again.",
+  );
+  assert.equal(
+    planEndsWords(paying({ status: "unpaid" })),
+    "The Team plan is canceled now.",
   );
 });
 

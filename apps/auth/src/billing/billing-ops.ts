@@ -424,7 +424,7 @@ function endWithOrg(context: Account.Context, now: number): void {
 /**
  * billing/end: one subscription of a deleted organization, not renewed. What was paid for lasts until its period is
  * over, so an organization restored before then has its plan until then, and nothing is charged again without a
- * person buying it. One whose payment failed is canceled now, or Stripe would go on trying the card. Read from
+ * person buying it. One that isn't paid up is canceled now, or Stripe would go on trying the card, or making invoices. Read from
  * Stripe first (1), so one ended there already is left alone; then ended (1).
  * Restored meanwhile: nothing. Throws StripeError when Stripe can't be reached, and the queue tries again.
  */
@@ -439,12 +439,12 @@ async function endNext(context: Account.Context): Promise<void> {
   let sub = await BillingStripe.getSubscription(cfg, row.subscriptionId);
   // Restored while Stripe was asked: its plan goes on.
   if (stands()) return;
-  const unpaid = sub.status === Billing.PAST_DUE;
+  const paidUp = Billing.PAID_UP_STATUSES.includes(sub.status);
   if (
-    Billing.ENTITLED_STATUSES.includes(sub.status) &&
-    (unpaid || !sub.cancelAtPeriodEnd)
+    !Billing.OVER_STATUSES.includes(sub.status) &&
+    (!paidUp || !sub.cancelAtPeriodEnd)
   )
-    sub = await BillingStripe.endSubscription(cfg, sub.id, unpaid);
+    sub = await BillingStripe.endSubscription(cfg, sub.id, !paidUp);
   const now = Date.now();
   // The plan itself follows from Stripe's event once the subscription is over (applyEvent).
   context.storage.transactionSync(() => {

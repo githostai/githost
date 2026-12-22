@@ -134,11 +134,15 @@ export function endedWords(status: string): string {
 export function planEndsWords(b: BillingView | null): string | null {
   const s = b?.subscription ?? null;
   if (b === null || s === null) return null;
-  const label = b.plans.find((p) => p.name === s.plan)?.label ?? "its plan";
+  const label = b.plans.find((p) => p.name === s.plan)?.label ?? "paid";
   if (s.status === "past_due")
-    return `${label} is canceled now, and its failed payment isn't tried again.`;
+    return `The ${label} plan is canceled now, and its failed payment isn't tried again.`;
+  if (s.status === "unpaid" || s.status === "paused")
+    return `The ${label} plan is canceled now.`;
   if (s.status !== "active" && s.status !== "trialing") return null;
+  // Never "nothing more is charged": the difference for a plan changed mid-period can still be collected at its end.
+  const isnt = `The ${label} plan isn't renewed, so you don't pay for another period`;
   return s.currentPeriodEnd === null
-    ? `${label} isn't renewed, so nothing more is charged.`
-    : `${label} isn't renewed, so nothing more is charged. If you restore the organization before ${longDate(s.currentPeriodEnd * 1000)}, it has ${label} until then.`;
+    ? `${isnt}.`
+    : `${isnt}. If you restore the organization before ${longDate(s.currentPeriodEnd * 1000)}, it has the plan until then.`;
 }
