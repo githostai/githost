@@ -7602,7 +7602,7 @@ async function machineLimited(
     access,
     agent,
     agent.accountId,
-    // What to do and by when comes first: githost's plugin shows 72 characters of it.
+    // What to do and by when comes first.
     "Save your work now: this machine stops in " +
       (minutes === 1 ? "a minute" : String(minutes) + " minutes") +
       ", at this account's monthly limit on cloud machines. You carry on when the limit is raised or the month turns.",
@@ -7986,11 +7986,16 @@ async function deliverAbout(
               : "state_change"
             : "account",
         involved: null,
-        actor: {
-          accountId: agent.accountId,
-          kind: "Bot",
-          ownerId: agent.ownerId,
-        },
+        // To the agent itself, githost is the one speaking. Named as its own act, the line would wait for its next
+        // turn: an agent isn't woken for what it did itself (repo's wake-ops.ts isNews, githost#757).
+        actor:
+          to === agent.accountId
+            ? null
+            : {
+                accountId: agent.accountId,
+                kind: "Bot",
+                ownerId: agent.ownerId,
+              },
         retiredMentionId: null,
         watch: null,
         state: toAgent
