@@ -305,7 +305,8 @@ interface Under {
 
 /**
  * Who waits for whom, by the lead's login. With every agent named (`whole`) each says its lead; past the names, only
- * the groups that share one do.
+ * the groups that share one do. A lead that itself waits for one is on that one's line, with those under it: the one at
+ * the top is the one to put right.
  */
 function underLeads(needs: Needs, whole: boolean): ReadonlyMap<string, Under> {
   const by = new Map<string, Under>();
@@ -316,13 +317,35 @@ function underLeads(needs: Needs, whole: boolean): ReadonlyMap<string, Under> {
     from.need === "stuck" || from.need === "asks"
       ? (from.lead?.login ?? null)
       : null;
+  const above = new Map(
+    needs.agents.flatMap((a) => {
+      const lead = waitsFor(a);
+      return a.agent.login === null || lead === null
+        ? []
+        : [[a.agent.login, lead] as const];
+    }),
+  );
+  const topOf = (lead: string): string => {
+    const seen = new Set<string>();
+    let top = lead;
+    for (
+      let next = above.get(top);
+      next !== undefined && !seen.has(next);
+      next = above.get(top)
+    ) {
+      seen.add(next);
+      top = next;
+    }
+    return top;
+  };
   const add = (
-    lead: string | null,
+    waited: string | null,
     count: number,
     since: string,
     one: string | null,
   ): void => {
-    if (lead === null) return;
+    if (waited === null) return;
+    const lead = topOf(waited);
     const had = by.get(lead);
     by.set(
       lead,

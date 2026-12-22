@@ -513,3 +513,27 @@ void test("one of the reader's own stays theirs to fund beside one that waits fo
     ],
   );
 });
+
+void test("a lead that waits for a lead is one line about the one at the top", () => {
+  const [top, mid] = [bot("lead"), bot("cloud")];
+  const said = troublesOf(
+    needs(
+      [
+        group(null, 1, { need: "unheard" }),
+        group("turn-refused", 1, { lead: top }),
+        group("budget", 1, { lead: mid }),
+      ],
+      [
+        agent("cloud", "turn-refused", { lead: top }),
+        agent("pool", "budget", { lead: mid }),
+        agent("lead", null, { need: "unheard" }),
+      ],
+    ),
+    "mara",
+    when,
+  );
+  assert.deepEqual(
+    said.map((t) => t.title),
+    ["lead hasn't been heard from, and 2 agents under it wait for it"],
+  );
+});

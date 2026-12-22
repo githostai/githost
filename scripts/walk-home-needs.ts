@@ -120,10 +120,11 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForTimeout(800);
   await shot("agent-under-lead", true);
 
-  // Claude refuses the lead's turn, so nobody else can: one line, with who waits for it.
+  // Claude refuses the lead's turn, and the lead above isn't heard from (nothing beats for the seed's agents): one line,
+  // about the one at the top, with everyone who waits for it.
   await report(LEAD, refused);
   const waits =
-    /runner-cloud stopped: Claude refused its last turn, and runner-pool waits for it/;
+    /(^|\. )lead hasn't been heard from, and 2 agents under it wait for it/;
   const ill = await until((h) => waits.test(h));
   check("a lead that can't act brings those under it to her", waits.test(ill), {
     ill,
