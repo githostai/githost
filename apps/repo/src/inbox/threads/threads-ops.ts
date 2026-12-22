@@ -69,6 +69,8 @@ interface AnsweredMessage {
   readonly personId: number;
   /** When they wrote: what came after isn't answered. */
   readonly at: number;
+  /** When the page they wrote on was drawn, if it showed them what the agent had sent. */
+  readonly shownAt?: number | undefined;
 }
 
 const answeredPolicy: Queue.TypePolicy = {
@@ -89,6 +91,7 @@ async function tellAsker(
   await ports.asker.answered(message.personId, {
     from: entity.accountId,
     at: message.at,
+    shownAt: message.shownAt,
   });
 }
 
@@ -96,25 +99,26 @@ async function tellAsker(
 function answeredOf(
   body: Readonly<Record<string, unknown>>,
 ): Inbox.AnsweredBody {
-  if (!isInt(body.from) || !isInt(body.at))
-    return contract("answered takes {from, at}");
-  return { from: body.from, at: body.at };
+  if (
+    !isInt(body.from) ||
+    !isInt(body.at) ||
+    (body.shownAt !== undefined && !isInt(body.shownAt))
+  )
+    return contract("answered takes {from, at, shownAt?}");
+  return { from: body.from, at: body.at, shownAt: body.shownAt };
 }
 
 /**
  * `POST /answered`: the owner wrote to `from`, so what it had sent them is read. Only what a session
- * of theirs was handed: answering one question mustn't hide another they never saw.
+ * of theirs was handed, or the page they wrote on showed them: answering one question mustn't hide
+ * another they never saw.
  */
 function answered(
   context: Ctx.Context,
   body: Inbox.AnsweredBody,
   now: number,
 ): void {
-  readKeys(
-    context,
-    ThreadsSql.shownFrom(context.sql, body.from, body.at, READ_PAGE),
-    now,
-  );
+  readKeys(context, ThreadsSql.shownFrom(context.sql, body, READ_PAGE), now);
 }
 
 /** `POST /threads/read`: a page now, and the rest a turn at a time. */
@@ -321,10 +325,13 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
     });
   if (!isIntOrNull(body.repoId))
     return contract("repoId must be an id or null");
+  if (body.shownAt !== undefined && !isInt(body.shownAt))
+    return contract("shownAt must be a time");
   return {
     text: body.text,
     repoId: body.repoId,
     ...(body.asks === true ? { asks: true } : {}),
+    ...(body.shownAt === undefined ? {} : { shownAt: body.shownAt }),
   };
 }
 
@@ -439,7 +446,12 @@ function message(
     if (answersTo(context, sender))
       QueueSql.enqueue(
         context.sql,
-        { type: "threads/answered", personId: sender.id, at },
+        {
+          type: "threads/answered",
+          personId: sender.id,
+          at,
+          shownAt: m.shownAt,
+        },
         { priority: PRIORITY_BACKGROUND, scheduled: at },
       );
   });
@@ -447,9 +459,12 @@ function message(
   // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
   if (SlotsOps.mayWait(context, sender, how.home))
     return { messageId: id, uncertain: true };
-  const waits =
-    sender.id === context.entity.accountId ? undefined : WakeOps.waits(context);
-  return { messageId: id, ...(waits === undefined ? {} : { waits }) };
+  return {
+    messageId: id,
+    ...(sender.id === context.entity.accountId
+      ? {}
+      : WakeOps.waits(context, sender.id)),
+  };
 }
 
 /**

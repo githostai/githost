@@ -43,6 +43,8 @@ import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 import { HttpError } from "@githost/lib/http-error";
 import OnIt from "../../../../components/collab/OnIt.astro";
+import Assigned from "../../../../components/collab/Assigned.astro";
+import { assignedAgents } from "../../../../lib/repo/assigned";
 import { onIt } from "../../../../lib/repo/on-it";
 import { historyPath, agentNamed, issuePath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
@@ -243,6 +245,8 @@ const meName = me?.name;
 const assigned = issue.assignees.map((a) => a.login);
 const isMine = !!meName && assigned.includes(meName);
 const open = issue.state === "open";
+// The agents assigned it that have said nothing here since: the page says whether each has read it (Assigned).
+const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees, events, said: [...data.said.map((x) => ({ login: data.who(x.agentId).login, at: x.at })), ...comments.flatMap((c) => (c.created_at === null ? [] : [{ login: c.user.login, at: ms(c.created_at) }]))] }) : [];
 ---
 <Layout title={`${issue.title} · Issue #${issue.number} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
@@ -285,14 +289,14 @@ const open = issue.state === "open";
                   actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete`, history: historyPath(name, `comment/${it.c.id}`, here) } : undefined}
                 editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                 deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} /></li>
-            ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${issue.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined} /> : null)(x.it, x.chunk))}
+            ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${issue.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{asked.filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, naming.where, naming.me).shown} at={x.event?.at} repo={name} number={issue.number} />)}</EventRow> : null)(x.it, x.chunk))}
           </ol>
         </section>
         <Locked locked={issue.locked} reason={issue.active_lock_reason} />
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
         {!(issue.locked && !can.can_comment.ok) && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />}
       </div>
-      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
+      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
         {s.viewerId !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}

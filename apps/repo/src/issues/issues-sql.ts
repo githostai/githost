@@ -17,6 +17,7 @@ import migration0029 from "../../migrations/issues/0029-list-orders.sql";
 import migration0030 from "../../migrations/issues/0030-hidden.sql";
 import migration0031 from "../../migrations/issues/0031-no-source-titles.sql";
 import migration0032 from "../../migrations/issues/0032-asks.sql";
+import migration0033 from "../../migrations/issues/0033-reactors.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -48,6 +49,7 @@ const issuesMigrations: readonly Migration[] = [
     sql: migration0031,
   },
   { aspect: "issues", version: 32, name: "asks", sql: migration0032 },
+  { aspect: "issues", version: 33, name: "reactors", sql: migration0033 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -3407,21 +3409,34 @@ function selectReactions(
   } = {},
 ): ReactionPage {
   const a = after ?? { at: -1, account: -1, content: "" };
-  const rows = sql
-    .exec<{ account: number; content: string; at: number }>(
-      "SELECT account_id AS account, content, at FROM reactions WHERE subject_kind = ?1 AND subject_id = ?2 " +
-        "AND (at, account_id, content) > (?3, ?4, ?5) AND (?6 IS NULL OR content = ?6) " +
-        "ORDER BY at, account_id, content LIMIT ?7 OFFSET ?8",
-      subject,
-      subjectId,
-      a.at,
-      a.account,
-      a.content,
-      q.content ?? null,
-      limit + 1,
-      q.skip ?? 0,
-    )
-    .toArray();
+  // One reaction's people are a range of their own index; every reaction's, of the one by time.
+  const rows = (
+    q.content === undefined
+      ? sql.exec<{ account: number; content: string; at: number }>(
+          "SELECT account_id AS account, content, at FROM reactions INDEXED BY reactions_at " +
+            "WHERE subject_kind = ? AND subject_id = ? AND (at, account_id, content) > (?, ?, ?) " +
+            "ORDER BY at, account_id, content LIMIT ? OFFSET ?",
+          subject,
+          subjectId,
+          a.at,
+          a.account,
+          a.content,
+          limit + 1,
+          q.skip ?? 0,
+        )
+      : sql.exec<{ account: number; content: string; at: number }>(
+          "SELECT account_id AS account, content, at FROM reactions INDEXED BY reactions_by_content " +
+            "WHERE subject_kind = ? AND subject_id = ? AND content = ? AND (at, account_id) > (?, ?) " +
+            "ORDER BY at, account_id LIMIT ? OFFSET ?",
+          subject,
+          subjectId,
+          q.content,
+          a.at,
+          a.account,
+          limit + 1,
+          q.skip ?? 0,
+        )
+  ).toArray();
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
@@ -3455,6 +3470,69 @@ function selectOwnReactions(
     )
     .toArray()
     .flatMap((row) => Issues.REACTIONS.filter((r) => r === row.content));
+}
+
+/** Which of these issues and comments are shown here, and whether each is a pull request's. */
+function selectReactable(
+  sql: SqlStorage,
+  subject: "issue" | "issue-comment",
+  ids: readonly number[],
+): { readonly id: number; readonly isPull: number }[] {
+  if (ids.length === 0) return [];
+  return sql
+    .exec<{ id: number; isPull: number }>(
+      subject === "issue"
+        ? "SELECT number AS id, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?)) " +
+            "AND number NOT IN (SELECT number FROM issues_hidden)"
+        : "SELECT c.comment_id AS id, i.is_pull AS isPull FROM issue_comments c JOIN issues i ON i.number = c.number " +
+            "WHERE c.comment_id IN (SELECT value FROM json_each(?)) AND c.deleted_at IS NULL " +
+            "AND c.number NOT IN (SELECT number FROM issues_hidden)",
+      JSON.stringify(ids),
+    )
+    .toArray();
+}
+
+/**
+ * Who reacted to each of `ids`: every reaction one has, with its first `most` people, until `all`
+ * people are named: a reaction past those has fewer than `most`, or none.
+ */
+function selectReactors(
+  sql: SqlStorage,
+  subject: Issues.ReactionSubject,
+  ids: readonly number[],
+  most: number,
+  all: number,
+): Issues.ReactorsVal[] {
+  if (ids.length === 0 || most === 0) return [];
+  let left = all;
+  return sql
+    .exec<{ id: number; content: string }>(
+      "SELECT subject_id AS id, content FROM reaction_counts WHERE subject_kind = ? " +
+        "AND subject_id IN (SELECT value FROM json_each(?)) AND n > 0",
+      subject,
+      JSON.stringify(ids),
+    )
+    .toArray()
+    .flatMap((row) =>
+      Issues.REACTIONS.filter((r) => r === row.content).map((content) => {
+        const limit = Math.min(most, left);
+        const people =
+          limit === 0
+            ? []
+            : sql
+                .exec<{ account: number; at: number }>(
+                  "SELECT account_id AS account, at FROM reactions INDEXED BY reactions_by_content " +
+                    "WHERE subject_kind = ? AND subject_id = ? AND content = ? ORDER BY at, account_id LIMIT ?",
+                  subject,
+                  row.id,
+                  content,
+                  limit,
+                )
+                .toArray();
+        left -= people.length;
+        return { subject, subjectId: row.id, content, people };
+      }),
+    );
 }
 
 /** The reactions `account` left on any of `ids`: a page's comments, in one read. */
@@ -4684,8 +4762,63 @@ function insertMentioned(
 }
 
 /**
- * Keep when each agent heard the comments that mentioned it: the first time only. An event that
- * told the account of no mention keeps nothing. Returns how many were kept.
+ * What an agent was handed, as `mention_heard`'s subject_kind has it: the issue or pull request itself, or
+ * a review of it. Its subject_id is the number.
+ */
+type Handed = "assigned" | "review";
+
+/**
+ * Agent `agentId` was handed issue or pull request `number` by the event `toldSeq`, and hasn't heard it. One
+ * row for each `kind`: handed it again, it's the newest that counts.
+ */
+function upsertHanded(
+  sql: SqlStorage,
+  kind: Handed,
+  number: string,
+  agentId: number,
+  toldSeq: number,
+): void {
+  sql.exec(
+    "INSERT INTO mention_heard (subject_kind, subject_id, account_id, told_seq) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT (subject_kind, subject_id, account_id) DO UPDATE SET " +
+      "told_seq = excluded.told_seq, heard_at = NULL, heard_in = NULL",
+    kind,
+    number,
+    agentId,
+    toldSeq,
+  );
+}
+
+/**
+ * Whether `agentId` heard the newest time it was handed `number`, and when; undefined where none was kept (it
+ * took it itself, or it was assigned before this was kept).
+ */
+function selectHandedHeard(
+  sql: SqlStorage,
+  kind: Handed,
+  number: number,
+  agentId: number,
+): Issues.MentionHeard | undefined {
+  const r = sql
+    .exec<{ readonly at: number | null; readonly session: string | null }>(
+      "SELECT heard_at AS at, heard_in AS session FROM mention_heard " +
+        "WHERE subject_kind = ? AND subject_id = ? AND account_id = ?",
+      kind,
+      String(number),
+      agentId,
+    )
+    .toArray()[0];
+  return r === undefined
+    ? undefined
+    : {
+        accountId: agentId,
+        heard: r.at === null ? null : { at: r.at, session: r.session },
+      };
+}
+
+/**
+ * Keep when each agent heard the comments that mentioned it, and what it was handed: the first time only.
+ * An event that told the account of neither keeps nothing. Returns how many were kept.
  */
 function insertMentionsHeard(
   sql: SqlStorage,
@@ -4784,7 +4917,7 @@ function withMentionedPage<
   };
 }
 
-export type { FinishedRow, LabelOrder, MentionHeard };
+export type { FinishedRow, Handed, LabelOrder, MentionHeard };
 export {
   hasDependencies,
   selectUnblockedBy,
@@ -4801,6 +4934,8 @@ export {
   selectSubscribedOf,
   selectSubscriptionsOf,
   insertMentionsHeard,
+  selectHandedHeard,
+  upsertHanded,
   withMentioned,
   withMentionedPage,
   selectMentionsHeard,
@@ -4944,6 +5079,8 @@ export {
   selectEventData,
   selectOwnReactions,
   selectReacted,
+  selectReactable,
+  selectReactors,
   selectTimeline,
   selectTimelineWindow,
   selectLabelPicker,

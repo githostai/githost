@@ -51,6 +51,11 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly start: boolean;
   /** With `start` or `press`: what their Stop held goes on too. Left out, it stays held. */
   readonly letGo?: boolean | undefined;
+  /**
+   * Whether it's locked: until it isn't, nothing brings its machine up but what githost keeps of it. Left out, it
+   * is as it was: an auth deployed before this repo doesn't say. The deploy after makes it required.
+   */
+  readonly locked?: boolean | undefined;
   /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */
   readonly standing: StandingBy;
   /** What they just pressed about that; left out, nothing. */
@@ -689,6 +694,11 @@ interface EndedBody {
    * and Shutdown otherwise. A `cut` doesn't say: githostd going idle is also an end nobody asked for.
    */
   readonly failed?: boolean | undefined;
+  /**
+   * A person's codespace that stopped with nobody asking, and when its disk was last saved, ms (null: never): its
+   * next start is from there. A stop its person asked for has none, though it may have a `cut`.
+   */
+  readonly crash?: { readonly savedAt: number | null } | undefined;
   /**
    * When the container started and ended, in ms: its minutes, charged once to its owner's minutes
    * (CI's), keyed by its start. Absent from an engine that doesn't say: nothing is charged.

@@ -1391,6 +1391,15 @@ tr.ch-del {
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
+.fw-md {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+/* A link to a file on the machine leads nowhere from here (lib/workspace/safe-markdown.ts), so it's only its words. */
+.markdown:is(.fw-md, .ws-md) a:not([href]) {
+  color: inherit;
+  text-decoration: none;
+}
 .fw-to .fw-t {
   padding: var(--space-inline) var(--space-parts);
   border-radius: var(--radius-control);

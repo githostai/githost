@@ -82,6 +82,8 @@ interface Props {
   acts: ActRow[];
   /** It used Claude: with none of its transcript here, that's said plainly. */
   reported: boolean;
+  /** Its computer sends no more of it, and the page above says why: no promise of new words here. */
+  noMore: boolean;
 }
 
 /** Failed polls in a row after which the tail pauses (each waits twice the last, up to 16×). */
@@ -128,7 +130,7 @@ const isOver = (state: string): boolean =>
   state === "ended" || state === "failed";
 
 const STATE_WORDS: Record<string, string> = {
-  starting: "Starting: its words appear once its computer has started it.",
+  starting: "Starting: its words appear here once it has started.",
   // Waiting for a place: the page above says why, and there's nothing of its own yet to say.
   queued: "",
   running: "Live: new words appear as it works.",
@@ -1056,11 +1058,13 @@ export default function Transcript(p: Props) {
               ? notLive(notLiveUntil)
               : stoppedAt !== null
                 ? "Still going, past what this page holds."
-                : hydrated
-                  ? (STATE_WORDS[state] ?? STATE_WORDS.running)
-                  : state === "running"
-                    ? "Still going. Reload for more of it."
-                    : "Reload for anything after this.";
+                : p.noMore && state === "running"
+                  ? ""
+                  : hydrated
+                    ? (STATE_WORDS[state] ?? STATE_WORDS.running)
+                    : state === "running"
+                      ? "Still going. Reload for more of it."
+                      : "Reload for anything after this.";
   // Starting (or being woken) with nothing said yet, the box says so itself: "It worked, and no
   // transcript was received" over "Starting…" read as two states. The bar then only announces it.
   const startingEmpty = rows.length === 0 && state === "starting";

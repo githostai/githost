@@ -194,7 +194,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?}]}, `signIn` the email of the way to sign in an entry is about. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
-    // Its items are the entries (2 read, 6 written: the row, its four indexes and the sequence) and the
+    // Its items are the entries (2 read, 7 written: the row, its five indexes and the sequence) and the
     // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
     // the emails of how a person signs in, the same.
     rows: {
@@ -202,7 +202,7 @@ const TENANT_ROUTES: readonly Route[] = [
       // The day's check of the names, queued with the first (audit-names.ts), and the word that a Claude
       // secret was saved (claude-saved-actor.ts).
       written: 8,
-      each: { read: 3, written: 6, most: 3 * AUDIT_COPIES },
+      each: { read: 3, written: 7, most: 3 * AUDIT_COPIES },
     },
   },
   {
@@ -216,7 +216,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // own tests (rows-from-units.ts), on a short log.
     rows: { read: 1020, written: 0 },
     summary:
-      "The audit log, newest first (?before=<seq>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
+      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
   {
     aspect: "directory",
@@ -1121,13 +1121,12 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "admit")],
     subrequests: 0,
     summary:
-      "May an agent's container start, {runnerId}: 403 machine-limit once the month's limit on what cloud machines cost is reached, and the runner is told when it's raised or the month turns; 403 over-limit past the period's minutes, which it shares with CI. Reads what runs now as a row a size, and only where a limit is set.",
+      "May an agent's or a codespace's machine start, {runnerId}: 204, or 403 over-limit with `planLimit` once the month's limit on what cloud machines cost is reached, or past the plan's minutes for the period, which it shares with CI. Refused, the runner is told when it may (a limit raised, another plan, or the month turning). Reads what runs now as a row a size, and only where a limit is set.",
     // Up to LAPSE places that ran out taken out with their machines (machines/lapsed), then at a limit
     // the month: the limits, what was charged, and what runs now by size. 17 R at a limit beside 1, 20
     // or 60 machines, 14 R with none; a refusal keeps the wait and queues the tell (tenant-domain.test.ts).
-    // What ran out and is taken out is written: 7 R and 7 W a place (machine-time-actor.ts). The
-    // meters release up to RELEASE (10) expired reservations, and queue usage/expired past them.
-    rows: { read: 25 + 70 + 20, written: 5 + 70 + 20 },
+    // What ran out and is taken out is written: 7 R and 7 W a place (machine-time-actor.ts).
+    rows: { read: 25 + 70, written: 5 + 70 },
   },
   {
     aspect: "usage",
@@ -1140,10 +1139,11 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 0,
     summary:
-      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, siteLimitMicros, ownLimitMicros, usedMicros, running, rates}, what runs now included; limitMicros is the lower of the site's and the account's own. For the owner (an org's owners). Reads what runs now as a row a size, however many run.",
+      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, siteLimitMicros, ownLimitMicros, usedMicros, running, rates, refused}, what runs now included; `refused` is why no machine would start now, {message, limit}, or null; limitMicros is the lower of the site's and the account's own. For the owner (an org's owners). Reads what runs now as a row a size, however many run.",
     // The limits, the month and what runs now by size; and up to LAPSE places that ran out, with their
-    // machines, taken out first (7 R and 7 W each).
-    rows: { read: 20 + 70, written: 70 },
+    // machines, taken out first (7 R and 7 W each); then whether a start would be refused: the limits
+    // again, the plan's, its minutes and whose account it is.
+    rows: { read: 35 + 70, written: 70 },
   },
   {
     aspect: "usage",
@@ -1510,7 +1510,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 60,
       written: 20,
-      each: { read: 10, written: 6, most: 1_100 },
+      each: { read: 10, written: 7, most: 1_100 },
     },
   },
   {
@@ -1524,7 +1524,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 130,
       written: 10,
-      each: { read: 10, written: 6, most: 1_100 },
+      each: { read: 10, written: 7, most: 1_100 },
     },
   },
   {
@@ -1535,7 +1535,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
-    rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
+    rows: { read: 60, written: 10, each: { read: 10, written: 7, most: 100 } },
   },
   {
     aspect: "org-codespaces",

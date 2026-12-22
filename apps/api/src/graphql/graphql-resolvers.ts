@@ -1558,12 +1558,95 @@ const REACTIONS = [
   ["eyes", "EYES"],
 ] as const;
 
-function reactionGroups(r: Issues.ReactionCounts) {
-  return REACTIONS.map(([k, content]) => ({
-    content,
-    users: { totalCount: r.counts[k] },
-    viewerHasReacted: false,
-  }));
+/** What a reaction is on, for the read of who left it; null for what takes none (a review). */
+interface Reactable {
+  readonly ctx: GraphqlContext;
+  readonly r: GraphqlRepo;
+  readonly subject: "issue" | "issue-comment";
+  readonly id: number;
+  readonly info: GraphQLResolveInfo;
+}
+
+/** A field's place in the query, as the plan charges it: its path without the items' places. */
+function placeOf(info: GraphQLResolveInfo): string {
+  const keys: string[] = [];
+  let at: GraphQLResolveInfo["path"] | undefined = info.path;
+  while (at !== undefined) {
+    if (typeof at.key === "string") keys.unshift(at.key);
+    at = at.prev;
+  }
+  return keys.join("/");
+}
+
+/**
+ * An object's reactions: their counts, which it carries, and who left each and whether the reader
+ * did, read once for every object at this place in the query (`reactors`). One without any reads
+ * nothing.
+ */
+function reactionGroups(c: Issues.ReactionCounts, on: Reactable | null) {
+  const read = (most: number) =>
+    on === null || c.total === 0
+      ? null
+      : on.ctx.data.reactors(on.r, {
+          place: placeOf(on.info),
+          reads: on.ctx.plan.sources.filter((s) => s === "reactors").length,
+          subject: on.subject,
+          id: on.id,
+          most,
+        });
+  return REACTIONS.map(([k, content]) => {
+    const total = c.counts[k];
+    const isThis = (x: Issues.Reacted): boolean =>
+      on !== null &&
+      x.subject === on.subject &&
+      x.subjectId === on.id &&
+      x.content === k;
+    // A count alone reads nothing.
+    const people = (only: "User" | null) => (a: PageArgs) => {
+      const first = givenNumber(a.first) ?? 0;
+      /** The first to leave it: fewer than `first` where a busy page named all it could. */
+      const named = async () => {
+        const got = total === 0 || first === 0 ? null : await read(first);
+        if (got === null) return [];
+        return (got.value.items.find(isThis)?.people ?? [])
+          .slice(0, first)
+          .map((p) => ({ ...p, by: accountOf(got.names, p.account) }));
+      };
+      const edges = async () =>
+        (await named()).flatMap((p, i) =>
+          on === null || (only !== null && p.by.type !== only)
+            ? []
+            : [
+                {
+                  cursor: encodeCursor({ from: "", skip: i + 1 }),
+                  node: new ActorNode(on.ctx, p.by),
+                  reactedAt: iso(p.at),
+                },
+              ],
+        );
+      return {
+        totalCount: total,
+        nodes: async () => (await edges()).map((e) => e.node),
+        edges,
+        pageInfo: async () => {
+          const n = (await named()).length;
+          return {
+            hasNextPage: total > n,
+            hasPreviousPage: false,
+            startCursor: n === 0 ? null : encodeCursor({ from: "", skip: 1 }),
+            endCursor: n === 0 ? null : encodeCursor({ from: "", skip: n }),
+          };
+        },
+      };
+    };
+    return {
+      content,
+      users: people("User"),
+      reactors: people(null),
+      viewerHasReacted: async () =>
+        total > 0 && ((await read(0))?.value.mine.some(isThis) ?? false),
+    };
+  });
 }
 
 function labelOf(r: GraphqlRepo, l: Issues.LabelVal) {
@@ -1693,8 +1776,14 @@ class CommentNode {
   minimizedReason(): null {
     return null;
   }
-  reactionGroups() {
-    return reactionGroups(this.c.reactions);
+  reactionGroups(_: unknown, ctx: GraphqlContext, info: GraphQLResolveInfo) {
+    return reactionGroups(this.c.reactions, {
+      ctx,
+      r: this.r,
+      subject: "issue-comment",
+      id: this.c.commentId,
+      info,
+    });
   }
   url(): string {
     return (
@@ -1923,8 +2012,18 @@ abstract class Conversation {
       a,
     );
   }
-  async reactionGroups() {
-    return reactionGroups((await this.shared()).value.reactions);
+  async reactionGroups(
+    _: unknown,
+    ctx: GraphqlContext,
+    info: GraphQLResolveInfo,
+  ) {
+    return reactionGroups((await this.shared()).value.reactions, {
+      ctx,
+      r: this.scope,
+      subject: "issue",
+      id: this.number,
+      info,
+    });
   }
   async viewerDidAuthor(): Promise<boolean> {
     return isViewer(this.ctx, (await this.shared()).value.author);
@@ -2880,19 +2979,22 @@ class ReviewNode {
     return false;
   }
   reactionGroups() {
-    return reactionGroups({
-      total: 0,
-      counts: {
-        "+1": 0,
-        "-1": 0,
-        laugh: 0,
-        confused: 0,
-        heart: 0,
-        hooray: 0,
-        rocket: 0,
-        eyes: 0,
+    return reactionGroups(
+      {
+        total: 0,
+        counts: {
+          "+1": 0,
+          "-1": 0,
+          laugh: 0,
+          confused: 0,
+          heart: 0,
+          hooray: 0,
+          rocket: 0,
+          eyes: 0,
+        },
       },
-    });
+      null,
+    );
   }
   url(): string {
     return (
@@ -3427,18 +3529,17 @@ async function isRequired(
   name: string,
   a: IsRequiredArgs,
 ): Promise<boolean> {
-  if (pr === undefined) return false;
   const id = given(a.pullRequestId);
   const number = givenNumber(a.pullRequestNumber);
   if (
-    (id !== undefined && id !== pr.id()) ||
-    (number !== undefined && number !== pr.number)
+    (id !== undefined && id !== pr?.id()) ||
+    (number !== undefined && number !== pr?.number)
   )
     throw new GqlFail(
       "UNPROCESSABLE",
       "isRequired answers for the pull request this commit was reached from",
     );
-  return (await pr.requiredChecks()).has(name);
+  return pr !== undefined && (await pr.requiredChecks()).has(name);
 }
 
 class CheckRunNode {
@@ -3803,7 +3904,7 @@ const unsupportedIssueFields = (i: {
   if ((i.projectIds ?? []).length > 0)
     throw new GqlFail(
       "UNPROCESSABLE",
-      "projectIds are not supported: githost has no projects",
+      "projectIds name GitHub's classic projects: add it to a Project with addProjectV2ItemById",
     );
 };
 
@@ -4700,23 +4801,17 @@ const rootValue = {
   ) {
     const s = pullOf(ctx, i.pullRequestId);
     // gh sends any reviewer with a slash as a team (`org/team`), and an agent's login is
-    // `owner/name`: a slug that names an agent is that agent; one that doesn't is a team, which
-    // isn't served here. One directory batch either way.
+    // `owner/name`: a slug that names an agent is that agent, and any other a team of the
+    // repository's organization. One directory batch for the logins.
     const slugs = i.teamSlugs ?? [];
     const logins = [...(i.userLogins ?? []), ...(i.botLogins ?? [])];
     const found =
       logins.length + slugs.length === 0
         ? undefined
         : await ctx.data.accounts([...logins, ...slugs]);
-    const team = slugs.find((t) => found?.get(t.toLowerCase()) === undefined);
-    if (team !== undefined)
-      throw new GqlFail(
-        "UNPROCESSABLE",
-        "teamSlugs name agents (owner/name) here; '" +
-          team +
-          "' names none, and teams aren't served (request one with POST /repos/{owner}/{repo}/pulls/{n}/requested_reviewers)",
-      );
-    const ids = [...logins, ...slugs].map((l) => {
+    const isAgent = (slug: string): boolean =>
+      slug.includes("/") && found?.get(slug.toLowerCase()) !== undefined;
+    const ids = [...logins, ...slugs.filter(isAgent)].map((l) => {
       const id = found?.get(l.toLowerCase());
       if (id === undefined)
         throw new GqlFail(
@@ -4726,7 +4821,13 @@ const rootValue = {
       return id;
     });
     const j = await ctx.data
-      .requestReviews(s.scope, s.number, [...new Set(ids)], i.union === true)
+      .requestReviews(
+        s.scope,
+        s.number,
+        [...new Set(ids)],
+        slugs.filter((t) => !isAgent(t)),
+        i.union === true,
+      )
       .catch(mutationFail("request the reviews"));
     return {
       clientMutationId: mutationId(i),

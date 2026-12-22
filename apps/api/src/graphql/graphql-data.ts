@@ -91,6 +91,17 @@ interface GraphqlLinked {
   readonly issue: Issues.Val;
 }
 
+/** One read of who reacted, gathering what one place in the query asks until it's sent. */
+interface GraphqlReactorsRead {
+  readonly things: Map<
+    string,
+    { readonly subject: "issue" | "issue-comment"; readonly id: number }
+  >;
+  most: number;
+  sent: boolean;
+  readonly answer: Promise<Named<Issues.Reactors>>;
+}
+
 /** A link's issue; null for one the caller can't open, or `unread` past what one request reads. */
 type GraphqlLinkRead = GraphqlLinked | "unread" | null;
 
@@ -271,6 +282,8 @@ class GraphqlData {
   >();
   private readonly closings = new Memo<Issues.Closing>();
   private readonly families = new Memo<Issues.Family>();
+  private readonly reactorReads = new Map<string, GraphqlReactorsRead>();
+  private reactorsSent = 0;
   private readonly editReads = new Memo<Named<
     readonly VersionListed[]
   > | null>();
@@ -1092,6 +1105,66 @@ class GraphqlData {
     });
   }
 
+  /**
+   * `reactors` source: who reacted to an issue or a comment, and which reactions are the caller's own
+   * (1), and names (1). Every object at one place in the query is read together, `reads` times at
+   * most in a request: the plan charged one for each place.
+   */
+  reactors(
+    r: GraphqlRepo,
+    ask: {
+      readonly place: string;
+      readonly reads: number;
+      readonly subject: "issue" | "issue-comment";
+      readonly id: number;
+      readonly most: number;
+    },
+  ): Promise<Named<Issues.Reactors>> {
+    const key = String(r.dir.id) + " " + ask.place;
+    const thing = ask.subject + " " + String(ask.id);
+    const had = this.reactorReads.get(key);
+    if (had !== undefined && (!had.sent || had.things.has(thing))) {
+      had.things.set(thing, ask);
+      had.most = Math.max(had.most, ask.most);
+      return had.answer;
+    }
+    this.reactorsSent += 1;
+    if (this.reactorsSent > ask.reads)
+      return Promise.reject(
+        new Error("graphql: the plan let through too many reads of reactions"),
+      );
+    const batch: GraphqlReactorsRead = {
+      things: new Map([[thing, ask]]),
+      most: ask.most,
+      sent: false,
+      answer: failing(
+        // The place's other objects ask before this.
+        new Promise((next) => setTimeout(next, 0)).then(async () => {
+          batch.sent = true;
+          const things = [...batch.things.values()];
+          const of = (subject: "issue" | "issue-comment"): number[] =>
+            things.flatMap((t) => (t.subject === subject ? [t.id] : []));
+          const found = await IssuesClient.reactors(
+            this.deps.collab,
+            r.dir.id,
+            {
+              issues: of("issue"),
+              comments: of("issue-comment"),
+              most: batch.most,
+            },
+          );
+          return await this.named(
+            found,
+            [],
+            found.items.flatMap((i) => i.people.map((p) => p.account)),
+          );
+        }),
+      ),
+    };
+    this.reactorReads.set(key, batch);
+    return batch.answer;
+  }
+
   /** `commentsLast` source: a conversation's last `last` comments, oldest first (1), and names (1). */
   lastComments(
     r: GraphqlRepo,
@@ -1576,47 +1649,64 @@ class GraphqlData {
   }
 
   /**
-   * `requestReviewsByLogin`: with `union`, the reviewers added (Repo POST
-   * /pulls/:n/requested_reviewers); without it, the requested set replaced: the pull read (GET
-   * /pulls/:n), then what goes withdrawn (DELETE) and what's new requested (POST). Then names.
-   * At most 4 (the logins' directory batch is the resolver's).
+   * `requestReviewsByLogin`: the teams its slugs name, by the org's Tenant (when there are any); then
+   * with `union`, the reviewers and teams added (Repo POST /pulls/:n/requested_reviewers); without
+   * it, the requested set replaced: the pull read (GET /pulls/:n), then what goes withdrawn (DELETE)
+   * and what's new requested (POST). Then names. At most 5 (the logins' directory batch is the
+   * resolver's).
    */
   async requestReviews(
     r: GraphqlRepo,
     number: number,
     reviewers: readonly number[],
+    teamSlugs: readonly string[],
     union: boolean,
   ): Promise<Named<Pulls.Stored>> {
     const c = this.deps.collab;
+    const teams = await failing(
+      RestPulls.teamIdsOf(
+        this.deps,
+        r.dir,
+        teamSlugs,
+        (slug) =>
+          new GqlFail(
+            "NOT_FOUND",
+            "Could not resolve to a Team with the slug of '" + slug + "'.",
+          ),
+      ),
+    );
     const now =
-      union && reviewers.length > 0
+      union && reviewers.length + teams.length > 0
         ? undefined
         : await failing(PullsClient.get(c, r.dir.id, number));
-    const have = new Set(now?.requestedReviewers ?? []);
-    const want = new Set(reviewers);
-    const gone = union ? [] : [...have].filter((id) => !want.has(id));
-    const added = reviewers.filter((id) => !have.has(id));
+    const change = (
+      had: readonly number[],
+      want: readonly number[],
+    ): { readonly gone: number[]; readonly added: number[] } => ({
+      gone: union ? [] : had.filter((id) => !want.includes(id)),
+      added: [...new Set(want)].filter((id) => !had.includes(id)),
+    });
+    const people = change(now?.requestedReviewers ?? [], reviewers);
+    const groups = change(now?.requestedTeams ?? [], teams);
     let last: Pulls.Stored | undefined = now;
-    if (gone.length > 0)
+    for (const [mode, which] of [
+      ["remove", "gone"],
+      ["add", "added"],
+    ] as const) {
+      if (people[which].length + groups[which].length === 0) continue;
       last = await failing(
         PullsClient.requestReviewers(
           c,
           r.dir.id,
           number,
-          { reviewers: gone },
-          "remove",
+          {
+            ...(people[which].length > 0 ? { reviewers: people[which] } : {}),
+            ...(groups[which].length > 0 ? { teams: groups[which] } : {}),
+          },
+          mode,
         ),
       );
-    if (added.length > 0)
-      last = await failing(
-        PullsClient.requestReviewers(
-          c,
-          r.dir.id,
-          number,
-          { reviewers: added },
-          "add",
-        ),
-      );
+    }
     if (last === undefined)
       throw new Error("graphql: requestReviews wrote nothing and read nothing");
     return await failing(

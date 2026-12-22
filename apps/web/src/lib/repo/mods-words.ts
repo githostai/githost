@@ -30,6 +30,16 @@ export interface Stopped {
   readonly at: number;
 }
 
+/** A run that failed before its mod's last one, which went better or hasn't ended (githost#574). */
+export interface Failed {
+  readonly at: number;
+  /** What it was about; null: this reader isn't told, or nothing was recorded. */
+  readonly on: NonNullable<Run["cause"]>["subject"] | null;
+  readonly why: string | null;
+  /** Every run since that has ended went well, or had nothing to do: githost can't tell which. */
+  readonly wellSince: boolean;
+}
+
 export interface Mod {
   readonly name: string;
   /** Its author's words: the comment above it in register.ts. Null: none was found. */
@@ -52,6 +62,8 @@ export interface Mod {
   readonly outside: boolean;
   /** Its latest run that stopped partway, however old: someone may need to look at what it did. */
   readonly stopped: Stopped | null;
+  /** Its latest failure, once it has run again: a later run that went well may not have been the same work. */
+  readonly failed: Failed | null;
   /** What the agents it started have spent, as this reader may see it; null: it starts none. */
   readonly spent: RuleSpent | null;
 }
@@ -303,6 +315,19 @@ function lastOf(
   };
 }
 
+/** `run`, a mod's latest failure, beside `last`, the run since that its row already tells of. */
+function failedOf(run: Run, last: LastRun, words: boolean): Failed | null {
+  const then = lastOf(run.outcome, run.at, run.message, words, run);
+  // It ran, and why its agent wasn't started isn't this reader's to know, nor that it wasn't.
+  if (!then.trouble) return null;
+  return {
+    at: run.at,
+    on: run.cause?.subject ?? null,
+    why: then.why,
+    wellSince: !last.running,
+  };
+}
+
 /**
  * What a repository's mods can do there, given what register.ts declares and whether any of its hooks calls
  * githost's API (`calls`). `permissions` is a ceiling: without a call, what a mod writes is comments and notices
@@ -357,12 +382,14 @@ export function modsOf(
     (listing.landed?.starts ?? []).map((s) => [s.hook, s]),
   );
   const stopped = new Map(listing.stopped.map((r) => [r.hook, r]));
+  const failed = new Map(listing.failed.map((r) => [r.hook, r]));
   const mods = hooks.map((h): Mod => {
     const said =
       source === null ? { line: null, says: null } : saidOf(source, h.name);
     const line = starting.get(h.name);
     const plan = planned.get(h.name);
     const halted = stopped.get(h.name);
+    const broke = failed.get(h.name);
     // A push that another hook refused first never reached this one, so that's no run of it.
     const run = listing.runs.find(
       (r) => r.hook === h.name && r.outcome !== "not-reached",
@@ -396,6 +423,16 @@ export function modsOf(
       calls: h.fetch?.includes("githost") === true,
       outside: h.fetch?.includes("https") === true,
       stopped: halted === undefined ? null : { at: halted.at },
+      // A schedule does the same work each time, so its next run that went well is the answer to one that
+      // failed. A last run that's in trouble itself says so already.
+      failed:
+        broke === undefined ||
+        last === null ||
+        last.trouble ||
+        h.schedule !== undefined ||
+        broke.seq === run?.seq
+          ? null
+          : failedOf(broke, last, words),
       spent: h.start === undefined ? null : (line?.spent ?? null),
     };
   });

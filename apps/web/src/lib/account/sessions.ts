@@ -81,6 +81,8 @@ export interface TranscriptChunk {
   readonly final: boolean;
   /** The byte this chunk reaches: where a live tail asks next once `next` is null. */
   readonly end: number;
+  /** The rest isn't here: githost's plugin on the computer it ran on is too old to send it (#752). */
+  readonly pluginOld: boolean;
 }
 
 /** How many of the agent's latest shown acts a session page reads. */
@@ -116,6 +118,7 @@ export async function transcriptPage(
       next,
       final: page.final,
       end: next,
+      pluginOld: page.pluginOld,
     };
   }
   return {
@@ -125,6 +128,7 @@ export async function transcriptPage(
     final: page.final,
     // Where auth says the next page starts, else what this one holds.
     end: page.next ?? page.from + bytesOf(page.text),
+    pluginOld: page.pluginOld,
   };
 }
 
@@ -273,8 +277,14 @@ export function sessionFrom(
   };
 }
 
-/** An agent's budget as the pages show it: auth keeps micro-dollars, the pages dollars. */
-export function budgetFrom(b: Budget.State): WebBudget {
+/**
+ * An agent's budget as the pages show it: auth keeps micro-dollars, the pages dollars. Whether it's running
+ * low comes with the whole of auth's answer (`view`), where the page read that.
+ */
+export function budgetFrom(
+  b: Budget.State,
+  view?: Pick<Budget.View, "lowAt" | "pace">,
+): WebBudget {
   const usd = (n: number) => n / 1_000_000;
   return {
     budget: b.budget === null ? null : usd(b.budget),
@@ -284,6 +294,10 @@ export function budgetFrom(b: Budget.State): WebBudget {
     exhausted: b.exhaustedAt !== null,
     exhaustedAt: b.exhaustedAt,
     unpriced: [...b.unpriced],
+    low:
+      view === undefined || view.lowAt === null
+        ? null
+        : { perHour: usd(view.pace.perHour) },
   };
 }
 
@@ -372,7 +386,7 @@ export async function sessionPage(
         (e: unknown): Awaited<ReturnType<typeof listPlaces>> => {
           // Another owner's runners aren't the viewer's to list: the page names the runner by id.
           if (e instanceof HttpError && e.status < 500)
-            return { runners: [], codespaces: [] };
+            return { runners: [], codespaces: [], inCodespaces: null };
           throw e;
         },
       ),

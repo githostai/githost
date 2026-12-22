@@ -319,6 +319,8 @@ export async function message(
   s: Services,
   to: Sender,
   text: string,
+  /** When the page it's written on was drawn, where that page shows what `to` had sent the viewer. */
+  shownAt?: number,
 ): Promise<string | undefined> {
   const dir = await s.directory();
   s.budget.spend("directory account by login");
@@ -334,9 +336,11 @@ export async function message(
       message: "Not Found",
     });
   const sent = await onInbox(s, "inbox message", (a) =>
-    InboxClient.message(a, { accountId }, { text, repoId: null }),
+    InboxClient.message(a, { accountId }, { text, repoId: null, shownAt }),
   );
-  return sent.waits === undefined ? undefined : waitWords(sent.waits);
+  return sent.waits === undefined
+    ? undefined
+    : waitWords(sent.waits, sent.waitsOn);
 }
 
 /** A pull request your agent has waiting on you, which no notification says: Notifications' line for it. */

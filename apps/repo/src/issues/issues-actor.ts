@@ -126,8 +126,9 @@ const issuesPolicies: Queue.Policies<IssuesMessage> = {
     why: "The sweep's mark stays set while a step is queued, so nothing else re-enqueues it: a lost step would keep every later version and tombstone past the window, counted against the payer.",
     cost: 0,
     // A page of versions, comments, labels and milestones, with SWEEP_ATTACHED rows attached to each
-    // kind: measured at 12,186 read and 2,500 written when every page is full.
-    rows: { read: 14_000, written: 3_000 },
+    // kind: measured at 12,186 read and 2,500 written when every page is full, before each of its 600
+    // reactions (SWEEP_ATTACHED, and a deleted issue's page) had a row in reactions_by_content too.
+    rows: { read: 14_000, written: 3_600 },
   },
   "issues/closes": {
     kind: "must-not-be-lost",

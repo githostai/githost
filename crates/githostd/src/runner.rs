@@ -55,6 +55,10 @@ pub struct Session {
     /// middle of its turn), so it may have stopped in the middle of something. Until a wake tells it.
     #[serde(default)]
     pub cut: bool,
+    /// Its codespace came back with its disk older than its last work: a conversation kept outside it was
+    /// later than the disk's own. Until a wake tells it.
+    #[serde(default)]
+    pub went_back: bool,
     /// Claude Code died in the middle of its turn with nobody stopping it (githost#240): githost hears
     /// `harness-failed` as it goes to sleep, wakes it to carry on, and the wake says what happened.
     /// Until a wake tells it.
@@ -332,8 +336,8 @@ impl State {
     }
 
     /// For whoever stops the runner: which agents it couldn't stop (`Runner::put_to_sleep`), which go on
-    /// without it, and how to end them. None when none do.
-    pub fn still_running(&self) -> Option<String> {
+    /// without it, and how to end them. None when none do. `home` is the runner's.
+    pub fn still_running(&self, home: &Path) -> Option<String> {
         let mut who: Vec<&str> = self
             .sessions
             .values()
@@ -357,11 +361,15 @@ impl State {
         } else {
             format!("{} and {last}", others.join(", "))
         };
+        let (run, leave) = (
+            crate::config::command(home, ""),
+            crate::config::command(home, "leave"),
+        );
         Some(format!(
             "{are} still running on this computer: {names}. githost-runner couldn't stop {them}. {they} going, \
              and spending, without githost-runner, and githost can't stop {them} while githost-runner is \
-             stopped. To end {them}, run `githost-runner` and stop {each} from its page on githost. Or run \
-             `githost-runner leave`, which also takes this computer off githost."
+             stopped. To end {them}, run {run} and stop {each} from its page on githost. Or run \
+             {leave}, which also takes this computer off githost."
         ))
     }
 }
@@ -934,6 +942,8 @@ pub struct Runner {
     person: PathBuf,
     /// In a container: the agent's memory, kept outside it. One save at a time.
     memory: Option<Mutex<Memory>>,
+    /// In a codespace, its agents' conversations as they're kept outside its disk (`conversations`).
+    conversations: Option<Mutex<Memory>>,
     /// What a start, resume or wake left to do once its session runs, by session: clones to make
     /// and clones to put back (`finish_behind`).
     behind: Mutex<HashMap<String, Behind>>,
@@ -1609,7 +1619,8 @@ pub fn remember(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
     // githostd's record. The clones in the agent's folder, most of a home's bytes, come back after, on
     // a thread of their own (Runner::restore_behind), each folder appearing whole (liveness.md: a cold start's first
     // act within 15 s typically, 60 s at worst).
-    let mut memory = Memory::new(&person, not_saved(&person, home), Box::new(store));
+    let mut memory = Memory::new(&person, not_saved(&person, home), Box::new(store))
+        .record_first(&home.join("state.json"));
     let found = memory
         .restore_but_clones(
             home.join("state.json")
@@ -1627,19 +1638,75 @@ pub fn remember(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
             "clones_later": r.clones_later, "clone_bytes_later": r.clone_bytes_later,
         }),
     );
-    settle_in(home, cfg, &person)?;
+    settle_in(home, cfg, &person, false)?;
     Ok(memory)
 }
 
+/// How long a codespace's start goes on asking for its agents' conversations.
+const CONVERSATIONS_WITHIN: Duration = Duration::from_secs(30);
+
 /// In a person's codespace, before anything runs: its disk came back whole, with what the last container's
-/// processes had left on it.
-pub fn wake_codespace(home: &Path, cfg: &Config) -> Res<()> {
-    settle_in(home, cfg, &person_home())
+/// processes had left on it. After a crash that disk can be half an hour old, so its agents' conversations and
+/// githostd's record are also kept outside it, every minute (githost#742), and the later of the two is used.
+pub fn wake_codespace(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
+    let person = person_home();
+    let c = cfg.container.as_ref().ok_or("not in a container")?;
+    let store = crate::memory::Http::new(&format!("{}/disk", c.gateway), token);
+    let mut kept =
+        Memory::new(&person, vec![], Box::new(store)).record_first(&home.join("state.json"));
+    // What can't be read is lost at the next save, which keeps the disk's older ones instead, so it's asked for
+    // through a short outage. Not for longer: its person's terminal waits on this.
+    let from = Instant::now();
+    let restored = loop {
+        match kept.restore_later() {
+            Err(_) if from.elapsed() < CONVERSATIONS_WITHIN => {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            done => break done,
+        }
+    };
+    // After an ordinary stop there's nothing later to put back: the disk is saved last. One that couldn't be
+    // asked may have been.
+    let went_back = restored.as_ref().map_or(true, |files| !files.is_empty());
+    match restored {
+        Ok(files) if files.is_empty() => {}
+        Ok(files) => record(home, json!({ "conversations_later": files.len() })),
+        // The disk's own are whole, only older.
+        Err(e) => record(
+            home,
+            json!({ "warning": format!("putting back the agents' conversations: {e}") }),
+        ),
+    }
+    settle_in(home, cfg, &person, went_back)?;
+    Ok(kept)
+}
+
+/// What a codespace keeps outside its disk: githostd's record, and each agent session's conversation, by its id.
+/// A person's own are never among them, even one begun in an agent's folder.
+fn conversations(st: &State, home: &Path, claude: &Path) -> Vec<PathBuf> {
+    let projects = claude.join("projects");
+    let mut kept = vec![home.join("state.json")];
+    for s in st.sessions.values() {
+        let mut id = Some(&s.native.session_id);
+        // A copy's own, and what it copied (a few copies deep, at most).
+        for _ in 0..8 {
+            let Some(at) = id else { break };
+            if let Some(p) = Runner::conversation_file(&projects, at, &s.workdir) {
+                // Its helpers' conversations and its long tool results are in a folder beside it.
+                kept.push(p.with_extension(""));
+                kept.push(p);
+            }
+            kept.push(claude.join("tasks").join(at));
+            id = st.copied_from.get(at);
+        }
+    }
+    kept
 }
 
 /// A new container on what the last one kept: nothing it was running is still there, Claude Code's first
 /// run is behind it, and it trusts the agents' folder.
-fn settle_in(home: &Path, cfg: &Config, person: &Path) -> Res<()> {
+/// `went_back`: its disk is older than what was kept of its last work.
+fn settle_in(home: &Path, cfg: &Config, person: &Path, went_back: bool) -> Res<()> {
     for p in &CLAUDE_PROCESSES.map(|p| person.join(".claude").join(p)) {
         if p.is_dir() {
             std::fs::remove_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -1662,6 +1729,7 @@ fn settle_in(home: &Path, cfg: &Config, person: &Path) -> Res<()> {
             serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", record.display()))?;
         for s in st.sessions.values_mut() {
             lay_down(s);
+            s.went_back |= went_back;
         }
         crate::util::write_private(&record, &serde_json::to_vec_pretty(&st).unwrap())
             .map_err(|e| e.to_string())?;
@@ -1694,12 +1762,66 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
      conversation, since Claude Code ended before it was written down: if it may be what crashed \
      it, don't run it again. Check where things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
+const HELD: &str = "Your last turn ended on an error before you were done";
+
+/// What a session woken after its last turn failed on something that has since been put right, or may have, is
+/// told (githost#744). Resumed without a word, Claude Code waits: a turn that failed is over, to it, and what
+/// began the turn counts as heard. None for a failure that would only come again.
+fn held(cause: Cause) -> Option<String> {
+    let why = match cause {
+        Cause::Limit => "Claude's usage limit was reached",
+        Cause::ProviderAway => "Claude's API kept failing",
+        Cause::BudgetSpent => "your budget was spent",
+        Cause::NoKey => "there was no Claude key that you could use",
+        Cause::Credential => "Claude refused the key or sign-in you run on",
+        _ => return None,
+    };
+    Some(format!(
+        "{HELD}: {why}. You've been started again, in the same conversation. Carry on from where you \
+         stopped. If you had finished, end your turn."
+    ))
+}
+
+/// How githost says a codespace's sign-in ended under a session (repo's cut-ops.ts SIGNED_OUT).
+const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
+
+/// How githost says a githostd put a session to sleep in the middle of its turn, as its machine was stopped
+/// (repo's cut-ops.ts MACHINE_STOPPED). A machine that ended by itself has other words, from the engine.
+const PUT_TO_SLEEP: &str = "its machine stopped in the middle of its turn";
+
+/// What a session is told once somebody has signed in again: only its sign-in ended, and its computer is
+/// the same one. The codespace may have slept meanwhile, so nothing it ran is still running.
+const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in the middle of your last \
+     turn, and somebody has signed in again since. You're in the same conversation, on the same \
+     computer, with your files as they were. Commands that were running are gone, and so is anything \
+     you'd started in the background. What you had already pushed or posted did happen. Check where \
+     things stand before you repeat anything, then carry on. If you had finished, end your turn.";
+
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
 /// cut off. On a person's computer (githost-runner stopped, or the computer shut down) its files are
-/// as they were; in a container, its home folder is as last saved.
-fn cut_off(how: Option<&str>, in_container: bool) -> String {
-    if !in_container {
+/// as they were; in a container, its home folder is as last saved. A person's codespace that they stopped, or
+/// that went to sleep, saved its whole disk first; one that ended by itself has it as last saved, which `how`
+/// says the age of.
+fn cut_off(how: Option<&str>, in_container: bool, codespace: bool, went_back: bool) -> String {
+    if how == Some(SIGNED_OUT) && !went_back {
+        return SIGNED_IN.to_string();
+    }
+    // Told its files are whole when they aren't, it would never look, so both signs have to say so.
+    let saved_first = codespace && how == Some(PUT_TO_SLEEP) && !went_back;
+    if codespace && !saved_first {
+        return format!(
+            "{CUT_OFF} while this session was running{}. It was started again, and you're in the same \
+             conversation, which may be missing its last minute. Its whole disk went back further, to when it was \
+             last saved, which can be up to half an hour before the stop: what your conversation says you did after \
+             that isn't in your files unless you pushed it, and commits you made and didn't push are gone. Commands \
+             that were running are gone too, and so is anything you'd started in the background. What you had \
+             already pushed or posted did happen. Check where things stand before you repeat anything, then carry \
+             on with what you were asked. If you had finished, end your turn.",
+            how.map(|h| format!(" ({h})")).unwrap_or_default()
+        );
+    }
+    if !in_container || saved_first {
         return format!(
             "{CUT_OFF} while this session was running{}. You're in the same conversation, on the same \
              computer, with your files as they were when it stopped. Commands that were running are \
@@ -2056,9 +2178,15 @@ impl Runner {
             .build()
             .into();
         let workflows = crate::workflows::Workflows::new(&home, cfg.container.is_some());
+        let (memory, conversations) = if cfg.codespace() {
+            (None, memory)
+        } else {
+            (memory, None)
+        };
         Arc::new(Runner {
             home,
             cfg,
+            conversations: conversations.map(Mutex::new),
             api,
             claude,
             exe,
@@ -2170,7 +2298,13 @@ impl Runner {
     /// it takes). None when it's still busy then. A lock a panicking thread left is taken as it is:
     /// what's in it is the last state written, and a job must still answer.
     fn memory_within(&self, within: Option<Duration>) -> Option<std::sync::MutexGuard<'_, Memory>> {
-        let m = self.memory.as_ref()?;
+        Self::held_within(self.memory.as_ref()?, within)
+    }
+
+    fn held_within(
+        m: &Mutex<Memory>,
+        within: Option<Duration>,
+    ) -> Option<std::sync::MutexGuard<'_, Memory>> {
         let Some(within) = within else {
             return Some(m.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         };
@@ -2190,11 +2324,16 @@ impl Runner {
     /// `save`, waiting at most `within` for one already under way. None: still busy then. An error
     /// says why it failed, in words for the person whose work it is.
     fn save_within(&self, within: Option<Duration>) -> Option<Result<(), String>> {
-        if self.memory.is_none() {
+        let Some(m) = self.memory.as_ref().or(self.conversations.as_ref()) else {
             return Some(Ok(()));
-        }
+        };
         let from = std::time::Instant::now();
-        let mut m = self.memory_within(within)?;
+        let mut m = Self::held_within(m, within)?;
+        if self.conversations.is_some() {
+            // Read, never `with_state`, which writes the record again: each save would then find it changed.
+            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            m.only(conversations(&st, &self.home, &claude_dir()));
+        }
         Some(match m.save() {
             Ok(s) => {
                 if s.sent > 0 {
@@ -3310,6 +3449,12 @@ impl Runner {
             model: s.agent.model.clone(),
             effort: s.agent.effort.clone(),
             rechosen: false,
+            // On a computer a wake gives no flags, and Claude Code reads the settings afresh.
+            mode_now: (self.cfg.codespace()
+                && self.cfg.permission_mode.is_none()
+                && self.cfg.setting_sources.is_none())
+            .then(|| crate::claude_code::mode_now(&claude_dir(), &s.workdir))
+            .flatten(),
         })
     }
 
@@ -5004,6 +5149,7 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
+            went_back: false,
             crashed: false,
             stopped_here: false,
             launched_size: 0,
@@ -5907,6 +6053,7 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
+            went_back: false,
             crashed: false,
             stopped_here: false,
             launched_size: 0,
@@ -6096,12 +6243,20 @@ impl Runner {
         if s.crashed && !s.cut {
             told = CRASHED.to_string();
         } else if s.cut || job.cut.is_some() {
-            told = cut_off(job.cut.as_deref(), self.cfg.container.is_some());
+            told = cut_off(
+                job.cut.as_deref(),
+                self.cfg.container.is_some(),
+                self.own.is_some(),
+                s.went_back,
+            );
+        } else if let Some(words) = self.ended_without_answer(&s).and_then(|e| held(e.cause)) {
+            told = words;
         }
-        match self
-            .unheard(&s)
-            .filter(|w| !w.text.starts_with(CUT_OFF) && !w.text.starts_with(CRASHED))
-        {
+        match self.unheard(&s).filter(|w| {
+            ![CUT_OFF, CRASHED, SIGNED_IN, HELD]
+                .iter()
+                .any(|t| w.text.starts_with(t))
+        }) {
             Some(w) => {
                 self.telling(&session, w.text.clone());
                 told += "\n\n";
@@ -6915,15 +7070,21 @@ impl Runner {
                 // Its last turn ended without an answer on something githost brings it back from (a
                 // limit that says when it resets, its budget): nothing it does gets through until
                 // then, and no hook of the harness's says so. Asleep once its file has settled,
-                // whatever the idle timeout, so githost hears why and wakes it when it lifts.
+                // whatever the idle timeout, so githost hears why and wakes it when it lifts. A refused
+                // key or sign-in too, where githost starts the machine: its person hears at once, and
+                // saving another wakes those asleep for want of one (githost#744). On a person's own
+                // computer, or with someone in the session, they may be signing in right there.
                 let held = s.state == "running"
                     && alive
                     && !beginning
                     && row.is_some_and(|r| r.status.as_deref() != Some("busy"))
                     && self.quiet_for(&s).0 >= HELD_SECS
-                    && self
-                        .ended_without_answer(&s)
-                        .is_some_and(|t| t.comes_back());
+                    && self.ended_without_answer(&s).is_some_and(|t| {
+                        t.comes_back()
+                            || (t.cause == Cause::Credential
+                                && self.cfg.container.is_some()
+                                && !self.has_company(&s))
+                    });
                 // Idle, as Row::may_sleep says. Claude Code would keep the finished process for an
                 // hour; stop it, keeping the conversation, and it's asleep.
                 let idle = if s.state == "running"
@@ -7461,7 +7622,12 @@ impl Runner {
 
     fn transcript_path(&self, s: &Session) -> Option<PathBuf> {
         let projects = claude_dir().join("projects");
-        let copied = self.with_state(|st| st.copied_from.clone());
+        let copied = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .copied_from
+            .clone();
         // The copy's own file once it has one; until then, what it copied (a few copies deep, at most).
         let mut id = s.native.session_id.clone();
         for _ in 0..8 {
@@ -8047,6 +8213,7 @@ impl Runner {
                     "asleep".into()
                 },
                 cut: false,
+                went_back: false,
                 crashed: false,
                 stopped_here: false,
                 launched_size: 0,
@@ -8164,13 +8331,14 @@ impl Runner {
         eprintln!(
             "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
              folders are still under {}. To add it again, make a new code under Settings › \
-             Runners; to take githost-runner off, run `githost-runner leave`.",
+             Runners; to take githost-runner off, run {}.",
             if stopped.is_empty() {
                 String::new()
             } else {
                 format!(" {}", stopped.join(", "))
             },
-            self.root().display()
+            self.root().display(),
+            crate::config::command(&self.home, "leave")
         );
         record(&self.home, json!({ "removed": true, "stopped": stopped }));
     }
@@ -8343,7 +8511,7 @@ impl Runner {
                 me.tick();
             }
         });
-        let saver = self.cfg.agents_machine().map(|c| {
+        let saver = self.cfg.container.as_ref().map(|c| {
             let (me, every) = (self.clone(), c.save_secs);
             std::thread::spawn(move || {
                 while !me.stopping.load(Ordering::Relaxed) {
@@ -8603,6 +8771,7 @@ impl Runner {
                                 Some(Err(w)) => Some(w),
                             };
                             if let Some(w) = failed
+                                && me.memory.is_some()
                                 && v.is_object()
                             {
                                 v["saved"] = json!(false);
@@ -8683,7 +8852,13 @@ impl Runner {
         if kept {
             self.give_back_login();
         }
-        let saved = self.save_last(LAST_SAVE, Duration::from_secs(5));
+        // A codespace's disk was saved whole by githost, which then stopped it.
+        let saved = if self.cfg.codespace() {
+            self.save();
+            true
+        } else {
+            self.save_last(LAST_SAVE, Duration::from_secs(5))
+        };
         if !kept {
             self.give_back_login();
         }
@@ -10686,14 +10861,16 @@ mod tests {
             }
             st
         };
-        assert_eq!(state(&[]).still_running(), None);
-        let one = state(&["ada/robin"]).still_running().unwrap();
+        assert_eq!(state(&[]).still_running(Path::new("/h")), None);
+        let one = state(&["ada/robin"])
+            .still_running(Path::new("/h"))
+            .unwrap();
         assert!(
             one.starts_with("1 agent is still running on this computer: ada/robin. githost-runner couldn't stop it. It keeps going"),
             "{one}"
         );
         let three = state(&["ada/wren", "ada/robin", "ada/finch"])
-            .still_running()
+            .still_running(Path::new("/h"))
             .unwrap();
         assert!(
             three.starts_with(
@@ -11864,6 +12041,29 @@ mod tests {
         r.stop_by_signal();
         assert_eq!(*manifests.lock().unwrap(), 1);
         assert!(r.stopping.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn one_whose_sign_in_ended_isnt_told_its_machine_stopped() {
+        let told = cut_off(Some(SIGNED_OUT), true, true, false);
+        assert!(told.starts_with("Claude stopped taking the sign-in"));
+        assert!(!told.contains("new one") && !told.contains("packages"));
+    }
+
+    #[test]
+    fn in_a_codespace_an_agent_is_told_its_files_are_whole_only_when_both_signs_say_so() {
+        let told = |how, went_back| cut_off(Some(how), true, true, went_back);
+        let stopped = told(PUT_TO_SLEEP, false);
+        assert!(stopped.starts_with(CUT_OFF));
+        assert!(stopped.contains("with your files as they were when it stopped"));
+        // A crash, in the engine's words; a crash githostd told of first; and one after a sign-in ended.
+        for older in [
+            told("its container stopped", false),
+            told(PUT_TO_SLEEP, true),
+            told(SIGNED_OUT, true),
+        ] {
+            assert!(older.contains("Its whole disk went back further"));
+        }
     }
 
     #[test]

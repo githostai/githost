@@ -577,13 +577,18 @@ describe("POST /api/v3/admin/users/:username/authorizations", () => {
     });
   });
 
-  it("refuses making someone else's, an administrator's, another person's or an agent's call alike, before Account", async () => {
-    const w = fakeWorld();
+  it("asks for anyone else's on the caller's seal, and answers auth's refusal", async () => {
     for (const [who, login] of [
       ["admin", "acceptance-agents"],
       ["person", "mona"],
       ["agent", "mona"],
     ] as const) {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/tokens"
+            ? { status: 403, body: { type: "forbidden", message: "no" } }
+            : undefined,
+      });
       const r = await call(
         w,
         "POST",
@@ -591,8 +596,32 @@ describe("POST /api/v3/admin/users/:username/authorizations", () => {
         { auth: "Bearer " + w.accounts[who].token, body: {} },
       );
       expect(r.status).toBe(403);
+      expect(w.sent.filter((s) => s.path === "/tokens/full")).toEqual([]);
+      const asked = w.sent.find((s) => s.path === "/tokens");
+      expect(asked?.authorization).not.toContain(w.accounts[who].token);
+      expect(asked?.body).toMatchObject({ full: true, repositories: "all" });
     }
-    expect(w.sent.filter((s) => s.path === "/tokens/full")).toEqual([]);
+  });
+
+  it("ends a stand-in's every token, and nobody else's", async () => {
+    const path = "/api/v3/admin/users/acceptance-agents/authorizations";
+    for (const standIn of [true, false]) {
+      const w = fakeWorld({
+        account: (s) =>
+          s.method === "GET" && s.path === "/"
+            ? { status: 200, body: { accountId: 9, type: "User", standIn } }
+            : s.path === "/credentials"
+              ? { status: 200, body: { ended: {} } }
+              : undefined,
+      });
+      const r = await call(w, "DELETE", path, {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      expect(r.status).toBe(standIn ? 204 : 403);
+      expect(w.sent.filter((s) => s.path === "/credentials")).toHaveLength(
+        standIn ? 1 : 0,
+      );
+    }
   });
 
   it("refuses an organization 422, no such login 404 and a stranger 401, before Account", async () => {

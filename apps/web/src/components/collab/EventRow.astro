@@ -9,6 +9,9 @@
  * Every kind githost records is in one table, KINDS: a kind it doesn't list draws a plain "changed
  * this" line, so nothing recorded goes unsaid.
  *
+ * What goes under its sentence, such as whether the agent assigned has read it (Assigned), is its slot:
+ * phrasing content, inside the row's paragraph.
+ *
  * @example <EventRow repo={name} e={event} />
  */
 import type { IssueEvent } from "../../lib/collab";
@@ -122,7 +125,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
   <li class="ev" id={chunk === "first" ? "timeline-chunk" : `event-${e.id}`} data-more-chunk={chunk ? "" : undefined} tabindex={chunk === "first" ? -1 : undefined}>
     <span class="ev-icon" aria-hidden="true"><Icon name={icon!} /></span>
     <p class="ev-text ink-links">
-      {e.actor ? <Who name={e.actor.login} kind={kindOf(e.actor)} size={16} via={e.via ?? undefined} you /> : !bare && <span>{byHost ? "githost" : "Someone"}</span>}{ev === "auto_merge_refused" || bare ? "" : " "}
+      {e.actor ? <Who name={e.actor.login} kind={kindOf(e.actor)} size={16} via={e.via ?? undefined} you /> : !bare && <span>{e.template !== undefined ? <>The <strong>{e.template}</strong> template</> : byHost ? "githost" : "Someone"}</span>}{ev === "auto_merge_refused" || bare ? "" : " "}
       {ev === "labeled" && <>added the <IssueLabel label={e.label!} /> label</>}
       {ev === "unlabeled" && <>removed the <IssueLabel label={e.label!} /> label</>}
       {ev === "assigned" && e.assignee && (self(e.assignee) ? (from !== undefined ? <>took this on</> : mine ? <>assigned yourself</> : <>self-assigned this</>) : from !== undefined ? <>handed this to <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} /></> : <>assigned <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} /></>)}
@@ -172,6 +175,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "auto_merge_refused" && <>'s auto-merge was refused by a push hook{e.reason && <span class="ev-why">{e.reason}</span>}</>}
       {ev === "removed_from_merge_queue" && put === undefined && <>{byHost ? "took this out of" : "removed this from"} the merge queue{e.reason && removedWhy[e.reason] ? <>: {removedWhy[e.reason]}</> : ""}{e.reason === "BRANCH_PROTECTIONS" && e.detail && <span class="ev-why">{e.detail}</span>}</>}
       {" "}<span class="muted"><Time at={ms(e.created_at)} /></span>{ev === "head_ref_deleted" && <>. Its commits are kept here.</>}{ev === "comment_deleted" && history !== undefined && <>. <a href={history}>Restore it from its history</a></>}{ev === "renamed" && history !== undefined && <>. <a href={history}>Title history</a></>}
+      <slot />
     </p>
   </li>
 )}

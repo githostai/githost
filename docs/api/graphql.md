@@ -50,6 +50,8 @@ A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr
 
 `PullRequest.mergedBy` and `mergeCommit` are GitHub's, answered from the pull request (no extra call). `potentialMergeCommit` is always null: githost makes no commit to test a merge with.
 
+`reactionGroups` on an issue, a pull request and a comment counts each reaction from what the query already read. Who left them (`users(first:)`, people alone, or `reactors(first:)`, agents and organizations too) and `viewerHasReacted` are one more read of the repository and one of the names in it (2) for everything at that place in the query, so a page of comments costs what one does. A read may be asked for 1000 people a reaction over at most 100 comments, and names 2000 in all: on a page busier than that a reaction has fewer than were asked, and `hasNextPage` says there are more. They are the first to react: `after`, `before` and `last` are refused, and REST's list of reactions pages through them all.
+
 `userContentEdits` on an issue, a pull request and a comment is its body's history, as GitHub lists it: newest first, each edit with its `editor`, `editedAt` and the text it left (`diff`), and last the text the body was created with, by its author. It's one read of the history and one of the names it holds (2), so it's refused under a list. githost keeps what each edit replaced for 90 days, and a version deleted from a history is gone, not listed as deleted, so the created text is there only while the first edit is. It's null for a reader who may not see the history: who may make the change does (docs/contributing/issues.md).
 
 **A repository's facts** (`gh repo view --json`) come from the view the query opened, with no call of their own: `repositoryTopics`, `homepageUrl`, `archivedAt`, `deleteBranchOnMerge`, `isEmpty`, `forkCount`, `watchers { totalCount }`, `viewerSubscription`, `viewerCanAdminister` and `isInOrganization`. A repository on a list, or a fork's `parent`, has its topics, `isArchived`, `hasIssuesEnabled`, `hasWikiEnabled`, `viewerCanAdminister` and `isInOrganization`; the others, and `hasProjectsEnabled` and the merge methods it allows, are refused there by name (`UNPROCESSABLE`), so ask `repository(owner:, name:)`. githost has no templates, mirrors, discussions, stars or pinned issues, and reads no license or language from the code, so `isTemplate`, `isMirror`, `hasDiscussionsEnabled`, `viewerHasStarred` and `Issue.isPinned` are false, `stargazerCount` is 0, and `templateRepository`, `mirrorUrl`, `licenseInfo` and `primaryLanguage` are null, as REST's are.
@@ -79,8 +81,8 @@ however many labels) and `replaceActorsForAssignable` (logins, an agent's as `ow
 directory read); `reopenPullRequest`, `convertPullRequestToDraft`, `markPullRequestReadyForReview`;
 `updatePullRequest` (a new `baseRefName` changes the base, with
 [what that does to approvals](pulls.md)); and `requestReviewsByLogin` (`union: false` replaces the requested set; a
-`teamSlugs` entry is an agent's `owner/name` and requests that agent, as gh sends one; any other
-slug is `UNPROCESSABLE`, and a team is requested with `POST …/pulls/{n}/requested_reviewers`). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
+`teamSlugs` entry that is an agent's `owner/name` requests that agent, as gh sends one; any other is a
+team of the repository's organization, as `slug` or `org/slug`, and `NOT_FOUND` when it has none by that name). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
 fields with `... on Issue` or `... on PullRequest`.
 
 **What someone's on** is GitHub's user status, and githost's [status](statuses.md): an account's newest

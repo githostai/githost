@@ -6,6 +6,7 @@
 // reaches it too; on githost's own pages a codespace is one that a person made.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
 import type { ImageAsked } from "@githost/lib/devcontainer";
+import type { MachineCrash } from "@githost/lib/machine-crash";
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import {
   useCallback,
@@ -15,7 +16,12 @@ import {
   type ReactNode,
 } from "react";
 import { ownCodespacePath, runnersPath, sessionsPath } from "../lib/format";
-import { heldWords } from "../lib/where";
+import {
+  type LimitSeen,
+  type LimitWords,
+  limitWords,
+} from "../lib/limit-words";
+import { heldWords } from "@githost/lib/held-words";
 import {
   type AgentThere,
   folderOf,
@@ -37,6 +43,7 @@ import { notLive, refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
+import { CrashLine } from "./workspace/CrashLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
@@ -65,11 +72,23 @@ interface Props {
   locked?: { readonly at: number; readonly token: string } | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
+  /** One's own codespace: the limit its account had reached as the page was read. */
+  limited?: LimitSeen | undefined;
+  /** The times one's own codespace stopped with nobody asking, that they haven't put away. */
+  crashes?: readonly MachineCrash[] | undefined;
   /** Who's at work in one's own codespace, on its page and in each one's place there. */
   agents?: readonly AgentThere[] | undefined;
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
   codespaceName?: string | undefined;
 }
+
+/** A limit reached for the month, on a codespace that's still running. */
+const LimitNote = ({ words }: { words: LimitWords }): ReactNode => (
+  <p className="mc-note mc-limit">
+    {words.line} {words.who}
+    {words.link !== null && <a href={words.link.href}>{words.link.text}</a>}
+  </p>
+);
 
 /** Whether a refusal means the machine is down: an own codespace that is answers as if it weren't there. */
 const isDown = (whose: Whose, r: MachineRefusal): boolean =>
@@ -135,11 +154,14 @@ export default function Machine(props: Props): ReactNode {
     };
   }, [whose]);
 
+  /** How many times this page has asked for it to start: the first is its own, the rest are presses. */
+  const wakes = useRef(0);
   const wake = useCallback(
     async (evenIfLocked: boolean) => {
       // Said at once: the request is on its way, and a press that shows nothing reads as broken.
       setTick(0);
       setState({ kind: "waking", since: Date.now() });
+      wakes.current += 1;
       const res = await fetch(
         machineUrl(whose, "wake", evenIfLocked ? { locked: "start" } : {}),
         { method: "POST", credentials: "same-origin" },
@@ -253,6 +275,8 @@ export default function Machine(props: Props): ReactNode {
     return <Open {...props} {...state.opened} onShut={onShut} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
+  // After a crash they're as of its last save, which the page says once it's open (workspace/CrashLine.tsx).
+  const asLeft = (props.crashes ?? []).length === 0;
   const backTo = props.backTo ?? (own ? "your codespaces" : short);
   const mark = (
     <span
@@ -269,12 +293,17 @@ export default function Machine(props: Props): ReactNode {
     standIn !== undefined &&
     (state.kind === "arriving" ||
       state.kind === "waking" ||
+      state.refusal.kind === "limit" ||
       down(state.refusal))
   )
     return (
       <div className="mc">
         <div className="mc-strip">
-          <a className="mc-back" href={back} aria-label={`Back to ${backTo}`}>
+          <a
+            className="mc-back"
+            href={back}
+            aria-label={`${short}, back to ${backTo}`}
+          >
             <span
               className="mark critter square"
               style={{ "--size": "28px" } as React.CSSProperties}
@@ -291,7 +320,11 @@ export default function Machine(props: Props): ReactNode {
           <h1 className="mc-title">Your codespace</h1>
           <span className="mc-state">
             <span className="mc-dot off" aria-hidden="true" />
-            {state.kind === "refused" ? "not running" : "starting"}
+            {state.kind !== "refused"
+              ? "starting"
+              : state.refusal.kind === "limit"
+                ? "asleep"
+                : "not running"}
           </span>
         </div>
         <div className="mc-with">
@@ -306,6 +339,17 @@ export default function Machine(props: Props): ReactNode {
                 : 0
             }
             down={state.kind === "refused"}
+            limit={
+              state.kind === "refused" && state.refusal.kind === "limit"
+                ? props.limited === undefined
+                  ? { line: state.refusal.line, link: null, who: null }
+                  : limitWords(props.limited, {
+                      as: "asleep",
+                      name: short,
+                      ...(wakes.current > 1 ? { again: true } : {}),
+                    })
+                : undefined
+            }
             onStart={() => void wake(false)}
           />
         </div>
@@ -334,7 +378,7 @@ export default function Machine(props: Props): ReactNode {
         <section className="mc-wait" aria-labelledby="mc-wake-h">
           {mark}
           <h1 id="mc-wake-h">Starting {short}</h1>
-          <p>Its files are as you left them.</p>
+          {asLeft && <p>Its files are as you left them.</p>}
           <p className="mc-meta" role="status">
             {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")} so far.{" "}
             <a href={back}>Back to {backTo}</a>
@@ -414,7 +458,9 @@ export default function Machine(props: Props): ReactNode {
           </h1>
           <p>
             {own
-              ? "Its files are as you left them."
+              ? asLeft
+                ? "Its files are as you left them."
+                : "It stopped unexpectedly. Once it's running, it says what time its files are from."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
@@ -560,7 +606,7 @@ export default function Machine(props: Props): ReactNode {
             // Opening it started it (`down`), and it didn't come up within three minutes, or starting was refused.
             <>
               <h1 id="mc-refused-h">{short} isn't running</h1>
-              <p>Its files are as you left them.</p>
+              {asLeft && <p>Its files are as you left them.</p>}
               <div className="mc-acts">
                 <button
                   type="button"
@@ -734,6 +780,7 @@ function Starting({
     waking: false,
     standingBy: held.held !== "not-standing-by",
     signedIn: held.held !== "sign-in",
+    full: held.held === "full",
   });
   return (
     <>
@@ -1000,6 +1047,8 @@ function Open({
   now,
   pushes,
   imageMissing,
+  limited,
+  crashes = [],
   agents = [],
   codespaceName,
   limitedAt: limitedAtFirst,
@@ -1093,15 +1142,29 @@ function Open({
         )}
       </div>
       <div role="status">
-        {limit !== null && (
+        {limit !== null && limited?.kind === "cost" && (
+          <LimitNote
+            words={limitWords(
+              limited,
+              limit.stopped
+                ? { as: "asleep", name: codespaceName ?? short }
+                : { as: "running", sleepsAt: limit.stopsAt },
+            )}
+          />
+        )}
+        {limit !== null && limited?.kind !== "cost" && (
           <p className="mc-note mc-limit">
             <b>This month's machine time is used up.</b>{" "}
             {limit.stopped
               ? "The machine has stopped, with its work saved."
-              : `The machine saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}{" "}
-            It can open again when the month turns, or when whoever runs this
-            githost raises the limit.
+              : `The machine saves its work and stops at about ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, so push anything you'll need.`}{" "}
+            It can open again when the month turns, or when the limit is raised.
           </p>
+        )}
+        {limit === null && up.kind === "up" && limited?.kind === "minutes" && (
+          <LimitNote
+            words={limitWords(limited, { as: "running", sleepsAt: null })}
+          />
         )}
         {stale !== undefined && <p className="mc-note">{stale}</p>}
         {up.kind !== "up" && limit?.stopped !== true && (
@@ -1114,6 +1177,16 @@ function Open({
           />
         )}
       </div>
+      {isOwn(whose) && (
+        <div role="status">
+          <CrashLine
+            whose={whose}
+            short={short}
+            crashes={crashes}
+            starts={starts}
+          />
+        </div>
+      )}
       {whose.codespace !== undefined && up.kind === "up" && (
         <HeldLine
           codespace={whose.codespace}

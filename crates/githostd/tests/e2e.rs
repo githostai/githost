@@ -2245,6 +2245,104 @@ fn an_agent_with_no_claude_secret_sleeps_and_says_so() {
         said["why"],
         "its last turn failed: There's no secret for its model that it can use."
     );
+    // Woken once it has one, it's told to carry on: resumed without a word, Claude Code would wait.
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "f2", "kind": "wake", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+    let told = roster_of(&r)[0]["next"].to_string();
+    assert!(
+        told.contains("no Claude key") && told.contains("Carry on from where you stopped"),
+        "{told}"
+    );
+    // Once it has answered, another wake has nothing of that to say.
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state"
+            && c.2["state"] == "asleep"
+            && c.2["cause"].is_null()
+    });
+    fake.push_job(json!({ "id": "f3", "kind": "wake", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f3", 60)["ok"], true);
+    let told = roster_of(&r)[0]["next"].to_string();
+    assert!(!told.contains("Carry on"), "{told}");
+}
+
+/// A usage limit that's still there once it was to reset: told to carry on, it fails again, and goes back to
+/// sleep saying the same, with the next time to try. Only githost wakes it, then.
+#[test]
+fn a_limit_still_there_after_the_wake_sleeps_again_and_says_the_same() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    let limited = |resets: i64| {
+        std::fs::write(
+            r.home.join("agents/finn/.fake-claude.json"),
+            json!({ "stayAlive": true, "answer": { "isApiErrorMessage": true, "apiErrorStatus": 429,
+                "error": "rate_limit", "quotaLimits": { "status": "rejected", "resetsAt": resets },
+                "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                    "text": "You've hit your weekly limit" }] } } })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    let slept = |resets: i64| {
+        let (_, _, said) = fake.wait_call(60, |c| {
+            c.1 == "/api/runner/sessions/s-finn-1/state"
+                && c.2["state"] == "asleep"
+                && c.2["until"] == resets
+        });
+        assert_eq!(said["cause"], "limit", "{said}");
+    };
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    limited(1_900_000_000_000);
+    fake.push_job(
+        json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1",
+        "idle_timeout_minutes": 60 }),
+    );
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    slept(1_900_000_000_000);
+    limited(1_900_000_100_000);
+    fake.push_job(json!({ "id": "f2", "kind": "wake", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+    slept(1_900_000_100_000);
+    let rows = roster_of(&r);
+    assert!(
+        rows[0]["next"]
+            .to_string()
+            .contains("usage limit was reached"),
+        "{rows}"
+    );
+    assert_eq!(rows[0]["runs"], 2, "it was started again: {rows}");
+}
+
+/// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
+/// timeout, so its person hears, and saving another key wakes it (githost#744).
+#[test]
+fn an_agent_whose_key_claude_refuses_sleeps_and_says_so() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let c = Contained::start_as(&fake, &home(), &[("GITHOSTD_IDLE_SECS", "3600")]);
+    let folder = c.folder("finn");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "stayAlive": true, "answer": { "isApiErrorMessage": true, "apiErrorStatus": 401,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "API Error: 401 invalid x-api-key" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "credential", "{said}");
 }
 
 /// `ivy`, whose session does as `silent` says (fake-claude.ts), started with a message and never put to
@@ -3708,6 +3806,110 @@ fn an_answer_lost_with_its_container_is_given_by_the_next_one() {
         );
         assert_eq!(branches.lines().count(), 1, "{kind}: {branches}");
     }
+}
+
+/// A codespace killed without warning, on a disk from before its agent was started there (githost#742): the agent's
+/// conversation and githostd's record of it were kept outside that disk, so it goes on in them, told that its files
+/// are older. The person's own conversation, begun in the agent's folder, was never kept.
+#[test]
+fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk() {
+    let fake = Fake::start();
+    fake.agent("ivy", "x");
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "none", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    let env = [
+        ("GITHOST_MACHINE", "codespace"),
+        ("GITHOSTD_SAVE_SECS", "1"),
+        ("GITHOSTD_IDLE_SECS", "600"),
+    ];
+    let person = home();
+    let mut c = Contained::start_as(&fake, &person, &env);
+    let folder = c.folder("ivy");
+    std::fs::create_dir_all(&folder).unwrap();
+    let script = json!({ "busyMs": 600_000 }).to_string();
+    std::fs::write(folder.join(".fake-claude.json"), &script).unwrap();
+    let agent = json!({ "login": "ivy", "name": "ivy", "email": "7+a@noreply.githost.test" });
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": agent, "session": "s-ivy" }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let native = a["native_id"].as_str().unwrap().to_string();
+    let find = |name: String| {
+        std::fs::read_dir(person.join(".claude/projects"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|d| d.path().join(&name))
+            .find(|p| p.exists())
+    };
+    let until = Instant::now() + Duration::from_secs(30);
+    let talk = loop {
+        if let Some(p) = find(format!("{native}.jsonl")) {
+            break p;
+        }
+        assert!(Instant::now() < until, "no conversation");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let own = talk.with_file_name("the-persons-own.jsonl");
+    std::fs::write(&own, "{}\n").unwrap();
+    // Saved with the conversation as it stands.
+    std::thread::sleep(Duration::from_secs(4));
+    let before = std::fs::read_to_string(&talk).unwrap();
+    assert!(!before.is_empty());
+
+    c.child.kill().unwrap();
+    c.child.wait().unwrap();
+    // Claude Code finds a conversation by its file. Its stand-in goes by a list of its own, which is put on the
+    // new disk, with nothing running.
+    let list = person.join(".claude/fake/roster.json");
+    let mut rows: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    for r in rows.as_array_mut().unwrap() {
+        let r = r.as_object_mut().unwrap();
+        r.remove("pid");
+        r.remove("status");
+        r.insert("state".into(), json!("stopped"));
+    }
+    drop(c);
+    assert!(!person.exists(), "its disk is gone");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(".fake-claude.json"), &script).unwrap();
+    std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+    std::fs::write(&list, rows.to_string()).unwrap();
+    // The fake holds a take the first container left open for 5 s.
+    std::thread::sleep(Duration::from_secs(6));
+    // Its person changed their permission mode meanwhile.
+    std::fs::write(
+        person.join(".claude/settings.json"),
+        r#"{"permissions":{"defaultMode":"acceptEdits"}}"#,
+    )
+    .unwrap();
+    let _c = Contained::start_as(&fake, &person, &env);
+    fake.push_job(json!({ "id": "j2", "kind": "wake", "agent": agent, "session": "s-ivy", "cut": "its container stopped" }));
+    let a = ack_of(&fake, "j2", 60);
+    assert_eq!(
+        (&a["ok"], &a["native_id"]),
+        (&json!(true), &json!(native)),
+        "{a}"
+    );
+    let rows: serde_json::Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    assert_eq!(
+        rows[0]["flags"]["permissionMode"], "acceptEdits",
+        "it goes on in its person's mode: {rows}"
+    );
+    // What it's told is written once it's running, which is after the answer.
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let after = std::fs::read_to_string(&talk).unwrap();
+        assert!(after.starts_with(&before), "{after}");
+        if after[before.len()..].contains("isn't in your files unless you pushed it") {
+            break;
+        }
+        assert!(Instant::now() < until, "not told: {after}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!own.exists(), "a person's own conversation was kept");
 }
 
 /// Its container is told to stop while a retire waits for a clone: it says nothing, since any answer

@@ -134,6 +134,12 @@ export function momentDay(ms: number, now = Date.now()): string {
   }).format(ms);
 }
 
+/** A moment to the minute, its day first ("Dec 31 at 4:00 PM"), in the reader's zone; the day alone where the zone isn't known. */
+export const dayAndTime = (ms: number, now = Date.now()): string =>
+  currentZone() === undefined
+    ? momentDay(ms, now)
+    : `${momentDay(ms, now)} at ${timeOfDay(ms, now)}`;
+
 /** The day a moment fell on in the reader's zone, as a date field holds it ("2026-12-20"). */
 export const dateValue = (ms: number): string =>
   new Intl.DateTimeFormat("en-CA", {
@@ -161,6 +167,10 @@ export function shortDate(day: string, now = Date.now()): string {
     timeZone: "UTC",
   });
 }
+
+/** A milestone's due date, kept as its day's start in UTC: the day it was given, the same in every zone. */
+export const dueDay = (ms: number): string =>
+  shortDate(new Date(ms).toISOString().slice(0, 10));
 
 /** The number and its unit never part at a line's end: a no-break space joins them ("5\u00a0days ago"). */
 const NBSP = "\u00a0";

@@ -2,7 +2,8 @@
 // first owner) or, for a site administrator, a person or an organization with no owner yet.
 // auth claims the login and id in the directory (D1, 1), then constructs the Account
 // (1), which constructs its Tenant and Inbox in its own invocation. A person or an ownerless
-// organization costs one more: the caller's Account says whether they administer.
+// organization costs one more: the caller's Account says whether they administer. A stand-in (githost#747)
+// costs one more again: signin's row that refuses it any way to sign in.
 import { Conflict, type Reads } from "@githost/directory/d1";
 import { createAccount, TooManyMade } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -12,6 +13,7 @@ import type { Caller } from "../route-guard.ts";
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
 import * as CapsClient from "../caps/caps-client.ts";
+import * as SignInD1 from "../signin/signin-d1.ts";
 import * as AccountClient from "./account-client.ts";
 import * as AccountOps from "./account-ops.ts";
 import { MAX_BIO } from "./account.ts";
@@ -20,12 +22,16 @@ import { invalidLogin, validLogin } from "./names.ts";
 /** Most characters of an account's display name (main's). */
 const MAX_NAME = 200;
 
+/** How a stand-in's login ends, and its bio when none is given (githost#747). */
+const STAND_IN_ENDING = "-stand-in";
+const STAND_IN_BIO = "A stand-in this site's administrators act as.";
+
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
 
 function parseBody(body: unknown): Service.AccountCreateBody {
   if (!AccountOps.isRecord(body)) throw invalid("The body must be an object");
-  const { login, type, name, bio, ownerless } = body;
+  const { login, type, name, bio, ownerless, standIn } = body;
   if (typeof login !== "string" || !validLogin(login))
     throw invalid(
       invalidLogin(
@@ -43,12 +49,20 @@ function parseBody(body: unknown): Service.AccountCreateBody {
     throw invalid("ownerless: true or false");
   if (ownerless === true && type !== "Organization")
     throw invalid("ownerless: an organization's only");
+  if (standIn !== undefined && typeof standIn !== "boolean")
+    throw invalid("standIn: true or false");
+  if (standIn === true && type !== "User")
+    throw invalid("standIn: a person's only");
+  // Wherever its login shows, and beside whatever it does, it reads as what it is.
+  if (standIn === true && !login.toLowerCase().endsWith(STAND_IN_ENDING))
+    throw invalid("A stand-in's login ends in " + STAND_IN_ENDING);
   return {
     login,
     type,
     name: name === "" ? login : name,
-    bio,
+    bio: bio ?? (standIn === true ? STAND_IN_BIO : undefined),
     ownerless: ownerless === true,
+    standIn: standIn === true,
   };
 }
 
@@ -132,6 +146,7 @@ async function organizationsCap(
 async function postAccounts(
   env: Env,
   directory: Reads,
+  signin: Reads,
   caller: Caller,
   request: Request,
   rid: string,
@@ -176,6 +191,11 @@ async function postAccounts(
       message: "Login is taken",
     });
   }
+  // Before there's an account to sign in to, so none is ever added.
+  if (body.standIn === true)
+    await SignInD1.write(SignInD1.writer(signin), [
+      SignInD1.insertStandInQuery(id),
+    ]);
   const token = await signService({
     keys: env.SERVICE_KEYS,
     purpose: "create",
@@ -202,6 +222,7 @@ async function postAccounts(
           name: body.name,
           bio: body.bio,
           madeBy: creator,
+          standIn: body.standIn,
         },
   );
   const answer: Service.AccountCreated = { accountId: id, login: body.login };

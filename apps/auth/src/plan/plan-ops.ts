@@ -348,7 +348,7 @@ function warningsOf(
         label +
         " plan. Over " +
         String(at) +
-        ", new CI runs are refused until " +
+        ", no CI run, agent or codespace starts on githost's machines until " +
         (next ?? "next month") +
         " 1 (UTC). Upgrade to keep running.",
     });
@@ -480,9 +480,11 @@ function requireAgentRoom(context: Account.Context): void {
       code: "agents_limit",
       account: entity.login,
       plan: name,
+      setBy: "plan",
       used: count,
       included: max,
       refusedAt: max,
+      until: null,
       page: planUrl(context),
     },
   });

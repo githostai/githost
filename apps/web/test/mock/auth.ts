@@ -18,6 +18,8 @@ interface Env {
   readonly SIGN_IN: string;
   /** "none": ada has made no codespace. */
   readonly CODESPACES: string;
+  /** The limit ada's machines have reached this month: "minutes", "cost" or "none". */
+  readonly LIMIT: string;
   readonly TOKEN: string;
   readonly OPENED: string;
   readonly ACCOUNT: string;
@@ -101,6 +103,7 @@ function ownCodespaces(
       save: null,
       git: null,
       unpushed: null,
+      crashes: [],
       held: null,
       ...rest,
     };
@@ -275,6 +278,21 @@ const USE: Readonly<Record<string, unknown>> = {
   "14": { may: false, why: "off", by: 1, owner: false },
 };
 
+/** A limit reached, as `GET /machines/limit` tells the one who may raise it. */
+const limitOf = (kind: string): unknown =>
+  kind === "none"
+    ? null
+    : {
+        kind,
+        accountId: 101,
+        account: "ada",
+        setBy: kind === "minutes" ? "plan" : "account",
+        until: Date.UTC(2027, 0, 1),
+        mayRaise: true,
+        page: "/settings/billing/plan",
+        spent: { used: 2200, most: 2200 },
+      };
+
 /** The keys of presses that made some already, with what they made. */
 const pressed = new Map<string, unknown>();
 
@@ -367,6 +385,8 @@ export class AccountDomain {
             USE[url.searchParams.get("repo") ?? ""] ?? { may: true },
           ),
         );
+      if (url.pathname === "/machines/limit")
+        return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
       const answer = ownCodespaces(
         url,
         this.env.CODESPACES === "none",
@@ -378,6 +398,20 @@ export class AccountDomain {
       return request.headers.get("authorization") === "Bearer stop-claim"
         ? json(JSON.stringify({ state: "ShuttingDown", stateAt: Date.now() }))
         : json(JSON.stringify({ type: "claims-invalid", message: "" }), 401);
+    // Past a limit nothing starts and nothing is made, as auth refuses it.
+    if (
+      this.name === "a101" &&
+      this.env.LIMIT !== "none" &&
+      request.method === "POST" &&
+      (path === "/codespaces" || path === "/codespaces/start")
+    )
+      return json(
+        JSON.stringify({
+          type: "over-limit",
+          message: "You've used December's machine minutes",
+        }),
+        403,
+      );
     if (this.name === "a101" && request.method !== "GET") {
       const answer = await codespacePress(request, path);
       if (answer !== undefined) return answer;
@@ -1104,6 +1138,19 @@ async function runnerRoutes(
                 },
               ]
             : [],
+        // How a start in any of them stands: theirs has room where ada has one.
+        inCodespaces:
+          at.name === "a101"
+            ? {
+                state: "ready",
+                wakes: false,
+                at: {
+                  id: "cs1",
+                  name: "harbor-2222222222222222",
+                  displayName: "harbor",
+                },
+              }
+            : { state: "none" },
       }),
     );
   // A code to add a computer, and the one computer that answered it, ready for the page's yes.
@@ -1845,6 +1892,8 @@ async function sessionRoutes(
         chain: [101],
         grant: null,
         session: { state: live.state, goal: live.goal },
+        halted: false,
+        held: null,
         exhausted: false,
         manage: true,
         sees: true,
@@ -1866,6 +1915,7 @@ async function sessionRoutes(
           text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The **newest** words."}]}}\n',
           next: null,
           final: false,
+          pluginOld: false,
         }),
       );
     // s3's first page is cut mid-line, as auth cuts a page at a character.
@@ -1876,10 +1926,22 @@ async function sessionRoutes(
           text: '{"type":"summary","summary":"Read the issue."}\n{"type":',
           next: 55,
           final: false,
+          pluginOld: false,
         }),
       );
+    // s12's computer has a plugin too old for githost to take more from.
+    const pluginOld = id === "s12";
+    const text = pluginOld
+      ? '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Before the update."}]}}\n'
+      : "";
     return json(
-      JSON.stringify({ from: 0, text: "", next: null, final: id === "s1" }),
+      JSON.stringify({
+        from: 0,
+        text,
+        next: null,
+        final: id === "s1",
+        pluginOld,
+      }),
     );
   }
   if (method === "GET" && path === "/budget")

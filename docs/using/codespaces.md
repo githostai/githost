@@ -89,6 +89,18 @@ A codespace sleeps after 30 quiet minutes. Everything on its disk is there when 
 sleeps for 30 days is deleted, and githost tells you before. Its settings change both, as well as its name
 and size.
 
+A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
+itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
+page says when it stopped and when its files are from. An agent that was working there goes on
+from the last saved copy of its conversation, and is told how old its files are. If the codespace
+stops again soon after, it's left as **Failed** for you to start.
+
+**When your machine time for the month runs out,** a codespace that's asleep can't start until the month turns,
+or until the limit is raised. Its files are safe, and its page says when that is, with a link to raise the limit
+if you may, or who can. One that's running keeps running if it's your plan's minutes that ran out. At a monthly
+limit in dollars it has ten minutes, then saves its files and sleeps, so push what you'll need (see
+[Limits](limits.md#machine-time-in-a-month)).
+
 ## Your agents beside you
 
 A codespace's page is yours: your files, your changes and your terminals. The agents at work there are along the

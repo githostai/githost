@@ -61,6 +61,22 @@ const PLAIN: Codespace.Make = {
 };
 const ON_REPO: Codespace.Make = { ...PLAIN, repoId: REPO, setup: true };
 
+/** What a Tenant past its plan's minutes answers a start with. */
+const OVER = {
+  message: "person has used 1100 minutes of machine time and CI in December",
+  limit: {
+    code: "ci_minutes_limit",
+    account: "person",
+    plan: "free",
+    setBy: "plan",
+    used: 1100,
+    included: 1000,
+    refusedAt: 1100,
+    until: Date.UTC(2027, 0, 1),
+    page: "https://githost.test/settings/billing",
+  },
+};
+
 /** Set what a stand-in for one of repo's objects answers from here. */
 async function set(
   stub: DurableObjectStub,
@@ -239,6 +255,7 @@ describe("making codespaces", () => {
         size: "standard-2",
         idleMinutes: 30,
         start: true,
+        locked: false,
         standing: { on: true, choice: 0 },
       });
       expect(await logged(c.id)).toMatchObject([
@@ -403,12 +420,12 @@ describe("making codespaces", () => {
 
   it("makes none past the month's machine time, or past how many a person keeps", async () => {
     await world();
-    await set(tenant(ACCOUNTS.person), { used: 10_000_000 });
+    await set(tenant(ACCOUNTS.person), { refused: OVER });
     expect(await send("POST", "/codespaces", PLAIN)).toMatchObject({
       status: 403,
-      body: { type: "machine-limit" },
+      body: { type: "over-limit", message: OVER.message },
     });
-    await set(tenant(ACCOUNTS.person), { used: undefined });
+    await set(tenant(ACCOUNTS.person), { refused: undefined });
     await make({ ...PLAIN, count: 20 });
     expect(
       await send("POST", "/codespaces", { ...PLAIN, count: 11 }),
@@ -564,7 +581,11 @@ describe("locked, once the token that made it is revoked", () => {
       "POST /machine/down",
     ]);
     // Its agents may not work there; and it isn't brought up.
-    expect(await lastPut(c.id)).toMatchObject({ press: false, start: false });
+    expect(await lastPut(c.id)).toMatchObject({
+      locked: true,
+      press: false,
+      start: false,
+    });
     expect(await opens(c)).toBe(404);
     expect(await opens(other)).toBe(204);
     // Its person still reads it, and why.
@@ -594,7 +615,10 @@ describe("locked, once the token that made it is revoked", () => {
     ).toEqual([{ name: c.name, done: true }]);
     expect(await read(c.id)).toMatchObject({ state: "Queued", locked: null });
     await settle();
-    expect(await lastPut(c.id)).toMatchObject({ start: true });
+    expect(await lastPut(c.id)).toMatchObject({
+      start: true,
+      locked: false,
+    });
     await machineSays(c.id, { state: "Available" });
     expect(await opens(c)).toBe(204);
     // And after that as any other.
@@ -682,6 +706,7 @@ describe("locked, once the token that made it is revoked", () => {
     await settle();
     expect(await read(c.id)).toMatchObject({ state: "Available" });
     expect(await heard(c.id)).not.toContain("POST /machine/down");
+    expect(await lastPut(c.id)).toMatchObject({ locked: true, start: false });
     const looked = await send(
       "POST",
       `/codespaces/${c.id}/look`,
@@ -859,21 +884,24 @@ describe("starting and stopping", () => {
     expect(await heard(other.id)).toEqual(["POST /machine/down"]);
   });
 
-  it("starts none once the month's machine time is used up, and says why when it runs out on the way", async () => {
+  it("starts none past a limit for the month, and leaves one asleep that meets it on the way", async () => {
     await world();
     const c = await makeOne({ ...PLAIN, standingBy: true });
     await set(queueOf(c.id), { overLimit: true });
     await settle();
     expect(await read(c.id)).toMatchObject({
-      state: "Failed",
-      stateWhy: "The month's limit is reached",
+      state: "Shutdown",
+      stateWhy: null,
       standingBy: true,
     });
-    await set(tenant(ACCOUNTS.person), { used: 10_000_000 });
+    await set(tenant(ACCOUNTS.person), { refused: OVER });
     expect(
       await send("POST", "/codespaces/start", { names: [c.name] }),
-    ).toMatchObject({ status: 403, body: { type: "machine-limit" } });
-    expect((await read(c.id))?.state).toBe("Failed");
+    ).toMatchObject({
+      status: 403,
+      body: { type: "over-limit", code: "ci_minutes_limit" },
+    });
+    expect((await read(c.id))?.state).toBe("Shutdown");
   });
 
   it("is asked again until its queue answers, and holds up no other", async () => {
@@ -1411,6 +1439,40 @@ describe("what its machine says of it", () => {
     expect((await read(c.id))?.unpushed).toBeNull();
     // One deleted since is nobody's to keep, and isn't an error.
     await machineSays("r-none", { state: "Shutdown" });
+  });
+
+  it("keeps each time it stopped by itself until its person puts it away", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    expect((await read(c.id))?.crashes).toEqual([]);
+    const now = Date.now();
+    const crashes = [
+      { at: now - 9000, savedAt: now - 9900 },
+      { at: now - 5000, savedAt: null },
+    ];
+    for (const crash of crashes)
+      await machineSays(c.id, { state: "Failed", at: crash.at, crash });
+    // Told twice, and late: kept once. Up again, and then an ordinary stop, both leave them.
+    await machineSays(c.id, { state: "Failed", at: 5, crash: crashes[0] });
+    await machineSays(c.id, { state: "Available", at: now });
+    await machineSays(c.id, { state: "Shutdown", at: now + 1 });
+    expect((await read(c.id))?.crashes).toEqual(crashes);
+    // Away with the one they were shown, not with one since.
+    const seen = await send("PATCH", "/codespaces/" + c.name, {
+      crashesSeen: now - 9000,
+    });
+    expect(seen.body).toMatchObject({ crashes: [crashes[1]] });
+    // The newest five, however many there were.
+    for (let i = 1; i <= 7; i++)
+      await machineSays(c.id, {
+        state: "Failed",
+        at: now + i,
+        crash: { at: now + i, savedAt: now },
+      });
+    expect((await read(c.id))?.crashes.map((x) => x.at - now)).toEqual([
+      3, 4, 5, 6, 7,
+    ]);
   });
 });
 

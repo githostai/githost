@@ -85,6 +85,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S("commentsLast", 2, "Repo GET /issues/:n/comments?last=, names"),
   S("contentEdits", 2, "Repo GET /issues/versions, names"),
+  S(
+    "reactors",
+    2,
+    "Repo GET /issues/reactors (who reacted to an issue, or to a page of comments, and which are the caller's), names",
+  ),
   S("reviewsPage", 2, "Repo GET /pulls/:n/reviews, names"),
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
@@ -242,8 +247,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   // union: false replaces the requested set: read it, withdraw what goes, request what's new.
   S(
     "requestReviewsByLogin",
-    5,
-    "the directory's accounts the logins name, Repo GET /pulls/:n, DELETE and POST /pulls/:n/requested_reviewers, names",
+    6,
+    "the directory's accounts the logins name, the org's Tenant for its teams, Repo GET /pulls/:n, DELETE and POST /pulls/:n/requested_reviewers, names",
   ),
   S(
     "replaceActorsForAssignable",

@@ -51,6 +51,11 @@ interface ActorRef {
    * (githost#112), as it was then. Absent for anything a person did themselves, and for an agent's.
    */
   readonly via?: string;
+  /**
+   * The issue template that did it, by its name, on the issue this account filed from it: "assigned to
+   * you by the Bug report template" (githost#711). Absent for anything an account did itself.
+   */
+  readonly template?: string;
 }
 
 type SubjectType =
@@ -545,10 +550,18 @@ interface LeftBody {
   readonly next: { readonly since: number } | { readonly to: string };
 }
 
+/** The machine an agent is held on, and its person by account id. */
+interface WaitsOn {
+  readonly machine: string;
+  readonly personId: number;
+}
+
 /** `POST /waits` (auth): why a message to the agent would wait now, as of `at` (githost#200). */
 interface WaitsBody {
-  /** A key of the causes table (@githost/lib/causes), or null while what's sent is taken up. */
+  /** A key of the causes table or what holds it on a person (@githost/lib/causes), or null while what's sent is taken up. */
   readonly waits: string | null;
+  /** Held on a person, on their codespace or computer: what that shows as, and who they are. */
+  readonly on?: WaitsOn | undefined;
   readonly at: number;
 }
 
@@ -815,6 +828,11 @@ interface MessageBody {
   readonly repoId: number | null;
   /** The sender can't go on without an answer, by its own word (githost/githost#653). Absent: it didn't say. */
   readonly asks?: true | undefined;
+  /**
+   * When the page it was written on was drawn, for a person who wrote it where the recipient's own messages
+   * to them are shown (its page): those from before then have been seen (githost#730). Absent elsewhere.
+   */
+  readonly shownAt?: number | undefined;
 }
 
 interface MessageAnswer {
@@ -826,6 +844,8 @@ interface MessageAnswer {
    * words would start the agent's turn, never with `uncertain`. Absent while it will be.
    */
   readonly waits?: string;
+  /** The sender's own codespace or computer it's held on, as it shows; to anyone else, `waits` alone. */
+  readonly waitsOn?: string;
   /** Who has it, where the recipient is a retired agent; absent when the recipient does. */
   readonly to?: StandIn;
   /** Sent while the sender's other acts are refused (held-ops.ts): what it can't do, and why. */
@@ -880,6 +900,8 @@ interface ForwardedMessage {
 interface AnsweredBody {
   readonly from: number;
   readonly at: number;
+  /** They wrote on a page that showed what `from` had sent them by then (MessageBody). */
+  readonly shownAt?: number | undefined;
 }
 
 /** `PUT /retired`. */
@@ -1056,6 +1078,7 @@ export type {
   AsleepBody,
   LeftBody,
   WaitsBody,
+  WaitsOn,
   WatchCopy,
   WatchOnceCopy,
   DoneFacet,

@@ -26,6 +26,18 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 10; i++) await new Promise((ok) => setTimeout(ok, 0));
 };
 
+/**
+ * Until `held`: for what takes as long as it takes. A call to githost is signed off this thread, so on a busy
+ * machine a fixed number of turns can end before it's sent.
+ */
+const until = async (held: () => boolean): Promise<void> => {
+  const end = Date.now() + 10_000;
+  while (!held()) {
+    if (Date.now() > end) throw new Error("never came: " + held.toString());
+    await new Promise((ok) => setTimeout(ok, 1));
+  }
+};
+
 /** One container, one githost, one clock. */
 class World {
   running = false;
@@ -400,7 +412,7 @@ void describe("an agent's container", () => {
     await w.life.boot(OF);
     w.away.add("/api/runner/ended");
     w.exit(new Error("exited with code 137"));
-    await settle();
+    await until(() => w.alarm === w.now + Life.TELL_AGAIN_MS);
     w.away.clear();
     await w.tick();
     assert.deepEqual(w.reports.at(-1), {
@@ -414,8 +426,7 @@ void describe("an agent's container", () => {
     await w.life.boot(OF);
     w.away.add("/api/runner/ended");
     w.exit();
-    await settle();
-    assert.equal(w.alarm, w.now + Life.TELL_AGAIN_MS);
+    await until(() => w.alarm === w.now + Life.TELL_AGAIN_MS);
     assert.equal((await w.life.boot(OF)).kind, "retry");
     assert.equal(w.starts, 1);
     w.away.clear();
@@ -1033,6 +1044,48 @@ void describe("an agent's container", () => {
     await agents.life.boot(OF);
     for (let i = 0; i <= every; i++) await agents.tick();
     assert.deepEqual(agents.slept, []);
+  });
+
+  void it("says when a codespace stopped by itself and when its files are from, and not when it was asked to", async () => {
+    const died = async (savedAgo: number | undefined): Promise<unknown> => {
+      const w = await ownUp();
+      w.savedAt = savedAgo === undefined ? undefined : w.now - savedAgo;
+      w.exit(new Error("exit 137"));
+      await settle();
+      return w.reports.at(-1);
+    };
+    const saved = await died(105_000);
+    assert.match(
+      String(Reflect.get(Object(saved), "cut")),
+      /exit 137\); its files are as they were 2 minutes before that$/,
+    );
+    assert.equal(
+      typeof Reflect.get(
+        Object(Reflect.get(Object(saved), "crash")),
+        "saved_at",
+      ),
+      "number",
+    );
+    const never = await died(undefined);
+    assert.deepEqual(Reflect.get(Object(never), "crash"), { saved_at: null });
+    assert.doesNotMatch(String(Reflect.get(Object(never), "cut")), /files/);
+
+    const asked = await ownUp();
+    await asked.life.askStop("stopped");
+    await settle();
+    asked.exit();
+    await settle();
+    assert.equal(Reflect.get(Object(asked.reports.at(-1)), "crash"), undefined);
+    // An agent's container has no disk of its own to come back with.
+    const agents = new World();
+    agents.work = { open_jobs: 0, sessions: [{ state: "running" }] };
+    await agents.life.boot(OF);
+    agents.exit(new Error("exit 137"));
+    await settle();
+    assert.equal(
+      Reflect.get(Object(agents.reports.at(-1)), "crash"),
+      undefined,
+    );
   });
 
   void it("saves a codespace's disk before it ends one that's stuck, and keeps it when it can't", async () => {

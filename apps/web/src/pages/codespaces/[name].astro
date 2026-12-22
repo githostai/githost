@@ -7,10 +7,11 @@
 //
 // With `?agent=<owner/name>`, an agent's place in it: the agent's own folder, what it does as it does it, and its session.
 //
-// Calls: 5 at most (lib/own-codespace.ts), beyond the page's own: 1, 2 for who's there, and 2 while it isn't running.
+// Calls: 6 at most (lib/own-codespace.ts), beyond the page's own: 1, 1 for whether a limit stops it, 2 for who's there, and 2 while it isn't running.
 import { HttpError } from "@githost/lib/http-error";
 import Machine from "../../islands/Machine.tsx";
 import Layout from "../../layouts/Layout.astro";
+import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { critter, critterId } from "../../lib/critters";
 import { backNameOf } from "../../lib/back-name";
 import { agentPath } from "../../lib/format";
@@ -24,7 +25,7 @@ import "../../styles/components/workspace.css";
 const name = Astro.params.name ?? "";
 const { me, services } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
-const codespace = await ownCodespace(services, name);
+const [codespace, limit] = await Promise.all([ownCodespace(services, name), ownMachineLimit(services)]);
 if (codespace === undefined) return Astro.rewrite("/404");
 // What a person reads it as, as the list of codespaces names it; its address stays in `whose`, for every call.
 const short = codespace.displayName;
@@ -59,9 +60,9 @@ const standIn = shut ? undefined : await standInOf(services, codespace);
       <div class="mc-acts"><a class="btn btn-primary" href={home}>Your files in {short}</a><a class="btn" href={agentPath(away)}>{awayName}'s page</a></div>
     </section>
   ) : agent === undefined ? (
-    <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} agents={agents} />
+    <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} crashes={codespace.crashes} agents={agents} limited={limit} />
   ) : (
-    <Machine client:load whose={{ codespace: codespace.name, as: agent.session }} login={me.name} short={agent.name} codespaceName={short} agents={agents} back={home} backTo={short} mark={mark} />
+    <Machine client:load whose={{ codespace: codespace.name, as: agent.session }} login={me.name} short={agent.name} codespaceName={short} agents={agents} back={home} backTo={short} mark={mark} limited={limit} />
   )}
   <noscript><p class="mc-noscript">A codespace opens in the browser, with JavaScript on. <a href={back}>Your codespaces</a></p></noscript>
 </Layout>
