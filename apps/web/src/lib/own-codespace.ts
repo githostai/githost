@@ -83,7 +83,7 @@ export async function agentsThere(
   s: Services,
   c: Pick<Codespace.Val, "id">,
 ): Promise<readonly AgentThere[]> {
-  return (await sessionsThere(s, c)).map(({ agentId: _, ...a }) => a);
+  return (await sessionsThere(s, c)).map((x) => x.there);
 }
 
 /**
@@ -96,7 +96,9 @@ export async function settleHeld(
   session: string,
   what: "go-on" | "end",
 ): Promise<void> {
-  const agent = (await sessionsThere(s, c)).find((a) => a.session === session);
+  const agent = (await sessionsThere(s, c)).find(
+    (a) => a.there.session === session,
+  );
   if (agent === undefined)
     throw new HttpError({
       status: 404,
@@ -119,7 +121,9 @@ export async function settleHeld(
 async function sessionsThere(
   s: Services,
   c: Pick<Codespace.Val, "id">,
-): Promise<readonly (AgentThere & { readonly agentId: number })[]> {
+): Promise<
+  readonly { readonly agentId: number; readonly there: AgentThere }[]
+> {
   const e = await s.env();
   let view: Awaited<ReturnType<typeof RunnerQueueClient.view>>;
   try {
@@ -147,15 +151,19 @@ async function sessionsThere(
       if (login === undefined || x.state === "ended") return [];
       return [
         {
-          session: x.id,
           agentId: x.agentId,
-          login,
-          name: login.split("/").at(-1) ?? login,
-          state: x.state === "running" ? ("awake" as const) : x.state,
-          held: x.held,
-          mark: critter(login, false, 20, `cr-${x.id}`),
+          there: {
+            session: x.id,
+            login,
+            name: login.split("/").at(-1) ?? login,
+            state: x.state === "running" ? ("awake" as const) : x.state,
+            held: x.held,
+            mark: critter(login, false, 20, `cr-${x.id}`),
+          },
         },
       ];
     })
-    .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+    .sort(
+      (a, b) => ORDER.indexOf(a.there.state) - ORDER.indexOf(b.there.state),
+    );
 }
