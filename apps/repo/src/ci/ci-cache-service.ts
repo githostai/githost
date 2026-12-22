@@ -15,6 +15,7 @@
 // multipart upload the runner never ends is aborted by its entry's ci/abandon-cache,
 // STALE_UPLOAD_MS after the reservation, when its row stops holding room; the bucket's abort rule
 // for incomplete uploads (docs/selfhost/deploy.md) is the backstop.
+import { completeUpload } from "@githost/lib/r2-complete";
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
@@ -239,9 +240,7 @@ async function routeCacheService(
     const hashes = hashesOf(v["parts"]);
     if (hashes !== null && parts.some((p, i) => p.partNumber !== i + 1))
       return bad(400, "parts that say what they hash to are listed in order");
-    const stored = await env.packs
-      .resumeMultipartUpload(key, uploadId)
-      .complete(parts);
+    const stored = await completeUpload(env.packs, { key, uploadId }, parts);
     const done = await repo<Ci.CacheDone>("POST", id + "/complete", {
       uploadId,
       size: stored.size,
