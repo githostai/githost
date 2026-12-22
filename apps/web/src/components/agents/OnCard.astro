@@ -22,7 +22,6 @@ import type { SaidTo } from "../../lib/said-to";
 import { closedThere, linkDown, type AgentSession } from "../../lib/sessions";
 import Button from "../Button.astro";
 import IdentityMark from "../IdentityMark.astro";
-import LostComputer from "./LostComputer.astro";
 import StateLabel from "../StateLabel.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
@@ -124,7 +123,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   ) : (
     <p class="on-none">{short} {gone ? "never said what it was on" : "hasn't said what it's on yet"}.</p>
   )}
-  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.lost !== undefined ? <p class="on-why"><LostComputer {...shown.lost} /></p> : shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
+  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && (showState || (!unfunded && shown.lost === undefined)) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
   {lines.length > 0 && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
       {lines.map((n) => (

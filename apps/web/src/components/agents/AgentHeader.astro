@@ -19,6 +19,7 @@ import { atRest, type AgentState } from "../../lib/account/agent-state";
 import type { HeldShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
+import LostComputer from "./LostComputer.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
@@ -223,6 +224,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           from the session that ended (githost#279, seen on githost.ai). Start it again does the same, beside it. */}
       {endedOnly && <p class="ah-need">{short} isn't running. Write to it and it starts again, going on with its conversation.</p>}
       {heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
+      {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
+      {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} /></p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || atRest(state)) && (
