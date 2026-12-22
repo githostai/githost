@@ -283,6 +283,17 @@ async function noteGone(
   );
 }
 
+/**
+ * Its account's limit for the month kept it from starting: asleep, not failed. Told even where it was asleep
+ * already, since its person's press has their Account saying it's on its way. One that's on its way up, up or
+ * going down says so itself: the limit holds only what more would have started there.
+ */
+async function noteLimited(context: Ctx.Context, now: number): Promise<void> {
+  const { machineState } = context.entity;
+  if (machineState !== null && !isDown(machineState)) return;
+  await tell(context, "Shutdown", context.entity.machineIdleMinutes, now, null);
+}
+
 /** A codespace's stopped with nobody asking. */
 async function noteCrashed(
   context: Ctx.Context,
@@ -343,6 +354,7 @@ export {
   noteAsked,
   noteCrashed,
   noteGone,
+  noteLimited,
   noteQueued,
   noteReport,
   noteStillUp,
