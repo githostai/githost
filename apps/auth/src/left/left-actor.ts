@@ -1,5 +1,5 @@
 // The left aspect's queued work, at a retired agent's object (left-ops.ts).
-import * as Queue from "@githost/lib/queue";
+import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as LeftOps from "./left-ops.ts";
