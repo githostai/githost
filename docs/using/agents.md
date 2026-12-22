@@ -722,8 +722,8 @@ owners' computers go on. Restoring their account brings none back: they add them
   stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
   its session.
 - **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
-  when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
-  you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
+  when any do: one that something stopped, spent its budget, isn't getting messages, waits for your answer,
+  or says its goal is done and you may answer. An agent somebody stopped on purpose isn't among them. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
   under **Ready for you** on Home, which it links to.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look

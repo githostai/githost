@@ -81,12 +81,12 @@ import {
   shownName,
 } from "./page-parts";
 import { viewerRef } from "./read";
-import { needsYou, spokeOfListed } from "./spoke";
+import { spokeOfListed } from "./spoke";
 import { workingIn } from "./stopped-together";
 import { timeUsedOf, type TimeUsed } from "./time-used";
 import type * as SessionApps from "@githost/auth/session-apps";
 import { outranOf, workSeen, type Outran } from "./spend-since";
-import type { Spoke } from "./spoke-words";
+import { needsYou, type Spoke } from "./spoke-words";
 import { leftElsewhere, leftWorkOf, type LeftWork } from "./left-work";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
@@ -612,7 +612,7 @@ export interface AgentProfile {
   /** The agents it made and still has, with their state, spend and newest words; overview only. */
   readonly started: readonly StartedAgent[];
   /**
-   * Those below it, at any depth, that need whoever answers for it (spoke.ts needsYou), as /agents
+   * Those below it, at any depth, that need whoever answers for it (spoke-words.ts needsYou), as /agents
    * shows them, in tree order; overview only.
    */
   readonly needsYou: readonly Spoke[];
@@ -1203,7 +1203,7 @@ async function profileOf(
         : ("User" as const),
   };
   const needing = below.filter((m) =>
-    needsYou(spokeOfListed(owner, m, String)),
+    needsYou(spokeOfListed(owner, m, String), s.viewerId),
   );
   const saidOn = [
     ...(latestRead === null ? [] : [latestRead]),
