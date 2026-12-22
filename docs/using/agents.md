@@ -292,8 +292,8 @@ page. Either way the choice is kept:
   then you're told it couldn't start because the computer was off, with a button to start it again.
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
   here, which it's billed to. There's no computer to keep on.
-- **On your computer, or on githost when it's off or full.** githost decides at each start and doesn't
-  move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
+- **On your computer, or on githost when it's off or full.** githost decides at each start. The
+  agent stays there until its next start, unless [its computer goes offline](#set-up-a-computer-to-run-agents). If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
 - **In your codespaces,** for your own agents, with the Claude signed in there: any of them where agents may work,
