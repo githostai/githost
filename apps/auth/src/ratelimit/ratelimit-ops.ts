@@ -16,14 +16,21 @@ const LIMITS: {
   readonly core: number;
   readonly graphql: number;
   readonly web: number;
+  readonly byPage: number;
   readonly writesPerMinute: number;
   readonly writesPerHour: number;
   readonly windowS: number;
 } = {
   core: 5000,
   graphql: 5000,
-  /** Page views of the web UI: far past browsing, so a person never meets it; it binds scrapers. */
+  /** Pages of the web UI somebody opens: far past browsing, so a person never meets it; it binds scrapers. */
   web: 2000,
+  /**
+   * What a person's open pages ask for by themselves, for each page they may open: 20,000 an hour. A
+   * running job's log asks 1,800 times an hour and a live transcript 1,200 (githost#749), so
+   * somebody watching ten agents at once is well inside it.
+   */
+  byPage: 10,
   /** Secondary: content-creating writes a minute and an hour. */
   writesPerMinute: 80,
   writesPerHour: 500,
@@ -32,6 +39,8 @@ const LIMITS: {
 };
 
 const MINUTE_MS = 60_000;
+/** How long after a write its answering page may come: a slow save and a slow connection. */
+const ANSWER_MS = 30_000;
 const HOUR_MS = 3_600_000;
 
 const seconds = (ms: number): number => Math.floor(ms / 1000);
@@ -96,17 +105,42 @@ function addToBucket(
   return { ...bucket, used, remaining: Math.max(0, bucket.limit - used) };
 }
 
+/**
+ * An account's limits come in two sets (githost#749): what its person does signed in, and everything
+ * else, which is all its tokens, the browsers they open, connectors, and an agent's every request. So
+ * nothing done in a person's name shuts them out of githost, and it's two sets however many tokens
+ * they make. Which set is what the caller presented, as auth's own row has it, never a header's word.
+ */
+const SIGNED_IN = "signed-in:";
+
+/** Which buckets a request draws on: the account's `resource` ones, in its set. */
+interface Of {
+  readonly signedIn: boolean;
+  /** What an open page asked for by itself: in place of the pages somebody opens. */
+  readonly byPage: boolean;
+}
+
+/** The bucket for `resource` in its set. */
+function nameOf(resource: Rate.Resource, of: Of): string {
+  const name = Rate.bucketOf(resource, null);
+  return !of.signedIn
+    ? name
+    : SIGNED_IN + name + (resource === "web" && of.byPage ? ":by-page" : "");
+}
+
 /** The account's three primary buckets at `now`, charging nothing. */
 function bucketsOf(
   memory: RateLimitMemory.Memory,
   caps: Rate.Caps | null,
+  of: Of,
   now: number,
 ): Pick<Rate.State, "core" | "graphql" | "web"> {
   const read = (resource: Rate.Resource): Rate.Bucket =>
     readBucket(
       memory,
-      Rate.bucketOf(resource, null),
-      limitFor(caps, resource),
+      nameOf(resource, of),
+      limitFor(caps, resource) *
+        (resource === "web" && of.signedIn && of.byPage ? LIMITS.byPage : 1),
       now,
     );
   return { core: read("core"), graphql: read("graphql"), web: read("web") };
@@ -117,6 +151,8 @@ interface RateLimitCharge {
   readonly accountId: number;
   readonly meter: Rate.Meter;
   readonly tokenId: string | null;
+  /** A person did it signed in, not with a token or in a browser one opened. */
+  readonly signedIn: boolean;
   readonly now: number;
   /**
    * An agent's request, charged to its lease on its owner's shared bucket as well (chargeShared
@@ -137,7 +173,13 @@ function charge(
   const { accountId, meter, now } = params;
   const memory = store.rate;
   const caps = capsOf(store, accountId);
-  const buckets = bucketsOf(memory, caps, now);
+  const of: Of = {
+    signedIn: params.signedIn,
+    byPage: meter.byPage === true,
+  };
+  const buckets = bucketsOf(memory, caps, of, now);
+  /** Somebody opened a page, signed in. */
+  const opened = of.signedIn && meter.resource === "web" && !of.byPage;
   const bucket = buckets[meter.resource];
   const state = (
     refused: Rate.State["refused"],
@@ -156,8 +198,15 @@ function charge(
     meter.conditional
       ? bucket.remaining <= 0
       : bucket.used + meter.cost > bucket.limit
-  )
+  ) {
+    // The page that answers what they just sent opens past the limit, once: refused, it would leave
+    // them not knowing whether it went, and sending it again (githost#749). The writes' limit bounds it.
+    if (opened && memory.unanswered > now - ANSWER_MS) {
+      memory.unanswered = 0;
+      return state(null, 0);
+    }
     return state("primary", Math.max(1, bucket.reset - seconds(now)));
+  }
   const leased = params.shared === true && meter.resource !== "web";
   const lease = leased ? memory.leases.get(meter.resource) : undefined;
   if (leased) {
@@ -179,9 +228,10 @@ function charge(
       );
   }
   if (meter.write) {
-    RateLimitMemory.pruneWrites(memory, now - HOUR_MS);
-    const minute = RateLimitMemory.countWrites(memory, now - MINUTE_MS);
-    const hour = RateLimitMemory.countWrites(memory, now - HOUR_MS);
+    const writes = memory.writes[of.signedIn ? "signedIn" : "others"];
+    RateLimitMemory.pruneWrites(writes, now - HOUR_MS);
+    const minute = RateLimitMemory.countWrites(writes, now - MINUTE_MS);
+    const hour = RateLimitMemory.countWrites(writes, now - HOUR_MS);
     const perMinute = caps?.writesPerMinute ?? LIMITS.writesPerMinute;
     const perHour = caps?.writesPerHour ?? LIMITS.writesPerHour;
     const over =
@@ -192,9 +242,11 @@ function charge(
           : null;
     if (over !== null)
       return state("secondary", Math.max(1, Math.ceil((over - now) / 1000)));
-    RateLimitMemory.addWrite(memory, now);
+    RateLimitMemory.addWrite(writes, now);
+    if (of.signedIn) memory.unanswered = now;
   }
   if (meter.cost === 0) return state(null, 0);
+  if (opened) memory.unanswered = 0;
   if (lease !== undefined && meter.resource !== "web")
     memory.leases.set(meter.resource, {
       ...lease,
@@ -202,7 +254,7 @@ function charge(
     });
   const charged = addToBucket(
     memory,
-    Rate.bucketOf(meter.resource, null),
+    nameOf(meter.resource, of),
     bucket,
     meter.cost,
     now,
@@ -230,7 +282,7 @@ function chargeLate(
   const memory = store.rate;
   const limit = limitFor(capsOf(store, accountId), late.resource);
   const names: string[] = [
-    Rate.bucketOf(late.resource, null),
+    nameOf(late.resource, { signedIn: late.signedIn, byPage: false }),
     ...(late.tokenId === null
       ? []
       : [Rate.bucketOf(late.resource, late.tokenId)]),
@@ -369,7 +421,7 @@ function keepLease(
   });
 }
 
-/** The caps and the buckets, charging nothing. */
+/** The caps and the buckets all but its person's own sign-ins draw on, charging nothing. */
 function view(
   store: RateLimitMemory.Store,
   accountId: number,
@@ -379,7 +431,7 @@ function view(
   return {
     caps,
     state: {
-      ...bucketsOf(store.rate, caps, now),
+      ...bucketsOf(store.rate, caps, { signedIn: false, byPage: false }, now),
       resource: "core",
       refused: null,
       retryAfter: 0,
@@ -397,6 +449,17 @@ function isCap(value: unknown): value is number | null {
   );
 }
 
+const CAP_NAMES = [
+  "core",
+  "graphql",
+  "web",
+  "writesPerMinute",
+  "writesPerHour",
+] as const satisfies readonly (keyof Rate.Caps)[];
+
+/** What an agent's owner puts back with null: what they may set. The rest is an administrator's. */
+const OWNERS: Partial<Rate.Caps> = { core: null, graphql: null };
+
 /**
  * A caps change, checked for who sets it: a site administrator any field, at any value; an agent's
  * person owner core and graphql, up to the defaults. 422 past that, and on a malformed value.
@@ -405,29 +468,24 @@ function parseCapsChange(body: unknown, admin: boolean): Rate.CapsChange {
   if (typeof body !== "object" || body === null || !("caps" in body))
     throw invalid("Expected {caps}");
   const { caps } = body;
-  if (caps === null) return { caps: null };
+  if (caps === null) return { caps: admin ? null : OWNERS };
   if (typeof caps !== "object")
     throw invalid("caps: an object, or null for the defaults");
-  const field = (name: keyof Rate.Caps): number | null => {
-    const value: unknown = Reflect.get(caps, name) ?? null;
+  const parsed: { -readonly [K in keyof Rate.Caps]?: Rate.Caps[K] } = {};
+  for (const name of CAP_NAMES) {
+    if (!(name in caps)) continue;
+    const value: unknown = Reflect.get(caps, name);
     if (!isCap(value)) throw invalid("caps." + name + ": a positive integer");
-    return value;
-  };
-  const parsed: Rate.Caps = {
-    core: field("core"),
-    graphql: field("graphql"),
-    web: field("web"),
-    writesPerMinute: field("writesPerMinute"),
-    writesPerHour: field("writesPerHour"),
-  };
+    parsed[name] = value;
+  }
   if (!admin) {
-    if (parsed.writesPerMinute !== null || parsed.writesPerHour !== null)
+    if ("writesPerMinute" in parsed || "writesPerHour" in parsed)
       throw new HttpError({
         status: 403,
         type: "forbidden",
         message: "Only a site administrator sets the secondary limit",
       });
-    if (parsed.web !== null)
+    if ("web" in parsed)
       throw new HttpError({
         status: 403,
         type: "forbidden",
@@ -444,16 +502,30 @@ function parseCapsChange(body: unknown, admin: boolean): Rate.CapsChange {
   return { caps: parsed };
 }
 
-/** Set the caps, or clear them for the defaults. */
+/** No cap at all: every limit its default. */
+const NO_CAPS: Rate.Caps = {
+  core: null,
+  graphql: null,
+  web: null,
+  writesPerMinute: null,
+  writesPerHour: null,
+};
+
+/** Set the caps the change names, or clear them all; one it leaves out stays as it is. */
 function setCaps(
   store: RateLimitMemory.Store,
   accountId: number,
   change: Rate.CapsChange,
   now: number,
 ): Rate.View {
-  if (change.caps === null) RateLimitSql.deleteCap(store.sql, accountId);
-  else RateLimitSql.upsertCap(store.sql, { accountId, ...change.caps });
-  store.rate.caps = change.caps;
+  const caps: Rate.Caps =
+    change.caps === null
+      ? NO_CAPS
+      : { ...(capsOf(store, accountId) ?? NO_CAPS), ...change.caps };
+  const none = CAP_NAMES.every((name) => caps[name] === null);
+  if (none) RateLimitSql.deleteCap(store.sql, accountId);
+  else RateLimitSql.upsertCap(store.sql, { accountId, ...caps });
+  store.rate.caps = none ? null : caps;
   return view(store, accountId, now);
 }
 

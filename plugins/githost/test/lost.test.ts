@@ -329,6 +329,7 @@ void test("a line given again says so, and to check what was done", () => {
     tier: "ready_for_you",
     said: [],
     at: undefined,
+    writtenAt: undefined,
     endedFirst: undefined,
     givenBefore: now - 5 * MINUTE,
   };

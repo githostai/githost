@@ -50,6 +50,8 @@ the best 100 pages, best match first, each with the lines that match. Words matc
 doesn't find "deploying", but `deploy*` finds both. `"exact phrases"`, `NOT` and `OR` work, `in:title` or
 `in:body` looks in one of them, and `user:` or `org:` keeps to one owner's wikis. A page that was just saved is
 found a few seconds later. One you can't read is never counted or mentioned.
+Only a page's first 64,000 characters are searched here. The wiki's own search reads the whole page, unless it's over 256 KiB, when
+only its title is searched.
 
 ## From the API
 

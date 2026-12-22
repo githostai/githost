@@ -224,8 +224,9 @@ const filesOf = (...patterns: string[]): string[] =>
     return found.sort();
   });
 const SUITES: Suite[] = [
-  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), the bin cache's, and the
-  // upgrade test's (its own run needs the commit an instance is on: docs/contributing/storage.md).
+  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), the bin cache's, the
+  // upgrade test's (its own run needs the commit an instance is on: docs/contributing/storage.md), and those of the
+  // release's scripts and the watch's. The selfhost suite runs the other scripts'.
   {
     name: "paths",
     cmd: [
@@ -236,6 +237,8 @@ const SUITES: Suite[] = [
         "tests/paths/*.test.ts",
         "tests/build/*.test.ts",
         "tests/upgrade/*.test.ts",
+        "scripts/release/*.test.ts",
+        "scripts/watch/*.test.ts",
       ),
     ],
     build: false,

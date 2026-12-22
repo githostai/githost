@@ -1,4 +1,5 @@
-// The webhooks aspect's types: a repository's webhooks and the log of their deliveries. Tables:
+// The webhooks aspect's types: the webhooks an object keeps (a repository its own, an organization's Tenant
+// those that hear all its repositories: webhooks-keep.ts) and the log of their deliveries. Tables:
 // webhooks (the secret sealed under DATA_KEYS, never returned), webhook_deliveries. A delivery's
 // body is GitHub's wire format, built by @githost/github-shapes in the Domain when the delivery is
 // prepared; the githost-hook-deliveries consumer (webhooks-queue.ts) sends it and reports back.
@@ -8,7 +9,7 @@ import { KEEP_DELIVERIES } from "./webhooks-routes.ts";
 /** GitHub's event names a webhook subscribes to, kept open: `*` is every event. */
 type WebhookEventName = string;
 
-/** GitHub's limit: 20 webhooks per repository. */
+/** GitHub's limit: 20 webhooks per repository, and as many for an organization. */
 const MAX_HOOKS = 20;
 /** Pings and redeliveries one hook takes an hour: enough to test a receiver, too few to send at will. */
 const ASKS_PER_HOUR = 10;
@@ -43,7 +44,7 @@ interface WebhookLastResponse {
   readonly message: string | null;
 }
 
-interface WebhookRef extends Repo.Ref {
+interface WebhookRef {
   readonly webhookId: number;
 }
 
@@ -79,12 +80,14 @@ interface DeliveryHalf {
   readonly cut: number | null;
 }
 
-interface DeliveryRef extends Repo.Ref {
+interface DeliveryRef {
   readonly deliveryId: number;
 }
 
 /** A delivery in a hook's log, as a list shows it. */
 interface DeliverySummary extends DeliveryRef {
+  /** In an organization's log, the repository it tells of (null for a ping); in a repository's own, null. */
+  readonly repoId: number | null;
   readonly guid: string;
   readonly webhookId: number;
   readonly event: WebhookEventName;
@@ -112,8 +115,24 @@ interface DeliveryVal extends DeliverySummary {
  * A githost-hook-deliveries message: one delivery to send, whether of an event, a ping or a
  * redelivery. The body is built when it's prepared, so a message stays small.
  */
-interface DeliveryMessage {
+type DeliveryMessage = RepoDelivery | OrgDelivery;
+
+/** A repository's own hook's. */
+interface RepoDelivery extends DeliveryPart {
   readonly repoId: number;
+  readonly tenantId?: undefined;
+}
+
+/** A hook of an organization's (its Tenant keeps it, and signs and records), of one repository's event. */
+interface OrgDelivery extends DeliveryPart {
+  readonly tenantId: number;
+  /** Null for a ping. */
+  readonly repoId: number | null;
+  /** The repository builds the body from its event; false: the Tenant has it (a ping, or one kept whole). */
+  readonly build: boolean;
+}
+
+interface DeliveryPart {
   readonly webhookId: number;
   /** GitHub's event and action: `push`, `issues` `opened`, `ping`. */
   readonly event: WebhookEventName;
@@ -165,6 +184,9 @@ export type {
   DeliverySummary,
   DeliveryVal,
   DeliveryMessage,
+  DeliveryPart,
+  RepoDelivery,
+  OrgDelivery,
   PreparedDelivery,
   DeliveryResult,
 };

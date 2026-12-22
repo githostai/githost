@@ -1,0 +1,26 @@
+---
+/** Adding a webhook, or changing `hook` (githost#722, githost#604): what the page says over the form. */
+import type * as Webhooks from "@githost/repo/webhooks";
+import BackLink from "../BackLink.astro";
+import PageHeader from "../PageHeader.astro";
+import HookForm from "./HookForm.astro";
+import type { HookProblems, HookTyped } from "../../lib/hooks-form";
+import type { HooksOf } from "../../lib/repo/webhooks";
+import { hookTarget } from "../../lib/repo/webhooks-words";
+
+interface Props { of: HooksOf; hook?: Webhooks.Val | undefined; typed: HookTyped; problems: HookProblems }
+const { of, hook, typed, problems } = Astro.props;
+const page = hook === undefined ? of.list : `${of.list}/${String(hook.webhookId)}`;
+---
+{hook === undefined ? (
+  <>
+    <PageHeader title="Add webhook" description={of.org ? `githost sends a POST to this address, with the details, for each event you choose in every repository ${of.name} owns, private ones included.` : `githost sends a POST to this address, with the details, for each event you choose in ${of.name}, as GitHub does.`} />
+    <HookForm action={`${of.list}/new`} typed={typed} problems={problems} hasSecret={false} changing={false} submit="Add webhook" cancel={page} />
+  </>
+) : (
+  <>
+    <BackLink href={page} to={hookTarget(hook.config.url)} />
+    <PageHeader title="Change webhook" description={`Where githost sends ${of.name}'s events, and which.`} />
+    <HookForm action={`${page}/edit`} typed={typed} problems={problems} hasSecret={hook.config.hasSecret} changing={true} submit="Save changes" cancel={page} />
+  </>
+)}

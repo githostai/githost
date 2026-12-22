@@ -383,14 +383,21 @@ async function requireSelfOwnerOrAdmin(
 }
 
 /**
- * Who makes, widens or rotates this account's tokens: as requireSelfOwnerOrAdmin, a site
- * administrator as themselves (isSiteAdmin): 403 otherwise.
+ * Who makes, widens or rotates this account's tokens: 403 otherwise. A person's, only the person; an
+ * agent's, itself, its person owner or an owner of its organization. A token opens what its account may, so
+ * administering the site gives nobody one. An administrator still ends them (requireSelfOwnerOrAdmin).
  */
 async function requireTokenMaker(access: Account.ContextAccess): Promise<void> {
   if (isSelf(access) || isPersonOwner(access)) return;
   if (await isOrgOwner(access)) return;
-  if (await isSiteAdmin(access)) return;
-  throw FORBIDDEN();
+  throw new HttpError({
+    status: 403,
+    type: "forbidden",
+    message:
+      access.context.entity.type === "User"
+        ? "A person's tokens are made only by that person"
+        : "An agent's tokens are made only by its person, an owner of its organization or the agent itself",
+  });
 }
 
 /** Whether the caller reads the whole profile: itself, its person owner or an administrator (1). */
