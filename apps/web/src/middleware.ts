@@ -53,6 +53,7 @@ import { ZONE_COOKIE, onlyZoneCookie, runInZone, zoneOf } from "./lib/zone";
 import {
   RENDER_HEADER,
   STRANGER_PROFILE_TTL_S,
+  isKept,
   beaconSays,
   keptControl,
   pagesEntrypoint,
@@ -233,17 +234,26 @@ export const onRequest = defineMiddleware((ctx, next) => {
     zone: zoneOf(ctx.cookies.get(ZONE_COOKIE)?.value, guessedZone(ctx.request)),
   };
   return runInZone(slot, async () =>
-    nothingFound(await keepingWords(ctx, next, slot), ctx.locals.me === null),
+    nothingFound(
+      await keepingWords(ctx, next, slot),
+      ctx.locals.me === null,
+      ctx.locals.unsaid === true,
+    ),
   );
 });
 
 /**
  * A 404 says that alone, for whatever reason it's one: not which calls were made to answer it. Nor does a
- * signed-out reader's redirect, which comes from the same place (lib/stranger-pages.ts).
+ * signed-out reader's redirect, or anything else a repository answers them that isn't a page kept for everyone
+ * (`unsaid`), which come from the same place (lib/stranger-pages.ts).
  */
-function nothingFound(res: Response, signedOut: boolean): Response {
+function nothingFound(
+  res: Response,
+  signedOut: boolean,
+  unsaid: boolean,
+): Response {
   const sent = signedOut && res.status >= 300 && res.status < 400;
-  if (res.status !== 404 && !sent) return res;
+  if (res.status !== 404 && !sent && !unsaid) return res;
   const out = new Response(res.body, res);
   for (const name of [...out.headers.keys()])
     if (name === "server-timing" || name.startsWith("x-githost-"))
@@ -618,14 +628,15 @@ const handle = async (
       ctx.locals.retryPath = path + ctx.url.search;
       return status("/429");
     }
-    // Charged; a repository's page from the cache-enabled entrypoint: its 404 or redirect as it comes,
-    // anything else once repo's beacon says public (two calls, asked together, no Durable Object on a
+    // Charged; a repository's page from the cache-enabled entrypoint: one that isn't kept as it comes,
+    // any other once repo's beacon says public (two calls, asked together, no Durable Object on a
     // hit). No answer, or neither: rendered here.
     if (cacheable && repoPage) {
       const env = await boundEnv();
       const pages = pagesEntrypoint(
         (await import("cloudflare:workers")).exports,
       );
+      ctx.locals.unsaid = pages !== null;
       const forwarded =
         pages === null
           ? null
@@ -648,6 +659,7 @@ const handle = async (
               spend: (what) => budget.spend(what),
             });
       if (forwarded !== null) {
+        ctx.locals.unsaid = !isKept(forwarded);
         // Signed here, never in the kept copy (signImages); the browser keeps nothing.
         const out = await signImages(new Response(forwarded.body, forwarded), {
           origin: ctx.url.origin,

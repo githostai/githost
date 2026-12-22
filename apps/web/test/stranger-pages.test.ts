@@ -100,7 +100,7 @@ void describe("strangers' pages", () => {
     deepStrictEqual(p.spent, []);
   });
 
-  void it("passes a 404 or a redirect on as soon as it's there, whatever the beacon says", async () => {
+  void it("passes an answer that isn't kept on as soon as it's there, whatever the beacon says", async () => {
     const never = Promise.withResolvers<boolean>().promise;
     const none = (): Promise<Response> =>
       Promise.resolve(new Response("nothing here", { status: 404 }));
@@ -115,12 +115,20 @@ void describe("strangers' pages", () => {
         pages: none,
       });
       deepStrictEqual([res?.status, await res?.text()], [404, "nothing here"]);
-      const sent = await viaPages("/acme/x", AT, {
-        ...ports(false),
-        beacon: () => beacon,
-        pages: () => Promise.resolve(new Response(null, { status: 303 })),
-      });
-      strictEqual(sent?.status, 303);
+      for (const status of [200, 303, 401, 405]) {
+        const sent = await viaPages("/acme/x", AT, {
+          ...ports(false),
+          beacon: () => beacon,
+          pages: () =>
+            Promise.resolve(
+              new Response(null, {
+                status,
+                headers: { "cache-control": "private, no-store" },
+              }),
+            ),
+        });
+        strictEqual(sent?.status, status);
+      }
     }
   });
 
@@ -145,6 +153,22 @@ void describe("strangers' pages", () => {
       await viaPages("/acme/x", AT, { ...ports(new Error("down")), ...making }),
       null,
     );
+  });
+
+  void it("holds a page that may be a kept copy, and one that failed, until the beacon answers", async () => {
+    const kept = { headers: { "cache-control": "public, max-age=5" } };
+    for (const res of [
+      new Response("page", kept),
+      new Response("page"),
+      new Response("broken", { status: 500 }),
+    ])
+      strictEqual(
+        await viaPages("/acme/x", AT, {
+          ...ports(false),
+          pages: () => Promise.resolve(res),
+        }),
+        null,
+      );
   });
 
   void it("fails with the page only when it was to be shown", async () => {

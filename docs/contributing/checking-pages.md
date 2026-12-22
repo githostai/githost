@@ -98,7 +98,8 @@ change is ready.
   that ends. Waiting for it once measured over ten seconds for pages that loaded in under one. Wait for `load`.
 - **Read the server's own numbers.** `Server-Timing` names the calls a page waited on, and `x-githost-web-subrequests` says
   how many it made. A public repository's page read signed out has two sets: `here-` entries are what this reader waited
-  for, and the rest are the render's own, which may have been kept from an earlier reader's.
+  for, and the rest are the render's own, which may have been kept from an earlier reader's. Signed out, an answer in a
+  repository that isn't kept has neither, such as a 404, a redirect or a commit still being read.
 - **Time a slow page again, alone,** before reporting it. On a busy machine it's often the moment and not the page.
 
 ## Taking pictures of your own

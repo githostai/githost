@@ -51,10 +51,10 @@ export function repositoryOf(
 
 /**
  * A stranger's page of a repository, from `Pages`: the beacon (one call) and the page (one), asked
- * together, since both wait for a repository nobody has opened for a while to wake (githost#796). A
- * repository's 404 comes from the same place as its page, as soon as it's there, and so does a redirect:
- * they're never kept, and all anyone signed out would get. Any other page is passed on only once the
- * beacon says public.
+ * together, since both wait for a repository nobody has opened for a while to wake (githost#796). An
+ * answer that isn't kept (`isKept`), such as a 404 or a redirect, is passed on as soon as it's there: it
+ * was made for this request, and is all anyone signed out would get. A page that may be a kept copy is
+ * passed on only once the beacon says public.
  *
  * Null when the beacon says it isn't public and the page is something else, or when the beacon has no
  * answer: what `Pages` made is dropped, and the caller renders here, uncached, where the page's own read
@@ -72,10 +72,7 @@ export async function viaPages(
   ports.spend("pages");
   const page = ports.pages(url);
   const fresh = page.then(
-    (res) =>
-      res.status === 404 || (res.status >= 300 && res.status < 400)
-        ? res
-        : null,
+    (res) => (res.status < 500 && !isKept(res) ? res : null),
     () => null,
   );
   const shown = said.then((is) => {
@@ -115,6 +112,14 @@ export function keptControl(res: Response): string {
     (res.headers.get("content-type") ?? "").startsWith("text/html")
     ? `public, max-age=${String(STRANGER_TTL_S)}`
     : "private, no-store";
+}
+
+/** Whether an answer from `Pages` may be a kept copy: a 200 that doesn't say no-store (keptControl). */
+export function isKept(res: Response): boolean {
+  return (
+    res.status === 200 &&
+    !(res.headers.get("cache-control") ?? "").includes("no-store")
+  );
 }
 
 /** A fetch as the cached entrypoint answers it. */
