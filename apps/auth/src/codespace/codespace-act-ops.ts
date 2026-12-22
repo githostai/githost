@@ -173,9 +173,14 @@ function lock(
   context: Account.Context,
   tokenIds: readonly string[],
   now: number,
+  own: readonly string[] = [],
 ): void {
   const { sql, entity } = context;
-  locked(context, CodespaceSql.lock(sql, entity.accountId, tokenIds, now), now);
+  locked(
+    context,
+    CodespaceSql.lock(sql, entity.accountId, tokenIds, now, own),
+    now,
+  );
 }
 
 /** Its person signs out everywhere: every codespace of theirs is locked (`lock`). In the sign-out's own act. */

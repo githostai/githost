@@ -186,18 +186,28 @@ const HEADS = "refs/heads/";
 
 /**
  * The Tenant's role, and for a job the standing of the agent that set its run going, each asked once per
- * request however many refs can() checks.
+ * request however many refs can() checks. Each by what it asks: a push through a pull request asks
+ * about its author too (can.ts throughPull).
  */
 function roleOnce(access: Repo.ContextAccess): Repo.ContextAccess {
   const ports = access.context.ports;
-  let asked: ReturnType<typeof ports.tenant.role> | undefined;
-  // One caller's, so always the same agent's.
-  let standing: ReturnType<typeof ports.tenant.standing> | undefined;
+  const roles = new Map<string, ReturnType<typeof ports.tenant.role>>();
+  const standings = new Map<string, ReturnType<typeof ports.tenant.standing>>();
+  const once = <T>(held: Map<string, T>, key: string, ask: () => T): T => {
+    const had = held.get(key) ?? ask();
+    held.set(key, had);
+    return had;
+  };
   const tenant: typeof ports.tenant = {
     ...ports.tenant,
-    role: (tenantId, q) => (asked ??= ports.tenant.role(tenantId, q)),
+    role: (tenantId, q) =>
+      once(roles, JSON.stringify([tenantId, q]), () =>
+        ports.tenant.role(tenantId, q),
+      ),
     standing: (homeId, accountId) =>
-      (standing ??= ports.tenant.standing(homeId, accountId)),
+      once(standings, JSON.stringify([homeId, accountId]), () =>
+        ports.tenant.standing(homeId, accountId),
+      ),
   };
   return {
     ...access,
@@ -210,9 +220,11 @@ async function refCheck(
   access: Repo.ContextAccess,
   c: Command,
   rules: readonly Protection.Summary[],
+  /** One of a fork's, for someone with no write there (CanParams.maintainers). */
+  maintainers: boolean,
 ): Promise<
   | { error: string; code?: RefusalCode | undefined }
-  | { bypass: boolean; bypasser: boolean }
+  | { bypass: boolean; bypasser: boolean; act: Acts.Def }
 > {
   try {
     const answer = await can(access, "contents:write", {
@@ -220,8 +232,13 @@ async function refCheck(
       delete: c.new === ZERO_OID,
       create: c.old === ZERO_OID,
       rules,
+      maintainers,
     });
-    return { bypass: answer.bypass !== null, bypasser: answer.bypasser };
+    return {
+      bypass: answer.bypass !== null,
+      bypasser: answer.bypasser,
+      act: answer.act,
+    };
   } catch (error) {
     if (error instanceof HttpError && error.status < 500)
       return { error: error.message, code: error.code };
@@ -375,6 +392,10 @@ function tokensWords(
 const TOKENS_UNSENT =
   "githost: this push holds a githost token, which couldn't be sent to be revoked just now, so none of the push was kept. Push again.";
 
+/** Why someone who may only push to a pull request's branch in a fork can't push several refs at once. */
+const ONE_BRANCH =
+  "you can't write to this fork: a pull request's author may let you push to its branch, one push for each";
+
 /** What opening a receive answers: as git's push is told, but a plan's refusal as the Tenant gave it. */
 type ReceiveOpened =
   | ReceiveStarted
@@ -404,8 +425,14 @@ async function openReceive(
   let admin;
   let act;
   let choosesDefault;
+  let maintainers;
   try {
-    const answer = await can(once, "contents:write", { namesRefs: true });
+    const answer = await can(once, "contents:write", {
+      namesRefs: true,
+      // Pointing a ref at an object stored already asks for more than a push of a branch does.
+      maintainers: !stored,
+    });
+    maintainers = answer.through !== null;
     paths = answer.paths;
     admin = answer.role === "admin";
     act = answer.act;
@@ -434,6 +461,9 @@ async function openReceive(
         TOO_MANY_UPDATES,
       ),
     };
+  // Whether a pull request lets them is asked for each branch, and there's one to push to.
+  if (maintainers && req.commands.length > 1)
+    return { report: refusedAll(req.commands, [], ONE_BRANCH) };
   // Each refs/for ref opens or updates a pull request in commit's one transaction: past the
   // bound, the whole push is refused before any is checked.
   if (
@@ -462,11 +492,13 @@ async function openReceive(
             ? { error: BAD_PROPOSAL }
             : c.ref.startsWith(FOR) && c.new === ZERO_OID
               ? { error: NOTHING_TO_DELETE }
-              : await refCheck(once, c, rules);
+              : await refCheck(once, c, rules, maintainers);
     seen.add(c.ref);
     if ("error" in checked) refused.push({ ref: c.ref, ...checked });
     else {
       allowed.push({ ref: c.ref, old: c.old, new: c.new });
+      // The branch's own: it says which pull request let them.
+      if (maintainers) act = checked.act;
       if (checked.bypass) bypass.push(c.ref);
       if (checked.bypasser) bypassers.push(c.ref);
     }
