@@ -158,7 +158,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/tree.json.ts": 4, // a folder for a starting codespace's files: the code read (1), with the shell's 2 and its claim
   "[owner]/[repo]/branches.json.ts": 4, // the branch picker's search: the code read (1), with the shell's 2 and its claim
   "[owner]/[repo]/similar.ts": 5, // the shell's 2, the repository (2), the similar issues
-  "[owner]/[repo]/settings/actions.astro": 9, // the branches page's calls, plus the secrets' names, a page of variables and the computers offered, and the variable being changed or a write
+  "[owner]/[repo]/settings/actions.astro": 10, // the branches page's calls, plus the secrets' names, a page of variables, whether its workflows are shared (#578) and the computers offered, and the variable being changed or a write
   "[owner]/[repo]/settings/branches/index.astro": 5,
   "[owner]/[repo]/settings/branches/[...pattern].astro": 9, // the branches page's calls, plus the rule (GET …/protection) and the default branch's latest check runs (job names): two fixed calls (collab-lead's design); a save, its one PUT of the rule
   "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
