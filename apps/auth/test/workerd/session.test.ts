@@ -6853,7 +6853,7 @@ describe("a saved key the agent was given (githost#757)", () => {
     expect(await heard()).toEqual([]);
     await given(true);
     expect(await heard()).toEqual([
-      ["delegated", expect.stringContaining("from its next start")],
+      ["delegated", expect.stringContaining("so you should have it now")],
     ]);
     expect(await speakers()).toEqual([null]);
     const id = await started();
@@ -8446,6 +8446,43 @@ describe("the wake check", () => {
       answered: ACCOUNTS.person,
       answeredAt: at + 9,
     });
+  });
+
+  it("goes on waiting for a key it asked for, whatever they write to it meanwhile (githost#757)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const at = Date.now();
+    const what = {
+      on: "key",
+      account: ACCOUNTS.person,
+      repoId: null,
+      thing: "key/a5.3",
+      asks: true,
+    } as const;
+    await inAccount(AGENT, (c) => {
+      const live = SessionSql.selectLive(c.sql, AGENT);
+      if (live === undefined) throw new Error("no session");
+      SessionOps.keepRest(c, live, {
+        as: "waiting",
+        on: ["key"],
+        what: [what],
+        personOnly: true,
+        at,
+        wakeAt: null,
+        lookAt: null,
+      });
+    });
+    await wakeCheck({
+      wrote: [{ by: ACCOUNTS.person, at: at + 5, on: null }],
+    });
+    expect(
+      await inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        return live === undefined ? null : GoalSql.selectRest(c.sql, live);
+      }),
+    ).toMatchObject({ on: ["key"], what: [what] });
   });
 
   it("wakes an asleep session whoever caused what waits, and says who", async () => {
