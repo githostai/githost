@@ -531,8 +531,10 @@ try {
     "their AGENTS.md is as it was",
   );
   strictEqual(
-    ((await rest("GET", `${theirs}/issues?state=all`, token)).body as unknown[])
-      .length,
+    // GitHub's list has pull requests in it too, and the start's is one.
+    (
+      (await rest("GET", `${theirs}/issues?state=all`, token)).body as unknown[]
+    ).filter((i) => get(i, "pull_request") === undefined).length,
     1,
     "one issue there",
   );
