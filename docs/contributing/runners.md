@@ -142,7 +142,7 @@ githostd reports when something changes, with a keepalive every few minutes. The
 - **A session asleep is `waiting`, never failed,** even with its budget spent. Funding it carries it on. So is a running
   one that has been between turns for 45 seconds, as its owner's lists are told.
 - **The model somebody chose and the one that ran are kept apart.** With one value, an inherited model would look chosen. githost keeps no list of models, so a mistyped one is accepted, and the session says so.
-- **Whether a Remote Control link is live is read from what Claude Code prints,** about once a minute, and reported only when it changes. Claude Code prints nothing about some drops, so githost can call a link live when it isn't. The causes are in `packages/lib/src/remote-control.ts`, and a test in `harness.rs` holds githostd's to that list.
+- **Whether a Remote Control link is live is read from what Claude Code prints,** about once a minute, and reported only when it changes. Claude Code prints nothing about some drops, so githost can call a link live when it isn't. The causes are in `packages/lib/src/remote-control.ts`, and a test in `harness.rs` holds githostd's to that list. Down for five minutes, its person hears once, and the line is marked done when the link is back or the session has ended (`tellLink`). A sleep leaves it, so a link that can't come up isn't news again after each wake.
 
 A transcript goes up when a turn ends, and during a turn only while someone has the session's page open. It goes in pieces that end where a line does, because githost reads each line whole: it keeps the conversation in it and nothing else (`packages/lib/src/conversation.ts`), and none of a line that arrives in two pieces.
 
@@ -152,6 +152,13 @@ Claude Code adds, until it's named. Keys, email addresses and the person's home 
 sends the same from a person's own Claude Code window, and `said-cases.json` holds the two to the same answers: change
 one, and change the other with it. `transcript_offset` counts what was sent, and `transcript_base` is where in the file
 that ends.
+
+**A machine that comes back on an older save has less of the conversation than githost.** Sent as usual, nothing after
+that would arrive: githost's copy is already past it. So as githostd starts, before Claude Code writes anything, it notes how
+long each conversation is (`stood`). The first upload asks githost about that much and no more. If githost has more than
+all of it, the machine went back: githost's copy stays as it is, and goes on with a line saying so (`back`), then
+everything written since the start. Only what was there at the start is asked about, so an answer that was lost
+on the way never reads as going back. The line is kept in githostd's record until githost has it, so it goes once.
 
 What an agent hasn't pushed goes up too (`unpushed.rs`): the names of the files and how many lines, when they aren't what
 githost has. githostd looks as a turn ends, every ten minutes in a long one, as a session falls asleep and as it's ended.
