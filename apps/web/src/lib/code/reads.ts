@@ -425,6 +425,8 @@ export function codeReads(d: CodeReadDeps) {
         hl?: 1;
         path?: string;
         w?: boolean;
+        /** Commits only: no file is diffed. */
+        files?: false;
         /** `head` is a branch of this repository (`owner/name`), in the same fork network. */
         headRepo?: string | null;
       },
@@ -440,6 +442,7 @@ export function codeReads(d: CodeReadDeps) {
           perPage: 250,
           hl: q.hl === 1 ? true : undefined,
           path: q.path,
+          files: q.files,
           ignoreWhitespace: q.w === true ? true : undefined,
         }),
         undefined,

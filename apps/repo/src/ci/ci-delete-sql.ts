@@ -80,6 +80,10 @@ function forgetStored(
     "DELETE FROM ci_job_plans WHERE job_id IN (SELECT value FROM json_each(?)) AND phase = 'over'",
     ids,
   );
+  sql.exec(
+    "DELETE FROM ci_reviews WHERE job_id IN (SELECT value FROM json_each(?))",
+    ids,
+  );
 }
 
 export type { JobsAfter, StoredJobRow };

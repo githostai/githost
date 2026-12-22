@@ -1425,8 +1425,7 @@ async function profileOf(
     }),
     machineHeld: list?.held ?? null,
     lost: list?.lost ?? null,
-    neverRan:
-      list !== null && list.sessions.length === 0 && list.prunedBefore === null,
+    neverRan: list !== null && list.sessions.length === 0,
     unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null

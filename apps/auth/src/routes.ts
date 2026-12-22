@@ -2012,9 +2012,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/list",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // The longest page (MAX_LIST_PAGE): each session with its guide and what renewed it, looked for among
+    // those kept and those past (SessionPast).
     summary:
       "A page of the agent's sessions, newest first, each with its usage and the session that renewed it: who may read GET /session.",
-    rows: { read: 10, written: 0 },
+    rows: { read: 700, written: 0 },
   },
   {
     aspect: "session",
@@ -2177,8 +2179,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. One asleep on a computer that has been offline for 15 minutes starts elsewhere instead, where it may. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
     // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
-    // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to let go of
-    // those past them. Knowing which without the walk takes a count or a number kept for each: something
+    // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to move
+    // those past them to SessionPast. Knowing which without the walk takes a count or a number kept for each: something
     // more to keep right, and a row written, which costs what a thousand read do.
     rows: { read: 340, written: 20 },
   },
@@ -2450,9 +2452,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 1,
     // Read from the code, not measured: who reads it (its session, tree, machine row and chain's since:
-    // a few), its Transcript and whole marked, and retention rescheduled, which looks over the agent's
-    // transcripts (at most KEEP_SESSIONS, each with its session).
-    rows: { read: 450, written: 12 },
+    // a few), its Transcript and whole marked, and retention rescheduled.
+    rows: { read: 50, written: 12 },
     summary:
       "Delete a session's transcript for good: a person with a full credential who reads it (the agent's person owner, the person asked about its computer, or a person of its chain whose standing covers the session; either of those while a member: 1). Its reads are 410 after, later appends are refused `deleted`, and its bytes leave R2 at the next retention pass. 204; 404 to anyone else.",
   },

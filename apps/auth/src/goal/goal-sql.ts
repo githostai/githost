@@ -171,7 +171,7 @@ function selectRest(sql: SqlStorage, ref: Session.Ref): Session.Rest | null {
   return text === null || text === undefined ? null : GoalJson.rest(text);
 }
 
-/** The rows of sessions no longer kept (SessionSql.prune), in one statement. */
+/** The rows of sessions moved to the past (SessionSql.prune), in one statement. */
 function forgetRests(
   sql: SqlStorage,
   accountId: number,

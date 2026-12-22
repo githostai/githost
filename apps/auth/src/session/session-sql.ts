@@ -1,8 +1,8 @@
 // The session aspect's DO SQL (migrations/session). At an agent's own object: its
 // sessions, their guides and its SessionState row; at an owner's, nothing: an agent's compact
 // state, usage and budget as told are its listing row (agents-sql.ts, putListing). Every
-// statement reads by a key or an index; the list is a page, and retention lets go PRUNE_SESSIONS
-// sessions a start.
+// statement reads by a key or an index; the list is a page, and a start moves PRUNE_SESSIONS at most
+// to the past (SessionPast).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type {
   ModelChoice,
@@ -42,6 +42,7 @@ import activityWaits0001 from "../../migrations/session-activity-waits/0001-wait
 import activityStarted0002 from "../../migrations/session-activity-waits/0002-started.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
+import past0001 from "../../migrations/session-past/0001-past.sql";
 import * as Ending from "./ending.ts";
 import * as Session from "./session.ts";
 
@@ -151,6 +152,9 @@ const fromMigrations: readonly Migration[] = [
     name: "retired-work",
     sql: retiredWork0001,
   },
+  // Sessions past those kept as rows of Session (githost#765): an aspect of its own,
+  // after everything that makes Session's columns.
+  { aspect: "session-past", version: 1, name: "past", sql: past0001 },
 ];
 
 /**
@@ -200,7 +204,7 @@ const SELECT =
   "FROM Session s LEFT JOIN SessionGuide g ON g.accountId = s.accountId AND g.session = s.id ";
 
 const STATE_COLUMNS =
-  "accountId, heardAt, prunedBefore, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
+  "accountId, heardAt, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
   "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold, machineAsk";
 
 const LIVE = "('starting', 'running', 'asleep')";
@@ -231,16 +235,28 @@ function selectRenewedBy(
   sql: SqlStorage,
   ref: Session.Ref,
 ): Session.RenewedBy | null {
-  return (
-    sql
-      .exec<Session.RenewedBy>(
-        "SELECT id, startedAt, startedBy FROM Session WHERE accountId = ? AND renews = ? " +
-          "ORDER BY startedAt DESC LIMIT 1",
-        ref.accountId,
-        ref.id,
-      )
-      .toArray()[0] ?? null
-  );
+  // `+startedAt`: ordered by the bare column, SQLite walks every session by SessionStarted instead of
+  // finding the one by SessionRenews.
+  const renewer = sql
+    .exec<Session.RenewedBy>(
+      "SELECT id, startedAt, startedBy FROM Session WHERE accountId = ? AND renews = ? " +
+        "ORDER BY +startedAt DESC LIMIT 1",
+      ref.accountId,
+      ref.id,
+    )
+    .toArray()[0];
+  if (renewer !== undefined) return renewer;
+  const past = sql
+    .exec<{ renewedBy: string | null }>(
+      "SELECT renewedBy FROM SessionPast WHERE accountId = ? AND id = ?",
+      ref.accountId,
+      ref.id,
+    )
+    .toArray()[0]?.renewedBy;
+  // Written by putPast alone.
+  return past === undefined || past === null
+    ? null
+    : (JSON.parse(past) as Session.RenewedBy);
 }
 
 /** The agent's live session (starting, running or asleep): at most one. */
@@ -558,6 +574,68 @@ function listSessions(
     .map(Session.fromRow);
 }
 
+/** Each column of a session's row as null: what a record kept before the column was there reads as. */
+const NO_ROW = Object.fromEntries(
+  [...COLUMNS.split(", "), "stopCause"].map((column) => [column, null]),
+);
+
+/** A SessionPast row's record as the session it was. */
+function pastOf(record: string): Session.Val {
+  return Session.fromRow({
+    ...NO_ROW,
+    ...NO_GUIDE,
+    // Written by putPast alone, from a row of Session's.
+    ...(JSON.parse(record) as Session.Row),
+  });
+}
+
+/** The session, kept or past (SessionPast): for reading what it was. A past one never changes. */
+function selectEver(
+  sql: SqlStorage,
+  ref: Session.Ref,
+): Session.Val | undefined {
+  const kept = selectSession(sql, ref);
+  if (kept !== undefined) return kept;
+  const past = sql
+    .exec<{ record: string }>(
+      "SELECT record FROM SessionPast WHERE accountId = ? AND id = ?",
+      ref.accountId,
+      ref.id,
+    )
+    .toArray()[0];
+  return past === undefined ? undefined : pastOf(past.record);
+}
+
+/** listSessions, with the past ones after or among those kept: every session the agent has had. */
+function listEver(
+  sql: SqlStorage,
+  accountId: number,
+  before: number | null,
+  limit: number,
+): Session.Val[] {
+  const kept = listSessions(sql, accountId, before, limit);
+  const past = sql
+    .exec<{ record: string }>(
+      "SELECT record FROM SessionPast WHERE accountId = ? AND startedAt < ? " +
+        "ORDER BY startedAt DESC, id DESC LIMIT ?",
+      accountId,
+      before ?? Number.MAX_SAFE_INTEGER,
+      limit,
+    )
+    .toArray()
+    .map((r) => pastOf(r.record));
+  if (past.length === 0) return kept;
+  return [...kept, ...past]
+    .sort((a, b) =>
+      a.startedAt === b.startedAt
+        ? a.id < b.id
+          ? 1
+          : -1
+        : b.startedAt - a.startedAt,
+    )
+    .slice(0, limit);
+}
+
 /** Record a session, starting, as `def` says; its goal set at its start by its starter. */
 function insertSession(
   sql: SqlStorage,
@@ -846,15 +924,24 @@ const NO_GUIDE = {
  * Undefined for no such session.
  */
 function selectFrom(sql: SqlStorage, ref: Session.Ref): number | undefined {
-  return sql
-    .exec<{ at: number }>(
-      "SELECT min(s.startedAt, coalesce(f.at, s.startedAt)) AS at FROM Session AS s " +
-        "LEFT JOIN SessionFrom AS f ON f.accountId = s.accountId AND f.session = s.id " +
-        "WHERE s.accountId = ? AND s.id = ?",
-      ref.accountId,
-      ref.id,
-    )
-    .toArray()[0]?.at;
+  return (
+    sql
+      .exec<{ at: number }>(
+        "SELECT min(s.startedAt, coalesce(f.at, s.startedAt)) AS at FROM Session AS s " +
+          "LEFT JOIN SessionFrom AS f ON f.accountId = s.accountId AND f.session = s.id " +
+          "WHERE s.accountId = ? AND s.id = ?",
+        ref.accountId,
+        ref.id,
+      )
+      .toArray()[0]?.at ??
+    sql
+      .exec<{ began: number }>(
+        "SELECT began FROM SessionPast WHERE accountId = ? AND id = ?",
+        ref.accountId,
+        ref.id,
+      )
+      .toArray()[0]?.began
+  );
 }
 
 /** The session's conversation holds something from `at`: it began then, unless it's known to be older. */
@@ -872,32 +959,39 @@ function beganBy(sql: SqlStorage, ref: Session.Ref, at: number): void {
 
 /** The session goes on with `earlier`'s conversation, so it began when that one did. */
 function goesOnFrom(sql: SqlStorage, ref: Session.Ref, earlier: string): void {
-  // One no longer kept: how old it was isn't known, so it's taken as older than anything.
+  // One githost has no record of: how old it was isn't known, so it's taken as older than anything.
   const at = selectFrom(sql, { accountId: ref.accountId, id: earlier }) ?? 0;
   beganBy(sql, ref, at);
 }
 
 /**
  * The oldest start of the agent's sessions, but `ref`, of Claude Code's conversation `nativeId`: one
- * resumed on a person's own machine is the same one. Among the sessions kept, at most KEEP_SESSIONS.
+ * resumed on a person's own machine is the same one. Among those kept, at most KEEP_SESSIONS, and those past.
  */
 function selectNativeFrom(
   sql: SqlStorage,
   ref: Session.Ref,
   nativeId: string,
 ): number | undefined {
-  return (
-    sql
-      .exec<{ at: number | null }>(
-        "SELECT min(min(s.startedAt, coalesce(f.at, s.startedAt))) AS at FROM Session AS s " +
-          "LEFT JOIN SessionFrom AS f ON f.accountId = s.accountId AND f.session = s.id " +
-          "WHERE s.accountId = ? AND s.id <> ? AND s.nativeId = ?",
-        ref.accountId,
-        ref.id,
-        nativeId,
-      )
-      .one().at ?? undefined
-  );
+  const kept = sql
+    .exec<{ at: number | null }>(
+      "SELECT min(min(s.startedAt, coalesce(f.at, s.startedAt))) AS at FROM Session AS s " +
+        "LEFT JOIN SessionFrom AS f ON f.accountId = s.accountId AND f.session = s.id " +
+        "WHERE s.accountId = ? AND s.id <> ? AND s.nativeId = ?",
+      ref.accountId,
+      ref.id,
+      nativeId,
+    )
+    .one().at;
+  const past = sql
+    .exec<{ at: number | null }>(
+      "SELECT min(began) AS at FROM SessionPast WHERE accountId = ? AND nativeId = ?",
+      ref.accountId,
+      nativeId,
+    )
+    .one().at;
+  if (kept === null || past === null) return kept ?? past ?? undefined;
+  return Math.min(kept, past);
 }
 
 /**
@@ -1599,12 +1693,6 @@ function forgetTurnMarks(
     .toArray();
 }
 
-/** What retention let go: the sessions' ids, and the newest start among them. */
-interface SessionPruned {
-  readonly ids: readonly string[];
-  readonly before: number | null;
-}
-
 /**
  * A start that never reached its runner goes as if it hadn't been made, its guide with it: whatever
  * moved it meanwhile (a stop), no job of its was ever queued.
@@ -1628,45 +1716,81 @@ function deleteUnstarted(sql: SqlStorage, ref: Session.Ref): void {
 }
 
 /**
- * Keep the newest KEEP_SESSIONS: up to PRUNE_SESSIONS ended ones past them go (with their guides),
- * and the state row says from when (prunedBefore). The caller lets their usage go too.
+ * Keep the newest KEEP_SESSIONS as rows of Session: up to PRUNE_SESSIONS ended ones past them move to
+ * SessionPast, where they stay (githost#765). `askedOf` says whose computer one ran on, which the
+ * machine aspect keeps. The moved ones' ids.
  */
-function pruneSessions(sql: SqlStorage, accountId: number): SessionPruned {
-  const gone = sql
-    .exec<{ id: string; startedAt: number }>(
-      "DELETE FROM Session WHERE accountId = ? AND id IN (SELECT id FROM Session WHERE accountId = ? " +
-        "AND endedAt IS NOT NULL ORDER BY startedAt DESC, id DESC LIMIT ? OFFSET ?) RETURNING id, startedAt",
-      accountId,
+function pruneSessions(
+  sql: SqlStorage,
+  accountId: number,
+  askedOf: (session: string) => number | null,
+): readonly string[] {
+  const going = sql
+    .exec<Session.Row>(
+      SELECT +
+        "WHERE s.accountId = ? AND s.endedAt IS NOT NULL ORDER BY s.startedAt DESC, s.id DESC LIMIT ? OFFSET ?",
       accountId,
       Session.PRUNE_SESSIONS,
       Session.KEEP_SESSIONS,
     )
     .toArray();
-  if (gone.length === 0) return { ids: [], before: null };
-  const ids = gone.map((g) => g.id);
-  sql
-    .exec(
-      "DELETE FROM SessionGuide WHERE accountId = ? AND session IN (SELECT value FROM json_each(?)) " +
-        "RETURNING session",
+  if (going.length === 0) return [];
+  // Each is written before any goes: one may have renewed another.
+  for (const row of going) putPast(sql, row, askedOf(row.id));
+  const ids = going.map((row) => row.id);
+  for (const [table, key] of [
+    ["Session", "id"],
+    ["SessionGuide", "session"],
+    ["SessionFrom", "session"],
+  ] as const)
+    sql.exec(
+      "DELETE FROM " +
+        table +
+        " WHERE accountId = ? AND " +
+        key +
+        " IN (SELECT value FROM json_each(?))",
       accountId,
       JSON.stringify(ids),
-    )
-    .toArray();
+    );
+  return ids;
+}
+
+/** A row of Session's as a past one, while it's still there. */
+function putPast(
+  sql: SqlStorage,
+  row: Session.Row,
+  askedId: number | null,
+): void {
+  const ref = { accountId: row.accountId, id: row.id };
+  const renewedBy = selectRenewedBy(sql, ref);
   sql.exec(
-    "DELETE FROM SessionFrom WHERE accountId = ? AND session IN (SELECT value FROM json_each(?))",
-    accountId,
-    JSON.stringify(ids),
+    "INSERT INTO SessionPast (accountId, id, startedAt, began, askedId, nativeId, renewedBy, record) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    row.accountId,
+    row.id,
+    row.startedAt,
+    selectFrom(sql, ref) ?? row.startedAt,
+    askedId,
+    row.nativeId,
+    renewedBy === null ? null : JSON.stringify(renewedBy),
+    JSON.stringify(row),
   );
-  const before = Math.max(...gone.map((g) => g.startedAt));
-  sql
-    .exec(
-      "UPDATE SessionState SET prunedBefore = MAX(coalesce(prunedBefore, 0), ?) WHERE accountId = ? " +
-        "RETURNING accountId",
-      before,
-      accountId,
-    )
-    .toArray();
-  return { ids, before };
+}
+
+/** Whose computer a past session ran on; undefined where it isn't a past one, or ran on none. */
+function selectPastAsked(
+  sql: SqlStorage,
+  ref: Session.Ref,
+): number | undefined {
+  return (
+    sql
+      .exec<{ askedId: number | null }>(
+        "SELECT askedId FROM SessionPast WHERE accountId = ? AND id = ?",
+        ref.accountId,
+        ref.id,
+      )
+      .toArray()[0]?.askedId ?? undefined
+  );
 }
 
 /** The agent's SessionState row, made on first use: nothing heard, nothing told. */
@@ -1677,7 +1801,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -1952,7 +2076,6 @@ export type {
   SessionGoalSet as GoalSet,
   SessionGuideSet as GuideSet,
   SessionMove as Move,
-  SessionPruned as Pruned,
 };
 export type { SessionPrepare as Prepare };
 
@@ -2145,6 +2268,9 @@ export {
   moveSession as move,
   noteHeard,
   pruneSessions as prune,
+  selectPastAsked,
+  selectEver,
+  listEver,
   forgetTurnMarks,
   raiseTurnMarks,
   selectTurnMarks,
