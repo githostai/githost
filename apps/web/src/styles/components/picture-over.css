@@ -42,3 +42,10 @@ html:has(.pic-over[open]) {
 .pic-over-x:hover {
   background: var(--bg-overlay);
 }
+/* On a phone the picture fills the width, so this is the one way out of it. */
+@media (pointer: coarse) {
+  .pic-over-x {
+    min-width: 2.75rem;
+    height: 2.75rem;
+  }
+}
