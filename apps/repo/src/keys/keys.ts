@@ -513,11 +513,15 @@ interface Asked {
   readonly ask: Ask;
   readonly again: boolean;
   readonly saver: number | null;
+  /** Where its line stands, once anyone was looked for to tell (PUT /asks/:id/told); null before. */
+  readonly line: AskLine | null;
 }
 
 /** What an agent hears of its ask: `reached` is the logins of those told who answer for the agent. */
 interface AskMade extends Omit<Ask, "told"> {
   readonly reached: readonly string[];
+  /** The page a person answers it on. */
+  readonly page: string;
 }
 
 /** PUT /asks/:id/told: who an ask was told, and where its line stands with them. */

@@ -338,7 +338,9 @@ const parseChange = (body: Body): Keys.ChangeBody => ({
 function readDecline(body: Body): Keys.DeclineBody {
   const because = body.because ?? "";
   const said = isStr(because) ? because.trim() : null;
-  return said !== null && said.length <= Keys.MAX_BECAUSE && !/\p{C}/u.test(said)
+  return said !== null &&
+    said.length <= Keys.MAX_BECAUSE &&
+    !/\p{C}/u.test(said)
     ? { because: said === "" ? null : said }
     : invalid(
         "because: why not, on one line of at most " +
@@ -353,13 +355,19 @@ function parseThere(body: Body): Keys.There["notSet"] {
   return Inbound.keyNotSetOf(body.notSet) ?? contract("notSet: why, or null");
 }
 
-const readAsk = (
-  body: Body,
-): Pick<Keys.AskBody, "name" | "where" | "why"> => ({
+const readAsk = (body: Body): Pick<Keys.AskBody, "name" | "where" | "why"> => ({
   name: nameOf(body.name),
   where: whereOf(body.where),
   why: aboutOf(body.why ?? ""),
 });
+
+/** `repoId`: where an agent asking for an account's key was working; its own word, shown only to who may open it. */
+const readWorkRepo = (body: Body): number | null => {
+  const id = body.repoId ?? null;
+  return id === null || (isInt(id) && id > 0)
+    ? id
+    : invalid("repoId: a repository's id, or null");
+};
 
 const parseAsk = (body: Body): Keys.AskBody & Keys.Owner => ({
   ...readAsk(body),
@@ -485,6 +493,7 @@ export {
   readAnswer,
   readAsk,
   readDecline,
+  readWorkRepo,
   parseThere,
   parseMoved,
   parseOwner,

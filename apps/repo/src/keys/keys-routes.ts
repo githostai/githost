@@ -50,8 +50,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/asks/:id(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: One ask: 3 read and 1 written. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 4, written: 2 },
+    // Rows: One ask, moved to those that are over: 12 read and 3 written. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#757)
+    rows: { read: 15, written: 4 },
     summary:
       "Decline an ask: Keys.DeclineBody. 204; the alarm tells the agent and settles the lines of those told.",
   },

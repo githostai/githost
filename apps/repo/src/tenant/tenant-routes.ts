@@ -1578,6 +1578,55 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "account-keys",
+    method: "POST",
+    path: "/account-keys/asks",
+    accepts: [principal, service(["mcp"], "keys")],
+    subrequests: 5,
+    summary:
+      "At an agent's home, by that agent on its own token: ask for a key of its person's, or its organization's, it lacks: {name, where, why, repoId?}. 201 Keys.AskMade, with who heard. The keys object (1), the directory (1), a delivery to at most 2 (2), and who was told kept (1).",
+    rows: { read: 60, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "GET",
+    path: "/account-keys/asks",
+    accepts: [principal],
+    subrequests: 1,
+    summary: "What agents have asked for here, oldest first: Keys.AsksAnswer.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "GET",
+    path: "/account-keys/asks/:id",
+    accepts: [principal],
+    subrequests: 6,
+    summary:
+      "One ask, waiting or over, and the key of its name now with who has it: AccountKeys.AskAnswer. The keys object (1), and what agents homed elsewhere have (at most 5).",
+    // Rows: one key's view, as GET /account-keys/:key.
+    rows: { read: 16_000, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "PUT",
+    path: "/account-keys/asks/:id",
+    accepts: [principal],
+    subrequests: 6,
+    summary:
+      "Give the agent the key it asked for: {value?, where?, until?, sure?}, saved first at `where` when there's none of the name. AccountKeys.View.",
+    rows: { read: 16_000, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "DELETE",
+    path: "/account-keys/asks/:id",
+    accepts: [principal],
+    subrequests: 1,
+    summary: "Say no to an ask: {because?}, which the agent hears. 204.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "account-keys",
     method: "GET",
     path: "/account-keys/:key",
     accepts: [principal],

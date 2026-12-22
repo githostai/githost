@@ -6630,6 +6630,36 @@ async function keyGiven(
     );
 }
 
+/** POST /session/key-declined: the agent's ask for a key was answered with a no: told (1), which wakes it. */
+async function keyDeclined(
+  access: Account.ContextAccess,
+  body: Inbound.KeyDeclinedMessage,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const { ask, name, by, because } = body;
+  await tellKey(
+    access,
+    agent,
+    "You won't be given " +
+      name +
+      ", which you asked for: " +
+      (by ?? "a person") +
+      " said no" +
+      (because === null
+        ? ". Go on without it, or ask again if you can say more of why you need it"
+        : ": “" + because + "”"),
+    true,
+    "declined:" + ask,
+    now,
+  );
+}
+
 /** Up to three by name, and how many more. */
 const listed = (hosts: readonly string[]): string => {
   const named = hosts.slice(0, 3);
@@ -9857,6 +9887,7 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  keyDeclined,
   keyGiven,
   runnerKey,
   runnerBack,

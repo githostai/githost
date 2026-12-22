@@ -309,8 +309,7 @@ class KeysDomain extends DurableObject<Env> {
     await KeysAudit.ensureSending(this.ctx.storage);
     if (this.keysSchema.built())
       await KeysHomes.ensureSending(this.ctx.storage);
-    if (this.keysSchema.built())
-      await AsksTell.ensureSending(this.ctx.storage);
+    if (this.keysSchema.built()) await AsksTell.ensureSending(this.ctx.storage);
   }
 
   private async answer(

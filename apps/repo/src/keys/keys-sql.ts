@@ -72,11 +72,7 @@ function fromKeyRow(row: KeyRow): Keys.Val {
   };
 }
 
-const fromUserRow = ({
-  thereAt,
-  notThere,
-  ...row
-}: UserRow): Keys.UserVal => ({
+const fromUserRow = ({ thereAt, notThere, ...row }: UserRow): Keys.UserVal => ({
   ...row,
   mayPassOn: row.mayPassOn !== 0,
   there:
@@ -1339,12 +1335,25 @@ function selectAskBy(
 ): Keys.Ask | undefined {
   const row = sql
     .exec<AskRow>(
-      "SELECT " + ASK_COLUMNS + " FROM keys_asks WHERE agent_id = ? AND name = ?",
+      "SELECT " +
+        ASK_COLUMNS +
+        " FROM keys_asks WHERE agent_id = ? AND name = ?",
       agentId,
       name,
     )
     .toArray()[0];
   return row === undefined ? undefined : fromAskRow(row);
+}
+
+/** Where an open ask's line stands (setTold). */
+function selectAskLine(sql: SqlStorage, id: number): Keys.AskLine | null {
+  const line = sql
+    .exec<{ readonly line: string | null }>(
+      "SELECT line FROM keys_asks WHERE id = ?",
+      id,
+    )
+    .toArray()[0]?.line;
+  return line == null ? null : (JSON.parse(line) as Keys.AskLine);
 }
 
 function countAsksBy(sql: SqlStorage, agentId: number): number {
@@ -1445,7 +1454,14 @@ function deleteAsks(sql: SqlStorage): void {
   sql.exec("DELETE FROM keys_asks_over RETURNING id").toArray();
 }
 
-export type { AskEnded, HomeWord, LastSent, MirrorRow, UsedCursor, WorkflowsRow };
+export type {
+  AskEnded,
+  HomeWord,
+  LastSent,
+  MirrorRow,
+  UsedCursor,
+  WorkflowsRow,
+};
 export {
   ackHomesOut,
   deleteRepo,
@@ -1468,6 +1484,7 @@ export {
   anyUntold,
   askTold,
   endAsk,
+  selectAskLine,
   selectAskOver,
   selectUntold,
   setThere,

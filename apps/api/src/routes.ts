@@ -4551,6 +4551,51 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/accounts/:login/keys/asks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "What agents have asked this person or organization for, oldest first: {asks: [{id, agentId, ownerId, name, place, why, askedAt, workRepoId}]}: the account (1), its Tenant (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/accounts/:login/keys/asks/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "One ask, waiting or over: {ask, over: {at, by, given, because} (null while it waits), key: the key of that name now, with who has it, or null}: the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/accounts/:login/keys/asks/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Give an agent the key it asked for: {value, where, until?, sure?} saves it at the where you send and gives it in one write; with no value, the key of that name saved already is given. The key: the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/accounts/:login/keys/asks/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Say no to an ask: {because?}, one line the agent hears. 204: the account (1), its Tenant (1).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/keys/asks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "An agent, on its own token, asks whoever it belongs to for a key it lacks, to have wherever it works: {name, where: {hosts, headers, calls?}, why, repository? (owner/name: where it's working)}. 201 the ask, with `reached`: the logins of the people told. 409 has-it, 422 asks-full: the repository (1), its home (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/accounts/:login/keys/:name",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
@@ -4682,6 +4727,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "What agents have asked for (secrets:write): {asks: [{id, agentId, ownerId, name, place, why, askedAt}]}: directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/repos/:owner/:repo/keys/asks/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One ask, waiting or over (secrets:write): {ask, over: {at, by, given, because} (null while it waits), key: the key of that name now, with who has it, or null}: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",

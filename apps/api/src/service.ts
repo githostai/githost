@@ -2761,7 +2761,8 @@ async function routeRunnerJob(
 }
 
 /**
- * An account's keys for its agents, /api/accounts/:login/keys, and a key an agent passes on, /api/keys/:name/agents/:agent.
+ * An account's keys for its agents, /api/accounts/:login/keys, and an agent's own: a key it asks for, /api/keys/asks,
+ * and one it passes on, /api/keys/:name/agents/:agent.
  */
 async function routeKeys(
   at: "accounts" | "keys",

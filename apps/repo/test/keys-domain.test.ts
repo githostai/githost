@@ -7,7 +7,7 @@ import type {
   DurableObjectState,
   DurableObjectStub,
 } from "@cloudflare/workers-types";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
@@ -50,8 +50,10 @@ import {
   makeRepo,
   nameOf,
   ok,
+  openInbox,
   person,
   ready,
+  readyFor,
   repoOf,
   save,
   sealOf,
@@ -249,7 +251,7 @@ describe("what somebody leaving saved and gave (githost#422)", () => {
           () => {
             for (let i = 0; i < Keys.BY_PAGE; i++)
               state.storage.sql.exec(
-                "INSERT INTO keys_users SELECT number, ?, from_id, owner_id, given_by, given_at, until, may_pass_on " +
+                "INSERT INTO keys_users SELECT number, ?, from_id, owner_id, given_by, given_at, until, may_pass_on, NULL, NULL " +
                   "FROM keys_users WHERE number = ? AND agent_id < ? LIMIT 1",
                 2 ** 41 + i,
                 key.number,
@@ -1698,26 +1700,6 @@ describe("what's refused", () => {
   });
 });
 
-/** An account's Inbox, constructed as auth does; and its threads, as its person reads them. */
-async function openInbox(accountId: number): Promise<void> {
-  const token = await testSeal({
-    iss: "auth",
-    key: TEST_KEYS.authPrivate,
-    sub: { kind: "service", purpose: "construct", anonymous: true },
-  });
-  const stub = env.InboxDomain.getByName("i" + String(accountId));
-  const made = await stub.fetch("https://inbox.local/", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ accountId }),
-  });
-  // Made once: a test that opens it again finds it there.
-  expect([201, 409]).toContain(made.status);
-}
-
 async function keyAsksOf(
   who: Principal,
   repoId: number,
@@ -1789,7 +1771,7 @@ describe("an agent asks for a key it lacks", () => {
       )
     ).asks;
 
-  type Reached = Keys.AskAnswer;
+  type Reached = Keys.AskMade;
 
   it("is asked for through githost's tools as the agent: mcp's claim, on the agent's own seal", async () => {
     const repoId = await makeRepo();
@@ -1867,18 +1849,46 @@ describe("an agent asks for a key it lacks", () => {
     );
     expect(again.reached).toEqual(["p" + String(OWNER)]);
     expect(await keyAsksOf(person(OWNER), repoId)).toHaveLength(1);
-    // Declined: the agent alone hears it, and the person's line is settled, read.
+    expect(await readyFor(OWNER, repoId)).toEqual(["key"]);
+    // Looked at, it still waits for them.
     await ok(
-      asPerson(repoId, "DELETE", "/keys/asks/" + String(asked.id), undefined),
+      call(
+        env.InboxDomain.getByName("i" + String(OWNER)),
+        await sealOf(person(OWNER)),
+        "POST",
+        "/threads/" + String(line?.threadId) + "/read",
+      ),
     );
-    expect(await waitingOf(agent.id, repoId)).toEqual([
+    expect(await readyFor(OWNER, repoId)).toEqual(["key"]);
+    // Declined, with why: the agent hears it through its own account, which wakes it, and it leaves the person's list.
+    const path = "/keys/asks/" + String(asked.id);
+    const said = vi
+      .spyOn(env.SessionMovedQueue, "send")
+      .mockResolvedValue(undefined as never);
+    onTestFinished(() => said.mockRestore());
+    expect(
+      (await asPerson(repoId, "DELETE", path, { because: "a\nb" })).status,
+    ).toBe(422);
+    await ok(asPerson(repoId, "DELETE", path, { because: "Use the mirror" }));
+    await sendKeys(repoId);
+    expect(said.mock.calls.map(([body]) => body)).toEqual([
       {
-        reason: "state_change",
-        title: "MAPS_TOKEN declined by p" + String(OWNER),
+        kind: "key/declined",
+        agentId: agent.id,
+        ask: "r" + String(repoId) + "." + String(asked.id),
+        name: "MAPS_TOKEN",
+        by: "p" + String(OWNER),
+        because: "Use the mirror",
       },
     ]);
-    const [settled] = await keyAsksOf(person(OWNER), repoId);
-    expect(settled?.unread).toBe(false);
+    expect(await readyFor(OWNER, repoId)).toEqual([]);
+    // Its page still says how it ended.
+    expect(await ok(asPerson(repoId, "GET", path))).toMatchObject({
+      ask: { name: "MAPS_TOKEN", agentId: agent.id },
+      over: { by: OWNER, given: false, because: "Use the mirror" },
+      key: null,
+    });
+    expect((await asPerson(repoId, "DELETE", path)).status).toBe(404);
   });
 
   it("settles the line of a key given, and leaves telling the agent to its account; a person who may not give it isn't told", async () => {
@@ -1900,8 +1910,59 @@ describe("an agent asks for a key it lacks", () => {
       }),
     );
     // Its own account tells it, once it has the key (auth's POST /session/key-given).
+    await sendKeys(repoId);
     expect(await waitingOf(agent.id, repoId)).toEqual([]);
-    expect((await keyAsksOf(person(OWNER), repoId))[0]?.unread).toBe(false);
+    expect(await readyFor(OWNER, repoId)).toEqual([]);
+    const answered = await ok(
+      asPerson<Keys.AskAnswer>(repoId, "GET", "/keys/asks/" + String(asked.id)),
+    );
+    expect(answered).toMatchObject({
+      over: { by: OWNER, given: true, because: null },
+      key: { name: "MAPS_TOKEN", users: [{ agentId: agent.id, there: null }] },
+    });
+    // What its machine says of it is noted there, and is no giving: nothing in the log, and nothing for its home.
+    const entries = () =>
+      runInDurableObject(
+        keysOf(repoId),
+        (_held: unknown, state: DurableObjectState) => ({
+          log: state.storage.sql.exec("SELECT 1 FROM audit_entry").toArray()
+            .length,
+          homes: state.storage.sql
+            .exec("SELECT 1 FROM keys_homes_out")
+            .toArray().length,
+        }),
+      );
+    const before = await entries();
+    const note = async (forId: number, notSet: string | null) =>
+      call(
+        keysOf(repoId),
+        await testSeal({
+          iss: "repo",
+          key: TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose: "keys", for: forId },
+        }),
+        "PUT",
+        "/keys/" +
+          String(answered.key?.number) +
+          "/users/" +
+          String(agent.id) +
+          "/there",
+        { notSet },
+      );
+    expect((await note(OWNER, null)).status).toBe(404);
+    await ok(note(agent.id, "no-room"));
+    expect(await entries()).toEqual(before);
+    const key = await ok(
+      asPerson<Keys.View>(
+        repoId,
+        "GET",
+        "/keys/" + String(answered.key?.number),
+      ),
+    );
+    expect(key.users[0]?.there).toMatchObject({ notSet: "no-room" });
+    // Given again, it isn't known again.
+    const again = await ok(give(repoId, key, agent));
+    expect(again.users[0]?.there).toBeNull();
   });
 
   it("tells a key's saver off the agent's chain, and never names them to the agent", async () => {
@@ -3356,7 +3417,7 @@ describe("rows at two sizes", () => {
             for (let j = 0; j < size - 1; j++)
               state.storage.sql.exec(
                 "INSERT INTO keys_users SELECT number, ?, from_id, owner_id, given_by, given_at + ?, until, " +
-                  "may_pass_on FROM keys_users WHERE agent_id = ? AND (number <> ? OR ? < ?)",
+                  "may_pass_on, NULL, NULL FROM keys_users WHERE agent_id = ? AND (number <> ? OR ? < ?)",
                 2 ** 40 + 9000 + j,
                 j + 1,
                 first.id,
@@ -3541,8 +3602,26 @@ describe("rows at two sizes", () => {
         await fromRepo(),
         "PUT",
         "/asks/" + String(open) + "/told",
-        { told: [{ id: OWNER, login: "p" + String(OWNER), chain: false }] },
+        {
+          told: [{ id: OWNER, login: "p" + String(OWNER), chain: false }],
+          line: { repo: null, id: String(open), url: "https://x.test/" },
+        },
       ),
+    );
+    await at(
+      "KEYS PUT /keys/:number(\\d+)/users/:agentId(\\d+)/there",
+      async () =>
+        call(
+          keysOf(repoId),
+          await testSeal({
+            iss: "repo",
+            key: TEST_KEYS.repoPrivate,
+            sub: { kind: "service", purpose: "keys", for: first.id },
+          }),
+          "PUT",
+          n + "/users/" + String(first.id) + "/there",
+          { notSet: null },
+        ),
     );
     await at("GET /keys/by/:accountId(\\d+)", () =>
       asPerson(repoId, "GET", "/keys/by/" + String(OWNER)),
@@ -3570,6 +3649,9 @@ describe("rows at two sizes", () => {
         value: VALUE,
         where: WHERE,
       }),
+    );
+    await at("GET /keys/asks/:id(\\d+)", () =>
+      asPerson(repoId, "GET", "/keys/asks/" + String(ask)),
     );
     await at("KEYS GET /keys/named/:name", async () =>
       call(keysOf(repoId), await fromRepo(), "GET", "/keys/named/NEW_TOKEN"),
@@ -3628,7 +3710,7 @@ describe("rows at two sizes", () => {
     async () => {
       for (const size of [3, Keys.MAX_KEYS]) {
         const used = await measured(size);
-        expect(used.size).toBe(38);
+        expect(used.size).toBe(40);
         for (const [route, { repo, keys, status }] of used) {
           expect(status, route).toBeLessThan(300);
           if (route.startsWith("KEYS ")) {

@@ -1976,6 +1976,7 @@ function ask(
       // A person's key of that name: they're the first to ask. An agent's is given only by that agent.
       saver:
         held !== undefined && held.saverHome === null ? held.savedBy : null,
+      line: KeysSql.selectAskLine(sql, asked.id),
     };
   });
 }
@@ -1989,12 +1990,7 @@ function told(
   const { sql, storage } = access.context;
   storage.transactionSync(() => {
     if (KeysSql.selectAsk(sql, id) === undefined) throw notFound();
-    KeysSql.setTold(
-      sql,
-      id,
-      body.told.slice(0, Keys.MAX_TOLD),
-      body.line,
-    );
+    KeysSql.setTold(sql, id, body.told.slice(0, Keys.MAX_TOLD), body.line);
   });
 }
 
@@ -2036,7 +2032,11 @@ function askAnswer(access: Keys.ContextAccess, id: number): Keys.AskAnswer {
     key:
       key === undefined
         ? null
-        : viewOf(context, key, KeysSql.selectUsers(sql, { number: key.number })),
+        : viewOf(
+            context,
+            key,
+            KeysSql.selectUsers(sql, { number: key.number }),
+          ),
   };
 }
 

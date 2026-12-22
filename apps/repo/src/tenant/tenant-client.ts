@@ -526,6 +526,59 @@ const accountKeys = {
       accountKeyPath(key) + "/repositories/" + seg(repoId),
     );
   },
+  /** At an agent's home, as that agent: {name, where, why, repoId?}. */
+  ask: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    body: unknown,
+  ): Promise<Keys.AskMade> =>
+    (
+      await callTenant(access, ref, "POST", "/account-keys/asks", body)
+    ).json<Keys.AskMade>(),
+  asks: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+  ): Promise<Keys.AsksAnswer> =>
+    (
+      await callTenant(access, ref, "GET", "/account-keys/asks")
+    ).json<Keys.AsksAnswer>(),
+  askAnswer: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    id: number,
+  ): Promise<AccountKeys.AskAnswer> =>
+    (
+      await callTenant(access, ref, "GET", "/account-keys/asks/" + seg(id))
+    ).json<AccountKeys.AskAnswer>(),
+  answer: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    id: number,
+    body: unknown,
+  ): Promise<AccountKeys.View> =>
+    (
+      await callTenant(
+        access,
+        ref,
+        "PUT",
+        "/account-keys/asks/" + seg(id),
+        body,
+      )
+    ).json<AccountKeys.View>(),
+  decline: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    id: number,
+    body: unknown,
+  ): Promise<void> => {
+    await callTenant(
+      access,
+      ref,
+      "DELETE",
+      "/account-keys/asks/" + seg(id),
+      body,
+    );
+  },
   /** At an agent's home, as that agent: let one below it use a key it has by this name. */
   pass: async (
     access: Tenant.DomainAccess,

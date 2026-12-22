@@ -15,6 +15,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
 import * as JobsSql from "./jobs-sql.ts";
+import * as KeyThereActor from "./key-there-actor.ts";
 
 interface AnswerMessage {
   readonly type: "jobs/answer";
@@ -60,7 +61,8 @@ function queueAnswer(
 
 /**
  * In the caller's transaction: a key's job finished with `result`. An agent that didn't ask hears only of what changed:
- * not of one that was there already, nor of one its next start sets, which it may have had since its last.
+ * not of one that was there already, nor of one its next start sets, which it may have had since its last. Whoever gave
+ * it sees either way.
  */
 function queueKeyAnswer(
   context: Ctx.Context,
@@ -74,6 +76,7 @@ function queueKeyAnswer(
   const notSet = result.ok
     ? null
     : (Inbound.keyNotSetOf(result.key) ?? "next-start");
+  KeyThereActor.queue(context, key.id, job.agentId, notSet, now);
   if (!key.asked && (result.key === "already" || notSet === "next-start"))
     return;
   QueueSql.enqueue<AnswerMessage>(

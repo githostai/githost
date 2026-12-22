@@ -59,6 +59,7 @@ import * as RemovedOps from "./jobs/removed-ops.ts";
 import * as UnansweredActor from "./jobs/unanswered-actor.ts";
 import * as UntakenActor from "./jobs/untaken-actor.ts";
 import * as AnswerActor from "./jobs/answer-actor.ts";
+import * as KeyThereActor from "./jobs/key-there-actor.ts";
 import * as MachineOps from "./machine-ops.ts";
 import * as DiskOps from "./disk/disk-ops.ts";
 import * as CodespaceOps from "./codespace/codespace-ops.ts";
@@ -113,6 +114,7 @@ type RunnerQueueMessage =
   | ForgetActor.Message
   | UntakenActor.Message
   | AnswerActor.Message
+  | KeyThereActor.Message
   | MachineOps.Message
   | UnansweredActor.Message
   | LinkActor.Message
@@ -136,6 +138,8 @@ async function receive(
       return UntakenActor.receive(access, message);
     case "jobs/answer":
       return AnswerActor.receive(access, message);
+    case "jobs/key-there":
+      return KeyThereActor.receive(access, message);
     case "machine/tell":
       return MachineOps.receive(access, message);
     case "jobs/unanswered":
@@ -163,6 +167,7 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...ForgetActor.policies,
   ...UntakenActor.policies,
   ...AnswerActor.policies,
+  ...KeyThereActor.policies,
   ...MachineOps.policies,
   ...UnansweredActor.policies,
   ...LinkActor.policies,

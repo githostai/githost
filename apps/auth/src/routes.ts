@@ -2235,6 +2235,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/key-declined",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "The agent's ask for a key was answered with a no (githost-session-moved's key/declined, githost#757): it's told by whom, and why when they said (1), which wakes it. 204.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/runner-key",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 1,

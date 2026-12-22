@@ -29,7 +29,11 @@ import { can, canNow } from "../repo/can.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
-import { readObject, readOptionalObject, type Json } from "../tenant/tenant-parse.ts";
+import {
+  readObject,
+  readOptionalObject,
+  type Json,
+} from "../tenant/tenant-parse.ts";
 import * as Keys from "./keys.ts";
 import * as AsksTell from "./keys-asks-tell.ts";
 import * as KeysClient from "./keys-client.ts";
@@ -213,9 +217,7 @@ async function routeKeys(
       );
     }
     case "GET /keys/asks/:id(\\d+)":
-      return json(
-        await KeysClient.askAnswer(keys, home, Number(params["id"])),
-      );
+      return json(await KeysClient.askAnswer(keys, home, Number(params["id"])));
     case "DELETE /keys/asks/:id(\\d+)": {
       const body = KeysParse.readDecline(await readOptionalObject(request));
       await KeysClient.decline(keys, home, Number(params["id"]), body);
@@ -334,7 +336,7 @@ async function askFor(
     tenantId: entity.tenantId,
     generation: entity.generation,
   });
-  const answer = (told: readonly Keys.Told[]): Response => {
+  const answer = ({ told, line }: Keys.ToldBody): Response => {
     const { told: _kept, ...ask } = asked.ask;
     // Only those told who answer for the agent: never who was checked, nor a saver off its chain, since asking
     // needs no more than a role inside, and a key's name and saver are secrets:write's to read.
@@ -342,12 +344,14 @@ async function askFor(
       {
         ...ask,
         reached: told.filter((t) => t.chain).map((t) => t.login),
+        page: line.url,
       },
       201,
     );
   };
   // Open already: its line went out when it was asked first.
-  if (asked.again) return answer(asked.ask.told);
+  if (asked.again && asked.line !== null)
+    return answer({ told: asked.ask.told, line: asked.line });
   const hearers = await ports.directory.askHearers(
     entity.ownerId,
     subject.accountId,
@@ -385,9 +389,8 @@ async function askFor(
     ],
     (personId) => mayGive(access, personId),
   );
-  if (sent.told.length > 0)
-    await KeysClient.told(keys, home, asked.ask.id, sent);
-  return answer(sent.told);
+  await KeysClient.told(keys, home, asked.ask.id, sent);
+  return answer(sent);
 }
 
 /** Whether `personId` may give a key here now: secrets:write, as an answer needs. A refusal is false. */
