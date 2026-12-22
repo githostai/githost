@@ -9217,7 +9217,7 @@ void describe("server rendering", () => {
     const to = press.headers.get("location") ?? "";
     assert.match(
       decodeURIComponent(to.replaceAll("+", " ")),
-      /done=harbor is up, and scout goes on now\./,
+      /done=scout goes on in harbor\./,
     );
     // Its row answers the press, with nothing left to press twice, and the page follows it from there.
     const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
@@ -9236,7 +9236,7 @@ void describe("server rendering", () => {
     );
     const answered = landed.slice(from, landed.indexOf("</li>", from));
     assert.match(answered, /Agents awake/);
-    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.match(answered, /scout goes on now\./);
     assert.doesNotMatch(answered, /scout waits|Let scout go on/);
     // Those three are the only forms that carry it: Select's Start, for several, names nobody.
     assert.equal([...list.matchAll(/name="letGo"/g)].length, 3);
@@ -9489,11 +9489,11 @@ void describe("server rendering", () => {
         ["name", WEEKS],
         ["said", "week-numbers"],
       ),
-      /done=week-numbers is starting\./,
+      /done=You started week-numbers\./,
     );
     assert.match(
       await press(["action", "stop"], ["name", HARBOR], ["name", "gone-1"]),
-      /done=1 codespace is going to sleep\./,
+      /done=You put 1 codespace to sleep\./,
     );
     assert.match(
       await press(["action", "delete"], ["name", "gone-1"]),
