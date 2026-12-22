@@ -3,7 +3,14 @@
 // owner acts while they're a person whose account is neither revoked nor retired, which the
 // directory knows (accounts.revoked, marked before a revoke answers) and a Tenant doesn't.
 
-import { primary, write, type Query, type Reads, type Writer } from "./d1.ts";
+import {
+  primary,
+  query,
+  write,
+  type Query,
+  type Reads,
+  type Writer,
+} from "./d1.ts";
 import { MAX_LOOKUP } from "./read.ts";
 
 /** An organization, as these reads name it. */
@@ -86,6 +93,28 @@ export async function ownersWhoAct(
       params: [JSON.stringify(ids), MAX_LOOKUP],
     }),
   ] as const);
+  return new Set(rows.map((x) => x.id));
+}
+
+/**
+ * Of the organizations `ids`, those `accountId` owns, for a page that shows an owner more: a copy, so it
+ * decides nothing alone. One subrequest, however many ids; none for none.
+ */
+export async function ownedAmong(
+  r: Reads,
+  accountId: number,
+  ids: readonly number[],
+): Promise<ReadonlySet<number>> {
+  if (ids.length === 0) return new Set();
+  const rows = await query(
+    r,
+    statement<{ id: number }[]>({
+      sql:
+        "SELECT org_id AS id FROM org_owners WHERE account_id = ? " +
+        "AND org_id IN (SELECT value FROM json_each(?))",
+      params: [accountId, JSON.stringify([...new Set(ids)])],
+    }),
+  );
   return new Set(rows.map((x) => x.id));
 }
 

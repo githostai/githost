@@ -64,6 +64,7 @@ import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
 import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { onMachine } from "@githost/auth/machine";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -317,7 +318,9 @@ if (Astro.request.method === "POST") {
   if (action === "stop") {
     try {
       await agentAct(s, name, { kind: "end" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Its session is ending, what's in its repositories pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: write to it once it's ended and it starts again, going on with its conversation.` })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: field("window") === "1"
+        ? "Its session is ending. githost can't close its Claude Code window, so it finishes its turn there and then gets nothing more from githost. Type there to go on with it, or start it again here."
+        : `Its session is ending, what's in its repositories pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: write to it once it's ended and it starts again, going on with its conversation.` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Its session didn't end: ${e.message}.` })}`, 303);
@@ -607,6 +610,22 @@ const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
 const whereNext = markedIn(whereShown, place);
+/**
+ * What becomes of what it hadn't pushed, said before it's stopped or retired. githost saves it as a session at work ends.
+ * It can't from somebody's Claude Code window, nor from a computer or codespace that's off, and it leaves an agent
+ * asleep on its own machine as it is when it's stopped, and saves that when it's retired.
+ */
+const endsHow = (how: "stop" | "retire"): string => {
+  if (live !== undefined && onMachine(live.runner))
+    return "githost can't close its Claude Code window or save from it: what it hadn't pushed stays in its folder on that computer.";
+  const others = `Other files in its folder aren't saved to githost${how === "retire" ? ", so have it push anything you want to keep first" : ""}.`;
+  if (live?.state === "asleep") {
+    if (live.place !== "githost")
+      return `It's asleep. If its computer or codespace is on, what it hadn't pushed from its repositories is saved to githost; otherwise that stays in its folder there. ${others}`;
+    if (how === "stop") return "It's asleep, so nothing is pushed now. Its folder is kept on githost's machine as it is, and what it hadn't pushed is there when it's started again.";
+  }
+  return `${live === undefined ? "Any session it's running" : "Its session"} ends, after saving what it hadn't pushed from its repositories. ${others}`;
+};
 /** A computer or codespace the viewer may know, by name. */
 const nameOfRunner = (id: string) => codespaces.find((c) => c.id === id)?.displayName ?? runners.find((r) => r.id === id && r.kind === "local")?.name;
 /** The computer or codespace its session is on, by name. */
@@ -804,7 +823,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} timeUsed={a?.timeUsed ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} liveOn={liveOn} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} timeUsed={a?.timeUsed ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant="primary" icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -854,7 +873,8 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
           {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
         </Fragment>
-        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it's running ends, after saving what it hadn't pushed from its repositories. Other files in its folder aren't saved to githost. What it remembers, may reach and has left to spend stays.
+        <p>Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. What it remembers, may reach and has left to spend stays.</p>
+        <p>{endsHow("stop")}</p>
       </Confirm>
     </div>
   )}
@@ -868,7 +888,7 @@ const haltRunner = live === undefined ? null : (() => {
             <span class="hint" id="retire-why-hint">Kept with it, and told to whoever it hands its work to.</span>
           </div>
         </Fragment>
-        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. A session it's running ends, after saving what it hadn't pushed from its repositories. Other files in its folder aren't saved to githost, so have it push anything you want to keep first.</p>
+        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {endsHow("retire")}</p>
         <p>{(() => {
           const to = head.creator ?? head.person ?? "whoever made it";
           const owner = head.org ?? head.person;

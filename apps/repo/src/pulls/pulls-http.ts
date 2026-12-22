@@ -51,6 +51,7 @@ import * as SendsOps from "../sends/sends-ops.ts";
 import * as PullsOps from "./pulls-ops.ts";
 import * as PullsParse from "./pulls-parse.ts";
 import { PULLS_ROUTES } from "./pulls-routes.ts";
+import * as PullsSessions from "./pulls-sessions.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as PullsSuggest from "./pulls-suggest.ts";
 import * as Pulls from "./pulls.ts";
@@ -400,17 +401,20 @@ async function routePulls(
         number(),
       );
       return json(
-        IssuesOps.withholdPage(
+        await PullsSessions.page(
           access,
-          answer.withheld,
-          PullsOps.readPullPage(access, readerOf(access, answer), number(), {
-            // Checked here (400), read again by the window.
-            timelineAfter:
-              Parse.timelineCursor(url, "timeline_after") === undefined
-                ? undefined
-                : (url.searchParams.get("timeline_after") ?? undefined),
-            timelineFrom: Parse.queryInt(url, "timeline_from"),
-          }),
+          IssuesOps.withholdPage(
+            access,
+            answer.withheld,
+            PullsOps.readPullPage(access, readerOf(access, answer), number(), {
+              // Checked here (400), read again by the window.
+              timelineAfter:
+                Parse.timelineCursor(url, "timeline_after") === undefined
+                  ? undefined
+                  : (url.searchParams.get("timeline_after") ?? undefined),
+              timelineFrom: Parse.queryInt(url, "timeline_from"),
+            }),
+          ),
         ),
       );
     }
@@ -822,13 +826,16 @@ async function routePulls(
     case "GET /pulls/:number(\\d+)/threads": {
       const answer = await can(access, "pulls:read");
       return json(
-        PullsOps.threads(
+        await PullsSessions.threads(
           access,
-          readerOf(access, answer),
-          number(),
-          Parse.queryAfter(url),
-          Parse.queryLimit(url, Pulls.PAGE_THREADS),
-          orderOf(url),
+          PullsOps.threads(
+            access,
+            readerOf(access, answer),
+            number(),
+            Parse.queryAfter(url),
+            Parse.queryLimit(url, Pulls.PAGE_THREADS),
+            orderOf(url),
+          ),
         ),
       );
     }
