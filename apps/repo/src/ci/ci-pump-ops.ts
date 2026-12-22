@@ -54,10 +54,13 @@ import * as CiSql from "./ci-sql.ts";
  */
 const STARTS = 3;
 const STOPS = 3;
-/** A pump's most calls: the Tenant's; a start's three (the agent's home, its keys, its container); a stop's two. */
-const PUMP_COST = 1 + 3 * STARTS + 2 * STOPS;
 /** The most jobs past a limit one pump ends. */
 const TROUBLES = 16;
+/**
+ * A pump's most calls: the Tenant's; a start's three (the agent's home, its keys, its container); a stop's two; and
+ * the keys of each job past a limit it ends.
+ */
+const PUMP_COST = 1 + 3 * STARTS + 2 * STOPS + TROUBLES;
 /** What a start, a stop or a cancel reads and writes, in the items a pump counts (countItems). */
 const SENT_ITEMS = 10;
 /** What ending a job reads and writes, in them: its events and why it ended, as ci/step's. */

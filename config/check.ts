@@ -40,6 +40,7 @@ import {
 } from "./directory-writers.ts";
 import { configReach, configReachProblems } from "./config-reach.ts";
 import { NEVER_PACKS, packWriterProblems } from "./pack-writers.ts";
+import { unaskedProblems } from "./unasked-calls.ts";
 import { ISSUERS, keyFor, makeKeys } from "./keys.ts";
 import {
   LOCAL_ORIGIN,
@@ -625,6 +626,42 @@ void it("every write to packs forgets the pack list the Repo object keeps in mem
     ]).length,
     1,
   );
+});
+
+void it("work no request waits for is held to a number: every alarm, and every file that goes on past its answer", () => {
+  const budgets = {
+    auth: Auth.ALARM_BUDGETS,
+    engine: Engine.ALARM_BUDGETS,
+    mcp: Mcp.ALARM_BUDGETS,
+    repo: Repo.ALARM_BUDGETS,
+  };
+  deepStrictEqual(unaskedProblems(sourceFiles(ROOT), budgets), []);
+  // An alarm is an invocation of its Worker, which production holds to the Worker's one limit.
+  for (const [role, of] of Object.entries(budgets))
+    for (const [name, most] of Object.entries(of))
+      for (const mode of ["local", "production"] as const)
+        ok(
+          most <= RESOURCES[role as keyof typeof budgets](mode).subrequests,
+          `${name}'s alarm makes ${String(most)} calls, over what ${role} declares`,
+        );
+  // And the check catches each way in. (Built from parts, so this file's own text keeps nothing open.)
+  const file = (text: string): SourceFile => ({
+    path: "apps/git/src/x.ts",
+    text,
+  });
+  const alarm = file(
+    "class One {}\nexport class Two {\n  override async alarm(): Promise<void> {}\n}\n",
+  );
+  deepStrictEqual(unaskedProblems([alarm], { git: { Two: 1 } }), []);
+  strictEqual(unaskedProblems([alarm], {}).length, 1);
+  strictEqual(unaskedProblems([alarm], { git: { Two: 1, One: 1 } }).length, 1);
+  for (const call of ["setInterval", "ctx.waitUntil", "ctx.acceptWebSocket"]) {
+    strictEqual(unaskedProblems([file(call + "(x)")], {}).length, 1);
+    deepStrictEqual(
+      unaskedProblems([file("// Unasked calls: none.\n" + call + "(x)")], {}),
+      [],
+    );
+  }
 });
 
 void it("each directory table has one writer: only its Worker imports the module that writes it", () => {

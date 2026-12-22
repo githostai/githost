@@ -69,6 +69,9 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+//
+// Unasked calls: none. A take holds its queue's socket for at most WAIT_MAX_S, and asks for the job again at most
+// TAKE_RETRIES times, which its route declares.
 import { cannotStartOf } from "@githost/lib/cannot-start";
 import { ciTake } from "./ci-take.ts";
 import { isIdleMinutes } from "@githost/lib/machine-state";

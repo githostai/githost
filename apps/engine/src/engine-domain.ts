@@ -8,6 +8,9 @@
 // Calls: 1, the Container (2 when the grant names packs to forget that this one
 // hasn't been told of: the engine retires them first).
 
+// Unasked calls: a job's start goes on after its answer, within what POST /jobs declares, and one message says
+// that what's reachable changed. The timers that hold a restart or a stop end the Container, asking whether it's busy at
+// most BUSY_WAITS_MS.length times.
 import { DurableObject } from "cloudflare:workers";
 import type { Container, Fetcher, R2Bucket } from "@cloudflare/workers-types";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
@@ -114,7 +117,7 @@ import {
   StartOnce,
   type StartPlan,
 } from "./container-start.ts";
-import { HEALTH_WAITS_MS } from "./routes.ts";
+import { HEALTH_WAITS_MS, POLLS_PER_TURN } from "./routes.ts";
 import { meterRows } from "@githost/lib/row-meter";
 
 /** Where the engine listens inside the container (Dockerfile: --listen 0.0.0.0:8080). */
@@ -236,9 +239,6 @@ async function smallJson(
     throw new HttpError({ status: 400, message: "The ask isn't JSON" });
   }
 }
-
-/** The most job polls one alarm turn makes (one engine call each): repo runs one job at a time. */
-const POLLS_PER_TURN = 4;
 
 /** repo's pack_jobs ids: a UUID, or anything as plain. */
 const JOB_ID = /^[A-Za-z0-9-]{1,64}$/;
