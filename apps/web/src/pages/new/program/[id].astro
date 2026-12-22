@@ -80,7 +80,8 @@ const latest = newest === -1 ? remarks : remarks.slice(newest);
 const earlier = newest === -1 ? [] : remarks.slice(0, newest);
 const stands = now?.stands ?? null;
 const stopped = proposal.stopped;
-const moving = now === null ? stopped === null : !restsWithPerson(now.is, now.stands);
+// One whose pull request was closed may be reopened in another tab.
+const moving = now === null ? stopped === null || (stopped.at === "closed" && pull !== null) : !restsWithPerson(now.is, now.stands);
 const goal = now?.goal ?? null;
 // What it pointed to when it said it's done. A page it made is what they came back for, so it's the first thing to press.
 const evidence = stands === "says-done" || stands === "finished" ? (goal?.evidence ?? []) : [];
@@ -178,7 +179,11 @@ const progress =
             <Flash variant="danger" title={number !== undefined ? "It hasn't started." : progress === null ? "It stopped before anything was made." : "It stopped partway."} focus>{cannot ?? stopped.why}</Flash>
           )}
           {stopped?.at === "files" && files === null && <p>They're <FileNames files={plan.files} />: what you asked for, and how its agents work.</p>}
-          {files !== null && stopped?.at === "closed" && <p>To start it after all, reopen <a href={files.path}>{files.name}</a>, then go on from here: your program starts when it's merged.</p>}
+          {files !== null && stopped?.at === "closed" && (
+            pull?.state === "open" ? <p><a href={files.path}>{files.name}</a> is open again. Go on, and your program starts when it's merged.</p>
+            : pull?.state === "merged" ? <p><a href={files.path}>{files.name}</a> is merged now. Go on, and your lead starts.</p>
+            : <p>To start it after all, reopen <a href={files.path}>{files.name}</a>, then go on from here: your program starts when it's merged.</p>
+          )}
           {files !== null && stopped?.at === "unread" && <p>If you can open <a href={files.path}>{files.name}</a>, go on from here.</p>}
           {stopped !== null && (
             <form method="post" action={here} class="fm-go-on">
@@ -228,7 +233,7 @@ const progress =
       )}
     </div>
 
-    {now === null && files !== null && pull?.state !== "merged" && (giving ? (
+    <div data-live-part={giving ? undefined : "give"} class="fm-part">{now === null && files !== null && pull?.state !== "merged" && (giving ? (
       <Confirm id="give-up" level={2} title="Give up this program?" action={here} value="give-up" confirm="Give it up" cancel={here}>
         Nothing starts, whatever happens to {files.name}. What you asked for goes from here, and {files.name} stays as it is, with your words in it.
       </Confirm>
@@ -237,7 +242,7 @@ const progress =
         {kept !== null && <p class="fm-why" role="status">{kept}</p>}
         <a href={`${here}?confirm=give-up`}>Give up this program</a>
       </div>
-    ))}
+    ))}</div>
 
     {now !== null && now.is !== "unread" && (
       <div data-live-part="tell" class="fm-tell">{telling && <form method="post" action={here} class="set-sheet"><div class="set-body">
@@ -264,14 +269,14 @@ const progress =
     <div class="fm-side">
       {whole !== title && <section class="set-sheet"><div class="set-body"><h2>What you asked for</h2><p class="fm-asked">{whole}</p></div></section>}
     {now === null ? (
-      <div class="fm-end">
+      <div class="fm-end" data-live-part="end">
         {stopped === null
           ? <p><strong>You can close this.</strong> {waiting && pull?.state !== "merged" ? "It starts by itself once that's merged" : "It goes on by itself"}, and it's here when you come back.</p>
           : <p><strong>What you asked for is kept.</strong> Nothing more happens until you go on.</p>}
         <p class="hint">{stopped?.at === "lead" ? "Your lead" : `Your lead ${proposal.made.agentId === undefined ? "will be" : "is"} ${plan.repository.owner}/${lead}. It`} can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
       </div>
     ) : (
-      <div class="fm-end">
+      <div class="fm-end" data-live-part="end">
         <p><strong>You can close this.</strong> What your lead says and what you answer stay on <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a>.</p>
         <p class="hint">It's <a href={agentPath(now.lead)}>{now.lead}</a>. It can change only {full}, and stops when {limit} is spent.</p>
       </div>
@@ -330,7 +335,7 @@ const progress =
   .fm-parts { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .fm .set-sheet { margin: 0; }
   .fm-stands { display: grid; gap: var(--space-pair); }
-  .fm-tell { display: contents; }
+  .fm-tell, .fm-part { display: contents; }
   .fm-open { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); overflow-wrap: anywhere; min-width: 0; }
   .fm-made { overflow-wrap: anywhere; }
   .fm-by { color: var(--fg-muted); font-size: var(--text-sm); }
