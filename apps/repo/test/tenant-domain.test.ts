@@ -11275,20 +11275,31 @@ describe("the feed and reviews, as a reader sees them", () => {
           });
       });
     };
-    const page = () =>
-      rowsOf(stub, () =>
+    const uses = async () => ({
+      page: await rowsOf(stub, () =>
         ok(t, "GET", "/feed/events?limit=100", as("stranger")),
-      );
-    // The newest 1,000 are all in the last 50 repositories delivered.
+      ),
+      tail: await rowsOf(stub, () =>
+        ok(
+          t,
+          "GET",
+          "/feed/pull?kind=events&after=0&limit=100",
+          as("stranger"),
+        ),
+      ),
+    });
+    // The newest 1,000 are all in the last 50 repositories delivered, and the oldest in the first.
     await more(0, 50, 20);
-    const fifty = await page();
+    const fifty = await uses();
     await more(50, 110, 20);
-    const more60 = await page();
+    const more60 = await uses();
     console.info(JSON.stringify({ fifty, more60 }));
-    expect(more60.read).toBeLessThanOrEqual(fifty.read + 2);
-    expect(fifty.read).toBeLessThanOrEqual(
-      declared(TENANT_ROUTES, "GET", "/feed/events").read,
-    );
+    // The feed that's followed all day is held here: its routes declare what one actor's events
+    // read (feed-actor.test.ts), ten times as much.
+    for (const way of ["page", "tail"] as const) {
+      expect(more60[way].read, way).toBeLessThanOrEqual(fifty[way].read + 2);
+      expect(fifty[way].read, way).toBeLessThanOrEqual(1_500);
+    }
   });
 
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {

@@ -247,8 +247,20 @@ export function issueIds(i: Issues.Val): number[] {
   return [i.author.accountId, ...i.assignees];
 }
 
-function waitingOf(w: Pulls.Stored["waitingOn"], who: People): WaitingOn {
-  return { kind: w.kind, logins: w.accounts.map((id) => who(id).login) };
+/** Whose move a pull request is, by login, with the agents among them that can't act. */
+export function waitingOf(
+  w: Pulls.Stored["waitingOn"],
+  who: People,
+): WaitingOn {
+  const on = w.accounts.map(who);
+  const cant = on.flatMap((u) =>
+    u.waits === undefined ? [] : [{ login: u.login, why: u.waits.why }],
+  );
+  return {
+    kind: w.kind,
+    logins: on.map((u) => u.login),
+    ...(cant.length === 0 ? {} : { cant }),
+  };
 }
 
 /** A pull's review state as the pages say it, from repo's reviews and the pull's state. */

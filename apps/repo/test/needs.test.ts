@@ -758,6 +758,41 @@ describe("an agent that stopped with its goal not done", () => {
     expect(await brief(ADA)).toEqual([[ORG, WORKER, "idle", null, LEAD]]);
   });
 
+  it("counts a goal idle from before this was kept only where it went idle within a week", async () => {
+    await made(ORG, OTHER, ADA);
+    for (const id of [WORKER, OTHER])
+      await say(ORG, id, goal({ setBy: ADA, state: "idle" }));
+    const now = Date.now();
+    const day = 24 * 3600_000;
+    await within(ORG, ({ storage: { sql } }) => {
+      for (const [id, days] of [
+        [WORKER, 6],
+        [OTHER, 8],
+      ] as const)
+        sql.exec(
+          "UPDATE agent_listing SET changed_at = ? WHERE account_id = ?",
+          now - days * day,
+          id,
+        );
+      const kept = ListingSql.migrations.find(
+        (m) => m.aspect === "listing-needs" && m.version === 3,
+      );
+      if (kept === undefined || !("sql" in kept)) throw new Error("no column");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN goal_idle_since");
+      sql.exec(kept.sql);
+      expect(
+        sql
+          .exec(
+            "SELECT account_id AS id, goal_idle_since AS since FROM agent_listing WHERE goal_state = 'idle' ORDER BY 1",
+          )
+          .toArray(),
+      ).toEqual([
+        { id: WORKER, since: now - 6 * day },
+        { id: OTHER, since: null },
+      ]);
+    });
+  });
+
   it("fills those idle already, but for one that needs something else", async () => {
     await say(ORG, WORKER, goal({ setBy: ADA, state: "idle" }));
     await made(ORG, OTHER, ADA);

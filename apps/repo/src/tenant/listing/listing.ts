@@ -127,9 +127,8 @@ interface ListingSpending {
   }[];
 }
 
-/** GET /agents/home's answer: both of Home's totals, and what a merge got done since, in one call. */
+/** GET /agents/home's answer: what the agents spent, and what a merge got done since, in one call. */
 interface ListingHome {
-  readonly incidents: ListingIncidents;
   readonly spend: ListingSpending;
   /** The issues a merge closed since `since`, the newest the caller may read (outcomes-ops.ts). */
   readonly done: Outcomes.Done;

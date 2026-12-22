@@ -92,6 +92,7 @@ describe("GET /session/reach", () => {
         session: null,
         halted: false,
         held: null,
+        limitedUntil: null,
         exhausted: false,
         manage: true,
         sees: true,
@@ -131,6 +132,20 @@ describe("GET /session/reach", () => {
     });
     expect((await reach("person")).body).toMatchObject({
       session: { machine: true },
+    });
+
+    // Asleep on a Claude usage limit: when that resets, to whoever may read its sessions and nobody else.
+    const resets = Date.now() + 3_600_000;
+    await inAgent((sql) => {
+      sql.exec("UPDATE Session SET state = 'asleep', waitsUntil = ?", resets);
+    });
+    expect((await reach("person")).body).toMatchObject({
+      session: { state: "asleep" },
+      limitedUntil: resets,
+    });
+    expect((await reach("stranger")).body).toMatchObject({
+      sees: false,
+      limitedUntil: null,
     });
 
     // Made by an agent the stranger is in the chain of: the stranger manages it. Its budget spent,

@@ -655,6 +655,7 @@ async function repoEventsPage(
     cursor: page?.cursor ?? null,
     tail: page?.tail ?? null,
     ...page?.withheld,
+    ...(page?.incomplete === true ? { incomplete: true } : {}),
   };
 }
 
@@ -861,6 +862,9 @@ async function follow(
         tail: Merge.encodeCursor(positions) ?? q.after,
         ...(joined.length === 0 ? {} : { joined }),
         ...withheldOf(answered.map((a) => a.page)),
+        ...(answered.some((a) => a.page?.incomplete === true)
+          ? { incomplete: true }
+          : {}),
       };
     await scheduler.wait(step);
   }
@@ -906,6 +910,7 @@ async function eventsAnswer(
     tail: page.tail,
     ...omittedOf(page.omitted),
     ...page.withheld,
+    ...(page.incomplete ? { incomplete: true } : {}),
   };
 }
 

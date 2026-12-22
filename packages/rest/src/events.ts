@@ -440,6 +440,8 @@ export interface FeedAnswer {
    * repository's: so a short feed isn't taken for a quiet one.
    */
   readonly withheld?: readonly string[];
+  /** With one actor: they acted in too many of an owner's repositories to read, and the rest aren't here. */
+  readonly incomplete?: true;
   /** Owners followed from now on: what happened there before isn't in `events`. */
   readonly joined?: readonly string[];
 }
@@ -584,6 +586,7 @@ export async function feed(deps: Deps, q: FeedQuery): Promise<FeedResult> {
       older: answer.cursor,
       ...(answer.omitted === undefined ? {} : { omitted: answer.omitted }),
       ...(withheld.length === 0 ? {} : { withheld }),
+      ...(answer.incomplete === true ? { incomplete: true } : {}),
       ...(joined.length === 0
         ? {}
         : { joined: joined.map((id) => people(id).login) }),

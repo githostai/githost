@@ -286,6 +286,8 @@ function sentence(
       return waking
         ? "Claude Code crashed in the middle of its turn; starting it again"
         : "Claude Code kept crashing in the middle of its turn";
+    case "not-theirs":
+      return "whoever answers for it now can't start agents on the machine it was on";
     case "wake-refused":
       return its + " wouldn't wake it";
     case "start-failed":
@@ -438,6 +440,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   "harness-failed": {
     words: "stopped: Claude Code kept crashing in the middle of its turn",
     act: "start",
+  },
+  "not-theirs": {
+    words:
+      "couldn't start: you can't start agents on the machine it was on. Stop its session, then start it somewhere else",
+    act: "look",
   },
   "wake-refused": { words: null, act: "start" },
   "start-failed": { words: null, act: "start" },
