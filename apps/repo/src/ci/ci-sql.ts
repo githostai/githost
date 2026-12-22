@@ -137,8 +137,8 @@ type CheckRow = {
   readonly environment: string | null;
   readonly environmentUrl: string | null;
   readonly deploymentId: number | null;
-  readonly reviewState: Ci.ReviewState | null;
-  readonly reviewAt: string | null;
+  /** Its row before its environment's rules: `<state> <environment>`. */
+  readonly review: string | null;
 };
 
 const CHECK_COLUMNS =
@@ -157,15 +157,15 @@ const CHECK_COLUMNS =
   "p.phase AS phase, p.tries AS tries, p.error AS startError, p.computer_asks IS NOT NULL AS onComputer, " +
   "CASE WHEN c.status = 'queued' THEN (SELECT n.held FROM ci_plans n WHERE n.run_id = p.run_id) END AS held, " +
   "p.computer_name AS computerName, p.computer_asks AS computerAsks, " +
-  "v.state AS reviewState, v.environment AS reviewAt";
+  // Read only for a job before its turn, so a list of finished jobs costs nothing for it.
+  "CASE WHEN c.status = 'queued' AND p.phase = 'waiting' THEN " +
+  "(SELECT v.state || ' ' || v.environment FROM ci_reviews v WHERE v.job_id = c.check_id) END AS review";
 
 /**
  * A job's run and workflow, for its workflowName and runEvent (null for an app's check run), and its
  * plan: while it's queued, for what it waits for, and for the computer it was sent to.
  */
-const CHECK_PLAN_JOIN =
-  " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id" +
-  " LEFT JOIN ci_reviews v ON c.status = 'queued' AND v.job_id = c.check_id";
+const CHECK_PLAN_JOIN = " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id";
 const CHECK_RUN_JOIN =
   " LEFT JOIN ci_runs r ON r.run_id = c.run_id LEFT JOIN ci_workflows w ON w.workflow_id = r.workflow_id" +
   CHECK_PLAN_JOIN;
@@ -212,13 +212,13 @@ function waitOf(r: CheckRow): Ci.Wait | null {
     environment: null,
   });
   switch (r.phase) {
-    case "waiting":
-      if (r.reviewState === "waiting" || r.reviewState === "approved")
-        return {
-          ...on(r.reviewState === "waiting" ? "review" : "timer"),
-          environment: r.reviewAt,
-        };
-      return on(r.held === 1 ? "group" : "jobs");
+    case "waiting": {
+      const [, state, environment] =
+        /^(waiting|approved) (.*)$/s.exec(r.review ?? "") ?? [];
+      return environment === undefined
+        ? on(r.held === 1 ? "group" : "jobs")
+        : { ...on(state === "waiting" ? "review" : "timer"), environment };
+    }
     case "group":
     case "place":
       return on(r.phase);
