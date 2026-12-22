@@ -405,6 +405,8 @@ interface Thread {
   readonly waits?: true | undefined;
   /** What it still asks of them, read or not (slots/asks.ts); absent where it asks nothing. */
   readonly asks?: AskKind | undefined;
+  /** When that was last asked, as `GET /ready` orders it; there whenever `asks` is. */
+  readonly askedAt?: number | undefined;
 }
 
 interface ThreadsQuery {
@@ -997,6 +999,11 @@ interface ReadyAsk {
   readonly mentions: readonly ReadyMention[];
   /** Read already, and still waiting on them. */
   readonly read: boolean;
+  /**
+   * Somebody waits on their answer there: a person who mentioned them, or an agent that said it can't go on
+   * without it. Read or not, until they write there (asks.ts awaited).
+   */
+  readonly asks: boolean;
 }
 
 interface ReadyMention {
@@ -1004,7 +1011,7 @@ interface ReadyMention {
   readonly passages: readonly string[];
 }
 
-/** `GET /ready`'s groups: one kind in one repository, the longest waiting first, at most 3 each. */
+/** `GET /ready`'s groups: one kind in one repository, the newest asked first, at most 3 each. */
 interface ReadyGroup {
   readonly kind: AskKind;
   readonly repoId: number | null;
@@ -1014,9 +1021,9 @@ interface ReadyGroup {
 }
 
 /**
- * `GET /ready`: what's ready for the owner, gone wrong first (an incident, then a failure), then what
- * asks them by name, the longest waiting first in each; at most `limit` (20) asks in all. `more`: other
- * groups weren't read. Never a count.
+ * `GET /ready`: what's ready for the owner, the newest asked first, whatever its kind; a
+ * group comes where its newest does. At most `limit` (20) asks in all. `more`: others wait that weren't
+ * read. Never a count.
  */
 interface ReadyAnswer {
   readonly groups: readonly ReadyGroup[];

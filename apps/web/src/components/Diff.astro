@@ -26,8 +26,10 @@ interface Props {
   load?: ((path: string) => string) | undefined;
   /** Old beside new (DiffOptions' Split). */
   split?: boolean;
+  /** Where this diff can be read again with its syntax colors, when some weren't ready (lib/late-colors.ts). */
+  colors?: string | undefined;
 }
-const { files, comments = [], idPrefix = "f", tree = false, total, totalNote = "", summary = true, load, split = false } = Astro.props;
+const { files, comments = [], idPrefix = "f", tree = false, total, totalNote = "", summary = true, load, split = false, colors } = Astro.props;
 const adds = files.reduce((s, f) => s + (f.additions ?? 0), 0);
 const dels = files.reduce((s, f) => s + (f.deletions ?? 0), 0);
 // The diff budget (docs/api/repositories.md): why a file's patch isn't here, in the reader's words.
@@ -75,7 +77,7 @@ const status = { added: "added", modified: "modified", deleted: "deleted", renam
 // Five blocks, GitHub's diffstat: green for added, red for removed, gray for the rest.
 const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ?? 0); if (!t) return Array(5).fill("n"); const a = Math.round(((f.additions ?? 0) / t) * 5); return [...Array(a).fill("a"), ...Array(5 - a).fill("d")]; };
 ---
-<div class:list={[tree && "diff-tree"]}>
+<div class:list={[tree && "diff-tree"]} data-colors={colors}>
   {tree && <FileTree files={files.map((f) => ({ path: f.path, status: f.status, additions: f.additions ?? 0, deletions: f.deletions ?? 0 }))} idPrefix={idPrefix} total={total} note={totalNote} />}
   <div class:list={[tree ? "diff-files" : "stack"]}>
   {spent && <p class="muted small budget-note">Diffs are shown for the first {plural(inline, "file")}.{load && " Load any other below."}</p>}
@@ -123,6 +125,10 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
   ))}
   </div>
 </div>
+<script>
+  import { colorLate } from "../lib/late-colors";
+  for (const d of document.querySelectorAll<HTMLElement>("[data-colors]")) void colorLate(d);
+</script>
 <style>
   .diff-tree { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-columns); align-items: start; }
   @media (min-width: 64rem) { .diff-tree { grid-template-columns: 17rem minmax(0, 1fr); } }

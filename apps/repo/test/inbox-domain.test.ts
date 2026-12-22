@@ -9450,6 +9450,7 @@ describe("what's ready (GET /ready)", () => {
         g.asks.map((a) => ({
           n: a.subject.number,
           read: a.read,
+          asks: a.asks,
           by: a.by,
           quoted: a.mentions.length,
         })),
@@ -9478,13 +9479,13 @@ describe("what's ready (GET /ready)", () => {
         { assigned: "0" },
       ),
     );
-    expect((await all()).map((a) => [a.n, a.read])).toEqual([
-      [1, false],
-      [2, false],
-      [3, false],
+    expect((await all()).map((a) => [a.n, a.read, a.asks])).toEqual([
+      [3, false, false],
+      [2, false, false],
+      [1, false, true],
     ]);
     await readAll();
-    const one = { n: 1, read: true, by: A.member, quoted: 1 };
+    const one = { n: 1, read: true, asks: true, by: A.member, quoted: 1 };
     expect(await all()).toEqual([one]);
     // The Notifications page lists the same, and nothing counts as unread.
     const listed = (await threadsOf(name, "person", "?ready=true")).threads;
@@ -9721,13 +9722,15 @@ describe("what's ready (GET /ready)", () => {
         g.more,
       ]);
     expect(await said()).toEqual([
-      ["failed", ["notice"], false],
       ["invitation", ["invited"], false],
+      ["failed", ["notice"], false],
     ]);
     expect(await said("?kinds=invitation")).toEqual([
       ["invitation", ["invited"], false],
     ]);
-    expect(await said("?limit=1")).toEqual([["failed", ["notice"], false]]);
+    expect(await said("?limit=1")).toEqual([
+      ["invitation", ["invited"], false],
+    ]);
     expect((await ready(name, "?limit=1")).more).toBe(true);
   });
 
@@ -9925,7 +9928,7 @@ describe("what's ready (GET /ready)", () => {
     }
   });
 
-  it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {
+  it("lists what asks them, whatever its kind, the newest first, and nothing they're only in", async () => {
     const name = await fresh("person");
     await deliver(
       name,
@@ -9976,16 +9979,16 @@ describe("what's ready (GET /ready)", () => {
     await settle(name);
     const got = await ready(name);
     expect(kinds(got)).toEqual([
-      "failed:-",
-      "review:1",
-      "mention:2",
       "approval:4",
+      "mention:2",
+      "review:1",
+      "failed:-",
     ]);
     expect(got.more).toBe(false);
     // Only what was asked of them by name, as Home asks.
     expect(kinds(await ready(name, "?kinds=review,mention"))).toEqual([
-      "review:1",
       "mention:2",
+      "review:1",
     ]);
     // No age unless asked for.
     expect(got.groups[1]?.asks[0]?.at).toBeUndefined();
@@ -10167,6 +10170,7 @@ describe("what's ready (GET /ready)", () => {
         ...t,
         waits: true,
         asks: undefined,
+        askedAt: undefined,
       })),
     });
     expect((await threadsOf(name, "person", "?ready=true")).threads).toEqual(
@@ -10309,21 +10313,31 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual([]);
   });
 
-  it("holds 3 of a kind in one repository and 20 in all, reading what it shows however many wait", async () => {
-    const name = await fresh("person");
-    // 30 review requests in one repository, and one mention in each of 30 others.
-    for (let n = 1; n <= 30; n++)
+  /** `n` review requests in one repository, each asked after the one before, from version `v`. */
+  const reviews = async (
+    name: string,
+    repoId: number,
+    n: number,
+    v: number,
+  ): Promise<void> => {
+    for (let i = 1; i <= n; i++)
       await deliver(
         name,
         on(
-          REPOS.personRepo,
-          n,
-          100 + n,
+          repoId,
+          i,
+          v + i,
           "review_requested",
           { review: "1" },
           { review: "0" },
         ),
       );
+  };
+
+  it("holds 3 of a kind in one repository and 20 in all, the newest asked first, reading whole only what it shows", async () => {
+    const name = await fresh("person");
+    // 30 review requests in one repository, and one mention in each of 30 others, asked since.
+    await reviews(name, REPOS.personRepo, 30, 100);
     for (let r = 1; r <= 30; r++)
       await deliver(
         name,
@@ -10331,28 +10345,169 @@ describe("what's ready (GET /ready)", () => {
       );
     await settle(name);
     const got = await ready(name);
-    const [reviews, ...mentions] = got.groups;
-    // The longest waiting three, and a word that there are more.
-    expect(reviews?.asks.map((a) => a.subject.number)).toEqual([1, 2, 3]);
-    expect(reviews?.more).toBe(true);
-    expect(mentions.length).toBe(17);
-    expect(mentions.map((g) => g.repoId)).toEqual(
-      Array.from({ length: 17 }, (_, i) => 9001 + i),
+    expect(got.groups.map((g) => g.repoId)).toEqual(
+      Array.from({ length: 20 }, (_, i) => 9030 - i),
     );
     expect(got.more).toBe(true);
-    // The design's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
-    // ask's own writes, against main before asks (rows read / written): a review request delivered
-    // 14/12 → 14/13 and a mention 11/6 → 11/7, the ask's index entry; a comment on a subject whose ask
-    // stands 12/5 either way, since a write names the ask only when it changes; a thread read 7/3 → 8/3.
+    // An index entry for each that waits, and two rows for each shown.
     const used = await rowsOf(stubOf(name), () => ready(name));
-    expect(used.read).toBeLessThanOrEqual(80);
+    expect(used.read).toBeLessThanOrEqual(130);
     expect(used.written).toBe(0);
-    // A smaller page reads less.
-    expect(kinds(await ready(name, "?limit=4"))).toEqual([
-      "review:1",
+    // One kind alone: its newest three, and a word that there are more there and nowhere else.
+    const only = await ready(name, "?kinds=review");
+    expect(kinds(only)).toEqual(["review:30", "review:29", "review:28"]);
+    expect([only.groups[0]?.more, only.more]).toEqual([true, false]);
+    // A group is shown where its newest comes.
+    await deliver(
+      name,
+      on(9001, 2, 300, "review_requested", { review: "1" }, { review: "0" }),
+    );
+    expect(kinds(await ready(name, "?limit=2"))).toEqual([
       "review:2",
-      "review:3",
       "mention:1",
+    ]);
+  });
+
+  it("shows another kind past a hundred newer asks in one repository, and says when an older one may be left out", async () => {
+    const name = await fresh("person");
+    await deliver(name, on(9001, 1, 10, "mention", { mention: "c-1" }));
+    await reviews(name, 9002, 1, 20);
+    await reviews(name, REPOS.personRepo, 99, 100);
+    await settle(name);
+    const all = await ready(name);
+    expect(kinds(all)).toEqual([
+      "review:99",
+      "review:98",
+      "review:97",
+      "review:1",
+      "mention:1",
+    ]);
+    expect([all.groups[0]?.more, all.more]).toEqual([true, false]);
+    // One more, and the older review elsewhere is past what a read looks at: it says it isn't everything.
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        100,
+        300,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      ),
+    );
+    const got = await ready(name);
+    expect(kinds(got)).toEqual([
+      "review:100",
+      "review:99",
+      "review:98",
+      "mention:1",
+    ]);
+    expect(got.more).toBe(true);
+    const used = await rowsOf(stubOf(name), () => ready(name));
+    expect(used.read).toBeLessThanOrEqual(130);
+  });
+
+  it("moves an ask up when it's asked again, and leaves it where it is for what others say since", async () => {
+    const name = await fresh("person");
+    const review = (n: number, v: number) =>
+      deliver(
+        name,
+        on(
+          REPOS.personRepo,
+          n,
+          v,
+          "review_requested",
+          { review: "1" },
+          { review: "0" },
+        ),
+      );
+    await review(1, 10);
+    await review(2, 20);
+    const since = async () =>
+      (await ready(name, "?times=1")).groups.flatMap((g) =>
+        g.asks.map((a) => [a.subject.number, a.at]),
+      );
+    const at = (v: number): number => 1_700_000_000_000 + v;
+    expect(await since()).toEqual([
+      [2, at(20)],
+      [1, at(10)],
+    ]);
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        30,
+        "comment",
+        { comments: "2" },
+        { comments: "1" },
+      ),
+    );
+    expect(await since()).toEqual([
+      [2, at(20)],
+      [1, at(10)],
+    ]);
+    await review(1, 40);
+    expect(await since()).toEqual([
+      [1, at(40)],
+      [2, at(20)],
+    ]);
+    // Its thread says the same.
+    await settle(name);
+    expect(
+      (await threadsOf(name, "person", "?ready=true")).threads
+        .map((t) => [t.subject.number, t.asks, t.askedAt])
+        .toSorted((a, b) => Number(a[0]) - Number(b[0])),
+    ).toEqual([
+      [1, "review", at(40)],
+      [2, "review", at(20)],
+    ]);
+    // A mention, too: somebody mentions them again.
+    const mention = (n: number, v: number) =>
+      deliver(
+        name,
+        on(REPOS.personRepo, n, v, "mention", { mention: "c-" + String(v) }),
+      );
+    await mention(3, 50);
+    await mention(4, 60);
+    await mention(3, 70);
+    expect((await since()).slice(0, 2)).toEqual([
+      [3, at(70)],
+      [4, at(60)],
+    ]);
+    // Somebody mentions them where a review is asked already: it's still the review, and it moves up.
+    await mention(2, 80);
+    expect((await since())[0]).toEqual([2, at(80)]);
+    expect(kinds(await ready(name))[0]).toBe("review:2");
+  });
+
+  it("moves their own pull request up when a second reviewer asks for changes, which arrives quietly", async () => {
+    const name = await fresh("person");
+    const yours = (n: number, v: number, by: number): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, n, v, "subscribed", { yours: "changes" }),
+      reason: null,
+      actor: { accountId: by, kind: "User", ownerId: null },
+      quiet: true,
+    });
+    for (const n of [1, 2])
+      await deliver(
+        name,
+        on(REPOS.personRepo, n, 10 + n, "comment", { comments: "1" }),
+      );
+    await deliver(name, yours(1, 20, A.member));
+    await deliver(name, yours(2, 21, A.member));
+    const asks = async () =>
+      (await ready(name)).groups.flatMap((g) =>
+        g.asks.map((a) => [a.kind, a.subject.number, a.by]),
+      );
+    expect(await asks()).toEqual([
+      ["changes", 2, A.member],
+      ["changes", 1, A.member],
+    ]);
+    await deliver(name, yours(1, 30, A.stranger));
+    expect(await asks()).toEqual([
+      ["changes", 1, A.stranger],
+      ["changes", 2, A.member],
     ]);
   });
 
@@ -10392,12 +10547,33 @@ describe("what's ready (GET /ready)", () => {
     expect(await shown([1])).toEqual([]);
     // A public repository it names shows whatever the permissions; a private one's takes them too.
     expect(await shown([778, 779], { contents: "write" })).toEqual([779]);
-    expect(await shown([778, 779])).toEqual([778, 779]);
+    expect(await shown([778, 779])).toEqual([779, 778]);
     const two = await rowsOf(stubOf(name), () => shown([778, 779]));
     const many = Array.from({ length: 100 }, (_, i) => 700 + i);
-    expect(await shown(many)).toEqual([778, 779]);
+    expect(await shown(many)).toEqual([779, 778]);
     const hundred = await rowsOf(stubOf(name), () => shown(many));
     expect(hundred).toEqual(two);
+    // Many that its permissions hold back: it opens a fixed number of them, and says it isn't everything.
+    for (let r = 1; r <= 70; r++)
+      await deliver(name, {
+        ...asked(1000 + r, "private"),
+        state: { v: 100 + r, now: { review: "1" }, was: { review: "0" } },
+        at: 1_700_000_000_000 + 100 + r,
+      });
+    const held = Array.from({ length: 70 }, (_, i) => 1001 + i);
+    const less = async (): Promise<Inbox.ReadyAnswer> => {
+      const res = await stubOf(name).fetch("https://inbox.local/ready", {
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await tokenSeal([779, ...held], { contents: "write" }, "agent")),
+        },
+      });
+      return res.json<Inbox.ReadyAnswer>();
+    };
+    expect(await less()).toEqual({ groups: [], more: true });
+    const opened = await rowsOf(stubOf(name), less);
+    expect(opened.read).toBeLessThanOrEqual(120 + 72);
   });
 
   it("reads the live asks by their index, with no sort or scan", async () => {
@@ -10411,8 +10587,8 @@ describe("what's ready (GET /ready)", () => {
       stubOf(name),
       (_: InboxDomain, state: DurableObjectState) =>
         [
-          "SELECT repo_id AS repoId FROM slots INDEXED BY slots_ask WHERE ask = 'mention' AND held = 0 AND repo_id > 1 ORDER BY repo_id LIMIT 1",
-          "SELECT key FROM slots INDEXED BY slots_ask WHERE ask = 'mention' AND held = 0 AND repo_id IS 501 ORDER BY ask_at LIMIT 4",
+          "SELECT key, repo_id, ask_at FROM slots INDEXED BY slots_ask WHERE ask = 'mention' ORDER BY ask_at DESC LIMIT 101",
+          "SELECT key, repo_id, ask_at FROM slots INDEXED BY slots_ask WHERE ask = 'mention' AND ask_at > 5 ORDER BY ask_at DESC LIMIT 101",
         ].map((q) =>
           state.storage.sql
             .exec<{ detail: string }>("EXPLAIN QUERY PLAN " + q)
@@ -10421,7 +10597,7 @@ describe("what's ready (GET /ready)", () => {
         ),
     );
     for (const plan of plans) {
-      expect(plan.join(" ")).toContain("INDEX slots_ask");
+      expect(plan.join(" ")).toContain("COVERING INDEX slots_ask");
       expect(plan.join(" ")).not.toContain("TEMP B-TREE");
     }
   });

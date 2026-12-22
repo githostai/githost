@@ -272,6 +272,7 @@ async function pullEvents(
       author: { accountId: 77, ownerId: null },
       isPull: true,
       authorRelation: "owner",
+      act: null,
       milestone: null,
       createdAt: 1,
     });
@@ -921,6 +922,7 @@ describe("the default branch's events", () => {
         author: { accountId: 77, ownerId: null },
         isPull: true,
         authorRelation: "owner",
+        act: null,
         milestone: null,
         createdAt: 1,
       });
@@ -1016,6 +1018,7 @@ describe("the default branch's events", () => {
             author: { accountId: 78, ownerId: null },
             isPull: true,
             authorRelation: "none",
+            act: null,
             milestone: null,
             createdAt: 1,
           });

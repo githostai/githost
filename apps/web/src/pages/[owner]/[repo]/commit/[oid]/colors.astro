@@ -1,0 +1,32 @@
+---
+/**
+ * A commit's changes alone, once their syntax colors are ready or five seconds have passed, for its page
+ * to color the lines it already shows (lib/late-colors.ts). The page asks only when some weren't ready.
+ * Whoever may read the commit may read this.
+ *
+ * Subrequests: the commit (1), which checks the reader too, and what it needs to know who they are.
+ */
+import Diff from "../../../../../components/Diff.astro";
+import { repoParam } from "../../../../../lib/format";
+import { failedStatus } from "../../../../../lib/page";
+
+export const partial = true;
+
+/** As long as a read waits for colors (apps/repo code-ops.ts HL_WAIT_MAX). */
+const WAIT_MS = 5_000;
+const nothing = (status: number): Response => new Response(null, { status, headers: { "cache-control": "no-store" } });
+const oid = Astro.params.oid ?? "";
+if (!/^[0-9a-f]{40}$/.test(oid)) return nothing(404);
+const q = Astro.url.searchParams;
+const pull = q.get("pull") ?? "";
+const code = await Astro.locals.services.code();
+const commit = await code
+  .commit(repoParam(Astro.params), oid, { hl: 1, hlWait: WAIT_MS, pull: /^[1-9]\d{0,8}$/.test(pull) ? Number(pull) : undefined, w: q.get("w") === "1" })
+  .catch((e: unknown) => {
+    const status = failedStatus(e);
+    if (status !== undefined && status < 500) return status;
+    throw e;
+  });
+if (typeof commit === "number") return nothing(commit);
+---
+<Diff files={commit.files} split={q.get("diff") === "split"} summary={false} />

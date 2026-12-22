@@ -111,6 +111,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   },
   // ? Drafts only their author sees: exported so nobody loses a review they were writing.
   pending_reviews: { author_id: "account", author_owner_id: "account" },
+  // Its `line`, and a review comment's `line` and `original_line`, are 0 on a comment about the whole file.
   pending_comments: {},
   pull_sessions: { agent_id: "account" },
   // ? The design lists it as derived, but its migration (refs/0006) says it counts the sessions
