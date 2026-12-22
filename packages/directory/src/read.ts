@@ -1386,6 +1386,57 @@ export async function standIns(
   return new Map(rows.map((x) => [x.id, { id: x.heir, login: x.login }]));
 }
 
+/** Whom an agent acts for: its owner, and the person its chain starts from, where one does. */
+export interface ActsFor {
+  readonly ownerId: number;
+  readonly ownerType: "User" | "Organization";
+  /** Undefined for an organization's own agent that no person started, or whose makers aren't all known. */
+  readonly person: number | undefined;
+}
+
+/**
+ * Whom each of `ids` (agents, at most MAX_LOOKUP) acts for, whoever in between has been retired: a request of its is held to that
+ * person's role, so a list of roles that doesn't know its chain asks here. On the primary, as a role is read. One
+ * subrequest, however long the chains.
+ */
+export async function actsFor(
+  r: Reads,
+  ids: readonly number[],
+): Promise<Map<number, ActsFor>> {
+  const asked = [...new Set(ids)].filter(isAgentId);
+  if (asked.length === 0) return new Map();
+  const [rows] = await primary(r, [
+    statement<
+      {
+        id: number;
+        owner_id: number;
+        owner_type: ActsFor["ownerType"];
+        person: number | null;
+      }[]
+    >({
+      sql:
+        "WITH RECURSIVE asked (id) AS (SELECT value FROM json_each(?1)), " +
+        "up (id, at, depth) AS (SELECT g.id, g.maker_id, 1 FROM agents g WHERE g.id IN (SELECT id FROM asked) " +
+        "UNION ALL SELECT up.id, g.maker_id, up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?2), " +
+        "top (id, person) AS MATERIALIZED (SELECT up.id, up.at FROM up JOIN accounts p ON p.id = up.at AND p.type = 'User') " +
+        "SELECT g.id, g.owner_id, a.type AS owner_type, top.person FROM agents g " +
+        "JOIN accounts a ON a.id = g.owner_id LEFT JOIN top ON top.id = g.id " +
+        "WHERE g.id IN (SELECT id FROM asked)",
+      params: [JSON.stringify(capped(asked)), MAX_CLIMB],
+    }),
+  ]);
+  return new Map(
+    rows.map((x) => [
+      x.id,
+      {
+        ownerId: x.owner_id,
+        ownerType: x.owner_type,
+        person: x.person ?? undefined,
+      },
+    ]),
+  );
+}
+
 /** Who sent a message (messageSender): `chain` is only the person an agent's chain starts from. */
 export interface MessageSender {
   readonly kind: "user" | "agent";
