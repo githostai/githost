@@ -9005,12 +9005,20 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(press.status, 303);
+    const to = press.headers.get("location") ?? "";
     assert.match(
-      decodeURIComponent(
-        (press.headers.get("location") ?? "").replaceAll("+", " "),
-      ),
+      decodeURIComponent(to.replaceAll("+", " ")),
       /done=Agents you stopped in harbor go on now\./,
     );
+    // Its queue hasn't heard yet, and the row answers the press where it was, with nothing left to press twice.
+    const after = await fetch(new URL(to, base), {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    const landed = (await after.text()).replaceAll("&#39;", "'");
+    const from = landed.search(/id="harbor-\d{16}"/);
+    const answered = landed.slice(from, landed.indexOf("</li>", from));
+    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.doesNotMatch(answered, /scout waits|value="let-go"/);
   });
 
   void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {
