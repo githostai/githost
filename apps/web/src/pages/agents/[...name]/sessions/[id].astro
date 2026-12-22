@@ -47,11 +47,12 @@ const name = loginParam(Astro.params.name);
 const id = Astro.params.id!;
 const { services, me } = Astro.locals;
 // Where in the conversation the page starts: its first words; a byte, from the page before it, with when
-// that one's last row was; the part that ends at a byte, where the page after it starts; or its latest words.
+// that one's last row was; the part that ends at a byte, where the page after it starts; a moment, with what it is
+// to them (lib/format.ts momentQuery); or its latest words.
 const asked = Astro.url.searchParams;
 const byteOf = (key: string): number => Math.max(0, Math.trunc(Number(asked.get(key) ?? 0)) || 0);
 const offset = byteOf("offset");
-const at: ChunkAt = asked.get("latest") === "1" ? { latest: true } : byteOf("before") > 0 ? { before: byteOf("before") } : { from: offset, to: null };
+const at: ChunkAt = asked.get("latest") === "1" ? { latest: true } : byteOf("before") > 0 ? { before: byteOf("before") } : byteOf("at") > 0 ? { at: byteOf("at") } : { from: offset, to: null };
 const since = "from" in at && offset > 0 && Number(asked.get("since") ?? 0) > 0 ? Number(asked.get("since")) : null;
 // The page is the agent's own, under its owner (lib/format.ts pageWhere): its owner's agents read by
 // their short names, in the page, its Who and its transcript alike.
@@ -322,7 +323,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           Its conversation is kept on {keptOn}, and none of it has been sent.
           {mine !== undefined && <> <a href={machinePage}>Choose whether it comes to githost</a>.</>}
         </p>
-      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} subagents={subagents} computer={byHandThere ? machinePage : null} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={"from" in at ? offset > 0 : first.before !== null} until={"before" in at ? at.before : null} latest={"latest" in at} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
+      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} subagents={subagents} computer={byHandThere ? machinePage : null} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={"from" in at ? offset > 0 : first.before !== null} until={"before" in at ? at.before : null} latest={"latest" in at} moment={"at" in at ? { at: at.at, of: asked.get("of") } : null} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
     </section>
 
     {confirmDelete ? (
@@ -474,6 +475,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-note .tx-when { font-style: normal; }
   .tx-day { display: flex; align-items: center; gap: var(--space-parts); font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-muted); }
   .tx-day::before, .tx-day::after { content: ""; flex: 1; border-top: 1px solid var(--border-muted); }
+  .tx-here { display: flex; align-items: baseline; gap: var(--space-inline); scroll-margin-block: 30vh; padding-block: var(--space-inline); border-block: 1px solid var(--border-current); font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-default); }
   .tx-target { border-radius: var(--radius-control); outline: 2px solid var(--border-current); outline-offset: 4px; }
   .tx-bar { margin: 0; display: flex; align-items: baseline; gap: var(--space-inline); padding-left: calc(1.75rem + var(--space-parts)); font-size: var(--text-meta); color: var(--fg-muted); } /* spacing: in line with the words after the mark above */
   .tx-dot { align-self: center; display: inline-flex; color: var(--fg-muted); }

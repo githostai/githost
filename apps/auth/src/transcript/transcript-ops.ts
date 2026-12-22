@@ -45,6 +45,7 @@ import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
 import * as TranscriptChanges from "./transcript-changes.ts";
 import * as PicturesSql from "./transcript-pictures-sql.ts";
+import * as TranscriptMoment from "./transcript-moment.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
 import * as SubagentsSql from "./transcript-subagents-sql.ts";
 
@@ -867,6 +868,7 @@ async function readSubagent(
  * what's still kept, from the first kept byte; at the end, empty. `latest=1` in its place: from the
  * first whole line in the last PAGE_BYTES, so a reader reaches the newest words of a long one in one read.
  * `before=`: the same back from that byte, and no further than it, so they read back from there a page at a time.
+ * `at=`: from a line at or a little before that moment (transcript-moment.ts, READS more), to read on from there.
  */
 async function readTranscript(
   access: Account.ContextAccess,
@@ -886,7 +888,16 @@ async function readTranscript(
         ? Math.min(offsetOf(params, "before", null), t.bytes)
         : null;
   const from = Math.max(
-    back === null ? offsetOf(params, "from", 0) : back - Transcript.PAGE_BYTES,
+    back !== null
+      ? back - Transcript.PAGE_BYTES
+      : params.has("at")
+        ? await TranscriptMoment.byteAt(
+            context.sql,
+            context.env.transcripts,
+            t,
+            offsetOf(params, "at", null),
+          )
+        : offsetOf(params, "from", 0),
     t.keptFrom,
   );
   const final = t.finalAt !== null;

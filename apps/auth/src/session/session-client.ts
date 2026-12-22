@@ -620,6 +620,7 @@ async function getTranscript(
   q:
     | { readonly from: number; readonly limit?: number | undefined }
     | { readonly before: number }
+    | { readonly at: number }
     | { readonly latest: true },
 ): Promise<Session.TranscriptPage> {
   const response = await Client.callAccount(
@@ -633,9 +634,11 @@ async function getTranscript(
           ? { latest: 1 }
           : "before" in q
             ? { before: q.before }
-            : q.limit === undefined
-              ? { from: q.from }
-              : { from: q.from, limit: q.limit },
+            : "at" in q
+              ? { at: q.at }
+              : q.limit === undefined
+                ? { from: q.from }
+                : { from: q.from, limit: q.limit },
       ),
     null,
   );
