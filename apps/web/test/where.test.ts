@@ -32,6 +32,7 @@ const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
 const wren: WhereCodespace = {
   id: "cs1",
+  name: "wren-x1",
   displayName: "wren",
   capacity: 2,
   standingBy: true,

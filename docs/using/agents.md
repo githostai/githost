@@ -224,7 +224,8 @@ yours it ran on, and you choose for it alone there, or set it back to follow the
 ### Its machine
 
 An agent that runs on githost has a machine of its own there, with its folder on it. On the page of an agent you
-may steer, while it's working or asleep, choose **Open its machine**.
+may steer, while it's working or asleep, choose **Open its machine**. One that works in a codespace of yours has
+**Open in** and the codespace's name instead, which opens the codespace on that agent's folder and what it's doing.
 
 - **Files** is a tree of its folder, with the files that changed marked. **Find a file** (<kbd>⌘P</kbd>, or
   <kbd>Ctrl</kbd>+<kbd>P</kbd>) opens one by a few letters of its name, and **Search** (<kbd>⌘⇧F</kbd>) finds words in

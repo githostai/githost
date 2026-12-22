@@ -298,6 +298,12 @@ function sessions(): Record<
     goalSetAt: at - 3_600_000,
     renews: "s1",
     guide: guide("worker", "acceptance/atlas"),
+    // The Claude app lost it twenty minutes ago.
+    remoteControlLink: {
+      live: false,
+      since: at - 1_200_000,
+      cause: "disconnected",
+    },
     usage: {
       activity: "working",
       activitySince: at - 60_000,
@@ -326,6 +332,7 @@ function sessions(): Record<
     renews: null,
     guide: null,
     usage: null,
+    remoteControlLink: null,
     goal: { repo: "acceptance/atlas", number: Number(id.slice(1)) + 10 },
     ...extra,
   });
@@ -405,11 +412,12 @@ function sessions(): Record<
       byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
-    // ledger-bot's, asleep since it wrote to ada for something it can't go on without.
+    // ledger-bot's, in ada's codespace, asleep since it wrote to ada for something it can't go on without.
     [`a${String(AGENT + 5)}`]: {
       byId: {
         s14: waiting("s14", {
           state: "asleep",
+          runner: "cs1",
           since: at - 300_000,
           wakeRefused: null,
           waitsUntil: null,
