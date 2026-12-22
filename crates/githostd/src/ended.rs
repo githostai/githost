@@ -142,6 +142,9 @@ impl Kept {
 /// Where in an agent's folder an end keeps, as git bundles, what githost wouldn't take.
 pub const KEPT_DIR: &str = ".githost-kept";
 
+/// How a whole bundle's name ends there; one still being written ends otherwise.
+const BUNDLE: &str = ".bundle";
+
 /// Room a bundle leaves free on the disk, so writing it never fills the disk the session's
 /// memory is saved from.
 const BUNDLE_HEADROOM: u64 = 256 << 20;
@@ -201,7 +204,7 @@ pub fn bundles(workdir: &Path) -> Vec<(String, u64)> {
                 .filter_map(|x| {
                     let name = x.file_name().into_string().ok()?;
                     let len = x.metadata().ok()?.len();
-                    name.ends_with(".bundle")
+                    name.ends_with(BUNDLE)
                         .then(|| (format!("{KEPT_DIR}/{name}"), len))
                 })
                 .collect()
@@ -402,6 +405,7 @@ pub fn loose(workdir: &Path) -> Loose {
         whole: true,
         ..Loose::default()
     };
+    let kept = workdir.join(KEPT_DIR);
     let mut opened = 0;
     let mut next = VecDeque::from([workdir.to_path_buf()]);
     while let Some(d) = next.pop_front() {
@@ -427,7 +431,10 @@ pub fn loose(workdir: &Path) -> Loose {
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for x in entries {
             let name = x.file_name();
-            if name == ".DS_Store" || (d == workdir && (name == RUNNERS_OWN || name == KEPT_DIR)) {
+            if name == ".DS_Store"
+                || (d == workdir && name == RUNNERS_OWN)
+                || (d == kept && name.to_string_lossy().ends_with(BUNDLE))
+            {
                 continue;
             }
             if x.file_type().is_ok_and(|t| t.is_dir()) {
