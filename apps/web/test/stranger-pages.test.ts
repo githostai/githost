@@ -1,8 +1,8 @@
-// Strangers' repository pages on Workers Caching (src/lib/stranger-pages.ts): a page is forwarded to
-// the cache-enabled entrypoint only when repo's beacon says public, and a cached render is kept only
+// Strangers' repository pages on Workers Caching (src/lib/stranger-pages.ts): a page from
+// the cache-enabled entrypoint is shown only when repo's beacon says public, and a cached render is kept only
 // when it's a 200 page with no cookie. The middleware calls these for clean signed-out GETs only;
 // tests/web/run.ts checks that end to end.
-import { deepStrictEqual, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, rejects, strictEqual } from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   STRANGER_TTL_S,
@@ -57,7 +57,7 @@ void describe("strangers' pages", () => {
     strictEqual(repositoryOf("/"), null);
   });
 
-  void it("forwards a public repository's page, after the beacon, with the page's URL alone", async () => {
+  void it("forwards a public repository's page with the page's URL alone", async () => {
     const p = ports(true);
     const url = "https://githost.example/acme/tools/tree/main?x=1";
     const res = await viaPages("/acme/tools/tree/main", url, p);
@@ -67,7 +67,24 @@ void describe("strangers' pages", () => {
     deepStrictEqual(p.spent, ["beacon", "pages"]);
   });
 
-  void it("renders here when the beacon doesn't say public, or fails: never forwarded", async () => {
+  void it("asks for the page beside the beacon, and shows it only once the beacon says public", async () => {
+    const p = ports(true);
+    const beacon = Promise.withResolvers<boolean>();
+    let shown = false;
+    const res = viaPages("/acme/tools", "https://githost.example/acme/tools", {
+      ...p,
+      beacon: () => beacon.promise,
+    }).then((r) => {
+      shown = true;
+      return r;
+    });
+    await new Promise((done) => setTimeout(done, 5));
+    deepStrictEqual([p.forwarded.length, shown], [1, false]);
+    beacon.resolve(true);
+    strictEqual(await (await res)?.text(), "kept page");
+  });
+
+  void it("renders here when the beacon doesn't say public, or fails: the page made beside it is dropped", async () => {
     for (const shown of [false, new Error("repo down")]) {
       const p = ports(shown);
       strictEqual(
@@ -78,9 +95,16 @@ void describe("strangers' pages", () => {
         ),
         null,
       );
-      deepStrictEqual(p.forwarded, []);
-      deepStrictEqual(p.spent, ["beacon"]);
+      deepStrictEqual(p.spent, ["beacon", "pages"]);
     }
+    // One that fails before the beacon answers is nobody's error, unless it was to be shown.
+    const failing = (shown: boolean): StrangerPorts => ({
+      ...ports(shown),
+      pages: () => Promise.reject(new Error("no page")),
+    });
+    const at = "https://githost.example/acme/secret";
+    strictEqual(await viaPages("/acme/secret", at, failing(false)), null);
+    await rejects(viaPages("/acme/secret", at, failing(true)), /no page/);
     const p = ports(true);
     strictEqual(
       await viaPages("/acme", "https://githost.example/acme", p),

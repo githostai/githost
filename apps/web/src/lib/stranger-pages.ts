@@ -5,8 +5,8 @@
 // - `Pages`, cache-enabled (config/workers.ts `cached`): Astro again, for a clean signed-out GET
 //   of a public repository's page, forwarded with no headers at all, so the render depends on the
 //   URL alone, which is the whole cache key.
-// Only after repo's visibility beacon says "public" is a page forwarded, so a repository made
-// private stops reaching kept pages as soon as its beacon is purged: the pages themselves carry no
+// A page from there is shown only once repo's visibility beacon says "public", so a repository made
+// private stops showing kept pages as soon as its beacon is purged: the pages themselves carry no
 // tag and are never purged; their max-age only bounds how fresh a public page is.
 
 /**
@@ -50,9 +50,11 @@ export function repositoryOf(
 }
 
 /**
- * A stranger's page of a public repository, from `Pages`: the beacon (one call), then the forward
- * (one). Null when the beacon doesn't say public (private, missing, failing): the caller renders
- * here, uncached, and the page's own read decides (a private repository is a 404).
+ * A stranger's page of a public repository, from `Pages`: the beacon (one call) and the forward (one),
+ * asked together, since both wait for a repository nobody has opened for a while to wake (githost#796).
+ * Nothing of the page is passed on before the beacon says public. Null when it doesn't (private, missing,
+ * failing): what `Pages` made is dropped, a stranger's own view either way, and the caller renders here,
+ * uncached, where the page's own read decides (a private repository is a 404).
  */
 export async function viaPages(
   path: string,
@@ -62,10 +64,14 @@ export async function viaPages(
   const repo = repositoryOf(path);
   if (repo === null) return null;
   ports.spend("beacon");
-  const shown = await ports.beacon(repo.owner, repo.name).catch(() => false);
-  if (!shown) return null;
+  const said = ports.beacon(repo.owner, repo.name).catch(() => false);
   ports.spend("pages");
-  return await ports.pages(url);
+  const page = ports.pages(url);
+  // Dropped or not, a page that fails before the beacon answers is handled.
+  page.catch(() => undefined);
+  if (await said) return await page;
+  void page.then((res) => res.body?.cancel()).catch(() => undefined);
+  return null;
 }
 
 /** The beacon's JSON, read as "public" only when it says so exactly. */
