@@ -103,6 +103,21 @@ async function answerMachine(
   return response.json<Machine.Val>();
 }
 
+/** `DELETE /machines/:id`: the person takes a machine, and their answer for it, off their list. */
+async function removeMachine(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  machineId: string,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    ref,
+    "DELETE",
+    "/machines/" + segment(machineId),
+    null,
+  );
+}
+
 /** `GET /machine-choices`, at an agent's object: the machines the caller answers for there. */
 async function listChoices(
   access: Client.AccountAccess,
@@ -143,5 +158,6 @@ export {
   endOnMachine,
   listChoices,
   listMachines,
+  removeMachine,
   setChoice,
 };

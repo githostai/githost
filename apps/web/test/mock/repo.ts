@@ -3412,6 +3412,10 @@ export class RepoDomain {
         version: "1",
         createdAt: now - H,
         updatedAt: null,
+        // ada's own from a fork: its suggestion went in, so its line has changed.
+        ...(p.number === 77
+          ? { line: null, outdated: true, applied: oid(0x6b) }
+          : {}),
       };
       const commented = {
         repoId: 7,
@@ -4923,7 +4927,12 @@ const TENANTS: Record<
     const members = [
       // ada made her membership public; grace kept hers private.
       { accountId: 101, role: "owner", state: "active", public: true },
-      { accountId: 102, role: "member", state: "active", public: false },
+      {
+        accountId: 102,
+        role: graceOwns ? "owner" : "member",
+        state: "active",
+        public: false,
+      },
       { accountId: 103, role: "member", state: "pending", public: false },
       { accountId: SCOUT, role: "member", state: "active", public: false },
     ];
@@ -5070,7 +5079,7 @@ const TENANTS: Record<
         members: page,
         next: null,
         cursor: null,
-        total: role === "owner" ? 1 : 3,
+        total: role !== "owner" ? 3 : graceOwns ? 2 : 1,
       });
     }
     // hopper's invitation to join, from ada.
@@ -6211,6 +6220,8 @@ const TENANTS: Record<
 };
 
 /** Where the reader's own role on atlas comes from, on its Members page; the test's switch sets it. */
+/** Whether grace owns the org beside ada, so ada may leave it. */
+let graceOwns = false;
 let yours: readonly object[] = [{ kind: "org", role: "admin" }];
 
 /**
@@ -6309,6 +6320,10 @@ export class TenantDomain {
       const key = `${this.name} ${method} ${path}`;
       if (status === null) FAILING.delete(key);
       else FAILING.set(key, status);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/__grace-owns") {
+      graceOwns = (await request.json()) === true;
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/__yours") {

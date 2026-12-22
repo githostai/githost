@@ -6,7 +6,7 @@
 //
 // An agent's page keeps up while it's open (components/agents/KeepsUp.astro), its live parts written again.
 //
-// Calls (lib/account/profile.ts): an agent's page 19 at most (agentProfile), and 1 for a retired one's unsaved work; a person's 2 (their
+// Calls (lib/account/profile.ts): an agent's page 19 at most (agentProfile), and 1 for a retired one's unsaved work, or for the viewer's computers where it ran on one; a person's 2 (their
 // Account), then together their repositories' first page 3 (the count), the overview's or
 // Activity's acts 3 (4 for a refused cursor) or a later Repositories page 3 (4 for a refused key),
 // and the overview's tokens 1 (auth lists them to the person and an administrator): 9 at most.
@@ -28,7 +28,7 @@ import MayDo from "../../components/agents/MayDo.astro";
 import { addRepositories, addedWords, takeRepositoryAway } from "../../lib/account/agents";
 import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
 import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
-import { chooseForAgent } from "../../lib/account/machines";
+import { chooseForAgent, listMachines } from "../../lib/account/machines";
 import WaitingWhy from "../../components/agents/WaitingWhy.astro";
 import StatusText from "../../components/StatusText.astro";
 import WithLinks from "../../components/statuses/WithLinks.astro";
@@ -65,6 +65,7 @@ import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
 import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { onMachine } from "@githost/auth/machine";
+import { appLine } from "../../lib/account/app-line";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -510,6 +511,14 @@ const live = sess?.live;
 // A retired agent's page reads as it was left: nothing on it acts, and auth would refuse it anyway.
 const retired = a?.retired ?? null;
 // What its machine at githost couldn't save, on its overview (1, once it's retired).
+// The viewer's computers it ran on that they've removed since: nothing more comes from there (githost/githost#830).
+// A read that fails leaves each row as its sessions last had it.
+const itsComputers = a !== null && retired === null && tab === "overview" && me.kind !== "agent" ? a.transcripts : [];
+const myComputers = itsComputers.length === 0 ? null : await listMachines(s).catch((e: unknown) => {
+  if (e instanceof HttpError) return null;
+  throw e;
+});
+const removed = new Set(myComputers === null ? [] : itsComputers.filter((m) => !myComputers.some((c) => c.machineId === m.machineId)).map((m) => m.machineId));
 const left = a !== null && retired !== null && tab === "overview" ? await leftAt(s, a.agent.id) : null;
 // A placeholder for an identity from before githost: never an agent that worked here.
 const imported = a?.imported === true;
@@ -744,6 +753,10 @@ const halt = a?.halt ?? null;
 const codespace = a !== null && canAct && !revoked && asPerson && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !closedThere(live);
 // At work in a codespace of the viewer's own: its place there, on its folder and its session, for as long as it's live.
 const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id === live.runner);
+const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login);
+// An app it has running, with the way to see it (program#474).
+const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live === undefined ? null : (runners.find((r) => r.id === live.runner && r.kind === "local")?.name ?? null), opens: codespace });
+const app = appSaid === null ? null : { line: appSaid.line, act: appSaid.act === null ? null : { text: appSaid.act, href: itsMachine } };
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
 // that status in gray under them; the stream after it leaves out what the card shows.
 const on = a === null || a.stream === null ? null : (() => {
@@ -824,10 +837,10 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} liveOn={liveOn} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} timeUsed={a?.timeUsed ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} liveOn={liveOn} app={app} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} timeUsed={a?.timeUsed ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant="primary" icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
-        : <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
+        : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
     </AgentHeader>
   )}
   {imported && (
@@ -1050,7 +1063,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && a.transcripts.length > 0 && (
         <section aria-labelledby="tr-h" class="pf-sec">
           <div class="pf-head"><h2 id="tr-h">Its transcripts</h2></div>
-          <ItsTranscripts {short} labelledby="tr-h" machines={a.transcripts} page={here} open={Astro.url.searchParams.get("transcripts")} />
+          <ItsTranscripts {short} labelledby="tr-h" machines={a.transcripts} {removed} page={here} open={Astro.url.searchParams.get("transcripts")} />
         </section>
       )}
       {a.started.length > 0 && (

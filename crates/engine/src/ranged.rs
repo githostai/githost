@@ -325,7 +325,10 @@ impl<'a> Store<'a> {
     /// time, a fetch's few thousand objects were hundreds of gets one after another, each a round
     /// trip to R2 (60-120 ms on githost.ai): longer than filling the whole pack. Best effort: what
     /// it doesn't read (past PREFETCH_MOST, a get that failed) is read when it's asked for.
-    pub(crate) fn prefetch(&self, ids: &[gix::ObjectId]) {
+    ///
+    /// → whether it read all it set out to: false when that's past PREFETCH_MOST, so whoever asked
+    /// for much can leave the rest to a fill rather than read it a get at a time.
+    pub(crate) fn prefetch(&self, ids: &[gix::ObjectId]) -> bool {
         let mut budget = PREFETCH_MOST;
         let mut frontier: Vec<(usize, u64)> = ids.iter().filter_map(|id| self.locate(id)).collect();
         for round in 0..=MAX_DEPTH {
@@ -334,7 +337,7 @@ impl<'a> Store<'a> {
             // Entries decoded already need nothing; a file's need no gets.
             frontier.retain(|&(p, o)| self.packs[p].file.is_none() && !lock(&self.cache.objects).map.contains_key(&(self.packs[p].key.clone(), o)));
             if frontier.is_empty() {
-                return;
+                return true;
             }
             // The blocks the entries lie in, those not held, as runs of neighbors per pack.
             let mut want: Vec<(usize, u64)> = Vec::new();
@@ -369,7 +372,7 @@ impl<'a> Store<'a> {
             }
             let bytes: u64 = runs.iter().map(|(_, f, u)| (u - f) * BLOCK).sum();
             if bytes > budget {
-                return;
+                return false;
             }
             budget -= bytes;
             let refs: Vec<&(usize, u64, u64)> = runs.iter().collect();
@@ -397,6 +400,7 @@ impl<'a> Store<'a> {
                 })
                 .collect();
         }
+        true
     }
 
     /// The entry at `offset` of pack `p`, and the first `most` bytes of its data, inflated.

@@ -2461,6 +2461,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "machine",
+    method: "DELETE",
+    path: "/machines/:id",
+    accepts: [principal, service(FRONTS, "machines")],
+    subrequests: 0,
+    summary:
+      "A machine and the person's answer for it go from their list (githost#830; 1 W, and an unanswered one's Inbox question is taken back, machine/ask queued). What was sent stays; one that connects again is kept anew, unasked. The person themselves only (404 to anyone else).",
+    rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "machine",
     method: "GET",
     path: "/machine-choices",
     accepts: [principal, service(FRONTS, "machines")],
@@ -2477,7 +2487,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/machine-choices/:id",
     accepts: [principal, service(FRONTS, "machines")],
-    // Still a member (1, an organization's agent); their machine's answer when it's taken back (1).
+    // Still a member (1, an organization's agent); their own object, for the machine's answer or to have it kept (1).
     subrequests: 2,
     // Read from the code, not measured: as GET /machine-choices to find the machine, then its sessions'
     // answers changed (at most KEEP_SESSIONS, with their index) and the choice's one row.

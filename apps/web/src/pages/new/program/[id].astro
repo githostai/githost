@@ -234,7 +234,7 @@ const progress =
     </div>
 
     <div data-live-part={giving ? undefined : "give"} class="fm-part">{now === null && files !== null && pull?.state !== "merged" && (giving ? (
-      <Confirm id="give-up" level={2} title="Give up this program?" action={here} value="give-up" confirm="Give it up" cancel={here}>
+      <Confirm id="give-up" level={2} title="Give up this program?" action={here} value="give-up" confirm="Give up this program" cancel={here}>
         Nothing starts, whatever happens to {files.name}. What you asked for goes from here, and {files.name} stays as it is, with your words in it.
       </Confirm>
     ) : (

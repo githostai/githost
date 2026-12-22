@@ -719,7 +719,7 @@ changes that path, whatever a push does inside the file; once it doesn't, the th
 (`is_outdated`). A renamed file counts under its old path and its new one.
 
 Each review comment also carries `"thread_id"` (its thread's first comment) and
-`"thread_resolved"` (githost). A comment or reply carries `reach` when it asked an agent to look now (see "Reaching an agent from a comment").
+`"thread_resolved"` (githost), and `"applied_as"` once its suggestion was applied: the commit it went in as. A comment or reply carries `reach` when it asked an agent to look now (see "Reaching an agent from a comment").
 
 #### `GET /api/v3/repos/:owner/:repo/pulls/:number/threads[/:id]`, `PUT|DELETE …/threads/:id/resolution` (githost)
 
