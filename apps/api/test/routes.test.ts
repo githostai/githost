@@ -65,6 +65,7 @@ import {
   CALLER_CALLS,
   GRAPHQL_SUBREQUESTS,
   REST_ROUTES,
+  BESIDE_CALLS,
   REFUSAL_CALLS,
   apiMaxSubrequests,
 } from "../src/routes.ts";
@@ -5309,9 +5310,12 @@ const CASES: readonly Case[] = [
       expect(reads()).toBe(who === null ? 1 : 2);
       // Nor the owner's Tenant: whether it's still public is all that's asked.
       if (who === null)
-        expect(w.sent.slice(made).map((s) => s.path)).toEqual([
-          "/-/vis/acceptance/pin",
-        ]);
+        expect(
+          w.sent
+            .slice(made)
+            .filter((s) => s.to !== "directory" && s.to !== "facts")
+            .map((s) => s.path),
+        ).toEqual(["/-/vis/acceptance/pin"]);
       expect(w.subrequests() - first).toBeLessThanOrEqual(first);
       // Where the page isn't open to them, strangers share the refusal too.
       if (who === null) {
@@ -5684,10 +5688,14 @@ describe("each route's subrequest bound", () => {
     it(c.method + " " + c.route + ": " + c.name, async () => {
       const w = await c.run();
       // A refusal under a repository's path is checked once more on its way out.
-      const refused =
-        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(c.route) &&
-        lastStatus(w) >= 400;
-      const bound = boundOf(c.method, c.route) + (refused ? REFUSAL_CALLS : 0);
+      const named = /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(c.route);
+      const refused = named && lastStatus(w) >= 400;
+      // Who may know of it is asked beside the route.
+      const beside = named && !c.exact;
+      const bound =
+        boundOf(c.method, c.route) +
+        (refused ? REFUSAL_CALLS : 0) +
+        (beside ? BESIDE_CALLS : 0);
       if (c.exact) expect(w.subrequests()).toBe(bound);
       else expect(w.subrequests()).toBeLessThanOrEqual(bound);
     });

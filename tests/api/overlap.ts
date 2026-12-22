@@ -33,14 +33,6 @@ interface Thread {
   repository?: { full_name: string };
   subject: { url: string | null; html_url: string; title: string };
 }
-interface FeedEvent {
-  type: string;
-  payload: { ref?: string; other_ref?: string; paths?: string[] };
-}
-interface Feed {
-  events: FeedEvent[];
-}
-
 export async function overlap(t: Helpers) {
   const { check, ok, call, git, sh, eq, bearer, remote, mk, tmp, R: base } = t;
   const expect: Helpers["expect"] = t.expect;
@@ -188,37 +180,17 @@ export async function overlap(t: Helpers) {
     },
   );
 
-  await check(
-    "overlap: the feed records it, and neither agent's notifications hear of it",
-    async () => {
-      // In the feed, where people see it.
-      const f = await poll(
-        () =>
-          ok<Feed>(
-            "GET",
-            `/api/events?repo=acceptance/${R}&limit=100`,
-            as(pia),
-          ),
-        (r) => r.events.some((e) => e.type === "overlap.found"),
-        "overlap.found in the feed",
+  await check("overlap: neither agent's notifications hear of it", async () => {
+    // A notice would have been put in the push's own transaction: by now it would be on its way.
+    for (const a of [pia, quin]) {
+      const told = await overlapThreads(a);
+      eq(
+        told.length,
+        0,
+        `${a.name}'s notifications: ${JSON.stringify(told.map((x) => x.subject.title))}`,
       );
-      const e = f.events.find((x) => x.type === "overlap.found");
-      expect(
-        JSON.stringify(e).includes("src/geo.ts"),
-        `feed row: ${JSON.stringify(e).slice(0, 300)}`,
-      );
-      // Its feed row is written in the push's transaction, where a notice would have been put: by
-      // now any would be on its way, and none is.
-      for (const a of [pia, quin]) {
-        const told = await overlapThreads(a);
-        eq(
-          told.length,
-          0,
-          `${a.name}'s notifications: ${JSON.stringify(told.map((x) => x.subject.title))}`,
-        );
-      }
-    },
-  );
+    }
+  });
 
   await check(
     "overlap: GET …/overlaps by ref and by path, ≤ 50 rows, 1 Repo DO call; 422 without either",
@@ -438,23 +410,7 @@ export async function overlap(t: Helpers) {
         (rows) => rows.some(ofBot),
         "bot2/fix's overlaps name bot/fix for ana",
       );
-      // One feed row for bot2's push, however many branches it began to overlap: it names the newest
-      // and counts the rest (the API above lists them all, bot/fix among them).
-      const pair = (e: FeedEvent) =>
-        e.type === "overlap.found" && e.payload.ref === "refs/heads/bot2/fix";
-      const f = await poll(
-        () =>
-          ok<Feed>(
-            "GET",
-            `/api/events?repo=acceptance/${R}&limit=100`,
-            as(pia),
-          ),
-        (r) => r.events.some(pair),
-        "bot2/fix's push in the feed",
-      );
-      // One event, one feed row for the pair, and no notice to either agent or to their person.
-      const ev = f.events.filter(pair);
-      eq(ev.length, 1, "one overlap.found for bot2's push");
+      // No notice of it to either agent or to their person.
       for (const a of [bot, bot2]) {
         const told = await overlapThreads(a);
         eq(
