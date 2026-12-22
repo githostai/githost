@@ -31,7 +31,8 @@ import type * as Reach from "./reach.ts";
 /** `GET /reach/key-grant`, at the agent's home: its half, and the chain the other half needs. */
 function keyGrant(context: Tenant.Context, accountId: number): Reach.KeyGrant {
   // A deleted organization's agents use nobody's key from the moment it's marked, whether or not their stop has
-  // reached them, and do again once it's restored (githost/githost#362).
+  // reached them (githost/githost#362). Once it's restored, the mark refuses them nothing: what they have then is
+  // their standing's to say, below.
   if (context.entity.deletion !== undefined)
     return { may: false, why: "agent" };
   const chain = DirectorySql.selectChain(context.sql, accountId);
