@@ -50,6 +50,7 @@ function stopped(
 
 /** The limit is lifted: what waited on it is asked for again. */
 function lifted(context: Ctx.Context, now: number): void {
+  BootActor.letStart(context);
   if (JobsSql.anyQueued(context.sql, now)) BootActor.queueAsk(context, now);
 }
 

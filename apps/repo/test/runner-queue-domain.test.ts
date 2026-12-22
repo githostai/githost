@@ -20,6 +20,8 @@ import type {
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Principal } from "@githost/lib/claims";
 import * as BootActor from "../src/runner-queue/boot/boot-actor.ts";
+import * as BootSql from "../src/runner-queue/boot/boot-sql.ts";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as ForgetActor from "../src/runner-queue/boot/forget-actor.ts";
 import * as AnswerActor from "../src/runner-queue/jobs/answer-actor.ts";
 import * as JobsOps from "../src/runner-queue/jobs/jobs-ops.ts";
@@ -4347,6 +4349,63 @@ describe("a person's own codespace", () => {
       { ok: true },
     );
     expect(await takeOne()).toBeNull();
+  });
+
+  it("hands a start asked for after a machine came up to end something, once the limits let it", async () => {
+    const f = await fresh(CS);
+    await ready();
+    const b = job("b-1", 902);
+    const retire = {
+      ...b,
+      spec: { kind: "retire", agent: b.spec.agent, session: "b-1" },
+    };
+    await ok(CS, "POST", "/jobs", session("session"), retire);
+    await later(0);
+    expect(f.boots).toHaveLength(1);
+    f.minutesRefused = "The month's minutes are used up";
+    await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
+    const first = await takeOne();
+    expect(first).toMatchObject({ kind: "retire" });
+    await ok(
+      CS,
+      "POST",
+      "/jobs/" + String(Reflect.get(Object(first), "id")) + "/ack",
+      seal,
+      { ok: true },
+    );
+    await later(60_000);
+    expect(await takeOne()).toBeNull();
+    f.minutesRefused = null;
+    await ok(
+      CS,
+      "POST",
+      "/limit/lifted",
+      { kind: "service", iss: "repo", purpose: "places", for: null },
+      {},
+    );
+    await later(0);
+    expect(await takeOne()).toMatchObject({ kind: "start" });
+  });
+
+  it("adds what it may be handed to a queue built before it, and goes on handing out work", async () => {
+    await fresh(CS);
+    await ready();
+    await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
+    await later(0);
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName(CS),
+      (_: RunnerQueueDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        expect(sql.exec("SELECT 1 FROM boot").toArray()).toHaveLength(1);
+        sql.exec("ALTER TABLE boot DROP COLUMN ends_only");
+        sql.exec(
+          "DELETE FROM _migrations WHERE aspect = 'boot' AND version = 4",
+        );
+        applyAspectMigrations(state.storage, BootSql.migrations);
+        expect(BootSql.isEndsOnly(sql)).toBe(false);
+      },
+    );
+    expect(await takeOne()).toMatchObject({ kind: "start" });
   });
 
   it("is always within reach, asleep too", async () => {

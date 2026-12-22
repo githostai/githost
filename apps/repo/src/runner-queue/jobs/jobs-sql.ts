@@ -275,7 +275,7 @@ function selectNext(
   sql: SqlStorage,
   now: number,
   room: number,
-  /** Only a stop or a retire: the rest are held (codespace/standing-by.ts). */
+  /** Only what ends something: the rest are held (jobs-ops.ts endsOnly), and one held isn't waited behind. */
   endsOnly = false,
 ): JobRow | undefined {
   // A workflow job is handed as it's queued, and never waits to be taken (jobs-ops.ts enqueueWorkflow).
@@ -283,7 +283,11 @@ function selectNext(
     " AND kind != 'workflow'" +
     " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))" +
     " AND NOT EXISTS (SELECT 1 FROM jobs AS earlier INDEXED BY jobs_open_agent" +
-    " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq)" +
+    " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq" +
+    (endsOnly
+      ? " AND (earlier.state = 'leased' OR earlier.kind IN ('stop', 'retire', 'remove'))"
+      : "") +
+    ")" +
     " ORDER BY seq LIMIT 1";
   // An end first: what's waiting to end a session is a few rows of its own index.
   const end = sql
@@ -295,7 +299,18 @@ function selectNext(
       now,
     )
     .toArray()[0];
-  if (end !== undefined || endsOnly) return end;
+  if (end !== undefined) return end;
+  if (endsOnly)
+    return sql
+      .exec<JobRow>(
+        "SELECT " +
+          COLUMNS +
+          " FROM jobs INDEXED BY jobs_roomless" +
+          " WHERE state != 'done' AND kind NOT IN ('start', 'wake', 'resume') AND kind = 'remove'" +
+          takeable,
+        now,
+      )
+      .toArray()[0];
   // Then the oldest; with no room, the oldest that needs none (NEEDS_ROOM, as jobs_roomless).
   return sql
     .exec<JobRow>(
@@ -527,6 +542,21 @@ function anyQueued(sql: SqlStorage, now: number): boolean {
   );
 }
 
+/** Whether any job that ends nothing waits to be taken: past the ends, at most MAX_OPEN_JOBS. */
+function anyQueuedOther(sql: SqlStorage, now: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM " +
+          OPEN +
+          " AND kind NOT IN ('stop', 'retire', 'remove', 'workflow')" +
+          " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) LIMIT 1",
+        now,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The kinds of job that end a session (stop, retire, remove): a container is started for those always. */
 const ENDING =
   "jobs INDEXED BY jobs_ending WHERE state != 'done' AND kind IN ('stop', 'retire', 'remove')";
@@ -553,6 +583,7 @@ export {
   anyOpen,
   anyQueued,
   anyQueuedEnd,
+  anyQueuedOther,
   selectAgent,
   holdsAnything,
   renewHeld,
