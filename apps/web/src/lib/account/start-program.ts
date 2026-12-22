@@ -1,7 +1,7 @@
 // What starting a program reads, and its press (githost/program#191), on the viewer's own seal. What the press makes is
 // auth's to do, one step at a time (apps/auth/src/proposal/proposal-steps.ts).
 //
-// Bounds, in subrequests: programPlaces 2; ownersHere 2; readTarget 3; readProposal and pressStart 1.
+// Bounds, in subrequests: programPlaces 2; ownersHere 2; readTarget 3; readIsPublic, readProposal and pressStart 1.
 
 import type * as Proposal from "@githost/auth/proposal";
 import * as ProposalClient from "@githost/auth/proposal-client";
@@ -72,6 +72,20 @@ export interface Target {
   readonly missing: readonly string[];
   /** Those it leaves as they are. */
   readonly there: readonly string[];
+}
+
+/** Whether anyone can read `owner/name` (1 call); null when the viewer can't read it themselves. */
+export async function readIsPublic(
+  s: Services,
+  { owner, name }: { readonly owner: string; readonly name: string },
+): Promise<boolean | null> {
+  const { found } = await s.withSeal(async (on) => {
+    s.budget.spend("repo reads readable");
+    const { reads } = await s.rest(on);
+    return ReadsClient.readable(reads, { names: [{ owner, name }] });
+  });
+  const r = found[0]?.repo;
+  return r === undefined ? null : r.visibility === "public";
 }
 
 /** `owner/name` as the viewer reads it (3 calls); null when there's none they can read. */
