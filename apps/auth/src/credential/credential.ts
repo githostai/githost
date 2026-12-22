@@ -468,8 +468,6 @@ interface CredentialPrincipal {
 interface CredentialViewer {
   /** Display-only: whether a link shows. Every administrator's route asks the caller's Account. */
   readonly siteAdmin: boolean;
-  /** It's a person's: they signed in, or their full-access token opened it. False for an agent's. */
-  readonly signedIn: boolean;
   /** The token that opened it; null where they signed in. A way to sign in added here keeps it. */
   readonly openedBy: string | null;
 }
@@ -685,6 +683,18 @@ interface CredentialApp {
  */
 interface CredentialTokenLine {
   readonly tokens: readonly string[];
+}
+
+/** POST /tokens/link-stands, at the administrator who made a sign-in link: when, and the line of the token it was made with. */
+interface CredentialLinkMadeBody {
+  readonly madeAt: number;
+  /** Empty where they were signed in themselves. */
+  readonly tokens: readonly string[];
+}
+
+/** Its answer: whether the link still works. */
+interface CredentialLinkStands {
+  readonly stands: boolean;
 }
 
 /** POST /tokens/:tokenId/agents: the agent the token made or issued a token for. */
@@ -944,6 +954,8 @@ export type {
   CredentialTokenRunnerBody as TokenRunnerBody,
   CredentialTokenRunnerHeld as TokenRunnerHeld,
   CredentialTokenAgents as TokenAgents,
+  CredentialLinkMadeBody as LinkMadeBody,
+  CredentialLinkStands as LinkStands,
   CredentialTokenLine as TokenLine,
   CredentialApp as App,
   CredentialTokenAgentAdded as TokenAgentAdded,

@@ -557,7 +557,7 @@ impl OwnCodespace {
         }
         if !workspace.is_dir() {
             return Err(format!(
-                "{} isn't there any more, so postStartCommand didn't run",
+                "{} isn't there anymore, so postStartCommand didn't run",
                 workspace.display()
             ));
         }
@@ -939,7 +939,7 @@ mod tests {
         assert_eq!(t.ran(), "create\npost\nstart\n");
         // Woken in a new container once its person's access has ended, as for a keep of its work.
         let mut refused = opened.clone();
-        refused.refused = Some("You can't use codespaces on its repository any more".into());
+        refused.refused = Some("You can't use codespaces on its repository anymore".into());
         refused.devcontainer = None;
         *t.start.borrow_mut() = "two".into();
         t.open(&refused);

@@ -225,7 +225,8 @@ sign-ins under **Settings → Sign-in**. The API around them:
   `hours` (1 to 168, default 24). An account has at most one link: issuing another replaces it.
   githost keeps only its hash, so `url` is shown this once. An identity already connected to
   another account is refused, and the link stays usable. Used on an administrator's account, it
-  also claims an unclaimed instance. `404` when no person signs in as `login`.
+  also claims an unclaimed instance. It stops working once the token it was made with is revoked, or the
+  administrator who made it signs out everywhere. `404` when no person signs in as `login`.
 - `DELETE /api/admin/signin/links/:login` (admin) → `204`, revoking the link; `404` when there is
   none.
 

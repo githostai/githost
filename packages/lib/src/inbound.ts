@@ -15,6 +15,7 @@
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
 import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
+import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { machineUnpushedOf, type MachineUnpushed } from "./machine-unpushed.ts";
@@ -267,6 +268,8 @@ interface InboundSessionMovedMessage {
    * Absent from a RunnerQueue older than it.
    */
   readonly remoteControlLink?: RemoteControlLink | null | undefined;
+  /** The question Claude Code has open in it as of the move; null for none. Absent from a RunnerQueue older than it. */
+  readonly asking?: SessionAsking | null | undefined;
   /**
    * What its newest answer really ran on, as of the move; null until a turn said. Absent from a
    * RunnerQueue older than it.
@@ -466,6 +469,20 @@ interface InboundClaudeSavedMessage {
   /** Who saved it. */
   readonly by: { readonly id: number; readonly login: string };
   /** When, ms: an agent that fell asleep since had the new one. */
+  readonly at: number;
+}
+
+/**
+ * A repository an agent has a role on was deleted, or restored (repo's repo-stands-actor.ts, githost#628). The
+ * agent's Account decides whether that ends its session, or brings back the one it ended.
+ */
+interface InboundRepoStandsMessage {
+  readonly kind: "repo/stands";
+  readonly agentId: number;
+  /** `name` as owner/name. */
+  readonly repo: { readonly id: number; readonly name: string };
+  readonly deleted: boolean;
+  /** When, by the repository's clock, ms: the latest word wins, whichever arrives first. */
   readonly at: number;
 }
 
@@ -1039,6 +1056,20 @@ function isClaudeSavedMessage(v: unknown): v is InboundClaudeSavedMessage {
   );
 }
 
+/** Is `v` a repository's deletion or restore, told to an agent, which auth's `githost-session-moved` consumer accepts too? */
+function isRepoStandsMessage(v: unknown): v is InboundRepoStandsMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "repo/stands" &&
+    isId(v["agentId"]) &&
+    isRecord(v["repo"]) &&
+    isId(v["repo"]["id"]) &&
+    typeof v["repo"]["name"] === "string" &&
+    typeof v["deleted"] === "boolean" &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a held start's ask, or its end, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
   if (
@@ -1111,6 +1142,9 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
     (v["remoteControlLink"] === undefined ||
       v["remoteControlLink"] === null ||
       remoteControlLinkOf(v["remoteControlLink"]) !== undefined) &&
+    (v["asking"] === undefined ||
+      v["asking"] === null ||
+      sessionAskingOf(v["asking"]) !== undefined) &&
     (v["ran"] === undefined ||
       v["ran"] === null ||
       ranOnOf(v["ran"]) !== undefined) &&
@@ -1190,6 +1224,7 @@ export type {
   InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundClaudeSavedMessage as ClaudeSavedMessage,
+  InboundRepoStandsMessage as RepoStandsMessage,
   InboundRunnerHeldMessage as RunnerHeldMessage,
   InboundRunnerHeldAsk as RunnerHeldAsk,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
@@ -1239,6 +1274,7 @@ export {
   isRunnerSaidMessage,
   isRunnerBackMessage,
   isClaudeSavedMessage,
+  isRepoStandsMessage,
   isRunnerHeldMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,

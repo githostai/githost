@@ -3,6 +3,7 @@
 // state, usage and budget as told are its listing row (agents-sql.ts, putListing). Every
 // statement reads by a key or an index; the list is a page, and a start moves PRUNE_SESSIONS at most
 // to the past (SessionPast).
+import type { SessionAsking } from "@githost/lib/session-asking";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type {
   ModelChoice,
@@ -38,6 +39,7 @@ import moments0001 from "../../migrations/session-moments/0001-gone.sql";
 import told0001 from "../../migrations/session-told/0001-told.sql";
 import waits0001 from "../../migrations/session-waits/0001-waits.sql";
 import type * as Started from "./started.ts";
+import asking0001 from "../../migrations/session-asking/0001-asking.sql";
 import activityWaits0001 from "../../migrations/session-activity-waits/0001-waits.sql";
 import activityStarted0002 from "../../migrations/session-activity-waits/0002-started.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
@@ -145,6 +147,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-link-told", version: 1, name: "told", sql: linkTold0001 },
   // What Session.place says (githost/program#494): rows of Session, after everything that made its columns.
   { aspect: "session-place", version: 1, name: "githost", sql: place0001 },
+  // The question open in it (githost#760): a column of Session, after session-place.
+  { aspect: "session-asking", version: 1, name: "asking", sql: asking0001 },
   // What a retired agent left to save in a codespace (githost/program#474): a column of Session, after session-place.
   {
     aspect: "session-retired-work",
@@ -191,7 +195,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, retiredWork";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -647,7 +651,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1091,6 +1095,21 @@ function advanceMoveSeq(
       )
       .toArray().length > 0
   );
+}
+
+/**
+ * The agent's newest session's goal is `by` versions on: the next one set isn't under a version its
+ * transcript already holds.
+ */
+function goalPast(sql: SqlStorage, accountId: number, by: number): void {
+  const newest = selectNewest(sql, accountId);
+  if (newest !== undefined)
+    sql.exec(
+      "UPDATE Session SET goalVersion = goalVersion + ? WHERE accountId = ? AND id = ?",
+      by,
+      accountId,
+      newest.id,
+    );
 }
 
 /** What became of what a retired agent's ended session hadn't pushed, and `why` as its page says it. */
@@ -1608,6 +1627,24 @@ function setRemoteControlLink(
   );
 }
 
+/** Note the question Claude Code has open in a session, or that none is: whether that's new to it. */
+function setAsking(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  asking: SessionAsking | null,
+): boolean {
+  const said = asking === null ? null : JSON.stringify(asking);
+  return (
+    sql.exec(
+      "UPDATE Session SET asking = ? WHERE accountId = ? AND id = ? AND asking IS NOT ?",
+      said,
+      ref.accountId,
+      ref.id,
+      said,
+    ).rowsWritten > 0
+  );
+}
+
 /** Note what a session's newest answer ran on: whether that's new to it. */
 function setRan(sql: SqlStorage, ref: Session.Ref, ran: RanOn): boolean {
   return (
@@ -2035,6 +2072,16 @@ function noteHeard(sql: SqlStorage, accountId: number, at: number): void {
     .toArray();
 }
 
+/** The next change the owner hears is under a generation above `past`. */
+function listPast(sql: SqlStorage, accountId: number, past: number): void {
+  ensureState(sql, accountId);
+  sql.exec(
+    "UPDATE SessionState SET listedGeneration = max(listedGeneration, ?) WHERE accountId = ?",
+    past,
+    accountId,
+  );
+}
+
 /**
  * A change the owner should hear: the generation goes up, and the mark is set. True when the mark
  * was unset, so the caller enqueues the one session/listed message.
@@ -2217,6 +2264,7 @@ function setMachineState(
 }
 
 export {
+  setAsking,
   machineAskIn,
   selectMachineAsk,
   setMachineAsk,
@@ -2247,6 +2295,8 @@ export {
   selectFrom,
   selectNativeFrom,
   selectNewestEndedAs,
+  goalPast,
+  listPast,
   reopenSession as reopen,
   sessionMigrations as migrations,
   advanceMoveSeq,

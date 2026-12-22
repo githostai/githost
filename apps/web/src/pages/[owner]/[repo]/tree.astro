@@ -17,6 +17,7 @@ import { codeHomeData, newestOf } from "../../../lib/code-home";
 import CodeMenu from "../../../components/CodeMenu.astro";
 import FileList from "../../../components/FileList.astro";
 import Flash from "../../../components/Flash.astro";
+import ToPull from "../../../components/repo/ToPull.astro";
 import AddFileMenu from "../../../components/repo/AddFileMenu.astro";
 import { viewerCan } from "../../../lib/can";
 import RefBar from "../../../components/RefBar.astro";
@@ -91,7 +92,7 @@ const head = newestOf(entryCommits);
 <Layout title={`${path || "Files"} · ${name}`} repo={{ name, tab: "code", code: "files", detail: repo, openPulls: found.openPulls, primary: true }}>
   {!tree ? <Blankslate icon="repo" level={2} title="This repository is empty">Its files show here once something is pushed.</Blankslate> : (
     <div class="stack">
-      {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+      {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}<ToPull repo={name} url={Astro.url} /></Flash>}
       <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={at} branches={branches} tags={tags} defaultBranch={repo.defaultBranch} href={(r) => treePath(name, r, path)} all={branchesPath(name)} allTags={tagsPath(name)} capped={refsRead?.capped} path={path}>
         {canWatch && <WatchButton repo={name} glob={glob} ref={on} base={base} watching={watching} what={path !== "" ? path : "any file here"} />}
         {canAdd && <AddFileMenu repo={name} branch={refName(current)} dir={path} />}

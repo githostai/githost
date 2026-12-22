@@ -13,6 +13,7 @@ import {
   stateWords,
   UNHEARD,
   notHeard,
+  questionWords,
 } from "../src/lib/account/agent-state.ts";
 import type { AgentSession, AsleepWhy, Usage } from "../src/lib/sessions.ts";
 
@@ -20,7 +21,7 @@ const RESET = Date.UTC(2026, 11, 18, 12);
 
 // Only what agentState reads of a live session: its id and what's against it.
 const session = (asleepWhy: AsleepWhy | null, runner = "r1") =>
-  ({ id: "s1", runner, asleepWhy }) as AgentSession;
+  ({ id: "s1", runner, asleepWhy, asking: null }) as AgentSession;
 
 const asleep = (why: AsleepWhy | null) =>
   agentState({
@@ -495,4 +496,41 @@ void test("a message to an agent whose computer is offline says what it waits fo
     notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: null } }),
     "Not read yet. It reads this once studio is back.",
   );
+});
+
+void test("a question open in its session is waited on, never work (githost#760)", () => {
+  const on = (state: "running" | "asleep", kind: string | null) =>
+    agentState({
+      compact: { state, since: 5, session: "s1" },
+      newest: Object.assign(session(null), {
+        state,
+        asking: { for: kind, since: 7 },
+      }),
+      budget: null,
+      gone: null,
+    });
+  const mine = on("running", "permission prompt");
+  assert.deepEqual(
+    [mine.state, mine.label, mine.at],
+    ["asking", "Waiting for you", 7],
+  );
+  assert.ok(mine.question !== undefined);
+  assert.match(
+    questionWords(mine.question, "ada"),
+    /asking for your permission/,
+  );
+  assert.match(notHeard(mine), /once you've answered it/);
+  // Told no kind, the viewer isn't who may answer.
+  const theirs = on("running", null);
+  assert.equal(theirs.label, "Waiting for an answer");
+  assert.ok(theirs.question !== undefined);
+  assert.match(questionWords(theirs.question, "ada"), /until ada answers/);
+  // Nobody answered in time: its person's message brings it back, and to anyone else it's done for now.
+  const slept = on("asleep", "input needed");
+  assert.ok(slept.question !== undefined);
+  assert.match(
+    questionWords(slept.question, "ada"),
+    /Write to it and it goes on/,
+  );
+  assert.equal(on("asleep", null).state, "done");
 });

@@ -7,6 +7,7 @@ import {
   onlySide,
   rulesWords,
   waitFor,
+  youFirst,
 } from "../src/lib/environment-words.ts";
 
 const NONE = { waitMinutes: 0, reviewers: [], refs: null } as const;
@@ -18,6 +19,13 @@ void test("names reviewers, whichever number there are", () => {
     oneOfThem(["ines", "mara", "@geo/ops"]),
     "ines, mara or @geo/ops",
   );
+});
+
+void test("a reader who's among them is you, first", () => {
+  strictEqual(oneOfThem(youFirst(["bea"], "bea")), "you");
+  strictEqual(oneOfThem(youFirst(["mara", "bea"], "bea")), "you or mara");
+  strictEqual(oneOfThem(youFirst(["mara", "bea"], "ada")), "mara or bea");
+  strictEqual(oneOfThem(youFirst(["mara"], undefined)), "mara");
 });
 
 void test("a wait is in the largest unit it's whole in", () => {
