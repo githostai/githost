@@ -2154,8 +2154,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The longest page (MAX_LIST_PAGE): each session with its guide and what renewed it, looked for among
     // those kept and those past (SessionPast).
     summary:
-      "A page of the agent's sessions, newest first, each with its usage and the session that renewed it: who may read GET /session.",
-    rows: { read: 700, written: 0 },
+      "A page of the agent's sessions, newest first, each with its usage and the session that renewed it, and the next of the timers it set itself: who may read GET /session.",
+    rows: { read: 750, written: 0 },
   },
   {
     aspect: "session",

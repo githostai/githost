@@ -2457,6 +2457,37 @@ describe("starting", () => {
       { id: second, state: "ended", endedWhy: "the queue didn't answer" },
     ]);
   });
+
+  it("leaves the timers its renewal's Claude Code holds to that one when the old session ends", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const second = text((await start({ fresh: true, goal: null })).body, "id");
+    const kept = await call(AGENT, await seal("agent"), "PUT", "/timers", {
+      process: "p2",
+      session: second,
+      live: null,
+      timers: [
+        {
+          id: "one",
+          words: "Read the tide tables.",
+          cron: "53 * * * *",
+          every: "Every hour",
+          repeats: true,
+          dueAt: Date.now() + 3_600_000,
+        },
+      ],
+      gone: [],
+    });
+    expect(kept).toMatchObject({ status: 200, body: { moved: false } });
+    await move(moveOf(first, 2, "ended", { why: "renewed" }));
+    await move(moveOf(second, 1, "running"));
+    expect(
+      await inAccount(AGENT, (c) =>
+        c.sql.exec<{ held: number }>("SELECT held FROM Timer").toArray(),
+      ),
+    ).toEqual([{ held: 1 }]);
+  });
 });
 
 describe("stopping", () => {

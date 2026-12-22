@@ -2038,6 +2038,8 @@ export interface TimerDock {
   keep(args: Obj): Promise<unknown>;
 }
 
+const processName = (): string => `p${Math.random().toString(36).slice(2, 12)}`;
+
 /** The cron that runs once, at `at` in this computer's time. */
 const cronAt = (at: Date): string =>
   `${at.getMinutes()} ${at.getHours()} ${at.getDate()} ${at.getMonth() + 1} *`;
@@ -2104,7 +2106,7 @@ const lostTimers = (answer: unknown): LostTimer[] => {
  */
 export class Timers {
   /** This process, for githost to tell a timer that ran from one an earlier process took with it. */
-  private readonly process = `p${Math.random().toString(36).slice(2, 12)}`;
+  private process = processName();
   /** The words as the agent gave them: a list may cut them. */
   private readonly whole = new Map<string, string>();
   private gone: string[] = [];
@@ -2114,6 +2116,8 @@ export class Timers {
   private away = false;
   private refused: ReadonlySet<string> = new Set();
   private last: Promise<unknown> = Promise.resolve();
+  /** The last look didn't reach githost. */
+  private owes = false;
   private readonly dock: TimerDock;
 
   constructor(dock: TimerDock) {
@@ -2129,8 +2133,20 @@ export class Timers {
   /** What Claude Code holds, told to githost where it's new. One at a time, so an older list never comes last. */
   look(): Promise<HeldTimer[]> {
     const next = this.last.then(() => this.tell());
-    this.last = next.catch(() => undefined);
+    this.last = next.then(
+      () => {
+        this.owes = false;
+      },
+      () => {
+        this.owes = true;
+      },
+    );
     return next;
+  }
+
+  /** githost has just answered: what it couldn't be told before is told now. */
+  heard(): void {
+    if (this.owes) void this.look().catch(() => undefined);
   }
 
   private async tell(again = true): Promise<HeldTimer[]> {
@@ -2188,9 +2204,14 @@ export class Timers {
     });
   }
 
-  /** The agent is back here: what was said before is old, as another window has spoken since. */
+  /**
+   * The agent is back here: what was said before is old, as another window has spoken since. What this one held it
+   * ended as the agent left, so it's told as another process, and githost has those set again rather than taken
+   * for run.
+   */
   back(): void {
     this.away = false;
+    this.process = processName();
     this.said = undefined;
     this.gone = [];
     void this.look().catch(() => undefined);
@@ -8707,8 +8728,7 @@ export function register(on: On): void {
       c.lookAgain = () =>
         check.look(async (text) => (await submitOwn($, text)).drop);
       c.onHeard = () => {
-        // What it couldn't be told before is told now; nothing goes where nothing's new.
-        void timers?.look().catch(() => undefined);
+        timers?.heard();
         if (neverReached) void shipFrom($, open, true);
         return check.heard(async (text) => (await submitOwn($, text)).drop);
       };
@@ -9044,8 +9064,8 @@ export function register(on: On): void {
   );
 
   // A timer the agent sets or deletes is told to githost in the same call, so the agent hears at once of one
-  // githost can't keep. The plugin's own calls (timerDock) come through here too, and pass: they're made within a
-  // look, which `around` would wait for.
+  // githost can't keep. A plugin's calls (timerDock) pass where they come through here, as one made within a hook
+  // does (Claude Code 2.1.356): `around` would wait for the look that made it.
   on("tool.call", { tool: TIMER_TOOLS }, async (_$, e, next) => {
     if (
       timers === undefined ||

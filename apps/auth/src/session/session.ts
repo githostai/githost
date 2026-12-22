@@ -25,6 +25,7 @@ import type { MachineState } from "@githost/lib/machine-state";
 import type * as Account from "../account/account.ts";
 import type * as InCodespaces from "../place/in-codespaces.ts";
 import type * as Stop from "../stop/stop.ts";
+import type * as Timer from "../timer/timer.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
@@ -777,6 +778,8 @@ interface SessionList {
   readonly afresh: boolean;
   /** What its starting session waits on its person for; null when nothing holds it (program#474). */
   readonly held: SessionListHeld | null;
+  /** The next of the timers it set itself, null with none to come (githost#861). */
+  readonly timer: Timer.Next | null;
   readonly next: number | null;
 }
 

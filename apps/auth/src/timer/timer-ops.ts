@@ -245,7 +245,13 @@ function sync(
       const dueAt =
         !timer.repeats && timer.dueAt <= now ? timer.dueAt : is.dueAt;
       const said = (timer.said || missed) && dueAt <= timer.dueAt;
-      if (same && dueAt === timer.dueAt && said === timer.said && timer.held)
+      if (
+        same &&
+        timer.id === row.id &&
+        dueAt === timer.dueAt &&
+        said === timer.said &&
+        timer.held
+      )
         continue;
       TimerSql.put(sql, {
         ...timer,
@@ -320,13 +326,54 @@ function look(context: Account.Context, now: number): void {
 }
 
 /**
- * The session went to sleep, or ended, and its Claude Code with it: what came due as it ran and wasn't run is
- * to be said. In the transaction of the move.
+ * `session` went to sleep, or ended, and its Claude Code with it: what came due as it ran and wasn't run is to be
+ * said. One that was renewed ends beside the next, whose Claude Code may have said already what it holds. In the
+ * transaction of the move.
  */
-function lookAfter(context: Account.Context, now: number): void {
+function lookAfter(
+  context: Account.Context,
+  session: string,
+  now: number,
+): void {
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+  if (live !== undefined && live.id !== session) return;
   TimerSql.letGo(context.sql);
   if (TimerSql.selectAll(context.sql).some((t) => !t.said && t.dueAt <= now))
     schedule(context, now);
+}
+
+/** The most of a timer's words a page is given. */
+const MAX_SHOWN = 500;
+
+/**
+ * The next one still to come, for GET /session/list, which asks who may read it; `live`, its session. None that
+ * was set before somebody took the agent over (standing). A repeating one that waits to be read has no next
+ * time until its Claude Code runs.
+ */
+function next(
+  context: Account.Context,
+  live: Session.Val | undefined,
+  now: number,
+): Timer.Next | null {
+  if (
+    context.entity.retiredAt !== null ||
+    (live !== undefined && SessionOps.beganUnderAnother(context, live))
+  )
+    return null;
+  const all = TimerSql.selectAll(context.sql).filter(
+    (t) => !SessionOps.beforeItsPerson(context, t.setAt),
+  );
+  const soonest = all.find((t) => !t.said && t.dueAt > now);
+  if (soonest === undefined) return null;
+  const { dueAt, words, repeats, every } = soonest;
+  return {
+    dueAt,
+    words: words.slice(0, MAX_SHOWN),
+    repeats,
+    every,
+    wakes: live !== undefined && !Machine.onMachine(live.runner),
+    more: all.length - 1,
+  };
 }
 
 /** Claude answered a turn of the agent's: it has read what githost said, so the next round is said anew. */
@@ -334,4 +381,4 @@ function answered(context: Account.Context): void {
   TimerSql.setRead(context.sql);
 }
 
-export { answered, look, lookAfter, parseSyncBody, sync };
+export { answered, look, lookAfter, next, parseSyncBody, sync };

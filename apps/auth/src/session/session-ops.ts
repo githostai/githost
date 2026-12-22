@@ -6892,6 +6892,7 @@ async function listSessions(
     afresh: goesOn !== undefined && beganUnderAnother(context, goesOn),
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
+    timer: TimerOps.next(context, open, Date.now()),
     next,
   };
 }
@@ -8218,7 +8219,7 @@ async function sessionMoved(
     if (again !== null) lookAfterTry(context, ref.id, again);
     // Its Claude Code is gone, and a timer of its own that came due before it ran is still to be said.
     if (after?.state === "asleep" || after?.state === "ended")
-      TimerOps.lookAfter(context, now);
+      TimerOps.lookAfter(context, ref.id, now);
     // Its machine stopped under its turn: woken to carry on, unless something holds it (tellCut).
     if (after?.state === "asleep" && until === null && body.cut !== undefined)
       QueueSql.enqueue(

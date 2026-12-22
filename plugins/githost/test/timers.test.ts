@@ -178,6 +178,8 @@ void describe("an agent's own timers", () => {
     assert.equal(d.kept.length, 2);
     assert.deepEqual(d.kept[1]?.timers, []);
     assert.equal(d.kept[1].gone, undefined);
+    // Ended here as the agent left, and not run: another process's, to githost.
+    assert.notEqual(d.kept[1].process, d.kept[0]?.process);
   });
 
   void test("a call that a plugin made isn't taken for the agent's", () => {
@@ -192,7 +194,14 @@ void describe("an agent's own timers", () => {
     const d = dock(new Error("down"));
     d.held.push(timer("a"));
     await assert.rejects(d.timers.look());
+    d.timers.heard();
+    await d.timers.held();
     await d.timers.look();
+    assert.equal(d.kept.length, 2);
+    // Nothing owed: hearing from githost again asks Claude Code for nothing.
+    d.timers.heard();
+    d.held.push(timer("b"));
+    await new Promise((r) => setTimeout(r, 5));
     assert.equal(d.kept.length, 2);
   });
 

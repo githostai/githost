@@ -46,6 +46,20 @@ interface TimerSyncBody {
   readonly gone: readonly string[];
 }
 
+/** The next of an agent's timers, for whoever may read its sessions. */
+interface TimerNext {
+  readonly dueAt: number;
+  /** What it's to say, cut to a line's worth. */
+  readonly words: string;
+  readonly repeats: boolean;
+  /** The schedule in words: "Every hour". */
+  readonly every: string;
+  /** Whether githost wakes the agent for it: not in a window on a person's computer, nor with no session. */
+  readonly wakes: boolean;
+  /** How many others it has. */
+  readonly more: number;
+}
+
 interface TimerSynced {
   /** The agent isn't live there: nothing was kept, and the timers it holds are to go. */
   readonly moved: boolean;
@@ -59,6 +73,7 @@ interface TimerSynced {
 
 export type {
   TimerListed as Listed,
+  TimerNext as Next,
   TimerVal as Val,
   TimerSyncBody as SyncBody,
   TimerSynced as Synced,

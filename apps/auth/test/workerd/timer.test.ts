@@ -105,7 +105,7 @@ const moveTo = (state: "running" | "asleep", at: number) =>
     const session = SessionSql.selectLive(c.sql, AGENT);
     if (session === undefined) throw new Error("no live session");
     SessionSql.move(c.sql, session, state, at, {});
-    if (state === "asleep") TimerOps.lookAfter(c, at);
+    if (state === "asleep") TimerOps.lookAfter(c, session.id, at);
   });
 /** The person the agent answers to took it over at `at`. */
 const takenOver = (at: number) =>
@@ -355,6 +355,43 @@ describe("an agent's own timers", () => {
     expect(back.body).toMatchObject({ restore: [] });
     expect((await kept()).map((t) => t.id).sort()).toEqual(["hourly", "one"]);
     expect(await said()).toEqual([]);
+  });
+
+  it("keeps one deleted and set again alike between two lists", async () => {
+    await holds("p1", [hourly()]);
+    await holds("p1", [hourly({ id: "again" })], ["hourly"]);
+    expect(await kept()).toMatchObject([{ id: "again" }]);
+  });
+
+  it("says the next one to whoever may read its sessions, and whether it wakes the agent", async () => {
+    const list = async () => {
+      const response = await stubOf("agent").fetch(
+        "https://auth/session/list",
+        {
+          headers: {
+            Authorization:
+              "Bearer " + (await principalSeal("person", "session")),
+          },
+        },
+      );
+      expect(response.status).toBe(200);
+      return await response.json();
+    };
+    expect(await list()).toMatchObject({ timer: null });
+    const soon = timer({ words: "Tides. " + "x".repeat(900) });
+    await holds("p1", [hourly({ dueAt: soon.dueAt + HOUR }), soon]);
+    expect(await list()).toMatchObject({
+      timer: {
+        dueAt: soon.dueAt,
+        words: soon.words.slice(0, 500),
+        repeats: false,
+        every: soon.every,
+        wakes: true,
+        more: 1,
+      },
+    });
+    await takenOver(Date.now() + 1000);
+    expect(await list()).toMatchObject({ timer: null });
   });
 
   it("writes nothing when nothing changed", async () => {
