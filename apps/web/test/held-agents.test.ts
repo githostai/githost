@@ -6,6 +6,7 @@ import {
   heldLine,
   letAgentsWords,
   letGoWords,
+  startLetWords,
   startWords,
 } from "../src/lib/held-agents.ts";
 
@@ -14,6 +15,7 @@ void test("one held agent is named, several are counted, and none says nothing",
   strictEqual(heldLine(one), "scout waits, since you stopped this codespace");
   strictEqual(heldLine(one, "harbor"), "scout waits, since you stopped harbor");
   strictEqual(startWords(one), "Start, and scout goes on");
+  strictEqual(startLetWords(one), "Start, and let scout go on");
   strictEqual(letAgentsWords(one), "Let agents work here, and scout goes on");
 
   const two = { count: 2, names: ["ada/scout", "ada/builder"] };

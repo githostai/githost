@@ -600,7 +600,7 @@ function TroubleWords({
   if (trouble.kind === "gone")
     return (
       <p>
-        <b>{name} isn't there any more.</b> Somebody deleted or moved it. What
+        <b>{name} isn't there anymore.</b> Somebody deleted or moved it. What
         you see here is as you had it.
       </p>
     );

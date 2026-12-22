@@ -12,6 +12,7 @@
 //! before the yes. What protects the person is whose jobs come here, which they choose.
 
 use crate::api::{CiTake, Client, Job};
+use crate::{say, warn};
 use githost_job_runner::exec::Sandbox;
 use githost_job_runner::job::Config as JobConfig;
 use githost_job_runner::one::{self, JobReq, Shared, Slots};
@@ -137,7 +138,7 @@ impl Workflows {
         }
         let Ok(me) = api.me() else { return };
         if !me.workflow_repos.is_empty() {
-            eprintln!(
+            warn!(
                 "Workflow jobs run here as you, from {}",
                 me.workflow_repos.join(", ")
             );
@@ -284,12 +285,12 @@ impl Workflows {
             // `one::run` ends the job, deletes its objects, and the job's workspace goes with it
             // (job.rs `cleanup`). Whatever goes wrong is in the job's log.
             one::run(&shared, req, flag, || {
-                println!(
+                say!(
                     "{} Workflow job started: {what} ({page})",
                     crate::util::clock()
                 );
             });
-            println!(
+            say!(
                 "{} Workflow job ended: {what} ({page})",
                 crate::util::clock()
             );

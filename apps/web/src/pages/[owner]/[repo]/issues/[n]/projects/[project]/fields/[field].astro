@@ -43,7 +43,7 @@ if (Astro.request.method === "POST") {
   back = backOf(form.get("back"));
   const picked = String(form.get("option") ?? "");
   const option = choice.field.options.find((o) => o.id === picked);
-  if (picked !== "" && option === undefined) refused = `That isn't one of ${choice.field.name}'s options any more. Choose again.`;
+  if (picked !== "" && option === undefined) refused = `That isn't one of ${choice.field.name}'s options anymore. Choose again.`;
   else {
     try {
       await setChoice(s, choice, option === undefined ? null : option.id);
