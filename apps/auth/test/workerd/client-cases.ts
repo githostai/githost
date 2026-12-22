@@ -378,6 +378,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  authAsksWhetherASignInLinkStands: {
+    f: CredentialF.authAsksWhetherASignInLinkStands,
+    call: (sent) =>
+      CALLS["POST /tokens/link-stands"](
+        CredentialF.authAsksWhetherASignInLinkStands,
+        sent,
+      ),
+  },
   authRecordsAnAgentUnderAToken: {
     f: CredentialF.authRecordsAnAgentUnderAToken,
     call: (sent) =>

@@ -134,6 +134,7 @@ const PAGES: readonly (readonly [
   ],
   ["/join/claim?code=not-the-code", "This instance is set up"],
   ["/join/link?for=grace", "Sign in as grace"],
+  ["/join/link?error=later", "Sign in with your link"],
   ["/connect?req=r1", "Connect"],
   ["/connect?error=invalid_client", "Can't connect this app"],
   ["/settings/connections", "Connections"],

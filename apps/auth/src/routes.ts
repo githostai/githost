@@ -369,6 +369,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "credential",
+    method: "POST",
+    path: "/tokens/link-stands",
+    // Each token of a line, at most the 100 it keeps, 2 R each, and when they last signed out everywhere.
+    rows: { read: 225, written: 0 },
+    accepts: [service(["auth"], "sign-in")],
+    subrequests: 0,
+    summary:
+      "auth, at the administrator who made a sign-in link, as somebody opens or uses it: {madeAt, tokens}, when it was made and the line of the token it was made with (empty: signed in). {stands}: false once their account has ended, they're no longer an administrator, they've signed out everywhere since, or a token of the line was revoked.",
+  },
+  {
+    aspect: "credential",
     method: "GET",
     path: "/tokens/:tokenId/line",
     // The token, then a row for each token above it: at most the 100 a line keeps, 2 R each.
@@ -3057,7 +3068,7 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
     method: "GET",
     path: "/signin/:provider/callback",
     shed: "address",
-    subrequests: 8,
+    subrequests: 10,
     redirects: [
       "/signin",
       "/join",
@@ -3066,7 +3077,7 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
       "/settings/sign-in",
     ],
     summary:
-      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity in signin (1), the account's session (1). Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with the token that opened the browser if one did (1), and goes back to /settings/sign-in; a sign-in link links the identity to its account and uses the link (signin, 1), then the session; a failure, /signin?error=<code>.",
+      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity in signin (1), the account's session (1). Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with the token that opened the browser if one did (1), and goes back to /settings/sign-in; a sign-in link is checked again (signin, 1; its administrator's Account, 1), links the identity to its account and is used up (signin, 1), then the session; a failure, /signin?error=<code>.",
   },
   {
     method: "POST",
@@ -3099,10 +3110,10 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
     method: "GET",
     path: "/signin/link",
     shed: "address",
-    subrequests: 3,
+    subrequests: 4,
     redirects: ["/join/link"],
     summary:
-      "An administrator's one-time sign-in link (`?code=`): the link checked in signin (1) and its person named from the directory (1); the code's hash sealed into a 30-minute cookie, and the browser on to /join/link?for=<login>, or /join/link?error=link.",
+      "An administrator's one-time sign-in link (`?code=`): the link checked in signin (1) and at the Account of the administrator who made it (1: a revoke of the token they made it on ends it), and its person named from the directory (1); the code's hash sealed into a 30-minute cookie, and the browser on to /join/link?for=<login>, or /join/link?error=link.",
   },
   {
     method: "POST",

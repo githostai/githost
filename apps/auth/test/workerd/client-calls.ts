@@ -315,6 +315,10 @@ const CALLS = {
   },
   "GET /tokens/:tokenId/line": (f: AnyFixture, sent: Sent[]) =>
     CredentialClient.readTokenLine(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /tokens/link-stands": (
+    f: Fixture<Credential.LinkMadeBody, unknown>,
+    sent: Sent[],
+  ) => CredentialClient.linkStands(account(f, sent), refOf(f), f.body),
   "POST /tokens/:tokenId/agents": (
     f: Fixture<Credential.TokenAgentBody, unknown>,
     sent: Sent[],

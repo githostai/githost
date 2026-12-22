@@ -466,6 +466,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CredentialDomain.postTokensEnding(access, request);
       case "POST /audit/sign-ins":
         return await AuditSignIns.postSignInChanges(access, request);
+      case "POST /tokens/link-stands":
+        return await CredentialDomain.postLinkStands(access, request);
       case "POST /tokens/stands":
         return await CredentialDomain.postTokensStands(access, request);
       case "POST /tokens/made-with":
