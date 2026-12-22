@@ -100,9 +100,8 @@ merge it, the author included, as on GitHub.
 
 When the branch is behind its base, **Update branch** merges the base's new commits into it, and
 **Rebase instead** replays its commits on the base and force-pushes them. They're offered to people who can
-push to the branch, when it merges cleanly. `gh pr update-branch` works too. For a branch in a fork, it's
-the pull request's author who's offered them on the page, and
-[whoever they let in](#let-maintainers-push-to-your-forks-branch).
+push to the branch, when it merges cleanly. For a branch in a fork, that's the pull request's author, and
+[whoever they let in](#let-maintainers-push-to-your-forks-branch). `gh pr update-branch` works too.
 
 If the branch's rule lets you through (you're an administrator and it doesn't include administrators,
 or you're on its bypass list), the panel still lists what isn't met. To merge anyway, tick **Merge
