@@ -33,7 +33,7 @@ function queueAt(context: Tenant.Kept, at: number): void {
   );
 }
 
-/** After a request or a drain: what its grant changes marked gets its write. */
+/** After a request or a drain: what its role changes marked gets its write. */
 function queueIfMarked(context: Tenant.Kept, now: number): void {
   queueAt(context, now + COALESCE_MS);
 }
@@ -62,7 +62,6 @@ async function write(context: Tenant.Context, now: number): Promise<void> {
           sql,
           a.accountId,
           made?.anchorId ?? a.accountId,
-          made?.repos ?? null,
         ),
       };
     });

@@ -23,6 +23,7 @@ const spoke = (
   waiting: false,
   asleep: false,
   asks: null,
+  wroteBack: null,
   retired: false,
   trouble: null,
   goal: null,

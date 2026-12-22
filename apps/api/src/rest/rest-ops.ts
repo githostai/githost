@@ -323,7 +323,7 @@ function refuseFineGrainedWrite(
       ? /^\/api\/v3\/orgs\/[^/]+\/agents\/?$/.test(path) ||
         /^\/api\/v3\/agents\/[^/]+\/[^/]+\/(revoke|token)\/?$/.test(path)
       : request.method === "PUT" &&
-        /^\/api\/v3\/agents\/[^/]+\/[^/]+\/grant\/?$/.test(path))
+        /^\/api\/v3\/agents\/[^/]+\/[^/]+\/may_start\/?$/.test(path))
   )
     return;
   if (

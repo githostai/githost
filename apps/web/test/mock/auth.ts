@@ -10,6 +10,8 @@
 // own Account, restore with a new token; creating "taken" is refused as auth refuses a name in use). The
 // Account is a plain class, as the runtime takes a Durable Object: (state, env), and a fetch.
 
+import type { Starts } from "@githost/auth/agents";
+
 interface Env {
   readonly VERIFIED: string;
   /** ada's session a token opened, and what it verifies as. */
@@ -48,7 +50,8 @@ const json = (body: string, status = 200): Response =>
 /**
  * ada's codespaces, as GET /codespaces and /codespaces/:name answer them, last used first: one waiting for
  * its sign-in, one up, one asleep with work never pushed, one that couldn't start, one asleep nobody has
- * looked in, near its deletion, on a repository she can't open any more, and one with no repository.
+ * looked in, near its deletion, on a repository she can't open any more, one with no repository, and two that signing
+ * out everywhere stopped.
  */
 function ownCodespaces(
   url: URL,
@@ -136,6 +139,8 @@ function ownCodespaces(
     unread: 0,
     cut: false,
   };
+  /** Signing out everywhere stopped it, where agents could work. */
+  const out = { at: now - HOUR, stood: true, wasUp: true, why: "signed-out" };
   const all = none
     ? []
     : [
@@ -217,7 +222,13 @@ function ownCodespaces(
         one(9, "probe", {
           state: "Shutdown",
           used: 3,
-          locked: { at: now - 2 * HOUR, token: "laptop scripts" },
+          locked: {
+            at: now - 2 * HOUR,
+            stood: true,
+            wasUp: true,
+            why: "token",
+            token: "laptop scripts",
+          },
         }),
         one(6, "scratch", {
           state: "Shutdown",
@@ -231,6 +242,17 @@ function ownCodespaces(
           used: 2,
           signedIn: false,
           everSignedIn: false,
+        }),
+        one(8, "atlas", {
+          state: "Shutdown",
+          used: 1,
+          agents: 2,
+          locked: out,
+        }),
+        one(10, "tern", {
+          state: "Shutdown",
+          used: 1,
+          locked: { ...out, stood: false, wasUp: false },
         }),
       ];
   if (path === "/codespaces") {
@@ -598,89 +620,23 @@ export class AccountDomain {
       builderPictures = answer === "githost" && body["pictures"] === true;
       return json(JSON.stringify(builderOnLaptop()));
     }
-    // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
-    // and Haiku 5.5, up to high effort (githost#236). Every other Account's isn't the mock's to answer.
-    if (
-      request.method === "GET" &&
-      path === "/grant" &&
-      this.name === `a${2 ** 40 + 1}`
-    ) {
-      const grant = {
-        scopes: { contents: "write", metadata: "read" },
-        repos: "all",
-        refs: ["refs/heads/agent/*"],
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-        models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
-        effort: "high",
-      };
-      return json(
-        JSON.stringify({
-          grant,
-          version: 3,
-          covers: grant,
-          chosen: null,
+    // Whether builder-1 starts agents, as ada reads it: on Sonnet 5.5 and Haiku 5.5, up to high effort
+    // (githost#236); ledger-bot doesn't. Every other Account's isn't the mock's to answer.
+    if (request.method === "GET" && path === "/starts") {
+      const starts: Readonly<Record<string, Starts>> = {
+        [`a${2 ** 40 + 1}`]: {
           mayStart: true,
-        }),
-      );
-    }
-    // A repository added to scout's grant (an Access page's one act): its owners may; nobody else's is.
-    if (request.method === "POST" && path === "/grant/repositories") {
-      if (this.name !== `a${2 ** 40 + 2}`)
-        return new Response(
-          JSON.stringify({
-            type: "forbidden",
-            message: "Only whoever may set its grant can",
-          }),
-          { status: 403, headers: { "content-type": "application/json" } },
-        );
-      const { repoId } = (await request.json()) as { repoId: number };
-      const grant = {
-        scopes: { contents: "write", metadata: "read" },
-        repos: [9, repoId],
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
+          models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
+          effort: "high",
+        },
+        [`a${2 ** 40 + 5}`]: { mayStart: false, models: null, effort: null },
       };
-      return json(
-        JSON.stringify({
-          grant,
-          version: 2,
-          covers: grant,
-          chosen: null,
-          mayStart: false,
-        }),
-      );
+      const its = starts[this.name];
+      if (its !== undefined) return json(JSON.stringify(its));
     }
     // builder-1's: its owner's limit, ada's.
     if (path === "/machines/limit" && this.name === `a${2 ** 40 + 1}`)
       return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
-    // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
-    if (
-      request.method === "GET" &&
-      path === "/grant" &&
-      this.name === `a${2 ** 40 + 5}`
-    ) {
-      const grant = {
-        scopes: { contents: "write", metadata: "read" },
-        repos: [7],
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-      };
-      return json(
-        JSON.stringify({
-          grant,
-          version: 1,
-          covers: grant,
-          chosen: null,
-          mayStart: false,
-        }),
-      );
-    }
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
     if (request.method === "GET" && path === "/goal")
       return this.name === `a${2 ** 40 + 1}`
@@ -737,11 +693,11 @@ export class AccountDomain {
         const value: unknown = await r.json();
         return { value };
       };
-      const [account, tree, grant, goal, sessions, budget, machines, tokens] =
+      const [account, tree, starts, goal, sessions, budget, machines, tokens] =
         await Promise.all([
           part("/"),
           part("/tree"),
-          part("/grant"),
+          part("/starts"),
           part("/goal"),
           part(`/session/list?limit=${q.get("sessions") ?? "10"}`),
           part(`/budget?limit=${q.get("ledger") ?? "1"}`),
@@ -752,7 +708,7 @@ export class AccountDomain {
         JSON.stringify({
           account,
           tree,
-          grant,
+          starts,
           goal,
           sessions,
           budget,
@@ -770,7 +726,7 @@ export class AccountDomain {
             revoke: true,
             restore: true,
             retire: true,
-            grant: true,
+            manages: true,
             startSwitch: true,
           },
         }),
@@ -1581,7 +1537,6 @@ async function agentRoutes(
           token: token(agent.accountId),
           chain: [],
           notGiven: [],
-          takesPart: [],
         }),
         { status: 201, headers: { "content-type": "application/json" } },
       );

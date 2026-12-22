@@ -1,11 +1,10 @@
-// What a narrowed credential sees of an Inbox, as one SQL term every read and write of its lines
-// takes, so a list, a count, a take and an acknowledgment can't disagree. Two things narrow: a
-// fine-grained token, by its repositories and permissions, and an agent's grant, by the same. A
-// line asks for the permission its subject's own page asks for (events/event-permissions.ts, shared
-// with the event feed). On a public repository permissions and a grant's repositories don't matter,
-// as any visitor reads it.
+// What a fine-grained token sees of an Inbox: the lines of its repositories that its permissions allow, and
+// never one with no repository (a notice, a message, a goal). It's one SQL term every read and write of the
+// lines takes, so a list, a count, a take and an acknowledgment can't disagree. An agent's roles are asked as
+// each line is read instead (readable-ops.ts). A line asks for the permission its subject's own page asks for
+// (events/event-permissions.ts, shared with the event feed). On a public repository permissions don't matter, as
+// any visitor reads it.
 import { needed } from "../events/event-permissions.ts";
-import type { ServedGrant } from "../tenant/reach/reach.ts";
 import type { Principal } from "@githost/lib/claims";
 import { isInt, isObject, isStrs } from "../tenant/tenant-parse.ts";
 import type * as Inbox from "./inbox.ts";
@@ -49,46 +48,23 @@ const ACCOUNT = "account";
 /** Nothing at all: what a channel whose own scope can't be read is given. */
 const NOTHING: Inbox.Scope = {
   repos: [],
-  granted: [],
   lacks: PERMISSIONS,
-  own: false,
 };
 
 /**
- * What `principal`'s credential may see; null when nothing narrows it. `grant` is an agent's, as its
- * home holds it now (null: none, so no limit). An agent's grant never holds back its own
- * mail; a token that narrows does, an agent's as a person's (a helper's isn't the agent). An
- * agent's session and full token carry no `token`.
+ * What `principal`'s credential may see; null when nothing narrows it. A token that narrows holds back an
+ * agent's own mail as a person's (a helper's isn't the agent). An agent's session and full token carry no `token`.
  */
-function scopeOf(
-  principal: Principal | undefined,
-  grant: ServedGrant | null,
-  now: number,
-): Inbox.Scope | null {
-  if (principal === undefined) return null;
-  const { token } = principal;
-  if (token === null && grant === null) return null;
-  const ended =
-    grant !== null && grant.expiresAt !== null && grant.expiresAt <= now;
-  const held = [
-    ...(token === null ? [] : [token.scopes]),
-    ...(grant === null ? [] : [ended ? {} : grant.scopes]),
-  ];
+function scopeOf(principal: Principal | undefined): Inbox.Scope | null {
+  const token = principal?.token ?? null;
+  if (token === null) return null;
   return {
-    repos: token === null || token.repos === "all" ? null : token.repos,
-    granted: ended
-      ? []
-      : // An organization's own agent's repositories are those it has a role on: each read and each
-        // delivery of a line asks for that (readable-ops.ts), as it does for a person.
-        grant === null || grant.repos === "all" || grant.repos === "roles"
-        ? null
-        : grant.repos,
-    lacks: PERMISSIONS.filter((p) => held.some((s) => s[p] === undefined)),
-    own: principal.kind === "agent" && token === null,
+    repos: token.repos === "all" ? null : token.repos,
+    lacks: PERMISSIONS.filter((p) => token.scopes[p] === undefined),
   };
 }
 
-/** A scope as it was kept (a channel's, an agent's); undefined when it doesn't read as one. */
+/** A scope as it was kept (a channel's); undefined when it doesn't read as one. */
 function parseScope(v: unknown): Inbox.Scope | null | undefined {
   if (v === null) return null;
   if (!isObject(v)) return undefined;
@@ -99,32 +75,9 @@ function parseScope(v: unknown): Inbox.Scope | null | undefined {
         ? x.filter((n) => isInt(n))
         : undefined;
   const repos = ids(v.repos);
-  const granted = ids(v.granted);
-  return repos === undefined ||
-    granted === undefined ||
-    !isStrs(v.lacks) ||
-    typeof v.own !== "boolean"
+  return repos === undefined || !isStrs(v.lacks)
     ? undefined
-    : { repos, granted, lacks: v.lacks, own: v.own };
-}
-
-/**
- * A channel's scope since it opened, held to what the agent's grant was when it last called
- * (`heard`; null: no limits, or not an agent's), so a narrowed grant reaches an open channel too.
- */
-function narrower(
-  scope: Inbox.Scope | null,
-  heard: Inbox.Scope | null,
-): Inbox.Scope | null {
-  if (scope === null || heard === null) return scope ?? heard;
-  return {
-    repos: scope.repos,
-    granted: heard.granted ?? scope.granted,
-    lacks: PERMISSIONS.filter(
-      (p) => scope.lacks.includes(p) || heard.lacks.includes(p),
-    ),
-    own: scope.own,
-  };
+    : { repos, lacks: v.lacks };
 }
 
 /** A SQL term and its arguments. */
@@ -142,7 +95,7 @@ const hiddenTypes = (scope: Inbox.Scope): string[] =>
 /**
  * The scope as a term on a row with `repo_id`, `repo` and `subject` columns (`alias` names its
  * table). Its visibility is the one the line was told with. `repoId`: the one repository every row is
- * of, where the caller knows it, so the term reads nothing of a list as long as the grant.
+ * of, where the caller knows it, so the term reads nothing of a list as long as the token's.
  */
 function scopeTerm(
   scope: Inbox.Scope | null,
@@ -160,33 +113,23 @@ function scopeTerm(
   };
   const and: string[] = [];
   if (scope.repos !== null) and.push(isOneOf(scope.repos));
-  const held: string[] = [];
-  if (scope.granted !== null) held.push(isOneOf(scope.granted));
   const hidden = hiddenTypes(scope);
   // Names of this file's own (AREAS), at most a dozen: written out, they're no rows to read.
   if (hidden.length > 0)
-    held.push(
-      "json_extract(" +
-        c +
-        "subject, '$.type') NOT IN (" +
-        hidden.map((type) => "'" + type + "'").join(", ") +
-        ")",
-    );
-  if (held.length > 0)
     and.push(
       "(json_extract(" +
         c +
-        "repo, '$.visibility') = 'public' OR (" +
-        held.join(" AND ") +
+        "repo, '$.visibility') = 'public' OR json_extract(" +
+        c +
+        "subject, '$.type') NOT IN (" +
+        hidden.map((type) => "'" + type + "'").join(", ") +
         "))",
     );
   return {
     sql:
       "CASE WHEN " +
       c +
-      "repo_id IS NULL THEN " +
-      (scope.own ? "1" : "0") +
-      " ELSE " +
+      "repo_id IS NULL THEN 0 ELSE " +
       (and.length === 0 ? "1" : "(" + and.join(" AND ") + ")") +
       " END",
     args,
@@ -196,11 +139,8 @@ function scopeTerm(
 /** Whether the scope reaches a repository at all, where a row says no more than its id. */
 function reaches(scope: Inbox.Scope | null, repoId: number | null): boolean {
   if (scope === null) return true;
-  if (repoId === null) return scope.own;
-  return (
-    (scope.repos === null || scope.repos.includes(repoId)) &&
-    (scope.granted === null || scope.granted.includes(repoId))
-  );
+  if (repoId === null) return false;
+  return scope.repos === null || scope.repos.includes(repoId);
 }
 
 /**
@@ -211,25 +151,22 @@ function keyInScope(scope: Inbox.Scope | null, key: string): boolean {
   if (scope === null) return true;
   const [repo = "", type = ""] = key.split("|", 2);
   const repoId = Number(repo);
-  if (!Number.isSafeInteger(repoId) || repoId <= 0) return scope.own;
+  if (!Number.isSafeInteger(repoId) || repoId <= 0) return false;
   return (
     reaches(scope, repoId) &&
     !hiddenTypes(scope).includes(type === "Watch" ? "Commit" : type)
   );
 }
 
-/** What the scope holds back, for an answer to say; absent when that's nothing. */
+/** What the scope holds back, for an answer to say; absent when nothing narrows the caller. */
 function withheldBy(scope: Inbox.Scope | null): Inbox.Withheld {
-  if (scope === null) return {};
-  const out = [...scope.lacks, ...(scope.own ? [] : [ACCOUNT])];
-  return out.length === 0 ? {} : { withheld: out };
+  return scope === null ? {} : { withheld: [ACCOUNT, ...scope.lacks] };
 }
 
 export type { ScopeTerm };
 export {
   NOTHING,
   keyInScope,
-  narrower,
   parseScope,
   reaches,
   scopeOf,

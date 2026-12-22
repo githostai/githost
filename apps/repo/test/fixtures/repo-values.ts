@@ -426,6 +426,7 @@ const webhook: Webhooks.Val = {
     hasSecret: true,
   },
   lastResponse: { code: 200, status: "active", message: "OK" },
+  lastFailedAt: null,
   createdAt: T0,
   updatedAt: T0,
   version: "1",

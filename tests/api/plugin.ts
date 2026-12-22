@@ -930,7 +930,7 @@ export async function run(t: Helpers): Promise<void> {
         const made = await ok<{ login?: string; token: string }>(
           "POST",
           `/api/v3/orgs/${org}/agents`,
-          { auth: bearer(pat), body: { name: bare } },
+          { auth: bearer(pat), body: { name: bare, repositories: "all" } },
         );
         const login = made.login ?? `${org}/${bare}`;
         await ok(

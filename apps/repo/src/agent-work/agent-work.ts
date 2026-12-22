@@ -44,7 +44,7 @@ interface HandBackBody {
   };
   /**
    * The person at the head of an agent creator's chain, who takes it where `to` may not be assigned
-   * (its grant doesn't cover the repository). Absent where the creator is that person.
+   * (it has no role on the repository). Absent where the creator is that person.
    */
   readonly above?: number | undefined;
   /**

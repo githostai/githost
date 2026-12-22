@@ -12,6 +12,7 @@ import migration0007 from "../../../migrations/runner-queue/codespace/0007-unpus
 import migration0008 from "../../../migrations/runner-queue/codespace/0008-stopped.sql";
 import migration0009 from "../../../migrations/runner-queue/codespace/0009-crashes.sql";
 import migration0010 from "../../../migrations/runner-queue/codespace/0010-locked.sql";
+import migration0011 from "../../../migrations/runner-queue/codespace/0011-ending.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -30,6 +31,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 8, name: "stopped", sql: migration0008 },
   { aspect: "codespace", version: 9, name: "crashes", sql: migration0009 },
   { aspect: "codespace", version: 10, name: "locked", sql: migration0010 },
+  { aspect: "codespace", version: 11, name: "ending", sql: migration0011 },
 ];
 
 interface CodespaceVal {
@@ -41,6 +43,8 @@ interface CodespaceVal {
   /** Whether it's locked (auth's codespace.ts), and when it last stopped being, ms. */
   readonly locked: boolean;
   readonly unlockedAt: number | null;
+  /** Whether the machine that was up as it was locked is still to end (standing-by.ts). */
+  readonly ending: boolean;
   /** Whether Claude Code is signed in there; null: githostd hasn't said. */
   readonly signedIn: boolean | null;
   /** Whether it's standing by for its person's agents, as they last chose, and how many times they have. */
@@ -62,6 +66,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly stoppedAt: number | null;
       readonly locked: number;
       readonly unlockedAt: number | null;
+      readonly ending: number;
       readonly signedIn: number | null;
       readonly standingBy: number;
       readonly choice: number;
@@ -69,7 +74,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly unpushed: string | null;
       readonly displayName: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, signed_in AS signedIn, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, locked, unlocked_at AS unlockedAt, ending, signed_in AS signedIn, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
@@ -77,6 +82,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
     : {
         ...row,
         locked: row.locked === 1,
+        ending: row.ending === 1,
         signedIn: row.signedIn === null ? null : row.signedIn === 1,
         standingBy: row.standingBy === 1,
         setup:
@@ -164,6 +170,16 @@ function setLocked(sql: SqlStorage, locked: boolean, at: number): void {
     );
 }
 
+/** It's locked, and its machine is asked to stop. */
+function setEnding(sql: SqlStorage): void {
+  sql.exec("UPDATE codespace SET ending = 1 WHERE k = 1 AND ending = 0");
+}
+
+/** Its machine has ended, or none was there to stop. */
+function setEnded(sql: SqlStorage): void {
+  sql.exec("UPDATE codespace SET ending = 0 WHERE k = 1 AND ending = 1");
+}
+
 function setSignedIn(sql: SqlStorage, signedIn: boolean): void {
   sql.exec("UPDATE codespace SET signed_in = ? WHERE k = 1", signedIn ? 1 : 0);
 }
@@ -230,7 +246,9 @@ export {
   selectCrashes,
   selectKeep,
   setCrashes,
+  setEnded,
   setKeep,
+  setEnding,
   setLocked,
   setSignedIn,
   setStanding,

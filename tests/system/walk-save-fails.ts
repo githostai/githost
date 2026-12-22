@@ -140,7 +140,8 @@ try {
   await rest("POST", "/user/repos", { name: "notes", auto_init: true });
   await rest("POST", "/user/agents", {
     name: "reader",
-    grant: { permissions: { contents: "write" }, repositories: [REPO] },
+    repositories: [REPO],
+    role: "write",
   });
   await rest(
     "PUT",
