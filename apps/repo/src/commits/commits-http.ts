@@ -5,6 +5,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf, readBody } from "../issues/issues-http.ts";
+import { RUN_ID } from "../repo/run.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import { can } from "../repo/can.ts";
 import { canOrProgram } from "../repo/program.ts";
@@ -99,7 +100,6 @@ function parseEdit(v: unknown, i: number): Commits.Edit {
 
 /** POST /commits's body; `head` names the branch when the body leaves it out (HEAD's branch). */
 /** An agent's run id as auth makes them: 20 hex digits. */
-const RUN_ID = /^[0-9a-f]{20}$/;
 
 function parseCommit(body: unknown, head: () => string): Commits.Request {
   const b = Parse.record(body);

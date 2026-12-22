@@ -167,18 +167,42 @@ const CALL = {
   images: [{ path: "/w/shot.png", alt: "The page" }],
 };
 
-void test("a file is read only once the call is allowed: no tool.call hook touches a comment", () => {
-  const hooked: { event: string; tools: unknown }[] = [];
-  register((event: string, matcher: unknown) => {
-    if (typeof matcher === "object" && matcher !== null && "tool" in matcher)
-      hooked.push({ event, tools: matcher.tool });
+void test("a file is read only once the call is allowed: before that, a comment passes with its file's name and nothing touched", async () => {
+  type Handler = (
+    $: unknown,
+    e: unknown,
+    next: (e: unknown) => Promise<unknown>,
+  ) => Promise<unknown>;
+  const hooked: { event: string; handler: Handler }[] = [];
+  register((event: string, matcher: unknown, handler: Handler) => {
+    if (
+      typeof matcher === "object" &&
+      matcher !== null &&
+      "tool" in matcher &&
+      [matcher.tool].flat().includes(CALL.tool)
+    )
+      hooked.push({ event, handler });
   });
-  assert.deepEqual(
-    hooked
-      .filter(({ tools }) => [tools].flat().includes("mcp__githost__comment"))
-      .map(({ event }) => event),
-    ["tool.run"],
+  // `tool.call` comes before whoever is asked says yes, and `tool.run` after.
+  assert.deepEqual(hooked.map(({ event }) => event).sort(), [
+    "tool.call",
+    "tool.run",
+  ]);
+  const untouched = new Proxy(
+    {},
+    {
+      get: (_t, key) =>
+        assert.fail(`$.${String(key)} was used before the call was allowed`),
+    },
   );
+  const passed: unknown[] = [];
+  await hooked
+    .find(({ event }) => event === "tool.call")
+    ?.handler(untouched, CALL, (e) => {
+      passed.push(e);
+      return Promise.resolve();
+    });
+  assert.deepEqual(passed, [CALL]);
 });
 
 void test("an allowed call goes to githost with the file's bytes and only the tool's own arguments", async () => {

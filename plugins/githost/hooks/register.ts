@@ -7990,12 +7990,18 @@ async function returnIfFree($: Host): Promise<void> {
 
 /** githost's tools that take `images`: each may name a file on this disk as `path` (githost#482). */
 export const IMAGE_TOOLS = [`mcp__${SERVER}__comment`];
-/** The tools that change a branch, which name the run they came from (githost#315). */
-export const RUN_TOOLS = [`mcp__${SERVER}__commit_files`];
+/** The tools whose work says which conversation it came from (githost#315, #127): each takes `session`. */
+export const RUN_TOOLS = [
+  "commit_files",
+  "comment",
+  "open_issue",
+  "open_pull_request",
+  "review_pull_request",
+].map((tool) => `mcp__${SERVER}__${tool}`);
 
 /**
- * A branch change's input, naming the run this window began, so githost links the commit to the
- * conversation it came from, as a push names its session. Passed as it came where this window
+ * The call's input, naming the run this window began, so githost links the commit or the words to the
+ * conversation they came from, as a push names its session. Passed as it came where this window
  * began no run (githostd's session, whose credential names its own) or one isn't known yet.
  */
 export function withRun(
@@ -8640,7 +8646,7 @@ export function register(on: On): void {
     namesImageFile(e) ? await sendWithImages($, e) : await next(e),
   );
 
-  // A branch change says which window's run it came from (githost#315).
+  // What it commits and writes says which window's run it came from (githost#315, #127).
   on(
     "tool.call",
     { tool: RUN_TOOLS },

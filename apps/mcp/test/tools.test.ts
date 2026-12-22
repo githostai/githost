@@ -3884,6 +3884,36 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("what an agent writes names the run its plugin gives, on every tool that takes one, and a tool that doesn't refuses it (githost#127)", async () => {
+    const session = "0123456789abcdef0123";
+    const writes: readonly [string, Record<string, unknown>][] = [
+      ["comment", { number: 7, markdown: "Look" }],
+      ["open_issue", { title: "Look" }],
+      ["open_pull_request", { head: "wide", base: "main", title: "Look" }],
+      ["review_pull_request", { number: 8, event: "COMMENT", body: "Look" }],
+    ];
+    for (const [tool, args] of writes)
+      for (const given of [{ session }, {}]) {
+        const w = fakeWorld({ repo: repoAnswer });
+        await callTool(w, w.accounts.agent.token, tool, {
+          repo: "mona/kiosk",
+          ...args,
+          ...given,
+        });
+        const wrote = repoWork(w).filter((s) => s.method === "POST");
+        expect(wrote.length, tool).toBeGreaterThan(0);
+        for (const s of wrote) expect(s.run, tool).toBe(given.session);
+      }
+    const w = fakeWorld({ repo: repoAnswer });
+    await callTool(w, w.accounts.agent.token, "update_issue", {
+      repo: "mona/kiosk",
+      number: 7,
+      title: "Look",
+      session,
+    });
+    expect(repoWork(w)).toEqual([]);
+  });
+
   it("comment and open_issue say that a stopped or retired agent they mention won't read it, as send does (githost#200)", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const text = "@mona/lookout, @mona/ranger and @mona/scout, look";
