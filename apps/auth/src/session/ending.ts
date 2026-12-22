@@ -233,7 +233,8 @@ function sentence(
  * "ran out of budget", "lost contact with its computer". Capitalized, for a line of its own.
  */
 function causeWords(cause: Cause, place: Place | null): string {
-  const words = sentence(cause, null, "", false, place);
+  // A kept run on its limit was most likely woken again since: its line says only what it ran into.
+  const words = sentence(cause, null, "", cause === "limit", place);
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 

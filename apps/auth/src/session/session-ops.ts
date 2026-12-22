@@ -8902,12 +8902,11 @@ async function beginOrLeave(
           asked.accountId,
           ownBefore.id,
         )?.askedId) ?? MachineOps.askedOf(access, asked);
-  const { answer: transcripts, earlier } = await MachineOps.askPerson(
-    access,
-    asked,
-    askedId,
-    body.machine,
-  );
+  const {
+    answer: transcripts,
+    earlier,
+    yes,
+  } = await MachineOps.askPerson(access, asked, askedId, body.machine);
   // After the await: what the record holds now decides.
   const agent = requireRunnable(context, budget);
   const { sql } = context;
@@ -8996,7 +8995,9 @@ async function beginOrLeave(
     recompact(context);
     return { session: ref.id, again: false, live: gen };
   });
-  return begun === undefined ? undefined : { ...begun, transcripts, earlier };
+  return begun === undefined
+    ? undefined
+    : { ...begun, transcripts, earlier, yes };
 }
 
 /**
