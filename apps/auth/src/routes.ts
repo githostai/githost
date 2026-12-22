@@ -1216,7 +1216,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "?repo=: whether this person may make a codespace on a repository now, as POST /codespaces asks it: the repository as them (1), then its owner's GET /codespaces/use (1), whose answer this is, or `no-access`. 404 to anyone but the person.",
+      "?repo=: whether this person may make a codespace on a repository now, as POST /codespaces asks it: the repository as them (1), then its owner's GET /codespaces/use (1), whose no this is, or `no-access`; a yes adds `setupUnasked`, whether its setup runs without asking them: the repository is theirs or an organization's they're a member of, and no fork. 404 to anyone but the person.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -1259,7 +1259,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // as the person may have (Caps' ceiling), twice.
     rows: { read: 2300, written: 900 },
     summary:
-      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), the branch (1), and the devcontainer.json at its commit, with the image it names (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. `setup` is true, false, or `if-yours`: only where GET /codespaces/use says `setupUnasked`. Asked first: whether a limit for the month refuses a start (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), the branch (1), and the devcontainer.json at its commit, with the image it names (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `over-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
   },
   {
     aspect: "codespace",
@@ -1299,7 +1299,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names, letGo?}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `over-limit` for all of them once the account is past a limit for the month (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1858,9 +1858,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/machine/wake",
     accepts: [principal, service(FRONTS, "machine")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "Wake an asleep agent's machine for a visit, not the agent (program#394): by GET /machine's rule (an administrator's check never: chain membership 1), its runner's queue gets an `open` job (1), which boots its container and serves githostd's door without starting a session. 202.",
+      "Wake an asleep agent's machine for a visit, not the agent (program#394): by GET /machine's rule (an administrator's check never: chain membership 1), 403 `over-limit` when a limit for the month refuses it (its payer's Tenant, 1), its runner's queue gets an `open` job (1), which boots its container and serves githostd's door without starting a session. 202.",
     // mayRun's check and the session it wakes, fixed; measured over auth's tests (rows-from-units).
     rows: { read: 20, written: 0 },
   },
@@ -1913,9 +1913,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespace/start",
     accepts: [principal, service(FRONTS, "machine")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "GitHub's codespace start: GET /machine's rule (2), 404 while it has no codespace, then POST /machine/wake's (an `open` job, 1) and its codespace, Starting until its runner says it's up. 409 `no-machine` with no live session.",
+      "GitHub's codespace start: GET /machine's rule (2), 404 while it has no codespace, then POST /machine/wake's (whether a limit for the month refuses it, 1; an `open` job, 1) and its codespace, Starting until its runner says it's up. 403 `over-limit` past one, 409 `no-machine` with no live session.",
     // Measured: 30 R and 3 W with a delivery pending; its transition's event 3 W more when none is.
     rows: { read: 34, written: 6 },
   },
@@ -2652,6 +2652,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Usage against the plan, with plans on (404 off): the payer's Tenant's GET /usage (1), after its reader rule: itself, an org's member (whichMembers, 1), one of its agents' Accounts (auth `plan`), or an administrator (1), on their credential. At an agent: itself, its person owner, an owner of its organization (1) or an administrator (1), then its payer's Account (1).",
     // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "plan",
+    method: "GET",
+    path: "/machines/limit",
+    accepts: [principal],
+    subrequests: 3,
+    summary:
+      "Why no agent or codespace of this account's starts on githost's machines now, {limit}, or {limit: null}: the plan's minutes or what its machines may cost, whose, when it lifts and whether the caller may raise it, from the payer's Tenant (GET /usage/machines, 1). A person's: their own alone. An agent's: whoever may read its sessions, its owner's limit; for an organization's agent its Tenant first says what the caller is there (1 or 2). The numbers and the page to raise it only to whoever may raise it. 404 to anyone else.",
+    rows: { read: 25, written: 0 },
   },
   {
     aspect: "plan",
