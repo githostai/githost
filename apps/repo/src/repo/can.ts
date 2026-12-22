@@ -10,6 +10,7 @@
 // doesn't reach a public repository (or lacks the permission), or an agent has no role there, a read is decided again as the
 // anonymous visitor's, and a write is forbidden.
 import {
+  keepIdOf,
   stoppedRefusal,
   type Claims,
   type Mod as ClaimsMod,
@@ -233,7 +234,7 @@ interface CanFacts {
    * The codespace a keep's seal is for, and its repository (claims' credential "keep"), or null: what keeps a
    * person's codespace's work once their access to its repository ended, and does nothing else (keepRole).
    */
-  readonly keep: { readonly codespace: string; readonly repo: number } | null;
+  readonly keep: { readonly repo: number | null } | null;
 }
 
 type CanFactsBase = Omit<CanFacts, "role" | "reach" | "latest" | "ended">;
@@ -379,10 +380,7 @@ async function factsOf(
     sealed: principal !== undefined,
     keep:
       principal?.credential.kind === "keep"
-        ? {
-            codespace: principal.credential.codespace,
-            repo: principal.credential.repo,
-          }
+        ? { repo: principal.credential.repo }
         : null,
   };
   // The repository's mods hold write here, within what register.ts declares (lacking).
@@ -923,7 +921,8 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
  * `<ref>-<folder>`, which is always under ended/ (auth's codespace-keep-ops.ts), and nothing else, reads
  * included. In its codespace's repository it pushes as one who may write, whatever its person's role now:
  * their access ended, and the work goes back to the repository's owners. In another, a clone of which the
- * codespace held, only where its person may still write: their own work, going back where they reach.
+ * codespace held, only where its person may still write: their own work, going back where they reach. A retired
+ * agent's (`repo` null) has no repository of its own, so every one is held to that.
  * Protection rules, an archived repository and its token's own refs still hold. Without a ref it's
  * receive-pack's coarse check, which names each ref next. Answers the role it pushes with.
  */
@@ -1142,7 +1141,7 @@ const credentialIdOf = (c: ClaimsPrincipal["credential"]): string | null =>
     : c.kind === "connector"
       ? c.app
       : c.kind === "keep"
-        ? c.codespace
+        ? keepIdOf(c)
         : null;
 
 /** The program a person acts through, as an act's credential keeps it (lib's viaOf). */

@@ -18,6 +18,7 @@ import migration0012 from "../../migrations/codespace/0012-let-go.sql";
 import migration0013 from "../../migrations/codespace/0013-crashes.sql";
 import migration0014 from "../../migrations/codespace/0014-connection-line-kept.sql";
 import migration0015 from "../../migrations/codespace/0015-signed-out.sql";
+import migration0016 from "../../migrations/codespace/0016-save.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -61,6 +62,7 @@ const migrations: readonly Migration[] = [
     name: "signed-out",
     sql: migration0015,
   },
+  { aspect: "codespace", version: 16, name: "save", sql: migration0016 },
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
@@ -555,8 +557,10 @@ function lock(
     )
     .toArray()
     .map((r) => r.id);
-  for (const id of ids)
+  for (const id of ids) {
     sql.exec("DELETE FROM CodespaceToken WHERE codespaceId = ?", id);
+    sql.exec("DELETE FROM CodespaceSave WHERE codespaceId = ?", id);
+  }
   return ids;
 }
 
@@ -580,6 +584,7 @@ function lockAll(sql: SqlStorage, now: number): readonly string[] {
     .toArray()
     .map((r) => r.id);
   sql.exec("DELETE FROM CodespaceToken");
+  sql.exec("DELETE FROM CodespaceSave");
   return ids;
 }
 
@@ -960,7 +965,46 @@ function removeToken(sql: SqlStorage, hash: string): boolean {
   );
 }
 
-export type { Keep, Untold };
+/** What saves a retired agent's work, as CodespaceSave has it. */
+type Save = {
+  readonly hash: string;
+  readonly codespaceId: string;
+  readonly agent: string;
+  readonly ref: string;
+  readonly expiresAt: number;
+};
+
+/** The agent's newest, in place of any before. */
+function putSave(sql: SqlStorage, save: Save): void {
+  sql.exec(
+    "INSERT OR REPLACE INTO CodespaceSave (hash, codespaceId, agent, ref, expiresAt) VALUES (?, ?, ?, ?, ?)",
+    save.hash,
+    save.codespaceId,
+    save.agent,
+    save.ref,
+    save.expiresAt,
+  );
+}
+
+/** The one whose credential's hash is `hash`, and its codespace. */
+function selectSave(
+  sql: SqlStorage,
+  hash: string,
+): { readonly save: Save; readonly codespace: Codespace.Val } | undefined {
+  const save = sql
+    .exec<Save>(
+      "SELECT hash, codespaceId, agent, ref, expiresAt FROM CodespaceSave WHERE hash = ?",
+      hash,
+    )
+    .toArray()[0];
+  const codespace =
+    save === undefined ? undefined : selectById(sql, save.codespaceId);
+  return save === undefined || codespace === undefined
+    ? undefined
+    : { save, codespace };
+}
+
+export type { Keep, Save, Untold };
 export {
   addCrash,
   putCrashesAway,
@@ -988,6 +1032,7 @@ export {
   listExpired,
   migrations,
   nextExpiry,
+  putSave,
   release,
   remove,
   removeToken,
@@ -997,6 +1042,7 @@ export {
   selectStopped,
   selectById,
   selectMade,
+  selectSave,
   selectSignedOut,
   selectToken,
   selectUntold,

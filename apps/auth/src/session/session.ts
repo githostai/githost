@@ -25,9 +25,9 @@ import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
 import { cutTo, isPlace, MAX_DETAIL, type Place } from "./ending.ts";
 
-/** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
+/** Sessions an agent keeps as rows of Session (newest); ended ones past it move to SessionPast as new ones start. */
 const KEEP_SESSIONS = 200;
-/** Ended sessions one start lets go, at most. */
+/** Ended sessions one start moves there, at most. */
 const PRUNE_SESSIONS = 10;
 /** A session list's page when none is asked, and the most it holds. */
 const LIST_PAGE = 30;
@@ -303,6 +303,13 @@ interface SessionView {
   readonly guide: SessionGuide | null;
   /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
+  /**
+   * Of a retired agent's in its person's codespace: what became of what it hadn't pushed. `later`: it's saved as that
+   * codespace next starts; one that was tried and couldn't be is asked for again a day on, and `kept` says what of.
+   * `left`: it stays in the agent's folder there, as githost can't take it, and nobody asks again. `endedWhy` says
+   * each in words. Null for any other session, and until its codespace has answered.
+   */
+  readonly retiredWork: Inbound.RetiredWork | null;
 }
 
 /** The runner's own words, cut to MAX_DETAIL; null when there are none. */
@@ -682,13 +689,16 @@ interface SessionList {
   /** What its starting session waits on its person for; null when nothing holds it (program#474). */
   readonly held: SessionListHeld | null;
   readonly next: number | null;
-  /** Retention let sessions started at or before this go (KEEP_SESSIONS); null while none has. */
-  readonly prunedBefore: number | null;
 }
 
 /** GET /session/token's answer, to the session's runner. */
 type SessionToken =
-  | { readonly token: string; readonly expiresAt: number }
+  | {
+      readonly token: string;
+      readonly expiresAt: number;
+      /** The one ref it creates, for one that saves a retired agent's work from a codespace. */
+      readonly ref?: string | undefined;
+    }
   | { readonly refused: "no-session" | "ended" };
 
 /**
@@ -1223,6 +1233,7 @@ type SessionRow = {
   readonly ranModel: string | null;
   readonly ranEffort: string | null;
   readonly place: string | null;
+  readonly retiredWork: string | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1489,6 +1500,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
         : null,
     metered: row.metered === 1,
     place: isPlace(row.place) ? row.place : null,
+    retiredWork: Inbound.retiredWorkOf(row.retiredWork) ?? null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
   };
 }
@@ -1562,6 +1574,7 @@ function viewOfSession(session: SessionVal): SessionView {
     guide: session.guide,
     cause: session.cause,
     place: session.place,
+    retiredWork: session.retiredWork,
   };
 }
 
@@ -1665,7 +1678,6 @@ interface SessionMachineAskBody {
 type SessionStateRow = {
   readonly accountId: number;
   readonly heardAt: number;
-  readonly prunedBefore: number | null;
   readonly listedGeneration: number;
   readonly listedDirty: number;
   /** What its home was last told stopped it, as JSON. */
