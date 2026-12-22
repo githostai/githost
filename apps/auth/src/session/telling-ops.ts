@@ -806,6 +806,32 @@ function linkDownLine(
 }
 
 /**
+ * What `to` wrote or assigned was to start the agent, and couldn't: `line` says why. It's theirs until the
+ * agent is started (OwedOps.owe). Said once (1), and settled by nothing, where they've nothing to put right
+ * (`once`: it isn't theirs to start, or is gone for good), or where their line says something that a start
+ * wouldn't settle (OwedOps.stands). Nothing awaited since, but by the caller for what's said once.
+ */
+async function tellNotStarted(
+  access: SessionOps.RunnerAccess,
+  agent: Account.BotDef,
+  to: number,
+  line: Line,
+  once: boolean,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  if (once || OwedOps.stands(context, to, "unconfirmed")) {
+    await tellAbout(access, agent, to, line, "not-started", now);
+    return;
+  }
+  OwedOps.owe(
+    context,
+    { to, as: "above", kind: "not-started", session: "", ...line },
+    now,
+  );
+}
+
+/**
  * Its stop was asked for and its runner never said it stopped, so it may still be working and
  * spending: whoever can act on it hears, found as tellUnheard finds them (at most 2). A courtesy: its
  * page says so too, so a failure is logged.
@@ -961,6 +987,7 @@ export {
   AGENTS_PAGE,
   makerHasLine,
   oweMaker,
+  tellNotStarted,
   tellMaker,
   tellPerson,
   leftLine,
