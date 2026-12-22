@@ -6786,8 +6786,9 @@ async function comeBack($: Host): Promise<void> {
 const BACK = "come_back";
 let returning = false;
 /**
- * Whether leaving asked already, in place of the next turn's end, so a left window costs at most one
- * call a turn.
+ * Whether leaving asked already in the turn that's running, in place of that turn's end, so a left
+ * window costs at most one call a turn. Left between turns, the next turn's end still asks: it may be
+ * hours later, and what held the agent gone by then.
  */
 let askedOnLeaving = false;
 
@@ -6955,13 +6956,13 @@ export function register(on: On): void {
     if (courier === undefined) {
       const c = new Courier(port($));
       courier = c;
-      // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
       c.onDeaf = (line) => {
         waitingLine = line;
         $.ui.invalidate("ui.render");
       };
+      // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
       c.onLeft = () => {
-        askedOnLeaving = true;
+        askedOnLeaving = turning;
         void returnIfFree($);
       };
       const start = await startHere($).catch(() => undefined);
