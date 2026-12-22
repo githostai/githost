@@ -30,6 +30,7 @@ import {
   QUESTION_OPEN,
   type HeldOnPerson,
 } from "@githost/lib/causes";
+import { type DeletedWith, lostThere } from "@githost/lib/codespace-deleted";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
@@ -997,6 +998,7 @@ function aboutOf(
       return account(loginPersonOf(context) ?? ownerId ?? accountId);
     case "machine-lost":
     case "computer-removed":
+    case "codespace-deleted":
     case "credential":
     case "disk-full":
       // A container is its agent's alone.
@@ -1686,6 +1688,8 @@ async function enqueueWake(
 /**
  * An asleep session gets a wake (its goal or role set anew); a refusal leaves the change standing.
  * One with nothing left of its budget isn't woken: funding it wakes it, and it hears the change then.
+ * Never throws: the change is saved, and its line is on its way to the agent's Inbox (session/line), which wakes it
+ * too. So a failed wake only makes it hear later, and isn't the caller's failure (githost#858).
  */
 async function wakeIfAsleep(
   access: RunnerAccess,
@@ -1693,14 +1697,17 @@ async function wakeIfAsleep(
   by: Pick<Principal, "id" | "login">,
 ): Promise<void> {
   if (session.state !== "asleep") return;
-  const { spentAt } = await BudgetSpendOps.standing(access.context, access.rid);
-  if (spentAt !== null) return;
   try {
+    const { spentAt } = await BudgetSpendOps.standing(
+      access.context,
+      access.rid,
+    );
+    if (spentAt !== null) return;
     await enqueueWake(access, session, by, {
       asked: by.id !== access.context.entity.accountId,
     });
   } catch (error) {
-    if (!(error instanceof HttpError) || error.status !== 409) throw error;
+    console.error("session: waking it to hear a change", session.id, error);
   }
 }
 
@@ -1963,10 +1970,14 @@ function leftBehind(
   const last = body.resume
     ? SessionSql.selectLastRan(sql, accountId)
     : undefined;
-  return last?.state === "ended" && last.stopCause === "computer-removed"
+  return last?.state === "ended" && tookItsMachine(last.stopCause)
     ? last
     : undefined;
 }
+
+/** Whether an end says its machine is off githost for good: a computer removed, or a codespace deleted. */
+const tookItsMachine = (cause: string | null | undefined): boolean =>
+  cause === "computer-removed" || cause === "codespace-deleted";
 
 /**
  * POST /session: start the agent's session (`fresh`: renew its live one, in the same folder on the
@@ -2429,8 +2440,9 @@ async function startAs(
     last !== undefined &&
     resumes === undefined &&
     (last === movesFrom ||
-      Ending.endedOf(last.endedWhy, null, null, null, last.stopCause)?.cause ===
-        "computer-removed")
+      tookItsMachine(
+        Ending.endedOf(last.endedWhy, null, null, null, last.stopCause)?.cause,
+      ))
       ? last
       : undefined;
   // Or it was stopped, and is started on another machine: a new conversation too, which is told the same
@@ -2500,6 +2512,7 @@ async function startAs(
             : {}),
           message: toldBefore ?? undefined,
           saves: savesOf(leftWork, leftWork.id === lost?.id),
+          deleted: leftWork.deletedWith ?? undefined,
         };
   const origin = context.env.PUBLIC_ORIGIN;
   const job: PrepareJob = {
@@ -4537,7 +4550,7 @@ async function stopAgent(
   const delivered = changed
     ? await StreamOps.deliverNow(context, access.rid)
     : "done";
-  if (open !== undefined && !overdue) await queueStop(access, open, by.login);
+  if (open !== undefined && !overdue) await tellStopNow(access, open, by.login);
   if (delivered === "failed") throw undelivered("The agent is stopped");
   // Whose stop stands: this one, or one above it made before.
   const stopped = StopOps.homeFactOf(context) ?? {
@@ -4577,9 +4590,13 @@ const UNSAVED_WHY =
 
 const SAVING_WHY = "retired; what it hadn't pushed is being saved";
 
-/** Whether something `last` had may never have been pushed: it ran, and its end named nothing it saved, or a failure. */
+/**
+ * Whether something `last` had may never have been pushed, and can still be saved: it ran, its end named nothing it
+ * saved, or a failure, and its codespace wasn't deleted.
+ */
 const leftUnsaved = (last: Session.Val): boolean =>
   last.state === "ended" &&
+  last.deletedWith === null &&
   last.nativeId !== null &&
   (last.kept === null || last.kept.some((k) => k.result === "failed"));
 
@@ -4689,7 +4706,7 @@ async function endSession(
   });
   // Its owner's list hears the session's state (1); a failure stays queued, and the end stands.
   if (changed) await StreamOps.deliverNow(context, access.rid);
-  if (!overdue) await queueStop(access, open, by.login);
+  if (!overdue) await tellStopNow(access, open, by.login);
 }
 
 /** PUT /stop's body: none, or `{why}` (a string of at most Stop.MAX_WHY characters, or null). */
@@ -4863,6 +4880,23 @@ function stopEnded(
   else askToStop(context, open, by, now, now);
   recompact(context);
   return true;
+}
+
+/**
+ * Tell its runner of a stop that's saved, on the request's own call (1). Never throws: the agent's queue tells the
+ * runner again until the session has ended (askToStop), so the stop stands, and the answer says it's stopping
+ * (githost#858).
+ */
+async function tellStopNow(
+  access: RunnerAccess,
+  open: Session.Val,
+  by: string | undefined,
+): Promise<void> {
+  try {
+    await queueStop(access, open, by);
+  } catch (error) {
+    console.error("session: telling its runner to stop", open.id, error);
+  }
 }
 
 /** How long after a stop its runner is told again from the agent's queue, in case the stop's own call never got there. */
@@ -8164,6 +8198,13 @@ async function sessionMoved(
       if (work !== undefined)
         caught.left = noteLeft(context, session, body, work, now);
     }
+    if (body.state === "ended" && body.deleted !== undefined)
+      caught.left ??= noteDeleted(
+        context,
+        session,
+        body.deleted,
+        after === undefined,
+      );
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
     // The wake it was asked is over, refused as before or not: nothing woke it, so nothing says so.
     // Whether or not the move wrote its row, as one with a new native id does.
@@ -8233,7 +8274,7 @@ async function sessionMoved(
       endSeals(context, now);
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.
-      if (cause === "computer-removed") AgentsOps.bumpVersion(context, now);
+      if (tookItsMachine(cause)) AgentsOps.bumpVersion(context, now);
     }
     // Asleep, whyever, or ended with nothing open after it: whatever take its plugin held is dead. Its
     // Inbox ends it and judges what waits, keeping the backoff of wakes already said, so a refused wake
@@ -8477,6 +8518,34 @@ function noteLeft(
     return session.kept === null && body.kept !== null ? work : undefined;
   } else SessionSql.setRetiredWork(sql, session, work, null);
   return retired ? undefined : work;
+}
+
+/**
+ * In the caller's transaction: what went with its codespace. What there is to tell the agent now: nothing where this is
+ * its newest session, since its next start says it.
+ */
+function noteDeleted(
+  context: Account.Context,
+  session: Session.Val,
+  deleted: DeletedWith,
+  /** It had ended already. */
+  ended: boolean,
+): Inbound.RetiredWork | undefined {
+  const { sql, entity } = context;
+  if (session.deletedWith !== null) return undefined;
+  // It had saved everything before, so there's nothing to say nobody looked at.
+  if (ended && deleted.found === null && !leftUnsaved(session))
+    return undefined;
+  SessionSql.setDeletedWith(sql, session, deleted);
+  return ended &&
+    entity.type === "Bot" &&
+    entity.retiredAt === null &&
+    // A save still asked for there is answered by itself, and that answer tells the agent (noteLeft).
+    session.retiredWork !== "later" &&
+    SessionSql.selectNewest(sql, session.accountId)?.id !== session.id &&
+    lostThere(deleted.found)
+    ? "gone"
+    : undefined;
 }
 
 /** In the caller's transaction: its codespace is asked, at `at`, to save what its agent left there. */

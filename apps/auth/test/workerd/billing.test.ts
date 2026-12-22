@@ -502,6 +502,33 @@ describe("billing", () => {
     );
   });
 
+  it("isn't sold a second subscription while Stripe has one this account hasn't heard of (githost#858)", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const buy = async (): Promise<number> =>
+      (
+        await call("person", "person", "POST", "/billing/checkout", {
+          plan: "team",
+          successUrl: "http://127.0.0.1/a",
+          cancelUrl: "http://127.0.0.1/b",
+        })
+      ).status;
+    const set = async (status: string): Promise<void> => {
+      await fetch(
+        "https://stripe.test/test/subscriptions/sub_active_" +
+          String(ACCOUNTS.person),
+        { method: "POST", body: JSON.stringify({ status }) },
+      );
+    };
+    expect(await buy()).toBe(201);
+    // Not paid for: they may come back to it.
+    expect(await buy()).toBe(201);
+    // Paid, and Stripe's event not here yet.
+    await set("active");
+    expect(await buy()).toBe(409);
+    await set("canceled");
+    expect(await buy()).toBe(201);
+  });
+
   it("delivers an organization's notice to every owner, a page at a time", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     expect((await construct("org")).status).toBe(201);

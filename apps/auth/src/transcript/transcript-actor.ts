@@ -33,8 +33,8 @@ type TranscriptMessage =
 
 const transcriptPolicies: Queue.Policies<TranscriptMessage> = {
   "transcript/retention": {
-    kind: "may-be-dropped",
-    why: "Scheduled for when transcripts or their parts fall due. It clears its mark first, so a dropped message's work waits for the next append that drops a part, or the end of a session whose transcript is kept for days, which sets the mark again; R2 keeps the bytes meanwhile.",
+    kind: "must-not-be-lost",
+    why: "Scheduled for when transcripts or their parts fall due. Its mark stays until its work is done, so one that was dropped would hold off every later pass, and R2 would keep the bytes of a transcript somebody deleted for good. A failed delete in R2 only sets its next pass, so it throws only when the object's own storage fails.",
     cost: 1,
     // Its items are the keys it moves to the gone list and the keys it deletes. Past those it reads the
     // transcripts that go now, by the index of when each does (EXPIRE_PER_PASS at most), and none of

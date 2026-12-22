@@ -33,9 +33,16 @@ const OVER_BUDGET_HOLD_MS = 5 * 60_000;
 const UNKNOWN_HOLD_MS = 6 * 60 * 60_000;
 
 /**
- * How long a must-not-be-lost message that has failed every attempt waits between its tries after
- * them: kept, never dropped (its receiver is meant never to throw, so one that does is a bug a deploy
- * fixes), and off its lane's hold, so the rest of its aspect runs meanwhile.
+ * How long a must-not-be-lost message that has failed every attempt waits before each of its next tries. Its
+ * attempts all fall within about a minute, and so can all fall within a deploy, while an object here and the one it
+ * calls run different versions (githost/githost#854): these come after one.
+ */
+const KEPT_TRIES_MS: readonly number[] = [5 * 60_000, 25 * 60_000];
+
+/**
+ * How long it waits between its tries once those have failed too: it's stuck. Kept, never dropped (its
+ * receiver is meant never to throw, so one that does is a bug a deploy fixes), and off its lane's hold, so
+ * the rest of its aspect runs meanwhile.
  */
 const STUCK_HOLD_MS = 6 * 60 * 60_000;
 
@@ -144,8 +151,8 @@ interface QueueHold {
 /**
  * A message that has failed its `failure.attempts`th attempt: held, with its lane, with backoff, until
  * its type's last. Then a may-be-dropped message is dropped and logged loudly; a must-not-be-lost one
- * is kept, never dropped: off its lane's hold, tried again every STUCK_HOLD_MS, and logged STUCK at
- * each failure, until a deploy that fixes its receiver runs it. Whether it was dropped (a message
+ * is kept, never dropped: off its lane's hold, tried again after each of KEPT_TRIES_MS, and then every
+ * STUCK_HOLD_MS and logged STUCK at each failure, until a deploy that fixes its receiver runs it. Whether it was dropped (a message
  * asked for again since it first failed runs once more for those asks instead: queue-sql.ts drop).
  */
 function failQueueMessage(
@@ -159,7 +166,19 @@ function failQueueMessage(
     failure.attempts >= retry.attempts &&
     failure.kind === "must-not-be-lost"
   ) {
-    QueueSql.postpone(sql, claimed, now + STUCK_HOLD_MS, failure.attempts);
+    const soon = KEPT_TRIES_MS[failure.attempts - retry.attempts];
+    QueueSql.postpone(
+      sql,
+      claimed,
+      now + (soon ?? STUCK_HOLD_MS),
+      failure.attempts,
+    );
+    if (soon !== undefined) {
+      console.warn(
+        `kept ${describeQueueFailure(failure)} (must not be lost: tried again in ${String(soon / 60_000)} minutes)`,
+      );
+      return false;
+    }
     console.error(
       "STUCK " +
         describeQueueFailure(failure) +
@@ -254,7 +273,11 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
             kind: policy.kind,
             type: message.type,
             messageId: message.messageId,
-            attempts: message.attempts,
+            // One that was kept has no hold: the try an invocation just died on is written nowhere yet.
+            attempts:
+              message.heldUntil === null
+                ? message.attempts + 1
+                : message.attempts,
             error: new Error("its invocation ended mid-message"),
           };
           if (
@@ -515,6 +538,7 @@ function forgetQueue(context: Pick<Queue.Context, "sql">): void {
 export {
   OVER_BUDGET_HOLD_MS,
   UNKNOWN_HOLD_MS,
+  KEPT_TRIES_MS,
   STUCK_HOLD_MS,
   forgetQueue as forget,
   armFor,

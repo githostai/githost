@@ -103,10 +103,17 @@ function isHttpUrl(v: unknown): v is string {
   }
 }
 
+const subscribed = (): HttpError =>
+  refusal(
+    409,
+    "this account already has a subscription: change or cancel it in the billing portal",
+  );
+
 /**
  * A Checkout Session for `plan` (subscription mode, the plan's price). The customer is created the
  * first time and recorded before any session exists, so every event can be checked against it.
- * At most two Stripe calls, and whichMembers for an organization.
+ * After that, Stripe is asked whether they have a subscription this account hasn't heard of yet, so one
+ * paid for a moment ago isn't bought again. Two Stripe calls, and whichMembers for an organization.
  */
 async function startCheckout(
   access: Account.ContextAccess,
@@ -123,10 +130,7 @@ async function startCheckout(
       "plan " + body.plan + " can't be bought here (it has no Stripe price)",
     );
   if (BillingSql.selectEntitled(sql, entity.accountId) !== undefined)
-    throw refusal(
-      409,
-      "this account already has a subscription: change or cancel it in the billing portal",
-    );
+    throw subscribed();
   const meta = {
     [Billing.META_ACCOUNT]: entity.login,
     [Billing.META_ACCOUNT_ID]: String(entity.accountId),
@@ -146,6 +150,21 @@ async function startCheckout(
     if (id === null)
       throw new BillingStripe.StripeError(502, "Stripe's customer has no id");
     billing = BillingSql.insertBilling(sql, entity.accountId, id, Date.now());
+  } else {
+    // Stripe leaves the canceled ones out unless asked for them.
+    const theirs = await BillingStripe.stripe(
+      cfg,
+      "GET",
+      "/v1/subscriptions",
+      { customer: billing.customerId, limit: 100 },
+      null,
+    );
+    if (
+      BillingStripe.statuses(theirs).some((s) =>
+        Billing.ENTITLED_STATUSES.includes(s),
+      )
+    )
+      throw subscribed();
   }
   const session = await BillingStripe.stripe(
     cfg,

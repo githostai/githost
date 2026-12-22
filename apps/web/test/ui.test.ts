@@ -2281,7 +2281,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       notice,
-      /is made\.[\s\S]*?Its base permissions are still Read; change them in <a href="\/orgs\/acceptance\/settings\/member-privileges"[^>]*>Member privileges<\/a>/,
+      /is made\.[\s\S]*?The base permissions you chose may not be set, and may still be Read\. Look in <a href="\/orgs\/acceptance\/settings\/member-privileges"[^>]*>Member privileges<\/a>/,
     );
   });
 
@@ -4908,7 +4908,7 @@ void describe("server rendering", () => {
       )
     ).text();
     assert.match(asked, /Remove [0-9a-f]{8} for good\?/);
-    assert.match(asked, /If they held a secret, change it too/);
+    assert.match(asked, /If the commits held a secret, change the secret too/);
     const post = (name: string) =>
       fetch(at, {
         method: "POST",
@@ -5014,7 +5014,7 @@ void describe("server rendering", () => {
     // The confirmation names what loses it, there and then.
     assert.match(
       confirming,
-      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose it/,
+      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose the commit/,
     );
     assert.match(confirming, /This can(?:'|&#39;)t be undone/);
     const confirmed = await post("/acceptance/atlas/activity/removals/3", {
@@ -7312,7 +7312,7 @@ void describe("server rendering", () => {
     const gone = await post(P, { action: "remove-member", login: "grace" });
     await done(
       gone,
-      /grace is no longer a member.*They lost every role they had here\. Any agents of theirs lost theirs\. acceptance's agents that grace made will stop until an owner takes the agents over\./,
+      /grace is no longer a member.*grace, and any agents grace owns, have lost every role they had here\. acceptance's agents that grace made will stop until an owner takes the agents over\./,
     );
     // The owner who removed her is the one who can take those over, so the page leads to them.
     const led = await fetch(`${base}${gone.headers.get("location") ?? ""}`, {
@@ -7471,7 +7471,7 @@ void describe("server rendering", () => {
     // Before it's deleted, its owner reads what becomes of what it pays for (githost#862).
     assert.match(
       await get("/orgs/acceptance/settings?confirm=delete"),
-      /<strong>What it pays for:<\/strong> Team isn(?:'|&#39;)t renewed, so nothing more is charged\. If you restore the organization before (?:December 31, 2026|January 1, 2027), it has Team until then\./,
+      /<strong>What it pays for:<\/strong> The Team plan isn(?:'|&#39;)t renewed, so you don(?:'|&#39;)t pay for another period\. If you restore the organization before (?:December 31, 2026|January 1, 2027), it has the plan until then\./,
     );
     // The org's: Team, subscribed, on its own Billing and plans page; a checkout says so in words.
     const org = await get("/orgs/acceptance/settings/billing");
@@ -8889,7 +8889,7 @@ void describe("server rendering", () => {
       // One sentence: the row lays out its children in a column, so its link would be a line of its own.
       assert.match(
         through,
-        /class="set-row-main"[^>]*><p[^>]*>You have Read[^<]*<a [^>]*>your place in acceptance<\/a>, so it ends there\.<\/p>/,
+        /class="set-row-main"[^>]*><p[^>]*>You have Read[^<]*To give it up, <a [^>]*>leave acceptance<\/a>\.<\/p>/,
       );
     } finally {
       await yours([{ kind: "org", owns: true, role: "admin" }]);

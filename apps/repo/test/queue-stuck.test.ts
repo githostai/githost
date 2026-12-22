@@ -1,5 +1,5 @@
 // A must-not-be-lost message whose receiver throws past every attempt is kept, never dropped: off its
-// lane's hold, so its lane-mates run, tried again every STUCK_HOLD_MS and logged STUCK each time,
+// lane's hold, so its lane-mates run, tried again after each of KEPT_TRIES_MS, then every STUCK_HOLD_MS and logged STUCK each time,
 // until a receiver that works runs it. A may-be-dropped one is still dropped at its last attempt.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -96,7 +96,7 @@ const rows = (context: Queue.Context) =>
     .toArray();
 
 describe("a must-not-be-lost message that fails every attempt", () => {
-  it("is kept, off its lane's hold, tried again in six hours and logged STUCK; a may-be-dropped one goes", async () => {
+  it("is kept, off its lane's hold, tried twice more in half an hour, then every six hours and logged STUCK; a may-be-dropped one goes", async () => {
     await withQueue("queue-stuck-kept", async (context) => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       const warns = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -126,17 +126,19 @@ describe("a must-not-be-lost message that fails every attempt", () => {
           now += 1_000;
         }
         expect(dropped).toBe(1);
-        const stuck = now - 1_000 + QueueOps.STUCK_HOLD_MS;
+        const [first = 0, second = 0] = QueueOps.KEPT_TRIES_MS;
+        const soon = now - 1_000 + first;
         expect(rows(context)).toEqual([
           {
             type: "leaks/end",
-            scheduled: stuck,
+            scheduled: soon,
             attempts: RETRY.attempts,
             heldUntil: null,
           },
         ]);
         const logged = errors.mock.calls.map((c) => String(c[0]));
-        expect(logged.filter((l) => l.startsWith("STUCK"))).toHaveLength(1);
+        // Not stuck yet: a deploy may be all that's wrong.
+        expect(logged.filter((l) => l.startsWith("STUCK"))).toHaveLength(0);
         expect(logged.filter((l) => l.startsWith("DROPPED"))).toHaveLength(1);
         expect(logged.find((l) => l.startsWith("DROPPED"))).toContain(
           "notes/note",
@@ -154,6 +156,21 @@ describe("a must-not-be-lost message that fails every attempt", () => {
         await drainAt(context, now, ran, true);
         expect(ran).toEqual(["leaks/later 3"]);
 
+        // Five minutes on, and twenty-five more, still failing: now it's stuck.
+        await drainAt(context, soon, ran, true);
+        expect(rows(context)).toMatchObject([
+          { scheduled: soon + second, attempts: RETRY.attempts + 1 },
+        ]);
+        const saidStuck = () =>
+          errors.mock.calls.filter((c) => String(c[0]).startsWith("STUCK"));
+        expect(saidStuck()).toHaveLength(0);
+        await drainAt(context, soon + second, ran, true);
+        const stuck = soon + second + QueueOps.STUCK_HOLD_MS;
+        expect(rows(context)).toMatchObject([
+          { scheduled: stuck, attempts: RETRY.attempts + 2 },
+        ]);
+        expect(saidStuck()).toHaveLength(1);
+
         // Six hours on, still failing: tried once, kept again, never dropped.
         const again = await drainAt(context, stuck, ran, true);
         expect(again.dropped).toBe(0);
@@ -161,7 +178,7 @@ describe("a must-not-be-lost message that fails every attempt", () => {
           {
             type: "leaks/end",
             scheduled: stuck + QueueOps.STUCK_HOLD_MS,
-            attempts: RETRY.attempts + 1,
+            attempts: RETRY.attempts + 3,
             heldUntil: null,
           },
         ]);
@@ -191,17 +208,31 @@ describe("a must-not-be-lost message that fails every attempt", () => {
           },
         );
         // As if each invocation had died on it: its attempts all written, none ended.
-        context.sql.exec("UPDATE actor_queue SET attempts = ?", RETRY.attempts);
+        context.sql.exec(
+          "UPDATE actor_queue SET attempts = ?, heldUntil = ?",
+          RETRY.attempts,
+          now - 1,
+        );
+        QueueSql.forget(context.sql);
         const drained = await drainAt(context, now, [], true, true);
         expect(drained.dropped).toBe(0);
-        expect(rows(context)).toEqual([
-          {
-            type: "leaks/end",
-            scheduled: now + QueueOps.STUCK_HOLD_MS,
-            attempts: RETRY.attempts,
-            heldUntil: null,
-          },
-        ]);
+        const [first = 0, second = 0] = QueueOps.KEPT_TRIES_MS;
+        const next = (scheduled: number, attempts: number) => [
+          { type: "leaks/end", scheduled, attempts, heldUntil: null },
+        ];
+        expect(rows(context)).toEqual(next(now + first, RETRY.attempts));
+        // Each later try dies the same way: it counts all the same, so the tries get further apart.
+        await drainAt(context, now + first, [], true, true);
+        expect(rows(context)).toEqual(
+          next(now + first + second, RETRY.attempts + 1),
+        );
+        await drainAt(context, now + first + second, [], true, true);
+        expect(rows(context)).toEqual(
+          next(
+            now + first + second + QueueOps.STUCK_HOLD_MS,
+            RETRY.attempts + 2,
+          ),
+        );
       } finally {
         errors.mockRestore();
       }
