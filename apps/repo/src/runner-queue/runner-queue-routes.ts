@@ -52,8 +52,9 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     summary:
       "Revoke: the runner takes nothing more, its socket is closed, and every session it has ends. The owner's; the runner's own as it removes itself (githostd's `leave`, its seal naming this runner and its owner); or auth's `runner-removed` seal acting for the owner on the row, which auth's actor queue sends after the runner's row is revoked there, until it lands. Idempotent.",
     // Measured beside little and at the caps (runner-queue-domain.test.ts, "a computer's routes"): every open job
-    // (MAX_OPEN_JOBS) and live session (MAX_LIVE_SESSIONS) ended, once for the computer.
-    rows: { read: 15000, written: 3500 },
+    // (MAX_OPEN_JOBS) and live session (MAX_LIVE_SESSIONS) ended, once for the computer, and each start
+    // told it waits for room no longer held (githost#763).
+    rows: { read: 15000, written: 3700 },
   },
   {
     aspect: "codespace",
@@ -90,7 +91,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     summary:
       "The owner stops every session the runner runs, as removing its computer asks first (githost#245): a stop job for each live session not already stopping, its work pushed as an agent's own stop would, and each agent's Account told it's stopping, and who asked. Answers how many.",
     // At the caps: a stop for each live session (MAX_LIVE_SESSIONS), each telling its agent's Account.
-    rows: { read: 6000, written: 2700 },
+    // And after it, whether a start waits for room (held-ops.ts waitsForRoom): 130 R at the caps, a few beside little.
+    rows: { read: 6500, written: 2700 },
   },
   {
     aspect: "jobs",
@@ -108,7 +110,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
       "Enqueue a job (session start, wake, fresh, stop, retire): auth's session or wake seal (mayRun was checked there), or the row's person owner. Sends 'ready' on the channel. An `open` (a codespace's) first asks the Tenant whether a machine may start (1): 403 over-limit. A `workflow` job (githost#463) is repo's `dispatch` seal's alone, and that seal asks for nothing else: taken and pushed at once (201), or 409 runner-offline, 403 workflows-not-offered or 403 workflows-refused, queuing nothing; the same job asked again while held is taken again, pushing nothing.",
     // At the caps (MAX_OPEN_JOBS open), with its socket open: the job, and what's ready handed to it
     // (PUSH_BURST jobs, each a few rows of the jobs' indexes and its live sessions counted once).
-    rows: { read: 900, written: 80 },
+    // And after it, whether a start waits for room (held-ops.ts waitsForRoom): 130 R at the caps, a few beside little.
+    rows: { read: 1050, written: 80 },
   },
   {
     aspect: "workflows",
@@ -248,7 +251,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
       "A self-hosted runner's own socket (docs/contributing/runners.md): a Hibernatable WebSocket its jobs are pushed down, held while it's connected; open is online, and its close or silence past the watch is how a silent death is seen. Connecting writes nothing but a lease per job handed. 409 for a container.",
     // Measured beside little and at the caps (runner-queue-domain.test.ts, "a computer's routes"): what it held handed
     // again (MAX_CAPACITY) and a burst more (PUSH_BURST), each a few rows of its indexes.
-    rows: { read: 1000, written: 240 },
+    // And after it, whether a start waits for room (held-ops.ts waitsForRoom): 130 R at the caps, a few beside little.
+    rows: { read: 1200, written: 240 },
   },
   {
     aspect: "jobs",
@@ -263,7 +267,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     // settled and its machine Starting (1 each). None grows: one job a take.
     // At the caps the next job is a few rows of the jobs' indexes, and its sessions running are
     // counted (MAX_LIVE_SESSIONS).
-    rows: { read: 360, written: 12 },
+    // And after it, whether a start waits for room (held-ops.ts waitsForRoom): 130 R at the caps, a few beside little.
+    rows: { read: 500, written: 12 },
   },
   {
     aspect: "jobs",
@@ -274,7 +279,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     summary:
       "Finish a job with its result. 404 unless the job is this runner's.",
     // With its socket open, what's ready next is handed to it (PUSH_BURST, as POST /jobs).
-    rows: { read: 950, written: 80 },
+    // And after it, whether a start waits for room (held-ops.ts waitsForRoom): 130 R at the caps, a few beside little.
+    rows: { read: 1100, written: 80 },
   },
   {
     aspect: "sessions",

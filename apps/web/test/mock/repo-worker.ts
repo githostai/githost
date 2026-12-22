@@ -85,9 +85,10 @@ export async function seedDirectory(mf: Miniflare): Promise<void> {
     db.prepare(
       "UPDATE agents SET maker_id = 1099511627792 WHERE id = 1099511627791",
     ),
+    // tides (15) and hopper's private letters (16): neither's Repo object answers anything (githost#787).
     // hopper's private diary (9), which ada can't see: its Repo object refuses her; ada's notes (10).
     db.prepare(
-      "INSERT OR IGNORE INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (7, 1, 'atlas', 'atlas', 1, 'ready', 1), (8, 1, 'empty-repo', 'empty-repo', 1, 'ready', 1), (9, 103, 'diary', 'diary', 1, 'ready', 1), (10, 101, 'notes', 'notes', 1, 'ready', 1), (13, 1, 'legacy', 'legacy', 1, 'ready', 1), (14, 102, 'notes', 'notes', 1, 'ready', 1)",
+      "INSERT OR IGNORE INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (7, 1, 'atlas', 'atlas', 1, 'ready', 1), (8, 1, 'empty-repo', 'empty-repo', 1, 'ready', 1), (9, 103, 'diary', 'diary', 1, 'ready', 1), (10, 101, 'notes', 'notes', 1, 'ready', 1), (13, 1, 'legacy', 'legacy', 1, 'ready', 1), (14, 102, 'notes', 'notes', 1, 'ready', 1), (15, 1, 'tides', 'tides', 1, 'ready', 1), (16, 103, 'letters', 'letters', 1, 'ready', 1)",
     ),
     // Old names that still redirect: atlas was acceptance/old-atlas, and hopper's private diary was
     // hopper/secret-diary (which must not say so to anyone diary refuses).

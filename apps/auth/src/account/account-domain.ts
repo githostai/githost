@@ -22,6 +22,7 @@ import { importIssuerKeys } from "@githost/lib/claims";
 import { postPitr, postPitrRestart } from "@githost/lib/pitr";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
+import { readReason } from "@githost/lib/reason";
 import { errorResponse } from "../error-response.ts";
 import * as AuditSignIns from "../audit/audit-sign-ins.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -376,7 +377,12 @@ class AccountDomain extends DurableObject<Env> {
     if (key === "POST /pitr/restart") return postPitrRestart(this.ctx);
     const context = this.initContext(directory, signin);
     if (context === undefined) throw notFound();
-    const access: Account.ContextAccess = { context, caller, rid };
+    const access: Account.ContextAccess = {
+      context,
+      caller,
+      rid,
+      admitted: { onlyAsAdmin: false, reason: readReason(request.headers) },
+    };
     AgentsOps.requireFreshSeal(access);
     DeletionOps.refuseWhileDeleted(access, key);
     switch (key) {
@@ -549,7 +555,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /tree":
         return await AgentsDomain.getTree(access);
       case "POST /revoke":
-        return await TreeDomain.postRevoke(access);
+        return await TreeDomain.postRevoke(access, request);
       case "POST /restore":
         return await TreeDomain.postRestore(access);
       case "POST /retire":

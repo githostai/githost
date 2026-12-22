@@ -62,6 +62,7 @@ import * as GoalSql from "../goal/goal-sql.ts";
 import * as GoalToldOps from "../goal/goal-told-ops.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
+import { reasonOf } from "@githost/lib/reason";
 import * as QueueSql from "@githost/lib/queue-sql";
 import {
   remoteControlLinkOf,
@@ -449,7 +450,7 @@ async function requireMayRun(
   if (AccountOps.isPersonOwner(access)) return principal;
   if (await AccountOps.isChainMember(access, chainOf(context)))
     return principal;
-  if (await AccountOps.isSiteAdmin(access)) return principal;
+  if (await AccountOps.letInAsAdmin(access)) return principal;
   throw notFound();
 }
 
@@ -746,7 +747,12 @@ function waitsOf(
         };
   }
   return {
-    why: HELD_WHY[held.reason],
+    why:
+      held.reason !== "full"
+        ? HELD_WHY[held.reason]
+        : held.on === "computer"
+          ? "computer-full"
+          : "codespace-full",
     on: { machine: held.runner.displayName, personId: held.account },
   };
 }
@@ -758,7 +764,9 @@ interface Waits {
 }
 
 /** A hold on a person as what's said to whoever writes to the agent names it (waitWords). */
-const HELD_WHY: Readonly<Record<Session.MachineAskReason, HeldOnPerson>> = {
+const HELD_WHY: Readonly<
+  Record<Exclude<Session.MachineAskReason, "full">, HeldOnPerson>
+> = {
   stopped: "codespace-stopped",
   "sign-in": "codespace-sign-in",
   runner: "codespace-runner",
@@ -4058,6 +4066,7 @@ async function stopAgent(
   const open = SessionSql.selectOpen(context.sql, agent.accountId);
   // Past the hour (its tokens are done), it's ended here, as when the runner has nothing to stop.
   const overdue = open !== undefined && Session.isOverdue(open, now);
+  access.admitted.reason ??= reasonOf(params.why);
   const changed = AuditActs.byCaller(access, now, () => {
     const stopped = StopOps.putStop(context, by, params.why, now);
     const stopping = open !== undefined && open.state !== "stopping";
@@ -8332,6 +8341,7 @@ async function goOnAfterStop(
     context,
     caller: { kind: "anonymous" },
     rid,
+    admitted: { onlyAsAdmin: false, reason: undefined },
   };
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };
@@ -9037,7 +9047,7 @@ const isFinalRefusal = (error: unknown): boolean =>
 /**
  * The session/listed message, at the agent: tell its owner its compact state and the computer its live
  * session is on (computerOf), as they stand when this runs (1), for the owner's RunnerPlacement alone: its
- * state for the owner's lists is the home Tenant's (account/run, account/spend, account/grant). Must
+ * state for the owner's lists is the home Tenant's (account/run, account/spend, account/standing). Must
  * not be lost: the listed mark stays set until the owner has the generation
  * this told, so a push that fails stays pending. The mark clears only when the PUT landed (or was
  * refused for good, as a 404 for an owner that doesn't list it) and the generation is still the one

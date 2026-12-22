@@ -206,7 +206,8 @@ void describe("the copy of githost's own patterns", () => {
       `ghp_${SECRET.slice(1)}.1.1`,
       `ghp_${SECRET}.0.1`,
       `see ghn_${SECRET}.3.77 and ghr_${SECRET}.4.88 here`,
-      `ghw_${SECRET}.1.5 ghb_${SECRET}.1.6`,
+      `ghw_${SECRET}.1.5 ghb_${SECRET}.1.6 ghm_${SECRET}.1.7`,
+      `github_pat_${SECRET}.1.4242 xgithub_pat_${SECRET}.1.8`,
     ];
     for (const c of cases) {
       const lib = findLeaks(new TextEncoder().encode(c), Infinity).leaks.map(
@@ -965,6 +966,10 @@ void describe("sending a session's transcript", () => {
       ["$MASKEDKEY", "sk-ant-api03-" + stars(90)],
       ["$MASKEDSTANDIN", stars(54)],
       ["$TOKEN", TOKEN],
+      ["$MASKEDFINE", `github_pat_${stars(43)}.1.4242`],
+      ["$FINE", `github_pat_${SECRET}.1.4242`],
+      ["$MASKEDOWN", `ghm_${stars(43)}.1.4242`],
+      ["$OWN", `ghm_${SECRET}.1.4242`],
       ["$KEY", ANTHROPIC],
       ["$STANDIN", "githostStandIn" + "x7Q2".repeat(10)],
       ["$HOME", "/Users/ada"],

@@ -137,7 +137,7 @@ function usage(
             month +
             "'s machine time is used up (" +
             Budget.usd(n.included) +
-            "). What runs on githost's machines saves its work and sleeps until the month turns or the limit is raised. Agents can go on now on a computer of your own."
+            "). What runs on githost's machines saves its work and sleeps within about 20 minutes, until the month turns or the limit is raised. Agents can go on now on a computer of your own."
         : context.entity.login +
             ": " +
             Budget.usdDown(n.used) +

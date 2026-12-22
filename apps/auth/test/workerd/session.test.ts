@@ -658,6 +658,7 @@ async function startDuringPick(
       context: { ...context, env: { ...context.env, AccountDomain } },
       caller: { kind: "claims", opened: await open(await seal("person")) },
       rid: "test",
+      admitted: { onlyAsAdmin: false, reason: undefined },
     };
     try {
       await SessionOps.startSession(access, startBody(), Date.now());
@@ -3336,6 +3337,7 @@ describe("a renewal that fails while its agent is stopped or ended", () => {
           context: c,
           caller: { kind: "claims", opened: await open(await seal("person")) },
           rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
         };
         const renew = await SessionOps.startSession(
           access,
@@ -4339,7 +4341,12 @@ describe("goal and role", () => {
     await move(moveOf(first, 1, "running"));
     const bearer = await seal("person");
     await inAccount(AGENT, async (context) => {
-      const access = { context, caller: await callerOf(bearer), rid: "test" };
+      const access = {
+        context,
+        caller: await callerOf(bearer),
+        rid: "test",
+        admitted: { onlyAsAdmin: false, reason: undefined },
+      };
       // The renew reads the Repo first; the recast lands before its read comes back.
       let recast = false;
       const meanwhile = new Proxy(context.env.RepoDomain, {
@@ -4463,6 +4470,7 @@ describe("goal and role", () => {
           context,
           caller: await callerOf(await seal("person")),
           rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
         };
         await SessionOps.setRole(
           access,
@@ -5504,7 +5512,12 @@ describe("a wake its runner refused", () => {
                 }
                 return async () => {
                   await SessionOps.sessionMoved(
-                    { context: c, caller: queue, rid: "test" },
+                    {
+                      context: c,
+                      caller: queue,
+                      rid: "test",
+                      admitted: { onlyAsAdmin: false, reason: undefined },
+                    },
                     moveOf(id, 3, "asleep", { why }),
                     Date.now(),
                   );
@@ -5520,6 +5533,7 @@ describe("a wake its runner refused", () => {
           context: { ...c, env: { ...c.env, RunnerQueueDomain: refusing } },
           caller,
           rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
         },
         Date.now(),
       );
@@ -8128,7 +8142,12 @@ describe("an agent whose session was canceled", () => {
         };
         try {
           const answer = await SessionOps.wakeCheck(
-            { context, caller, rid: "test" },
+            {
+              context,
+              caller,
+              rid: "test",
+              admitted: { onlyAsAdmin: false, reason: undefined },
+            },
             { authors: [ACCOUNTS.person], at: Date.now(), ...body },
             Date.now(),
           );
@@ -9297,6 +9316,14 @@ describe("the owner's list", () => {
       { ask: { ...ask, reason: "offline" } },
     );
     expect(refused.status).toBe(422);
+    // Full: whoever writes to it hears that it waits for room, and everyone who reads its sessions (githost#763).
+    await held({ ...ask, reason: "full" });
+    expect(await lastRun()).toMatchObject({ asksThing: "full" });
+    expect((await waitsTold()).at(-1)).toBe("codespace-full");
+    expect(await heldIn("agent")).toMatchObject({
+      reason: "full",
+      machine: null,
+    });
     // Freed: nobody.
     await held(null);
     expect(await lastRun()).toMatchObject({ state: "starting", asks: null });
@@ -10218,6 +10245,7 @@ async function counted(
       context: { ...context, env: countedEnv },
       caller,
       rid: "test",
+      admitted: { onlyAsAdmin: false, reason: undefined },
     });
   });
   return calls;
@@ -10267,7 +10295,12 @@ describe("how a session's transcript is kept", () => {
     await inAccount(AGENT, async (context) => {
       const opened = await open(await runnerSeal("r1", "person"));
       return await TranscriptOps.appendTranscript(
-        { context, caller: { kind: "claims", opened }, rid: "test" },
+        {
+          context,
+          caller: { kind: "claims", opened },
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+        },
         session,
         new URLSearchParams({ start: "0" }),
         new TextEncoder().encode("{}\n").buffer,
@@ -11005,7 +11038,12 @@ describe("an agent's machine (program#394)", () => {
       return await inAccount(AGENT, async (context) => {
         try {
           await MachineLimitOps.requireRoomToWake(
-            { context, caller, rid: "test" },
+            {
+              context,
+              caller,
+              rid: "test",
+              admitted: { onlyAsAdmin: false, reason: undefined },
+            },
             ACCOUNTS.person,
           );
           return undefined;

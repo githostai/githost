@@ -6,8 +6,8 @@
 // here, so a bound can't drift from what the code does.
 //
 // Each call to the Container may start it first and ask /health until it answers: HEALTH_TRIES
-// times at most, waiting longer after each (HEALTH_WAITS_MS), so a slow start costs time, never
-// subrequests.
+// times at most, waiting longer after each (HEALTH_WAITS_MS), so a slow start costs time, never more
+// subrequests than these.
 import {
   maxSubrequests,
   packs,
@@ -31,11 +31,14 @@ const MAX_CONCAT = 8;
 const MAX_CONCAT_GETS = 2 * 20 + MAX_CONCAT;
 
 /**
- * What a Container's start waits after each /health that didn't answer, doubling from 100 ms to
- * 6.4 s: about 32 s in all, as long as the 300 tries 100 ms apart that it replaces, in 10 fetches.
+ * What a Container's start waits after each /health that didn't answer: a fifth of the time waited so far, and
+ * at least 100 ms, about 32 s in all in 28 fetches. The next ask then comes soon after the Container is ready,
+ * whenever that is. Doubling waits asked at 1.5, 3.1 and 6.3 s, so a Container ready in 1.6 s, as most are,
+ * was left waiting until 3.1 with a reader behind it (githost#796).
  */
 const HEALTH_WAITS_MS: readonly number[] = [
-  100, 200, 400, 800, 1600, 3200, 6400, 6400, 6400, 6400,
+  100, 100, 100, 100, 100, 100, 100, 150, 150, 200, 250, 300, 350, 400, 500,
+  600, 700, 850, 1050, 1250, 1500, 1800, 2150, 2600, 3100, 3700, 4450, 5350,
 ];
 
 /** How many times a Container's start asks /health before giving up. */

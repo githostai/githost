@@ -73,6 +73,7 @@ export const CEILINGS: Record<string, number> = {
   "-/deleted-org/[org].astro": 6, // a deleted organization's page, rewritten to from [org].astro and counted there: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1), plus the shell's 2
   "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
+  "-/unanswered.astro": 2, // a page part of githost didn't answer: counted in the page it stands for; asked for directly, the shell's alone
   "-/edit-conflict.astro": 2, // an edit refused because its text changed since, with both versions: counted in the page it stands for; asked for directly, the shell's alone
   "-/issue-deleted.astro": 2, // a deleted issue's page, rewritten to from issues/[n].astro and counted there: who deleted it and when (its record, then the name); asked for directly, a 404, the shell's alone
   "429.astro": 2, // the page-view limit's answer, a rewrite from the middleware; requested directly, a 404
@@ -584,6 +585,13 @@ export function budgetRecorder(pagesDir: string) {
         PRERENDERED.has(asset)
       )
         h = "0";
+      // A 404 says nothing of what was asked to answer it (apps/web/src/middleware.ts nothingFound): its
+      // page was requested, at a cost that can't be read here.
+      if (h === null && res.status === 404) {
+        const f = docsMiss(url, 404) ? "-/docs-missing.astro" : match(url);
+        if (f !== null) max.set(f, max.get(f) ?? 0);
+        return;
+      }
       if (h === null || !/^\d+$/.test(h)) {
         missing.push(`${method} ${url} (${res.status})`);
         return;
@@ -663,6 +671,7 @@ export function budgetRecorder(pagesDir: string) {
           f !== "429.astro" &&
           f !== "500.astro" &&
           f !== "-/refused.astro" &&
+          f !== "-/unanswered.astro" &&
           f !== "-/kept.astro" &&
           f !== "-/deleted-org/[org].astro" &&
           f !== "-/edit-conflict.astro" &&

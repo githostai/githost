@@ -2927,6 +2927,8 @@ describe("the issue tools", () => {
     ]);
     expect(w.repoCalls()[5]?.body).toEqual({
       subjects: [{ repoId: 501, type: "Issue", number: 7 }],
+      // When the page was read: what comes after it stays unread.
+      asOf: expect.any(Number) as unknown,
     });
     const out = at(r.body, "result", "structuredContent");
     expect(at(out, "issue", "author")).toBe("mona");
@@ -4113,7 +4115,7 @@ describe("the watch tools", () => {
 });
 
 describe("the pull request tools", () => {
-  it("pull_request reads the pull, names its people and marks its notification read", async () => {
+  it("pull_request reads the pull and names its people", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const r = await callTool(w, w.accounts.person.token, "pull_request", {
       repo: "mona/kiosk",
@@ -4125,7 +4127,6 @@ describe("the pull request tools", () => {
       ["repo", "GET", "/pulls/7/reviews?limit=20&order=desc"],
       ["repo", "GET", "/pulls/7/threads?limit=20&order=desc"],
       ["directory", "BATCH", "2"],
-      ["inbox", "POST", "/subjects/read"],
     ]);
     const out = at(r.body, "result", "structuredContent");
     expect(at(out, "author")).toBe("mona/scout");
@@ -4135,6 +4136,34 @@ describe("the pull request tools", () => {
     });
     expect(at(out, "head")).toEqual({ ref: "fix", sha: HEAD, repo_id: 501 });
     expect(at(out, "url")).toMatch(/\/mona\/kiosk\/pull\/7$/);
+  });
+
+  it("pull_request leaves its notification unread while the conversation has comments, which it doesn't give, and for an older page (githost#794)", async () => {
+    const reads = async (
+      comments: number,
+      args: Readonly<Record<string, string>>,
+    ): Promise<boolean> => {
+      const w = fakeWorld({
+        repo: (sent) => {
+          const a = repoAnswer(sent);
+          return sent.path === "/pulls/7" && a.status === 200
+            ? {
+                ...a,
+                body: { ...PULL, issue: { ...PULL.issue, comments } },
+              }
+            : a;
+        },
+      });
+      await callTool(w, w.accounts.person.token, "pull_request", {
+        repo: "mona/kiosk",
+        number: 7,
+        ...args,
+      });
+      return w.repoCalls().some((s) => s.path === "/subjects/read");
+    };
+    expect(await reads(0, {})).toBe(true);
+    expect(await reads(1, {})).toBe(false);
+    expect(await reads(0, { reviews_cursor: "12" })).toBe(false);
   });
 
   it("pull_request says what reviewers wrote: who, the verdict, the words, and each line's thread", async () => {

@@ -36,6 +36,8 @@ export interface AgentState {
    * stopping), and githost gave up waking it: a person starts it, by a press.
    */
   readonly keptFailing?: true;
+  /** Claude refused the key it runs on: a person saves a new one, and where is the page's to say (githost#470). */
+  readonly keyRefused?: true;
   /** It waits for a place among its owner's agents running at once: its page says how many run (WaitingWhy). */
   readonly waiting?: true;
   /**
@@ -489,6 +491,9 @@ export function agentState(f: AgentStateFacts): AgentState {
         ...(KEPT_FAILING.has(against.cause) && against.next === "restart"
           ? { keptFailing: true as const }
           : {}),
+        ...(against.cause === "key-refused"
+          ? { keyRefused: true as const }
+          : {}),
       };
     const closed =
       !out &&
@@ -586,6 +591,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     why: sentence(e.why),
     session: newest.id,
     next: e.next,
+    ...(e.cause === "key-refused" ? { keyRefused: true as const } : {}),
   };
 }
 

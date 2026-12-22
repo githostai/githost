@@ -356,10 +356,11 @@ async function refs(
   )
     return { refused: "auth", message: "authentication required" };
   const target = "refs/heads/" + entity.defaultBranch;
+  const open = entity.visibility === "public";
   // A codespace's keep (can.ts keepRole) pushes for someone who can no longer read here: it's shown the
   // tips as `.have` lines, which keep its push thin, and not one name.
   if (push && keeps(access)) {
-    const oids = new Set(RefsSql.selectForPush(sql).map((r) => r.oid));
+    const oids = new Set(RefsSql.selectForPush(sql, open).map((r) => r.oid));
     return {
       head: { target, oid: null },
       refs: [...oids].map((oid) => ({ name: ".have", oid })),
@@ -369,7 +370,7 @@ async function refs(
   return {
     head: { target, oid: RefsSql.select(sql, target)?.oid ?? null },
     refs: push
-      ? RefsSql.selectForPush(sql).map(({ name, oid, peeled }) =>
+      ? RefsSql.selectForPush(sql, open).map(({ name, oid, peeled }) =>
           req.peel && peeled !== null ? { name, oid, peeled } : { name, oid },
         )
       : GitSql.selectAdvertised(

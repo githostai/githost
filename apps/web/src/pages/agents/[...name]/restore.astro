@@ -14,6 +14,7 @@ import Flash from "../../../components/Flash.astro";
 import Time from "../../../components/Time.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { agentRestore } from "../../../lib/account/profile";
+import { WHY_MISSING, whyMissing, whyOf } from "../../../lib/account/stepping-in";
 import { agentPath, loginParam } from "../../../lib/format";
 
 const name = loginParam(Astro.params.name);
@@ -23,9 +24,11 @@ const back = agentPath(name);
 if (me === null || services.viewerId === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: back })}`, 303);
 // Asked for by address, it's the agent's page's confirmation: nothing is restored without one.
 if (Astro.request.method !== "POST") return Astro.redirect(`${back}?confirm=restore#restore`, 303);
+const form = await Astro.request.formData();
+if (whyMissing(form)) return Astro.redirect(`${back}?${new URLSearchParams({ confirm: "restore", failed: WHY_MISSING })}#restore`, 303);
 let restored;
 try {
-  restored = await agentRestore(services, name);
+  restored = await agentRestore(services, name, whyOf(form));
 } catch (e) {
   if (!(e instanceof HttpError) || e.status >= 500) throw e;
   return Astro.redirect(`${back}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);

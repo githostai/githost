@@ -4188,6 +4188,72 @@ describe("a start no runner takes", () => {
     ]);
   });
 
+  it("tells a start on a full computer that it waits for room, and clears it once one there finishes (githost#763)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 1);
+    const queue = (id: string, agentId: number, login: string) =>
+      ok(RN1, "POST", "/jobs", session("session"), start(id, agentId, login));
+    await report();
+    await queue("a-1", 901, "ann");
+    // There's room: it's only waiting to be taken.
+    await later(0);
+    expect(f.helds).toEqual([]);
+    const first = await take();
+    await ok(RN1, "POST", "/jobs/" + (first?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+    });
+    await later(0);
+    expect(f.helds).toEqual([]);
+    await queue("b-1", 902, "bob");
+    await later(0);
+    await later(0);
+    expect(f.helds).toEqual([
+      {
+        kind: "runner/held",
+        agentId: 902,
+        runner: "rn1",
+        ask: {
+          account: A.person,
+          on: "computer",
+          reason: "full",
+          runner: { name: "studio", displayName: "studio" },
+          at: expect.any(Number) as unknown,
+        },
+      },
+    ]);
+    // Another behind it is told too, and the first isn't told again.
+    await queue("c-1", 903, "cat");
+    await later(0);
+    await later(0);
+    expect(f.helds.slice(1)).toMatchObject([
+      { agentId: 903, ask: { reason: "full" } },
+    ]);
+    // Ann falls asleep: Bob is handed its place, and the last still waits for one.
+    await ok(RN1, "PUT", "/sessions/a-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    expect(await take()).toMatchObject({ kind: "start", session: "b-1" });
+    await later(0);
+    await later(0);
+    expect(f.helds.slice(2)).toEqual([
+      { kind: "runner/held", agentId: 902, runner: "rn1", ask: null },
+    ]);
+    // Ann, woken, waits for room as a start does.
+    await ok(RN1, "POST", "/jobs", session("session"), {
+      ...start("a-1", 901, "ann"),
+      spec: {
+        kind: "wake",
+        agent: start("a-1", 901, "ann").spec.agent,
+        session: "a-1",
+      },
+    });
+    await later(0);
+    await later(0);
+    expect(f.helds.slice(3)).toMatchObject([
+      { agentId: 901, ask: { reason: "full" } },
+    ]);
+  });
+
   it("waits for a computer an object just started hasn't heard yet: its report is held in memory", async () => {
     const f = await fresh(RN1);
     await register(RN1, 1);
@@ -5039,6 +5105,38 @@ describe("a person's own codespace", () => {
     expect(last()).toEqual(unpushed);
     await report({ unpushed: "nothing", machine: { state: "ShuttingDown" } });
     expect(last()).toBeNull();
+  });
+
+  it("tells what its agents' folders hold as last said, up or down, and keeps it where nothing can be read", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const last = (): unknown =>
+      Reflect.get(Object(f.machines.at(-1)), "folders");
+    const folder = {
+      agent: "ann/scout",
+      path: "/work/ann/scout",
+      bytes: 4096,
+      last_used_at: 5,
+      looked_at: 7,
+      session: false,
+      retired: true,
+      loose: { files: 1, named: ["notes.txt"], whole: true },
+      unpushed: null,
+    };
+    await report({ unpushed: null });
+    expect(last()).toBeUndefined();
+    await report({ agent_folders: { folders: [folder], more: 2 } });
+    expect(last()).toEqual({ folders: [folder], more: 2 });
+    const told = f.machines.length;
+    await report({ agent_folders: { folders: [folder], more: 2 } });
+    await report({ agent_folders: "none" });
+    expect(f.machines).toHaveLength(told);
+    await report({ machine: { state: "ShuttingDown" } });
+    expect(last()).toEqual({ folders: [folder], more: 2 });
+    await report({ agent_folders: { folders: [], more: 0 } });
+    expect(last()).toEqual({ folders: [], more: 0 });
   });
 
   const enqueue = (id: string, agentId: number) =>
@@ -9020,6 +9118,9 @@ describe("a computer's routes, within their declared rows, beside little and at 
         );
       },
     );
+    // In touch, and each start waiting for room there told so already.
+    await ok(RN1, "GET", "/", runnerSeal);
+    for (let i = 0; i < 6; i++) await drain();
   }
   const declared = (method: string, path: string) =>
     RUNNER_QUEUE_ROUTES.find((r) => r.method === method && r.path === path)
