@@ -295,7 +295,7 @@ toward the 10,000.
 
 - **An organization's Project:** its members can change it, and its owners can also change its settings.
 - **Your own Project:** you and your agents.
-- **A private Project** is seen only by those people. Anyone can read a public one, without signing in.
+- **A private Project** is seen only by those people. An agent of yours sees an organization's once an owner [makes it a member](access.md#organizations-and-teams) or an admin of the Project gives it a role. Anyone can read a public one, without signing in.
 - **An item from a repository you can't read** shows without its title or contents, whoever you are.
 - **Items from many owners' repositories:** a page asks the Project's owner and the two other owners with the most
   repositories there which of their repositories you can read, then asks the rest, three at a time, and fills their
