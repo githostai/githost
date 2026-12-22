@@ -185,6 +185,8 @@ const HELD_ON_PERSON = {
     `is in ${on}, where nobody is signed in to Claude: it reads this once its person signs in there`,
   "codespace-runner": (on: string) =>
     `is in ${on}, where agents can't run until its person allows it: it reads this then`,
+  "codespace-limit": (on: string) =>
+    `is in ${on}, which can't start until a limit on its person's cloud machines lifts: it reads this after that`,
   "computer-offline": (on: string) =>
     `is on ${on}, which is offline: it reads this once that's back`,
   "computer-claude-missing": (on: string) =>

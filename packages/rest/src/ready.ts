@@ -95,12 +95,14 @@ function askShape(
   readonly ready_since: string | null;
   /** Whose act asked it; null where that isn't known, or their account is gone. */
   readonly by: string | null;
-  /** The newest words there that @mention the caller, until they've read them, and who wrote them. */
+  /** The newest words there that @mention the caller, until they've read them (a question: until it's answered), and who wrote them. */
   readonly mention: {
     /** Null where their account is gone. */
     readonly author: string | null;
     readonly quote: string;
   } | null;
+  /** Read already, and still waiting on the caller. */
+  readonly read: boolean;
 } {
   const { reader, names } = said;
   const mentions = a.mentions.flatMap((m) => {
@@ -121,6 +123,7 @@ function askShape(
     ready_since: iso(a.at),
     by: a.by === null ? null : (names?.accounts.get(a.by)?.login ?? null),
     mention: mentions[0] ?? null,
+    read: a.read,
   };
 }
 

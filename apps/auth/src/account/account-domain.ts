@@ -266,6 +266,7 @@ class AccountDomain extends DurableObject<Env> {
     } finally {
       ShellRelay.askAll(this.ctx.storage);
       CodespaceActor.queueTell(context.sql, Date.now());
+      CodespaceActor.queueLook(context.sql);
       await QueueOps.scheduleNextAlarm(context, Date.now());
     }
   }
@@ -925,6 +926,20 @@ class AccountDomain extends DurableObject<Env> {
           access,
           params["session"] ?? "",
           params["sha256"] ?? "",
+        );
+      case "GET /transcripts/:session/subagents/:call":
+        return await TranscriptDomain.getSubagent(
+          access,
+          params["session"] ?? "",
+          params["call"] ?? "",
+        );
+      case "PUT /transcripts/:session/subagents/:call":
+        return await TranscriptDomain.putSubagent(
+          access,
+          params["session"] ?? "",
+          params["call"] ?? "",
+          url,
+          request,
         );
       case "PUT /transcripts/:session/pictures/:sha256":
         return await TranscriptDomain.putPicture(

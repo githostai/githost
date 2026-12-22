@@ -11,9 +11,11 @@ import migration0008 from "../../migrations/transcript/0008-gone-with.sql";
 import migration0009 from "../../migrations/transcript/0009-last-said.sql";
 import migration0010 from "../../migrations/transcript/0010-whole-given.sql";
 import migration0011 from "../../migrations/transcript/0011-pictures.sql";
+import migration0012 from "../../migrations/transcript/0012-subagents.sql";
 import goes0001 from "../../migrations/transcript-goes/0001-goes-at.sql";
 import * as Transcript from "./transcript.ts";
 import * as PicturesSql from "./transcript-pictures-sql.ts";
+import * as SubagentsSql from "./transcript-subagents-sql.ts";
 
 /** The transcript aspect's migrations, spread into the Domain's list. Append only. */
 const transcriptMigrations: readonly Migration[] = [
@@ -30,6 +32,7 @@ const transcriptMigrations: readonly Migration[] = [
     sql: migration0010,
   },
   { aspect: "transcript", version: 11, name: "pictures", sql: migration0011 },
+  { aspect: "transcript", version: 12, name: "subagents", sql: migration0012 },
   // When one is let go, if ever (githost#765): a column of Transcript, an aspect of its own.
   { aspect: "transcript-goes", version: 1, name: "goes-at", sql: goes0001 },
 ];
@@ -209,8 +212,9 @@ function selectPartAt(
  * A transcript let go, a page at a time: its first `limit` parts' keys to the gone list and their
  * rows deleted (its keptFrom moved past them), and once no part is left, its row too, unless it's
  * to be `kept` (deleted for good while its session is kept: its row refuses what comes later), when
- * its whole goes and the row stays, holding nothing. How many keys moved: at most `limit`, so one
- * pass's transaction stays small however many parts it has.
+ * its whole goes and the row stays, holding nothing. What its subagents did goes with the last of its
+ * parts. How many keys moved: at most `limit` and MAX_SUBAGENTS, so one pass's transaction stays small
+ * however many parts it has.
  */
 function dropTranscript(
   sql: SqlStorage,
@@ -269,7 +273,9 @@ function dropTranscript(
         ref.session,
       )
       .toArray();
-  if (!left && kept) {
+  if (left) return page.n;
+  const subagents = SubagentsSql.drop(sql, ref, after);
+  if (kept) {
     sql
       .exec(
         "UPDATE Transcript SET tail = NULL, tailAt = NULL, goesAt = NULL " +
@@ -280,7 +286,7 @@ function dropTranscript(
       .toArray();
     dropWhole(sql, ref, after);
     PicturesSql.drop(sql, ref, after);
-  } else if (!left) {
+  } else {
     sql
       .exec(
         "DELETE FROM Transcript WHERE accountId = ? AND session = ? RETURNING session",
@@ -292,13 +298,13 @@ function dropTranscript(
     dropWhole(sql, ref, after);
     PicturesSql.drop(sql, ref, after);
   }
-  return page.n;
+  return page.n + subagents;
 }
 
 /**
  * Deleted for good by `by`: its row marked (made, holding nothing, where nothing came yet, so what
  * comes later is still refused), its merge no longer due, and its whole and pictures let go after `after`.
- * Its parts, if it has any, are due to go now. False when it already was.
+ * Its parts and what its subagents did, if it has any, are due to go now. False when it already was.
  */
 function markDeleted(
   sql: SqlStorage,
@@ -315,7 +321,9 @@ function markDeleted(
           "ON CONFLICT (accountId, session) DO UPDATE SET deletedAt = excluded.deletedAt, " +
           "deletedBy = excluded.deletedBy, mergeDue = 0, tail = NULL, tailAt = NULL, " +
           "changes = NULL, changesAt = NULL, " +
-          "goesAt = CASE WHEN parts > 0 THEN excluded.deletedAt END " +
+          "goesAt = CASE WHEN parts > 0 OR EXISTS (SELECT 1 FROM TranscriptSubagent s " +
+          "WHERE s.accountId = excluded.accountId AND s.session = excluded.session) " +
+          "THEN excluded.deletedAt END " +
           "WHERE deletedAt IS NULL RETURNING session",
         ref.accountId,
         ref.session,

@@ -5908,6 +5908,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
+    path: "/api/v3/users/:agent/sessions/:session_id/transcript/subagents/:call",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "What the subagent a call in the session's transcript started did: its own conversation as JSON lines, streamed from R2, with how it ended (finished, cut-off) in `x-githost-subagent-state`: the agent (1), auth's GET /transcripts/:session/subagents/:call (1), to whoever may read the transcript. 404 while it's still working, or where nothing sent it.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
     path: "/api/v3/users/:agent/sessions/:session_id/changes",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
@@ -6857,6 +6866,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "A picture the session's agent looked at, its bytes the body, ≤ 4 MiB (413 before any call past it), sent before the line that names it: verify (1), the session's agent (1), the agent's PUT /transcripts/:session/pictures/:sha256 (1), which puts it in R2. 415 for no PNG, JPEG, GIF or WebP; 409 where its conversation isn't kept.",
+  },
+  {
+    aspect: "runner",
+    method: "PUT",
+    path: "/api/runner/sessions/:id/transcript/subagents/:call",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "`?state=finished|cut-off`: what the subagent that call started did, its conversation's JSON lines the body, ≤ 4 MiB (413 before any call past it), in place of what was there: verify (1), the session's agent (1), the agent's PUT /transcripts/:session/subagents/:call (1), which puts it in R2. 422 where it isn't what its Content-Digest says; 409 where its conversation isn't kept, or its session has as many as githost keeps.",
   },
   {
     aspect: "runner",

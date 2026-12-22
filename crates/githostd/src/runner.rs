@@ -8,11 +8,11 @@ use crate::choice::{Choice, Chose, Stands};
 use crate::config::Config;
 use crate::harness::{Begun, Claude, Launch, Native, RemoteSeen};
 use crate::memory::Memory;
-use crate::said::{Kept, Rules, Said, Under};
+use crate::said::{Kept, Rules, RulesNow, Said, Sent, Under};
 use crate::socket::Reach;
 use crate::util::Real;
 use crate::util::{now, now_ms, record, stamp};
-use crate::{agent_folders, disk, ended, left_here, sweep};
+use crate::{agent_folders, disk, ended, left_here, subagents, sweep};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -169,6 +169,10 @@ pub struct Session {
     /// A line of githostd's own that goes to githost before what's new: where its machine went back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript_note: Option<String>,
+    /// The size of each subagent's file when githost was last sent what it did, by the call that started it
+    /// (subagents.rs), or when githost said it won't take it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub subagents: BTreeMap<String, u64>,
     /// The githost session whose settings files the conversation was launched with, when it isn't
     /// this one: a resume after a stop reuses the old launch's `--settings` and `--mcp-config`
     /// paths, so this session's credentials are written there.
@@ -881,6 +885,10 @@ fn program_version(exe: &Path) -> Option<String> {
 /// The most lines with a picture that go in one upload, but the last: each is a request of its own, made in the
 /// loop that also reports and sees who's awake.
 const PICTURES_AT_ONCE: usize = 8;
+/// The most subagents' conversations sent at one look, for the same reason.
+const SUBAGENTS_AT_ONCE: usize = 4;
+/// How long after githost couldn't take one the next try is.
+const SUBAGENTS_AGAIN: Duration = Duration::from_secs(60);
 
 /// Why some of a transcript wasn't sent (`Runner::stopped_short`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -893,6 +901,8 @@ enum Stopped {
     NotTaken,
     /// githost didn't take a picture, and the words went without it.
     NoPicture,
+    /// githost didn't take what a subagent did.
+    NoSubagent,
 }
 
 pub struct Runner {
@@ -1020,6 +1030,11 @@ pub struct Runner {
     transcript_refused: Mutex<std::collections::HashSet<String>>,
     /// The sessions whose transcript stopped short, each with why, as recorded (`stopped_short`).
     transcript_stopped: Mutex<std::collections::HashSet<(String, Stopped)>>,
+    /// Subagents' files read and not sent, by session and call, each with its size then: at work again, though
+    /// Claude Code says they're done, or staying on a person's computer. Not read again until they grow.
+    subagents_at_work: Mutex<HashMap<(String, String), u64>>,
+    /// Per session: when githost couldn't take a subagent's conversation, to try again a while later.
+    subagents_wait: Mutex<HashMap<String, Instant>>,
     /// By session, where in its conversation what's next waits for Claude Code to say whether a data rule
     /// covers it (`Said::waits`), and since when.
     rules_waits: Mutex<HashMap<String, (usize, Instant)>>,
@@ -2407,6 +2422,8 @@ impl Runner {
             looking: Mutex::default(),
             transcript_refused: Mutex::default(),
             transcript_stopped: Mutex::default(),
+            subagents_at_work: Mutex::default(),
+            subagents_wait: Mutex::default(),
             rules_waits: Mutex::default(),
             login: Mutex::new(login),
             person: person_home(),
@@ -5384,6 +5401,7 @@ impl Runner {
         self.nothing_now(s);
         self.note_stayed_up(s);
         self.upload_transcript(s, false);
+        self.send_subagents(s, true);
         self.note_ran(s);
         // Before its state changes: the container ends when nothing runs and githost has been told so.
         self.untold.lock().unwrap().insert(s.session.clone());
@@ -5701,6 +5719,7 @@ impl Runner {
             stood: None,
             transcript_kept: Vec::new(),
             transcript_note: None,
+            subagents: BTreeMap::new(),
             files_of: None,
             plugin: self.budget_plugin().is_ok(),
             missed: 0,
@@ -6611,6 +6630,7 @@ impl Runner {
             stood: None,
             transcript_kept: Vec::new(),
             transcript_note: None,
+            subagents: BTreeMap::new(),
             files_of: files_of.or(job.resumes.clone()),
             plugin,
             missed: 0,
@@ -6634,6 +6654,11 @@ impl Runner {
         s.transcript_base = old_len;
         // If Claude Code goes on in a copy, githost's transcript begins after what it copied.
         s.transcript_file = s.native.session_id.clone();
+        // What its subagents did until now is the earlier session's too.
+        s.subagents = subagents::of(&self.subagents_in(&s), SystemTime::now())
+            .into_iter()
+            .map(|a| (a.call, a.size))
+            .collect();
         let capacity = self.capacity();
         self.with_state(|st| {
             if running_in(st) >= capacity {
@@ -7673,7 +7698,13 @@ impl Runner {
         // Before its conversation is closed. What was kept on a branch of its own is still listed: `kept` says where.
         self.say_unpushed(&s);
         self.looked.lock().unwrap().remove(session);
-        self.upload_transcript(&s, true);
+        if self.cfg.persons() {
+            // What of it may leave this machine is known once it's all been looked at.
+            self.upload_transcript(&s, false);
+        }
+        // Before the conversation is closed.
+        self.send_subagents(&s, true);
+        self.upload_transcript(&self.session(session).unwrap_or(s.clone()), true);
         self.with_state(|st| {
             st.sessions.remove(session);
             st.ended.insert(
@@ -8127,6 +8158,7 @@ impl Runner {
             }
             if s.state == "running" {
                 self.upload_transcript_at_turn_end(&s, in_turn);
+                self.send_subagents(&s, false);
                 self.look_at_unpushed(&s, in_turn);
                 let _ = self.token_for(&s.session);
                 // Asked after it was counted as missed (below): it was only slow.
@@ -8830,6 +8862,142 @@ impl Runner {
         true
     }
 
+    /// The folders its subagents' files are in (subagents.rs).
+    fn subagents_in(&self, s: &Session) -> Vec<PathBuf> {
+        let projects = claude_dir().join("projects");
+        let copied = self.with_state(|st| st.copied_from.clone());
+        let mut folders = Vec::new();
+        let mut id = Some(&s.native.session_id);
+        // A copy's own, and what it copied (a few copies deep, at most).
+        for _ in 0..8 {
+            let Some(at) = id else { break };
+            if let Some(p) = Self::conversation_file(&projects, at, &s.workdir) {
+                folders.push(p.with_extension("").join("subagents"));
+            }
+            id = copied.get(at);
+        }
+        folders
+    }
+
+    /// Whether all of the session's conversation so far may leave the machine, and what's said of its data rules
+    /// now. Its subagents' goes only then, and by when it was written (`subagents::told`): Claude Code says
+    /// nothing of their lines.
+    fn no_rule_applies(
+        &self,
+        s: &Session,
+        path: &Path,
+        rules: Option<&Rules>,
+        stopped: bool,
+    ) -> bool {
+        let Some(rules) = rules else {
+            return true;
+        };
+        let file = file_of(path);
+        let size = std::fs::metadata(path).map_or(u64::MAX, |m| m.len());
+        // As a session stops, all of it was just looked at, whether or not githost could be reached.
+        let looked =
+            s.stood.is_none() && (stopped || s.transcript_file == file && sent_to(s) >= size);
+        looked
+            && s.transcript_kept.is_empty()
+            && !self.rules_waits.lock().unwrap().contains_key(&s.session)
+            && rules.now == RulesNow::Clear
+    }
+
+    /// What the session's subagents did, each when it's finished, and again if it was sent on since
+    /// (githost#612). `stopped`: the session's process is gone, so one that wasn't finished was cut off, and goes
+    /// as that. None of it holds up the session's own conversation.
+    fn send_subagents(&self, s: &Session, stopped: bool) {
+        if !self.cfg.transcripts
+            || !s.transcripts
+            || self.transcript_refused.lock().unwrap().contains(&s.session)
+        {
+            return;
+        }
+        // As its record is now: sending the conversation may just have changed it.
+        if let Some(s) = self.session(&s.session)
+            && let Some(path) = self.transcript_path(&s)
+        {
+            let found = subagents::of(&self.subagents_in(&s), SystemTime::now());
+            self.send_these(&s, &path, found, stopped);
+        }
+    }
+
+    fn send_these(&self, s: &Session, path: &Path, found: Vec<subagents::Subagent>, stopped: bool) {
+        let tried = self.subagents_wait.lock().unwrap().get(&s.session).copied();
+        let waits = !stopped && tried.is_some_and(|at| at.elapsed() < SUBAGENTS_AGAIN);
+        if waits {
+            return;
+        }
+        let rules = self.data_rules(s, file_of(path));
+        if !self.no_rule_applies(s, path, rules.as_ref(), stopped) {
+            return;
+        }
+        let home = person_home();
+        let sent = Sent::from(&home.to_string_lossy());
+        let mut left = if stopped {
+            usize::MAX
+        } else {
+            SUBAGENTS_AT_ONCE
+        };
+        for a in found {
+            let key = (s.session.clone(), a.call.clone());
+            let read = self.subagents_at_work.lock().unwrap().get(&key) == Some(&a.size);
+            if s.subagents.get(&a.call) == Some(&a.size) || !stopped && (!a.finished || read) {
+                continue;
+            }
+            if rules.as_ref().is_some_and(|r| r.may_yet_clear(a.written)) {
+                continue;
+            }
+            if left == 0 {
+                break;
+            }
+            left -= 1;
+            let Ok(told) = subagents::told(&a.file, &sent, rules.as_ref()) else {
+                continue;
+            };
+            // All of it stays: some was written while Claude Code didn't say no rule applied.
+            let Some(told) = told else {
+                self.subagents_at_work.lock().unwrap().insert(key, a.size);
+                continue;
+            };
+            if !told.answered && !stopped {
+                self.subagents_at_work.lock().unwrap().insert(key, a.size);
+                continue;
+            }
+            match self
+                .api
+                .subagent(&s.session, &a.call, told.answered, &told.text)
+            {
+                Ok(()) => {}
+                Err(None) => {
+                    self.subagents_wait
+                        .lock()
+                        .unwrap()
+                        .insert(s.session.clone(), Instant::now());
+                    return;
+                }
+                Err(Some(m)) => {
+                    let first = self
+                        .transcript_stopped
+                        .lock()
+                        .unwrap()
+                        .insert((s.session.clone(), Stopped::NoSubagent));
+                    if first {
+                        record(
+                            &self.home,
+                            json!({ "session": s.session, "warning": format!("what a subagent did isn't kept: {m}") }),
+                        );
+                    }
+                }
+            }
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.subagents.insert(a.call, a.size);
+                }
+            });
+        }
+    }
+
     /// Some of the transcript didn't go, and why, recorded once for each cause: the next upload tries again.
     fn stopped_short(&self, s: &Session, why: Stopped, said: impl FnOnce() -> String) {
         let first = self
@@ -9234,6 +9402,7 @@ impl Runner {
                 stood: None,
                 transcript_kept: Vec::new(),
                 transcript_note: None,
+                subagents: BTreeMap::new(),
                 files_of: None,
                 plugin: false,
                 missed: 0,
@@ -10188,6 +10357,13 @@ impl Drop for TakenJob {
 /// turn ends is then done once more.
 fn turn_goes_on(busy: bool, conversation: Option<&Path>) -> bool {
     busy && conversation.is_none_or(crate::harness::mid_turn)
+}
+
+/// A conversation file's name, without `.jsonl`.
+fn file_of(path: &Path) -> &str {
+    path.file_stem()
+        .and_then(|f| f.to_str())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -12146,10 +12322,12 @@ mod tests {
         r.look_again("ann/fay");
         let told = r.folders_owed().unwrap();
         assert_eq!(told["folders"][0]["agent"], "ann/fay", "{told}");
+        // Perhaps in the same millisecond as they looked: what it lists says which look this is.
         assert!(
-            told["folders"][0]["looked_at"].as_i64() > Some(saw),
+            told["folders"][0]["looked_at"].as_i64() >= Some(saw),
             "{told}"
         );
+        assert!(told.to_string().contains("notes/b.txt"), "{told}");
 
         r.clear("ann/fay", looked()).unwrap();
         assert!(!folder.exists());
@@ -12870,9 +13048,14 @@ mod tests {
 
     /// As githost's plugin leaves it: what Claude Code says now, and the spans it said no data rule covers.
     fn says(h: &Holding, now: &str, spans: &[(usize, usize)]) {
+        says_when(h, now, spans, &[(0, 1 << 50)]);
+    }
+
+    /// And when it said so.
+    fn says_when(h: &Holding, now: &str, spans: &[(usize, usize)], times: &[(i64, i64)]) {
         let dir = h.r.files_dir(&h.session());
         std::fs::create_dir_all(&dir).unwrap();
-        let rules = json!({ "now": now, "file": "n1", "spans": spans });
+        let rules = json!({ "now": now, "file": "n1", "spans": spans, "times": times });
         std::fs::write(dir.join(DATA_RULES), rules.to_string()).unwrap();
     }
 
@@ -12885,6 +13068,125 @@ mod tests {
 
     fn kept(why: &str) -> String {
         format!("{{\"type\":\"githost\",\"kept\":\"{why}\"}}\n")
+    }
+
+    #[test]
+    fn what_a_subagent_did_goes_once_it_answered_and_again_if_it_was_sent_on() {
+        let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+        let host = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let got = Arc::new(Mutex::new(Vec::<String>::new()));
+        let status = Arc::new(Mutex::new(200));
+        let (answering, to, with) = (server.clone(), got.clone(), status.clone());
+        std::thread::spawn(move || {
+            for mut rq in answering.incoming_requests() {
+                let mut body = String::new();
+                rq.as_reader().read_to_string(&mut body).unwrap();
+                let about = "/transcript/subagents/";
+                let Some((_, call)) = rq.url().split_once(about) else {
+                    let _ = rq.respond(tiny_http::Response::from_string("{}"));
+                    continue;
+                };
+                let lines = body.lines().count();
+                to.lock().unwrap().push(format!("{call} {lines}"));
+                let answer = tiny_http::Response::from_string("{}");
+                let _ = rq.respond(answer.with_status_code(*with.lock().unwrap()));
+            }
+        });
+        let h = holding("subagents", &host, json!({}), &said_line("one"));
+        let dir = h.file.with_extension("").join("subagents");
+        std::fs::create_dir_all(&dir).unwrap();
+        let says_done = |id: &str, done: bool| {
+            let about = json!({ "toolUseId": id, "finished": done });
+            std::fs::write(dir.join(format!("agent-{id}.meta.json")), about.to_string()).unwrap();
+        };
+        let writes = |id: &str, kind: &str| {
+            use std::io::Write;
+            let line = json!({
+                "type": kind, "timestamp": "2026-12-22T10:00:00.500Z",
+                "message": { "content": [{ "type": "text", "text": "x" }] }
+            });
+            let mut f = std::fs::File::options()
+                .append(true)
+                .create(true)
+                .open(dir.join(format!("agent-{id}.jsonl")))
+                .unwrap();
+            writeln!(f, "{line}").unwrap();
+        };
+        let look = |stopped: bool| -> Vec<String> {
+            let later = SystemTime::now() + Duration::from_secs(60);
+            let found = subagents::of(std::slice::from_ref(&dir), later);
+            h.r.send_these(&h.session(), &h.file, found, stopped);
+            std::mem::take(&mut *got.lock().unwrap())
+        };
+        let none: [&str; 0] = [];
+        for (id, done) in [("a", true), ("b", false)] {
+            says_done(id, done);
+            writes(id, "user");
+            writes(id, "assistant");
+        }
+        // The session's own conversation says first whether any rule applies.
+        assert_eq!(look(false), none);
+        h.send(false);
+        assert_eq!(look(false), ["a?state=finished 2"]);
+        assert_eq!(look(false), none);
+        // Sent another message, it's at work until it answers, though its file still says it's done.
+        writes("a", "user");
+        assert_eq!(look(false), none);
+        writes("a", "assistant");
+        assert_eq!(look(false), ["a?state=finished 4"]);
+        // As the session stops, what's left goes, by its last words.
+        writes("a", "user");
+        writes("b", "user");
+        assert_eq!(look(true), ["a?state=cut-off 5", "b?state=cut-off 3"]);
+        assert_eq!(look(true), none);
+        // One githost can't take now goes later, and one it won't take isn't sent again.
+        *status.lock().unwrap() = 503;
+        writes("a", "assistant");
+        assert_eq!(look(false), ["a?state=finished 6"]);
+        assert_eq!(look(false), none);
+        *status.lock().unwrap() = 409;
+        assert_eq!(look(true), ["a?state=finished 6"]);
+        assert_eq!(look(true), none);
+        // A rule now, or some of the conversation stayed here.
+        *status.lock().unwrap() = 200;
+        writes("a", "assistant");
+        for now in ["held", "unknown"] {
+            says(&h, now, &[(0, 1 << 40)]);
+            assert_eq!(look(true), none, "{now}");
+        }
+        h.r.subagents_wait.lock().unwrap().clear();
+        // Written since Claude Code last said none applied, it waits for that. As the session stops it stays, and
+        // nothing about the session's own conversation shows it: only the subagent wrote.
+        let now = now_ms();
+        let all = [(0, 1 << 40)];
+        says_when(&h, "clear", &all, &[(0, now - 60_000)]);
+        assert_eq!(look(false), none);
+        assert_eq!(look(true), none);
+        // Written while Claude Code couldn't say, it stays for good.
+        let later = (now + 60_000, now + 90_000);
+        says_when(&h, "clear", &all, &[(0, now - 60_000), later]);
+        assert_eq!(look(false), none);
+        assert_eq!(look(true), none);
+        // One that wrote nothing then still goes: each has its own.
+        says_done("c", true);
+        writes("c", "assistant");
+        let quiet = std::fs::File::options()
+            .append(true)
+            .open(dir.join("agent-c.jsonl"))
+            .unwrap();
+        quiet
+            .set_modified(SystemTime::now() - Duration::from_secs(120))
+            .unwrap();
+        assert_eq!(look(false), ["c?state=finished 1"]);
+        says(&h, "clear", &all);
+        let stayed = Kept {
+            file: "n1".into(),
+            at: 0,
+            why: "data-rule".into(),
+        };
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().transcript_kept = vec![stayed]);
+        assert_eq!(look(true), none);
+        server.unblock();
     }
 
     #[test]
