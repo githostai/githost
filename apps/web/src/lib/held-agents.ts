@@ -43,5 +43,9 @@ const goesOn = (press: string, held: HeldAgents): string =>
 
 export const startWords = (held: HeldAgents): string => goesOn("Start", held);
 
+/** Where it's up already, and only they wait: "Let scout go on". */
+export const letGoWords = (held: HeldAgents): string =>
+  `Let ${who(held)} go on`;
+
 export const letAgentsWords = (held: HeldAgents): string =>
   goesOn("Let agents work here", held);

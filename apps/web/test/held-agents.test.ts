@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   heldLine,
   letAgentsWords,
+  letGoWords,
   startWords,
 } from "../src/lib/held-agents.ts";
 
@@ -16,6 +17,8 @@ void test("one held agent is named, several are counted, and none says nothing",
   const two = { count: 2, names: ["ada/scout", "ada/builder"] };
   strictEqual(heldLine(two), "2 agents wait, since you stopped this codespace");
   strictEqual(startWords(two), "Start, and 2 agents go on");
+  strictEqual(letGoWords(one), "Let scout go on");
+  strictEqual(letGoWords(two), "Let 2 agents go on");
 
   const none = { count: 0, names: [] };
   strictEqual(heldLine(none), undefined);

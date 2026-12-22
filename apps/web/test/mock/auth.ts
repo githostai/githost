@@ -147,6 +147,8 @@ function ownCodespaces(
           git: clean,
           standingBy: true,
           agents: 2,
+          // Opened again since she stopped it, with one still waiting for her.
+          held: { count: 1, names: ["ada/scout"] },
         }),
         one(3, "week-numbers", {
           state: "Shutdown",

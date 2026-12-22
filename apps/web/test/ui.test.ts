@@ -8880,6 +8880,43 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("the page of terminals wakes without setting a stopped agent going, and names the one a press lets go on", async () => {
+    const T = "/codespaces/terminals";
+    const opened = await fetch(base + T, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    const page = (await opened.text()).replaceAll("&#39;", "'");
+    const row = (name: string): string => {
+      const from = page.indexOf(`id="${name}-`);
+      assert.ok(from !== -1, name);
+      return page.slice(from, page.indexOf("</li>", from));
+    };
+    const asleep = row("week-numbers");
+    assert.match(asleep, /scout waits, since you stopped this codespace/);
+    assert.match(asleep, /value="start"[^>]*>\s*Wake\s*</);
+    assert.doesNotMatch(asleep, /goes? on\s*</);
+    const up = row("harbor");
+    assert.match(up, /scout waits, since you stopped this codespace/);
+    assert.match(up, /value="let-go"[^>]*>\s*Let scout go on\s*</);
+    const press = await fetch(base + T, {
+      method: "POST",
+      body: new URLSearchParams([
+        ["action", "let-go"],
+        ["name", "harbor-2222222222222222"],
+        ["said", "harbor"],
+      ]),
+      headers: { cookie: `githost_session=${SESSION}`, origin: base },
+      redirect: "manual",
+    });
+    assert.equal(press.status, 303);
+    assert.match(
+      decodeURIComponent(
+        (press.headers.get("location") ?? "").replaceAll("+", " "),
+      ),
+      /done=Agents you stopped in harbor go on now\./,
+    );
+  });
+
   void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {
     const get = (path: string, session?: string) =>
       fetch(base + path, {
