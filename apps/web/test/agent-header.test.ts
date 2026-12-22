@@ -441,13 +441,16 @@ void test("asleep, with whom it asked having written back: it waits for them no 
     "scout hasn't read that answer yet. It reads this with it.",
   );
   // What holds it now is said in its state's own words, with theirs still said beside it.
-  const out = head({ ...rests, wroteBack: back }, {
-    cause: "limit",
-    why: "it's out of Claude usage",
-    detail: null,
-    until: 20_000,
-    next: "wait",
-  } as unknown as AgentSession["asleepWhy"]);
+  const out = head(
+    { ...rests, wroteBack: back },
+    {
+      cause: "limit",
+      why: "it's out of Claude usage",
+      detail: null,
+      until: 20_000,
+      next: "wait",
+    },
+  );
   assert.deepEqual(
     [out.state.label, out.wroteBack],
     ["Out of Claude usage", back],

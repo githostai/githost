@@ -6991,7 +6991,8 @@ async function wakeFromQueue(
 
 /**
  * Keep a session's rest, and the wake it asked for in place of any it asked for before. The same rest
- * said again is the one it has: since when it began, and no row written. Call it in a transaction.
+ * said again is the one it has: since when it began, and no row written. Said again after whoever it asked
+ * wrote back, it's a new one: it asks them again. Call it in a transaction.
  */
 function keepRest(
   context: Account.Context,

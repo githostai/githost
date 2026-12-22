@@ -222,7 +222,7 @@ function causeOf(
 
 /**
  * What each other account did last on a waiting line, and when: what they wrote there that the agent hasn't
- * heard, or, for its newest event's actor, that event (their message, or closing the issue with no words).
+ * heard, their message, or their closing it with no words. A label, an assignment or a new title says nothing.
  */
 function wroteOn(
   r: SlotsSql.WaitingRow,
@@ -235,16 +235,21 @@ function wroteOn(
       : { repoId: r.repoId, number };
   if (on === null && r.reason !== "message") return [];
   const seen = SlotsSql.heldOf(r.seen);
+  const now = SlotsSql.heldOf(r.now);
   const last = new Map<number, number>();
   const says = (by: number, at: number): void => {
     if (by !== self && at > (last.get(by) ?? 0)) last.set(by, at);
   };
-  for (const [k, [value]] of Object.entries(SlotsSql.heldOf(r.now))) {
+  for (const [k, [value]] of Object.entries(now)) {
     const w = seen[k]?.[0] === value ? undefined : wroteOf(k, value);
     if (w !== undefined) says(w.by, w.at);
   }
+  // The line names only its newest event's actor, so someone's closing it counts until another acts there.
+  const to = now.state?.[0];
+  const closed = (to === "closed" || to === "merged") && seen.state?.[0] !== to;
   const actor = stored(r.actor, actorOf);
-  if (actor !== undefined) says(actor.accountId, r.newestAt);
+  if (actor !== undefined && (r.reason === "message" || closed))
+    says(actor.accountId, r.newestAt);
   return [...last].map(([by, at]) => ({ by, at, on }));
 }
 
