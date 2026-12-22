@@ -22,7 +22,7 @@ import Layout from "../../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbox from "../../lib/inbox/read";
 import type { User } from "../../lib/collab";
-import { notificationsPath } from "../../lib/format";
+import { notificationsPath, viaWords } from "../../lib/format";
 import { unwrap } from "../../lib/markdown";
 import { flash, load } from "../../lib/page";
 import { myOrgs } from "../../lib/account/orgs";
@@ -97,7 +97,7 @@ const user: User | null =
     : null;
 const name = from?.login ?? "someone";
 // The person first, then the program they sent it through (githost#112): its name is only what they typed.
-const fromWords = from?.via === undefined ? name : `${name} via ${from.via}`;
+const fromWords = from?.via === undefined ? name : `${name} ${viaWords(from.via)}`;
 // An agent of yours, or of an organization you're in, is "scout"; anyone else's, "scout for ines".
 const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.owner?.toLowerCase()) ? from?.owner : undefined;
 ---

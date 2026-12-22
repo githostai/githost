@@ -3,10 +3,12 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { MAX_CLAIMS_CHAIN } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/place/0001-initial.sql";
+import migration0002 from "../../migrations/place/0002-codespaces.sql";
 import * as Place from "./place.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "place", version: 1, name: "initial", sql: migration0001 },
+  { aspect: "place", version: 2, name: "codespaces", sql: migration0002 },
 ];
 
 type PlaceRow = { readonly place: string; readonly runner: string | null };
