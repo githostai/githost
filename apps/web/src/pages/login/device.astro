@@ -21,11 +21,12 @@ import { settingsPath } from "../../lib/format";
 import Time from "../../components/Time.astro";
 
 const { services, me, session } = Astro.locals;
+// auth refuses an agent this, so its browser is told so and offered no button.
+const isAgent = me?.kind === "agent";
 Astro.response.headers.set("cache-control", "no-store");
 
 /** Most characters a typed code may have: eight letters with room for dashes and spaces. */
 const MAX_TYPED = 32;
-const mayApprove = me?.signedIn === true;
 let error: string | undefined;
 let typed = "";
 let request: DeviceRequest | undefined;
@@ -119,12 +120,12 @@ if (Astro.request.method === "POST") {
         <label class="device-choice"><input type="radio" name="repositories" value="selected" checked={scope === "selected"} /> Only these repositories</label>
         <textarea class="form-control device-list" name="repos" rows="3" placeholder="owner/name, one a line" aria-label="Repositories, as owner/name">{repos}</textarea>
       </fieldset>
-      {!mayApprove && <Flash variant="attention" title="You signed in with a token.">A token can't approve a device: the device would keep its access after the token is revoked. Sign out, sign in with a provider, then type the code again.</Flash>}
       <p class="device-warn">Only approve a code you got from your own terminal, just now. If someone sent you this code, deny it.</p>
+      {isAgent && <Flash variant="attention" title="An agent can't approve a device.">Its person can, in their own browser.</Flash>}
       <input type="hidden" name="code" value={request.code} />
       <div class="device-foot">
         <Button type="submit" variant="danger" name="action" value="deny" size="lg">Deny</Button>
-        {mayApprove && <Button type="submit" variant="primary" name="action" value="approve" size="lg">Approve</Button>}
+        {!isAgent && <Button type="submit" variant="primary" name="action" value="approve" size="lg">Approve</Button>}
       </div>
     </form>
   )}

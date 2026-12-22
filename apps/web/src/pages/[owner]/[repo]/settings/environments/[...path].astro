@@ -178,7 +178,7 @@ const teams = view?.teams ?? [];
             </form>
           )}
           <form method="post" action={here}>
-            <div class="set-body stack">
+            <div class="set-body stack-sm">
               <label class="env-check"><input type="checkbox" name="self" checked={rules.preventSelfReview} aria-describedby="env-self-hint" /> Whoever starts a run can't approve it</label>
               <span class="hint" id="env-self-hint">Nor can their agents, or for a run an agent started, its person and their other agents.</span>
               {side !== undefined && (
@@ -278,7 +278,7 @@ const teams = view?.teams ?? [];
       <section class="set-sec" aria-labelledby="who-h">
         <div class="set-head"><h2 id="who-h">Who can change this</h2></div>
         <div class="set-sheet">
-          <div class="set-body stack">
+          <div class="set-body stack-sm">
             <p class="env-who">{view.admins.map((a) => <Who name={a.login} kind={a.type} showKind />)}{view.moreAdmins && <span class="muted">and more</span>}</p>
             <p class="hint">Everyone with the Admin role here. {agents.length > 0 ? `${agents.length === 1 ? "One of them is an agent, which" : `${agents.length} of them are agents, which`} could take a rule off as you could. ` : ""}<a href={repoSettingsPath(name, "access")}>Change who has it</a>. Each change is in the audit log.</p>
           </div>
