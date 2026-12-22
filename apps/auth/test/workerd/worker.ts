@@ -632,6 +632,21 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         usedMicros: (await this.ctx.storage.get<number>("used")) ?? 1_000_000,
         endsAt: Date.UTC(2027, 0, 1),
       });
+    // The refusal a test set (`portsRefuse`, any status), for what listens in its machine and for its tunnel.
+    if (
+      request.method === "GET" &&
+      (url.pathname === "/machine/ports" || url.pathname === "/machine/tunnel")
+    ) {
+      const status = await this.ctx.storage.get<number>("portsRefuse");
+      if (status !== undefined)
+        return Response.json(
+          {
+            type: "status-" + String(status),
+            message: "Answered " + String(status),
+          },
+          { status },
+        );
+    }
     // A way into its machine, asked for as a WebSocket: one whose other end this keeps, saying each thing back.
     if (
       request.method === "GET" &&
@@ -648,17 +663,8 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       });
       return new Response(null, { status: 101, webSocket: client });
     }
-    // What listens in its machine, as the door says it, or the refusal a test set (`portsRefuse`, any status).
-    if (request.method === "GET" && url.pathname === "/machine/ports") {
-      const status = await this.ctx.storage.get<number>("portsRefuse");
-      if (status !== undefined)
-        return Response.json(
-          {
-            type: "status-" + String(status),
-            message: "Answered " + String(status),
-          },
-          { status },
-        );
+    // What listens in its machine, as the door says it.
+    if (request.method === "GET" && url.pathname === "/machine/ports")
       return Response.json({
         ports: [
           { port: 5173, program: "node", since: 1_700_000_000_000 },
@@ -666,7 +672,6 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           { port: 0, program: "nonsense" },
         ],
       });
-    }
     return new Response(null, { status: 204 });
   }
 }
