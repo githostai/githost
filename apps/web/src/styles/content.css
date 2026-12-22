@@ -706,6 +706,32 @@ table.code tr.note td {
   line-height: var(--lh-tight);
   scroll-margin-top: var(--space-8);
 }
+/* A heading's link to itself (lib/heading-links.ts), just after its last word. It stays in the line but
+   takes up no width or height there, so it moves nothing and never wraps alone; the heading keeps room
+   for it at the line's end. (Out of the flow, Chrome puts it under a heading whose lines are balanced.)
+   Where nothing hovers it's always shown. */
+.markdown :is(h1, h2, h3, h4, h5, h6):has(> .heading-link) {
+  padding-inline-end: var(--space-6); /* spacing: the link's own box and the space before it */
+}
+.markdown .heading-link {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  /* At least 24px each way, however small the heading, and centered on its line. */
+  --link-box: max(24px, 1lh);
+  inline-size: 24px;
+  block-size: var(--link-box);
+  margin-block: calc(var(--link-box) / -2); /* spacing: takes back its own height */
+  margin-inline: var(--space-2) calc(-24px - var(--space-2)); /* spacing: takes back its own width */
+  color: var(--fg-subtle); /* the headings lead, even where every link shows */
+  border-radius: var(--radius-control);
+}
+.markdown .heading-link:hover { color: var(--fg-default); }
+@media (hover: hover) {
+  .markdown .heading-link { opacity: 0; }
+  .markdown :is(h1, h2, h3, h4, h5, h6):hover > .heading-link,
+  .markdown .heading-link:focus-visible { opacity: 1; }
+}
 .markdown h1 { font-size: 2em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); } /* spacing: scales with its text */
 .markdown h2 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); } /* spacing: scales with its text */
 .markdown h3 { font-size: 1.25em; }

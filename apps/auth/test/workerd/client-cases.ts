@@ -365,6 +365,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  authReadsWhatATokenCameFrom: {
+    f: CredentialF.authReadsWhatATokenCameFrom,
+    call: (sent) =>
+      CALLS["GET /tokens/:tokenId/line"](
+        CredentialF.authReadsWhatATokenCameFrom,
+        sent,
+      ),
+  },
   authRecordsAnAgentUnderAToken: {
     f: CredentialF.authRecordsAnAgentUnderAToken,
     call: (sent) =>
@@ -475,6 +483,11 @@ const RATELIMIT_CASES: Readonly<Record<keyof typeof RatelimitF, Case>> = {
     f: RatelimitF.anOwnerCanTSetTheSecondaryLimit,
     call: (sent) =>
       CALLS["PUT /rate"](RatelimitF.anOwnerCanTSetTheSecondaryLimit, sent),
+  },
+  anOwnerCanTSetTheLimitOnPages: {
+    f: RatelimitF.anOwnerCanTSetTheLimitOnPages,
+    call: (sent) =>
+      CALLS["PUT /rate"](RatelimitF.anOwnerCanTSetTheLimitOnPages, sent),
   },
   anAgentLeasesFromItsOwnerSSharedBucket: {
     f: RatelimitF.anAgentLeasesFromItsOwnerSSharedBucket,
@@ -926,6 +939,11 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   back: {
     f: SessionF.back,
     call: (sent) => CALLS["POST /session/back"](SessionF.back, sent),
+  },
+  claudeSaved: {
+    f: SessionF.claudeSaved,
+    call: (sent) =>
+      CALLS["POST /session/claude-saved"](SessionF.claudeSaved, sent),
   },
   removeStranger: {
     f: SessionF.removeStranger,

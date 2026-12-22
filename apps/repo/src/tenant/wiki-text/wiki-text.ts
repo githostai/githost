@@ -10,7 +10,7 @@ interface Page {
   /** Its file in the wiki's repository, ending .md. */
   readonly path: string;
   readonly title: string;
-  /** At most SEARCH_TEXT characters, its Markdown's words. */
+  /** At most WIKI_PAGE_TEXT characters, its Markdown's words. */
   readonly text: string;
   /** The commit that last changed it, where that's known exactly; null otherwise. */
   readonly updatedAt: number | null;

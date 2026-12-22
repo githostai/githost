@@ -51,6 +51,8 @@ export default defineConfig({
     // As api's, repo's, git's and mcp's: under land.ts's pnpm -r load a Durable Object test that
     // takes 300 ms idle took 7 s, and vitest's 5 s default failed whichever ran slowest.
     testTimeout: 60_000,
+    // A hook that makes a world of accounts takes as long as a test does, on a busy machine.
+    hookTimeout: 60_000,
     provide: {
       rings,
       directoryMigrations,
@@ -85,6 +87,7 @@ export default defineConfig({
         },
         d1Databases: ["signin", "directory"],
         r2Buckets: ["transcripts"],
+        queueProducers: { WakeQueue: "githost-wake" },
         // Sign-in's GitHub and OAuth's client document are fakes (test/fake-github.ts,
         // test/fake-client.ts); nothing else is reachable.
         outboundService: async (req: Request) => {

@@ -11,6 +11,7 @@
  */
 import BranchPicker from "./BranchPicker.astro";
 import { treePath } from "../lib/format";
+import { filled } from "../lib/slots";
 interface Props {
   repo: string;
   /** The ref shown, as BranchPicker takes it. */
@@ -33,6 +34,7 @@ interface Props {
   title?: boolean;
 }
 const { repo, current, ref, branches, tags, defaultBranch, href, all, allTags, capped, create, path = "", title = false } = Astro.props;
+const acts = await filled(Astro.slots);
 const Last = title ? "h1" : "span";
 const parts = path === "" ? [] : path.split("/");
 const short = repo.slice(repo.indexOf("/") + 1);
@@ -49,7 +51,7 @@ const short = repo.slice(repo.indexOf("/") + 1);
       </ol>
     </nav>
   )}
-  {Astro.slots.has("default") && <div class="refbar-act"><slot /></div>}
+  {acts !== "" && <div class="refbar-act" set:html={acts} />}
 </div>
 <style>
   /* One line: picker, path, actions. Every control is a 28px small button, so the row centers them

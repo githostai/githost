@@ -296,9 +296,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/items/batch",
     accepts: WRITE,
-    subrequests: 7,
+    subrequests: 8,
     summary:
-      "Projects.ItemsAdd {repoId, owner, repo, numbers ≤ MAX_BATCH_ADD, values, named} (a writer's): GitHub's Add item from repository, each taking `values`, and `named` by the field's and option's names → 201 Projects.FramedItemsAdded: those added, those already here, and those not there or the caller can't read, together. A value that doesn't fit, or more items than the Project holds, refuses all of them (422). The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the Repo's POST /project-items/batch, which reads them and records their memberships with their Status (1), the directory's logins (1), its counts (1).",
+      "Projects.ItemsAdd {repoId, owner, repo, numbers ≤ MAX_BATCH_ADD, values, named} (a writer's): GitHub's Add item from repository, each taking `values`, and `named` by the field's and option's names → 201 Projects.FramedItemsAdded: those added, those already here, and those not there or the caller can't read, together. A value that doesn't fit, or more items than the Project holds, refuses all of them (422). The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the Repo's POST /project-items/batch, which reads them and records their memberships with their Status (1), the directory's logins (1), its counts (1), and the Repo's PUT /project-items/statuses for those another call or a restore made items by then (1).",
     // Three issues measured 333 read (the fields' and options' reads, the same for any batch) and 16
     // written, about 5 an issue: so for MAX_BATCH_ADD, 50.
     rows: { read: 600, written: 400 },
@@ -705,10 +705,11 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 4,
     summary:
-      "Projects.ViewPatch (updateProjectV2View, updateProjectV2ViewPosition's `after`, and githost's own settings: slice, sums, roadmap, columns; a writer's) → Projects.FramedView. A move renumbers the views' positions (≤ MAX_VIEWS rows). The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Projects.ViewPatch (updateProjectV2View, updateProjectV2ViewPosition's `after`, and githost's own settings: slice, sums, roadmap, columns; a writer's) → Projects.FramedView. A move writes the moved view alone. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
     // Warm, about 20: the Project and the caller's role (12), the view, its row written and read
-    // back, the Project touched. An object just woken, or whose views another write has just
-    // renumbered, reads every view once first (≤ MAX_VIEWS), as a move does to renumber them.
+    // back, moved the same way, the Project touched. An object just woken reads every view once first
+    // (≤ MAX_VIEWS). Past these only when some 50 moves have used up the room between the same two
+    // views, and one numbers every view again (projects-sql.ts moveView).
     rows: { read: 20 + MAX_VIEWS, written: 8 },
   },
   {

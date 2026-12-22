@@ -372,8 +372,8 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         "{row}"
     );
     assert_eq!(row["flags"]["noChrome"], true);
-    // On a person's computer, with no mode set, it's started in Claude Code's auto mode.
-    assert_eq!(row["flags"]["permissionMode"], "auto");
+    // The person's own settings say, or Claude Code's default: a mode given here would win over both.
+    assert!(row["flags"].get("permissionMode").is_none(), "{row}");
 
     // Asleep: what it left running was stopped, with a record.
     let swept = recorded(&r, |v| v["state"] == "asleep");
@@ -675,7 +675,15 @@ fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
             .unwrap();
         c.wait().unwrap().code()
     };
-    assert_eq!(asked, Some(0), "{hook}");
+    let log = || std::fs::read_to_string(r.home.join("runner.log")).unwrap_or_default();
+    let at = || std::fs::read_to_string(r.home.join("helper-addr")).unwrap_or_default();
+    assert_eq!(
+        asked,
+        Some(0),
+        "{hook}: it's at {}, and said {}",
+        at(),
+        log()
+    );
 
     // Its git's helper is the last of the credential helpers in its environment.
     let env = settings["env"].as_object().unwrap();
@@ -3218,88 +3226,6 @@ fn a_remote_control_link_that_ends_is_reported_as_it_ends_and_as_its_back() {
     assert!(since(&back) > since(&down), "{back}");
 }
 
-/// A person's own Claude Code beside githostd's, each with its daemon. Before a session under Remote
-/// Control, githostd stops a daemon that has ambient capabilities, since no sandbox starts under one:
-/// its own Claude Code's, never the person's, whose sessions would all end with it.
-#[cfg(target_os = "linux")]
-#[test]
-fn another_claude_codes_daemon_is_left_alone() {
-    let person = home();
-    std::fs::create_dir_all(person.join(".claude")).unwrap();
-    let said = person.join("pid");
-    // A process with an ambient capability, as a container's all have. Only root can make one.
-    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
-    let mut other = Command::new("sudo")
-        .args(["-n", "setpriv", "--clear-groups"])
-        .args([format!("--reuid={uid}"), format!("--regid={gid}")])
-        .args(["--inh-caps=+net_raw", "--ambient-caps=+net_raw"])
-        .args(["sh", "-c", "echo $$ > \"$1\"; exec sleep 600", "sh"])
-        .arg(&said)
-        .stdin(Stdio::null())
-        .spawn()
-        .ok();
-    let pid = (0..100).find_map(|_| {
-        std::thread::sleep(Duration::from_millis(100));
-        std::fs::read_to_string(&said)
-            .ok()?
-            .trim()
-            .parse::<i32>()
-            .ok()
-    });
-    let Some(pid) = pid else {
-        if let Some(c) = other.as_mut() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-        let _ = std::fs::remove_dir_all(&person);
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "CI can sudo, and no daemon was made"
-        );
-        eprintln!("not run: a process with ambient capabilities takes sudo and setpriv");
-        return;
-    };
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
-    let caps = status
-        .lines()
-        .find_map(|l| l.strip_prefix("CapAmb:"))
-        .unwrap();
-    assert!(caps.trim().contains(|c| c != '0'), "it has none: {caps}");
-    let lock = json!({ "pid": pid }).to_string();
-    std::fs::write(person.join(".claude/daemon.lock"), &lock).unwrap();
-
-    let fake = Fake::start();
-    fake.agent("rhea", "x");
-    let r = start_runner(
-        &fake,
-        json!({ "plugin_dir": plugin(), "wake_check_secs": 15 }),
-        json!({ "person": person }),
-    );
-    std::fs::create_dir_all(r.home.join("agents/rhea")).unwrap();
-    std::fs::write(
-        r.home.join("agents/rhea/.fake-claude.json"),
-        json!({ "idleMs": 500 }).to_string(),
-    )
-    .unwrap();
-    let job = |id: &str, kind: &str| json!({ "id": id, "kind": kind, "agent": { "login": "rhea", "budget": false, "remote_control": true }, "session": "s-rhea-1" });
-    fake.push_job(job("d1", "start"));
-    let a = ack_of(&fake, "d1", 60);
-    assert_eq!(a["ok"], true, "{a}");
-    assert!(alive(pid), "githostd stopped the person's own daemon");
-    fake.wait_call(60, |c| {
-        c.1 == "/api/runner/sessions/s-rhea-1/state" && c.2["state"] == "asleep"
-    });
-
-    // The same process as its own Claude Code's daemon: stopped, so the lock is what tells them apart.
-    std::fs::write(r.home.join("claude/daemon.lock"), &lock).unwrap();
-    fake.push_job(job("d2", "wake"));
-    let a = ack_of(&fake, "d2", 60);
-    assert_eq!(a["ok"], true, "{a}");
-    assert!(!alive(pid), "its own daemon kept its capabilities");
-    let _ = other.unwrap().wait();
-    let _ = std::fs::remove_dir_all(&person);
-}
-
 /// An agent's container: the real binary as the container runs it, its whole home a folder the test
 /// wipes between two of them, and the fake's `/disk` what's kept.
 struct Contained {
@@ -3390,6 +3316,87 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
         &["clone", "-q", &authed, dir.to_str().unwrap()],
     );
     git(dir, &["remote", "set-url", "origin", url]);
+}
+
+/// A person's codespace starts with their secrets, named apart from an agent's (program#474): what runs
+/// as them has them, and an agent they let work there isn't given them.
+#[test]
+fn a_persons_secrets_are_for_what_runs_as_them_and_no_agent_in_their_codespace() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start();
+    fake.agent("wren", "unused-until-minted");
+    {
+        let mut g = fake.state.0.lock().unwrap();
+        g.standing_by = Some(json!({ "on": true, "choice": 1 }));
+        g.codespace = Some(json!({
+            "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
+            "git": { "name": "Ada", "email": "1+ada@noreply.githost.test" }
+        }));
+    }
+    let person = home();
+    // githostd names its person's commits in their own git config, as them: the git it runs says what it had.
+    let seen = person.join("as-them.txt");
+    let bin = person.join(".cache/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let real = Command::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .unwrap();
+    std::fs::write(
+        bin.join("git"),
+        format!(
+            "#!/bin/sh\n[ \"$*\" = 'config --global --get user.name' ] && env > '{}'\nexec '{}' \"$@\"\n",
+            seen.display(),
+            String::from_utf8(real.stdout).unwrap().trim()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("GITHOST_MACHINE", "codespace"),
+            ("MINE", "made-up-value"),
+            ("GITHOST_PERSONS_SECRET_ENV", "MINE"),
+        ],
+    );
+    let folder = c.folder("wren");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({
+            // As Claude Code runs a command: what its settings name is sourced first.
+            "sh": ["[ -z \"$CLAUDE_ENV_FILE\" ] || . \"$CLAUDE_ENV_FILE\"; env > env-seen.txt"],
+            "idleMs": 500
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "wren", "name": "wren", "email": "7+a@noreply.githost.test" }, "session": "s-wren", "repos": [] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let read = |at: &Path| {
+        let until = Instant::now() + Duration::from_secs(60);
+        loop {
+            // The last thing `env` writes may still be coming: it's whole once it has a session's or a shell's PATH.
+            let env = std::fs::read_to_string(at).unwrap_or_default();
+            if env.lines().any(|l| l.starts_with("PATH=")) {
+                std::thread::sleep(Duration::from_millis(200));
+                return std::fs::read_to_string(at).unwrap();
+            }
+            assert!(Instant::now() < until, "{} never came", at.display());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let of_agent = read(&folder.join("env-seen.txt"));
+    assert!(!of_agent.contains("made-up-value"), "{of_agent}");
+    let of_person = read(&seen);
+    assert!(
+        of_person.lines().any(|l| l == "MINE=made-up-value"),
+        "{of_person}"
+    );
+    assert!(!of_person.contains("_SECRET_ENV="), "{of_person}");
 }
 
 /// A closed codespace woken for its work alone (program#474): the person's clones, two of one
@@ -3701,6 +3708,99 @@ fn an_answer_lost_with_its_container_is_given_by_the_next_one() {
         );
         assert_eq!(branches.lines().count(), 1, "{kind}: {branches}");
     }
+}
+
+/// A codespace killed without warning, on a disk from before its agent was started there (githost#742): the agent's
+/// conversation and githostd's record of it were kept outside that disk, so it goes on in them, told that its files
+/// are older. The person's own conversation, begun in the agent's folder, was never kept.
+#[test]
+fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk() {
+    let fake = Fake::start();
+    fake.agent("ivy", "x");
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "none", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    let env = [
+        ("GITHOST_MACHINE", "codespace"),
+        ("GITHOSTD_SAVE_SECS", "1"),
+        ("GITHOSTD_IDLE_SECS", "600"),
+    ];
+    let person = home();
+    let mut c = Contained::start_as(&fake, &person, &env);
+    let folder = c.folder("ivy");
+    std::fs::create_dir_all(&folder).unwrap();
+    let script = json!({ "busyMs": 600_000 }).to_string();
+    std::fs::write(folder.join(".fake-claude.json"), &script).unwrap();
+    let agent = json!({ "login": "ivy", "name": "ivy", "email": "7+a@noreply.githost.test" });
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": agent, "session": "s-ivy" }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let native = a["native_id"].as_str().unwrap().to_string();
+    let find = |name: String| {
+        std::fs::read_dir(person.join(".claude/projects"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|d| d.path().join(&name))
+            .find(|p| p.exists())
+    };
+    let until = Instant::now() + Duration::from_secs(30);
+    let talk = loop {
+        if let Some(p) = find(format!("{native}.jsonl")) {
+            break p;
+        }
+        assert!(Instant::now() < until, "no conversation");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let own = talk.with_file_name("the-persons-own.jsonl");
+    std::fs::write(&own, "{}\n").unwrap();
+    // Saved with the conversation as it stands.
+    std::thread::sleep(Duration::from_secs(4));
+    let before = std::fs::read_to_string(&talk).unwrap();
+    assert!(!before.is_empty());
+
+    c.child.kill().unwrap();
+    c.child.wait().unwrap();
+    // Claude Code finds a conversation by its file. Its stand-in goes by a list of its own, which is put on the
+    // new disk, with nothing running.
+    let list = person.join(".claude/fake/roster.json");
+    let mut rows: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    for r in rows.as_array_mut().unwrap() {
+        let r = r.as_object_mut().unwrap();
+        r.remove("pid");
+        r.remove("status");
+        r.insert("state".into(), json!("stopped"));
+    }
+    drop(c);
+    assert!(!person.exists(), "its disk is gone");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(".fake-claude.json"), &script).unwrap();
+    std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+    std::fs::write(&list, rows.to_string()).unwrap();
+    // The fake holds a take the first container left open for 5 s.
+    std::thread::sleep(Duration::from_secs(6));
+    let _c = Contained::start_as(&fake, &person, &env);
+    fake.push_job(json!({ "id": "j2", "kind": "wake", "agent": agent, "session": "s-ivy", "cut": "its container stopped" }));
+    let a = ack_of(&fake, "j2", 60);
+    assert_eq!(
+        (&a["ok"], &a["native_id"]),
+        (&json!(true), &json!(native)),
+        "{a}"
+    );
+    // What it's told is written once it's running, which is after the answer.
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let after = std::fs::read_to_string(&talk).unwrap();
+        assert!(after.starts_with(&before), "{after}");
+        if after[before.len()..].contains("isn't in your files unless you pushed it") {
+            break;
+        }
+        assert!(Instant::now() < until, "not told: {after}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!own.exists(), "a person's own conversation was kept");
 }
 
 /// Its container is told to stop while a retire waits for a clone: it says nothing, since any answer

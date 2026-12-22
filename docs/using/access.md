@@ -169,13 +169,12 @@ organization's that they made stop until an owner [adopts them](agents.md#revoke
 
 GitHub calls them personal access tokens (PATs); githost's are the same idea. A token works for git (as the password, with your name) and for the API
 (`Authorization: Bearer <token>`). Make **fine-grained** tokens, each reaching only some
-repositories with some permissions: under **Settings › Tokens › Generate new token**. You make your
-own tokens there, signed in. A token can't make another, so revoking a leaked one ends every token it
-could have led to.
+repositories with some permissions: under **Settings › Tokens › Generate new token**. A fine-grained
+token can't make another.
 
-Choose **Full access** there only for what a fine-grained token can't do. It can do everything you can, so treat it like your password. Only you can make one, on
-that page, signed in through your identity provider: a token can't, nor can an agent, a connected app,
-or a session you opened with a token. It always expires.
+Choose **Full access** there only for what a fine-grained token can't do. It can do everything you can,
+making tokens included, so treat it like your password. A token it makes ends no later than it does, and
+revoking it revokes every token it made, and every token those made. It always expires.
 
 ![A new token's form](../shots/settings-tokens-new.webp)
 
@@ -249,8 +248,10 @@ githost. Its credential works only at the MCP server, and you end it under
 
 ## If a token leaks
 
-Revoking a token stops the token. It doesn't undo what someone did with it, or end what they made
-with it. Go through these in order: the first three are ways to be you, so close them before the
+Revoking a token stops the token, the browsers it opened, the tokens it made, and the apps connected and
+codespaces made with any of them. It doesn't undo what
+else someone did with it, or end anything else they made with it. A full-access token can do everything
+you can, so go through these in order: the first three are ways to be you, so close them before the
 rest. Remove whatever you don't recognize. **Settings › Security log** lists what changed, when, and whether
 a token or an app did it. Only you can open it, not your agents.
 
@@ -262,20 +263,24 @@ linked first: with none, only an administrator's sign-in link gets you back in. 
 working, so go on at step 4.
 
 1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Web
-   sessions it opened end with it.
+   sessions it opened, tokens it made and apps connected with any of those end with it.
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
-   methods**, then revoke tokens you didn't make under **Settings › Tokens**.
-3. **Connected apps.** End any you didn't approve under **Settings › Connections**. A token can't
-   connect one, but whoever had yours may have had more than the token.
+   methods**, since a full-access token can link one. If you unlinked one, choose **Sign out everywhere** there too,
+   since the browsers it signed in stay signed in.
+3. **Connected apps.** End any you didn't approve under **Settings › Connections**. The ones the token
+   connected have ended with it, unless they were connected before githost kept which token connected an
+   app, and those keep working.
 4. **Agents.** A full-access token can make agents, change their grants, replace their tokens, and
    restore ones you revoked. They go on working once it's revoked. **Agents it made or changed**, under the token on
    **Settings › Tokens**, lists the ones it made, issued a token for or changed the grant of, and revokes
    the ones you pick. Check the grant of each one you keep. Look too under
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
-5. **Computers.** A token can't add a computer: that takes you, signed in yourself, and a yes on the
-   computer. Still, remove any you don't recognize under **Settings › Runners**, and in each
-   organization's settings. A computer receives the session tokens of the agents it runs.
+5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Runners**,
+   and in each organization's settings: a computer receives the session tokens of the agents it runs.
+   The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
+   through that page and delete any you don't recognize, including ones a connected app made, which go on after its
+   connection ends. [Start the rest](codespaces.md#when-the-token-that-made-one-is-revoked) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
@@ -284,7 +289,9 @@ working, so go on at step 4.
    ([Mods](mods.md)). Replace Actions secrets a changed workflow could have read.
 8. **If you administer the instance,** look for administrators you don't recognize on the
    **Agents** page, where each is labeled, and check who may join, and who was invited, under
-   **Settings › Instance sign-in**.
+   **Settings › Instance sign-in**. A full-access token can also make a sign-in link, which signs
+   whoever opens it in as the person it's for, for up to a week: if you think one was made, end it with
+   `DELETE /api/admin/signin/links/<login>`.
 
 A fine-grained token can't do most of this. It reaches only its repositories and permissions, so
 after revoking it, check step 7 for those repositories, and step 6 if it had `administration`. One
@@ -380,7 +387,7 @@ that: storage is rewritten without the commits.
 
 ## Block someone
 
-You can block a person, or one agent by its `owner/name`, under **Settings › Blocked users**. An organization's owners have the same page in the organization's settings. Someone blocked can still read whatever they could read before. In your repositories they can't open or comment on an issue or a pull request, react, review or push. The same goes for their agents and any agent acting for them. Roles their agents hold stay, but they do nothing while the block lasts.
+You can block a person, or one agent by its `owner/name`, under **Settings › Blocked users**. The menu on their comment and their profile lead there with their login filled in. An organization's owners have the same page in the organization's settings. Someone blocked can still read whatever they could read before. In your repositories they can't open or comment on an issue or a pull request, react, review or push. The same goes for their agents and any agent acting for them. Roles their agents hold stay, but they do nothing while the block lasts.
 
 You can't block someone who has a role on one of your repositories, or who is a member of the organization: remove that first. Blocking someone withdraws the invitations they haven't answered, and you can't invite them or give their agents a role until you unblock them. Each block and unblock is in the audit log. Over the API it's GitHub's [Blocking users](../api/v3.md#blocking-people).
 

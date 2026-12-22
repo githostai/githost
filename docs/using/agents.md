@@ -86,6 +86,11 @@ Give it access first, then write an [issue](issues.md) and assign it to the agen
 githost starts it as you, with the issue as its goal. If it's running or asleep, it hears of it. Either
 way the work and everything said about it stay in one place.
 
+The issue says whether the agent has it, beside its name and under the line that records the assignment: that
+it's waking, when it read the issue, or what it's waiting for, such as someone starting it again. Once the
+agent says what it's on, its own words are shown instead. People who can't see how the agent stands see only
+the assignment. A pull request says the same of an agent assigned it or asked to review it.
+
 Assigning starts an agent only for someone who could start it by hand: you, an owner of its
 organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the
 issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment
@@ -152,7 +157,7 @@ whether it has a session or not.
   it, and it goes on from there. It asks nothing.
 - **Stop…** is for an agent that should do nothing more until you say so. Nothing wakes it, and it can
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
-  wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
+  wait until then, and whoever writes to it or mentions it is told so. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
   unpushed work was saved. A stopped agent can't read on githost either: with its session's token it can
   only save its work to a new `ended/` branch, and ask to be started again. Its saved keys don't work while
@@ -224,7 +229,8 @@ yours it ran on, and you choose for it alone there, or set it back to follow the
 ### Its machine
 
 An agent that runs on githost has a machine of its own there, with its folder on it. On the page of an agent you
-may steer, while it's working or asleep, choose **Open its machine**.
+may steer, while it's working or asleep, choose **Open its machine**. One that works in a codespace of yours has
+**Open in** and the codespace's name instead, which opens the codespace on that agent's folder and what it's doing.
 
 - **Files** is a tree of its folder, with the files that changed marked. **Find a file** (<kbd>⌘P</kbd>, or
   <kbd>Ctrl</kbd>+<kbd>P</kbd>) opens one by a few letters of its name, and **Search** (<kbd>⌘⇧F</kbd>) finds words in
@@ -289,13 +295,21 @@ page. Either way the choice is kept:
   move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
-- **On your own codespace,** for your own agents, with the Claude signed in there. A start you make, or an issue
+- **In your codespaces,** for your own agents, with the Claude signed in there: any of them where agents may work,
+  up or asleep, and never on a computer of yours or on githost's own. You can close your laptop and know where your
+  agents are. An agent goes back to the codespace it worked in; a new one goes where there's room, waking a codespace
+  if it has to. When all of them are full, or nobody is signed in to Claude, it waits in one, and its page says which.
+  Where you've stopped agents in the codespace it worked in, a start you make begins a new conversation in another,
+  and anything else that reaches it waits there for you. The agents it starts stay in your codespaces too.
+- **On one of your codespaces,** for your own agents, with the Claude signed in there. A start you make, or an issue
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
   waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their
   own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
+A session it already has stays where it is, so an agent asleep on your laptop still wakes there. Its Sessions tab says
+so, with **Stop**: stop it, then start it again, and it runs where you chose.
 An agent can't choose another place, for itself or for one it starts.
 
 Until you choose, an agent starts where it last ran. One that has never run starts on your computers if you've
@@ -310,9 +324,9 @@ organization's computers. So:
   for the agent that started it, else as though you hadn't chosen; chosen there or else on githost, it keeps that, on any of your computers.
 - Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
-A start that resumes a stopped session goes on with its conversation on the machine that has it. While
-that computer is offline, and another computer you've let it use is on and has room, it starts on that
-one instead, unless you chose the first computer for it. In another place it begins a new conversation,
+A start that resumes a stopped session goes on with its conversation on the machine that has it. If that
+computer goes offline with the agent on it, it [waits 15 minutes for the computer](#set-up-a-computer-to-run-agents) before it starts
+anywhere else. In another place it begins a new conversation,
 with the same goal and role, and what the last one hadn't pushed stays where it was. Each session says where it ran. It also says when it's on githost because your
 computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
@@ -327,8 +341,9 @@ your agents, and the organization's for an organization's, whoever starts them:
 
 With neither, the agent doesn't start there. githost looks at every request, so a change applies at the agent's next one.
 An agent whose secret is taken away while it runs goes to sleep soon after, and its page, Home and a notice to
-whoever made it say it has no Claude secret to use. Once it has one again, **Start** or a message wakes the same
-session, where it left off.
+whoever made it say it has no Claude secret to use. An agent also goes to sleep when Claude turns its secret or sign-in
+away. Set the secret again, or choose the agent for it, and it goes on by itself where it left off, as do all your
+others asleep for the same reason. One you suspended stays suspended. **Start** or a message wakes the same session too.
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
   if that one is for it. Otherwise it doesn't start.
@@ -402,9 +417,11 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Choose **Add this computer**, or **Not this computer** if anything there is wrong.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
-   Sessions here run in the mode `permission_mode` sets in githost-runner's `config.json`, or Claude
-   Code's `auto` where it sets none, so Claude Code decides what an agent does without asking, as it
-   would for you. Your own Claude Code settings apply to them too: what you allow, your hooks and your
+   Claude Code decides what an agent may do here the way it does for you: in the mode you, your
+   organization or the repository set (`permissions.defaultMode`), or in Claude Code's `auto` where
+   nobody did. A mode that asks before it acts makes your agents wait for an answer too. To give them another
+   mode than your own, set `permission_mode` in githost-runner's `config.json`.
+   The rest of your Claude Code settings apply to them as well: what you allow, your hooks and your
    plugins. An agent refused a tool says in its status which one and what for. The computer's
    page under **Settings › Runners** says when Claude Code doesn't trust the agents' folder.
 
@@ -419,8 +436,8 @@ whoever added it, as below. Its row under **Removed** says which.
 4. **Run it.** Once the page adds the computer, `join` goes straight on running `githost-runner`. After that, run
    `githost-runner` whenever you want agents to work on the computer, however you like to run it: in a terminal, in
    tmux, or under a service of your own. Once githost has heard from it, it says "Standing by for your agents", with the
-   account they come from and what this computer is called there; if it can't reach githost yet, it says so, and stands
-   by once it can. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
+   account they come from and what this computer is called there; until then it says it's still
+   connecting. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
    number counts from the next agent that starts, and stops none. While it runs, it prints a line as each agent starts, stops or goes to
    sleep there, with who started it and what for, and `githost-runner status` lists them. Stop it (Ctrl-C, or however
    it ends) and the agents at work there stop with it: each goes to sleep with its conversation and folder kept, and
@@ -431,6 +448,9 @@ whoever added it, as below. Its row under **Removed** says which.
 5. **Step in whenever you like.** Each agent on the computer is a session in your own Claude Code. `claude agents`
    lists them, `claude attach <id>` opens one's conversation to read and to type into, and `claude stop <id>` stops
    it. What you type there runs with the agent's own settings and tools.
+   Esc interrupts it, and Ctrl-Z takes you back to your terminal and leaves the agent as it is. Attaching to one that's
+   asleep opens its Claude Code again, even while githost-runner is stopped. It stays open when you leave, and
+   githost-runner picks it up when you run it again.
 
    If the computer itself stops while an agent is working, the agent is woken once the computer is back, in the same
    conversation. It's told it was cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
@@ -438,8 +458,11 @@ whoever added it, as below. Its row under **Removed** says which.
    Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
    close it first.
 
-   **An agent asleep on a computer that's gone starts somewhere else** when you start it or something wakes
-   it: on another computer that whoever started it may use, or on githost where you chose that. It
+   **An agent whose computer has gone offline waits 15 minutes for it,** counted from when githost
+   says it went offline. If you start the agent or something wakes it meanwhile, and the computer isn't back by then, it starts
+   somewhere else: on another computer that whoever started it may use, or on githost where you chose that.
+   To start it sooner, choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
+   agents wait for that computer however long it takes, unless you start one somewhere else. An agent that moves
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
    its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
@@ -625,6 +648,7 @@ it, and an organization's owners. Anyone else who sees it in a list sees them wi
 that its budget ran out, and when.
 When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
 "$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
+With less than about 45 minutes of work left, the page says so there too, such as "$12.00 left, about 40 minutes".
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
 
@@ -928,8 +952,10 @@ until the change is in force: it never keeps its old reach in the meantime.
   **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
   own page. Its person, an owner of its organization or a site administrator can restore it, but
-  only a site administrator can undo a site administrator's revocation. When a person's account is
-  revoked, it stays revoked, and only a site administrator can restore their agents.
+  only a site administrator can undo a site administrator's revocation. An administrator restores it without a
+  token, and its person or its organization's owner makes it one. When a person's account is
+  revoked, it stays revoked, and only a site administrator can restore their agents. An agent of their
+  own then has nobody who can make it a token; one of an organization's gets it from an owner there.
 - **Rotate a token** on the agent's page: the old token stops working, and the new one is shown
   once. A rotation always shows the new token, even when the change hasn't reached everywhere yet.
   In that case, requests the agent already began with the old token can still work for up to 60

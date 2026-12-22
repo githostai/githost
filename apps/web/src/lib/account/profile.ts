@@ -68,6 +68,7 @@ import type { Services } from "../services/request";
 import type { AccountRepo } from "../users";
 import { orgRepos } from "./orgs";
 import { listPlaces } from "./runners";
+import type { InCodespaces } from "@githost/lib/held-words";
 import type { WhereCodespace } from "../where";
 import { goalOfKey } from "../sessions";
 import type { WriteTo } from "./write-to";
@@ -548,6 +549,8 @@ export interface AgentProfile {
   readonly runners: readonly Runner[];
   /** The viewer's own codespaces, where it's the viewer's own agent: a start can go to one (program#474). */
   readonly codespaces: readonly WhereCodespace[];
+  /** What a start in any of those would do now. */
+  readonly inCodespaces: InCodespaces | null;
   /** Its live tokens, where the viewer may manage them; null otherwise. */
   readonly tokens: readonly ShownCredential[] | null;
   /** When its last token ended, if it's paused for that (on the overview, to who sees its tokens). */
@@ -977,7 +980,7 @@ async function profileOf(
   };
   const [
     page,
-    { runners, codespaces },
+    { runners, codespaces, inCodespaces },
     repos,
     feedRead,
     belowRead,
@@ -1001,11 +1004,12 @@ async function profileOf(
       ): {
         readonly runners: Runner[];
         readonly codespaces: readonly WhereCodespace[];
+        readonly inCodespaces: InCodespaces | null;
       } => {
         // Another owner's runners aren't the viewer's to list: the page names a runner by id.
         // Only a refusal (403, 404): a seal refused at a changeover (401) is the page's error.
         if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-          return { runners: [], codespaces: [] };
+          return { runners: [], codespaces: [], inCodespaces: null };
         throw e;
       },
     ),
@@ -1521,7 +1525,7 @@ async function profileOf(
               current === undefined
                 ? null
                 : sessionFrom(current, agent.login, loginOf).usage,
-            budget: budget === null ? null : budgetFrom(budget.state),
+            budget: budget === null ? null : budgetFrom(budget.state, budget),
             ledger: ledger.map((e) => ledgerOf(e, loginOf)),
             goals: spentOn === null ? null : goalsOf(spentOn),
             funded:
@@ -1540,6 +1544,7 @@ async function profileOf(
           },
     runners,
     codespaces,
+    inCodespaces,
     tokens: tokens === null ? null : liveTokens(tokens, Date.now()),
     pausedSince:
       tokens === null || account.revokedAt !== null
@@ -1783,7 +1788,9 @@ export interface Acted {
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
   readonly place: "computer" | "codespace" | null;
   readonly overflowed: "offline" | "full" | "removed" | null;
-  readonly waits: "offline" | "full" | null;
+  readonly waits: Session.StartWaits | null;
+  /** The computer or codespace it went to; null where auth doesn't say. */
+  readonly on: Session.On | null;
 }
 
 /**
@@ -1934,6 +1941,7 @@ export async function agentAct(
     place: null,
     overflowed: null,
     waits: null,
+    on: null,
   };
   switch (act.kind) {
     case "fund": {
@@ -1988,6 +1996,7 @@ export async function agentAct(
         place: started.place,
         overflowed: started.overflowed ?? null,
         waits: started.waits ?? null,
+        on: started.on ?? null,
       };
     }
     case "carry":
@@ -2048,7 +2057,8 @@ export async function agentAct(
 }
 
 /**
- * Restore revoked agent `login`, that agent only, with a new token answered once: auth decides who
+ * Restore revoked agent `login`, that agent only, with a new token answered once, or none to a site
+ * administrator who isn't its person or an owner of its organization: auth decides who
  * may (its person, an owner of its organization or a site administrator; only an administrator where
  * one revoked it), and its refusal throws (HttpError) for the page's flash. Bounds, in subrequests: 2
  * (the directory's login, then the restore).

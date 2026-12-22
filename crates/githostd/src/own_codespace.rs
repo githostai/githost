@@ -30,6 +30,9 @@ use crate::devcontainer::{self, Devcontainer, Env, Log, Phase, Place, Registry, 
 pub struct Opened {
     /// What its person calls it.
     pub name: String,
+    /// Its page on githost, in full.
+    #[serde(default)]
+    pub page: Option<String>,
     /// Its person's own login.
     #[serde(default)]
     pub login: Option<String>,
@@ -619,6 +622,34 @@ fn step_after(dc: &Devcontainer, done: Option<Phase>) -> Setup {
     Setup::Running { step: step.into() }
 }
 
+/// Says which agents wait since their person stopped the codespace, and how to let them go on. A codespace
+/// brought up to look around in, as `gh codespace ssh` does, leaves them waiting.
+#[cfg(any(unix, test))]
+pub(crate) fn held_line(held: &[String], page: Option<&str>) -> Option<String> {
+    let names: Vec<&str> = held
+        .iter()
+        .map(|l| l.rsplit('/').next().unwrap_or(l))
+        .collect();
+    let (who, wait, them) = match names.as_slice() {
+        [] => return None,
+        [one] => ((*one).to_string(), "is waiting", "it"),
+        [most @ .., last] => (
+            format!("{} and {last}", most.join(", ")),
+            "are waiting",
+            "one",
+        ),
+    };
+    let at = page.map_or_else(
+        || "on this codespace's page".to_string(),
+        |p| format!("at {p}"),
+    );
+    // One may have been at work, or not have started yet: this is true of both.
+    Some(format!(
+        "{who} {wait}, since you stopped this codespace. To let {them} go on, write to it, or choose Let it \
+         go on {at}"
+    ))
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -1054,5 +1085,26 @@ mod tests {
         t.open(&harbor(Some(commands())));
         assert_eq!((t.clones.get(), t.ran()), (0, String::new()));
         assert!(t.d.join("workspaces/harbor/mine").exists());
+    }
+
+    #[test]
+    fn a_shell_says_who_waits_and_how_to_let_them_go_on() {
+        let page = Some("https://githost.example/codespaces/harbor-3");
+        let held = |names: &[&str]| -> Option<String> {
+            held_line(
+                &names.iter().map(|n| (*n).to_string()).collect::<Vec<_>>(),
+                page,
+            )
+        };
+        assert_eq!(held(&[]), None);
+        assert_eq!(
+            held(&["ada/scout"]).unwrap(),
+            "scout is waiting, since you stopped this codespace. To let it go on, write to it, or choose Let it go on at https://githost.example/codespaces/harbor-3"
+        );
+        let two = held(&["ada/scout", "ada/tide"]).unwrap();
+        assert!(two.starts_with("scout and tide are waiting"), "{two}");
+        assert!(two.contains("codespace. To let one go on"), "{two}");
+        let three = held(&["ada/scout", "ada/tide", "ada/wren"]).unwrap();
+        assert!(three.starts_with("scout, tide and wren are"), "{three}");
     }
 }

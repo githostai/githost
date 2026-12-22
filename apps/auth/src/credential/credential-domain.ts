@@ -189,8 +189,8 @@ async function getTokens(access: Account.ContextAccess): Promise<Response> {
 }
 
 /**
- * POST /tokens: a personal token, for the account itself, its person owner or an administrator; or
- * one auth issues (a new agent's first token), under `S(auth, issue)`.
+ * POST /tokens: a personal token, for whoever makes this account's (AccountOps.requireTokenMaker); one auth
+ * issues (a new agent's first token), under `S(auth, issue)`; or a stand-in's full-access one, for a site administrator.
  */
 async function postTokens(
   access: Account.ContextAccess,
@@ -209,6 +209,18 @@ async function postTokens(
         access,
         "A personal token is made by its person.",
       );
+    if (await AccountOps.givesStandIn(access)) {
+      const at = Date.now();
+      const asked = CredentialOps.parseTokenBody(
+        "User",
+        await AccountOps.readJson(request),
+        at,
+      );
+      return AccountOps.json(
+        await CredentialOps.createStandInToken(access, asked, at),
+        201,
+      );
+    }
     await AccountOps.requireTokenMaker(access);
   }
   const now = Date.now();
@@ -450,6 +462,24 @@ function getTokenAgents(
     agents,
     next: rows.length > limit ? (agents.at(-1)?.agentId ?? null) : null,
   } satisfies Credential.TokenAgents);
+}
+
+/**
+ * GET /tokens/:tokenId/line: auth, about to add a way to sign in or make a sign-in link with this account's
+ * token (`S(auth, sign-in)`): the token and what it came from. 401 once it has ended, so it adds none.
+ */
+function getTokenLine(
+  access: Account.ContextAccess,
+  tokenId: string,
+): Response {
+  const { context } = access;
+  requireForThis(access);
+  if (CredentialOps.isEnded(context, tokenId, Date.now()))
+    throw CredentialOps.badCredentials();
+  const { accountId } = context.entity;
+  return AccountOps.json({
+    tokens: CredentialSql.selectLine(context.sql, { accountId, tokenId }),
+  } satisfies Credential.TokenLine);
 }
 
 /** auth's own claim acting for this account, which records what its token makes: 403 otherwise. */
@@ -752,6 +782,8 @@ async function postTokenRotate(
     AccountOps.requirePerson(access, "A personal token is made by its person.");
   else AccountOps.requireFullCredential(access);
   await AccountOps.requireTokenMaker(access);
+  // One renewed by the stand-in would outlast what its administrator gave it.
+  if (access.context.entity.standIn) throw CredentialOps.onlyAnAdministrator();
   const now = Date.now();
   const { expires } = CredentialOps.parseRotateBody(
     request.headers.get("content-length") === "0" || request.body === null
@@ -772,7 +804,7 @@ async function postTokenRotate(
     tokenId,
     now,
     CredentialOps.giverOf(access),
-    AccountOps.isSelf(access) || (await AccountOps.isSiteAdmin(access)),
+    AccountOps.isSelf(access),
     expires,
   );
   // The new token is shown either way: a 503 here would lose it, and the old one is already over.
@@ -791,6 +823,7 @@ export {
   deleteTokensEnding,
   getApp,
   getTokenAgents,
+  getTokenLine,
   getTokens,
   getTokensEnding,
   postBrowserCode,

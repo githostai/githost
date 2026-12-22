@@ -181,10 +181,6 @@ who started the agent left the organization, so the agent stopped. An owner adop
 Making tokens and agents, and changing accounts, takes a full-access token or a signed-in session. Make one under **Settings ›
 Tokens › Generate new token › Full access**. [Personal access tokens](access.md#personal-access-tokens-pats)
 
-### `You signed in with a token, and a token can't make a full-access one`
-
-Sign out, sign in with your identity provider, and make the full-access token again.
-
 ### `agent revoked`
 
 You tried to make a token for a revoked agent. Restore it first.

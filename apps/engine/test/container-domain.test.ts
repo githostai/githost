@@ -259,21 +259,40 @@ void describe("ContainerDomain", () => {
 
   void it("never boots a deleted codespace again", async () => {
     const own = { ...OWN, runnerId: "runner-d" };
-    for (const [account, status] of [
-      [102, 403],
-      [101, 202],
-    ] as const)
-      assert.equal(
-        (
-          await boot(
-            own,
-            await seal("repo", "container.forget", account),
-            "forget",
-            "runner-d",
-          )
-        ).status,
-        status,
+    const folders = await mf.getR2Bucket("folders", "githost-engine");
+    await folders.put("runner-d/manifest", "x");
+    const starts = async (): Promise<number> =>
+      (
+        await boot(
+          own,
+          await seal("repo", "container.boot", 101),
+          "boot",
+          "runner-d",
+        )
+      ).status;
+    for (const [account, said, status] of [
+      [102, { deleted: true }, 403],
+      // Its person has it still, for all this says: nothing goes, and it still starts (501: Miniflare binds no Container).
+      [101, {}, 409],
+      [101, { deleted: "yes" }, 409],
+    ] as const) {
+      const r = await boot(
+        { ...own, ...said },
+        await seal("repo", "container.forget", account),
+        "forget",
+        "runner-d",
       );
+      assert.equal(r.status, status, r.text);
+      assert.equal(await starts(), 501);
+      assert.notEqual(await folders.head("runner-d/manifest"), null);
+    }
+    const gone = await boot(
+      { ...own, deleted: true },
+      await seal("repo", "container.forget", 101),
+      "forget",
+      "runner-d",
+    );
+    assert.equal(gone.status, 202, gone.text);
     const again = await boot(
       own,
       await seal("repo", "container.boot", 101),
@@ -320,6 +339,24 @@ void describe("ContainerDomain", () => {
         },
       },
     );
+  });
+
+  void it("starts a codespace with its person's secrets, never over a name of githost's own", () => {
+    const { env } = codespaceStart(
+      { image: "image" },
+      "https://githost.example",
+      "standard-1",
+      "door",
+      undefined,
+      { MINE: "v", GITHOST_URL: "x", GITHOST_PERSONS_SECRET_ENV: "MINE" },
+      { SSL_CERT_FILE: "/ca" },
+    );
+    assert.equal(env?.["MINE"], "v");
+    assert.equal(env["GITHOST_PERSONS_SECRET_ENV"], "MINE");
+    assert.equal(env["GITHOST_URL"], "https://githost.example");
+    // What every session there is passed is the key door's certificates alone.
+    assert.equal(env["GITHOST_PASS_ENV"], "SSL_CERT_FILE");
+    assert.equal(env["GITHOST_INTERCEPT"], "1");
   });
 
   void it("starts a codespace that has a saved disk from it, never from the image too, with the current programs", () => {

@@ -70,9 +70,12 @@ describe("GET /api/v3/users/:agent/reach", () => {
       owner: "mona",
       funder: "mona",
       manage: true,
+      starting: false,
+      halted: false,
+      held: null,
     });
-    // The worst case: every call, the title's included.
-    expect(w.subrequests()).toBeLessThanOrEqual(bound);
+    // Every call but the assignment's.
+    expect(w.subrequests()).toBeLessThanOrEqual(bound - 1);
     expect(w.sent.map((s) => s.to)).toEqual([
       "auth",
       "directory",
@@ -81,6 +84,64 @@ describe("GET /api/v3/users/:agent/reach", () => {
       "tenant",
       "repo",
     ]);
+  });
+
+  it("asked about an issue, says whether the agent has read its assignment, within its bound", async () => {
+    const at = Date.UTC(2026, 11, 21, 18, 40);
+    const told = async (heard: unknown, query = "") => {
+      const w = fakeWorld({
+        reach: {
+          session: {
+            state: "running",
+            goal: { repo: "acceptance/pin", number: 7 },
+            machine: false,
+          },
+          exhausted: false,
+          roles: { [MONA]: "admin", [SCOUT_ID]: "write" },
+        },
+        repo: (s) =>
+          s.path ===
+          "/issues/12/handed/" +
+            String(SCOUT_ID) +
+            (query === "" ? "" : "?review=1")
+            ? { status: 200, body: { heard } }
+            : undefined,
+      });
+      const r = await call(w, "GET", PATH + "&issue=12" + query, {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(w.subrequests()).toBeLessThanOrEqual(bound);
+      return (r.body as { readonly read: unknown }).read;
+    };
+    expect(
+      await told({ accountId: SCOUT_ID, heard: { at, session: "s-1" } }),
+    ).toEqual({ at: "2026-12-21T18:40:00.000Z", session: "s-1" });
+    expect(await told({ accountId: SCOUT_ID, heard: null })).toEqual({
+      at: null,
+      session: null,
+    });
+    expect(await told(null)).toBeNull();
+    // Asked about its review instead.
+    expect(
+      await told({ accountId: SCOUT_ID, heard: null }, "&review=1"),
+    ).toEqual({ at: null, session: null });
+    // It couldn't be read: left out, and the rest still said.
+    const down = world({});
+    const r = await call(down, "GET", PATH + "&issue=12", {
+      auth: "Bearer " + down.accounts.admin.token,
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ state: "working" });
+    expect(r.body).not.toHaveProperty("read");
+    const w = world();
+    expect(
+      (
+        await call(w, "GET", PATH + "&issue=x", {
+          auth: "Bearer " + w.accounts.admin.token,
+        })
+      ).status,
+    ).toBe(422);
   });
 
   it("tells whoever writes there, where the agent has a role, and one who can't read it nothing", async () => {
@@ -98,6 +159,9 @@ describe("GET /api/v3/users/:agent/reach", () => {
         owner: "mona",
         funder: "mona",
         manage: false,
+        starting: false,
+        halted: false,
+        held: null,
       });
     }
     const outsider = world();

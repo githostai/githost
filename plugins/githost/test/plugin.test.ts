@@ -28,6 +28,9 @@ import {
   Purse,
   backText,
   errorOf,
+  DEAF_LINE,
+  DEAF_TEXT,
+  HEARS_TEXT,
   leftText,
   Refused,
   SPENT,
@@ -221,10 +224,12 @@ void describe("the message", () => {
     message: undefined,
     reach: undefined,
     meantFor: undefined,
+    writtenAt: undefined,
     tier: "in_it",
     said: [],
     at: undefined,
     endedFirst: undefined,
+    givenBefore: undefined,
   };
 
   void test("says when a line went first to a session that ended, so the agent checks what was done (githost#279)", () => {
@@ -433,6 +438,29 @@ void describe("the message", () => {
       "- Message from maya (your person), sent 6 hours ago (Dec 18, 1:14 AM PST):",
       "  > Hold the release.",
     ]);
+  });
+
+  void test("what a retired agent never heard says when it was written, not only when it was passed on", () => {
+    const now = Date.parse("2026-12-21T23:08:30Z");
+    const d = parseDelivery({
+      delivery: {
+        id: "m4",
+        lease_s: 120,
+        more: 0,
+        lines: [
+          {
+            ...said("maya", "user", "Tell me if a push fails."),
+            updated_at: "2026-12-21T23:08:00Z",
+            retired_mention: { login: "acme/wren", at: "2026-12-17T19:22:00Z" },
+          },
+        ],
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    assert.match(
+      renderLine(d.lines[0] ?? assert.fail(), now),
+      /now retired, so it comes to you\), sent 4 days ago \(Dec 17, .*\), passed on just now:/,
+    );
   });
 
   void test("what was meant for a retired agent says whose it was", () => {
@@ -1479,6 +1507,64 @@ void describe("delivery, against githost's wire", () => {
     s.settle(issue(1), "a");
     for (let i = 0; i < 70 && session.submitted === 0; i++) await c.tick();
     assert.equal(session.submitted, 1);
+  });
+
+  void test("nothing taken for five minutes, whatever the reason: the person and the model hear it once, and once when it's over (githost#758)", async () => {
+    const s = await stub();
+    const logs: string[] = [];
+    let down = false;
+    const h = host(s, new Session(), logs);
+    const real = h.mcp.call.bind(h.mcp);
+    h.mcp.call = (...a) =>
+      down ? Promise.reject(new Error("something new")) : real(...a);
+    let now = Date.parse("2026-12-21T12:00:00Z");
+    const c = new Courier(
+      {
+        ...port(h),
+        take: async () => {
+          if (down) throw new Error("something new");
+          return { delivery: null };
+        },
+      },
+      () => now,
+    );
+    const lines: (string | undefined)[] = [];
+    c.onDeaf = (line) => void lines.push(line);
+    const pass = async (minutes: number): Promise<void> => {
+      for (let i = 0; i < minutes * 30; i++) {
+        now += 2000;
+        await c.tick();
+      }
+    };
+    await pass(1);
+    // As long as a deploy cuts it off: nothing's said.
+    down = true;
+    await pass(4);
+    down = false;
+    await pass(2);
+    assert.deepEqual(lines, []);
+    assert.equal(await c.beside(), undefined);
+    // Longer: said once to each, and it's over once to each.
+    down = true;
+    await pass(20);
+    assert.deepEqual(lines, [DEAF_LINE]);
+    const deaf = await c.beside();
+    assert.equal(deaf?.text, DEAF_TEXT);
+    await deaf.commit();
+    assert.equal(await c.beside(), undefined);
+    down = false;
+    await pass(2);
+    assert.deepEqual(lines, [DEAF_LINE, undefined]);
+    const over = await c.beside();
+    assert.equal(over?.text, HEARS_TEXT);
+    await over.commit();
+    assert.equal(await c.beside(), undefined);
+    // One the model never heard of isn't said to be over.
+    down = true;
+    await pass(7);
+    down = false;
+    await pass(2);
+    assert.equal(await c.beside(), undefined);
   });
 });
 
@@ -3127,6 +3213,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__take_delivery",
       "mcp__githost__ack_delivery",
       "mcp__githost__waiting_delivery",
+      "mcp__githost__recheck_deliveries",
       "mcp__githost__session",
       "mcp__githost__report_usage",
       "mcp__githost__status_since",

@@ -81,18 +81,22 @@ function partOf(b: unknown): object | undefined {
     return {
       type,
       tool_use_id: b.tool_use_id,
-      is_error: b.is_error === true,
+      ...("is_error" in b ? { is_error: b.is_error === true } : {}),
       content: answerOf(b.content),
     };
   return undefined;
 }
 
-/** The plugin's own line, where part of a conversation stayed on the computer or was sent later. */
+/**
+ * The plugin's own line, where part of a conversation stayed on the computer or was sent later; or
+ * githost-runner's (`back`), where the machine came back on an older save.
+ */
 function noteOf(line: Readonly<Record<string, unknown>>): object | undefined {
-  const { type, late, kept, note } = line;
+  const { type, late, kept, note, back } = line;
   if (typeof late === "string")
     return typeof kept === "number" ? { type, late, kept } : { type, late };
   if (typeof kept === "string") return { type, kept };
+  if (typeof back === "string") return { type, back };
   return typeof note === "string" ? { type, note } : undefined;
 }
 
@@ -136,6 +140,18 @@ function conversation(line: unknown): object | undefined {
   if ((type !== "user" && type !== "assistant") || !isObj(line.message))
     return undefined;
   const said = line.message.content;
+  // A person's words as a string stay one: as a list of parts they could be longer than their line.
+  if (type === "user" && typeof said === "string") {
+    if (line.isMeta === true)
+      return line.hookText === true &&
+        saidByGithost([{ type: "text", text: said }])
+        ? { ...when, isMeta: true, hookText: true, message: { content: said } }
+        : undefined;
+    if (line.isCompactSummary === true)
+      return { ...when, isCompactSummary: true, message: { content: "" } };
+    const text = toldIn(said);
+    return text === "" ? undefined : { ...when, message: { content: text } };
+  }
   const parts = (
     Array.isArray(said) ? said : [{ type: "text", text: said }]
   ).flatMap((b: unknown) => partOf(b) ?? []);

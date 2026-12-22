@@ -5,6 +5,7 @@
 
 import type * as Proposal from "@githost/auth/proposal";
 import * as ProposalClient from "@githost/auth/proposal-client";
+import type { InCodespaces } from "@githost/lib/held-words";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as StartsClient from "@githost/repo/starts-client";
@@ -12,10 +13,10 @@ import { ApiError } from "../api-error";
 import { onRepo } from "../repo/collab";
 import type { Services } from "../services/request";
 import type { Runner } from "../sessions";
-import { AGENTS_FILE, ROLE_FILES } from "../start-program";
+import { AGENTS_FILE, filesIn } from "../start-program";
 import type { ClaudeHere } from "../where";
 import { myOrgs } from "./orgs";
-import { listRunners } from "./runners";
+import { listPlaces } from "./runners";
 import { onAccount } from "./sessions";
 import { claudeHere } from "./start";
 
@@ -47,12 +48,14 @@ export async function programPlaces(
 ): Promise<{
   readonly claude: ClaudeHere | null;
   readonly runners: readonly Runner[];
+  /** How a start in the person's own codespaces stands; null for an organization, whose agents don't run in them. */
+  readonly inCodespaces: InCodespaces | null;
 }> {
-  const [claude, runners] = await Promise.all([
+  const [claude, { runners, inCodespaces }] = await Promise.all([
     claudeHere(s, owner.id, "new"),
-    listRunners(s, owner),
+    listPlaces(s, owner),
   ]);
-  return { claude, runners };
+  return { claude, runners, inCodespaces };
 }
 
 /** A repository somebody has already, and which of the start's files it's missing. */
@@ -70,12 +73,6 @@ export interface Target {
   /** Those it leaves as they are. */
   readonly there: readonly string[];
 }
-
-/** The start's files, where the roles are kept in `folder`. */
-export const filesIn = (folder: string): string[] => [
-  AGENTS_FILE,
-  ...ROLE_FILES.map((r) => `${folder}/${r}.md`),
-];
 
 /** `owner/name` as the viewer reads it (3 calls); null when there's none they can read. */
 export async function readTarget(

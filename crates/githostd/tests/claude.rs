@@ -26,7 +26,7 @@
 mod support;
 use githostd::util::Real;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -442,7 +442,16 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
     )
     .unwrap();
     println!("the person's sandbox is on: {sandboxed}");
+    // Claude Code tells githost's plugin whether a data rule applies, and the plugin tells githost-runner.
+    let rules = home.join("sessions/s-works/data-rules.json");
+    let rules = || std::fs::read_to_string(&rules).unwrap_or_default();
+    within(15, || rules().contains("clear"));
+    println!("data rules: {:?}", rules());
     assert!(settings["sandbox"].get("enabled").is_none(), "{settings}");
+    // It works in the mode the person set for themselves.
+    let modes = modes_in(&base.join("c/projects"));
+    println!("its permission mode: {modes:?}");
+    assert_eq!(modes, BTreeSet::from(["acceptEdits".to_string()]));
     assert!(finished, "the agent didn't finish: something waited");
     assert!(
         m.answers[0]
@@ -491,6 +500,23 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
     );
     stop("stop-2", "s-works-2");
     drop(c);
+}
+
+/// The permission modes Claude Code says it worked in, in every conversation under `projects`.
+fn modes_in(projects: &Path) -> BTreeSet<String> {
+    let folders = std::fs::read_dir(projects).unwrap().flatten();
+    folders
+        .filter_map(|d| std::fs::read_dir(d.path()).ok())
+        .flat_map(|files| files.flatten())
+        .filter(|f| f.path().extension().is_some_and(|e| e == "jsonl"))
+        .flat_map(|f| {
+            let text = std::fs::read_to_string(f.path()).unwrap();
+            text.lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .filter_map(|l| Some(l["permissionMode"].as_str()?.to_string()))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// In the person's own settings, beside what they allow (`bare`).
@@ -561,7 +587,11 @@ fn bare(
         );
         write(
             &config.join("settings.json"),
-            &json!({ "permissions": { "allow": ["Bash", "Write", "Edit"] } }).to_string(),
+            // Claude Code's `auto`, which it starts in otherwise, needs a real model for its safety check.
+            &json!({ "permissions": {
+                "allow": ["Bash", "Write", "Edit"], "defaultMode": "acceptEdits"
+            } })
+            .to_string(),
         );
     }
     let githostd = program(&base);
@@ -640,9 +670,6 @@ fn bare_runner(
         &home.join("config.json"),
         &json!({
             "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
-            // Claude Code's `auto`, which githost-runner leaves it in otherwise, needs a real model for
-            // its safety check; the person's own settings allow the agent's commands.
-            "permission_mode": "acceptEdits",
             "report_secs": 2,
             "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
         })
@@ -962,14 +989,22 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         x.env_clear().envs(env.iter().cloned()).stdin(Stdio::null());
         x
     };
-    // The version the agents' image has, so there's a newer one to update to.
-    let dockerfile =
-        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Dockerfile")).unwrap();
-    let old = dockerfile
+    // The oldest version githost-runner starts agents on, so there's a newer one to update to: the agents' image
+    // is often on the newest.
+    let versions = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/lib/src/runner-versions.ts"),
+    )
+    .unwrap();
+    let old = versions
         .lines()
-        .find_map(|l| l.strip_prefix("ARG CLAUDE_CODE="))
+        .find_map(|l| {
+            l.strip_prefix("const CLAUDE_CODE_OLDEST = \"")?
+                .strip_suffix("\";")
+        })
         .filter(|v| v.split('.').count() == 3 && v.split('.').all(|n| n.parse::<u32>().is_ok()))
-        .expect("crates/githostd/Dockerfile names Claude Code's version as ARG CLAUDE_CODE=<x.y.z>")
+        .expect(
+            "runner-versions.ts names the oldest Claude Code as CLAUDE_CODE_OLDEST = \"<x.y.z>\"",
+        )
         .to_string();
     assert!(
         as_them(Path::new("bash"))
@@ -1046,8 +1081,7 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         if !updated || !to.starts_with(person.join(".local/share/claude/versions")) {
             wrong.push(format!(
                 "{login}: their own session updates their own copy: {was:?}, then {to:?} (if Claude Code has no \
-                 release newer than {old}, nothing here is tried: an older ARG CLAUDE_CODE in the Dockerfile, or a \
-                 newer release, puts that right)"
+                 release newer than {old}, nothing here is tried)"
             ));
         }
         let has = std::fs::read_to_string(person.join("env-project")).unwrap_or_default();

@@ -69,6 +69,8 @@ export interface RepoDetail {
   /** `owner/name`, and the owning account (`acceptance` for acceptance repositories). */
   full_name?: string;
   owner?: string;
+  /** Its owner is an organization, not a person or an agent. */
+  ownerIsOrg?: boolean | undefined;
   visibility: "private" | "public";
   /** The repository's stored id: what a read marker names it by, so a rename keeps it. */
   id?: number;
@@ -486,6 +488,8 @@ export interface CiRun {
   approved_at?: string | null;
   /** Ours: why its jobs get no secrets and a read-only token; null when they have them. */
   no_secrets: string | null;
+  /** The reusable workflows its latest attempt calls in repositories on github.com, at the commits they were read at. */
+  called: readonly { readonly uses: string; readonly commit: string }[];
   /** A finished run's re-run that hasn't reached a runner (githost's): queued, or refused and why. */
   rerun_waiting?: {
     state: "pending" | "refused" | "failed";

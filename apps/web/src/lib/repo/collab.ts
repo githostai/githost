@@ -140,6 +140,7 @@ export async function peopleStanding(
         owner: x.owner,
         ownerType: x.owner_type,
         placeholder: x.placeholder === 1,
+        stopped: x.stopped === 1,
       });
       if (x.revoked === 1) revoked.add(x.id);
     } else {
@@ -159,6 +160,8 @@ interface NamedAgent {
   readonly ownerType: "User" | "Organization";
   /** An imported identity (the directory's placeholder): its bylines read "imported". */
   readonly placeholder: boolean;
+  /** Someone stopped it: it reads nothing until it's started again. */
+  readonly stopped?: boolean | undefined;
 }
 /** Who a page's ids name, as userOf reads them. */
 export interface Names {
@@ -180,6 +183,7 @@ export function userOf(named: Names, id: number): User {
       type: "Bot",
       agent_owner: { login: g.owner, type: g.ownerType },
       ...(g.placeholder ? { imported: true as const } : {}),
+      ...(g.stopped === true ? { stopped: true as const } : {}),
     };
   // A CI job's token or githost's own checks: names with no row in the directory.
   const bot = builtinBot(id);
@@ -543,24 +547,70 @@ const LINKS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The other repositories the window's cross-references and links come from, for the page's one
- * readable read (readableNames): at most MAX_READABLE, the rest left unnamed and so undrawn.
+ * The other repositories the window's links go to, for the page's one readable read (readableNames): at
+ * most MAX_READABLE, the rest left unnamed and so undrawn.
  */
-export function sourceRepoIds(
+export function linkRepoIds(
   w: Issues.TimelineWindow,
   hereId: number,
 ): number[] {
   const ids = new Set<number>();
   for (const t of windowItems(w))
     if (t.kind === "event") {
-      if (t.event.source !== null && t.event.source.repoId !== hereId)
-        ids.add(t.event.source.repoId);
       // A link to an issue in another repository: named only if the viewer reads it.
       const d = t.event.data;
       if (LINKS.has(d.event) && "repoId" in d && d.repoId !== hereId)
         ids.add(d.repoId);
     }
   return [...ids].slice(0, ReadsClient.MAX_READABLE);
+}
+
+/** A mention from another repository, as its page's named read answered it. */
+export interface SourceNow {
+  readonly repo: string;
+  /** Undefined where the repository wasn't asked: past MAX_NAMED_REPOS, or it didn't answer. */
+  readonly title: string | undefined;
+}
+
+const sourceKey = (s: { readonly repoId: number; readonly number: number }) =>
+  `${s.repoId}#${s.number}`;
+
+/**
+ * The window's mentions from other repositories as they stand, for the viewer, by sourceKey: one named
+ * read, none for none, of the newest MAX_NAMED. One the viewer can't see or that's deleted isn't there.
+ */
+export async function sourcesNow(
+  s: Services,
+  w: Issues.TimelineWindow,
+  hereId: number,
+): Promise<ReadonlyMap<string, SourceNow>> {
+  const asked = new Map<
+    string,
+    { readonly repoId: number; readonly number: number }
+  >();
+  for (const t of windowItems(w)) {
+    const source = t.kind === "event" ? t.event.source : null;
+    if (source !== null && source.repoId !== hereId)
+      asked.set(sourceKey(source), {
+        repoId: source.repoId,
+        number: source.number,
+      });
+  }
+  const refs = [...asked.values()].slice(-ReadsClient.MAX_NAMED);
+  if (refs.length === 0) return new Map();
+  const { found, unread } = await s.withSeal(async (on) => {
+    s.budget.spend("repo reads named");
+    const { reads } = await s.rest(on);
+    return ReadsClient.named(reads, { refs });
+  });
+  const now = new Map<string, SourceNow>();
+  const put = (ref: number, repo: string, title?: string) => {
+    const r = refs[ref];
+    if (r !== undefined) now.set(sourceKey(r), { repo, title });
+  };
+  for (const f of found) put(f.ref, f.repo, f.title);
+  for (const u of unread) put(u.ref, u.repo);
+  return now;
 }
 
 /** Of `repos` (owner/name, at most MAX_READABLE), those the viewer reads, lowercase: one call, none for none. */
@@ -673,11 +723,15 @@ export function commentOf(
     ...(c.mentioned === undefined || c.mentioned.length === 0
       ? {}
       : {
-          mentioned: c.mentioned.map((m) => ({
-            agent: who(m.accountId).login,
-            at: m.heard === null ? null : iso(m.heard.at),
-            session: m.heard?.session ?? null,
-          })),
+          mentioned: c.mentioned.map((m) => {
+            const agent = who(m.accountId);
+            return {
+              agent: agent.login,
+              at: m.heard === null ? null : iso(m.heard.at),
+              session: m.heard?.session ?? null,
+              ...(agent.stopped === true ? { stopped: true as const } : {}),
+            };
+          }),
         }),
   };
 }
@@ -688,6 +742,8 @@ export interface Places {
   readonly here: { readonly repoId: number; readonly full: string };
   /** Other repositories the viewer reads, by id, to their `owner/name` (readableNames). */
   readonly readable?: ReadonlyMap<number, string> | undefined;
+  /** The mentions from other repositories that the viewer may see (sourcesNow). */
+  readonly sources?: ReadonlyMap<string, SourceNow> | undefined;
 }
 
 function sourceOf(
@@ -695,20 +751,21 @@ function sourceOf(
   who: People,
   places: Places,
 ): IssueEvent["source"] | undefined {
-  // Another repository is named only when the page's readable read says the viewer reads it; a
-  // mention from one they can't read is left out, so it names nothing they can't see.
-  const full =
+  // One in another repository is shown only when the page's named read found it for the viewer: one
+  // they can't read, or that's deleted since, is left out.
+  const now =
     src.repoId === places.here.repoId
-      ? places.here.full
-      : places.readable?.get(src.repoId);
-  if (full === undefined) return undefined;
+      ? { repo: places.here.full, title: src.title ?? "" }
+      : places.sources?.get(sourceKey(src));
+  if (now === undefined) return undefined;
+  const full = now.repo;
   const pull = src.isPull === true;
   const path = `/${full}/${pull ? "pull" : "issues"}/${src.number}`;
   return {
     type: "issue",
     issue: {
       number: src.number,
-      title: src.title ?? "",
+      title: now.title ?? "",
       html_url: places.origin + path,
       repository: { full_name: full },
       ...(src.author === null ? {} : { user: who(src.author) }),
@@ -773,6 +830,8 @@ export function eventOf(
         ...base,
         comment: { id: d.comment, author: who(d.commentAuthor) },
       };
+    case "restored":
+      return { ...base, restored: d.thing };
     case "locked":
       return { ...base, lock_reason: d.lockReason };
     case "sub_issue_added":

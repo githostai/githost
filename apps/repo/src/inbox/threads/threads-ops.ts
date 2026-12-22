@@ -68,6 +68,8 @@ interface AnsweredMessage {
   readonly personId: number;
   /** When they wrote: what came after isn't answered. */
   readonly at: number;
+  /** When the page they wrote on was drawn, if it showed them what the agent had sent. */
+  readonly shownAt?: number | undefined;
 }
 
 const answeredPolicy: Queue.TypePolicy = {
@@ -88,6 +90,7 @@ async function tellAsker(
   await ports.asker.answered(message.personId, {
     from: entity.accountId,
     at: message.at,
+    shownAt: message.shownAt,
   });
 }
 
@@ -95,25 +98,26 @@ async function tellAsker(
 function answeredOf(
   body: Readonly<Record<string, unknown>>,
 ): Inbox.AnsweredBody {
-  if (!isInt(body.from) || !isInt(body.at))
-    return contract("answered takes {from, at}");
-  return { from: body.from, at: body.at };
+  if (
+    !isInt(body.from) ||
+    !isInt(body.at) ||
+    (body.shownAt !== undefined && !isInt(body.shownAt))
+  )
+    return contract("answered takes {from, at, shownAt?}");
+  return { from: body.from, at: body.at, shownAt: body.shownAt };
 }
 
 /**
  * `POST /answered`: the owner wrote to `from`, so what it had sent them is read. Only what a session
- * of theirs was handed: answering one question mustn't hide another they never saw.
+ * of theirs was handed, or the page they wrote on showed them: answering one question mustn't hide
+ * another they never saw.
  */
 function answered(
   context: Ctx.Context,
   body: Inbox.AnsweredBody,
   now: number,
 ): void {
-  readKeys(
-    context,
-    ThreadsSql.shownFrom(context.sql, body.from, body.at, READ_PAGE),
-    now,
-  );
+  readKeys(context, ThreadsSql.shownFrom(context.sql, body, READ_PAGE), now);
 }
 
 /** `POST /threads/read`: a page now, and the rest a turn at a time. */
@@ -265,6 +269,7 @@ function deliverIn(
       relation: null,
       role: null,
       retiredMentionId: d.retiredMentionId,
+      retiredMentionAt: null,
       watch: null,
     });
     return;
@@ -279,6 +284,7 @@ function deliverIn(
     relation: null,
     role: null,
     retiredMentionId: d.retiredMentionId,
+    retiredMentionAt: null,
     watch: null,
   });
 }
@@ -312,10 +318,13 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
     });
   if (!isIntOrNull(body.repoId))
     return contract("repoId must be an id or null");
+  if (body.shownAt !== undefined && !isInt(body.shownAt))
+    return contract("shownAt must be a time");
   return {
     text: body.text,
     repoId: body.repoId,
     ...(body.asks === true ? { asks: true } : {}),
+    ...(body.shownAt === undefined ? {} : { shownAt: body.shownAt }),
   };
 }
 
@@ -359,6 +368,8 @@ function message(
   meantFor: number | null = null,
   /** The id it already has, when it's passed on: the same one again changes nothing. */
   given: string | null = null,
+  /** When it was written, when it's passed on later than that. */
+  written?: number,
 ): Inbox.MessageAnswer {
   const id =
     given ??
@@ -398,6 +409,7 @@ function message(
         involved: null,
         actor,
         retiredMentionId: meantFor,
+        ...(written === undefined ? {} : { retiredMentionAt: written }),
         watch: null,
         state: { v: 1, now: { message: m.text }, was: { message: "" } },
         look: false,
@@ -427,7 +439,12 @@ function message(
     if (answersTo(context, sender))
       QueueSql.enqueue(
         context.sql,
-        { type: "threads/answered", personId: sender.id, at },
+        {
+          type: "threads/answered",
+          personId: sender.id,
+          at,
+          shownAt: m.shownAt,
+        },
         { priority: PRIORITY_BACKGROUND, scheduled: at },
       );
   });

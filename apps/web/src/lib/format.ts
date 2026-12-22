@@ -168,6 +168,10 @@ export function shortDate(day: string, now = Date.now()): string {
   });
 }
 
+/** A milestone's due date, kept as its day's start in UTC: the day it was given, the same in every zone. */
+export const dueDay = (ms: number): string =>
+  shortDate(new Date(ms).toISOString().slice(0, 10));
+
 /** The number and its unit never part at a line's end: a no-break space joins them ("5\u00a0days ago"). */
 const NBSP = "\u00a0";
 
@@ -920,6 +924,9 @@ export const queuePath = (repo: string, branch: string) =>
     .split("/")
     .map((s) => encodeURIComponent(s))
     .join("/")}`;
+
+/** The program a person acted through, by the name they gave its token, as it follows theirs (components/Via.astro). */
+export const viaWords = (token: string): string => `via “${token}”`;
 
 /**
  * An agent's name as it reads beside its owner: "builder-1" where "for ada" follows

@@ -168,6 +168,7 @@ void test("op=set reads value:<fieldId> fields; op=add needs a title", () => {
         { fieldId: 2, raw: null },
         { fieldId: 3, raw: "2027-01-04" },
       ],
+      was: [],
       again: false,
     },
   );
@@ -190,6 +191,7 @@ void test("op=set reads value:<fieldId> fields; op=add needs a title", () => {
         { fieldId: 2, raw: null },
         { fieldId: 3, raw: null },
       ],
+      was: [],
       again: false,
     },
   );
@@ -316,6 +318,24 @@ void test("an outcome survives its redirect's address, Undo and all", () => {
   assert.deepEqual(outcomeOf(new URLSearchParams(q.toString())), o);
   assert.equal(outcomeOf(new URLSearchParams("done=Saved")), undefined);
   assert.equal(outcomeOf(new URLSearchParams("")), undefined);
+});
+
+void test("a set refused for someone's change carries what was typed, and what it holds now", () => {
+  const o: Outcome = {
+    kind: "conflict",
+    item: 4,
+    said: "“Anchor” wasn't changed. Notes now says “theirs”.",
+    undo: undefined,
+    yours: {
+      said: "mine & all",
+      sets: [
+        { fieldId: 2, raw: "mine & all", was: "theirs" },
+        { fieldId: 3, raw: "", was: "" },
+      ],
+    },
+  };
+  const q = new URLSearchParams({ done: outcomeParam(o) });
+  assert.deepEqual(outcomeOf(new URLSearchParams(q.toString())), o);
 });
 
 void test("a write sent again after a lost answer is read as one, and its outcome survives the address", () => {
@@ -597,6 +617,7 @@ void test("a set names only what changed (was:<fieldId>), and a date reads as pe
       item: 4,
       expect: undefined,
       values: [{ fieldId: 3, raw: "2027-01-08" }],
+      was: [{ fieldId: 3, raw: "2027-01-04" }],
       again: false,
     },
   );
@@ -611,6 +632,7 @@ void test("a set names only what changed (was:<fieldId>), and a date reads as pe
       item: 4,
       expect: undefined,
       values: [{ fieldId: 2, raw: "2026-12-17" }],
+      was: [{ fieldId: 2, raw: "2026-12-17" }],
       again: false,
     },
   );

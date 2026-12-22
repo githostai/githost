@@ -8,6 +8,7 @@ import migration0009 from "../../../migrations/slots/0009-unheard.sql";
 import migration0010 from "../../../migrations/slots/0010-asks.sql";
 import migration0011 from "../../../migrations/slots/0011-fewer-indexes.sql";
 import migration0012 from "../../../migrations/slots/0012-asks-filled.sql";
+import migration0013 from "../../../migrations/slots/0013-written-at.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -22,6 +23,7 @@ const slotsMigrations: readonly Migration[] = [
   { aspect: "slots", version: 10, name: "asks", sql: migration0010 },
   { aspect: "slots", version: 11, name: "fewer-indexes", sql: migration0011 },
   { aspect: "slots", version: 12, name: "asks-filled", sql: migration0012 },
+  { aspect: "slots", version: 13, name: "written-at", sql: migration0013 },
 ];
 
 /**
@@ -63,6 +65,8 @@ type SlotRow = {
   readonly by: string;
   readonly watch: string | null;
   readonly retiredMentionId: number | null;
+  /** When it was written, where a retired agent hadn't heard it and it was passed on from it. */
+  readonly retiredMentionAt: number | null;
   readonly admin: number;
   readonly firstAt: number | null;
   readonly due: number | null;
@@ -79,7 +83,7 @@ type SlotRow = {
 
 const COLUMNS =
   "key, repo, subject, reason, seen_facets AS seen, now_facets AS now, actor, by, watch, " +
-  "retired_mention_id AS retiredMentionId, admin, first_at AS firstAt, due, attempts, at, " +
+  "retired_mention_id AS retiredMentionId, retired_mention_at AS retiredMentionAt, admin, first_at AS firstAt, due, attempts, at, " +
   "(fired IS NOT NULL AND delivered IS NOT NULL AND delivered = fired) AS heard, reach, asked, ask_done AS askDone, ask";
 
 /**
@@ -121,6 +125,8 @@ interface SlotWrite {
   readonly by: readonly number[];
   readonly watch: string | null;
   readonly retiredMentionId: number | null;
+  /** When it was written, where a retired agent hadn't heard it and it was passed on from it. */
+  readonly retiredMentionAt: number | null;
   readonly admin: boolean;
   /** How the pending change asks to be heard. */
   readonly reach: Inbox.ReachChoice | null;
@@ -139,10 +145,10 @@ function upsertSlot(sql: SqlStorage, w: SlotWrite): void {
   sql
     .exec(
       "INSERT INTO slots (key, repo_id, repo, subject, reason, seen_facets, now_facets, actor, by, watch, " +
-        "retired_mention_id, admin, reach, asked, ask, ask_at, first_at, due, at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        "retired_mention_id, retired_mention_at, admin, reach, asked, ask, ask_at, first_at, due, at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (key) DO UPDATE SET repo = excluded.repo, subject = excluded.subject, " +
         "reason = excluded.reason, seen_facets = excluded.seen_facets, now_facets = excluded.now_facets, actor = excluded.actor, " +
-        "by = excluded.by, watch = excluded.watch, retired_mention_id = excluded.retired_mention_id, admin = excluded.admin, " +
+        "by = excluded.by, watch = excluded.watch, retired_mention_id = excluded.retired_mention_id, retired_mention_at = excluded.retired_mention_at, admin = excluded.admin, " +
         "reach = excluded.reach, asked = excluded.asked, " +
         // An ask keeps its place however much is said after it, and isn't written again.
         (w.ask === undefined
@@ -161,6 +167,7 @@ function upsertSlot(sql: SqlStorage, w: SlotWrite): void {
       JSON.stringify(w.by),
       w.watch,
       w.retiredMentionId,
+      w.retiredMentionAt,
       w.admin ? 1 : 0,
       w.reach,
       w.asked === null ? null : JSON.stringify(w.asked),
@@ -355,6 +362,7 @@ type UnheardRow = Pick<
   | "actor"
   | "by"
   | "retiredMentionId"
+  | "retiredMentionAt"
   | "reach"
 > & {
   readonly repoId: number | null;
@@ -382,7 +390,7 @@ function unheardSlots(
 ): UnheardRow[] {
   const select =
     "SELECT key, repo_id AS repoId, repo, subject, seen_facets AS seen, now_facets AS now, actor, by, " +
-    "retired_mention_id AS retiredMentionId, reach, at, hex(key) AS keyBytes FROM slots INDEXED BY ";
+    "retired_mention_id AS retiredMentionId, retired_mention_at AS retiredMentionAt, reach, at, hex(key) AS keyBytes FROM slots INDEXED BY ";
   const past = " AND seen_facets != now_facets AND (at, key) > (?, ?)";
   const from = [after?.at ?? -1, after?.key ?? ""] as const;
   const unacked = sql
@@ -856,6 +864,24 @@ function readyGroup(
     .toArray();
 }
 
+/** What one subject's row holds, by its key, where the scope lets it be seen. One row. */
+function selectAsked(
+  sql: SqlStorage,
+  key: string,
+  repoId: number,
+  scope: Inbox.Scope | null,
+): { readonly seen: string; readonly now: string } | undefined {
+  const scoped = scopeTerm(scope, "", repoId);
+  return sql
+    .exec<{ seen: string; now: string }>(
+      "SELECT seen_facets AS seen, now_facets AS now FROM slots WHERE key = ? AND held = 0 AND " +
+        scoped.sql,
+      key,
+      ...scoped.args,
+    )
+    .toArray()[0];
+}
+
 /** When the first line kept back (waitSlot) may go, or null. */
 function nextWaitEnd(sql: SqlStorage, t: number): number | null {
   return sql
@@ -976,6 +1002,7 @@ export {
   readSlot as read,
   readySlots as ready,
   readyGroup,
+  selectAsked,
   readyRepo,
   quietSlot as quiet,
   rewriteSlot as rewrite,

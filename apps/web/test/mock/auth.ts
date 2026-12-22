@@ -98,10 +98,13 @@ function ownCodespaces(
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
+      locked: null,
       savedAs: null,
       save: null,
       git: null,
       unpushed: null,
+      crashes: [],
+      held: null,
       ...rest,
     };
   };
@@ -147,12 +150,17 @@ function ownCodespaces(
           git: clean,
           standingBy: true,
           agents: 2,
+          // Opened again since she stopped it, with one still waiting for her.
+          held: { count: 1, names: ["ada/scout"] },
         }),
         one(3, "week-numbers", {
           state: "Shutdown",
           used: 20,
           on: on(7, "week-numbers"),
           size: "standard-3",
+          // She stopped it with an agent in the middle of something.
+          held: { count: 1, names: ["ada/scout"] },
+          standingBy: true,
           git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
           // Work in its own repository and in another cloned beside it, and one githost couldn't read.
           unpushed: {
@@ -202,12 +210,17 @@ function ownCodespaces(
                 save: { failed: null, unkept: ["grace/scratch-notes"] },
               }),
         }),
+        one(9, "probe", {
+          state: "Shutdown",
+          used: 3,
+          locked: { at: now - 2 * HOUR, token: "laptop scripts" },
+        }),
         one(6, "scratch", {
           state: "Shutdown",
           used: 300,
           on: null,
-          standingBy: true,
           unpushed: { ...looked, clones: [] },
+          held: { count: 2, names: ["ada/scout", "ada/builder"] },
         }),
         one(7, "docs", {
           state: "Available",
@@ -989,6 +1002,58 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
+  // A start in each state its page has before the lead is there, by its id's one digit repeated: 1 nothing made
+  // yet, 2 its repository made, 3 stopped on a protected branch, 4 stopped on the lead's name.
+  const start = /^\/proposals\/([1-4])\1{31}$/.exec(path);
+  if (method === "GET" && start !== null) {
+    const which = Number(start[1]);
+    const had = which === 3;
+    const why =
+      which === 3
+        ? "The files couldn't be added to ada/field-guide, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, then go on from here."
+        : "There's an agent named ada/lead already. Give this one another name.";
+    return json(
+      JSON.stringify({
+        id: path.split("/")[2],
+        words:
+          "I want a field guide to our valley's birds.\nMy walking group is mostly over seventy, so large type.",
+        understood: null,
+        repository: null,
+        lead: null,
+        budget: null,
+        client: null,
+        version: 2,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 86_400_000,
+        plan: {
+          words:
+            "I want a field guide to our valley's birds.\nMy walking group is mostly over seventy, so large type.",
+          understood: null,
+          repository: {
+            ownerId: 101,
+            owner: "ada",
+            name: had ? "field-guide" : "valley-birds",
+            visibility: "private",
+            repoId: had ? 7 : null,
+          },
+          files: [
+            "AGENTS.md",
+            "roles/program-lead.md",
+            "roles/worker.md",
+            "roles/project-lead.md",
+          ],
+          lead: "lead",
+          budget: 20_000_000,
+          place: { place: "githost", runner: null },
+        },
+        pressedAt: Date.now(),
+        made: which === 2 || which === 4 ? { repoId: 8, commit: "none" } : {},
+        stopped: which < 3 ? null : { at: which === 3 ? "files" : "lead", why },
+        doneAt: null,
+        state: which < 3 ? "starting" : "stopped",
+      }),
+    );
+  }
   // A start pressed: kept, with its steps still to run.
   if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
     const sent: unknown = await request.json();
@@ -1059,8 +1124,36 @@ async function runnerRoutes(
                 },
               ]
             : [],
-        // A person's own codespaces (program#474): ada has none here.
-        codespaces: [],
+        // A person's own codespaces (program#474): ada's, where ledger-bot works.
+        codespaces:
+          at.name === "a101"
+            ? [
+                {
+                  id: "cs1",
+                  name: "harbor-2222222222222222",
+                  displayName: "harbor",
+                  capacity: 3,
+                  live: 1,
+                  standingBy: true,
+                  state: "Available",
+                  signedIn: true,
+                  sandboxRefused: null,
+                },
+              ]
+            : [],
+        // How a start in any of them stands: theirs has room where ada has one.
+        inCodespaces:
+          at.name === "a101"
+            ? {
+                state: "ready",
+                wakes: false,
+                at: {
+                  id: "cs1",
+                  name: "harbor-2222222222222222",
+                  displayName: "harbor",
+                },
+              }
+            : { state: "none" },
       }),
     );
   // A code to add a computer, and the one computer that answered it, ready for the page's yes.
@@ -1760,6 +1853,23 @@ async function sessionRoutes(
       return new Response(null, { status: 204 });
     }
   }
+  // builder-1's, held in ada's codespace: let go on, or ended.
+  if (
+    at.name === `a${String(2 ** 40 + 1)}` &&
+    ((method === "POST" && path === "/session/wake") ||
+      (method === "DELETE" && path === "/session"))
+  )
+    return new Response(null, { status: 204 });
+  // Started again, it's on its way (nothing here goes on to run it). ada's laptop takes no start here.
+  if (
+    method === "POST" &&
+    path === "/session" &&
+    record(await request.clone().json()).runner !== "r1"
+  )
+    return new Response(
+      JSON.stringify({ id: "s9", state: "starting", place: "codespace" }),
+      { status: 202, headers: { "content-type": "application/json" } },
+    );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
   if (Object.keys(fixture).length === 0) return undefined;
   const byId = record(fixture.byId);
@@ -1785,6 +1895,8 @@ async function sessionRoutes(
         chain: [101],
         grant: null,
         session: { state: live.state, goal: live.goal },
+        halted: false,
+        held: null,
         exhausted: false,
         manage: true,
         sees: true,

@@ -25,6 +25,7 @@ import type * as Events from "../events/events.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
+import * as WebhooksEvents from "../webhooks/webhooks-events.ts";
 import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
 import type * as CiAsks from "./ci-asks.ts";
 import { nextRun, runAfter, type Schedule } from "./ci-cron.ts";
@@ -109,7 +110,7 @@ const refOf = (repo: Pick<Repo.Val, "defaultBranch">): string =>
 function defaultEventOf(
   event: Events.Def,
 ): { readonly event: string; readonly action: string | null } | undefined {
-  return WebhooksOps.githubEvents(event).find((w) =>
+  return WebhooksEvents.githubEvents(event).find((w) =>
     DEFAULT_BRANCH_EVENTS.some((e) => e === w.event),
   );
 }
@@ -464,7 +465,7 @@ async function receiveTrigger(
     payload = await eventBody(
       { context, claims: undefined, iss: undefined },
       event,
-      WebhooksOps.eventFacts(event),
+      WebhooksEvents.eventFacts(event),
       on,
     );
   } catch (error) {

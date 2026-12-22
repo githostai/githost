@@ -12,8 +12,15 @@ import migration0006 from "../../migrations/codespace/0006-keep.sql";
 import migration0007 from "../../migrations/codespace/0007-image.sql";
 import migration0008 from "../../migrations/codespace/0008-image-asked.sql";
 import migration0009 from "../../migrations/codespace/0009-unpushed.sql";
+import migration0010 from "../../migrations/codespace/0010-made-with.sql";
+import migration0011 from "../../migrations/codespace/0011-locked.sql";
+import migration0012 from "../../migrations/codespace/0012-let-go.sql";
+import migration0013 from "../../migrations/codespace/0013-crashes.sql";
+import type * as Inbound from "@githost/lib/inbound";
+import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
+import type { Maker } from "../audit/audit-acts.ts";
 import * as Codespace from "./codespace.ts";
 
 const migrations: readonly Migration[] = [
@@ -36,12 +43,16 @@ const migrations: readonly Migration[] = [
     sql: migration0008,
   },
   { aspect: "codespace", version: 9, name: "unpushed", sql: migration0009 },
+  { aspect: "codespace", version: 10, name: "made-with", sql: migration0010 },
+  { aspect: "codespace", version: 11, name: "locked", sql: migration0011 },
+  { aspect: "codespace", version: 12, name: "let-go", sql: migration0012 },
+  { aspect: "codespace", version: 13, name: "crashes", sql: migration0013 },
 ];
 
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, unpushed, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, orgSecrets, setup, unpushed, held, crashes, sandboxRefused, savedAs, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
@@ -175,13 +186,13 @@ function insert(
     readonly on: Codespace.On | null;
     readonly standingBy: boolean;
     readonly key: string | null;
-  },
+  } & Maker,
   now: number,
 ): void {
   sql.exec(
     "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, " +
-      "setupCommit, image, imageAsked, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, upAt, standingBy, madeKey) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?, ?)",
+      "setupCommit, image, imageAsked, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, upAt, standingBy, madeKey, madeWith, madeWithId) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?, ?, ?, ?)",
     c.id,
     c.number,
     c.name,
@@ -204,6 +215,8 @@ function insert(
     now,
     c.standingBy ? 1 : 0,
     c.key,
+    c.madeWith,
+    c.madeWithId,
   );
 }
 
@@ -231,11 +244,14 @@ function setExpiry(sql: SqlStorage, id: string): void {
   );
 }
 
-/** When one asleep goes, as its person keeps it ([?1, ?2]: KEPT_LEAST_MS, KEPT_MS); null while it's up. */
+/**
+ * When one asleep goes, as its person keeps it ([?1, ?2]: KEPT_LEAST_MS, KEPT_MS), and no sooner than KEPT_LEAST_MS
+ * after it was locked; null while it's up.
+ */
 const ASLEEP_EXPIRY =
-  "CASE WHEN state IN ('Shutdown', 'Failed') THEN min(stateAt + " +
+  "CASE WHEN state IN ('Shutdown', 'Failed') THEN min(max(coalesce(lockedAt + ?1, 0), stateAt + " +
   "max(retentionMinutes * 60000, CASE WHEN state = 'Failed' OR stoppedBy IS NOT NULL OR limited = 1 " +
-  "OR stateAt - wantedAt < idleMinutes * 60000 THEN ?1 ELSE 0 END), upAt + ?2) END";
+  "OR stateAt - wantedAt < idleMinutes * 60000 THEN ?1 ELSE 0 END)), upAt + ?2) END";
 
 /** What its person changed. One asleep goes when the new time says, counted from when it fell asleep. */
 function setSettings(
@@ -405,6 +421,21 @@ function gitOf(u: MachineUnpushed): Codespace.Git | null {
  * The work there that no remote has, as its machine last said; null: nobody knows now. A look that found the same
  * of its own repository as the last is no change to tell that repository's owner of.
  */
+function setHeld(
+  sql: SqlStorage,
+  id: string,
+  held: Inbound.CodespaceHeldBy,
+  at: number,
+): void {
+  sql.exec(
+    "UPDATE Codespace SET held = ?, heldAt = ?, seq = seq + 1 WHERE id = ? AND heldAt <= ?",
+    held.count === 0 ? null : JSON.stringify(held),
+    at,
+    id,
+    at,
+  );
+}
+
 function setUnpushed(
   sql: SqlStorage,
   id: string,
@@ -424,9 +455,46 @@ function setUnpushed(
   );
 }
 
+/** Most crashes kept until its person puts them away: the newest. */
+const MAX_CRASHES = 5;
+
+/** It stopped with nobody asking. One told twice is kept once. */
+function addCrash(sql: SqlStorage, id: string, crash: MachineCrash): void {
+  const kept = selectById(sql, id)?.crashes ?? [];
+  if (kept.some((c) => c.at === crash.at)) return;
+  setCrashes(
+    sql,
+    id,
+    [...kept, crash].sort((a, b) => a.at - b.at).slice(-MAX_CRASHES),
+  );
+}
+
+/** Its person has been told of those up to `at`: a later one they haven't seen stays. */
+function putCrashesAway(sql: SqlStorage, id: string, at: number): void {
+  const kept = selectById(sql, id)?.crashes ?? [];
+  setCrashes(
+    sql,
+    id,
+    kept.filter((c) => c.at > at),
+  );
+}
+
+function setCrashes(
+  sql: SqlStorage,
+  id: string,
+  crashes: readonly MachineCrash[],
+): void {
+  sql.exec(
+    "UPDATE Codespace SET crashes = ?1 WHERE id = ?2 AND crashes <> ?1",
+    JSON.stringify(crashes),
+    id,
+  );
+}
+
 /**
  * Whether its person may use codespaces on its repository, as the repository's owner said at `now`, and
- * whose the repository is. When access ended stays as it was first heard.
+ * whose the repository is. When access ended stays as it was first heard. The secrets it was given are the
+ * organization's that gave them, so another that comes to own the repository isn't told their names.
  */
 function setAccess(
   sql: SqlStorage,
@@ -436,6 +504,7 @@ function setAccess(
 ): void {
   sql.exec(
     "UPDATE Codespace SET seq = seq + 1, repoOwnerId = ?1, " +
+      "orgSecrets = CASE WHEN repoOwnerId = ?1 THEN orgSecrets ELSE '[]' END, " +
       "accessEndedAt = CASE WHEN ?2 THEN NULL ELSE coalesce(accessEndedAt, ?3) END " +
       "WHERE id = ?4 AND repoId IS NOT NULL AND (repoOwnerId <> ?1 OR (accessEndedAt IS NULL) <> ?2)",
     said.ownerId,
@@ -444,6 +513,40 @@ function setAccess(
     id,
   );
   setExpiry(sql, id);
+}
+
+/**
+ * Every codespace the tokens `tokenIds` made is locked since `now`, but one that already is; answers their ids. The
+ * credentials of their terminals end with it. As many as the person has at most (their cap), by index.
+ */
+function lock(
+  sql: SqlStorage,
+  accountId: number,
+  tokenIds: readonly string[],
+  now: number,
+): readonly string[] {
+  const ids = sql
+    .exec<{ readonly id: string }>(
+      "UPDATE Codespace SET lockedAt = ?1, lockedWith = coalesce((SELECT name FROM Token " +
+        "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), '') " +
+        "WHERE madeWithId IN (SELECT value FROM json_each(?3)) AND lockedAt IS NULL RETURNING id",
+      now,
+      accountId,
+      JSON.stringify(tokenIds),
+    )
+    .toArray()
+    .map((r) => r.id);
+  for (const id of ids)
+    sql.exec("DELETE FROM CodespaceToken WHERE codespaceId = ?", id);
+  return ids;
+}
+
+/** Its person starts it: it isn't locked any more. */
+function release(sql: SqlStorage, id: string): void {
+  sql.exec(
+    "UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL WHERE id = ?",
+    id,
+  );
 }
 
 /** It has been given these of its repository's organization's secrets too, by name. */
@@ -503,21 +606,26 @@ function remove(sql: SqlStorage, id: string): void {
   sql.exec("DELETE FROM Codespace WHERE id = ?", id);
 }
 
-/** Add an act to what its queue is still to be asked: the newest press of each kind is the one it hears. */
+/**
+ * Add an act to what its queue is still to be asked: the newest press of each kind is the one it hears. A
+ * start that lets what was held go on and one that only opens it, neither heard yet, let it go.
+ */
 function ask(
   sql: SqlStorage,
   id: string,
-  of: Partial<Pick<Codespace.Ask, "up" | "standing">>,
+  of: Partial<Pick<Codespace.Ask, "up" | "standing" | "letGo">>,
   now: number,
 ): void {
   const flag = (value: boolean | null | undefined): number | null =>
     value === undefined || value === null ? null : value ? 1 : 0;
   sql.exec(
-    "INSERT INTO CodespaceAsk (id, up, standing, asks) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET " +
+    "INSERT INTO CodespaceAsk (id, up, standing, letGo, asks) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET " +
+      "letGo = CASE WHEN excluded.up = 0 THEN 0 ELSE max(letGo, excluded.letGo) END, " +
       "up = coalesce(excluded.up, up), standing = coalesce(excluded.standing, standing), asks = asks + 1",
     id,
     flag(of.up),
     flag(of.standing),
+    of.letGo === true ? 1 : 0,
   );
   if (of.up !== undefined && of.up !== null)
     sql.exec(
@@ -527,18 +635,33 @@ function ask(
     );
 }
 
+/** Those down, or going down, since someone pressed Stop, with nobody asking for them up since. */
+function selectStopped(sql: SqlStorage): ReadonlySet<string> {
+  return new Set(
+    sql
+      .exec<{ id: string }>(
+        "SELECT id FROM Codespace WHERE wantedAt IS NULL AND state IN ('ShuttingDown', 'Shutdown')",
+      )
+      .toArray()
+      .map((row) => row.id),
+  );
+}
+
 function selectAsk(sql: SqlStorage, id: string): Codespace.Ask | undefined {
   const row = sql
-    .exec<{ up: number | null; standing: number | null; asks: number }>(
-      "SELECT up, standing, asks FROM CodespaceAsk WHERE id = ?",
-      id,
-    )
+    .exec<{
+      up: number | null;
+      standing: number | null;
+      letGo: number;
+      asks: number;
+    }>("SELECT up, standing, letGo, asks FROM CodespaceAsk WHERE id = ?", id)
     .toArray()[0];
   return row === undefined
     ? undefined
     : {
         up: row.up === null ? null : row.up === 1,
         standing: row.standing === null ? null : row.standing === 1,
+        letGo: row.letGo === 1,
         asks: row.asks,
       };
 }
@@ -790,6 +913,8 @@ function removeToken(sql: SqlStorage, hash: string): boolean {
 
 export type { Keep, Untold };
 export {
+  addCrash,
+  putCrashesAway,
   addOrgSecrets,
   answerKeep,
   dropKeep,
@@ -805,6 +930,7 @@ export {
   countTo,
   displayNamesTaken,
   heard,
+  lock,
   insert,
   insertToken,
   isWanted,
@@ -812,17 +938,20 @@ export {
   listExpired,
   migrations,
   nextExpiry,
+  release,
   remove,
   removeToken,
   removeTold,
   select,
   selectAsk,
+  selectStopped,
   selectById,
   selectMade,
   selectToken,
   selectUntold,
   setAccess,
   setExpiry,
+  setHeld,
   setUnpushed,
   setSettings,
   setSetup,

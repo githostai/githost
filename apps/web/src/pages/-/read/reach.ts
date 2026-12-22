@@ -1,17 +1,19 @@
 // What a comment box shows about an agent the draft mentions, same origin:
 // `GET /-/read/reach?agent=<owner/name>&repo=<owner/name>` answers {login, state, goal, owner,
-// funder, manage} (@githost/rest/reach, as api's GET /api/v3/users/:agent/reach), judged for the
+// funder, manage, starting, halted, held} (@githost/rest/reach, as api's GET /api/v3/users/:agent/reach), judged for the
 // viewer on the repository the comment is in, or {login, state: "uncertain", owner} for someone
 // outside. The comment form's script
-// (components/collab/Reach.astro) asks once for each agent mentioned.
+// (components/collab/Reach.astro) asks once for each agent mentioned. With `&issue=<n>` it says too whether
+// the agent has read its assignment to that issue or pull request, or with `&review=1` the request for its
+// review, for its page (components/collab/Assigned.astro).
 //
 // `agent` may be a bare name: the repository owner's agent, as a comment's mention reads it.
 // A repository the viewer can't read, an agent they may not see there, and a name that isn't an
 // agent's all answer the same 404;
 // signed out, 401 (the middleware).
 //
-// Bounds, in subrequests: 5 (rest's REACH_CALLS: the directory twice, the agent's Account, the
-// repository's Tenant, and the goal's issue).
+// Bounds, in subrequests: 6 (rest's REACH_CALLS: the directory twice, the agent's Account, the
+// repository's Tenant, the goal's issue, and the assignment).
 import { HttpError } from "@githost/lib/http-error";
 import { agentReach } from "@githost/rest/reach";
 import type { APIRoute } from "astro";
@@ -32,6 +34,9 @@ export const GET: APIRoute = async ({ url, locals }) => {
   ).split("/");
   if (agent === "" || owner === "" || name === "" || more.length > 0)
     return json(400, { message: "agent and repo (owner/name) are required" });
+  const issue = url.searchParams.get("issue");
+  if (issue !== null && !/^[1-9]\d{0,9}$/.test(issue))
+    return json(400, { message: "issue is a number" });
   const s = locals.services;
   try {
     const read = await s.withSeal(async (on) => {
@@ -42,6 +47,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
         "directory owner and tenant",
         "repo reach mentioned",
         "repo goal title",
+        ...(issue === null ? [] : ["repo assignment read"]),
       ])
         s.budget.spend(what);
       return agentReach(
@@ -58,6 +64,13 @@ export const GET: APIRoute = async ({ url, locals }) => {
         },
         { owner, name },
         agent,
+        issue === null
+          ? undefined
+          : {
+              number: Number(issue),
+              handed:
+                url.searchParams.get("review") === "1" ? "review" : "assigned",
+            },
       );
     });
     return json(200, read);

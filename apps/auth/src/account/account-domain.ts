@@ -45,6 +45,7 @@ import * as ConnectorDomain from "../connector/connector-domain.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as DeviceDomain from "../device/device-domain.ts";
 import * as CredentialDomain from "../credential/credential-domain.ts";
+import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import * as NoticeSql from "../notice/notice-sql.ts";
@@ -428,6 +429,8 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           url.searchParams,
         );
+      case "GET /tokens/:tokenId/line":
+        return CredentialDomain.getTokenLine(access, params["tokenId"] ?? "");
       case "POST /tokens/:tokenId/runners":
         return await CredentialDomain.postTokenRunner(
           access,
@@ -663,6 +666,10 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /codespaces/machine":
         return await CodespaceDomain.postMachine(access, request);
+      case "POST /codespaces/start-secrets":
+        return await CodespaceDomain.postStartSecrets(access, request);
+      case "POST /codespaces/org-secrets":
+        return await CodespaceDomain.postOrgSecrets(access, request);
       case "GET /codespaces/held/:id":
         return CodespaceDomain.held(access, params["id"] ?? "");
       case "POST /codespaces/owner-stop":
@@ -857,6 +864,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postRemoved(access, request);
       case "POST /session/back":
         return await SessionDomain.postBack(access, request);
+      case "POST /session/claude-saved":
+        return await SessionDomain.postClaudeSaved(access, request);
       case "POST /remove":
         return await SessionDomain.postRemove(access, request);
       case "POST /session/wake-check":
@@ -983,7 +992,20 @@ class AccountDomain extends DurableObject<Env> {
       case "DELETE /connector/grants/:id":
         return ConnectorDomain.deleteGrant(access, params["id"] ?? "");
       case "GET /site-admin":
-        return AccountOps.json({ siteAdmin: context.entity.siteAdmin });
+        return AccountOps.json(
+          CredentialOps.siteAdminView(
+            context,
+            url.searchParams.get("token"),
+            Date.now(),
+          ),
+        );
+      case "POST /site-admin/tokens":
+        AccountOps.recordStandInToken(
+          context,
+          AccountOps.parseStandInToken(await AccountOps.readJson(request)),
+          Date.now(),
+        );
+        return new Response(null, { status: 204 });
       case "PUT /site-admin":
         return AccountOps.json(
           await AccountOps.putSiteAdmin(

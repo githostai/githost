@@ -40,7 +40,7 @@ import type * as Timeline from "./timeline/timeline.ts";
 import type * as Views from "./views/views.ts";
 import type * as Waiting from "./waiting/waiting.ts";
 
-type Method = "GET" | "POST" | "PUT" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
 
 /** One call to the Tenant at `ref`; a non-2xx answer is thrown as the HttpError it carries. */
 async function callTenant(
@@ -2450,6 +2450,7 @@ async function listMakers(
 export { copyTenantLike as copyLike, moveTenantAgent as moveAgent };
 
 export {
+  callTenant,
   listBlocks,
   blockOf,
   putBlock,

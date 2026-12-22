@@ -305,7 +305,7 @@ const deploymentsRoute = (path: string): boolean =>
 
 /** A route of the webhooks area. */
 const hooksRoute = (path: string): boolean =>
-  /\/repos\/:owner\/:repo\/hooks/.test(path);
+  /\/(repos\/:owner\/:repo|orgs\/:org)\/hooks/.test(path);
 
 /** Webhooks and their deliveries, each called by a person. */
 const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
@@ -323,6 +323,12 @@ const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     "DELETE",
     "/api/v3/admin/users/:username",
     "/api/v3/admin/users/mona",
+    undefined,
+  ],
+  [
+    "DELETE",
+    "/api/v3/admin/users/:username/authorizations",
+    "/api/v3/admin/users/mona/authorizations",
     undefined,
   ],
   ["GET", R_ + "/hooks/:hook_id/config", PIN_ + "/hooks/1/config", undefined],
@@ -352,6 +358,17 @@ const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     undefined,
   ],
 ];
+
+/** An organization's webhooks: the same calls, on the organization. */
+const ORG_HOOK_CALLS = HOOK_CALLS.filter(([, route]) => hooksRoute(route)).map(
+  ([method, route, path, body]) =>
+    [
+      method,
+      route.replace(R_, "/api/v3/orgs/:org"),
+      path.replace(PIN_, "/api/v3/orgs/acceptance"),
+      body,
+    ] as const,
+);
 
 /** The caller's own Inbox (user-inbox-ops.ts): push devices, mutes, watches, read markers. */
 const USER_INBOX_CALLS: readonly (readonly [
@@ -430,6 +447,24 @@ const CODESPACES_CALLS: readonly (readonly [
   ],
   [
     "GET",
+    "/api/v3/repos/:owner/:repo/codespaces/devcontainers",
+    "/api/v3/repos/mona/pin/codespaces/devcontainers",
+    undefined,
+  ],
+  [
+    "GET",
+    "/api/v3/repositories/:id/codespaces/machines",
+    "/api/v3/repositories/501/codespaces/machines",
+    undefined,
+  ],
+  [
+    "GET",
+    "/api/v3/repositories/:id/codespaces/devcontainers",
+    "/api/v3/repositories/501/codespaces/devcontainers",
+    undefined,
+  ],
+  [
+    "GET",
     "/api/v3/user/codespaces/:codespace_name",
     "/api/v3/user/codespaces/mona-scout-1",
     undefined,
@@ -475,6 +510,7 @@ const CODESPACES_CALLS: readonly (readonly [
 /** A codespaces route (codespaces-ops.ts). */
 const codespacesRoute = (path: string): boolean =>
   path.startsWith("/api/v3/user/codespaces") ||
+  path.startsWith("/api/v3/repositories/:id/codespaces") ||
   path.startsWith("/api/v3/repos/:owner/:repo/codespaces");
 
 /** The caller's own agents (user-agents-ops.ts). */
@@ -4154,38 +4190,50 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets",
-    name: "a container start's codespace secrets: auth, the directory, the repository's Repo, and three levels' keys objects",
+    name: "a codespace's secrets, the most a start asks: auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
       const w = fakeWorld({
         account: (s) =>
-          s.path === "/runner/start-secrets" && s.authorization === claim
-            ? {
-                status: 200,
-                body: {
-                  agentId: 2 ** 40 + 77,
-                  ownerId: 9,
-                  personId: 101,
-                  chain: [101],
-                  repo: "acceptance/pin",
-                  remoteControl: false,
-                  remoteControlBy: null,
-                },
-              }
-            : undefined,
+          s.authorization !== claim
+            ? undefined
+            : s.path === "/codespaces/start-secrets"
+              ? {
+                  status: 200,
+                  body: { start: { personId: 101, repoId: 501 } },
+                }
+              : s.path === "/codespaces/org-secrets"
+                ? { status: 200, body: { given: true } }
+                : undefined,
         repo: (s) =>
           s.path === "/codespaces/may-write"
             ? { status: 200, body: { may: true } }
             : undefined,
         keys: (s) =>
           s.path === "/codespaces/start"
-            ? { status: 200, body: { secrets: [] } }
+            ? {
+                status: 200,
+                body: {
+                  secrets: [
+                    {
+                      name: s.name === "a1" ? "ORG" : "MINE",
+                      box: "b1.x",
+                      place: null,
+                      shape: null,
+                      updatedAt: 1,
+                    },
+                  ],
+                },
+              }
             : undefined,
       });
       await call(w, "POST", "/api/runner/secrets", {
         auth: claim,
-        headers: { "x-githost-owner": "9" },
+        headers: {
+          "x-githost-owner": "101",
+          "x-githost-codespace": "runner-c",
+        },
       });
       return w;
     },
@@ -4308,6 +4356,7 @@ const CASES: readonly Case[] = [
                   status: 200,
                   body: {
                     name: "harbor",
+                    page: "https://githost.example/codespaces/harbor-1x",
                     git: { name: "Mara", email: "9+mara@noreply.example" },
                     on: { repoId: 501, ref: "main" },
                     refused: null,
@@ -4458,6 +4507,7 @@ const CASES: readonly Case[] = [
     ...RELEASE_CALLS,
     ...DEPLOYMENT_CALLS,
     ...HOOK_CALLS,
+    ...ORG_HOOK_CALLS,
     ...ACCOUNT_CALLS,
     ...USER_INBOX_CALLS,
     ...USER_AGENTS_CALLS,
@@ -5415,6 +5465,13 @@ describe("each route's subrequest bound", () => {
         CALLER + O.deleteOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
+      "GET /api/v3/repos/:owner/:repo/codespaces/devcontainers":
+        CALLER + B.repoDevcontainers,
+      // By the repository's id: its name first (1).
+      "GET /api/v3/repositories/:id/codespaces/machines":
+        CALLER + 1 + B.repoMachines,
+      "GET /api/v3/repositories/:id/codespaces/devcontainers":
+        CALLER + 1 + B.repoDevcontainers,
       "GET /api/v3/user/codespaces/:codespace_name":
         CALLER + Math.max(B.getOwnCodespace, O.getOwnCodespace),
       "POST /api/v3/user/codespaces/:codespace_name/start":
@@ -5742,28 +5799,33 @@ describe("each route's subrequest bound", () => {
       "PUT /rulesets/:ruleset_id": CALLER + Branches.BOUNDS.updateRuleset,
       "DELETE /rulesets/:ruleset_id": CALLER + Branches.BOUNDS.deleteRuleset,
     });
-    expect(
-      Object.fromEntries(
-        REST_ROUTES.filter((r) => hooksRoute(r.path)).map((r) => [
-          r.method + " " + r.path.slice(P.length),
-          r.subrequests,
-        ]),
-      ),
-    ).toEqual({
-      "GET /hooks": CALLER + Webhooks.BOUNDS.listHooks,
-      "POST /hooks": CALLER + Webhooks.BOUNDS.createHook,
-      "GET /hooks/:hook_id": CALLER + Webhooks.BOUNDS.getHook,
-      "PATCH /hooks/:hook_id": CALLER + Webhooks.BOUNDS.updateHook,
-      "DELETE /hooks/:hook_id": CALLER + Webhooks.BOUNDS.deleteHook,
-      "GET /hooks/:hook_id/config": CALLER + Webhooks.BOUNDS.getHookConfig,
-      "PATCH /hooks/:hook_id/config": CALLER + Webhooks.BOUNDS.updateHookConfig,
-      "POST /hooks/:hook_id/pings": CALLER + Webhooks.BOUNDS.pingHook,
-      "GET /hooks/:hook_id/deliveries": CALLER + Webhooks.BOUNDS.listDeliveries,
-      "GET /hooks/:hook_id/deliveries/:delivery_id":
-        CALLER + Webhooks.BOUNDS.getDelivery,
-      "POST /hooks/:hook_id/deliveries/:delivery_id/attempts":
-        CALLER + Webhooks.BOUNDS.redeliver,
-    });
+    for (const whose of [P, "/api/v3/orgs/:org"])
+      expect(
+        Object.fromEntries(
+          REST_ROUTES.filter(
+            (r) => hooksRoute(r.path) && r.path.startsWith(whose),
+          ).map((r) => [
+            r.method + " " + r.path.slice(whose.length),
+            r.subrequests,
+          ]),
+        ),
+      ).toEqual({
+        "GET /hooks": CALLER + Webhooks.BOUNDS.listHooks,
+        "POST /hooks": CALLER + Webhooks.BOUNDS.createHook,
+        "GET /hooks/:hook_id": CALLER + Webhooks.BOUNDS.getHook,
+        "PATCH /hooks/:hook_id": CALLER + Webhooks.BOUNDS.updateHook,
+        "DELETE /hooks/:hook_id": CALLER + Webhooks.BOUNDS.deleteHook,
+        "GET /hooks/:hook_id/config": CALLER + Webhooks.BOUNDS.getHookConfig,
+        "PATCH /hooks/:hook_id/config":
+          CALLER + Webhooks.BOUNDS.updateHookConfig,
+        "POST /hooks/:hook_id/pings": CALLER + Webhooks.BOUNDS.pingHook,
+        "GET /hooks/:hook_id/deliveries":
+          CALLER + Webhooks.BOUNDS.listDeliveries,
+        "GET /hooks/:hook_id/deliveries/:delivery_id":
+          CALLER + Webhooks.BOUNDS.getDelivery,
+        "POST /hooks/:hook_id/deliveries/:delivery_id/attempts":
+          CALLER + Webhooks.BOUNDS.redeliver,
+      });
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => releasesRoute(r.path)).map((r) => [
@@ -6146,7 +6208,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
-      "POST /api/runner/secrets": 6,
+      "POST /api/runner/secrets": 7,
       "POST /api/runner/secrets/use": 4,
       "PUT /api/runner/claude-login": 3,
       "POST /api/runner/claude-login/lease": 3,

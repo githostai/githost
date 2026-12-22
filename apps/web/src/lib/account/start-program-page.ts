@@ -9,8 +9,10 @@ import { repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
   AMOUNT,
+  filesIn,
   LEAD,
   leadFor,
+  leadNameWrong,
   nameFrom,
   repoNameWrong,
   startedPath,
@@ -28,7 +30,6 @@ import {
 import { agentNamed } from "./sessions";
 import { amountWords, dollars } from "./start";
 import {
-  filesIn,
   ownersHere,
   pressStart,
   programPlaces,
@@ -100,8 +101,6 @@ const newId = (): string =>
     .join("");
 
 const ID = /^[0-9a-f]{32}$/;
-/** An agent's name, as auth takes it. */
-const LEAD_NAME = /^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$/;
 
 /** The form as it was sent. A textarea sends CRLF for each line's end. */
 function sent(form: FormData, understood: string): Draft {
@@ -171,7 +170,10 @@ async function taken(s: Services, login: string): Promise<boolean> {
   }
 }
 
-/** Where a new lead would run, when nobody has said: githost when it can, else a computer that's on. */
+/**
+ * Where a new lead would run, when nobody has said: githost when it can, else a computer that's on. Never a place that
+ * would refuse it: the form then asks.
+ */
 function usual(
   choices: readonly WhereChoice[],
   claude: ClaudeHere | null,
@@ -180,7 +182,12 @@ function usual(
   const githost = choices.some((c) => c.value === ON_GITHOST);
   if (githost && claude?.credential?.state === "kept") return ON_GITHOST;
   const on = choices.find((c) => online.includes(c.value));
-  return on?.value ?? (githost ? ON_GITHOST : (choices[0]?.value ?? ""));
+  return (
+    on?.value ??
+    (githost
+      ? ON_GITHOST
+      : (choices.find((c) => c.refused !== true)?.value ?? ""))
+  );
 }
 
 /**
@@ -274,17 +281,18 @@ export async function programPage(
   // The name an earlier press asked for may be held by this start's own lead: the press itself tells which.
   const mayBeOurs =
     plan !== null && plan.lead === name && plan.repository.ownerId === owner.id;
-  const [{ claude, runners }, nameTaken] = await Promise.all([
+  const [{ claude, runners, inCodespaces }, nameTaken] = await Promise.all([
     programPlaces(s, owner),
-    mayBeOurs || !LEAD_NAME.test(name)
+    mayBeOurs || leadNameWrong(name) !== null
       ? false
       : taken(s, `${owner.login}/${name}`),
   ]);
   const choices = whereChoices({
     runners,
     // A program's lead is an organization's or a person's agent; its start form offers the computers it may use, and
-    // a person's own codespace is chosen on its lead's page once it's made.
+    // a person's own codespaces, any of them: one alone is chosen on its lead's page once it's made.
     codespaces: [],
+    inCodespaces,
     claude,
     maySet: true,
     whose: owner.org ? `${owner.login}'s` : "your",
@@ -391,13 +399,8 @@ export async function programPage(
         `There's a repository named ${owner.login}/${draft.name} already. Give this one another name, or choose \u201cOne you have\u201d to start in it.`,
       );
   }
-  if (!LEAD_NAME.test(draft.lead))
-    return refuse(
-      "lead",
-      draft.lead === ""
-        ? "Give the lead a name."
-        : "The lead's name is letters, digits and single hyphens, at most 39.",
-    );
+  const leadWrong = leadNameWrong(draft.lead);
+  if (leadWrong !== null) return refuse("lead", leadWrong);
   if (nameTaken && first.lead !== "")
     return refuse(
       "lead",

@@ -20,7 +20,9 @@ import {
 } from "react";
 import {
   contentDigest,
+  isWork,
   joinPath,
+  lookOf,
   machineUrl,
   splitPath,
   type MachineChange,
@@ -28,8 +30,9 @@ import {
   type Whose,
   whoseKey,
 } from "../../lib/machine-view";
+import { refusedMs } from "../../lib/live-page";
 import { draftsHere, type DraftAt } from "../../lib/workspace/drafts";
-import { fileNames, Watch } from "../../lib/workspace/files";
+import { fileNames, Watch, type Watched } from "../../lib/workspace/files";
 import { onSignedOut } from "../../lib/edit-draft";
 import {
   clear,
@@ -52,9 +55,16 @@ import { RowMenu, type MenuAt, type RowAct } from "./RowMenu.tsx";
 import { Running } from "./Running.tsx";
 import { Search } from "./Search.tsx";
 import { Tree, treeKeys } from "./Tree.tsx";
+import { usePaced, type Looked } from "./usePaced.ts";
 import type { AgentRun } from "../MachineShell.tsx";
 
 const MachineShell = lazy(() => import("../MachineShell.tsx"));
+
+/** Whether a folder has nothing in it but what programs keep for themselves, such as `.cache`. */
+const nothingYet = (listing: MachineListing | undefined): boolean =>
+  listing !== undefined &&
+  !listing.truncated &&
+  listing.entries.every((e) => e.type === "dir" && e.name.startsWith("."));
 
 /** Something to open, and where in it. */
 export interface Opening {
@@ -367,9 +377,9 @@ export default function Workspace({
         return;
       }
       // On a phone the files come first: opening one would hide them.
-      if (narrow()) return;
+      const listOnly = narrow();
       const top = readmeIn("", folder);
-      if (top !== undefined) {
+      if (top !== undefined && !listOnly) {
         openFile({ path: top, arriving: true });
         return;
       }
@@ -381,7 +391,8 @@ export default function Workspace({
       setListings((m) => new Map(m).set(only.name, l));
       setOpen((had) => new Set(had).add(only.name));
       const readme = readmeIn(only.name, l);
-      if (readme !== undefined) openFile({ path: readme, arriving: true });
+      if (readme !== undefined && !listOnly)
+        openFile({ path: readme, arriving: true });
     })();
     // Once, on arriving.
   }, []);
@@ -415,16 +426,24 @@ export default function Workspace({
   // looked at. One look waits for the last one's answer, so slow ones don't pile up on the machine.
   const looking = useRef(false);
   const lookSoon = useRef<number | undefined>(undefined);
-  const lookAtChanges = useCallback(async (): Promise<void> => {
-    if (looking.current || document.visibilityState !== "visible") return;
+  /** The last answer, to tell whether anything changed. */
+  const lastChanges = useRef("");
+  const lookAtChanges = useCallback(async (): Promise<Looked> => {
+    if (looking.current || document.visibilityState !== "visible") return false;
     looking.current = true;
     const res = await fetch(machineUrl(whose, "changes"), {
       credentials: "same-origin",
     }).catch(() => null);
     looking.current = false;
     setClonesFailed(res?.ok !== true);
-    if (res?.ok === true)
-      setClones(((await res.json()) as { clones: Clone[] }).clones);
+    if (res?.status === 429)
+      return { refusedMs: refusedMs(res.headers.get("retry-after")) };
+    if (res?.ok !== true) return false;
+    const said = await res.text();
+    if (said === lastChanges.current) return false;
+    lastChanges.current = said;
+    setClones((JSON.parse(said) as { clones: Clone[] }).clones);
+    return true;
   }, [whose]);
   const changedHere = useCallback((): void => {
     window.clearTimeout(lookSoon.current);
@@ -432,10 +451,8 @@ export default function Workspace({
   }, [lookAtChanges]);
   useEffect(() => {
     void lookAtChanges();
-    if (side !== "changes") return;
-    const t = window.setInterval(() => void lookAtChanges(), 5000);
-    return () => window.clearInterval(t);
-  }, [lookAtChanges, side]);
+  }, [lookAtChanges]);
+  usePaced(lookAtChanges, side === "changes");
   const changed = useMemo(
     () =>
       new Map(
@@ -482,7 +499,8 @@ export default function Workspace({
     const w = new Watch(
       whose,
       (news) => {
-        changedHere();
+        // A log isn't work to commit, and one being written would have the changes read every other second.
+        if (!("file" in news) || lookOf(news.file) !== "log") changedHere();
         if ("file" in news) files.current.get(news.file)?.changed(news.etag);
         else void refresh(news.folder, true);
       },
@@ -505,7 +523,9 @@ export default function Workspace({
   }, [listings, tabs]);
   const watched = useMemo(
     () => ({
-      files: tabs.flatMap((t) => {
+      files: tabs.flatMap((t): Watched["files"] => {
+        // A log is read as it grows, so there's no version of it to name.
+        if (lookOf(t.path) === "log") return [t.path];
         const etag = states.get(t.path)?.etag;
         return etag === undefined ? [] : [{ path: t.path, etag }];
       }),
@@ -1050,6 +1070,13 @@ export default function Workspace({
             onDragOver={onDragOver}
             onDrop={onDrop}
           />
+          {nothingYet(listings.get("")) && (
+            <p className="mc-cut">
+              {whose.as !== undefined || whose.agent !== undefined
+                ? `${short} hasn't put any files here yet.`
+                : "No files here yet."}
+            </p>
+          )}
           {(listings.get("")?.truncated ?? false) && (
             <p className="mc-cut">
               There's more in this folder than shows here. The terminal lists
@@ -1194,7 +1221,7 @@ export default function Workspace({
               <Lately
                 whose={whose}
                 short={short}
-                changes={changes}
+                changes={changes.filter((c) => isWork(c.path, clones ?? []))}
                 now={now}
                 onOpen={(path) => opensTheirs({ path })}
                 onRefresh={refreshLately}

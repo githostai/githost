@@ -60,6 +60,7 @@ void test("waiting for a place among its owner's agents, it says so, and that it
       exhausted: true,
       exhaustedAt: 4,
       unpriced: [],
+      low: null,
     },
     gone: null,
   });
@@ -186,7 +187,7 @@ void test("Claude Code that kept crashing has failed, says so, and is started by
   assert.equal(s.why, "Claude Code kept crashing in the middle of its turn");
   assert.equal(s.next, "restart");
   assert.equal(s.keptFailing, true);
-  // A refused turn is started again by opening its page, as before.
+  // A refused turn isn't one that kept failing: Wake starts it.
   assert.equal(
     asleep({
       cause: "turn-refused",

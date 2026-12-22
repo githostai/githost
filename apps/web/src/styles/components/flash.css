@@ -29,6 +29,11 @@
 .flash.stack {
   display: block;
 }
+/* The line an open page puts above itself while it isn't live (lib/live-ask.ts): apart from what follows it, where
+   the page isn't a stack that spaces its own parts. */
+:not(.stack) > .live-off {
+  margin-block-end: var(--space-parts);
+}
 /* The icon belongs to the first line (a flash can run to several): on its baseline, dropped by
    half its height less half the cap height, so its middle is the text's cap-height middle. */
 .flash > .octicon {
@@ -71,6 +76,10 @@
   color: var(--fg-default);
 }
 .notice strong,
+/* With a button: on a phone a long one goes under the words, and a short one (Undo) stays on their line. */
+.flash-body:has(+ .flash-actions) {
+  min-width: min(14rem, 100% - 5.5rem);
+}
 .flash strong {
   color: var(--c);
 }

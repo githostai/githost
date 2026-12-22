@@ -7,7 +7,8 @@
 // answer has the choice as it stands, and githostd does that.
 //
 // While nobody is signed in to Claude there, or it isn't standing by, a start or a wake waits: it isn't
-// handed, starts no container and doesn't fail for having waited. A stop or a retire is never held. Where
+// handed, starts no container and doesn't fail for having waited. A stop or a retire is never held. What its
+// person's Stop holds is held a job at a time instead (codespace-ops.ts asked). Where
 // Claude Code's sandbox can't start, agents run without it, as on a laptop that has none (program#474).
 //
 // Apart from codespace-ops.ts, which imports the boot, since the boot and the jobs read this.

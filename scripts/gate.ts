@@ -224,8 +224,9 @@ const filesOf = (...patterns: string[]): string[] =>
     return found.sort();
   });
 const SUITES: Suite[] = [
-  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), the bin cache's, and the
-  // upgrade test's (its own run needs the commit an instance is on: docs/contributing/storage.md).
+  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), the bin cache's, the
+  // upgrade test's (its own run needs the commit an instance is on: docs/contributing/storage.md), and those of the
+  // release's scripts and the watch's. The selfhost suite runs the other scripts'.
   {
     name: "paths",
     cmd: [
@@ -236,6 +237,8 @@ const SUITES: Suite[] = [
         "tests/paths/*.test.ts",
         "tests/build/*.test.ts",
         "tests/upgrade/*.test.ts",
+        "scripts/release/*.test.ts",
+        "scripts/watch/*.test.ts",
       ),
     ],
     build: false,
@@ -307,6 +310,13 @@ const SUITES: Suite[] = [
     build: false,
     after: "cargo",
     env: () => ({ CARGO_TARGET_DIR: join(targetDir, "gate-cargo") }),
+  },
+  // githost-runner for Windows, compiled and linted from Linux (scripts/windows.ts); on GitHub's machines alone.
+  {
+    name: "windows",
+    cmd: [node, "scripts/windows.ts"],
+    build: false,
+    after: "clippy",
   },
   ...apiSuites,
   // With its real-browser pass (axe, in the platform Chrome).
@@ -524,7 +534,7 @@ if (args.includes("--plan")) {
   const MACHINES: readonly (readonly string[])[] = [
     ["system"],
     ["billing", "rows"],
-    ["cargo", "clippy"],
+    ["cargo", "clippy", "windows"],
     ["api/3"],
     ["api/2"],
     ["ui", "signin"],

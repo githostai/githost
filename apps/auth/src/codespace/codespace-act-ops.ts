@@ -6,6 +6,7 @@ import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { codespaceStopOf } from "@githost/lib/codespace-stop";
+import type * as Inbound from "@githost/lib/inbound";
 import { HttpError } from "@githost/lib/http-error";
 import {
   hasWork,
@@ -40,7 +41,7 @@ function each(
   access: Account.ContextAccess,
   names: readonly string[],
   // Why it wasn't done to this one, if it wasn't.
-  act: (c: Codespace.Val) => "access-ended" | undefined,
+  act: (c: Codespace.Val) => "access-ended" | "locked" | undefined,
 ): readonly Codespace.Acted[] {
   const { sql } = access.context;
   return [...new Set(names)].map((name): Codespace.Acted => {
@@ -63,7 +64,7 @@ function each(
 function askUp(
   sql: SqlStorage,
   c: Codespace.Val,
-  of: { readonly standing?: boolean },
+  of: { readonly standing?: boolean; readonly letGo?: boolean },
   now: number,
 ): void {
   if (isDown(c)) CodespaceSql.setState(sql, c.id, stateNow("Queued", now));
@@ -72,11 +73,14 @@ function askUp(
 
 /**
  * POST /codespaces/start: up, each that isn't, but one whose person's access to its repository ended, which
- * can't be opened. 403 `over-limit` for all of them (1 call).
+ * can't be opened, and one that's locked unless `evenIfLocked`: its person was shown that it is, and said to start it.
+ * 403 `over-limit` for all of them (1 call). `letGo`: what their Stop held there goes on too; otherwise each only
+ * comes up.
  */
 async function start(
   access: Account.ContextAccess,
   names: readonly string[],
+  how: { readonly letGo: boolean; readonly evenIfLocked: boolean },
 ): Promise<readonly Codespace.Acted[]> {
   const { context, rid } = access;
   CodespaceOps.requirePerson(access);
@@ -84,8 +88,11 @@ async function start(
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
-      if (c.accessEndedAt !== null) return "access-ended";
-      askUp(context.sql, c, {}, now);
+      const shut = Codespace.shutBy(c);
+      if (shut === "access-ended" || (shut === "locked" && !how.evenIfLocked))
+        return shut;
+      if (shut === "locked") CodespaceSql.release(context.sql, c.id);
+      askUp(context.sql, c, { letGo: how.letGo }, now);
       return undefined;
     }),
   );
@@ -127,6 +134,36 @@ function stop(
       stopOne(context, c, null, now);
     }),
   );
+}
+
+/**
+ * What the tokens `tokenIds`, revoked now, made is locked: its terminals' credentials end, it stops (stopLocked), and
+ * nobody is in it until its person starts it (`start`). In the revoke's own act. One whose person's access has ended
+ * is only marked, as nobody is in it already and it may be up to have its work kept: it stops if that comes back.
+ */
+function lock(
+  context: Account.Context,
+  tokenIds: readonly string[],
+  now: number,
+): void {
+  const { sql, entity } = context;
+  for (const id of CodespaceSql.lock(sql, entity.accountId, tokenIds, now)) {
+    const c = CodespaceSql.selectById(sql, id);
+    if (c !== undefined && Codespace.shutBy(c) === "locked")
+      stopLocked(context, c, now);
+  }
+  CodespaceActor.queueExpiry(sql);
+}
+
+/** `c`, which is locked, stops, and its agents may not work there. In the caller's transaction. */
+function stopLocked(
+  context: Account.Context,
+  c: Codespace.Val,
+  now: number,
+): void {
+  CodespaceActor.ask(context.sql, c.id, { standing: false }, now);
+  stopOne(context, c, null, now);
+  CodespaceSql.setExpiry(context.sql, c.id);
 }
 
 /** One that isn't there, or that the claim's organization has no say over: the same to whoever asked. */
@@ -172,18 +209,24 @@ function ownerStop(access: Account.ContextAccess): Codespace.Stopped {
   });
 }
 
-/** POST /codespaces/standing: whether their agents may work there, as they pressed. */
+/**
+ * POST /codespaces/standing: whether their agents may work there, as they pressed; not in one that's locked.
+ * `letGo`: what their Stop held there goes on too.
+ */
 function stand(
   access: Account.ContextAccess,
   names: readonly string[],
   on: boolean,
+  letGo: boolean,
 ): readonly Codespace.Acted[] {
   const { context } = access;
   CodespaceOps.requirePerson(access);
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
-      CodespaceActor.ask(context.sql, c.id, { standing: on }, now);
+      if (on && c.locked !== null) return "locked";
+      CodespaceActor.ask(context.sql, c.id, { standing: on, letGo }, now);
+      return undefined;
     }),
   );
 }
@@ -240,6 +283,8 @@ function change(
       idleMinutes: body.idleMinutes ?? before.idleMinutes,
       retentionMinutes: body.retentionMinutes ?? before.retentionMinutes,
     });
+    if (body.crashesSeen !== undefined)
+      CodespaceSql.putCrashesAway(context.sql, before.id, body.crashesSeen);
     const after = CodespaceOps.requireOwn(access, name);
     if (
       after.expiresAt !== null &&
@@ -286,19 +331,43 @@ function told(context: Account.Context, said: Codespace.Told): void {
         );
       CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
     }
+    // Said once, so it's kept though a newer word of its state came first.
+    if (said.crash !== undefined)
+      CodespaceSql.addCrash(sql, said.runner, said.crash);
     CodespaceSql.setStandingBy(sql, said.runner, {
       standingBy: said.standing.on,
       choice: said.standing.choice,
     });
+    // Up after all, as one is whose machine was already on its way, or its agents let in from inside it as it went
+    // down: neither stands while it's locked.
+    const c = CodespaceSql.selectById(sql, said.runner);
+    if (
+      c !== undefined &&
+      Codespace.shutBy(c) === "locked" &&
+      (said.standing.on || !(isDown(c) || c.state === "ShuttingDown"))
+    )
+      stopLocked(context, c, Date.now());
     CodespaceActor.queueExpiry(sql);
   });
+}
+
+/** Its queue says whom their Stop holds there now. */
+function toldHeld(
+  context: Account.Context,
+  said: Inbound.RunnerCodespaceHeldMessage,
+): void {
+  CodespaceSql.setHeld(context.sql, said.runner, said.held, said.at);
 }
 
 /** Its queue is told how it is now, and what they pressed; answers its choice as it then stands. */
 async function put(
   context: Account.Context,
   c: Codespace.Val,
-  asked: { readonly start: boolean; readonly press: boolean | null },
+  asked: {
+    readonly start: boolean;
+    readonly letGo?: boolean;
+    readonly press: boolean | null;
+  },
 ): Promise<void> {
   const { env, entity, sql } = context;
   const standing = await RunnerQueueClient.putCodespace(
@@ -322,6 +391,7 @@ async function put(
       ...(c.on === null || c.on.image === null ? {} : { image: c.on.image }),
       idleMinutes: c.idleMinutes,
       start: asked.start,
+      ...(asked.letGo === true ? { letGo: true } : {}),
       standing: { on: c.standingBy, choice: c.choice },
       ...(asked.press === null ? {} : { press: asked.press }),
     },
@@ -400,7 +470,11 @@ async function putOrSleep(
 ): Promise<void> {
   const start = asked.up === true;
   try {
-    await put(context, c, { start, press: asked.standing });
+    await put(context, c, {
+      start,
+      letGo: asked.letGo,
+      press: asked.standing,
+    });
   } catch (error) {
     if (!(error instanceof HttpError && error.type === "over-limit"))
       throw error;
@@ -530,11 +604,14 @@ export {
   change,
   expire,
   hear,
+  lock,
   ownerStop,
   remove,
   stand,
   start,
   stop,
+  stopLocked,
   stopOne,
   told,
+  toldHeld,
 };

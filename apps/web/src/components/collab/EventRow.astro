@@ -9,10 +9,14 @@
  * Every kind githost records is in one table, KINDS: a kind it doesn't list draws a plain "changed
  * this" line, so nothing recorded goes unsaid.
  *
+ * What goes under its sentence, such as whether the agent assigned has read it (Assigned), is its slot:
+ * phrasing content, inside the row's paragraph.
+ *
  * @example <EventRow repo={name} e={event} />
  */
 import type { IssueEvent } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
+import { restoredWords } from "../../lib/repo/history-words";
 import { commitPath, comparePath, issuePath, pullPath } from "../../lib/format";
 import type { Pushes } from "../../lib/entries";
 import Icon from "../Icon.astro";
@@ -36,7 +40,7 @@ interface Props {
   passed?: boolean | undefined;
   /** merged: its commits were pushed to this base, and nobody merged it here (#536). */
   pushedTo?: string | undefined;
-  /** comment_deleted: the deleted comment's history, where it can be restored, for who may (its author, or triage). */
+  /** comment_deleted and renamed: the history the comment or an earlier title can be restored from, for who may. */
   history?: string | undefined;
 }
 const { repo, e, milestones, pull = false, chunk = false, pushes, passed, pushedTo, history } = Astro.props;
@@ -46,7 +50,7 @@ const KINDS: Record<string, IconName | null> = {
   renamed: "pencil", milestoned: "milestone", demilestoned: "milestone", review_requested: "eye", review_request_removed: "eye",
   merged: "git-merge", referenced: "git-commit", "cross-referenced": "comment", head_ref_pushed: "git-commit", head_ref_force_pushed: "git-commit", locked: "lock", unlocked: "unlock", ready_for_review: "eye", convert_to_draft: "git-pull-request-draft",
   // A comment deleted: its text is kept in its history for the restore window.
-  comment_deleted: "trash",
+  comment_deleted: "trash", restored: "history",
   // Moved between a board's columns.
   moved: "table",
   // Sub-issues, on each end: the other issue by number.
@@ -130,7 +134,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "cross-referenced" && src && <>{crossed ? "Mentioned" : "mentioned this"} in {src.pull_request ? "pull request" : "issue"} <a href={srcHref}><span class="ev-ref-title">{src.title}</span> <span class="muted">{srcRef}</span></a></>}
       {ev === "referenced" && <>referenced this{e.commit_id && <> in commit <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>}
       {ev === "reopened" && <>reopened this</>}
-      {ev === "comment_deleted" && e.comment && (self(e.comment.author) ? <>deleted their comment</> : <>deleted a comment from <Who name={e.comment.author.login} kind={kindOf(e.comment.author)} size={16} /></>)}
+      {ev === "comment_deleted" && e.comment && (self(e.comment.author) ? <>deleted {mine ? "your" : "their"} comment</> : <>deleted a comment from <Who name={e.comment.author.login} kind={kindOf(e.comment.author)} size={16} /></>)}
       {ev === "sub_issue_added" && e.related && <>added <a href={relHref}>{relRef}</a> as a sub-issue</>}
       {ev === "sub_issue_removed" && e.related && <>removed the sub-issue <a href={relHref}>{relRef}</a></>}
       {ev === "parent_issue_added" && e.related && <>made this a sub-issue of <a href={relHref}>{relRef}</a></>}
@@ -144,6 +148,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "issue_type_removed" && e.issue_type && <>removed the <strong>{e.issue_type.from ?? "issue"}</strong> type</>}
       {ev === "moved" && <>moved this from {col(e.from)} to {col(e.to)}</>}
       {ev === "renamed" && <>changed the title from <del>{e.rename?.from}</del>{e.rename?.to && <> to <ins>{e.rename.to}</ins></>}</>}
+      {ev === "restored" && <>restored {restoredWords(e.restored ?? "")}</>}
       {ev === "milestoned" && <>added this to the <strong>{msTitle}</strong> milestone</>}
       {ev === "demilestoned" && <>removed this from the <strong>{msTitle}</strong> milestone</>}
       {ev === "review_requested" && e.requested_reviewer && (passed ? <>passed their review to <Who name={e.requested_reviewer.login} kind={kindOf(e.requested_reviewer)} size={16} /></> : self(e.requested_reviewer) ? (from !== undefined ? <>took over the review</> : <>self-requested a review</>) : <>requested a review from <Who name={e.requested_reviewer.login} kind={kindOf(e.requested_reviewer)} size={16} /></>)}
@@ -169,7 +174,8 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {from !== undefined && (ev === "assigned" || ev === "review_requested" ? <>, handed back from <Who name={from.login} kind={kindOf(from)} size={16} /></> : ev === "unassigned" || ev === "review_request_removed" ? <>, who was retired</> : "")}
       {ev === "auto_merge_refused" && <>'s auto-merge was refused by a push hook{e.reason && <span class="ev-why">{e.reason}</span>}</>}
       {ev === "removed_from_merge_queue" && put === undefined && <>{byHost ? "took this out of" : "removed this from"} the merge queue{e.reason && removedWhy[e.reason] ? <>: {removedWhy[e.reason]}</> : ""}{e.reason === "BRANCH_PROTECTIONS" && e.detail && <span class="ev-why">{e.detail}</span>}</>}
-      {" "}<span class="muted"><Time at={ms(e.created_at)} /></span>{ev === "head_ref_deleted" && <>. Its commits are kept here.</>}{ev === "comment_deleted" && history !== undefined && <>. <a href={history}>Restore it from its history</a></>}
+      {" "}<span class="muted"><Time at={ms(e.created_at)} /></span>{ev === "head_ref_deleted" && <>. Its commits are kept here.</>}{ev === "comment_deleted" && history !== undefined && <>. <a href={history}>Restore it from its history</a></>}{ev === "renamed" && history !== undefined && <>. <a href={history}>Title history</a></>}
+      <slot />
     </p>
   </li>
 )}

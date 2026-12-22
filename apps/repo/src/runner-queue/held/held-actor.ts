@@ -8,13 +8,15 @@
 // sent again. A failed send queues the next try at backoff; the Account takes a repeat as no change.
 //
 // Interleaving
+// - await sendMachine: a hold that changes meanwhile queues a sweep of its own, whose word is newer.
 // - await sendHelds: requests run meanwhile and may change a reason; told() marks only the rows still
 //   as they were sent, and queues the next page if any is left.
-import type * as Inbound from "@githost/lib/inbound";
+import * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as HeldOps from "./held-ops.ts";
 import * as HeldSql from "./held-sql.ts";
 
@@ -65,6 +67,36 @@ function moveOf(
   };
 }
 
+/**
+ * A codespace's person's Account is told whom their Stop holds there, for its row in their list: all of it
+ * each time, the newest standing. Queued again if it can't be sent.
+ */
+async function tellPerson(context: Ctx.Context): Promise<void> {
+  const { ownerId, runnerId, kind } = context.entity;
+  if (kind !== "codespace") return;
+  const held = JobsSql.selectHeldStarts(context.sql);
+  const now = Date.now();
+  try {
+    await context.ports.sendMachine({
+      kind: "runner/codespace-held",
+      ownerId,
+      runner: runnerId,
+      held: {
+        count: held.length,
+        names: held.slice(0, Inbound.HELD_NAMES).map((h) => h.login),
+      },
+      at: now,
+    });
+  } catch (error) {
+    console.error("runner " + runnerId + ": telling whom it holds", error);
+    QueueSql.ensure<HeldSweepMessage>(
+      context.sql,
+      { type: "held/sweep" },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now + RETRY_MS },
+    );
+  }
+}
+
 async function receiveHeldMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
   message: HeldMessage,
@@ -74,6 +106,7 @@ async function receiveHeldMessage(
     context.storage.transactionSync(() => {
       HeldOps.sweep(context, Date.now());
     });
+    await tellPerson(context);
     return;
   }
   const page = HeldSql.selectUntold(context.sql, SEND_BATCH);
@@ -104,7 +137,8 @@ const heldPolicies: Queue.Policies<HeldMessage> = {
   "held/sweep": {
     kind: "must-not-be-lost",
     why: "A runner whose hold changed and never swept tells its waiting starts' agents nothing, or never clears them.",
-    cost: 0,
+    // A codespace's person, whom their Stop holds there.
+    cost: 1,
     // Every open job read (MAX_OPEN_JOBS, 1,000) and each held or released: a held row read and up to
     // two written for each, 2,000 read and 2,000 written, and a fifth more.
     rows: { read: 2400, written: 2400 },

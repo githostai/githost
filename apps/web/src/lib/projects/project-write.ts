@@ -53,6 +53,7 @@ import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { viewHref } from "./view-href";
 import {
+  dayName,
   itemTitle,
   keyName,
   keyOfValue,
@@ -75,6 +76,7 @@ import {
   type PasteForm,
   type SetForm,
   type ViewForm,
+  type Yours,
 } from "./moves";
 import type {
   ViewCreate,
@@ -147,7 +149,7 @@ function assignedSaid(c: ChangedItem): string {
 const fieldsOf = (fields: readonly FieldVal[]): ReadonlyMap<number, FieldVal> =>
   new Map(fields.map((f) => [f.fieldId, f]));
 
-/** "Status to Done, Priority to High" (`to`), or "Status is Done, Priority is High" (`is`): the values an item holds now. */
+/** "Status to Done, Priority to High" (`to`), or "Status is now Done, Notes now says “…”" (`is`): the values an item holds now. */
 function holds(
   item: ItemVal,
   fields: ReadonlyMap<number, FieldVal>,
@@ -157,7 +159,14 @@ function holds(
   return ids
     .map((fieldId) => {
       const f = fields.get(fieldId);
-      return `${f?.name ?? "a field"} ${verb} ${keyName(f, keyOn(item, fieldId))}`;
+      const key = keyOn(item, fieldId);
+      const name = f?.name ?? "a field";
+      // Somebody's own words stand apart from the sentence they're in.
+      const text = key.startsWith("t:");
+      const value = text ? `“${keyName(f, key)}”` : keyName(f, key);
+      if (verb === "to") return `${name} to ${value}`;
+      if (key === "none") return `${name} is now empty`;
+      return text ? `${name} now says ${value}` : `${name} is now ${value}`;
     })
     .join(", ");
 }
@@ -207,13 +216,14 @@ function conflictOf(
   form: MoveForm | SetForm,
   verb: "moved" | "changed",
   ids: readonly number[],
+  yours?: Yours,
 ): Outcome {
   const fields = fieldsOf(now.fields);
   const shown = ids.filter((id) => fields.has(id));
   const is =
     shown.length === 0
       ? "The view shows it as it is now."
-      : `Its ${holds(now.item, fields, shown, "is")} now.`;
+      : `${holds(now.item, fields, shown, "is")}.`;
   const title = `“${itemTitle(now.item)}”`;
   return {
     kind: form.again ? "stood" : "conflict",
@@ -222,7 +232,39 @@ function conflictOf(
       ? `${title} was changed by your first try, or by someone else. ${is}`
       : `${title} wasn't ${verb}. ${is}`,
     undo: undefined,
+    ...(yours === undefined || form.again ? {} : { yours }),
   };
+}
+
+/** What a set would have saved, and what each of its fields holds now; undefined for one that only clears. */
+function yoursOf(
+  now: ItemVal,
+  form: SetForm,
+  byId: ReadonlyMap<number, FieldVal>,
+): Yours | undefined {
+  if (form.values.every((x) => x.raw === null)) return undefined;
+  const several = form.values.length > 1;
+  const sets = form.values.map((x) => {
+    const v = now.values.find((y) => y.fieldId === x.fieldId);
+    return {
+      fieldId: x.fieldId,
+      raw: x.raw ?? "",
+      was: v === undefined ? "" : rawOfItem(v),
+    };
+  });
+  const said = form.values.map((x) => {
+    const f = byId.get(x.fieldId);
+    const value =
+      x.raw === null
+        ? "nothing"
+        : f?.dataType === "DATE"
+          ? dayName(x.raw)
+          : f?.dataType === "TEXT" || f?.dataType === "NUMBER"
+            ? x.raw
+            : keyName(f, x.raw);
+    return several ? `${f?.name ?? "a field"} ${value}` : value;
+  });
+  return { said: said.join(", "), sets };
 }
 
 async function move(
@@ -387,16 +429,30 @@ async function set(
       return refused(`The item wasn't changed: ${value.bad}.`);
     sets.push({ fieldId: x.fieldId, value });
   }
+  // Only a change to what it sets is in its way: to the fields it names, where it says what they held.
+  const held: ValueSet[] = form.was.map((x) => ({
+    fieldId: x.fieldId,
+    value: x.raw === null ? null : { raw: x.raw },
+  }));
   const w = await onProject(s, "project item set", (a) =>
     ProjectsClient.patchItem(
       a,
       projectId,
       form.item,
-      patchOf(sets, null, form.expect),
+      held.length > 0
+        ? patchOf(sets, null, undefined, { holds: held })
+        : patchOf(sets, null, form.expect),
     ),
   );
   const ids = form.values.map((x) => x.fieldId);
-  if ("conflict" in w) return conflictOf(w.conflict, form, "changed", ids);
+  if ("conflict" in w)
+    return conflictOf(
+      w.conflict,
+      form,
+      "changed",
+      ids,
+      yoursOf(w.conflict.item, form, byId),
+    );
   const now = w.changed;
   const cleared = form.values.every((x) => x.raw === null);
   const names = ids.map((id) => byId.get(id)?.name ?? "a field").join(" and ");

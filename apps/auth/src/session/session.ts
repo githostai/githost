@@ -13,11 +13,12 @@ import type { ModelChoice, RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Account from "../account/account.ts";
+import type * as InCodespaces from "../place/in-codespaces.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
-import { causeOfText, cutTo, MAX_DETAIL, type Place } from "./ending.ts";
+import { cutTo, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -269,12 +270,6 @@ interface SessionView {
    * as another, and another model may answer. Null until its runner has said.
    */
   readonly ran: RanOn | null;
-  /**
-   * What it can't get past by itself, while that lasts: its last turn failed for good (`turn`), its
-   * runner refused to wake it (`wake-refused`), or it never got going (`start`), with the runner's own
-   * words and when. Null otherwise.
-   */
-  readonly failed: SessionFailed | null;
   readonly goalSetAt: number;
   readonly goalSetBy: number;
   readonly goalVersion: number;
@@ -303,31 +298,9 @@ interface SessionView {
   readonly place: Place | null;
 }
 
-/** Why a session can't go on by itself, in the word its page and REST say. */
-type SessionFailedWhy = "turn" | "wake-refused" | "start";
-
-interface SessionFailed {
-  readonly why: SessionFailedWhy;
-  /** The runner's own words, at most MAX_DETAIL characters; null when none. */
-  readonly detail: string | null;
-  readonly at: number;
-}
-
 /** The runner's own words, cut to MAX_DETAIL; null when there are none. */
 const wordsOf = (text: string): string | null =>
   text === "" ? null : cutTo(text, MAX_DETAIL);
-
-/**
- * A refused wake's why (RunnerQueue's "failed: …") as its supervisors read it: its last turn, which
- * githostd says as "its last turn failed: …", or its runner's refusal.
- */
-function refusalOf(why: string): Omit<SessionFailed, "at"> {
-  const text = why.replace(/^failed: /, "");
-  const turn = /^its last turn failed: ?/;
-  return turn.test(text)
-    ? { why: "turn", detail: wordsOf(text.replace(turn, "")) }
-    : { why: "wake-refused", detail: wordsOf(text) };
-}
 
 /**
  * Whether a live session is asleep only for want of budget: its last turn, or a wake, was refused
@@ -335,27 +308,29 @@ function refusalOf(why: string): Omit<SessionFailed, "at"> {
  * starting it again once funded, wakes it where it stopped (githost#126).
  */
 function waitsOnBudget(
-  session: Pick<SessionView, "state" | "wakeRefused">,
+  session: Pick<SessionVal, "state" | "wakeRefused" | "stopCause">,
 ): boolean {
   return (
     session.state === "asleep" &&
     session.wakeRefused !== null &&
-    /budget is spent/i.test(session.wakeRefused)
+    session.stopCause === "budget"
   );
 }
 
 /**
- * Whether a live session is asleep only for want of a Claude secret it can use: githost's own door
- * refused its turn (githostd's cause.rs, NoKey), or a message's wake since. Starting it again once there's one wakes it where it
- * stopped, as a message does.
+ * Whether a live session is asleep only for what it calls Claude with: there's no secret it can use (githost's
+ * own door refused its turn: githostd's cause.rs, NoKey), Claude refused its key as its container started, or
+ * Claude turned away the sign-in it had (Credential); or a message's wake since. Starting it again once that's put right wakes it where it stopped, as a message does.
  */
 function waitsOnKey(
-  session: Pick<SessionView, "state" | "wakeRefused">,
+  session: Pick<SessionVal, "state" | "wakeRefused" | "stopCause">,
 ): boolean {
   return (
     session.state === "asleep" &&
     session.wakeRefused !== null &&
-    causeOfText(session.wakeRefused) === "no-key"
+    (session.stopCause === "no-key" ||
+      session.stopCause === "key-refused" ||
+      session.stopCause === "credential")
   );
 }
 
@@ -365,34 +340,13 @@ function waitsOnKey(
  * so does a start by whoever may start it (githost#240).
  */
 function keptCrashing(
-  session: Pick<SessionView, "state" | "wakeRefused">,
+  session: Pick<SessionVal, "state" | "wakeRefused" | "stopCause">,
 ): boolean {
   return (
     session.state === "asleep" &&
     session.wakeRefused !== null &&
-    causeOfText(session.wakeRefused) === "harness-failed"
+    session.stopCause === "harness-failed"
   );
-}
-
-/** What a session can't get past by itself, while that lasts (SessionView.failed). */
-function failedOf(
-  session: Pick<
-    SessionView,
-    "state" | "wakeRefused" | "since" | "endedWhy" | "endedAt"
-  >,
-): SessionFailed | null {
-  if (session.state === "asleep" && session.wakeRefused !== null)
-    return { ...refusalOf(session.wakeRefused), at: session.since };
-  if (
-    session.state === "ended" &&
-    session.endedWhy?.startsWith("failed: ") === true
-  )
-    return {
-      why: "start",
-      detail: wordsOf(session.endedWhy.slice("failed: ".length)),
-      at: session.endedAt ?? session.since,
-    };
-  return null;
 }
 
 /** What lists show of an agent's session. */
@@ -504,6 +458,13 @@ type SessionPending = "guide" | "runner";
 type SessionShort = "offline" | "full";
 
 /**
+ * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
+ * to finish, a sign-in to Claude, or its person: to let agents work there again, or, where they stopped the
+ * codespace, to let this one go on.
+ */
+type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
+
+/**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
  * was offline or full, or was removed with none left, and nobody chose where it runs (githost#237).
  */
@@ -517,8 +478,8 @@ type SessionOverflow = SessionShort | "removed";
 interface SessionStarted extends SessionView {
   readonly pending: readonly SessionPending[];
   readonly again: boolean;
-  /** Why it isn't running yet: the computer it's on is offline or full, and has it when it isn't. */
-  readonly waits?: SessionShort;
+  /** Why it isn't running yet: what it waits for where it went, which has it then. */
+  readonly waits?: SessionStartWaits;
   /** The place it went, to whoever started it just now; absent for a start asked again. */
   readonly on?: SessionOn;
 }
@@ -569,6 +530,10 @@ interface SessionReach {
     readonly goal: SessionGoal | null;
     readonly machine: boolean;
   } | null;
+  /** Someone stopped it: it stays so until it's started again. False where it simply isn't running. */
+  readonly halted: boolean;
+  /** What its start or its wake waits on its person for; null: nothing, or the viewer may not read its sessions. */
+  readonly held: SessionListHeld | null;
   /** Its budget is spent: nothing reaches it until it's funded. */
   readonly exhausted: boolean;
   /** The viewer is its person owner or in its chain: they may start and fund it. */
@@ -681,7 +646,22 @@ interface SessionListHeld {
   readonly since: number;
 }
 
+/** A session asleep because its computer went offline (githost#237), as a list of its sessions says it. */
+interface SessionLost {
+  /** The computer, by name. */
+  readonly computer: string;
+  /** When githost found it offline, in ms. */
+  readonly since: number;
+  /**
+   * Something woke the agent, and it starts somewhere else then, in ms, if it may and the computer isn't back;
+   * null: nothing has, so it only waits for the computer.
+   */
+  readonly movesAt: number | null;
+}
+
 interface SessionList {
+  /** Its live session waits for a computer that's offline; null when it doesn't. */
+  readonly lost: SessionLost | null;
   readonly sessions: readonly SessionDetail[];
   /** The model and effort chosen for it, which its next session starts on; null where nobody chose. */
   readonly chosen: ModelChoice;
@@ -1019,23 +999,30 @@ interface TranscriptCheckBody {
 
 /**
  * Why a part isn't taken. `not-chosen`: the agent's own session on a person's machine, whose person
- * hasn't said its transcripts go to githost (requirements §7); it stays on the machine.
+ * hasn't said its transcripts go to githost (requirements §7); it stays on the machine. `changed`: it
+ * names another yes than the one that stands, or none (githost/githost#657).
  */
 type TranscriptRefusal =
   | "closed"
   | "too-big"
   | "no-session"
   | "not-chosen"
+  | "changed"
   /** A person deleted it for good: nothing more of it is taken. */
   | "deleted";
 
 /**
  * PUT's answer: go ahead, or the bytes already held. Going ahead with the agent's own session on a
  * person's machine, `earlier` says whether what was said there before the person's yes may go too
- * (githost/githost#479); a runner's sends all of it, and has none.
+ * (githost/githost#479), and `yes` which yes it is, for the parts to name; a runner's sends all of it,
+ * and has neither.
  */
 type TranscriptCheck =
-  | { readonly ok: true; readonly earlier?: boolean | undefined }
+  | {
+      readonly ok: true;
+      readonly earlier?: boolean | undefined;
+      readonly yes?: string | undefined;
+    }
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 
@@ -1095,7 +1082,7 @@ interface TranscriptPage {
 
 /**
  * Where a session's whole transcript stands (GET /transcripts/:session/whole, program#390): ready to
- * read (its bytes from `from` to `to`; `objectKey` null when it has none), or being assembled, `done`
+ * read (its bytes from `from` to `to`, of a transcript that ends at `now`; `objectKey` null when it has none), or being assembled, `done`
  * of `of` bytes so far, or failed.
  */
 type TranscriptWholeState =
@@ -1104,6 +1091,7 @@ type TranscriptWholeState =
       readonly objectKey: string | null;
       readonly from: number;
       readonly to: number;
+      readonly now: number;
       readonly final: boolean;
     }
   | {
@@ -1465,7 +1453,6 @@ function fromSessionRow(row: SessionRow): SessionVal {
     place:
       row.place === "codespace" || row.place === "computer" ? row.place : null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
-    failed: failedOf({ ...row, state: row.state }),
   };
 }
 
@@ -1525,7 +1512,6 @@ function viewOfSession(session: SessionVal): SessionView {
     modelFrom: session.modelFrom,
     effortFrom: session.effortFrom,
     ran: session.ran,
-    failed: session.failed,
     goalSetAt: session.goalSetAt,
     goalSetBy: session.goalSetBy,
     goalVersion: session.goalVersion,
@@ -1556,13 +1542,17 @@ const COMPACT_STATES: readonly SessionCompact["state"][] = [
 const isCompactState = (value: unknown): value is SessionCompact["state"] =>
   COMPACT_STATES.some((s) => s === value);
 
-/** Why a start is held on its person: githost-runner, a sign-in, or their computer offline. */
-type MachineAskReason = "runner" | "sign-in" | "offline";
+/**
+ * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline, or that they
+ * stopped their codespace and haven't let it go on.
+ */
+type MachineAskReason = "runner" | "sign-in" | "offline" | "stopped";
 
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
   "offline",
+  "stopped",
 ];
 
 /** The longest machine name or display name an ask keeps, as the listing takes it. */
@@ -1570,8 +1560,8 @@ const MAX_MACHINE_NAME = 200;
 
 /**
  * A start held on its person, as its codespace's or computer's queue says (githost/program#474): it waits
- * on them, on their machine, for `reason`. It stands for the agent's ask while its live session is starting,
- * since a session that can't start can't ask anything itself.
+ * on them, on their machine, for `reason`. It stands for the agent's ask while its live session is starting
+ * or asleep, since a session that can't run can't ask anything itself.
  */
 interface SessionMachineAsk {
   /** The person, by account id. */
@@ -1647,6 +1637,8 @@ type SessionStateRow = {
   readonly toldComputer: string | null;
   /** Why a message would wait, as its Inbox was last told (githost#200): a cause, or null. */
   readonly toldWaits: string | null;
+  /** The down Remote Control link its person was told of (JSON), until they hear it's over. */
+  readonly linkTold: string | null;
 };
 
 /**
@@ -1718,6 +1710,12 @@ function mayBrowse(
 const UNHEARD_TOLD_MS = 10 * 60_000;
 
 /**
+ * How long a running session's Remote Control link stays down before its person hears: a guess, past
+ * the minute or so between its runner's looks, so a link that comes back by itself says nothing.
+ */
+const LINK_TOLD_MS = 5 * 60_000;
+
+/**
  * How long a session has from coming up until nothing taking its messages counts against it: its plugin
  * is still starting, and a mark in that time offers a restart to someone who only has to wait. As long as
  * a page gives an agent to answer (apps/web agent-state.ts REACH.worstMs).
@@ -1785,6 +1783,7 @@ export type {
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
+  SessionStartWaits as StartWaits,
   SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,
@@ -1796,6 +1795,7 @@ export type {
   SessionUndoBody as UndoBody,
   SessionReach as Reach,
   SessionList as List,
+  SessionLost as Lost,
   SessionById as ById,
   SessionDetail as Detail,
   SessionRenewedBy as RenewedBy,
@@ -1851,18 +1851,8 @@ export type {
   SessionMachineAsk as MachineAsk,
   SessionMachineAskBody as MachineAskBody,
   MachineAskReason,
-  SessionFailed as Failed,
-  SessionFailedWhy as FailedWhy,
 };
-export {
-  failedOf,
-  keptCrashing,
-  machineAskOf,
-  refusalOf,
-  waitsOnBudget,
-  waitsOnKey,
-  wordsOf,
-};
+export { keptCrashing, machineAskOf, waitsOnBudget, waitsOnKey, wordsOf };
 export { MACHINE_ASK_REASONS, MAX_MACHINE_NAME };
 export {
   MAX_REST_ON,
@@ -1884,6 +1874,7 @@ export {
   listedRetryMs,
   COMING_UP_MS,
   UNHEARD_TOLD_MS,
+  LINK_TOLD_MS,
   RESTING_TOLD_MS,
   readGoal,
   viewOfSession as viewOf,

@@ -18,6 +18,7 @@
  */
 import Time from "../Time.astro";
 import type { AgentProfile } from "../../lib/account/profile";
+import type { GoalActed } from "../../lib/account/goal-row";
 import { issuePath, profilePath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
 import { readmeHtml } from "@githost/lib/project-markdown";
@@ -32,8 +33,14 @@ interface Props {
   links: RefsNow;
   /** How the agent goes by in sentences. */
   short: string;
+  /** What came of a post on this goal just now: the line that says it takes the focus. */
+  acted: GoalActed | null;
 }
-const { goal, call, viewer, links, short } = Astro.props;
+const { goal, call, viewer, links, short, acted } = Astro.props;
+// An answer shows on the line that says who called it; a goal set now, on the goal itself.
+const sent = acted?.called === "sent";
+const setNow = sent && acted.verdict === undefined ? { "data-focus-on-load": "" } : {};
+const calledNow = sent && acted.verdict !== undefined ? { tabindex: "-1", "data-focus-on-load": "" } : {};
 /** A call's reason, as one line under the goal: its first line, cut. */
 const LEAD = 200;
 const lead = (reason: string): string => {
@@ -87,8 +94,8 @@ const stands = standsAfter(sentence);
           {issueHref !== null && <p class="goal-meta"><a href={issueHref}>{issueText}</a></p>}
         </div>
       </details>)
-) : plain ? <p class="goal-line goal-plain"><span class="goal-label">{asked}</span> <span>{sentence}<span class="goal-says">{stands}</span></span></p> : <details class="goal-line">
-  <summary>
+) : plain ? <p class="goal-line goal-plain" tabindex={sent ? "-1" : undefined} {...setNow}><span class="goal-label">{asked}</span> <span>{sentence}<span class="goal-says">{stands}</span></span></p> : <details class="goal-line">
+  <summary {...setNow}>
     <span class="goal-label">{asked}</span>
     <span class="goal-text"><span class="goal-sentence">{cut ?? sentence}</span><span class="goal-says">{standsAfter(cut ?? sentence)}</span></span>
   </summary>
@@ -102,7 +109,7 @@ const stands = standsAfter(sentence);
   </div>
 </details>}
 {of !== null && call !== null && (
-  <p class="goal-line goal-call">{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
+  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
 )}
 <style>
   .goal-line { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }

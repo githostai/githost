@@ -19,14 +19,16 @@ import { issuePath, sessionPath, sessionsPath } from "../../lib/format";
 import type { StreamEntry, StreamStatus } from "../../lib/account/profile";
 import { REACH, notHeard, type AgentState } from "../../lib/account/agent-state";
 import type { SaidTo } from "../../lib/said-to";
-import { closedThere, type AgentSession } from "../../lib/sessions";
+import { closedThere, linkDown, type AgentSession } from "../../lib/sessions";
 import Button from "../Button.astro";
 import IdentityMark from "../IdentityMark.astro";
 import StateLabel from "../StateLabel.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
+import Via from "../Via.astro";
 import WithLinks from "../statuses/WithLinks.astro";
 import type { RefsNow } from "../../lib/status-refs";
+import { filled } from "../../lib/slots";
 
 interface Props {
   /** Its newest status the viewer may read; null where it hasn't said one. */
@@ -59,7 +61,9 @@ const gone = shown.label === "Retired" || shown.label === "Revoked";
 // Remote Control: the link only reaches whoever the session reads it to (its person); others see
 // that it's on. Only while its session is up: a link that goes nowhere is never shown (githost#145).
 const up = live !== undefined && live.state !== "asleep" && live.state !== "ended";
-const remote = !gone && up && live.remoteControl ? live.remoteControlUrl : undefined;
+// Down while its session runs, the link goes nowhere either: said in its place, to whoever can restart it.
+const down = !gone && live !== undefined ? linkDown(live) : null;
+const remote = !gone && up && live.remoteControl && down === null ? live.remoteControlUrl : undefined;
 const rcDown = live !== undefined && live.remoteControl && !up;
 // What was said to it, messages and the viewer's comments alike, newest first; a comment says where.
 const lines = [
@@ -67,7 +71,8 @@ const lines = [
   ...comments.map((x) => ({ from: viewer, via: null, at: x.at, words: x.words, heard: x.heard, on: { name: `${x.repo}#${x.issue}`, href: `${issuePath(x.repo, x.issue)}#issuecomment-${x.commentId}` } })),
 ].sort((a, b) => b.at - a.at);
 // A line it hasn't taken yet, newest, with nothing said since: received at once; past REACH's
-// typical time, on its way; past its worst, githost couldn't bring it back (githost#145). A stopped
+// typical time, on its way; past its worst, githost couldn't bring it back (githost#145), or it's been
+// running all along and isn't taking what's sent to it, which only a restart mends (githost#280). A stopped
 // or unfunded one reads it when that's put right, said as that.
 const now = Date.now();
 const pending = lines.find((n) => n.heard === null && (status === null || status.at < n.at));
@@ -78,6 +83,8 @@ const closed = closedThere(live);
 // Only between turns is githost bringing it back: working, it's acting already.
 const reaching = pending !== undefined && !stopped && !unfunded && !waits && !closed && (shown.state === "done" || shown.state === "asking" || shown.state === "failed" || (shown.state === "starting" && shown.waiting !== true));
 const late = reaching && now - pending.at >= REACH.worstMs;
+const awake = live?.state === "running";
+const renew = `${sessionsPath(login, { confirm: "renew" })}#renew`;
 const pendingWords = (at: number): string => (now - at < REACH.typicalMs ? "Received" : "Received · on its way");
 // What went wrong is fixed from here, in one step: a failed or stopped one started again, an
 // exhausted one funded. The Sessions tab has the forms.
@@ -91,7 +98,9 @@ const next =
 // Not going on (stopped, out of budget, failed): its status is what it said last, not what it's on now.
 const last = (!shown.live || unfunded) && status !== null;
 // What sits under it, if anything: a retired agent has no box, and a rule over nothing is noise.
-const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).trim() : "";
+const box = await filled(Astro.slots);
+// The page's own reason, in place of the session's.
+const whyOwn = await filled(Astro.slots, "why");
 // A retired or revoked agent will never be on anything again: what it said last, in the past, or no
 // card at all where it said nothing and nothing was said to it.
 const silent = gone && status === null && lines.length === 0 && box === "";
@@ -114,13 +123,13 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   ) : (
     <p class="on-none">{short} {gone ? "never said what it was on" : "hasn't said what it's on yet"}.</p>
   )}
-  {Astro.slots.has("why") ? <p class="on-why"><slot name="why" /></p> : shown.why !== null && (showState || !(unfunded || shown.limited === true)) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
+  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && (showState || !(unfunded || shown.limited === true)) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It goes on by itself where it left off, <Time at={shown.until} />.</>}</p>}
   {lines.length > 0 && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
       {lines.map((n) => (
         <li class="on-note">
           <IdentityMark name={n.from} kind={n.from.includes("/") ? "Bot" : "User"} size={20} />
-          <p><strong>{n.from === viewer ? "You" : n.from}</strong>{n.via !== null && <> <span class="on-via" title={`named by ${n.from}'s token`}>via {n.via}</span></>}, <Time at={n.at} />{n.on !== null && <>, on <a href={n.on.href}>{n.on.name}</a></>}{n.words !== "" && <>: {n.words}</>} {n === pending ? (
+          <p><strong>{n.from === viewer ? "You" : n.from}</strong>{n.via !== null && <> <Via name={n.via} of={n.from === viewer ? undefined : n.from} /></>}, <Time at={n.at} />{n.on !== null && <>, on <a href={n.on.href}>{n.on.name}</a></>}{n.words !== "" && <>: {n.words}</>} {n === pending ? (
             stopped ? <span class="on-heard">It reads this when it's started again.</span>
             : unfunded ? <span class="on-heard">It reads this once it's funded.</span>
             : waits ? <span class="on-heard">{shown.limited === true ? "It reads this when it carries on." : "It reads this once its Claude usage is back."}</span>
@@ -134,8 +143,10 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   )}
   {/* Past the worst case, githost's own failure, in its words, with the one act that brings it back. */}
   {reaching && <div class="on-failed" data-failed hidden={!late}>
-    <p class="on-why"><strong>githost couldn't bring {short} back.</strong> What you wrote is kept, and it reads it once it's back.</p>
-    {canAct && live !== undefined && (
+    {awake ? <p class="on-why"><strong>{short} is running, but it isn't taking what's sent to it.</strong> What you wrote is kept, and it reads it once it does.</p>
+    : <p class="on-why"><strong>githost couldn't bring {short} back.</strong> What you wrote is kept, and it reads it once it's back.</p>}
+    {canAct && awake && <Button size="sm" href={renew}>Restart…</Button>}
+    {canAct && !awake && live !== undefined && (
       <form method="post" action={sessionsPath(login)} data-live-key="wake">
         <input type="hidden" name="session" value={live.id} />
         <Button size="sm" type="submit" name="action" value="wake">Wake</Button>
@@ -149,6 +160,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
       {remote !== undefined && (remote !== null ? <a class="btn btn-sm" href={remote} target="_blank" rel="noopener noreferrer">Talk live</a> : <span class="on-remote">Remote Control is on, in its person's Claude app.</span>)}
     </p>
   )}
+  {down !== null && canAct && <p class="on-remote">{down.why}, since <Time at={down.since} />. {down.signIn ? <>Write to {short} here until it is.</> : <>Write to {short} here, or <a href={renew}>restart it</a>.</>}</p>}
   {rcDown && <p class="on-remote">Write to {short} here: its Claude app link comes back when it does.</p>}
   {box !== "" && <div class="on-box" data-live-keep="write" set:html={box} />}
 </section>}
@@ -202,5 +214,4 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   .on-failed form { margin: 0; }
   .on-why { margin: 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-default); }
   /* The program a person wrote through (githost#112): a quiet note after them. */
-  .on-via { color: var(--fg-muted); }
 </style>

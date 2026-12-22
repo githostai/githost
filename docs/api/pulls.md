@@ -239,7 +239,7 @@ the source: `pull_requests` for a pull request, `issues` for an issue. A referen
 nobody, as on GitHub: name someone to have them look. Code spans and fenced blocks don't count.
 References to another repository's issues are recorded there only when this repository is public, a
 moment after the write, and have no `actor`. The API leaves `source` out of those; the issue's page
-shows it to whoever can read the repository it's in.
+shows it, with the title it has now, to whoever can read the repository it's in, until it's deleted.
 
 **Closing.** In a commit message, "close", "closes", "closed", "fix", "fixes", "fixed",
 "resolve", "resolves" or "resolved", followed by `#n` (optionally after a colon), closes issue

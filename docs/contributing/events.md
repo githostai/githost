@@ -22,6 +22,8 @@ Read this before you add an event, a notification, a watch or anything else that
 
 **Anything that moves a branch goes through `recordPushed`** (`apps/repo/src/refs/refs-ops.ts`). That's what starts workflows and sends webhooks, so a merge, the merge queue, a fork's sync and a deleted branch all call it.
 
+**An organization's webhooks hear its repositories through this same stream** (`apps/repo/src/tenant/org-hooks/`). A repository doesn't know whether its owner has webhooks, so it always sends its owner's Tenant the event's names and number (`repo/hooks`), and the Tenant drops what no webhook takes. That's why a webhook hears a repository made after it, with no list to keep in step. The body never travels with it: the delivery asks the repository, which answers only for an organization that owned it when the event happened and still does. The Tenant then signs and logs it.
+
 ## An event keeps no one's words
 
 An event names what it's about, and never holds a copy of what someone wrote. A copy would outlive the text: a secret pasted into a comment and then deleted would still be readable in the log. A reader that needs the words gets them from rows that follow the text (`apps/repo/src/events/words.ts`), and an edit or a deletion changes those rows. That goes for titles too: a rename's event names the timeline row that keeps the old title, and an event about another issue gives its number. One thing stays in an event, because it can't be taken back where it's shown either: the message a review is dismissed with.

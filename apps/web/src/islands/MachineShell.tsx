@@ -4,7 +4,13 @@
 // pressed: joining draws its whole screen. islands/TerminalView.tsx is the terminal itself.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ICONS, type IconName } from "../components/icons";
-import { isOwn, machineUrl, placeOf, type Whose } from "../lib/machine-view";
+import {
+  isOwn,
+  machineUrl,
+  placeOf,
+  RUNNER_TITLE,
+  type Whose,
+} from "../lib/machine-view";
 import TerminalView, { type TerminalHere } from "./TerminalView.tsx";
 
 interface Props {
@@ -162,7 +168,7 @@ export default function MachineShell({
                 else setOnRun(false);
               }}
             >
-              Terminal {i + 1}
+              {t.title === RUNNER_TITLE ? RUNNER_TITLE : `Terminal ${i + 1}`}
             </button>
           ))}
         </div>
@@ -205,7 +211,7 @@ export default function MachineShell({
         hidden={onRun && run !== undefined}
       >
         {inSession
-          ? `This is ${short} at work. What you type is its next turn, and closing this leaves it running.`
+          ? `This is ${short}'s own session. What you type is its next message, and closing this doesn't stop it.`
           : isOwn(whose)
             ? "Commands here run in your codespace. They go on when you close this page."
             : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}

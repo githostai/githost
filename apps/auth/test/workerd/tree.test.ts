@@ -1852,12 +1852,7 @@ describe("an organization's agent's rate caps", () => {
     // The stranger who made it is a member now, no longer an owner.
     await setMembers("org", ["person"], ["stranger"]);
     const caps = {
-      caps: {
-        core: 1000,
-        graphql: null,
-        writesPerMinute: null,
-        writesPerHour: null,
-      },
+      caps: { core: 1000 },
     };
     expect(
       (await call(agentStub(id), "stranger", "PUT", "/rate", caps)).status,

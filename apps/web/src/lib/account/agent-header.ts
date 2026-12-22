@@ -7,10 +7,11 @@ import type * as Session from "@githost/auth/session";
 import type { AgentSession, Budget, Runner } from "../sessions";
 import {
   didntStartWords,
+  heldOnWords,
   heldWords,
   neverTaken,
   type HeldWords,
-} from "../where.ts";
+} from "@githost/lib/held-words";
 import {
   agentState,
   offOf,
@@ -92,6 +93,32 @@ export interface AgentHead {
   readonly goalAt: string | null;
   /** When the state stops being so by itself (Waking, Starting), so an open page reads itself again; null for never. */
   readonly until: number | null;
+}
+
+/**
+ * Who makes a restored agent's token when whoever restored it doesn't: an owner of its organization, or
+ * its person, and nobody while its person's account is revoked.
+ */
+export function tokenMaker(
+  head: Pick<AgentHead, "org" | "person" | "personRevoked">,
+): string {
+  if (head.org !== null) return `An owner of ${head.org} can make it one.`;
+  if (head.person === null) return "Its person can make it one.";
+  return head.personRevoked
+    ? `Nobody can make it one while ${head.person}'s account is revoked.`
+    : `${head.person} can make it one.`;
+}
+
+/** What restoring it gives whoever is asked to confirm it: its new token, or none. */
+export function restoreGives(
+  head: Pick<AgentHead, "org" | "person" | "personRevoked" | "viewer">,
+): string {
+  const shown = "It gets a new token, shown once";
+  if (head.org !== null)
+    return `${shown}, if you own ${head.org}. If you restore it as a site administrator, it comes back without one. ${tokenMaker(head)}`;
+  return head.viewer === head.person
+    ? `${shown}.`
+    : `It comes back without a token. ${tokenMaker(head)}`;
 }
 
 /** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
@@ -301,8 +328,11 @@ export function waitsFor(
       ? `${h.short} reads this when it's started again.`
       : `${h.short} reads this once it starts.`;
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
+  // Out of budget and out of Claude usage look alike; only one of them waits for money (githost#470).
   if (h.state.state === "exhausted")
-    return `${h.short} reads it once it's funded.`;
+    return h.state.next === "wait"
+      ? `${h.short} reads it once its Claude usage is back.`
+      : `${h.short} reads it once it's funded.`;
   if (h.state.unheard !== undefined)
     return `${h.short} isn't getting messages now, so it waits.`;
   if (!h.stateKnown || h.state.why !== null) return null;
@@ -441,26 +471,14 @@ export function askedOf(
 ): HeldShown | null {
   if (live === undefined || held === null) return null;
   const machine = held.person === viewerId ? held.machine : null;
-  if (machine === null)
-    return {
-      words: {
-        head: "Waiting",
-        line: `Waiting for ${person ?? "its person"} before it can start. It starts by itself then.`,
-      },
-      yours: false,
-      didnt: false,
-    };
+  const words = heldOnWords({
+    on: held.on,
+    reason: held.reason,
+    name: machine?.displayName ?? null,
+    person,
+  });
+  if (machine === null) return { words, yours: false, didnt: false };
   const name = machine.displayName;
-  const words =
-    held.on === "computer"
-      ? heldWords({ on: "computer", name, waits: "offline", mine: true })
-      : heldWords({
-          on: "codespace",
-          name,
-          waking: false,
-          standingBy: held.reason !== "runner",
-          signedIn: held.reason !== "sign-in",
-        });
   return {
     words,
     yours: true,

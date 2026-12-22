@@ -131,10 +131,16 @@ function admit(
   return refused;
 }
 
+/** The payer's limits may have changed: what waits at one hears it now. Nearly always nothing does (1 R). */
+function limitsMoved(context: Tenant.Kept, now: number): void {
+  if (MachineTimeSql.selectWaits(context.sql, 1).length > 0)
+    queueLifted(context, now);
+}
+
 /** Bring the payer's limits up to its plan, its login and PLANS; those a change may let go on hear it now. */
 function followPlan(context: Tenant.Kept, now: number): void {
   if (UsageOps.followPlan(context.sql, UsageOps.payerOf(context)))
-    queueLifted(context, now);
+    limitsMoved(context, now);
 }
 
 /** Apply Account's `account/plan`; those it may let go on hear it now. */
@@ -144,7 +150,7 @@ function assignPlan(
   now: number,
 ): void {
   UsageOps.assignPlan(context.sql, UsageOps.payerOf(context), assigned);
-  queueLifted(context, now);
+  limitsMoved(context, now);
 }
 
 async function receiveMachineTimeMessage(

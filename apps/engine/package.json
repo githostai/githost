@@ -8,6 +8,7 @@
     "./admission": "./src/reader-admission.ts",
     "./flights": "./src/flight-bounds.ts",
     "./plan": "./src/plan.ts",
+    "./routes": "./src/routes.ts",
     "./plan-client": "./src/plan-client.ts",
     "./machine-door": "./src/machine-door.ts",
     "./machine-shell": "./src/machine-shell.ts"

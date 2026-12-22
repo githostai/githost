@@ -32,8 +32,7 @@ export interface AgentState {
   readonly next: "restart" | "fund" | "wait" | "none";
   /**
    * It stopped the same way several times in a row while it worked (Claude Code crashing, its machine
-   * stopping), and githost gave up waking it: a person starts it, by a press, never by opening its page,
-   * where each look would set it off again and show Working in place of what happened.
+   * stopping), and githost gave up waking it: a person starts it, by a press.
    */
   readonly keptFailing?: true;
   /** It waits for a place among its owner's agents running at once: its page says how many run (WaitingWhy). */

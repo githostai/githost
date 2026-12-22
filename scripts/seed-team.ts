@@ -1865,7 +1865,12 @@ const makeCrewmate = async (
   budget: number,
   leads: boolean,
 ): Promise<void> => {
-  const made = await call("POST", "/api/v3/user/agents", tok(by), {
+  // mara's own is made in the organization, as TEAM's are.
+  const [path, token] =
+    by === P
+      ? [`/api/v3/orgs/${ORG}/agents`, maraToken]
+      : ["/api/v3/user/agents", tok(by)];
+  const made = await call("POST", path, token, {
     name,
     grant: {
       permissions: {
@@ -2195,11 +2200,14 @@ function coming(): void {
   const issue = (key: string): number => issueNumbers.get(key) ?? 1;
   const three: readonly {
     readonly name: string;
+    readonly by: string;
     readonly m: number;
     readonly act: (t: string) => Promise<void>;
   }[] = [
     {
+      // mara's own, so what it asks her is on Home too, which shows the agents she leads (githost/githost#666).
       name: "ledger-check",
+      by: P,
       m: 70,
       act: (t) =>
         mcp(t, "comment", {
@@ -2211,6 +2219,7 @@ function coming(): void {
     },
     {
       name: "notes-sweep",
+      by: "lead",
       m: 55,
       act: (t) =>
         mcp(t, "send", {
@@ -2220,6 +2229,7 @@ function coming(): void {
     },
     {
       name: "schema-follow",
+      by: "lead",
       m: 40,
       act: (t) =>
         mcp(t, "comment", {
@@ -2236,11 +2246,9 @@ function coming(): void {
     "notes-sweep":
       "Read this week's release notes against what merged: every change is in them.",
   });
-  three.forEach(({ name, m, act }, i) => {
-    at(1086 - i * 2, `make ${name}`, () =>
-      makeCrewmate(name, "lead", 6, false),
-    );
-    const member = mate(name, "lead", "running");
+  three.forEach(({ name, by, m, act }, i) => {
+    at(1086 - i * 2, `make ${name}`, () => makeCrewmate(name, by, 6, false));
+    const member = mate(name, by, "running");
     crewLive.push(member);
     at(1040 - i * 2, `start ${name}`, () => start(member));
     // Agents here usually say what they're on before they write. schema-follow asks without a word
@@ -2279,25 +2287,95 @@ function coming(): void {
 
 if (MORNING) morning();
 
+// ---- What stops agents that nobody stopped (githost/githost#470): the Claude plan two of them run on has no usage
+// left for three hours, so both sleep until it's back, as githostd reports it (crates/githostd/src/cause.rs); and
+// one of mara's was started on her own laptop, which is off.
+const USAGE_BACK_MS = 3 * 3_600_000;
+function held(): void {
+  const usage: readonly (readonly [string, string, string])[] = [
+    [
+      "tide-check",
+      P,
+      "Comparing the tide tables with last year's: three harbors done, two to go.",
+    ],
+    [
+      "buoy-names",
+      "lead",
+      "Giving every buoy one name across the docs. Half the pages are done.",
+    ],
+  ];
+  usage.forEach(([name, by, said], i) => {
+    const member = mate(name, by, "asleep");
+    crewLive.push(member);
+    at(130 - i, `make ${name}`, () => makeCrewmate(name, by, 6, false));
+    at(125 - i, `start ${name}`, () => start(member));
+    at(35 - i, `${name} says what it's on`, async () => {
+      await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+        text: said,
+      });
+    });
+    at(25 - i, `${name} is out of Claude usage`, async () => {
+      await R("POST", `/sessions/${String(sessions.get(name))}/state`, {
+        state: "asleep",
+        status: "waiting",
+        cause: "limit",
+        until: Date.now() + USAGE_BACK_MS,
+      });
+    });
+  });
+  // Her own computer and her own agent: an organization's computer that's off is nobody's to turn on.
+  let hers = "";
+  at(14, "join mara's own laptop and make night-build", async () => {
+    const laptop = await joinComputer(BASE, {
+      session: maraSession,
+      name: "mara-laptop",
+      capacity: 2,
+    });
+    hers = laptop.id;
+    const made = await call("POST", "/api/v3/user/agents", maraToken, {
+      name: "night-build",
+    });
+    who.set("night-build", {
+      login: `${P}/night-build`,
+      token: String(made.token),
+    });
+  });
+  at(13, "start night-build on it, turned off", async () => {
+    await call("POST", `/api/v3/users/${P}/night-build/sessions`, maraToken, {
+      runner: hers,
+    });
+  });
+}
+if (MORNING) held();
+
 // runner-cloud asks mara whether to fund runner-pool and ends its turn on it, as githost's plugin ends one: so the
 // lists and its page say it waits for an answer from her (githost/githost#684). Asked through MCP, as an agent's
 // session asks: `send` with `asks`, then `turn_end` until what it waits on is kept (tests/system/walk-asks.ts).
 /** A tool's answer: its structured content. */
 async function mcpTool(token: string, name: string, args: J): Promise<J> {
-  const r = await fetch(BASE + "/mcp", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  });
+  const ask = (): Promise<Response> =>
+    fetch(BASE + "/mcp", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    });
+  let r = await ask();
+  // Too soon: again when githost says, as `call` does.
+  for (let n = 0; r.status === 429 && n < 5; n++) {
+    await r.body?.cancel();
+    const wait = Math.min(Number(r.headers.get("retry-after") ?? "10"), 60);
+    await new Promise((done) => setTimeout(done, wait * 1000));
+    r = await ask();
+  }
   const t = await r.text();
   if (!r.ok || t.includes('"isError":true') || t.includes('"error":'))
     throw new Error(`${name} -> ${String(r.status)} ${t.slice(0, 300)}`);

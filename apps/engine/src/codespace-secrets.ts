@@ -1,9 +1,9 @@
-// The codespace secrets an agent's container starts with (the wiki's Secrets-variables-and-the-instance):
+// The codespace secrets an agent's container, or a person's own codespace, starts with (the wiki's Secrets-variables-and-the-instance):
 // asked of api's POST /api/runner/secrets as the container's runner (agent-githost.ts callAs: the engine's
 // claim for this container alone), opened here with KEYS_PRIVATE_KEYS, and put in the start's environment.
 //
 // - Each value goes in env under its name, and the name in GITHOST_SECRET_ENV (space-separated, as
-//   GITHOST_PASS_ENV), never in GITHOST_PASS_ENV: githostd gives these to processes only and never writes them
+//   GITHOST_PASS_ENV), or GITHOST_PERSONS_SECRET_ENV in a person's own codespace (ofPerson), never in GITHOST_PASS_ENV: githostd gives these to processes only and never writes them
 //   to a settings file (runner-cloud). Nothing else of a value leaves this module, and no log names one: names only.
 // - A held-back secret (the wiki's How-an-agent-uses-a-key-it-never-sees) comes with no box: its stand-in goes in env, made here as a saved key's is
 //   (agent-keys.ts keysFor), and its hosts go on the key door, which asks secret-use.ts per request. One that
@@ -122,7 +122,7 @@ function entriesOf(answer: unknown): {
 /** The secrets of the start, opened. */
 async function forStart(
   githost: AgentGithost.Githost,
-  of: AgentGithost.Of,
+  of: AgentGithost.MachineOf,
   opens: string | undefined,
 ): Promise<StartSecrets> {
   if (opens === undefined || opens.trim() === "") return NONE;
@@ -193,9 +193,9 @@ async function forStart(
   }
   if (left.length > 0)
     console.log(
-      "codespace-secrets: left out of agent " +
-        String(of.agentId) +
-        "'s start: " +
+      "codespace-secrets: left out of the start of " +
+        JSON.stringify(AgentGithost.saidOf(of)) +
+        ": " +
         left.join(" "),
     );
   const secretNames = Object.keys(env).sort();
@@ -230,5 +230,45 @@ function besides(
   return { ...env, GITHOST_SECRET_ENV: names.join(" ") };
 }
 
+/**
+ * What a person's own codespace starts with: theirs, named in GITHOST_PERSONS_SECRET_ENV and never in
+ * GITHOST_SECRET_ENV, whose secrets githostd gives an agent's session. A githostd from before that name, which a
+ * codespace woken from an older disk can run, gives them to nobody. A stand-in is named there too, since
+ * githostd passes GITHOST_PASS_ENV on to every agent's session. `trust` goes to all.
+ */
+function ofPerson(
+  secrets: StartSecrets,
+  heldBack: AgentKeys.AgentKeys,
+): {
+  readonly env: Readonly<Record<string, string>>;
+  readonly trust: Readonly<Record<string, string>>;
+} {
+  const all = Object.entries(heldBack.env);
+  const standIns = all.filter(([name]) => !(name in AgentKeys.TRUST_ENV));
+  const env: Record<string, string> = {};
+  for (const name of secrets.secretNames) {
+    const value = secrets.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  for (const [name, standIn] of standIns) env[name] = standIn;
+  const names = Object.keys(env).sort();
+  return {
+    env:
+      names.length === 0
+        ? {}
+        : { ...env, GITHOST_PERSONS_SECRET_ENV: names.join(" ") },
+    trust: Object.fromEntries(
+      all.filter(([name]) => name in AgentKeys.TRUST_ENV),
+    ),
+  };
+}
+
 export type { StartSecrets };
-export { NONE, NOT_UNDER_REMOTE_CONTROL, besides, boxContext, forStart };
+export {
+  NONE,
+  NOT_UNDER_REMOTE_CONTROL,
+  ofPerson,
+  besides,
+  boxContext,
+  forStart,
+};

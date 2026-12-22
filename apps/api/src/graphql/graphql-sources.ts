@@ -28,7 +28,10 @@ const S = (name: string, cost: number, calls: string): GraphqlSource => ({
   calls,
 });
 
-/** A Commit's fields that its pull request's list of commits answers (level `commitInfo`). */
+/**
+ * A Commit's fields past its name (level `commitInfo`): a list of commits has them (a pull request's,
+ * or `history`); a commit reached alone reads its own (commitLog).
+ */
 const COMMIT_INFO =
   "message messageHeadline messageBody committedDate authoredDate author committer authors";
 
@@ -84,6 +87,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S("contentEdits", 2, "Repo GET /issues/versions, names"),
   S("reviewsPage", 2, "Repo GET /pulls/:n/reviews, names"),
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
+  S(
+    "commitLog",
+    3,
+    "the engine's log of commits, a page from one commit or a branch's tip (rest listCommits without its chains' names: the code read, the authors' accounts 2)",
+  ),
   S(
     "pullCommits",
     3,
@@ -233,8 +241,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   // union: false replaces the requested set: read it, withdraw what goes, request what's new.
   S(
     "requestReviewsByLogin",
-    5,
-    "the directory's accounts the logins name, Repo GET /pulls/:n, DELETE and POST /pulls/:n/requested_reviewers, names",
+    6,
+    "the directory's accounts the logins name, the org's Tenant for its teams, Repo GET /pulls/:n, DELETE and POST /pulls/:n/requested_reviewers, names",
   ),
   S(
     "replaceActorsForAssignable",
@@ -492,6 +500,8 @@ const PROVIDES: ReadonlyMap<string, readonly string[]> = new Map([
   ["Repository.pullRequests", ["issue", "pullBase", "status"]],
   ["Query.search", ["issue", "pullBase", "status"]],
   ["PullRequest.baseRef", ["baseRule"]],
+  ["Repository.refs", ["refPoint"]],
+  ["Commit.history", ["commitInfo"]],
   // A parent and sub-issues come as links show them (issueFamily): number, title and state.
   ["Issue.parent", ["issueHead"]],
   ["Issue.subIssues", ["issueHead"]],
@@ -628,6 +638,9 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.mergePullRequest", "mergePullRequest"],
   ["Mutation.updatePullRequestBranch", "updatePullRequestBranch"],
   ["Ref.compare", "compare"],
+  // Where `refs` lists it, its target is in the list (refPoint).
+  ["Ref.target", "commitLog"],
+  ["Commit.history", "commitLog"],
   ["Mutation.enablePullRequestAutoMerge", "enablePullRequestAutoMerge"],
   ["Mutation.disablePullRequestAutoMerge", "disablePullRequestAutoMerge"],
   ["Mutation.enqueuePullRequest", "enqueuePullRequest"],
@@ -743,6 +756,7 @@ const FREE_WITH: ReadonlyMap<string, string> = new Map([
   ["Release.isLatest", "releaseList"],
   ["PullRequest.comments", "prView"],
   ["Commit.statusCheckRollup", "prHead"],
+  ["Ref.target", "refPoint"],
 ]);
 
 /** Fields that make a call of their own only when given a cursor (past what their level carries). */

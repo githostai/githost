@@ -106,6 +106,14 @@ const CALLS = {
     const ref = refOf(f);
     return AccountClient.getSiteAdmin(access, ref);
   },
+  "POST /site-admin/tokens": (
+    f: Fixture<Account.StandInToken, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AccountClient.recordStandInToken(access, ref, f.body);
+  },
   "PUT /site-admin": (
     f: Fixture<{ readonly siteAdmin: boolean }, unknown>,
     sent: Sent[],
@@ -288,6 +296,8 @@ const CALLS = {
       limit: 30,
     });
   },
+  "GET /tokens/:tokenId/line": (f: AnyFixture, sent: Sent[]) =>
+    CredentialClient.readTokenLine(account(f, sent), refOf(f), arg(f, 0)),
   "POST /tokens/:tokenId/agents": (
     f: Fixture<Credential.TokenAgentBody, unknown>,
     sent: Sent[],
@@ -777,6 +787,24 @@ const CALLS = {
     sent: Sent[],
   ) =>
     CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/start-secrets": (
+    f: Fixture<{ readonly codespace: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.startSecrets(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/org-secrets": (
+    f: Fixture<
+      { readonly codespace: string; readonly names: readonly string[] },
+      unknown
+    >,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.giveOrgSecrets(
+      account(f, sent),
+      refOf(f),
+      f.body.codespace,
+      f.body.names,
+    ),
   "POST /codespaces/tunnel": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.tunnel(
       account(f, sent),
@@ -1116,6 +1144,10 @@ const CALLS = {
     f: Fixture<Inbound.RunnerBackMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.runnerBack(account(f, sent), refOf(f), f.body),
+  "POST /session/claude-saved": (
+    f: Fixture<Inbound.ClaudeSavedMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.claudeSaved(account(f, sent), refOf(f), f.body),
   "POST /remove": (
     f: Fixture<{ readonly path: string }, unknown>,
     sent: Sent[],
@@ -1332,6 +1364,11 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return PlanClient.getPlanUsage(access, ref);
+  },
+  "GET /machines/limit": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return PlanClient.getMachineLimit(access, ref);
   },
   "PUT /plan": (f: Fixture<Plan.Change, unknown>, sent: Sent[]) => {
     const access = account(f, sent);

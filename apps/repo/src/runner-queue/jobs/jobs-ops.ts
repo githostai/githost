@@ -9,6 +9,7 @@ import * as RunnerQueue from "../runner-queue.ts";
 import { MAX_KEPT } from "../runner-queue-parse.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
+import * as BootSql from "../boot/boot-sql.ts";
 import * as ForgetActor from "../boot/forget-actor.ts";
 import { isHeld } from "../codespace/standing-by.ts";
 import * as HeldOps from "../held/held-ops.ts";
@@ -313,6 +314,14 @@ const WAITS: ReadonlySet<RunnerQueue.JobKind> = new Set([
   "wake",
 ]);
 
+/**
+ * Whether only what ends something is handed: a codespace that isn't standing by, or where nobody is signed
+ * in, or a container nothing else has been let start in (boot-actor.ts receiveAsk).
+ */
+const endsOnly = (context: Ctx.Context): boolean =>
+  isHeld(context) ||
+  (RunnerQueue.isCloud(context.entity.kind) && BootSql.isEndsOnly(context.sql));
+
 /** How long a job waits for a container of its size before the one running takes it anyway. */
 const RESIZE_WAIT_MS = 3 * 60_000;
 
@@ -401,9 +410,8 @@ function hand(
   const room =
     context.entity.capacity -
     (mode.kind === "push" ? mode.busy : JobsSql.busy(sql));
-  // A codespace that isn't standing by, or where nobody is signed in: nothing starts there yet.
-  const endsOnly = isHeld(context);
-  let next = JobsSql.selectNext(sql, now, room, endsOnly);
+  const onlyEnds = endsOnly(context);
+  let next = JobsSql.selectNext(sql, now, room, onlyEnds);
   while (
     next !== undefined &&
     OPENS.has(next.kind) &&
@@ -416,7 +424,7 @@ function hand(
       now,
     );
     HeldOps.left(context, next.id);
-    next = JobsSql.selectNext(sql, now, room, endsOnly);
+    next = JobsSql.selectNext(sql, now, room, onlyEnds);
   }
   if (next === undefined) return undefined;
   if (mode.kind === "take" && resizing(context, next, now, mode.size))
@@ -515,6 +523,9 @@ function releaseHeld(context: Ctx.Context, now: number): number {
         });
       again++;
     }
+  // One its person held as they stopped it was the container's until now: its agent is told it waits.
+  if (JobsSql.selectHeldStarts(context.sql).length > 0)
+    HeldOps.queueSweep(context);
   return again;
 }
 
@@ -790,7 +801,9 @@ function finish(
         }),
       );
       if (result.ok) SessionsSql.removeFolder(sql, j.agentLogin);
-      ForgetActor.queueForget(context, result.ok, now);
+      // The container was the agent's alone, and goes with it. A codespace is its person's.
+      if (context.entity.kind === "container")
+        ForgetActor.queueForget(context, result.ok, now);
       break;
   }
   JobsSql.pruneDone(sql, j.seq);
@@ -839,9 +852,9 @@ function failWaiting(
   /** Why, as a key of lib's causes table, where it's known; each job's kind's own otherwise. */
   cause?: Cause,
 ): void {
-  const held = isHeld(context);
+  const held = endsOnly(context);
   for (const job of JobsSql.selectTakeable(context.sql, now)) {
-    // Held, it waits for its person and not for the container that didn't come.
+    // Held, it waits for its person or its account's limit, and not for the container that didn't come.
     if (held && RUNS.has(job.kind)) continue;
     finish(
       context,
@@ -942,6 +955,8 @@ function stopAll(
 }
 
 export {
+  ENDS,
+  endsOnly,
   STOP_BOUND_MS,
   WORKFLOW_HOLD_MS,
   ack,

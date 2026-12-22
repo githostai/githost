@@ -103,6 +103,7 @@ import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
+import * as DeletedIssuesSql from "./deleted-issues/deleted-issues-sql.ts";
 import * as OutcomesSql from "./outcomes/outcomes-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
 import * as StartableOps from "./listing/startable-ops.ts";
@@ -134,6 +135,8 @@ import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as BlocksOps from "./blocks/blocks-ops.ts";
 import * as BlocksSql from "./blocks/blocks-sql.ts";
+import { routeOrgHooks } from "./org-hooks/org-hooks-http.ts";
+import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
@@ -179,6 +182,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...AuditSql.migrations,
   ...ReachSql.migrations,
   ...AuditNames.migrations,
+  ...AuditRead.migrations,
   // After reach's own: its triggers are on `members`.
   ...OwnersSql.migrations,
   ...IngestSql.migrations,
@@ -202,8 +206,10 @@ const MIGRATIONS: readonly Migration[] = [
   ...TimelineSql.migrationsAfterListing,
   ...RefusedReplaySql.migrations,
   ...OutcomesSql.migrations,
+  ...DeletedIssuesSql.migrations,
   // After the audit log's and reach's: its triggers write audit_entry and read `tenant`.
   ...BlocksSql.migrations,
+  ...WebhooksSql.migrations,
 ];
 
 /** One page of a principal's list: 100, as every Tenant page. */
@@ -1001,6 +1007,10 @@ class TenantDomain extends DurableObject<Env> {
         return this.issueTypes(access, key, params, request);
       case "blocks":
         return this.blocks(access, key, params);
+      case "org-hooks":
+        return (
+          (await routeOrgHooks(access, key, params, request, url)) ?? notFound()
+        );
       case "org-codespaces":
         return this.orgCodespaces(access, key, params, url, request);
       case "projects":
@@ -1810,15 +1820,18 @@ class TenantDomain extends DurableObject<Env> {
         return noContent();
       }
       case "POST /reach/named": {
-        const { repos, role, agentId } = await readObject(request);
+        const { repos, role, agentId, making } = await readObject(request);
         if (!isIds(repos)) return contract("repos must be a list of ids");
         if (agentId !== null && !isIds([agentId]))
           return contract("agentId must be an agent's id or null");
+        if (typeof making !== "boolean")
+          return contract("making must be true or false");
         return json(
           await ReachOps.giveNamed(access, {
             repos: [...new Set(repos)],
             role: roleOf(role),
             agentId: typeof agentId === "number" ? agentId : null,
+            making,
           }),
         );
       }
@@ -2368,6 +2381,9 @@ class TenantDomain extends DurableObject<Env> {
         // Not the whole feed (counts, repositories): only where each stands, as its statuses say.
         const ids = agentIdsOf(url);
         if (ids === null) contract("ids is required");
+        const reader = TenantAuth.actsAsPrincipal(access)
+          ? TenantAuth.principalOf(access).id
+          : null;
         const agents: Feed.AgentsNowAnswer["agents"][number][] = [];
         const refused: number[] = [];
         for (const agentId of ids) {
@@ -2386,6 +2402,7 @@ class TenantDomain extends DurableObject<Env> {
             waitsForPlace:
               listed !== undefined &&
               waitsForPlace(listed.run.state, listed.machine?.state ?? null),
+            asks: ListingOps.asksHeardBy(listed?.asks ?? null, reader),
           });
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);

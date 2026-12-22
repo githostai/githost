@@ -3,6 +3,7 @@
 // writing the rows. A thread's change and a message's text are its slot's, read by a join.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0006 from "../../../migrations/threads/0006-tables.sql";
+import migration0007 from "../../../migrations/threads/0007-written-at.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { READY_FOR_YOU } from "@githost/github-shapes/notifications";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -21,6 +22,7 @@ import type * as Inbox from "../inbox.ts";
 
 const threadsMigrations: readonly Migration[] = [
   { aspect: "threads", version: 6, name: "tables", sql: migration0006 },
+  { aspect: "threads", version: 7, name: "written-at", sql: migration0007 },
 ];
 
 /** The most the unread count counts (countUnread): past it, the header's label says "9+". */
@@ -53,6 +55,7 @@ type ThreadRow = {
   readonly relation: string | null;
   readonly role: string | null;
   readonly retiredMentionId: number | null;
+  readonly retiredMentionAt: number | null;
   readonly watch: string | null;
   readonly reach: string | null;
   readonly change: string | null;
@@ -73,7 +76,7 @@ const WAITS =
 /** A thread's columns, and its slot's, without the FROM. */
 const SELECTED =
   "t.thread_id AS threadId, t.repo, t.subject, t.reason, t.unread, t.updated_at AS updatedAt, " +
-  "t.last_read_at AS lastReadAt, t.actor, t.relation, t.role, t.retired_mention_id AS retiredMentionId, t.watch, " +
+  "t.last_read_at AS lastReadAt, t.actor, t.relation, t.role, t.retired_mention_id AS retiredMentionId, t.retired_mention_at AS retiredMentionAt, t.watch, " +
   "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text, " +
   WAITS +
   " AS waits ";
@@ -130,6 +133,9 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     relation: relationOf(r.relation),
     role: roleOf(r.role),
     retiredMentionId: r.retiredMentionId,
+    ...(r.retiredMentionAt === null
+      ? {}
+      : { retiredMentionAt: r.retiredMentionAt }),
     watch: stored(r.watch, watchMatchOf) ?? null,
     reach: unread ? choiceOf(r.reach) : null,
     change: unread ? (stored(r.change, netChangeOf) ?? null) : null,
@@ -243,6 +249,8 @@ interface ThreadWrite {
   readonly relation: Inbox.Relation | null;
   readonly role: Role | null;
   readonly retiredMentionId: number | null;
+  /** When it was written, where a retired agent hadn't heard it and it was passed on from it. */
+  readonly retiredMentionAt: number | null;
   readonly watch: Inbox.WatchMatch | null;
 }
 
@@ -253,10 +261,10 @@ const json = (v: unknown): string | null =>
 function ringThread(sql: SqlStorage, w: ThreadWrite): number {
   return sql
     .exec<{ threadId: number }>(
-      "INSERT INTO threads (key, repo_id, repo, subject, reason, unread, done, updated_at, actor, relation, role, retired_mention_id, watch) " +
-        "VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO threads (key, repo_id, repo, subject, reason, unread, done, updated_at, actor, relation, role, retired_mention_id, retired_mention_at, watch) " +
+        "VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (key) DO UPDATE SET subject = excluded.subject, reason = excluded.reason, unread = 1, done = 0, " +
-        "actor = excluded.actor, relation = excluded.relation, role = excluded.role, retired_mention_id = excluded.retired_mention_id, watch = excluded.watch, " +
+        "actor = excluded.actor, relation = excluded.relation, role = excluded.role, retired_mention_id = excluded.retired_mention_id, retired_mention_at = excluded.retired_mention_at, watch = excluded.watch, " +
         "updated_at = MAX(threads.updated_at, excluded.updated_at) " +
         "RETURNING thread_id AS threadId",
       w.key,
@@ -269,6 +277,7 @@ function ringThread(sql: SqlStorage, w: ThreadWrite): number {
       w.relation,
       w.role,
       w.retiredMentionId,
+      w.retiredMentionAt,
       json(w.watch),
     )
     .one().threadId;
@@ -278,12 +287,13 @@ function ringThread(sql: SqlStorage, w: ThreadWrite): number {
 function foldThread(sql: SqlStorage, w: ThreadWrite): void {
   sql
     .exec(
-      "UPDATE threads SET subject = ?, actor = ?, relation = ?, role = ?, retired_mention_id = ?, watch = ? WHERE key = ? RETURNING thread_id",
+      "UPDATE threads SET subject = ?, actor = ?, relation = ?, role = ?, retired_mention_id = ?, retired_mention_at = ?, watch = ? WHERE key = ? RETURNING thread_id",
       JSON.stringify(w.subject),
       json(w.actor),
       w.relation,
       w.role,
       w.retiredMentionId,
+      w.retiredMentionAt,
       json(w.watch),
       w.key,
     )
@@ -465,13 +475,12 @@ function readKeys(sql: SqlStorage, keys: readonly string[], now: number): void {
 }
 
 /**
- * The unread messages from `accountId` that a session was handed and acknowledged, sent by `before`,
- * among the newest `limit` unread threads with no repository: their keys.
+ * The unread messages from `from` sent by `at` that a session was handed and acknowledged, or that were
+ * there by `shownAt` for the page that showed them, among the newest `limit` unread threads with no repository: their keys.
  */
 function selectShownFrom(
   sql: SqlStorage,
-  accountId: number,
-  before: number,
+  { from, at, shownAt }: Inbox.AnsweredBody,
   limit: number,
 ): string[] {
   return sql
@@ -479,10 +488,11 @@ function selectShownFrom(
       "SELECT t.key FROM (SELECT key, subject, actor, updated_at FROM threads INDEXED BY threads_unread " +
         "WHERE repo_id IS NULL AND unread = 1 AND done = 0 ORDER BY thread_id DESC LIMIT ?) t " +
         "JOIN slots s ON s.key = t.key WHERE json_extract(t.subject, '$.type') = 'Message' " +
-        "AND json_extract(t.actor, '$.accountId') = ? AND t.updated_at <= ? AND s.delivered IS NOT NULL",
+        "AND json_extract(t.actor, '$.accountId') = ? AND t.updated_at <= ? AND (s.delivered IS NOT NULL OR t.updated_at <= ?)",
       limit,
-      accountId,
-      before,
+      from,
+      at,
+      shownAt ?? 0,
     )
     .toArray()
     .map((r) => r.key);

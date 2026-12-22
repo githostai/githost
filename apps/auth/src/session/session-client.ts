@@ -363,6 +363,17 @@ async function runnerBack(
   });
 }
 
+/** `POST /session/claude-saved`: a Claude secret was saved while it sleeps for want of one (auth `runner-queue/moved`). */
+async function claudeSaved(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.ClaudeSavedMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/claude-saved", {
+    json: body,
+  });
+}
+
 /** `POST /remove`: remove a folder from the agent's home; answered {job}. */
 async function removeFolder(
   access: Client.AccountAccess,
@@ -699,13 +710,24 @@ async function appendTranscriptText(
   ref: Account.Ref,
   session: string,
   text: string,
-  q: { readonly start: number; readonly final: boolean },
+  /** `yes`: which yes of its person's it's sent under (MachineAsked's). */
+  q: {
+    readonly start: number;
+    readonly final: boolean;
+    readonly yes: string | undefined;
+  },
 ): Promise<Session.TranscriptAppended> {
   const response = await Client.callAccountText(
     access,
     ref,
     "POST",
-    "/transcripts/" + segment(session) + query(q),
+    "/transcripts/" +
+      segment(session) +
+      query({
+        start: q.start,
+        final: q.final,
+        ...(q.yes === undefined ? {} : { yes: q.yes }),
+      }),
     text,
   );
   return response.json<Session.TranscriptAppended>();
@@ -882,6 +904,7 @@ export {
   runnerDisk,
   runnerMachine,
   runnerRemoved,
+  claudeSaved,
   runnerBack,
   sessionMoved,
   startByAssign,

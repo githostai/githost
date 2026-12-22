@@ -215,6 +215,8 @@ function fakes(
         },
       },
       directory: {
+        kin: () =>
+          Promise.resolve({ ids: new Map(), movedFrom: [], parentOwners: [] }),
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async (repoId) => {
@@ -642,6 +644,20 @@ describe("deleting an issue (githost#551)", () => {
           body: "And a token in the body.",
           comments: "Quoting the token.",
         },
+      }),
+    );
+
+    // Deleted for good, the Tenant is told so, to clear what it kept.
+    await call(stub, OWNER, "DELETE", "/issues/1");
+    await drained(stub);
+    sent.length = 0;
+    await call(stub, OWNER, "POST", "/issues/1/purge");
+    for (let i = 0; i < 10; i++) await drained(stub);
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        type: "review/removed",
+        number: 1,
+        purged: true,
       }),
     );
   });

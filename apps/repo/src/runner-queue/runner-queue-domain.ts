@@ -430,6 +430,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
+          CodespaceOps.asked(context, enqueued, queued.jobId);
           BootActor.queueAsk(context, now);
           if (["start", "resume", "fresh"].includes(enqueued.spec.kind))
             UntakenActor.queueDeadline(context, queued.jobId, now);
@@ -536,7 +537,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           storage.transactionSync(() => {
             // It asked for work, so its container is up: the boot is settled.
             BootSql.settle(context.sql);
-            unwant(context);
+            CodespaceOps.isUp(context);
             // What its person's Account asked it to keep goes first, and once: it's cleared as it's handed.
             const keep = CodespaceSql.selectKeep(context.sql);
             if (keep !== undefined) CodespaceSql.setKeep(context.sql, null);
@@ -544,6 +545,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
               keep !== undefined
                 ? { job: keep }
                 : JobsOps.take(context, now, connected, size);
+            // It came up only to end that: what else waits is asked about now.
+            if (
+              taken.job !== null &&
+              taken.job.kind !== "keep" &&
+              JobsOps.ENDS.has(taken.job.kind) &&
+              BootSql.isEndsOnly(context.sql)
+            )
+              CodespaceOps.ready(context, now);
             const standing = StandingBy.standing(context);
             return standing === undefined
               ? taken
@@ -607,7 +616,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           if (await MachineOps.noteReport(context, report, now, chose)) {
-            storage.transactionSync(() => CodespaceOps.letGo(context, now));
+            storage.transactionSync(() => CodespaceOps.ready(context, now));
             LinkOps.offer(context, Date.now());
           }
           await BootActor.renewPlace(context, now);
@@ -624,7 +633,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json({
           ...out.answer,
           ...(stopping.length === 0 ? {} : { stop_workflows: stopping }),
-          ...(standing === undefined ? {} : { standing_by: standing }),
+          ...(standing === undefined
+            ? {}
+            : {
+                standing_by: standing,
+                held: JobsSql.selectHeldStarts(context.sql).map((j) => j.login),
+              }),
         });
       }
       case "POST /limit/lifted":
@@ -643,7 +657,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return noContent();
       }
       case "POST /ended": {
-        const { cut, failed, ran } = Parse.parseEnded(
+        const { cut, failed, crash, ran } = Parse.parseEnded(
           await readObject(request),
         );
         // Its minutes first: a charge that fails answers an error, and the engine tells it again,
@@ -654,17 +668,19 @@ class RunnerQueueDomain extends DurableObject<Env> {
             context.entity.ownerId,
             Minutes.minutesCharge(context.entity.runnerId, machine, ran, true),
           );
-        const moved = storage.transactionSync(() => {
+        const { first, moved } = storage.transactionSync(() => {
           // A container's githostd is gone with it, and so is any job it had taken and not answered:
           // offered again now, with a container booted to take it, rather than left until SILENT_MS
           // fails it ("took it and never answered") and its session is left refused. Once for each
           // container: an end told again must not free what the next container has taken since.
           // The next container's wait to be asked for its work starts now, not when the lease lapsed:
           // the end is heard up to SILENT_BUSY_MS after, and it gets its own GIVE_UP_MS to boot.
-          if (
+          const first =
             RunnerQueue.isCloud(context.entity.kind) &&
             ran !== undefined &&
-            RunnerSql.endedFirst(context.sql, ran.start) &&
+            RunnerSql.endedFirst(context.sql, ran.start);
+          if (
+            first &&
             // A job it was held back from (another size, jobs-ops.ts `resizing`) was never taken, so
             // it isn't released, but it waits all the same: the next container is booted for it too.
             (JobsOps.releaseHeld(context, now) > 0 ||
@@ -673,7 +689,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             BootSql.settle(context.sql);
             BootActor.queueAsk(context, now);
           }
-          return [
+          const moved = [
             // Before the reconcile, which would put them to sleep as if they'd finished.
             ...(cut === undefined
               ? ran === undefined
@@ -692,11 +708,21 @@ class RunnerQueueDomain extends DurableObject<Env> {
               now,
             ).moved,
           ];
+          return { first, moved };
         });
         if (moved.length > 0) LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
-          await MachineOps.noteGone(context, failed === true, now);
+          let again = false;
+          if (first && ran !== undefined && context.entity.kind === "codespace")
+            again = await CodespaceOps.ended(
+              context,
+              { ran, crash, failed: failed === true },
+              now,
+            );
+          else await MachineOps.noteGone(context, failed === true, now);
           await BootActor.givePlaceBack(context);
+          // Last: its start asks for a place of its own, and is told after its end.
+          if (again) CodespaceOps.again(context);
         }
         return noContent();
       }
@@ -802,6 +828,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       context,
       def.standing,
       def.press,
+      def.letGo === true,
       Date.now(),
     );
     if (def.start) await CodespaceOps.start(context);
@@ -825,9 +852,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
       const by = request.headers.get("x-githost-by");
       if (row.revokedAt !== null || !CodespaceOps.isItsPerson(row, opened, by))
         return notFound();
-      if (op === "down" && !(await CodespaceOps.stopping(context, Date.now())))
+      const now = Date.now();
+      if (op === "down" && !(await CodespaceOps.stopping(context, now)))
         return json({ stopping: false });
-      return await this.carried(context, row.ownerId, op, request);
+      const answer = await this.carried(context, row.ownerId, op, request);
+      // It goes on, so nothing there is held; their Account asks again.
+      if (op === "down" && !answer.ok) CodespaceOps.notStopped(context, now);
+      return answer;
     }
     if (
       opened?.iss !== "auth" ||
@@ -1004,12 +1035,16 @@ class RunnerQueueDomain extends DurableObject<Env> {
     const sql = context.sql;
     // Asked first: a silent socket found here is closed, and the row then says when it left.
     const online = LinkOps.online(context);
+    const held = new Set(JobsSql.selectHeldStarts(sql).map((j) => j.session));
     return {
       runner: LinkOps.withPing(context, context.entity),
-      sessions: SessionsSql.selectLive(sql).map(SessionsSql.view),
+      sessions: SessionsSql.selectLive(sql).map((s) => ({
+        ...SessionsSql.view(s),
+        held: held.has(s.id),
+      })),
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),
-      openJobs: JobsSql.countToDo(sql, Date.now(), StandingBy.isHeld(context)),
+      openJobs: JobsSql.countToDo(sql, Date.now(), JobsOps.endsOnly(context)),
       limitedAt: BootSql.selectLimitedAt(sql),
       jobsPrunedBefore: JobsSql.selectPrunedBefore(sql),
       askedAt: this.askedAt ?? context.entity.askedAt,
@@ -1033,7 +1068,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     const queued = JobsSql.countQueued(
       context.sql,
       Date.now(),
-      StandingBy.isHeld(context),
+      JobsOps.endsOnly(context),
     );
     if (queued > 0) {
       const frame: RunnerQueue.ChannelFrame = { kind: "ready", queued };

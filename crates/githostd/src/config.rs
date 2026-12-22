@@ -37,7 +37,9 @@ pub struct Config {
     /// githost's plugin (the mod), passed as `--plugin-dir`, to use another than githostd's own.
     /// None: the one it carries (plugin.rs).
     pub plugin_dir: Option<PathBuf>,
-    /// `--permission-mode` for sessions, if any.
+    /// `--permission-mode` for sessions, if any. It wins over every settings file but managed ones. With none,
+    /// a background session starts in the `defaultMode` the person, their organization or the repository set, or
+    /// in Claude Code's own default, `auto` (tried with the version in the Dockerfile, resumed ones too).
     pub permission_mode: Option<String>,
     /// The model and effort for a job that names neither: only the wake of a session from before
     /// githost chose them, since every start now says both. Unset, the harness's default, which for
@@ -90,7 +92,7 @@ pub struct Config {
     pub idle_sleep_secs: u64,
     /// Running in a container githost started (`githostd container`): one agent's own machine, or a
     /// person's codespace (`Config::agents_machine`, `Config::codespace`). Either way the container is the
-    /// boundary, so sessions have no sandbox of their own and aren't asked for permissions, and jobs are
+    /// boundary, so sessions aren't asked for permissions, and jobs are
     /// asked for over HTTP.
     pub container: Option<Container>,
 }
@@ -108,8 +110,7 @@ pub struct Container {
     #[serde(default)]
     pub claude_token: bool,
     /// Where githostd asks for the owner's Claude login (claude_login.rs) for a session under
-    /// Remote Control: a host of its own (`GITHOST_LOGIN_DOOR`), which that session's sandbox
-    /// doesn't let its commands reach, or else the gateway, which it doesn't let them reach either.
+    /// Remote Control: a host of its own (`GITHOST_LOGIN_DOOR`), or else the gateway.
     #[serde(default)]
     pub login_door: String,
     /// A person's codespace (program#474), which is their computer: many agents, on the Claude sign-in the
@@ -267,9 +268,10 @@ impl Config {
             host: need("GITHOST_URL")?,
             capacity: if codespace { everyone.capacity } else { 1 },
             plugin_dir: Some(need("GITHOSTD_PLUGIN_DIR")?.into()),
-            // Nobody is there to ask. What the agent may use is listed in its settings (runner.rs
-            // `files`); anything else is refused, not asked for.
-            permission_mode: Some("dontAsk".into()),
+            // On an agent's own machine, what it may use is listed in its settings (runner.rs `files`), and
+            // anything else is refused, as nobody is there to ask. A codespace has no such list: it's as on
+            // the person's computer, where Claude Code decides.
+            permission_mode: (!codespace).then(|| "dontAsk".into()),
             // Named, so that what pays for Claude never decides what runs: Claude Code 2.1.348 starts
             // on Opus with a key and on Sonnet with a sign-in token.
             // In a codespace the person's own sign-in pays, so it's as on their computer: Claude Code's
@@ -506,7 +508,7 @@ pub fn runner_token(home: &Path, container: bool) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -524,7 +526,7 @@ mod tests {
         );
     }
 
-    fn container(extra: &[(&str, &str)]) -> Config {
+    pub(crate) fn container(extra: &[(&str, &str)]) -> Config {
         let mut vars = vec![
             ("GITHOST_URL", "https://githost.example"),
             ("GITHOSTD_PLUGIN_DIR", "/opt/githost/plugin"),
@@ -574,6 +576,9 @@ mod tests {
         assert!(c.codespace() && c.agents_machine().is_none());
         assert_eq!(c.capacity, Config::default().capacity);
         assert_eq!((c.model, c.effort), (None, None));
+        // `dontAsk` would refuse an agent there its shell.
+        assert_eq!(c.permission_mode, None);
+        assert_eq!(container(&[]).permission_mode.as_deref(), Some("dontAsk"));
         // Their Codespaces secrets, every one, as their own computer would have them.
         assert_eq!(
             c.pass_env,

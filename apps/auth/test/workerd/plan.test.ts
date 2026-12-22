@@ -318,6 +318,8 @@ describe("the agents limit", () => {
       used: 10,
       included: 10,
       refusedAt: 10,
+      setBy: "plan",
+      until: null,
       page: FREE.page,
     });
     await call(stubOf("person"), "admin", "PUT", "/plan", {

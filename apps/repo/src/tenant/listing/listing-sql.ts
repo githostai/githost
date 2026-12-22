@@ -18,9 +18,11 @@ import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
 import listingRunCause0001 from "../../../migrations/listing-run-cause/0001-cause.sql";
 import listingRunCause0002 from "../../../migrations/listing-run-cause/0002-fill.sql";
+import listingClaudeWaits0001 from "../../../migrations/listing-claude-waits/0001-index.sql";
 import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
 import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
+import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
 import * as RetiredSql from "./retired-sql.ts";
@@ -75,6 +77,13 @@ const listingMigrations: readonly Migration[] = [
     name: "fill",
     sql: listingRunCause0002,
   },
+  // Those asleep for want of a Claude secret: an index of agent_listing's run_cause, so after it.
+  {
+    aspect: "listing-claude-waits",
+    version: 1,
+    name: "index",
+    sql: listingClaudeWaits0001,
+  },
   // Whom its live session asks, since when, and on what: columns of agent_listing, an aspect of its own.
   {
     aspect: "listing-asks",
@@ -103,6 +112,14 @@ const listingMigrations: readonly Migration[] = [
     name: "live",
     sql: listingSpend0002,
   },
+  // The order of those that aren't at work: two indexes of agent_listing, an aspect of its own, after the
+  // columns its condition reads.
+  {
+    aspect: "listing-stopped",
+    version: 1,
+    name: "index",
+    sql: listingStopped0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -121,6 +138,38 @@ function nameOf(login: string): string {
  * as it's written there, or SQLite doesn't use the index.
  */
 const MADE_FROM = 1_073_741_824;
+
+/**
+ * The agents asleep for want of a Claude secret or sign-in that works, past `after`; `agent`: that one alone, if it
+ * is. The conditions are the index's own (migrations/listing-claude-waits), as it's written there, or SQLite
+ * doesn't use it.
+ */
+function selectClaudeWaits(
+  sql: SqlStorage,
+  agent: number | null,
+  after: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ readonly id: number }>(
+      "SELECT account_id AS id FROM agent_listing INDEXED BY agent_listing_claude_waits " +
+        "WHERE run_state = 'asleep' AND run_cause IN ('no-key', 'key-refused', 'credential') " +
+        "AND account_id > ? AND account_id <= ? AND revoked_at IS NULL ORDER BY account_id LIMIT ?",
+      agent === null ? after : agent - 1,
+      agent ?? Number.MAX_SAFE_INTEGER,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
+}
+
+/**
+ * An agent that ran here, or was stopped, and isn't at work: the condition of agent_listing_stopped and
+ * agent_listing_stopped_made (migrations/listing-stopped), repeated for the same reason.
+ */
+const STOPPED =
+  "revoked_at IS NULL AND (run_last IS NOT NULL OR stopped_at IS NOT NULL " +
+  "OR exhausted_at IS NOT NULL OR incident_cause IS NOT NULL)";
 
 const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
@@ -293,13 +342,13 @@ function fromRow(r: Row): Listing.Row {
       cause: isCause(r.runCause) ? r.runCause : null,
       last: state === "none" ? r.runLast : null,
     },
-    // Said between turns or asleep alone: a turn under way has moved past it. A start held on its person
-    // is said while it's starting alone.
+    // Said between turns or asleep alone: a turn under way has moved past it. A start or a wake held on
+    // its person is said while it's starting or asleep.
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
       !(Listing.isHeldOn(r.runAsksOn)
-        ? state === "starting"
+        ? state === "starting" || state === "asleep"
         : state === "asleep" || (state === "running" && r.runResting !== null))
         ? null
         : {
@@ -987,7 +1036,7 @@ function beforeOf(after: string | null): {
 
 /**
  * A page of rows, at most `limit` + 1: one index range (path, changed, the ready ones, the live ones
- * by when each last spoke, of the team or of those one agent made, or one incident's in the order they
+ * by when each last spoke or those not at work, of the team or of those one agent made, or one incident's in the order they
  * were made), so the rows read follow the page, never the team. `below` is the
  * subtree's root path, without it.
  */
@@ -998,7 +1047,7 @@ function page(
     readonly incident: Listing.Query["incident"];
     readonly below: string | null;
     readonly ready: boolean;
-    /** An agent: status order alone. */
+    /** An agent: status and stopped order alone. */
     readonly creator: number | null;
     /** A repository's id: machine order alone. */
     readonly repo: number | null;
@@ -1076,6 +1125,24 @@ function page(
               `AND creator_id >= ${String(MADE_FROM)} AND `) +
           "revoked_at IS NULL AND (said_at, account_id) < (?, ?) " +
           "ORDER BY said_at DESC, account_id DESC LIMIT ?",
+        ...(q.creator === null ? [] : [q.creator]),
+        at,
+        id,
+        q.limit + 1,
+      )
+      .toArray()
+      .map(fromRow);
+  if (q.sort === "stopped")
+    return sql
+      .exec<Row>(
+        "SELECT " +
+          COLUMNS +
+          (q.creator === null
+            ? " FROM agent_listing INDEXED BY agent_listing_stopped WHERE "
+            : " FROM agent_listing INDEXED BY agent_listing_stopped_made WHERE creator_id = ? " +
+              `AND creator_id >= ${String(MADE_FROM)} AND `) +
+          STOPPED +
+          " AND (changed_at, account_id) < (?, ?) ORDER BY changed_at DESC, account_id DESC LIMIT ?",
         ...(q.creator === null ? [] : [q.creator]),
         at,
         id,
@@ -1183,6 +1250,7 @@ function moveCounted(sql: SqlStorage, before: Counted, after: Counted): void {
 }
 
 export {
+  selectClaudeWaits,
   beforeOf,
   deletionCounts,
   bumpCreated,

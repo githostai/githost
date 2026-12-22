@@ -97,6 +97,18 @@
   min-block-size: 1.75rem;
   color: var(--fg-default);
 }
+/* The name alone is the link's; how it is, is said beside it. */
+.mc-who a {
+  text-decoration: none;
+}
+.mc-who a > .mc-who-n,
+.mc-back:has(+ .mc-slash + .mc-whose) .mc-name {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.mc-who-s {
+  color: var(--fg-muted);
+}
 .mc-who a.asleep {
   color: var(--fg-muted);
 }
@@ -187,6 +199,41 @@
 }
 .mc-down p {
   margin: 0;
+}
+
+/* Agents held since their person stopped the codespace, each with its two choices on a row. */
+.mc-note.mc-held {
+  display: grid;
+  gap: var(--space-inline);
+  padding-block: var(--space-inline);
+  color: var(--fg-default);
+}
+.mc-held p {
+  margin: 0;
+}
+.mc-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-inline) var(--space-parts);
+}
+/* Several, their buttons one under the other however long the names. */
+.mc-choices {
+  display: grid;
+  grid-template-columns: fit-content(40%) auto 1fr;
+  gap: var(--space-inline) var(--space-parts);
+}
+.mc-choices .mc-choice {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.mc-choices .btn {
+  justify-self: start;
+}
+.mc-held .mc-choice-failed {
+  grid-column: 1 / -1;
+  color: var(--fg-danger);
 }
 
 /* Files: the tree beside the view. */
@@ -1200,7 +1247,28 @@ tr.ch-del {
   .mc-strip {
     flex-wrap: wrap;
   }
-  .mc-strip > .fl:not(:has(.fl-w:empty)) {
+  /* One row, moved sideways, so several agents don't push the files down; its place has a long name whole. */
+  .mc-who {
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .mc-who li {
+    flex: none;
+  }
+  .mc-who-n {
+    max-inline-size: 12ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The way back lists the others too, and here they'd take a third row from the files. */
+  .mc-others {
+    display: none;
+  }
+  .mc-strip > .fl:not(:has(.fl-w:empty)),
+  .mc-strip > .fl:has(> .fl-write) {
     order: 3;
     flex-basis: 100%;
   }
@@ -1269,11 +1337,14 @@ tr.ch-del {
 }
 .fw {
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   border-inline-start: 1px solid var(--border-default);
   background: var(--bg-canvas);
 }
 .fw ol {
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   margin: 0;
   padding: var(--space-parts);
   overflow: auto;
@@ -1285,6 +1356,31 @@ tr.ch-del {
 .fw p {
   margin: 0;
 }
+.fw-write {
+  display: grid;
+  gap: var(--space-inline);
+  padding: var(--space-parts);
+  border-block-start: 1px solid var(--border-default);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.fw-write textarea {
+  width: 100%;
+  resize: vertical;
+  font-size: var(--text-sm);
+}
+.fw-write p:empty {
+  display: none;
+}
+.fw-send {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-parts);
+}
+.fw-failed {
+  color: var(--fg-danger);
+}
 .fw-who {
   font-size: var(--text-xs);
   color: var(--fg-muted);
@@ -1294,6 +1390,15 @@ tr.ch-del {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   text-wrap: pretty;
+}
+.fw-md {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+/* A link to a file on the machine leads nowhere from here (lib/workspace/safe-markdown.ts), so it's only its words. */
+.markdown:is(.fw-md, .ws-md) a:not([href]) {
+  color: inherit;
+  text-decoration: none;
 }
 .fw-to .fw-t {
   padding: var(--space-inline) var(--space-parts);
@@ -1387,6 +1492,15 @@ tr.ch-del {
     animation: none;
   }
 }
+.fl-w:empty:has(~ .fl-write) {
+  display: none;
+}
+/* On a phone the box is behind this; beside the files it's in view. */
+@media (min-width: 48rem) {
+  .fl-write {
+    display: none;
+  }
+}
 .fl-said,
 .fw-x {
   display: none;
@@ -1416,7 +1530,7 @@ tr.ch-del {
     flex: none;
   }
   .fw.open {
-    display: block;
+    display: flex;
     position: fixed;
     inset: 0;
     z-index: 20;

@@ -19,19 +19,20 @@ interface Props {
   here: string;
   /** The organization's login; undefined for the viewer's own list. */
   whose?: string | undefined;
-  /** What was typed in the block form, kept after a refusal. */
+  /** Whom the block form starts with: named by the link that led here, or typed before a refusal. */
   typed: string;
 }
 
 const { rows, here, whose, typed } = Astro.props;
-const where = whose === undefined ? "your repositories" : `${whose}'s repositories`;
-const standing = whose === undefined ? "someone with a role on one of your repositories" : `a member of ${whose}, or someone with a role on one of its repositories`;
+const standing = whose === undefined ? "Someone with a role on one of your repositories" : `A member of ${whose}, or someone with a role on one of its repositories,`;
+/** Whom the form was opened for, blocked already. */
+const already = rows.find((b) => b.login.toLowerCase() === typed.replace(/^@/, "").toLowerCase());
 ---
 <>
   <section aria-labelledby="bl-list-h" class="set-sec">
     <div class="set-head">
       <h2 id="bl-list-h">Blocked</h2>
-      {rows.length > 0 && <p class="set-count">{rows.length === 1 ? "1 person or agent" : `${String(rows.length)} people and agents`}</p>}
+      {rows.length > 0 && <p class="set-count">{rows.length}</p>}
     </div>
     <div class="set-sheet">
       {rows.length === 0 ? (
@@ -66,10 +67,11 @@ const standing = whose === undefined ? "someone with a role on one of your repos
     <form method="post" action={here} class="set-sheet">
       <input type="hidden" name="action" value="block" />
       <div class="set-body">
+        {already !== undefined && <p>{already.login} is blocked already. You can unblock them above.</p>}
         <div class="field">
           <label for="bl-login">Their login, or an agent's <code>owner/name</code></label>
-          <input id="bl-login" type="text" name="login" required maxlength="100" autocomplete="off" spellcheck="false" value={typed} aria-describedby="bl-login-hint" />
-          <span class="hint" id="bl-login-hint">They can still read whatever they could read before. In {where} they can't open or comment on an issue or pull request, react, review or push, and neither can their agents or any agent acting for them. Roles their agents hold stay, but do nothing while the block lasts. Invitations they haven't answered are withdrawn. You can't block {standing}: remove that first.</span>
+          <input id="bl-login" type="text" name="login" required maxlength="100" autocomplete="off" spellcheck="false" value={already === undefined ? typed : ""} aria-describedby="bl-login-hint" />
+          <span class="hint" id="bl-login-hint">This blocks their agents too, and any agent acting for them. Roles their agents hold do nothing while the block lasts, and invitations they haven't answered are withdrawn. {standing} has to lose that first.</span>
         </div>
       </div>
       <div class="set-foot">

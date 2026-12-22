@@ -14,7 +14,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import tailOnRow from "../../migrations/transcript/0005-tail-on-row.sql";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
@@ -391,6 +391,29 @@ describe("reading", () => {
     );
     expect(started).toBeGreaterThan(Date.parse(old));
     expect(await from()).toBe(Date.parse(old));
+  });
+
+  it("keeps when its newest line was written, and never later than it came (githost#742)", async () => {
+    await world();
+    const last = () => inAgent((c) => TranscriptOps.lastSaidAt(c, "s1"));
+    expect(await last()).toBe(undefined);
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const line = (timestamp?: string) =>
+      JSON.stringify({
+        type: "user",
+        ...(timestamp === undefined ? {} : { timestamp }),
+      }) + "\n";
+    const newest = at(-60_000);
+    const first = line(at(-3_600_000)) + line(newest) + line();
+    await append(0, first);
+    expect(await last()).toBe(Date.parse(newest));
+    // A part with no time in it leaves it, and a clock that runs ahead counts as now.
+    await append(first.length, line());
+    expect(await last()).toBe(Date.parse(newest));
+    const before = Date.now();
+    await append(first.length + line().length, line(at(3_600_000)));
+    expect(await last()).toBeGreaterThanOrEqual(before);
+    expect(await last()).toBeLessThanOrEqual(Date.now());
   });
 
   it("returns at most `limit` bytes, and never more than PAGE_BYTES, cut before a character", async () => {
@@ -1521,27 +1544,53 @@ describe("the whole transcript (program#390)", () => {
     expect(head?.etag).toMatch(/-3$/);
   });
 
-  it("is assembled again once the session has written more and its last is no longer fresh", async () => {
+  it("is given for a moment while its session writes on, says when it stops short, and is assembled again for the next to ask", async () => {
     await world();
     await emptyBucket();
     await append(0, LINE1);
     expect((await whole()).status).toBe(202);
     await drainWholes();
-    expect((await whole()).status).toBe(200);
     await append(LINE1.length, LINE2);
-    // Fresh: still served, as far as it went, while the session writes on.
+    // Whoever asked for it gets it, as far as it went, though the session has written on.
     const fresh = await whole();
     expect(fresh.status).toBe(200);
     expect(fresh.headers.get("x-githost-transcript-to")).toBe(
       String(LINE1.length),
     );
+    expect(fresh.headers.get("x-githost-transcript-now")).toBe(
+      String(LINE1.length + LINE2.length),
+    );
     expect(fresh.headers.get("x-githost-transcript-complete")).toBe("false");
-    // Its session closes: no longer fresh enough, it's assembled again to the end.
-    await append(LINE1.length + LINE2.length, "", true);
+    // Asked for again at once, as when a download breaks off, it's the same one. That doesn't make it last
+    // longer, or a script that polls would go on getting it.
+    const given = (): Promise<number | null | undefined> =>
+      inAgent(
+        (c) =>
+          TranscriptSql.selectWhole(c.sql, { accountId: AGENT, session: "s1" })
+            ?.givenAt,
+      );
+    const first = await given();
+    expect(first).toEqual(expect.any(Number));
+    expect((await whole()).status).toBe(200);
+    expect(await given()).toBe(first);
+    // The next to ask, after that, gets what came since.
+    await inAgent((c) => {
+      c.sql.exec(
+        "UPDATE TranscriptWhole SET givenAt = givenAt - ?",
+        Transcript.WHOLE_GIVEN_MS,
+      );
+    });
+    expect((await whole()).status).toBe(202);
+    await drainWholes();
+    expect(new TextDecoder().decode((await whole()).bytes)).toBe(LINE1 + LINE2);
+    // With nothing new, the same one does.
+    expect((await whole()).status).toBe(200);
+    // Its session closes with one more line: assembled again to the end.
+    await append(LINE1.length + LINE2.length, LINE1, true);
     expect((await whole()).status).toBe(202);
     await drainWholes();
     const after = await whole();
-    expect(new TextDecoder().decode(after.bytes)).toBe(LINE1 + LINE2);
+    expect(new TextDecoder().decode(after.bytes)).toBe(LINE1 + LINE2 + LINE1);
     expect(after.headers.get("x-githost-transcript-complete")).toBe("true");
   });
 
@@ -1602,6 +1651,7 @@ describe("the tail on the transcript's row (#373)", () => {
             false,
             Date.now(),
             new TextEncoder().encode(LINE2),
+            undefined,
           ),
         );
       });
@@ -1647,5 +1697,106 @@ describe("the tail on the transcript's row (#373)", () => {
           .one().n,
       ).toBe(0);
     });
+  });
+});
+
+describe("an hour somebody watches (#373)", () => {
+  const object = () =>
+    env.AccountDomain.getByName(Account.objectName({ accountId: AGENT }));
+
+  /** The rows the agent's object writes from here on, its alarms' own included. */
+  async function writing(): Promise<{ readonly written: () => number }> {
+    const cursors: { readonly rowsWritten: number }[] = [];
+    let alarms = 0;
+    await runInDurableObject(object(), (instance, state) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const sql = instance.context?.sql ?? state.storage.sql;
+      const storage = instance.context?.storage ?? state.storage;
+      const exec = sql.exec.bind(sql);
+      const setAlarm = storage.setAlarm.bind(storage);
+      Object.defineProperty(sql, "exec", {
+        configurable: true,
+        value: (query: string, ...bindings: unknown[]) => {
+          const cursor = exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      });
+      // Each is billed as a row written.
+      Object.defineProperty(storage, "setAlarm", {
+        configurable: true,
+        value: (at: number) => {
+          alarms++;
+          return setAlarm(at);
+        },
+      });
+    });
+    return {
+      written: () => cursors.reduce((n, c) => n + c.rowsWritten, alarms),
+    };
+  }
+
+  /** Whether any of the transcript's queued work is due. */
+  const due = (): Promise<boolean> =>
+    inAgent(
+      (c) =>
+        c.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM actor_queue WHERE type LIKE 'transcript/%' AND scheduled <= ?",
+            Date.now(),
+          )
+          .one().n > 0,
+    );
+
+  it("writes under 5 rows a piece, its merges and their clean-up included", async () => {
+    await world();
+    await emptyBucket();
+    // The session's first piece, with what it says of the run besides.
+    await append(0, LINE1);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const rows = await writing();
+      const PIECES = 120;
+      let text = LINE1;
+      for (let i = 0; i < PIECES; i++) {
+        vi.setSystemTime(Date.now() + 30_000);
+        text += await appendLines(text.length, [lineOf(i)]);
+        for (let n = 0; n < 5 && (await due()); n++)
+          await runDurableObjectAlarm(object());
+      }
+      // Measured: 587, where merging 8 parts at a time, a gone row for each, took 1,177. 240 are the
+      // pieces' own two; the rest is what folding them costs.
+      expect(rows.written()).toBeLessThanOrEqual(PIECES * 5);
+      expect((await mergeState()).parts).toBeLessThan(Transcript.MERGE_AT);
+      expect(await readAll()).toBe(text);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
+
+  it("folds no more than an append's bytes at once", async () => {
+    await world();
+    await emptyBucket();
+    const text = await appendLines(
+      0,
+      Array.from({ length: Transcript.MERGE_AT }, (_, i) =>
+        lineOf(i, Transcript.SMALL - 1024),
+      ),
+    );
+    await inAgent((c) => TranscriptOps.mergeParts(c));
+    const parts = await inAgent((c) =>
+      c.sql
+        .exec<{ length: number }>(
+          "SELECT length FROM TranscriptPart WHERE session = 's1' ORDER BY start",
+        )
+        .toArray()
+        .map((p) => p.length),
+    );
+    // Eight fit; the other eight stay as they are, past the merged one.
+    expect(parts).toHaveLength(1 + Transcript.MERGE_AT / 2);
+    expect(parts[0]).toBeGreaterThan(Transcript.SMALL);
+    expect(parts[0]).toBeLessThanOrEqual(Transcript.MAX_PIECE);
+    expect(await readAll()).toBe(text);
   });
 });

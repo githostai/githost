@@ -166,7 +166,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
   elsewhere = true;
   await tick();
   assert.equal(count("come_back"), 1, "asked once on leaving");
-  const where = "a session in a codespace, asleep, since 3 hours ago";
+  const where = "a session in a codespace (asleep for 3 hours)";
   assert.equal(
     heldWhere({ place: "codespace", state: "asleep", since: 0 }, 3 * HOUR),
     where,

@@ -1,11 +1,19 @@
-//! The agent's codespace secrets (program#394): named in `GITHOST_SECRET_ENV`, their values set in
-//! the container's start environment by the engine. Taken out of githostd's own environment at
-//! startup (`take`), so no child githostd starts without an explicit environment (git for clones and
-//! memory, a session's environment probe) inherits them; githostd hands them on only where it means
-//! to (runner.rs `base_env`, the session's `CLAUDE_ENV_FILE`, the machine door's shell).
+//! The codespace secrets the engine puts in the container's start environment: an agent's own (program#394),
+//! named in `GITHOST_SECRET_ENV`, and in a person's own codespace theirs, named in
+//! `GITHOST_PERSONS_SECRET_ENV`. Taken out of githostd's own environment at startup (`take`), so no
+//! child githostd starts without an explicit environment (git for clones and memory, a session's
+//! environment probe) inherits them; githostd hands them on only where it means to (runner.rs
+//! `base_env`, the session's `CLAUDE_ENV_FILE`, the machine door's shell).
 
 /// The environment variable naming the agent's secrets, space-separated.
-pub const NAMES_ENV: &str = "GITHOST_SECRET_ENV";
+const AGENTS_ENV: &str = "GITHOST_SECRET_ENV";
+
+/// The one naming a person's, in their own codespace. Apart from the agent's, so whose a secret is
+/// never rests on what else githostd knows of the machine it's on.
+const PERSONS_ENV: &str = "GITHOST_PERSONS_SECRET_ENV";
+
+/// Secrets by name, in the order named.
+type Secrets = Vec<(String, String)>;
 
 /// Names githostd sets or depends on itself, which no secret may replace: the start environment
 /// `claude` runs from, and the variables its settings set. With the prefixes in `reserved`.
@@ -23,8 +31,8 @@ const RESERVED: &[&str] = &[
     "DISABLE_UPDATES",
 ];
 
-/// The secrets `take` read, by name, in the order named.
-static TAKEN: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+/// The secrets `take` read: the agent's, and its person's.
+static TAKEN: std::sync::OnceLock<(Secrets, Secrets)> = std::sync::OnceLock::new();
 
 /// Whether `name` is a shell variable's name, as GitHub requires a secret's to be.
 pub fn valid(name: &str) -> bool {
@@ -43,17 +51,22 @@ pub fn reserved(name: &str, pass_env: &[String]) -> bool {
         || pass_env.iter().any(|k| k == name)
 }
 
-/// Read the secrets named in `GITHOST_SECRET_ENV` and take them, and the list, out of the
-/// environment. Called at the top of `main`, while githostd is still one thread, which is what
-/// makes removing a variable sound. A name that isn't a variable's is skipped, said by its position
-/// alone, never its text.
+/// Read the secrets the start named and take them, and both lists, out of the environment. Called at
+/// the top of `main`, while githostd is still one thread, which is what makes removing a variable
+/// sound.
 pub fn take() {
-    let names = std::env::var(NAMES_ENV).unwrap_or_default();
+    let _ = TAKEN.set((take_named(AGENTS_ENV), take_named(PERSONS_ENV)));
+}
+
+/// The secrets `list` names, taken out of the environment with it. A name that isn't a variable's is
+/// skipped, said by its position alone, never its text.
+fn take_named(list: &str) -> Secrets {
+    let names = std::env::var(list).unwrap_or_default();
     let mut taken = Vec::new();
     for (i, k) in names.split_whitespace().enumerate() {
         if !valid(k) {
             eprintln!(
-                "githost-runner: secret {} of {NAMES_ENV} isn't a variable's name; skipped",
+                "githost-runner: secret {} of {list} isn't a variable's name; skipped",
                 i + 1
             );
             continue;
@@ -61,32 +74,45 @@ pub fn take() {
         if let Ok(v) = std::env::var(k) {
             taken.push((k.to_string(), v));
         }
-        // SAFETY: called at the top of `main`, while githostd is still one thread.
+        // SAFETY: `take` is called at the top of `main`, while githostd is still one thread.
         unsafe { std::env::remove_var(k) };
     }
     // SAFETY: as above.
-    unsafe { std::env::remove_var(NAMES_ENV) };
-    let _ = TAKEN.set(taken);
+    unsafe { std::env::remove_var(list) };
+    taken
 }
 
-/// The secrets `take` read that the runner may hand on: none reserved (`reserved`), each said by
-/// name when dropped. Empty when `take` never ran (githostd not in a container).
-pub fn usable(pass_env: &[String]) -> Vec<(String, String)> {
+/// The agent's secrets that the runner may hand on (`usable`). Empty when `take` never ran (githostd
+/// not in a container).
+pub fn agents(pass_env: &[String]) -> Secrets {
     TAKEN
         .get()
-        .map(|all| {
-            all.iter()
-                .filter(|(k, _)| {
-                    let r = reserved(k, pass_env);
-                    if r {
-                        eprintln!("githost-runner: secret {k} is a name githost-runner sets itself; skipped");
-                    }
-                    !r
-                })
-                .cloned()
-                .collect()
-        })
+        .map(|t| usable(&t.0, pass_env))
         .unwrap_or_default()
+}
+
+/// The person's, in their own codespace, as `agents`.
+pub fn persons(pass_env: &[String]) -> Secrets {
+    TAKEN
+        .get()
+        .map(|t| usable(&t.1, pass_env))
+        .unwrap_or_default()
+}
+
+/// Those of `all` that aren't reserved (`reserved`), each said by name when dropped.
+fn usable(all: &Secrets, pass_env: &[String]) -> Secrets {
+    all.iter()
+        .filter(|(k, _)| {
+            let r = reserved(k, pass_env);
+            if r {
+                eprintln!(
+                    "githost-runner: secret {k} is a name githost-runner sets itself; skipped"
+                );
+            }
+            !r
+        })
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]

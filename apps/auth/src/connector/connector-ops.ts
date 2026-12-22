@@ -5,11 +5,13 @@
 // be used once more within REFRESH_GRACE_MS (a client whose answer was lost), which ends the pair the
 // first use made; any other reuse revokes the grant. Secrets are minted and hashed before each
 // transaction, so every rule runs in one transactionSync and two uses can't both see a token unused.
+import type * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as Credential from "../credential/credential.ts";
+import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Service from "../service/service.ts";
 import type * as Connector from "./connector.ts";
 import * as ConnectorSql from "./connector-sql.ts";
@@ -122,13 +124,45 @@ function requirePerson(context: Account.Context): void {
     });
 }
 
-/** POST /connector/codes: keep a one-use code for what the person approved; only its hash stays. */
+/**
+ * Whether the token that approved a connection has ended. Its seal outlasts its revoke by up to a minute
+ * and a code lives another, and a connection made then would come after the revoke it should be found by.
+ */
+function approverEnded(
+  context: Account.Context,
+  tokenId: string | null,
+  now: number,
+): boolean {
+  if (tokenId === null) return false;
+  const { accountId } = context.entity;
+  return CredentialSql.isEnded(context.sql, { accountId, tokenId }, now);
+}
+
+/**
+ * POST /connector/codes: keep a one-use code for what the person approved, and what they approved it
+ * on (`actor`); only its hash stays.
+ */
 async function issueCode(
   context: Account.Context,
   body: Connector.CodeBody,
+  actor: Audit.Actor,
   now: number,
 ): Promise<Connector.Code> {
   requirePerson(context);
+  // An app's connection renews itself, past the end of the token that approved it.
+  if (context.entity.standIn)
+    throw new HttpError({
+      status: 403,
+      type: "stand-in",
+      message: "A stand-in connects no apps: use its token",
+    });
+  const maker = AuditActs.makerOf(actor);
+  if (approverEnded(context, maker.madeWithId, now))
+    throw new HttpError({
+      status: 401,
+      type: "bad_credentials",
+      message: "Bad credentials",
+    });
   const code = Credential.mint("c", context.entity.accountId);
   const hash = await Credential.hash(code);
   const expiresAt = now + CODE_MS;
@@ -144,6 +178,7 @@ async function issueCode(
       challenge: body.codeChallenge,
       expiresAt,
       grantId: null,
+      ...maker,
     },
     now - CODE_MS,
   );
@@ -271,8 +306,17 @@ function exchangeCode(
         String(MAX_CONNECTIONS) +
         " connections; revoke one in Settings → Connections",
     );
-  // The person's, who approved it signed in: the app only brings their code back.
-  const actor = AuditActs.selfActor(context.entity);
+  if (approverEnded(context, code.madeWithId, now))
+    return refused("invalid_grant", "the token that approved it has ended");
+  // The person's, on what they approved it with: the app only brings their code back.
+  const self = AuditActs.selfActor(context.entity);
+  const actor: Audit.Actor =
+    code.madeWith === "token" || code.madeWith === "connector"
+      ? {
+          ...self,
+          through: { kind: code.madeWith, id: code.madeWithId, session: null },
+        }
+      : self;
   const grant = AuditActs.act(context, { actor, now }, () =>
     ConnectorSql.insertGrant(sql, {
       id: crypto.randomUUID(),
@@ -285,6 +329,8 @@ function exchangeCode(
       endsAt: now + GRANT_MS,
       lastUsedAt: now,
       revokedAt: null,
+      madeWith: code.madeWith,
+      madeWithId: code.madeWithId,
     }),
   );
   ConnectorSql.useCode(sql, code.hash, grant.id);
@@ -490,11 +536,9 @@ function grants(context: Account.Context, now: number): Connector.Grants {
 }
 
 /** DELETE /connector/grants/:id: end a connection and its tokens; 404 when it doesn't stand. */
-function revoke(context: Account.Context, id: string, now: number): void {
-  // Only the person, signed in, comes here (connector-domain.ts).
-  const actor = AuditActs.selfActor(context.entity);
-  const ended = AuditActs.act(context, { actor, now }, () =>
-    ConnectorSql.revokeGrant(context.sql, id, now),
+function revoke(access: Account.ContextAccess, id: string, now: number): void {
+  const ended = AuditActs.byCaller(access, now, () =>
+    ConnectorSql.revokeGrant(access.context.sql, id, now),
   );
   if (!ended)
     throw new HttpError({

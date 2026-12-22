@@ -304,6 +304,7 @@ class GraphqlData {
     Awaited<ReturnType<typeof RestCommits.listPullFiles>>
   >();
   private readonly commitLists = new Memo<GraphqlPullCommits>();
+  private readonly logs = new Memo<GraphqlLog>();
   private readonly releasePages = new Memo<Releases.List>();
   private readonly releaseReads = new Memo<Releases.Val | null>();
   private readonly ownerRepoPages = new Memo<Directory.ListReposAnswer>();
@@ -576,6 +577,36 @@ class GraphqlData {
           { page: 1, perPage: RestCommits.PULL_COMMITS_MAX },
           false,
         ),
+    );
+  }
+
+  /**
+   * `commitLog` source: a page of commits, newest first, from a commit or a ref by its full name,
+   * past the commit `after`, with their authors' accounts (3).
+   */
+  commitLog(
+    r: GraphqlRepo,
+    q: {
+      readonly from: string;
+      readonly path: string | undefined;
+      readonly first: number;
+      readonly after: string | undefined;
+    },
+  ): Promise<GraphqlLog> {
+    return this.logs.once("log " + r.dir.id + " " + JSON.stringify(q), () =>
+      RestCommits.listCommits(
+        this.deps,
+        r.dir.owner,
+        r.dir.name,
+        {
+          sha: q.from,
+          path: q.path,
+          perPage: q.first,
+          page: 1,
+          cursor: q.after,
+        },
+        false,
+      ),
     );
   }
 
@@ -1540,47 +1571,64 @@ class GraphqlData {
   }
 
   /**
-   * `requestReviewsByLogin`: with `union`, the reviewers added (Repo POST
-   * /pulls/:n/requested_reviewers); without it, the requested set replaced: the pull read (GET
-   * /pulls/:n), then what goes withdrawn (DELETE) and what's new requested (POST). Then names.
-   * At most 4 (the logins' directory batch is the resolver's).
+   * `requestReviewsByLogin`: the teams its slugs name, by the org's Tenant (when there are any); then
+   * with `union`, the reviewers and teams added (Repo POST /pulls/:n/requested_reviewers); without
+   * it, the requested set replaced: the pull read (GET /pulls/:n), then what goes withdrawn (DELETE)
+   * and what's new requested (POST). Then names. At most 5 (the logins' directory batch is the
+   * resolver's).
    */
   async requestReviews(
     r: GraphqlRepo,
     number: number,
     reviewers: readonly number[],
+    teamSlugs: readonly string[],
     union: boolean,
   ): Promise<Named<Pulls.Stored>> {
     const c = this.deps.collab;
+    const teams = await failing(
+      RestPulls.teamIdsOf(
+        this.deps,
+        r.dir,
+        teamSlugs,
+        (slug) =>
+          new GqlFail(
+            "NOT_FOUND",
+            "Could not resolve to a Team with the slug of '" + slug + "'.",
+          ),
+      ),
+    );
     const now =
-      union && reviewers.length > 0
+      union && reviewers.length + teams.length > 0
         ? undefined
         : await failing(PullsClient.get(c, r.dir.id, number));
-    const have = new Set(now?.requestedReviewers ?? []);
-    const want = new Set(reviewers);
-    const gone = union ? [] : [...have].filter((id) => !want.has(id));
-    const added = reviewers.filter((id) => !have.has(id));
+    const change = (
+      had: readonly number[],
+      want: readonly number[],
+    ): { readonly gone: number[]; readonly added: number[] } => ({
+      gone: union ? [] : had.filter((id) => !want.includes(id)),
+      added: [...new Set(want)].filter((id) => !had.includes(id)),
+    });
+    const people = change(now?.requestedReviewers ?? [], reviewers);
+    const groups = change(now?.requestedTeams ?? [], teams);
     let last: Pulls.Stored | undefined = now;
-    if (gone.length > 0)
+    for (const [mode, which] of [
+      ["remove", "gone"],
+      ["add", "added"],
+    ] as const) {
+      if (people[which].length + groups[which].length === 0) continue;
       last = await failing(
         PullsClient.requestReviewers(
           c,
           r.dir.id,
           number,
-          { reviewers: gone },
-          "remove",
+          {
+            ...(people[which].length > 0 ? { reviewers: people[which] } : {}),
+            ...(groups[which].length > 0 ? { teams: groups[which] } : {}),
+          },
+          mode,
         ),
       );
-    if (added.length > 0)
-      last = await failing(
-        PullsClient.requestReviewers(
-          c,
-          r.dir.id,
-          number,
-          { reviewers: added },
-          "add",
-        ),
-      );
+    }
     if (last === undefined)
       throw new Error("graphql: requestReviews wrote nothing and read nothing");
     return await failing(
@@ -1724,6 +1772,8 @@ class GraphqlData {
 type GraphqlPullCommits = Awaited<
   ReturnType<typeof RestCommits.listPullCommits>
 >;
+/** A page of commits as REST's list has them (rest listCommits). */
+type GraphqlLog = Awaited<ReturnType<typeof RestCommits.listCommits>>;
 /** One of them. */
 type GraphqlPullCommit = GraphqlPullCommits["items"][number];
 

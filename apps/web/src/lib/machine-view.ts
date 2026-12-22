@@ -2,6 +2,8 @@
 // shows: shared by the page (pages/agents/[...name]/codespace.astro) and its island (islands/Machine.tsx),
 // so nothing here touches the server. lib/machine.ts says what each call answers.
 
+import type * as Codespace from "@githost/auth/codespace";
+
 /**
  * Why githost closed a WebSocket into the machine for good, in the words it closed it with; undefined for any
  * other close, which is joined again: a connection that dropped, a deploy, one to be asked for afresh. 4401: the
@@ -52,17 +54,21 @@ export interface MachineChange {
 
 /**
  * The person's codespace an agent's start waits in, and why (auth's Codespace.Held): nobody is signed in to
- * Claude there, or its person hasn't let agents work there. `held` null: nothing holds it, so it's only
+ * Claude there, its person hasn't let agents work there, or it's full. `held` null: nothing holds it, so it's only
  * starting.
  */
 export interface HeldIn {
   /** Its address, for a link to its page. */
   readonly name: string;
   readonly displayName: string;
-  readonly held: "sign-in" | "not-standing-by" | null;
+  readonly held: Codespace.HeldWhy | null;
 }
 
-const HELD_WHYS: readonly unknown[] = ["sign-in", "not-standing-by"];
+const HELD_WHYS: readonly Codespace.HeldWhy[] = [
+  "sign-in",
+  "not-standing-by",
+  "full",
+];
 
 /** The `codespace` a 409 `starting` carries, checked; undefined when it carries none, or not as auth writes it. */
 export function heldInOf(body: unknown): HeldIn | undefined {
@@ -78,11 +84,12 @@ export function heldInOf(body: unknown): HeldIn | undefined {
     typeof displayName !== "string"
   )
     return undefined;
-  if (held !== null && !HELD_WHYS.includes(held)) return undefined;
+  const why = HELD_WHYS.find((w) => w === held);
+  if (held !== null && why === undefined) return undefined;
   return {
     name,
     displayName: displayName === "" ? name : displayName,
-    held: held === "sign-in" || held === "not-standing-by" ? held : null,
+    held: why ?? null,
   };
 }
 
@@ -145,6 +152,8 @@ export type MachineRefusal =
   | { readonly kind: "signed-out" }
   /** One's own codespace, whose person's access to its repository ended: it doesn't start or open again. */
   | { readonly kind: "access-ended" }
+  /** One's own codespace, stopped until they start it: the token that made it was revoked. */
+  | { readonly kind: "locked" }
   | { readonly kind: "unreachable"; readonly status: number };
 
 /**
@@ -159,6 +168,7 @@ export function refusalOf(
 ): MachineRefusal {
   if (type === "no-machine") return { kind: "no-machine" };
   if (type === "access-ended") return { kind: "access-ended" };
+  if (type === "locked") return { kind: "locked" };
   if (type === "in-claude-code") return { kind: "in-claude-code" };
   if (type === "in-codespace") {
     const codespace = heldInOf(body);
@@ -241,12 +251,20 @@ export const whoseKey = (whose: Whose): string =>
   whose.agent ??
   `codespace:${whose.codespace}${whose.as === undefined ? "" : `:${whose.as}`}`;
 
+/** The title a terminal has while githost-runner runs in it (githostd's standing_by.rs). */
+export const RUNNER_TITLE = "githost-runner";
+
 /** An agent at work in a person's own codespace, as its page shows it. */
 export interface AgentThere {
   readonly session: string;
   readonly login: string;
   readonly name: string;
-  readonly awake: boolean;
+  /** Its session's, not whether it's in the middle of something, which its place says. */
+  readonly state: "starting" | "awake" | "asleep" | "stopping";
+  /** What it was in the middle of waits, since its codespace's person stopped it. */
+  readonly held: boolean;
+  /** What its start waits for its person to do in the codespace: sign in to Claude, or run githost-runner. */
+  readonly needs: "sign-in" | "runner" | null;
   /** Its mark, drawn for day and night (lib/critters). */
   readonly mark: { readonly day: string; readonly night: string };
 }
@@ -263,6 +281,9 @@ export function machineUrl(
   whose: Whose,
   op:
     | "agents"
+    | "go-on"
+    | "end"
+    | "tell"
     | "ls"
     | "file"
     | "draft"
@@ -271,6 +292,7 @@ export function machineUrl(
     | "lately"
     | "ports"
     | "changes"
+    | "crashes"
     | "diff"
     | "names"
     | "search"
@@ -316,6 +338,20 @@ export function joinPath(dir: string, name: string): string {
   return dir === "" ? name : `${dir}/${name}`;
 }
 
+/**
+ * Whether a changed file is somebody's work, rather than what a program keeps for itself: one in a folder such as
+ * `.cache`, outside every clone. In a clone, `.github` and its like are work.
+ */
+export const isWork = (
+  path: string,
+  clones: readonly { readonly path: string }[],
+): boolean =>
+  clones.some((c) => c.path === "" || path.startsWith(`${c.path}/`)) ||
+  !path
+    .split("/")
+    .slice(0, -1)
+    .some((dir) => dir.startsWith("."));
+
 /** The folder a path is in (`""` for the agent's folder), and its last part. */
 export function splitPath(path: string): {
   readonly dir: string;
@@ -345,9 +381,12 @@ export function lookOf(path: string): FileLook {
   return "text";
 }
 
+/** How long after its last write a log still reads as being written. */
+export const LIVE_FOR_MS = 30_000;
+
 /** Whether a log changed so recently that it's still being written: within the last 30 seconds. */
 export function live(mtime: number, now: number): boolean {
-  return now - mtime < 30_000;
+  return now - mtime < LIVE_FOR_MS;
 }
 
 /** A tail's first read: the last 64 KiB of a log, so a 2 GB log opens as fast as a short one. */

@@ -553,7 +553,7 @@ const entry = (
   ownerLogin: string,
   visibility: Directory.Visibility,
   role: Directory.RepoEntry["role"] = null,
-): Directory.RepoEntry => ({
+): Directory.OwnedEntry => ({
   repoId,
   name,
   ownerId,
@@ -569,10 +569,13 @@ const entry = (
   lastPush: null,
   refs: 0,
   openPulls: 0,
+  archived: false,
+  hasWiki: false,
+  hasIssues: true,
   role,
 });
 
-const tenantRepos = new Map<number, readonly Directory.RepoEntry[]>([
+const tenantRepos = new Map<number, readonly Directory.OwnedEntry[]>([
   [
     HUBBER,
     [
@@ -1057,6 +1060,7 @@ function readsHandler(
             : {}),
           archived: f.repo.repoId === ARCHIVED,
           hasWiki: true,
+          hasIssues: true,
         },
       })),
     } satisfies ReadableAnswer;
@@ -1310,7 +1314,6 @@ const readyAsk = (
   title: string,
   at: number,
   mentions: readonly Inbox.ReadyMention[] = [],
-  heard: readonly Inbox.ReadyMention[] = [],
 ): Inbox.ReadyAsk => ({
   kind,
   key: kind + "|" + String(repoId) + "|" + path,
@@ -1324,7 +1327,6 @@ const readyAsk = (
   reason: kind === "review" ? "review_requested" : kind,
   at: Date.UTC(2026, 0, at),
   mentions,
-  heard,
 });
 
 /**

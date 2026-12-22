@@ -37,7 +37,6 @@ const VIEW: Session.View = {
   modelFrom: null,
   effortFrom: null,
   ran: null,
-  failed: null,
   goalSetAt: 1000,
   goalSetBy: 101,
   goalVersion: 0,
@@ -90,6 +89,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         chosen: { model: null, effort: null },
         yourLogin: false,
         held: null,
+        lost: null,
         prunedBefore: null,
       } satisfies Session.List,
     };
@@ -147,6 +147,7 @@ function sessionAccount(s: Sent): Answer | undefined {
       headers: {
         "x-githost-transcript-from": "0",
         "x-githost-transcript-to": "37",
+        "x-githost-transcript-now": "37",
         "x-githost-transcript-complete": "true",
       },
     };

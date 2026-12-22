@@ -12,6 +12,7 @@ import * as CodespaceActOps from "./codespace-act-ops.ts";
 import * as CodespaceMakeOps from "./codespace-make-ops.ts";
 import * as CodespaceOpenOps from "./codespace-open-ops.ts";
 import * as CodespaceOpenedOps from "./codespace-opened-ops.ts";
+import * as CodespaceSecretsOps from "./codespace-secrets-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import * as Codespace from "./codespace.ts";
@@ -21,6 +22,8 @@ const MAX_LIMIT = 100;
 const MAX_REF = 255;
 const MAX_PATH = 1_024;
 const MAX_KEY = 100;
+/** Most secrets a level keeps (repo's Codespaces.MAX_SECRETS), so most one start is given of one. */
+const MAX_NAMES = 100;
 const CONTROL = /\p{Cc}/u;
 
 const invalid = (message: string): HttpError =>
@@ -220,6 +223,16 @@ async function patchCodespace(
       ...("retentionMinutes" in fields
         ? { retentionMinutes: retentionMinutes(fields) }
         : {}),
+      ...("crashesSeen" in fields
+        ? {
+            crashesSeen: whole(
+              fields,
+              "crashesSeen",
+              0,
+              Number.MAX_SAFE_INTEGER,
+            ),
+          }
+        : {}),
       evenIfDue: "evenIfDue" in fields && flag(fields, "evenIfDue"),
     }),
   );
@@ -239,7 +252,7 @@ function parseNames(fields: Fields): readonly string[] {
   return names;
 }
 
-/** POST /codespaces/start, /stop, /delete {names} and /standing {names, on}. */
+/** POST /codespaces/start {names, letGo?, evenIfLocked?}, /stop, /delete {names} and /standing {names, on, letGo?}. */
 async function postAct(
   access: Account.ContextAccess,
   key:
@@ -251,16 +264,22 @@ async function postAct(
 ): Promise<Response> {
   const fields = await readFields(request);
   const names = parseNames(fields);
+  const letGo = "letGo" in fields && flag(fields, "letGo");
   switch (key) {
     case "POST /codespaces/start":
-      return AccountOps.json(await CodespaceActOps.start(access, names));
+      return AccountOps.json(
+        await CodespaceActOps.start(access, names, {
+          letGo,
+          evenIfLocked: fields["evenIfLocked"] === true,
+        }),
+      );
     case "POST /codespaces/stop":
       return AccountOps.json(CodespaceActOps.stop(access, names));
     case "POST /codespaces/delete":
       return AccountOps.json(CodespaceActOps.remove(access, names));
     case "POST /codespaces/standing":
       return AccountOps.json(
-        CodespaceActOps.stand(access, names, flag(fields, "on")),
+        CodespaceActOps.stand(access, names, flag(fields, "on"), letGo),
       );
   }
 }
@@ -271,12 +290,14 @@ async function postTold(
   request: Request,
 ): Promise<Response> {
   const body: unknown = await AccountOps.readJson(request);
+  const held = Inbound.isRunnerCodespaceHeldMessage(body);
   if (
-    !Inbound.isRunnerCodespaceMessage(body) ||
+    !(held || Inbound.isRunnerCodespaceMessage(body)) ||
     body.ownerId !== access.context.entity.accountId
   )
     throw invalid("A codespace's change, for its own person");
-  CodespaceActOps.told(access.context, body);
+  if (held) CodespaceActOps.toldHeld(access.context, body);
+  else CodespaceActOps.told(access.context, body);
   return new Response(null, { status: 204 });
 }
 
@@ -285,15 +306,49 @@ async function postMachine(
   access: Account.ContextAccess,
   request: Request,
 ): Promise<Response> {
-  const id: unknown = Reflect.get(
-    Object(await AccountOps.readJson(request)),
-    "codespace",
+  const { codespace } = await machineBody(request);
+  return AccountOps.json(
+    await CodespaceOps.verifyMachine(access, codespace, Date.now()),
   );
+}
+
+/** What the engine asks about one codespace's machine: which, by its runner's id, and the rest as it came. */
+async function machineBody(
+  request: Request,
+): Promise<{ readonly codespace: string; readonly names: unknown }> {
+  const body: unknown = Object(await AccountOps.readJson(request));
+  const id: unknown = Reflect.get(Object(body), "codespace");
   if (typeof id !== "string" || id === "")
     throw invalid("codespace: one's runner id");
-  return AccountOps.json(
-    await CodespaceOps.verifyMachine(access, id, Date.now()),
-  );
+  return { codespace: id, names: Reflect.get(Object(body), "names") };
+}
+
+/** POST /codespaces/start-secrets {codespace}. */
+async function postStartSecrets(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const { codespace } = await machineBody(request);
+  return AccountOps.json({
+    start: await CodespaceSecretsOps.forStart(access, codespace),
+  });
+}
+
+/** POST /codespaces/org-secrets {codespace, names}. */
+async function postOrgSecrets(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const { codespace, names } = await machineBody(request);
+  if (
+    !Array.isArray(names) ||
+    names.length > MAX_NAMES ||
+    !names.every((n): n is string => typeof n === "string" && n !== "")
+  )
+    throw invalid("names: the secrets' names");
+  return AccountOps.json({
+    given: CodespaceSecretsOps.given(access, codespace, names),
+  });
 }
 
 /** GET /codespaces/held/:id. */
@@ -342,6 +397,8 @@ export {
   postLook as look,
   machineOp as machine,
   postMachine,
+  postOrgSecrets,
+  postStartSecrets,
   postOwnerStop as ownerStop,
   postOpened,
   postTold,

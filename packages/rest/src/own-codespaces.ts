@@ -62,8 +62,9 @@ const optionalString = (
   max: number,
 ): string | null => {
   const v: unknown = Reflect.get(body, key);
-  if (v === undefined || v === null) return null;
-  if (typeof v !== "string" || v === "" || v.length > max)
+  // gh sends "" for what its person didn't say.
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v !== "string" || v.length > max)
     throw invalid(
       key + " must be a string of at most " + String(max) + " characters",
     );
@@ -330,6 +331,16 @@ async function act(
       type: "forbidden",
       message:
         "Your access to this codespace's repository has ended, so it can't be started",
+    });
+  if (acted !== undefined && !acted.done && acted.why === "locked")
+    throw new HttpError({
+      status: 409,
+      type: "locked",
+      message:
+        "The token that made this codespace was revoked, so it's stopped. Start it from its page: " +
+        deps.origin +
+        "/codespaces/" +
+        encodeURIComponent(name),
     });
   if (acted === undefined || !acted.done) throw notFound();
 }

@@ -144,6 +144,7 @@ function parseCodespace(body: Json): CodespaceBody {
     ...(body.image === undefined ? {} : { image: body.image }),
     idleMinutes: body.idleMinutes,
     start: body.start,
+    letGo: optBool(body.letGo, "letGo"),
     standing: standingOf(body.standing),
     press: optBool(body.press, "press"),
   };
@@ -228,6 +229,18 @@ function goalOf(v: unknown): Goal | undefined {
   if (!isText(v.repo)) return contract("goal must name a repo, or say words");
   if (isInt(v.number)) return { repo: v.repo, number: v.number, ...words };
   return contract("goal must carry a number");
+}
+
+function movedFromOf(v: unknown): JobSpec["moved_from"] {
+  if (v === undefined) return undefined;
+  if (!isObject(v) || !isText(v.session))
+    return contract("moved_from must name a session");
+  return {
+    session: v.session,
+    computer: optStr(v, "computer"),
+    transcript: v.transcript === true ? true : undefined,
+    message: optStr(v, "message"),
+  };
 }
 
 function reposOf(
@@ -332,6 +345,7 @@ function specOf(v: unknown): JobSpec {
     native_id: optStr(v, "native_id"),
     goal: goalOf(v.goal),
     message: optStr(v, "message"),
+    moved_from: movedFromOf(v.moved_from),
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
     transcripts: v.transcripts === false ? false : undefined,
@@ -439,6 +453,12 @@ function parseWorkflowOffer(body: Json): WorkflowOfferBody {
   return { fullName: body.fullName };
 }
 
+/** Who asked for a wake, and when; undefined for anything else. */
+const askedOf = (v: unknown): EnqueueBody["asked"] =>
+  isObject(v) && isInt(v.by) && isInt(v.at)
+    ? { by: v.by, at: v.at }
+    : undefined;
+
 function parseEnqueue(body: Json): EnqueueBody {
   if (!isInt(body.agentId)) return contract("agentId must be an id");
   if (!isInt(body.ownerId)) return contract("ownerId must be an id");
@@ -450,6 +470,7 @@ function parseEnqueue(body: Json): EnqueueBody {
     spec,
     agentId: body.agentId,
     ownerId: body.ownerId,
+    asked: askedOf(body.asked),
     container: containerOf(body.container),
   };
 }
@@ -729,9 +750,16 @@ function parseEnded(body: Json): EndedBody {
   const failed = body.failed ?? false;
   if (typeof failed !== "boolean")
     return contract("failed must be true or false");
-  return body.ran === undefined
-    ? { cut, failed }
-    : { cut, failed, ran: parseRan(body.ran) };
+  const ended = { cut, failed, crash: crashOf(body.crash) };
+  return body.ran === undefined ? ended : { ...ended, ran: parseRan(body.ran) };
+}
+
+function crashOf(crash: unknown): EndedBody["crash"] {
+  if (crash === undefined) return undefined;
+  const savedAt: unknown = Reflect.get(Object(crash), "savedAt");
+  return savedAt === null || isCount(savedAt)
+    ? { savedAt }
+    : contract("crash must be {savedAt}: a time in ms, or null");
 }
 
 /** A stretch of a container's run: `start` ≤ `from` ≤ `to`, all within a day and an hour. */

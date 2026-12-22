@@ -86,7 +86,8 @@ function found(
     ...(narrow.owner === undefined ? [] : [narrow.owner.toLowerCase()]),
     limit,
   );
-  const wikis = rows.toArray().map(({ plainTitle, text, ...page }) => ({
+  // One at a time, so no more than one page's text is held.
+  const wikis = Array.from(rows, ({ plainTitle, text, ...page }) => ({
     ...page,
     ...weigh(terms, plainTitle, text, narrow.in),
   }));
