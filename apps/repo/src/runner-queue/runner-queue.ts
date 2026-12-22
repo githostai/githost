@@ -589,6 +589,8 @@ type CutCause =
   | "harness-failed"
   /** Its turn ended while its plugin couldn't ask githost about its goal: woken, the plugin asks (githost#777). */
   | "goal-unasked"
+  /** It was waiting for a command it had left running, which was stopped for having had as long as one may. */
+  | "command-stopped"
   /** Claude refused its turn for want of a sign-in. Only in a codespace, whose person signs in there again. */
   | "credential";
 

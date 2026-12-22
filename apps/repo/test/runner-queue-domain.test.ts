@@ -8,7 +8,7 @@
 // routes, except the fixtures' running session and queued wake, which only a runner's answers and a
 // generated id could make: those two rows are written directly.
 import type { CannotStart } from "@githost/lib/cannot-start";
-import { GOAL_UNASKED } from "@githost/lib/causes";
+import { COMMAND_STOPPED, GOAL_UNASKED } from "@githost/lib/causes";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
@@ -2046,6 +2046,60 @@ describe("a turn its computer stopped under", () => {
     await woken();
     await unasked();
     expect(f.sent.at(-1)).toMatchObject({ cut: GOAL_UNASKED });
+  });
+
+  it("wakes an agent once for a command stopped at its limit, however long it had run, and leaves it asleep at the next (githost/program#474)", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    const sleeps = async (cut?: string): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        ...(cut === undefined ? {} : { cut, cause: cut }),
+      });
+      await drain();
+    };
+    /** Awake for two hours and more. */
+    const woken = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+      await runInDurableObject(
+        env.RunnerQueueDomain.getByName(RN1),
+        (_: RunnerQueueDomain, state: DurableObjectState) => {
+          state.storage.sql.exec("UPDATE sessions SET since = since - 7500000");
+        },
+      );
+    };
+    await sleeps("command-stopped");
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why: null,
+      cut: COMMAND_STOPPED,
+    });
+    await woken();
+    await sleeps("command-stopped");
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      cause: "command-stopped",
+      why: `failed: ${COMMAND_STOPPED}: write to it and it goes on`,
+    });
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+    // Somebody wrote to it, and what it ran then was stopped too: told again, once.
+    await woken();
+    await sleeps("command-stopped");
+    expect(f.sent.at(-1)).toMatchObject({ cut: COMMAND_STOPPED });
+    await woken();
+    await sleeps("command-stopped");
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+    await woken();
+    await sleeps("command-stopped");
+    expect(f.sent.at(-1)).toMatchObject({ cut: COMMAND_STOPPED });
+    // Asleep by itself since, with nothing left running: the next is told again.
+    await woken();
+    await sleeps();
+    await woken();
+    await sleeps("command-stopped");
+    expect(f.sent.at(-1)).toMatchObject({ cut: COMMAND_STOPPED });
   });
 
   it("starts the row again at a crash after a turn that ended, which an idle session never sleeps for", async () => {
