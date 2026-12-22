@@ -15,6 +15,7 @@ import { AccountDomain } from "../../src/account/account-domain.ts";
 import type * as Goal from "../../src/goal/goal.ts";
 import * as GoalOps from "../../src/goal/goal-ops.ts";
 import * as GoalSql from "../../src/goal/goal-sql.ts";
+import * as MachineSql from "../../src/machine/machine-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -480,6 +481,7 @@ describe("an agent's goal", () => {
         version: 1,
         state: "working",
       },
+      moved: false,
       remoteControlLive: false,
     });
     // Waiting on something, or said of a goal since changed: still working, and nobody hears.
@@ -521,6 +523,7 @@ describe("an agent's goal", () => {
     await set(null);
     expect((await turn(null)).body).toEqual({
       goal: null,
+      moved: false,
       remoteControlLive: false,
     });
   });
@@ -918,5 +921,67 @@ describe("an agent's goal", () => {
       // word to whoever set the goal.
       idle: [17, 8],
     });
+  });
+
+  it("tells a window whose session was replaced or ended that it was, and counts nothing for it (githost/githost#818)", async () => {
+    await set();
+    await start(null);
+    const session = await inAgent((c) => {
+      const live = SessionSql.selectLive(c.sql, AGENT);
+      if (live === undefined) throw new Error("no session");
+      return live.id;
+    });
+    const asWindow = async (live: unknown) =>
+      await call("agent", "POST", "/goal/turn", {
+        nudged: { usedTool: true },
+        live,
+      });
+    const nudges = () =>
+      inAgent(
+        (c) =>
+          c.sql
+            .exec<{ n: number }>(
+              "SELECT coalesce(sum(nudges), 0) AS n FROM GoalRest",
+            )
+            .one().n,
+      );
+    const left = { goal: null, moved: true, remoteControlLive: false };
+    // A runner's session has no generation: a window is told it isn't the live one.
+    expect((await asWindow(1)).body).toEqual(left);
+    const live = await inAgent((c) => {
+      MachineSql.upsertSessionMachine(
+        c.sql,
+        AGENT,
+        {
+          session,
+          machineId: "m-1",
+          name: "laptop",
+          transcripts: "machine",
+          askedId: ACCOUNTS.person,
+        },
+        false,
+      );
+      return MachineSql.makeLive(c.sql, AGENT, session, Date.now());
+    });
+    expect((await asWindow(live - 1)).body).toEqual(left);
+    expect(await nudges()).toBe(0);
+    expect((await asWindow(live)).body).toMatchObject({
+      goal: { state: "working" },
+      moved: false,
+    });
+    expect(await nudges()).toBe(1);
+    // Ended from githost, with nothing in its place: nothing is live, so it isn't this window.
+    await inAgent((c) =>
+      c.sql.exec(
+        "UPDATE Session SET state = 'ended', endedAt = ? WHERE accountId = ? AND id = ?",
+        Date.now(),
+        AGENT,
+        session,
+      ),
+    );
+    expect((await asWindow(live)).body).toEqual(left);
+    // An older plugin says no generation, and hears its goal as before.
+    expect((await turn(null)).body).toMatchObject({ moved: false });
+    expect((await asWindow("9")).status).toBe(422);
   });
 });

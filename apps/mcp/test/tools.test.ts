@@ -711,6 +711,7 @@ function accountAnswer(s: Sent): Answer {
       body: {
         back: false,
         held: { place: "computer", state: "working", since: 0 },
+        endedBy: null,
       },
     };
   if (s.method === "PUT" && s.path.startsWith("/transcripts/"))
@@ -7630,7 +7631,29 @@ describe("turn_end and turn_rest", () => {
       ["inbox", "GET", "/watches/waiting"],
       ["inbox", "GET", "/ready?limit=5&times=1&kinds=review%2Capproval%2Ckey"],
     ]);
-    expect(sent[0]?.body).toEqual({ nudged: { usedTool: true } });
+    expect(sent[0]?.body).toEqual({ nudged: { usedTool: true }, live: null });
+  });
+
+  it("says a window was left, and reads nothing more for it", async () => {
+    const w = fakeWorld({
+      account: () => ({
+        status: 200,
+        body: { goal: null, moved: true, remoteControlLive: false },
+      }),
+    });
+    const r = await callTool(w, w.accounts.agent.token, "turn_end", {
+      live: 41,
+    });
+    expect(at(r.body, "result", "structuredContent")).toEqual({
+      goal: null,
+      waiting: [],
+      ready: [],
+      moved: true,
+    });
+    const sent = w.repoCalls().filter((s) => s.to !== "directory");
+    expect(sent.map((s) => [s.to, s.path, s.body])).toEqual([
+      ["account", "/goal/turn", { nudged: null, live: 41 }],
+    ]);
   });
 
   it("counts a live Remote Control link as waiting on its person (#412)", async () => {
