@@ -126,7 +126,10 @@ fn walk(root: &Path, ignored: bool) -> WalkParallel {
         .threads(THREADS)
         .filter_entry(|e| {
             let name = e.file_name();
-            name != ".git" && !name.to_string_lossy().starts_with(SAVING)
+            name != ".git"
+                && !name.to_string_lossy().starts_with(SAVING)
+                // The runner's own, at the top.
+                && !(e.depth() == 1 && name == crate::ended::RUNNERS_OWN)
         })
         .build_parallel()
 }
@@ -678,6 +681,7 @@ mod tests {
                 ("run.log", ""),
                 ("node_modules/x/index.js", ""),
                 (".git/config", ""),
+                (".xdg/state/gh/device-id", ""),
                 ("src/.githost-door-1-2", ""),
             ],
         );
