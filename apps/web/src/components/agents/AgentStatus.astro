@@ -15,7 +15,7 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeWords } from "@githost/auth/cause-words";
-import { actOf, asksYou, heldAsk, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, asksYou, heldAsk, isQuestion, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
@@ -93,7 +93,9 @@ const asksMe = asksYou(a, selfId);
 // A start held on the reader's own codespace or computer: what to do there, and where (githost/program#474).
 // Or on anyone else's, or their organization's computer: what it waits for, and nobody's to answer here (githost#763).
 const held = heldAsk(a.asks, selfId);
-const asked = asksMe ? (a.withMe?.asked ?? null) : null;
+// A question open in its session, answered there: its page has the way (githost#760).
+const question = asksMe && a.asks !== null && isQuestion(a.asks);
+const asked = asksMe && !question ? (a.withMe?.asked ?? null) : null;
 // Asked in a comment: where, when the viewer reads its repository.
 const askedRepo = asksMe && a.asks !== null && a.asks.repoId !== null ? (askedIn.names.get(a.asks.repoId) ?? null) : null;
 const askedAt = askedRepo === null ? null : askedHref(askedRepo, a.asks?.thing ?? null);
@@ -163,8 +165,9 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     )}
     {(asksMe || heldOther) && (
       <div class="sr-asked">
-        <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(askedWords)}</q></> : "."}</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
+        <p class="ink-links">{held !== null ? <>{held.line}</> : question ? <>{questionLine(a.asleep)}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(askedWords)}</q></> : "."}</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
         {writable && box === null && held === null && asked !== null && <a class="sr-act" href={steer.href}>Answer<span class="sr-only"> {shown}</span></a>}
+        {question && !a.asleep && <a class="sr-act" href={accountPath(a.login, "agent")}>Answer it<span class="sr-only">, on {shown}'s page</span></a>}
         {held !== null && held.at !== null && <a class="sr-act" href={held.at.href}>Open {held.at.place}<span class="sr-only"> for {shown}</span></a>}
         {askedAt !== null && <a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a>}
       </div>

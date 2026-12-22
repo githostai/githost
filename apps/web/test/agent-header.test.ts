@@ -124,6 +124,7 @@ const endedSession: AgentSession = {
   ran: null,
   remoteControlUrl: null,
   remoteControlLink: null,
+  asking: null,
 };
 
 /** That agent as ada sees it. */

@@ -134,6 +134,11 @@ export interface AgentSession {
   remoteControlUrl: string | null;
   /** Whether the Claude app can reach it over that link; null while it isn't running, or its runner hasn't said. */
   remoteControlLink: RemoteControlLink | null;
+  /**
+   * A question Claude Code has open in it, such as whether it may run a command (githost#760); null for none.
+   * `for`, its kind, only for the person who may answer it. Asleep, it's one nobody answered in time.
+   */
+  asking: { readonly for: string | null; readonly since: number } | null;
 }
 
 /** One repository's work at a session's end, as its runner kept it (or couldn't). */

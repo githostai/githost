@@ -367,6 +367,8 @@ export function waitsFor(
       : `${h.short} reads it once it's funded.`;
   if (h.state.unheard !== undefined)
     return `${h.short} isn't getting messages now, so it waits.`;
+  if (h.state.question !== undefined && !h.state.question.asleep)
+    return `${h.short} reads this once ${h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.computer} is back, or when it starts somewhere else.`;
   if (!h.stateKnown || h.state.why !== null) return null;
