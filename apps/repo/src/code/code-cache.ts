@@ -219,4 +219,5 @@ export {
   getBlob,
   keyOf,
   putBlob,
+  settled,
 };
