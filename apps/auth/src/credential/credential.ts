@@ -688,6 +688,11 @@ interface CredentialTokenAgentBody {
   readonly agentId: number;
 }
 
+/** POST /tokens/:tokenId/agents's answer: when the token ends, as it stands now; null: never. */
+interface CredentialTokenAgentAdded {
+  readonly endsAt: number | null;
+}
+
 /**
  * POST /tokens/:tokenId/runners's body (githost#549): the computer collecting its credential on a yes
  * said with this token, by its owner, its id and its name.
@@ -854,6 +859,7 @@ export type {
   CredentialTokenAgents as TokenAgents,
   CredentialTokenLine as TokenLine,
   CredentialApp as App,
+  CredentialTokenAgentAdded as TokenAgentAdded,
   CredentialTokenAgentBody as TokenAgentBody,
   CredentialMadeWithEnded as MadeWithEnded,
   CredentialMadeWithBody as MadeWithBody,

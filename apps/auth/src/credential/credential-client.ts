@@ -371,20 +371,21 @@ async function readTokenLine(
   return response.json<Credential.TokenLine>();
 }
 
-/** `POST /tokens/:tokenId/agents`: record an agent a token is issuing a token for (auth `tree`). */
+/** `POST /tokens/:tokenId/agents`: record an agent a token is issuing a token for (auth `tree`), and when that token ends. */
 async function addTokenAgent(
   access: Client.AccountAccess,
   ref: Account.Ref,
   tokenId: string,
   body: Credential.TokenAgentBody,
-): Promise<void> {
-  await Client.callAccount(
+): Promise<Credential.TokenAgentAdded> {
+  const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/tokens/" + segment(tokenId) + "/agents",
     { json: body },
   );
+  return response.json<Credential.TokenAgentAdded>();
 }
 
 /** `DELETE /tokens/:tokenId`: revoke a token. */
