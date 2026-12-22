@@ -1,6 +1,6 @@
 // A keys object's audit log (saved keys, and a level's secrets), copied to the Tenant each entry was
 // written for (AuditSql.selectOut), so it outlives a purge: a page for one Tenant each time the object's alarm goes off, as Repo's own copier sends (audit/
-// audit-actor.ts). The alarm is all this object schedules, so it needs no queue of its own.
+// audit-actor.ts). keys-alarm.ts says what else goes from that alarm.
 //
 // They're more than a record: the Tenant starts the agents asleep for want of a Claude secret by the entries for
 // one saved, or given to an agent (tenant/claude-saved, githost#744). Leaving such an entry out, or changing what it
@@ -13,6 +13,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
+import * as KeysAlarm from "./keys-alarm.ts";
 
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 3_600_000;
@@ -29,10 +30,9 @@ const FAILED = "audit-failed";
 const originOf = (name: string): string =>
   name.replace(/^r/, "k").replace(/^a/, "s");
 
-/** After a write: an alarm, when a copy is waiting and none is set. */
+/** After a write: an alarm, when a copy is waiting. */
 async function ensureSending(storage: DurableObjectStorage): Promise<void> {
-  if (AuditSql.drained(storage.sql)) return;
-  if ((await storage.getAlarm()) === null) await storage.setAlarm(Date.now());
+  if (!AuditSql.drained(storage.sql)) await KeysAlarm.soon(storage, FAILED);
 }
 
 /** The alarm: send the oldest page, and set the next alarm while copies are waiting. */
@@ -80,7 +80,8 @@ async function sendCopies(
     );
     if (!gone) {
       kv.put(FAILED, failed + 1);
-      await storage.setAlarm(
+      await KeysAlarm.by(
+        storage,
         Date.now() +
           Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(failed, 20)),
       );
@@ -91,7 +92,7 @@ async function sendCopies(
     AuditSql.ackOut(sql, home, last.seq);
     kv.delete(FAILED);
   });
-  if (!AuditSql.drained(sql)) await storage.setAlarm(Date.now());
+  if (!AuditSql.drained(sql)) await KeysAlarm.by(storage, Date.now());
 }
 
 export { ensureSending, sendCopies };

@@ -5573,7 +5573,9 @@ interface FakeOptions {
   /** The engine's EngineService (its GET /instance); 404 unless given. */
   readonly engine?: ((s: Sent) => Answer | undefined) | undefined;
   /** A test's own Tenant answers, asked before the shared ones (undefined: not this test's). */
-  readonly tenant?: ((s: Sent) => Answer | undefined) | undefined;
+  readonly tenant?:
+    | ((s: Sent) => Answer | undefined | Promise<Answer>)
+    | undefined;
   /** The repositories the facts database says are public (every one unless given). */
   readonly publicRepos?: readonly number[] | undefined;
   /** The VERSION binding a deploy gives api (undefined: none, as in the Vitest pool). */
@@ -5914,7 +5916,7 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
             name,
             sent,
             async (s) =>
-              options.tenant?.(s) ??
+              (await options.tenant?.(s)) ??
               fakeWebhooks(s) ??
               (s.path === "/places"
                 ? { status: 200, body: PLACES_STATE }
