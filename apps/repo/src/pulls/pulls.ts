@@ -160,6 +160,8 @@ type PullAuthorsMove = "changes" | "approved";
 /** The waiting-on as it's stored: with the author's move, absent where they have none, so a change of it is seen. */
 interface PullStoredWaitingOn extends PullWaitingOn {
   readonly yours?: PullAuthorsMove;
+  /** Whose review made it the author's: the newest that stands for it. */
+  readonly yoursBy?: Repo.AccountId;
 }
 
 /** The reviews' outcome so far: the decisive verdict at the current head, else whether any spoke. */

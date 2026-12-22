@@ -70,6 +70,9 @@ type ShellEventType =
   | "runs.requested"
   /** A fork's held run approved, by its approver. Ours: GitHub has no event for it. */
   | "runs.approved"
+  /** Jobs of a run wait for an environment's reviewers (ci-reviews-tell.ts); then they don't. Ours. */
+  | "runs.review_requested"
+  | "runs.reviewed"
   | "runs.in_progress"
   | "runs.completed"
   | "jobs.queued"
