@@ -23,7 +23,8 @@ describe("an assignment read (githost#756)", () => {
       );
       const give = (mode: "add" | "remove") =>
         IssuesOps.assignIssue(access, owner, number, [AGENT], mode, T0);
-      const heard = () => IssuesSql.selectAssignedHeard(sql, number, AGENT);
+      const heard = () =>
+        IssuesSql.selectHandedHeard(sql, "assigned", number, AGENT);
       const newest = () =>
         sql
           .exec<{ readonly seq: number }>(
@@ -35,7 +36,9 @@ describe("an assignment read (githost#756)", () => {
       IssuesOps.assignIssue(access, owner, number, [OWNER], "add", T0);
       give("add");
       expect(heard()).toEqual({ accountId: AGENT, heard: null });
-      expect(IssuesSql.selectAssignedHeard(sql, number, OWNER)).toBeUndefined();
+      expect(
+        IssuesSql.selectHandedHeard(sql, "assigned", number, OWNER),
+      ).toBeUndefined();
       const first = sql
         .exec<{ readonly seq: number }>(
           "SELECT told_seq AS seq FROM mention_heard WHERE account_id = ?",

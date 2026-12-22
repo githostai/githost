@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -20,6 +21,7 @@ import {
   type Said,
 } from "../lib/workspace/follow";
 import { Pace, type Sight } from "../lib/workspace/pace";
+import { safeMarkdown } from "../lib/workspace/safe-markdown";
 import { placeOf, travel } from "../lib/workspace/travel";
 import { WriteToIt } from "./workspace/WriteToIt.tsx";
 import type { AgentRun } from "./MachineShell.tsx";
@@ -573,7 +575,11 @@ function WordsSaid({
             <p className="fw-who">
               {w.by === "agent" ? short : `Written to ${short}`}
             </p>
-            <p className="fw-t">{w.text.trim()}</p>
+            {w.by === "agent" ? (
+              <Its text={w.text} />
+            ) : (
+              <p className="fw-t">{w.text.trim()}</p>
+            )}
           </li>
         ))}
         {waiting.map((m, i) => (
@@ -601,9 +607,23 @@ function WordsSaid({
   );
 }
 
-/** The first sentence of what it said, for one line. */
+/** An agent's words, drawn as the Markdown they are. */
+function Its({ text }: { text: string }): ReactNode {
+  const html = useMemo(() => safeMarkdown(text), [text]);
+  return (
+    <div
+      className="markdown notes fw-md"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+/** The first sentence of what it said, for one line, without Markdown's marks. */
 function firstSentence(text: string): string {
-  const one = text.trim().split("\n")[0] ?? "";
+  const one = (text.trim().split("\n")[0] ?? "")
+    .replace(/^#+\s+/, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|`/g, "");
   const end = one.search(/[.!?](\s|$)/);
   return end > 0 ? one.slice(0, end + 1) : one;
 }
