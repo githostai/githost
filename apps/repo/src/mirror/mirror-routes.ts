@@ -35,7 +35,7 @@ const MIRROR_ROUTES: readonly Route[] = [
     // caller's standing.
     rows: { read: 40, written: 10 },
     summary:
-      "No mirror any more (members:admin): nothing is pushed after. 204; 404 when there was none.",
+      "No mirror anymore (members:admin): nothing is pushed after. 204; 404 when there was none.",
   },
   {
     aspect: "mirror",

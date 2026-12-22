@@ -142,7 +142,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const back = await says(
     "changes requested: it's hers to answer",
-    /Ready for you.*Add the spring tides changes requested on your pull request/,
+    /Ready for you.*Add the spring tides mara asked for changes on your pull request/,
   );
   check(
     "and Home says so first",
@@ -155,4 +155,16 @@ export default async function walk(w: Walk): Promise<void> {
     back.slice(0, 900),
   );
   await shots("changes");
+
+  await must(
+    "POST",
+    `${repo}/pulls/${String(pull["number"])}/reviews`,
+    seed.token,
+    { event: "APPROVE" },
+  );
+  await says(
+    "approved: it's hers to merge",
+    /Something's waiting for you\. Ready for you.*Add the spring tides mara approved your pull request/,
+  );
+  await shots("approved");
 }

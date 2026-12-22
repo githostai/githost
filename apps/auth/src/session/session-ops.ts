@@ -27,6 +27,7 @@ import {
   causeRow,
   isCause,
   type Cause,
+  QUESTION_OPEN,
   type HeldOnPerson,
 } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
@@ -666,7 +667,7 @@ function recompact(
   tellWaitsIfChanged(
     context,
     row,
-    waitsOf(context, stopped, marked, standing(ask, open)),
+    waitsOf(context, stopped, marked, standing(ask, open), open),
     marked,
   );
   // No session for a Remote Control link to be of, or none wanted: the line that said it was down is
@@ -715,7 +716,7 @@ function recompact(
  * Why a message to the agent would wait now (githost#200): stopped by someone (a stop mark on it or
  * a tree above it), or what keeps its session from working as its home is told it (`stopped`: a
  * spent budget, its provider's limit, a lost machine...), or else its start held on a person, on their
- * machine (`held`). `why` is null while what's sent to it is taken
+ * machine (`held`), or a question open in it (`live`; one it slept on is over, githost#760). `why` is null while what's sent to it is taken
  * up, and for a retired agent, whose messages go to who stands in for it.
  */
 function waitsOf(
@@ -723,6 +724,7 @@ function waitsOf(
   stopped: Ingest.AgentStopped | null,
   marked: boolean,
   held: Session.MachineAsk | null,
+  live: Session.Val | undefined,
 ): Waits {
   const { entity } = context;
   if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
@@ -733,14 +735,23 @@ function waitsOf(
     !(isCause(cause) && causeRow(cause).messageWakes === true)
   )
     return { why: cause };
-  if (held === null) return { why: null };
+  if (held === null) {
+    if (live?.state !== "running" || live.asking === null) return { why: null };
+    const person = loginPersonOf(context);
+    return person === undefined
+      ? { why: null }
+      : {
+          why: QUESTION_OPEN,
+          on: { machine: live.asking.for, personId: person },
+        };
+  }
   return {
     why: HELD_WHY[held.reason],
     on: { machine: held.runner.displayName, personId: held.account },
   };
 }
 
-/** Why a message to an agent would wait, and the person's machine that holds it, where one does. */
+/** Why a message to an agent would wait, and what only the person it waits for is told: which machine of theirs, or what kind of question. */
 interface Waits {
   readonly why: string | null;
   readonly on?: { readonly machine: string; readonly personId: number };
@@ -1031,7 +1042,9 @@ function recordRun(
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
   const held = standing(ask, live);
-  const asks = held === null ? asksOf(rest) : null;
+  // A question open in its session comes before what its last turn's end said: that turn is over.
+  const asks =
+    held === null ? (questionOf(context, live) ?? asksOf(rest)) : null;
   const answered = held === null ? answeredOf(rest) : null;
   StreamOps.record(
     context,
@@ -1057,8 +1070,13 @@ function recordRun(
           }
         : {
             asks: asks?.account ?? null,
-            asksAt: asks === null || rest === null ? null : rest.at,
-            // What it asked on: a message, or a mention in a repository's issue or pull request.
+            asksAt:
+              asks === null
+                ? null
+                : "at" in asks
+                  ? asks.at
+                  : (rest?.at ?? null),
+            // What it asked on: a message, a mention in a repository's issue or pull request, or its session.
             asksOn: asks?.on ?? null,
             asksRepo: asks?.repoId ?? null,
             asksThing: asks?.thing ?? null,
@@ -1076,6 +1094,37 @@ function recordRun(
     now,
   );
   StreamOps.scheduleRecorded(context, now);
+}
+
+/**
+ * The question Claude Code has open in its live session, or had as that fell asleep (githost#760), as its home
+ * hears it: an ask on its `session`, of the person who may answer. The kind stays here, since the lists are
+ * read by the agents and people above it too. Null for none.
+ */
+function questionOf(
+  context: Account.Context,
+  live: Session.Val | undefined,
+): QuestionTold | null {
+  if (live === undefined || live.asking === null) return null;
+  const account = loginPersonOf(context);
+  return account === undefined
+    ? null
+    : {
+        account,
+        at: live.asking.since,
+        on: "session",
+        repoId: null,
+        thing: "question",
+      };
+}
+
+/** A question open in a session, as an ask its home is told. */
+interface QuestionTold {
+  readonly account: number;
+  readonly at: number;
+  readonly on: "session";
+  readonly repoId: null;
+  readonly thing: "question";
 }
 
 /**
@@ -5891,19 +5940,26 @@ async function getSession(
 /**
  * The view with its Remote Control link, for the one person it opens for: the person whose Claude
  * login it runs on (loginPersonOf). Anyone else reads `remoteControl` alone, so the link of a
- * session of that person's own claude.ai account goes no further than them.
+ * session of that person's own claude.ai account goes no further than them. So does what kind of question
+ * is open in it (githost#760): anyone else reads that it waits, and since when.
  */
 function withLink<V extends Session.View>(
   access: Account.ContextAccess,
   view: V,
   session: Session.Val,
 ): V {
-  if (session.link === null) return view;
+  if (session.link === null && session.asking === null) return view;
   const principal = AccountOps.principalOf(access);
   const theirs =
     principal?.kind === "user" &&
     principal.id === loginPersonOf(access.context);
-  return theirs ? { ...view, remoteControlUrl: session.link } : view;
+  return theirs
+    ? {
+        ...view,
+        remoteControlUrl: session.link,
+        asking: view.asking === null ? null : session.asking,
+      }
+    : view;
 }
 
 /**
@@ -7492,6 +7548,13 @@ async function sessionMoved(
     // Whether its link is live, likewise.
     if (body.remoteControlLink !== undefined && body.remoteControlLink !== null)
       noteLink(context, ref, body.remoteControlLink, now);
+    // The question open in it, or that it's gone, likewise.
+    if (
+      body.asking !== undefined &&
+      SessionSql.setAsking(context.sql, ref, body.asking) &&
+      after === undefined
+    )
+      recordNow(context);
     // Its link, which only the login's person reads (withLink), likewise.
     if (typeof body.remoteControlUrl === "string")
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);
@@ -8147,7 +8210,7 @@ async function goOnAfterStop(
         ]);
   if (by === null || by === undefined)
     return {
-      refused: (login ?? "whoever started it") + " may not start it any more",
+      refused: (login ?? "whoever started it") + " may not start it anymore",
     };
   try {
     const limit =

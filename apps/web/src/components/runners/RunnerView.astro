@@ -91,10 +91,16 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
     </div>
   )}
   {(r.conditions.length > 0 || stops !== null) && (
-    <div class="flash flash-attention small" role="status">
-      <p><strong>{stops === null ? "githost-runner on this computer says:" : stops === "signing-in" ? "No agent starts here until the Claude sign-in that's open in its terminal is finished, or skipped." : "No agent can start here until this is fixed:"}</strong></p>
-      {r.conditions.length > 0 && <ul class="rv-says">{r.conditions.map((c) => <li><TitleText text={c} /></li>)}</ul>}
-      {(stops === "claude-missing" || stops === "not-trusted") && <p>Until then, a new agent set to this computer or githost starts on githost, if {r.owner === viewer ? "you keep" : `${r.owner} keeps`} a Claude credential there. Without one it waits here, and so does an agent whose last conversation is on this computer.</p>}
+    <div class="flash flash-attention stack small rv-says" role="status">
+      {stops === "signing-in" && <p>No agent starts here until the Claude sign-in that's open in its terminal is finished, or skipped.</p>}
+      {r.conditions.length === 1 && <p><strong>githost-runner on this computer says:</strong> <TitleText text={r.conditions[0]!} /></p>}
+      {r.conditions.length > 1 && (
+        <Fragment>
+          <p><strong>githost-runner on this computer says:</strong></p>
+          <ul>{r.conditions.map((c) => <li><TitleText text={c} /></li>)}</ul>
+        </Fragment>
+      )}
+      {(stops === "claude-missing" || stops === "not-trusted") && <p>Until then, a new agent set to run here, or on githost when this computer can't start agents, starts on githost if {r.owner === viewer ? "you keep" : `${r.owner} keeps`} a Claude credential there. Any other set to run here waits, and so does one whose last conversation is here.</p>}
     </div>
   )}
   {outdated.map((n) => (

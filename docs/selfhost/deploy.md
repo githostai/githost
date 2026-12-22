@@ -182,7 +182,7 @@ The instance's secrets folder files (`githost-system.<env>.env` holds its keys) 
 once you no longer need what they open.
 
 The container images stay: they're the account's, shared by every instance in it
-([What you need](#what-you-need)). [Deleting old images](#deleting-old-images) clears the ones nothing uses any more.
+([What you need](#what-you-need)). [Deleting old images](#deleting-old-images) clears the ones nothing uses anymore.
 
 ## Deleting old images
 
