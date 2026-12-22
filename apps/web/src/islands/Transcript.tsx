@@ -533,14 +533,25 @@ const PicturesAt = createContext("");
 
 /** The most pictures a folded line of steps shows beside it, its newest. */
 const RUN_PICTURES = 4;
-/** How large a picture shows before it's pressed, in CSS pixels. */
+/** How high a picture shows before it's pressed, in CSS pixels: beside others, and one alone, large enough to read. */
 const PICTURE_BOX = 180;
+const PICTURE_ALONE = 400;
+/** The tallest it shows for its width: a whole page's picture shows its top, not a sliver. */
+const PICTURE_TALL = 2.5;
 
 /**
  * A picture the agent looked at, small; pressed, the browser shows it whole, where a phone can zoom it. Its
  * bytes may be gone, or never have come, which only asking for them tells.
  */
-function PictureView({ r, of }: { r: Tool; of: Picture }) {
+function PictureView({
+  r,
+  of,
+  alone,
+}: {
+  r: Tool;
+  of: Picture;
+  alone: boolean;
+}) {
   const at = useContext(PicturesAt);
   const img = useRef<HTMLImageElement>(null);
   const [lost, setLost] = useState<"gone" | "failed" | null>(null);
@@ -570,21 +581,25 @@ function PictureView({ r, of }: { r: Tool; of: Picture }) {
           : "a picture, not kept"}
       </span>
     );
-  const { size } = of;
-  const scale =
-    size === null
-      ? 1
-      : Math.min(1, PICTURE_BOX / size.height, (2 * PICTURE_BOX) / size.width);
+  const box = alone ? PICTURE_ALONE : PICTURE_BOX;
+  const { width, height } = of.size ?? { width: box, height: box };
+  const high = Math.min(height, width * PICTURE_TALL);
+  const scale = Math.min(1, box / high, (2 * box) / width);
   return (
-    <a className={size === null ? "tx-pic tx-pic-box" : "tx-pic"} href={src}>
+    <a
+      className={`tx-pic${of.size === null ? " tx-pic-box" : ""}${alone ? " tx-pic-alone" : ""}`}
+      style={{ "--own": `${width}px` } as React.CSSProperties}
+      href={src}
+    >
       <img
         ref={img}
         src={src}
         alt={`The picture from ${r.name}${r.what === "" ? "" : ` ${r.what}`}`}
         loading="lazy"
         decoding="async"
-        width={size === null ? PICTURE_BOX : Math.round(size.width * scale)}
-        height={size === null ? PICTURE_BOX : Math.round(size.height * scale)}
+        width={Math.round(width * scale)}
+        height={Math.round(high * scale)}
+        style={{ aspectRatio: `${width} / ${high}` }}
         onError={refused}
       />
     </a>
@@ -623,7 +638,12 @@ function StepView({ r, live }: { r: Step; live: boolean }) {
           {r.pictures.length > 0 && (
             <div className="tx-pics">
               {r.pictures.map((of, i) => (
-                <PictureView key={i} r={r} of={of} />
+                <PictureView
+                  key={i}
+                  r={r}
+                  of={of}
+                  alone={r.pictures.length === 1}
+                />
               ))}
             </div>
           )}
@@ -671,7 +691,12 @@ function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
       {pictures.length > 0 && (
         <div className="tx-pics">
           {pictures.slice(-RUN_PICTURES).map(({ r, of }, i) => (
-            <PictureView key={`${r.n}-${i}-${of.id}`} r={r} of={of} />
+            <PictureView
+              key={`${r.n}-${i}-${of.id}`}
+              r={r}
+              of={of}
+              alone={pictures.length === 1}
+            />
           ))}
           {more > 0 && (
             <span className="tx-pic-none">
