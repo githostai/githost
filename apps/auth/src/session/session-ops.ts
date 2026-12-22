@@ -212,7 +212,7 @@ function parseRole(value: unknown): SessionRoleAsk | null {
 function parseStartBody(body: unknown): Session.StartBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
   const { runner, goal, message, role, fresh, resume, size, image } = body;
-  const remoteControl = body.remoteControl;
+  const { remoteControl, wait } = body;
   const { model, effort } = parseModelBody(body);
   const repos = Session.parseRepos(body.repos);
   if (typeof repos === "string") throw invalid(repos);
@@ -222,6 +222,8 @@ function parseStartBody(body: unknown): Session.StartBody {
     );
   if (typeof fresh !== "boolean") throw invalid("fresh: true or false");
   if (typeof resume !== "boolean") throw invalid("resume: true or false");
+  if (wait !== undefined && wait !== null && typeof wait !== "boolean")
+    throw invalid("wait: true, false, or left out");
   if (size !== undefined && size !== null && !isAgentSize(size))
     throw invalid("size: one of " + agentSizesSaid() + ", or left out");
   if (image !== undefined && image !== null && !isAgentImage(image))
@@ -240,6 +242,7 @@ function parseStartBody(body: unknown): Session.StartBody {
     repos,
     fresh,
     resume,
+    ...(typeof wait === "boolean" ? { wait } : {}),
     ...(size === undefined || size === null ? {} : { size }),
     ...(image === undefined || image === null ? {} : { image }),
     ...(typeof remoteControl === "boolean" ? { remoteControl } : {}),
@@ -340,6 +343,8 @@ function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
     throw invalid("count: a number of lines");
   if (body.asked !== undefined && !Inbound.isWakeAsked(body.asked))
     throw invalid("asked: {by, at}");
+  if (body.wrote !== undefined && !Inbound.isWakeWrote(body.wrote))
+    throw invalid("wrote: {by, at, on} each");
   if (body.newest !== undefined && !isTime(body.newest))
     throw invalid("newest: a time");
   if (!isTime(body.at)) throw invalid("at: a time");
@@ -349,6 +354,7 @@ function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
     also: body.also,
     count: body.count,
     asked: body.asked,
+    wrote: body.wrote,
     newest: body.newest,
     at: body.at,
   };
@@ -804,6 +810,8 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
         asksThing: null,
         asksMachine: null,
         asksMachineName: null,
+        answered: null,
+        answeredAt: null,
         goal: null,
         stopped: null,
       },
@@ -987,6 +995,7 @@ function recordRun(
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
   const held = heldAskOf(context, live);
   const asks = held === null ? asksOf(rest) : null;
+  const answered = held === null ? answeredOf(rest) : null;
   StreamOps.record(
     context,
     {
@@ -1019,6 +1028,8 @@ function recordRun(
             asksMachine: null,
             asksMachineName: null,
           }),
+      answered: answered?.account ?? null,
+      answeredAt: answered?.at ?? null,
       goal:
         live === undefined || live.goal === null
           ? null
@@ -1038,10 +1049,64 @@ function asksOf(
   rest: Session.Rest | null,
 ): (Session.RestOn & { readonly account: number }) | null {
   if (rest === null || rest.as !== "waiting") return null;
-  const w = rest.what.find((w) => w.asks === true && w.account !== null);
+  const w = rest.what.find(
+    (w) => w.asks === true && w.account !== null && w.answeredAt === undefined,
+  );
   return w === undefined || w.account === null
     ? null
     : { ...w, account: w.account };
+}
+
+/** Whom it asked has written back, and it hasn't gone on: the newest, where it waits for no one else. */
+function answeredOf(
+  rest: Session.Rest | null,
+): { readonly account: number; readonly at: number } | null {
+  if (rest === null || rest.as !== "waiting" || asksOf(rest) !== null)
+    return null;
+  return rest.what.reduce<{ account: number; at: number } | null>(
+    (last, w) =>
+      w.account !== null &&
+      w.answeredAt !== undefined &&
+      w.answeredAt > (last?.at ?? 0)
+        ? { account: w.account, at: w.answeredAt }
+        : last,
+    null,
+  );
+}
+
+/**
+ * What waits for the agent holds words of someone it said it can't go on without, written since it asked:
+ * it waits for them no more, whether or not it can go on now (githost#666). Anything they wrote where it
+ * asked, or a message, counts: whether that's the answer is the agent's to say, by asking again.
+ */
+function takeAnswers(
+  context: Account.Context,
+  wrote: readonly Inbound.WakeWrote[],
+): void {
+  if (wrote.length === 0) return;
+  context.storage.transactionSync(() => {
+    const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+    const rest =
+      live === undefined ? null : GoalSql.selectRest(context.sql, live);
+    if (live === undefined || rest === null || asksOf(rest) === null) return;
+    const answer = (w: Session.RestOn): number | undefined =>
+      w.asks === true && w.answeredAt === undefined
+        ? wrote.find(
+            (x) =>
+              x.by === w.account &&
+              x.at >= rest.at &&
+              (x.on === null ||
+                (x.on.repoId === w.repoId &&
+                  String(x.on.number) === w.thing?.split("/")[1])),
+          )?.at
+        : undefined;
+    const what = rest.what.map((w) => {
+      const answeredAt = answer(w);
+      return answeredAt === undefined ? w : { ...w, answeredAt };
+    });
+    if (what.some((w, i) => w !== rest.what[i]))
+      setRest(context, live, { ...rest, what });
+  });
 }
 
 /** Whether two asks are the same ask, for whether its home hears again. */
@@ -1069,6 +1134,7 @@ function setRest(
   const before = asksOf(prior);
   const asks = asksOf(rest);
   const same = sameAsk(asks, before);
+  const told = answeredOf(prior)?.at === answeredOf(rest)?.at;
   // The same ask still standing keeps the time it was first said: its page counts "Waiting for you"
   // from it, as its home's row does (githost#684), whatever else the rest now says beside it. Not from
   // before its goal last moved (a "not yet", a new version), whose rest goes with it (goal-ops restFor):
@@ -1076,7 +1142,7 @@ function setRest(
   const keeps =
     same && asks !== null && prior !== null && goalStill(context, prior.at);
   GoalSql.setRest(context.sql, live, keeps ? { ...rest, at: prior.at } : rest);
-  if (!same) recordNow(context);
+  if (!same || !told) recordNow(context);
 }
 
 // Whether the agent's goal hasn't moved since `at`: no goal, or one last moved at or before it.
@@ -1932,13 +1998,15 @@ async function startAs(
     if (
       live !== undefined &&
       (lostAsleep(live) ??
-        // Stopped by its person, it waits there however long that is, unless a start says where else.
-        (body.runner === null ? undefined : goneAsleep(live))) !== undefined &&
+        // Stopped by its person, it waits there however long that is, unless a start says where else, or not to wait.
+        (body.runner === null && body.wait !== false
+          ? undefined
+          : goneAsleep(live))) !== undefined &&
       (await shortOf(access, live.runner)) === "offline"
     ) {
       // Named nowhere else, it waits for its computer first, as anything else that wakes it does. Something new
       // to do can't be held with it, so that's refused, saying how to have it now.
-      if (body.runner === null && now < movesAt(live)) {
+      if (body.runner === null && body.wait !== false && now < movesAt(live)) {
         if (body.goal !== null || body.message !== null) throw waitsFirst(live);
         moveLater(context, live);
         return { ...(await wakeHeld(access, live, by, was)), waits: "offline" };
@@ -3549,7 +3617,7 @@ function waitsFirst(lost: Session.Val): HttpError {
     type: "waits-for-computer",
     message:
       `It's asleep on ${computer}, which has only just gone offline, and waits up to 15 minutes for it before it ` +
-      "starts anywhere else. To start it now, name where in `runner`",
+      "starts anywhere else. To start it now, name where in `runner`, or send `wait` false",
   });
 }
 
@@ -6926,7 +6994,8 @@ async function wakeFromQueue(
 
 /**
  * Keep a session's rest, and the wake it asked for in place of any it asked for before. The same rest
- * said again is the one it has: since when it began, and no row written. Call it in a transaction.
+ * said again is the one it has: since when it began, and no row written. Said again after whoever it asked
+ * wrote back, it's a new one: it asks them again. Call it in a transaction.
  */
 function keepRest(
   context: Account.Context,
@@ -6939,7 +7008,14 @@ function keepRest(
     JSON.stringify([
       of.as,
       of.on,
-      of.what.map((w) => [w.on, w.account, w.repoId, w.thing, w.asks === true]),
+      of.what.map((w) => [
+        w.on,
+        w.account,
+        w.repoId,
+        w.thing,
+        w.asks === true,
+        w.answeredAt ?? null,
+      ]),
       of.personOnly,
       of.wakeAt,
       of.lookAt,
@@ -7458,6 +7534,7 @@ async function wakeCheck(
   requireActingFor(access, context.entity.accountId);
   const agent = context.entity;
   if (agent.type !== "Bot") return { wake: false, why: "no-session" };
+  takeAnswers(context, body.wrote ?? []);
   const up = (): Session.Val | undefined => {
     const live = SessionSql.selectLive(context.sql, agent.accountId);
     return live?.state === "starting" ? undefined : live;

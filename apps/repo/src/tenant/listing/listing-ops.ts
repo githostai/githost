@@ -331,6 +331,7 @@ async function listedOf(
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.
       asks: told ? asksHeardBy(row.asks, reader) : null,
+      wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
       readyForYou: told && row.readyForYou,
       unavailable,

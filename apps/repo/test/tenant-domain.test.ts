@@ -12707,6 +12707,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       asksThing: null,
       asksMachine: null,
       asksMachineName: null,
+      answered: null,
+      answeredAt: null,
       goal: null,
       stopped: null,
     });
@@ -21520,6 +21522,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
               machineName: null,
             },
             null,
+            null,
             1,
           );
           if (spent !== null || budget !== null)
@@ -21560,6 +21563,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             machine: null,
             machineName: null,
           },
+          null,
           null,
           2,
         );

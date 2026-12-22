@@ -115,6 +115,8 @@ async function agent(
       asksThing: null,
       asksMachine: null,
       asksMachineName: null,
+      answered: null,
+      answeredAt: null,
       goal: null,
       stopped: null,
     },

@@ -8,6 +8,7 @@ import {
   agentState,
   agentWord,
   offOf,
+  offWords,
   restingSince,
   stateWords,
   UNHEARD,
@@ -138,12 +139,43 @@ void test("asleep on a computer that's off, it says so and what starts it again,
     detail: "laptop was stopped by its person",
   };
   assert.equal(on(stopped, false).label, "Asleep: laptop is off");
+  // The press beside it starts it elsewhere; there's nothing to move where nothing was under way.
+  assert.equal(on(stopped, false).stoppedThere, true);
+  assert.equal(off.stoppedThere, undefined);
   // On, it's done for now; gone without a word is its own case (githost#237).
   assert.equal(on(null, true).state, "done");
   assert.equal(
     on({ ...stopped, detail: "machine-lost: laptop went offline" }, false)
       .label,
     "Failed",
+  );
+});
+
+void test("asleep since its computer went offline, it waits, and says for which: it hasn't failed (githost#470)", () => {
+  const why: AsleepWhy = {
+    cause: "machine-lost",
+    why: "lost contact with its computer",
+    until: null,
+    next: "restart",
+    detail: "machine-lost: studio went offline",
+  };
+  const lost = { computer: "studio", since: 5, movesAt: 900 };
+  const s = agentState({
+    compact: { state: "asleep", since: 5, session: "s1" },
+    newest: Object.assign(session(why), { state: "asleep" as const }),
+    budget: null,
+    gone: null,
+    lost,
+  });
+  assert.equal(s.state, "waiting");
+  assert.equal(s.next, "none");
+  assert.deepEqual(s.lost, lost);
+});
+
+void test("asleep on a computer the viewer stopped, it says they did, and what carries it on", () => {
+  assert.equal(
+    offWords("studio", true).goesOn,
+    "You stopped githost-runner on studio. It carries on when you run it again",
   );
 });
 
@@ -327,8 +359,7 @@ void test("its turn over with something it started still going, it's waiting, no
     up("idle", 160, "running", { waits: "started", wakeAt: null }),
     "running",
   );
-  assert.equal(s.state, "done");
-  assert.equal(s.label, "Waiting");
+  assert.equal(s.state, "waiting");
   assert.equal(s.why, "It's waiting for something it started");
   assert.equal(s.at, 160);
   assert.equal(s.until, undefined);

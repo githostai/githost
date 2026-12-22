@@ -22,6 +22,8 @@ export interface RestWhat {
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks); absent: it didn't say. */
   readonly asks?: true | undefined;
+  /** When whoever it asked wrote back since: it waits for them no more. */
+  readonly answeredAt?: number | undefined;
 }
 
 /** What the page reads of a rest. A rest kept before `what` was has none. */
@@ -61,6 +63,14 @@ export type RestShown =
       readonly since: number;
       /** Whose answer it said it can't go on without, by login; null where it hasn't said so. */
       readonly asking: string | null;
+      /**
+       * Who it asked, once they've all written back and it hasn't gone on: the last of them, by login, and
+       * when. Whether that's the answer is the agent's to say. Null while it still waits for one.
+       */
+      readonly wroteBack: {
+        readonly login: string;
+        readonly at: number;
+      } | null;
     }
   | { readonly kind: "idle" | "stalled"; readonly since: number };
 
@@ -92,17 +102,37 @@ export function restWords(
 ): RestShown | null {
   if (rest.as !== "waiting") return { kind: rest.as, since: rest.at };
   const what = rest.what ?? [];
-  const asked = what.find((w) => w.asks === true && w.account !== null);
-  const clauses = ORDER.filter((k) => rest.on.includes(k)).map((k) => {
-    const w = what.find((x) => x.on === k);
-    const person = w?.account == null ? undefined : who(w.account);
-    const from =
-      person === undefined ? null : { text: person.login, href: person.href };
-    const name = w?.repoId == null ? undefined : repo(w.repoId);
-    const thing = name === undefined ? null : thingOf(name, w?.thing ?? null);
-    return clauseOf(k, from, thing, rest.wakeAt);
-  });
-  return clauses.length === 0
+  const asks = what.filter((w) => w.asks === true && w.account !== null);
+  const asked = asks.find((w) => w.answeredAt === undefined);
+  const back = asks.reduce<RestWhat | undefined>(
+    (last, w) => ((w.answeredAt ?? 0) > (last?.answeredAt ?? 0) ? w : last),
+    undefined,
+  );
+  // What only somebody who has written back was asked isn't waited on any more.
+  const over = (k: string): boolean => {
+    const on = what.filter((w) => w.on === k);
+    return on.length > 0 && on.every((w) => w.answeredAt !== undefined);
+  };
+  const clauses = ORDER.filter((k) => rest.on.includes(k) && !over(k)).map(
+    (k) => {
+      const w = what.find((x) => x.on === k && x.answeredAt === undefined);
+      const person = w?.account == null ? undefined : who(w.account);
+      const from =
+        person === undefined ? null : { text: person.login, href: person.href };
+      const name = w?.repoId == null ? undefined : repo(w.repoId);
+      const thing = name === undefined ? null : thingOf(name, w?.thing ?? null);
+      return clauseOf(k, from, thing, rest.wakeAt);
+    },
+  );
+  const writer =
+    asked !== undefined || back === undefined || back.account === null
+      ? undefined
+      : who(back.account);
+  const wroteBack =
+    writer === undefined || back?.answeredAt === undefined
+      ? null
+      : { login: writer.login, at: back.answeredAt };
+  return clauses.length === 0 && wroteBack === null
     ? null
     : {
         kind: "waiting",
@@ -112,6 +142,7 @@ export function restWords(
           asked === undefined || asked.account === null
             ? null
             : (who(asked.account)?.login ?? null),
+        wroteBack,
       };
 }
 
