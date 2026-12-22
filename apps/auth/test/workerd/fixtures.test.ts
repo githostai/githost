@@ -53,6 +53,8 @@ const PORTED = new Set([
   "POST /sessions",
   "POST /sessions/oidc",
   "DELETE /sessions/current",
+  "GET /web-sessions",
+  "DELETE /web-sessions/:id",
   "GET /apps/:appId",
   "GET /tokens",
   "POST /tokens",

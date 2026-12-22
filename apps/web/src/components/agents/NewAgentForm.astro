@@ -44,7 +44,7 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
         <label for="agent-login">Login</label>
         <input id="agent-login" name="login" type="text" required maxlength="39" autocomplete="off" spellcheck="false" autocapitalize="off" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" class="mono" placeholder="review-bot" value={sent?.login} aria-describedby="agent-login-hint" />
         <span class="hint" id="agent-login-hint">Its name everywhere: in logs, commits, reviews. Letters, digits and single hyphens; it can't be changed.</span>
-        <details class="na-name" open={sent !== null && sent.name !== ""}>
+        <details class="form-more" open={sent !== null && sent.name !== ""}>
           <summary>Give it a display name too</summary>
           <div class="field">
             <label for="agent-name">Display name</label>
@@ -155,6 +155,4 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
   .na-why > :global(svg) { flex: none; }
   .na-secrets ul { gap: var(--space-pair); max-height: 14rem; overflow-y: auto; }
   .na-secrets label { display: flex; gap: var(--space-inline); align-items: center; overflow-wrap: anywhere; }
-  .na-name > summary { width: fit-content; color: var(--fg-muted); font-size: var(--text-sm); cursor: pointer; }
-  .na-name[open] > summary { margin-bottom: var(--space-inline); }
 </style>

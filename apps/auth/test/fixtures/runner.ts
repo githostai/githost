@@ -403,6 +403,7 @@ const said = {
     claudeSignedIn: false,
     conditions: ["Couldn't find a Claude Code sign-in on this computer"],
     capacity: 4,
+    taken: 0,
     at: 1,
   },
   status: 204,
