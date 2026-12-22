@@ -921,6 +921,8 @@ pub struct Runner {
     transcript_at: Mutex<HashMap<String, (i64, u64)>>,
     /// The size of a session's conversation when what ran was last read from it (`note_ran`).
     ran_read: Mutex<HashMap<String, u64>>,
+    /// A turn has ended since the last save, in a container.
+    save_now: AtomicBool,
     /// Per session: the last look at what its agent hasn't pushed (`say_unpushed`).
     looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
     /// The work here that no remote has, as a codespace at rest found it (`rest`); none while it's up.
@@ -2233,6 +2235,7 @@ impl Runner {
             links_looked: Mutex::default(),
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
+            save_now: AtomicBool::new(false),
             looked: Mutex::default(),
             unpushed: Mutex::default(),
             held: Mutex::default(),
@@ -7761,6 +7764,9 @@ impl Runner {
                 .lock()
                 .unwrap()
                 .insert(s.session.clone(), size);
+            // What the agent was just told and did is in no save yet, and its container may die at any time
+            // (githost#742).
+            self.save_now.store(true, Ordering::Relaxed);
         }
         self.transcript_at
             .lock()
@@ -8566,8 +8572,13 @@ impl Runner {
                         if me.stopping.load(Ordering::Relaxed) {
                             return;
                         }
+                        if me.save_now.load(Ordering::Relaxed) {
+                            break;
+                        }
                         std::thread::sleep(Duration::from_millis(100));
                     }
+                    // Before the save, so a turn that ends during it is saved by the next.
+                    me.save_now.store(false, Ordering::Relaxed);
                     me.save();
                 }
             })

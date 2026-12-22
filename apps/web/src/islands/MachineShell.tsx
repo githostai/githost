@@ -23,6 +23,12 @@ interface Props {
   full: boolean;
   /** The command the agent is writing or running, while somebody follows it. */
   run?: AgentRun | undefined;
+  /** The agent has a question open for its person in its session. */
+  asking?: boolean | undefined;
+  /** Counts the times the page asked for the agent's session in front: each brings it there. */
+  toSession?: number | undefined;
+  /** Whether the agent's session is what's in front. */
+  onSession?: ((inFront: boolean) => void) | undefined;
   onFill: () => void;
   onBeside: () => void;
   /** What's listening in the machine, as links to open it (workspace/Running.tsx). */
@@ -65,6 +71,9 @@ export default function MachineShell({
   shown,
   full,
   run,
+  asking = false,
+  toSession = 0,
+  onSession,
   onFill,
   onBeside,
   running,
@@ -86,6 +95,10 @@ export default function MachineShell({
   const [onRun, setOnRun] = useState(false);
   /** Its newest command hasn't been looked at. */
   const [unseen, setUnseen] = useState(false);
+  /** They chose a terminal: it stays in front until they press the command's tab. */
+  const chose = useRef(false);
+  /** The terminal in front takes what's typed: said of an answer only while it's so. */
+  const [joined, setJoined] = useState(false);
   const box = useRef<HTMLElement>(null);
   const runId = run?.id;
   useEffect(() => {
@@ -94,12 +107,12 @@ export default function MachineShell({
       setUnseen(false);
       return;
     }
-    // Somebody typing in a terminal keeps it: the command waits as a tab with a dot.
+    // Somebody typing in a terminal, or who went to one, keeps it: the command waits as a tab with a dot.
     const typing =
       document.activeElement !== null &&
       box.current?.querySelector(".xterm")?.contains(document.activeElement) ===
         true;
-    if (typing) setUnseen(true);
+    if (typing || chose.current) setUnseen(true);
     else setOnRun(true);
   }, [runId]);
   // A codespace's terminals are the person's own and each agent's, and this shows only those of whose place it is.
@@ -111,11 +124,25 @@ export default function MachineShell({
   const inSession =
     asked.join === itsOwn || (here !== null && here === session?.id);
   const open = (join: string, take: boolean): void => {
+    chose.current = true;
     setOnRun(false);
     setHere(null);
     setEnd("no");
     setAsked((a) => ({ n: a.n + 1, join, take }));
   };
+  const inFront = shown && !onRun && inSession;
+  useEffect(() => {
+    onSession?.(inFront);
+  }, [onSession, inFront]);
+  const toIt = useRef(() => {});
+  toIt.current = () => {
+    chose.current = true;
+    if (inSession) setOnRun(false);
+    else open(session?.id ?? itsOwn, false);
+  };
+  useEffect(() => {
+    if (toSession > 0) toIt.current();
+  }, [toSession]);
   return (
     <section
       ref={box}
@@ -131,6 +158,7 @@ export default function MachineShell({
               className="mc-term-run"
               aria-pressed={onRun}
               onClick={() => {
+                chose.current = false;
                 setOnRun(true);
                 setUnseen(false);
               }}
@@ -150,11 +178,20 @@ export default function MachineShell({
               type="button"
               aria-pressed={!onRun && inSession}
               onClick={() => {
+                chose.current = true;
                 if (onRun && inSession) setOnRun(false);
                 else if (!inSession) open(session?.id ?? itsOwn, false);
               }}
             >
               {short}'s session
+              {asking && (
+                <span
+                  className="ws-dot choose"
+                  title="It waits for your answer"
+                >
+                  <span className="sr-only">, waits for your answer</span>
+                </span>
+              )}
             </button>
           )}
           {own.map((t, i) => (
@@ -164,6 +201,7 @@ export default function MachineShell({
               aria-pressed={!onRun && !inSession && t.id === here}
               title={t.title}
               onClick={() => {
+                chose.current = true;
                 if (t.id !== here) open(t.id, false);
                 else setOnRun(false);
               }}
@@ -210,11 +248,17 @@ export default function MachineShell({
         id="mc-term-as"
         hidden={onRun && run !== undefined}
       >
-        {inSession
-          ? `This is ${short}'s own session. What you type is its next message, and closing this doesn't stop it.`
-          : isOwn(whose)
-            ? "Commands here run in your codespace. They go on when you close this page."
-            : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
+        {inSession && asking
+          ? joined
+            ? `${short} waits for your answer to its question here. What you press now answers it, so read it first.`
+            : `${short} waits for your answer to its question.`
+          : inSession
+            ? joined
+              ? `This is ${short}'s own session. What you type is its next message, and closing this doesn't stop it.`
+              : `This is ${short}'s own session.`
+            : isOwn(whose)
+              ? "Commands here run in your codespace. They go on when you close this page."
+              : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
       </p>
       {end === "asking" && (
         <div className="mc-said" role="group" aria-label="End this terminal">
@@ -249,15 +293,22 @@ export default function MachineShell({
         take={asked.take}
         end={end === "yes"}
         typeWords={
-          inSession ? `Type in ${short}'s session` : "Type in the terminal"
+          inSession
+            ? asking
+              ? `Answer ${short}`
+              : `Type in ${short}'s session`
+            : "Type in the terminal"
         }
         typingWords={
           inSession
-            ? `Esc interrupts ${short}.`
+            ? asking
+              ? "Esc says no."
+              : `Esc interrupts ${short}.`
             : "Every key goes to the terminal."
         }
         onHere={setHere}
         onList={setList}
+        onJoined={setJoined}
         onEnded={() => {
           const rest = list.filter((t) => t.id !== here);
           setList(rest);

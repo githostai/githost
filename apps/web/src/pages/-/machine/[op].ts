@@ -111,7 +111,8 @@ async function agents(
   if (!isOwnName(name)) return refuse(400, "codespace is its name");
   const c = await ownCodespace(locals.services, name);
   if (c === undefined) return refuse(404, "Not found");
-  return Response.json(await agentsThere(locals.services, c), {
+  const place = url.searchParams.get("place");
+  return Response.json(await agentsThere(locals.services, c, place), {
     headers: { "cache-control": "no-store" },
   });
 }

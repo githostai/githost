@@ -23,19 +23,29 @@ export function useWhoIsHere(
   codespace: string | undefined,
   first: readonly AgentThere[],
   turns: string,
+  /** The agent whose place this is, by its session: how githost says it is, is asked for with the rest. */
+  as: string | undefined,
 ): { readonly agents: readonly AgentThere[]; readonly look: () => void } {
   const [agents, setAgents] = useState(first);
   const [asked, setAsked] = useState(0);
+  const place = agents.find((a) => a.session === as)?.login;
   const arrived = useRef(`${turns} 0`);
   useEffect(() => {
     if (codespace === undefined) return;
     const gone = new AbortController();
     const look = (): void => {
       if (document.visibilityState !== "visible") return;
-      void fetch(machineUrl({ codespace }, "agents"), {
-        credentials: "same-origin",
-        signal: gone.signal,
-      })
+      void fetch(
+        machineUrl(
+          { codespace },
+          "agents",
+          place === undefined ? {} : { place },
+        ),
+        {
+          credentials: "same-origin",
+          signal: gone.signal,
+        },
+      )
         .then(async (res) => {
           if (res.ok) setAgents((await res.json()) as readonly AgentThere[]);
         })
@@ -51,7 +61,7 @@ export function useWhoIsHere(
       window.clearInterval(t);
       document.removeEventListener("visibilitychange", look);
     };
-  }, [codespace, turns, asked]);
+  }, [codespace, turns, asked, place]);
   return { agents, look: useCallback(() => setAsked((n) => n + 1), []) };
 }
 
