@@ -202,13 +202,14 @@ all.
     five-minute spend that makes its pace. So it's exact to five minutes.
   - It's said only from its own budget, and never for an agent with any agent below it, retired ones included: their
     spend from its budget is in the same slots, and their work is theirs.
-- **What needs you below it** leads a lead's overview, and shows only when something does: each agent at any depth below
-  it that has stopped (by itself, or because someone stopped it), spent its budget, stopped getting messages, or says its
-  goal is met where the reader may answer. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
+- **"Ready for you, below builder-1"** comes first on a lead's overview, and only where there is something: each agent at any depth below
+  it that something stopped, spent its budget, stopped getting messages, waits for the reader's answer, or says its goal
+  is met where the reader may answer (`needsYou`). One somebody stopped was a choice, and one githost starts again by
+  itself needs nobody, as on Home. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
   the same mapping /agents uses), with its one act, so the two lists say the same.
   - It costs nothing more: the overview reads the subtree once (tree order, its first 100), and "Agents it started" is
     the part of that read it made itself.
-  - With more than 100 below it, the section says what it read ("…the first 100 agents below it"), never a total it
+  - With more than 100 below it, the section says what it read ("…the first 100 agents below builder-1"), never a total it
     doesn't know, and links to its whole team. So does "Agents it started".
   - Pull requests waiting for a review come from the review index, not the listing, so the section links to Home's
     "Ready for you" for them.

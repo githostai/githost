@@ -37,6 +37,7 @@ import { isInt, isObject, isStr, type Json } from "../tenant-parse.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as ViewsSql from "../views/views-sql.ts";
 import * as Timeline from "./timeline.ts";
+import * as ListingSql from "../listing/listing-sql.ts";
 import * as TimelineSql from "./timeline-sql.ts";
 
 const contract = (message: string): never => {
@@ -144,7 +145,10 @@ function record(
     for (const m of body.messages) {
       const agent = DirectorySql.selectAccount(sql, m.accountId);
       if (agent?.kind !== "Bot" || agent.ownerId !== entity.tenantId) continue;
-      if (TimelineSql.insertMessage(sql, m)) recorded++;
+      if (!TimelineSql.insertMessage(sql, m)) continue;
+      recorded++;
+      if (m.direction === "received")
+        ListingSql.wroteTo(sql, m.fromId, [m.accountId], m.at);
     }
     for (const h of body.heard) TimelineSql.hear(sql, h);
   });

@@ -1,10 +1,15 @@
 // What /agents says beside an agent's words (lib/account/spoke-words.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { causeOfMany, causeWords } from "@githost/auth/cause-words";
+import {
+  causeAndRemedy,
+  causeOfMany,
+  causeWords,
+} from "@githost/auth/cause-words";
 import {
   actOf,
   asksYou,
+  needsYou,
   heldAsk,
   waitsOnYou,
   byDay,
@@ -327,6 +332,55 @@ void test("asksYou: waiting for the viewer, only with something to answer (githo
   assert.equal(asksYou(a, 7), false);
 });
 
+void test("needsYou: what a person has something to do about, and never a stop somebody chose", () => {
+  const a = spoke(1, "harbor/maps", 1, "On it.");
+  const fault = (until: number | null): Spoke => ({
+    ...a,
+    trouble: {
+      kind: "fault",
+      cause: "budget-spent",
+      since: 5,
+      until,
+      asleep: true,
+    },
+  });
+  assert.equal(needsYou(a, 7), false);
+  assert.equal(needsYou(fault(null), 7), true);
+  // githost starts it again by itself.
+  assert.equal(needsYou(fault(9), 7), false);
+  assert.equal(
+    needsYou({ ...a, trouble: { kind: "unheard", since: 5 } }, 7),
+    true,
+  );
+  assert.equal(
+    needsYou(
+      {
+        ...a,
+        trouble: { kind: "chosen", by: "ada", why: null, since: 5, top: null },
+      },
+      7,
+    ),
+    false,
+  );
+  assert.equal(needsYou({ ...a, trouble: { kind: "unavailable" } }, 7), false);
+  // It waits for the viewer's answer, though this list doesn't read their messages; not for somebody else's.
+  const asks: Spoke = {
+    ...a,
+    asks: {
+      id: 7,
+      since: 5,
+      on: "message",
+      repoId: null,
+      thing: null,
+      machine: null,
+    },
+    withMe: null,
+  };
+  assert.equal(needsYou(asks, 7), true);
+  assert.equal(needsYou(asks, 8), false);
+  assert.equal(needsYou({ ...fault(null), retired: true }, 7), false);
+});
+
 void test("heldAsk: a start held on the viewer's codespace or computer, in heldWords' heads (githost/program#474)", () => {
   const held = (on: string, thing: string): Spoke["asks"] => ({
     id: 7,
@@ -496,6 +550,21 @@ void test("a refused key says what brings the agent back, and claims neither whe
     causeOfMany("key-refused", false),
     "Claude refused their key: save a new one, then start them again",
   );
+});
+
+void test("on a row about one agent, what stopped it and what puts that right are two sentences, and name it", () => {
+  assert.deepEqual(causeAndRemedy("key-refused", null, true, "helper"), {
+    why: "Claude refused its key or sign-in",
+    remedy: "Save a new one, and helper goes on",
+  });
+  assert.deepEqual(causeAndRemedy("no-key", null, false, "helper"), {
+    why: "there's no Claude secret for it to use",
+    remedy: "Give helper one, then start helper again",
+  });
+  assert.deepEqual(causeAndRemedy("disk-full", null, true, "helper"), {
+    why: "its machine's disk is full",
+    remedy: null,
+  });
 });
 
 void test("a sign-in saved for Remote Control reads as several agents' too", () => {

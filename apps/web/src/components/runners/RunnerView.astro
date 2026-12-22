@@ -17,7 +17,7 @@ import Icon from "../Icon.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
-import { folderLines, mayLoseWork, moreFolders } from "../../lib/folder-words";
+import { folderLines, mayLoseWork, moreFolders, workLeftBy } from "../../lib/folder-words";
 import { sessionPath, whoDid, plural } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
@@ -65,6 +65,8 @@ const reporting = looked.some((f) => f.session && !f.retired && !live.some((s) =
 /** What "Stop … first" would stop: those not stopping already (githost#245). Only while it's online. */
 const stoppable = on ? live.filter((s) => s.state !== "stopping").length : 0;
 const allStopping = on && live.length > 0 && stoppable === 0;
+/** Once no session is live: whose work is still only there, where githost-runner has looked since the last one ended. */
+const left = reporting || r.unsaved.length > 0 ? undefined : workLeftBy(r.looked);
 const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 /** What it runs, and what to do when that's out of date. */
 const versions = versionRows(r);
@@ -324,9 +326,9 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                   <span class="rv-left">{one ? "The agent keeps its goal and budget, and can be started on another computer, where it begins" : "The agents keep their goals and budgets, and can be started on another computer, where each begins"} a new conversation.</span>
                 </>
               )}
-              <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents' folders stay on its disk, and work they haven't pushed is only there."}</span>
+              <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && <> The agents' folders stay on its disk{left === undefined ? ", and any work they haven't pushed is only there." : left.length === 0 ? ". No work was found in them that's saved nowhere else, but githost doesn't look for files git ignores." : <>. {names(left)} may have left work there that's saved nowhere else: see <a href="#rv-fold-h">Folders</a>, above.</>}</>}</span>
               {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn't be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
-              <span class="rv-left">On the computer, githost-runner stays installed, and the agents' folders stay marked as trusted in Claude Code's settings there (<code>~/.claude.json</code>), until you run <code>githost-runner leave</code> there. It still works after this.{affected === null && <> If you can get to the computer, run it instead of removing it here: it first saves what the agents hadn't pushed from their repositories, then takes the computer off here too. Files they left anywhere else in their folders aren't saved.</>}</span>
+              <span class="rv-left">On the computer, githost-runner stays installed, and the agents' folders stay marked as trusted in Claude Code's settings there (<code>~/.claude.json</code>), until you run <code>githost-runner leave</code> there. It still works after this.{affected === null && left?.length !== 0 && <> If you can get to the computer, run it instead of removing it here: it first saves what the agents hadn't pushed from their repositories, then takes the computer off here too. Files they left anywhere else in their folders aren't saved.</>}</span>
               <span class="rv-left">To use the computer again, add it again with a new code.</span>
             </Confirm>
           )}
