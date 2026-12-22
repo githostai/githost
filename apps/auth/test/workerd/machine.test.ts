@@ -281,7 +281,7 @@ describe("an agent's session on a person's own machine", () => {
     expect(after.transcripts).toBe("githost");
     expect(after.yes).not.toBe(before.yes);
 
-    // One agent's own answer outlives the computer; taking it back doesn't put the computer on the list again.
+    // An answer for one agent alone ends with the computer too: nothing more goes, and the computer is asked about.
     const alone = async (answer: string | null) =>
       (
         await call(
@@ -292,10 +292,34 @@ describe("an agent's session on a person's own machine", () => {
           { answer },
         )
       ).status;
+    const choices = async () =>
+      (
+        (await call(AGENT, await person(), "GET", "/machine-choices", null))
+          .body as { machines: { choice: string | null }[] }
+      ).machines.map((m) => m.choice);
     expect(await alone("githost")).toBe(200);
+    const single = await begin();
+    expect(single.transcripts).toBe("githost");
     expect(await remove(await person())).toBe(204);
+    await new Promise((r) => setTimeout(r, 2));
+    expect(await append(session, LINE.length, LINE, false, single.yes)).toEqual(
+      { refused: "not-chosen" },
+    );
+    expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
+    expect(await choices()).toEqual([null]);
+    // Given again, it stands beside the computer's own, which is still unasked, and is another yes.
+    expect(await alone("githost")).toBe(200);
+    const again = await begin();
+    expect(again.transcripts).toBe("githost");
+    expect(again.yes).not.toBe(single.yes);
+    expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
+    // Given for a computer already removed, it's a new answer, and has the computer kept.
+    expect(await remove(await person())).toBe(204);
+    expect(await alone("githost")).toBe(200);
+    expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
     expect((await begin()).transcripts).toBe("githost");
-    expect(await list()).toEqual([]);
+    // Taken back after the computer was removed, it leaves the computer off the list until an agent is there.
+    expect(await remove(await person())).toBe(204);
     expect(await alone(null)).toBe(200);
     expect(await list()).toEqual([]);
     expect((await begin()).transcripts).toBe("unasked");

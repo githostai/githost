@@ -351,6 +351,7 @@ The plugin's `plugin.json` has no `version`, on purpose. Claude Code updates an 
 - **Claude Code's summaries never leave,** whenever they were made: only that one was made. Choosing for one agent apart from its computer is on the agent's page, under "Its transcripts" (`components/agents/ItsTranscripts.astro`), through `/machine-choices` at the agent's object.
 
 - **githost enforces the answer, not the plugin.** Each piece is checked against the person's own record as it arrives (`apps/auth/src/machine/`). A copy of the answer kept beside the agent would go on taking pieces after a no.
+- **Removing a computer ends every answer for it** ([#830](https://githost.ai/githost/githost/issues/830)), one for a single agent too, though that's kept at the agent's object and the person's object doesn't know which agents have one. The agent's object asks the person's at every piece, saying when its own answer was given (`chosenAt`). A computer that's been removed is kept anew by that ask, later than the answer, so the answer is `over` and the agent's object takes it back.
 - **The plugin asks before any text leaves,** since a refusal on arrival comes after the text has crossed the network. Each send begins with an empty piece, and text follows only a yes.
 - **For an organization's agent, the member whose computer it is gets asked.** That's taken to be whoever made the token the agent connects with. Leaving the organization ends it.
 

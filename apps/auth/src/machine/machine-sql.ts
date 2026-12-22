@@ -427,6 +427,8 @@ interface Chosen {
   readonly subagents: boolean;
   /** New with each change of the answer, taking back it, its pictures or its subagents included. */
   readonly mark: string;
+  /** When it was given, or taken back. */
+  readonly at: number;
 }
 
 /** The answer `askedId` gave for this agent alone on the machine, if they ever gave one. */
@@ -443,8 +445,9 @@ function selectChoice(
       pictures: number;
       subagents: number;
       mark: string;
+      at: number;
     }>(
-      "SELECT answer, earlier, pictures, subagents, mark FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
+      "SELECT answer, earlier, pictures, subagents, mark, at FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
       accountId,
       machineId,
       askedId,
@@ -458,6 +461,7 @@ function selectChoice(
         pictures: row.pictures === 1,
         subagents: row.subagents === 1,
         mark: row.mark,
+        at: row.at,
       };
 }
 

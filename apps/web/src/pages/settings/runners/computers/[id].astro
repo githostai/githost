@@ -147,17 +147,17 @@ const title = `Keep transcripts from ${m.name} on githost?`;
           <div class="set-row">
             <div class="set-row-main">
               <h2 class="set-row-h">Remove this computer</h2>
-              {!removing && <p class="set-row-d">For one you no longer use. It goes from your list, and your answer with it.</p>}
+              {!removing && <p class="set-row-d">For one you no longer use. It goes from your list, and nothing more is sent from it.</p>}
             </div>
             {!removing && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove computer…</Button></div>}
           </div>
           {removing && (
             <Confirm id="remove" title={`Remove ${m.name}?`} action={here} value="remove" confirm={`Remove ${m.name}`} cancel={`${here}#danger`}>
-              It goes from your list, and your answer with it. If an agent that follows it uses Claude Code there again, githost asks you again.
+              It goes from your list, and nothing more is sent from it. If an agent of yours uses Claude Code there again, githost asks you again.
               <Fragment slot="facts">
                 <li><strong>Stays on githost:</strong> what was sent already, until you delete it from its session's page.</li>
-                <li><strong>One agent's own answer stays:</strong> an agent you said yes to by itself goes on sending from this computer, and won't put it back on this list. Change that on the agent's page, under Its transcripts.</li>
-                <li><strong>Agents there keep their access.</strong> This only takes the computer, and your answer about transcripts, off your list.</li>
+                <li><strong>Goes with it:</strong> your answer for this computer, and any you gave for one agent alone on it.</li>
+                <li><strong>Agents there keep their access.</strong> This only takes the computer, and your answers about transcripts, off your list.</li>
               </Fragment>
             </Confirm>
           )}

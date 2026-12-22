@@ -7,7 +7,7 @@
  *
  * Changed in place, as MayDo's choice is: a link to the same page with that computer's form open, then a post.
  *
- * @example <ItsTranscripts short="builder-7" labelledby="tr-h" machines={a.transcripts} page="/agents/ines/builder-7" open={null} />
+ * @example <ItsTranscripts short="builder-7" labelledby="tr-h" machines={a.transcripts} removed={new Set()} page="/agents/ines/builder-7" open={null} />
  */
 import type * as Machine from "@githost/auth/machine";
 import Button from "../Button.astro";
@@ -16,6 +16,8 @@ interface Props {
   /** Its name without its owner's. */
   short: string;
   machines: readonly Machine.Choice[];
+  /** The ids of those the viewer has removed from their list since. */
+  removed: ReadonlySet<string>;
   /** The id of the section's heading. */
   labelledby: string;
   /** Its page, which the form posts to. */
@@ -23,7 +25,7 @@ interface Props {
   /** The computer whose form is open; null for none. */
   open: string | null;
 }
-const { short, machines, labelledby, page, open } = Astro.props;
+const { short, machines, removed, labelledby, page, open } = Astro.props;
 const computerPage = (m: Machine.Choice) => `/settings/runners/computers/${encodeURIComponent(m.machineId)}`;
 const where = (m: Machine.Choice) =>
   m.choice === "githost" ? keptOn(m) + without(m)
@@ -37,7 +39,14 @@ const keptOn = (m: Machine.Choice) =>
   (m.earlier ? `kept on githost, earlier ones included, for ${short} alone` : `kept on githost from when you said yes, for ${short} alone`);
 ---
 <ul class="set-sheet set-rows" aria-labelledby={labelledby}>
-  {machines.map((m) => m.machineId !== open ? (
+  {machines.map((m) => removed.has(m.machineId) ? (
+    <li class="set-row tr-row">
+      <div class="set-row-main">
+        <p class="tr-says">From {m.name}: nothing more is sent, as you removed that computer.</p>
+        <p class="set-row-d">What was sent stays until you delete it. If {short} uses Claude Code there again, githost asks you again.</p>
+      </div>
+    </li>
+  ) : m.machineId !== open ? (
     <li class="set-row tr-row">
       <div class="set-row-main">
         <p class="tr-says">From <a href={computerPage(m)}>{m.name}</a>: {where(m)}.</p>

@@ -262,10 +262,10 @@ end of each conversation's page, marked as sent later. The pictures your agent l
 from earlier conversations. If you said yes before githost asked about these, they stay on your computer until you choose **Send pictures and subagents' work too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
-**A computer you no longer use** comes off the list with **Remove computer…** on its page, and your answer for it goes too.
-What was sent stays until you delete it. If an agent that follows the computer's answer uses Claude Code there again,
-githost asks you again. An agent you said yes to by itself goes on sending from there, and won't put the computer back on
-the list: change that on the agent's page. Agents on the computer keep their access; to end one's, revoke the agent or its token.
+**A computer you no longer use** comes off the list with **Remove computer…** on its page. Your answer for it goes too, and
+so does any you gave there for one agent alone, so nothing more is sent from it.
+What was sent stays until you delete it. If an agent of yours uses Claude Code there again,
+githost asks you again. Agents on the computer keep their access; to end one's, revoke the agent or its token.
 
 ### Its machine
 

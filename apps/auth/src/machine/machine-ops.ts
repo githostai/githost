@@ -63,10 +63,12 @@ function parseEndBody(body: unknown): Machine.EndBody {
 
 function parseAskBody(body: unknown): Machine.AskBody {
   if (!isObj(body)) throw invalid("The body is {machine}");
-  const { look } = body;
+  const { look, chosenAt } = body;
   if (look !== undefined && look !== true)
     throw invalid("`look` is true, or left out");
-  return { machine: parseRef(body["machine"]), look };
+  if (chosenAt !== undefined && typeof chosenAt !== "number")
+    throw invalid("`chosenAt` is a time in ms, or left out");
+  return { machine: parseRef(body["machine"]), look, chosenAt };
 }
 
 /** What a yes covers besides, where a body may say it: absent is false. */
@@ -106,6 +108,8 @@ function requirePerson(access: Account.ContextAccess): number {
  * acting for the agent): the machine's answer, the machine kept as unasked the first time (1 W), and
  * the question put to the person in their Inbox (machine/ask queued, 1 W; one taken back for a
  * machine dropped to make room). With `look`, one that isn't kept is unasked, and nothing is written.
+ * With `chosenAt`, an answer for the agent alone given since the machine was kept stands, and nothing is written either;
+ * one from before is over: they've removed the machine since (githost#830).
  */
 function askMachine(
   access: Account.ContextAccess,
@@ -115,12 +119,19 @@ function askMachine(
   const { context } = access;
   if (context.entity.type !== "User") return UNASKED;
   const accountId = context.entity.accountId;
+  const { chosenAt } = body;
+  const before = MachineSql.selectMachine(
+    context.sql,
+    accountId,
+    body.machine.id,
+  );
+  if (body.look === true && before === undefined) return UNASKED;
   if (
-    body.look === true &&
-    MachineSql.selectMachine(context.sql, accountId, body.machine.id) ===
-      undefined
+    chosenAt !== undefined &&
+    before !== undefined &&
+    before.askedAt <= chosenAt
   )
-    return UNASKED;
+    return askedOfKept(context, before);
   const { kept } = context.storage.transactionSync(() => {
     const ensured = MachineSql.ensureMachine(
       context.sql,
@@ -138,15 +149,30 @@ function askMachine(
     return ensured;
   });
   return {
+    ...askedOfKept(context, kept),
+    over: chosenAt === undefined ? undefined : true,
+  };
+}
+
+/** Their answer for a machine they keep, as an agent's object hears it. */
+function askedOfKept(
+  context: Account.Context,
+  kept: Machine.Val,
+): Machine.Asked {
+  return {
     answer: kept.answer,
     earlier: kept.earlier,
     pictures: kept.pictures,
     subagents: kept.subagents,
     yes:
       kept.answer === "githost"
-        ? (MachineSql.selectMark(context.sql, accountId, kept.machineId) ??
-          undefined)
+        ? (MachineSql.selectMark(
+            context.sql,
+            context.entity.accountId,
+            kept.machineId,
+          ) ?? undefined)
         : undefined,
+    askedAt: kept.askedAt,
   };
 }
 
@@ -225,7 +251,10 @@ async function askPerson(
   return heard;
 }
 
-/** Their choice for this agent alone, else their answer for the machine (askAt), and which yes it is. */
+/**
+ * Their choice for this agent alone, else their answer for the machine, and which yes it is. Their own object is
+ * asked either way (askAt, 1 call): a machine they've removed since the choice ends it (githost#830).
+ */
 async function answerOf(
   access: Account.ContextAccess,
   agent: Account.BotDef,
@@ -239,31 +268,41 @@ async function answerOf(
       machine.id,
       askedId,
     );
-  const own = (c: MachineSql.Chosen | undefined): Machine.Asked | undefined =>
-    c === undefined || c.answer === null
-      ? undefined
-      : {
-          answer: c.answer,
-          earlier: c.earlier,
-          pictures: c.pictures,
-          subagents: c.subagents,
-          yes: c.answer === "githost" ? c.mark : undefined,
-        };
-  const chosen = own(choice());
-  if (chosen !== undefined) return chosen;
-  const asked = await askAt(access, agent, askedId, { machine });
+  const before = choice();
+  const chosenAt =
+    before === undefined || before.answer === null ? undefined : before.at;
+  const asked = await askAt(access, agent, askedId, { machine, chosenAt });
+  // Unless they chose again meanwhile, one that's over goes as if they'd taken it back.
+  if (asked.over === true && choice()?.at === chosenAt)
+    MachineSql.setChoice(
+      access.context.sql,
+      agent.accountId,
+      machine.id,
+      askedId,
+      null,
+      false,
+      false,
+      false,
+      Date.now(),
+    );
   // After the await: a choice given for this agent meanwhile is the answer now.
   const now = choice();
-  return (
-    own(now) ?? {
-      ...asked,
-      // One taken back since, in whatever it said, makes the machine's yes another for this agent.
-      yes:
-        asked.yes === undefined || now === undefined
-          ? asked.yes
-          : asked.yes + "." + now.mark,
-    }
-  );
+  if (now !== undefined && now.answer !== null)
+    return {
+      answer: now.answer,
+      earlier: now.earlier,
+      pictures: now.pictures,
+      subagents: now.subagents,
+      yes: now.answer === "githost" ? now.mark : undefined,
+    };
+  return {
+    ...asked,
+    // One taken back since, in whatever it said, makes the machine's yes another for this agent.
+    yes:
+      asked.yes === undefined || now === undefined
+        ? asked.yes
+        : asked.yes + "." + now.mark,
+  };
 }
 
 async function askAt(
@@ -327,8 +366,8 @@ function answerMachine(
 
 /**
  * DELETE /machines/:id: the person takes a machine off their list, and their answer for it goes (githost#830).
- * What was sent stays. Their choice for one agent alone is the agent's (setChoice) and stays too. An agent that
- * connects from it again has it kept anew, unasked.
+ * What was sent stays. Their choice for one agent alone is kept at the agent's object, and is over at that agent's
+ * next piece or connection (answerOf). An agent that connects from it again has it kept anew, unasked.
  */
 function removeMachine(
   access: Account.ContextAccess,
@@ -389,8 +428,9 @@ async function listChoices(
  * PUT /machine-choices/:id, at an agent's object: the caller's answer for this agent alone on a
  * machine they answer for here, in place of their answer for the machine; null takes it back. Its
  * sessions there follow at once, and every append asks again (askPerson). 404 where none of its
- * kept sessions ran there with the caller asked. 1 call for an organization's agent, and 1 more to
- * read their answer for the machine when the choice is taken back.
+ * kept sessions ran there with the caller asked. 1 call for an organization's agent, and 1 more to their own
+ * object: for their answer for the machine when the choice is taken back, and otherwise to have the machine kept,
+ * since a choice given before it was is over (answerOf).
  */
 async function setChoice(
   access: Account.ContextAccess,
@@ -412,13 +452,14 @@ async function setChoice(
     return kept;
   };
   const before = shown();
+  const asked = await askAt(access, agent, askedId, {
+    machine: { id: machineId, name: before.name },
+    // Nothing connected from it, so taking a choice back leaves one they removed off their list (githost#830).
+    look: body.answer === null ? true : undefined,
+  });
   const follows: Pick<Machine.Asked, "answer" | "subagents"> =
     body.answer === null
-      ? // Nothing connected from it, so one they removed stays off their list (githost#830).
-        await askAt(access, agent, askedId, {
-          machine: { id: machineId, name: before.name },
-          look: true,
-        })
+      ? asked
       : {
           answer: body.answer,
           subagents: body.answer === "githost" && body.subagents,
@@ -433,7 +474,8 @@ async function setChoice(
       body.earlier,
       body.pictures,
       body.subagents,
-      now,
+      // No earlier than the machine was kept, whichever object's clock is ahead.
+      Math.max(now, asked.askedAt ?? 0),
     );
     MachineSql.setMachineAnswer(
       context.sql,

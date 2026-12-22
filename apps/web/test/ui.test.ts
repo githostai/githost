@@ -9916,7 +9916,7 @@ void describe("server rendering", () => {
     const asked = await read(`${page}?confirm=remove`);
     assert.match(asked, /Remove Ada(?:&#39;|.)s laptop\?/);
     assert.match(asked, /githost asks you again/);
-    assert.match(asked, /One agent's own answer stays:/);
+    assert.match(asked, /any you gave for one agent alone on it\./);
     assert.match(asked, /Agents there keep their access\./);
     assert.match(asked, /Stays on githost:<\/strong> what was sent already/);
     const remove = (of: string): Promise<Response> =>
@@ -10029,6 +10029,12 @@ void describe("server rendering", () => {
       html,
       /href="\/agents\/ada\/builder-1\?transcripts=laptop-0001#tr-laptop-0001"/,
     );
+    // One removed since: nothing comes from it, and there's nothing to choose.
+    assert.match(
+      html,
+      /From Ada(&#39;|')s old laptop: nothing more is sent, as you removed that computer\./,
+    );
+    assert.doesNotMatch(html, /transcripts=laptop-0000/);
     // Opened, the three choices, the one it follows checked, and Save the one primary button.
     const open = await (
       await fetch(`${page}?transcripts=laptop-0001`, { headers: { cookie } })
