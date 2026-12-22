@@ -32,7 +32,8 @@ if (formText(form, SENT_DO) === "update") {
   const posted = postedOf(formText(form, SENT_MADE), on);
   if (posted === undefined) return Astro.rewrite("/404");
   const place = { repoId: found.repoId, ownerId: found.view.repo.ownerId, full: found.detail.full_name ?? `${owner}/${repo}` };
-  const body = formText(form, "body").trim();
+  // `text` is what the box that writes to an agent calls it.
+  const body = formText(form, form.has("body") ? "body" : "text").trim();
   const id = String(posted.made);
   try {
     if (posted.kind === "issue") await repoIssueWrites(s, place, posted.number).update({ title: formText(form, "title").trim(), body });
