@@ -312,6 +312,7 @@ describe("REST v3 agent sessions", () => {
     expect(r.headers.get("content-disposition")).toBe(
       `attachment; filename="${SESSION}.jsonl"`,
     );
+    expect(r.headers.get("x-githost-transcript-now")).toBe("37");
     expect(r.headers.get("x-githost-transcript-complete")).toBe("true");
     expect(toAccount(w).at(-1)).toEqual([
       "GET",

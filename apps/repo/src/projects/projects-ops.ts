@@ -2164,9 +2164,12 @@ async function contentChanged(
   };
   const { repoId } = told;
   const { number } = told.issue;
-  // Being added now: its Repo has the membership already, and the item is on its way.
-  if (find() === undefined) await addsDone(ctx, repoId, number);
-  const before = find();
+  let before = find();
+  if (before === undefined) {
+    // Being added now: its Repo has the membership already, and the item is on its way.
+    await addsDone(ctx, repoId, number);
+    before = find();
+  }
   // Another issue under a deleted one's number, joined by an add that then failed: it's no item here, and
   // the old one's item isn't its own. Its Repo forgets it, and it can be added again.
   const another = (kept: ProjectsSql.DeletedItem): boolean =>

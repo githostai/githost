@@ -123,7 +123,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   ) : (
     <p class="on-none">{short} {gone ? "never said what it was on" : "hasn't said what it's on yet"}.</p>
   )}
-  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
+  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It goes on by itself where it left off, <Time at={shown.until} />.</>}</p>}
   {lines.length > 0 && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
       {lines.map((n) => (

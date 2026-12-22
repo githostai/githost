@@ -8446,6 +8446,46 @@ describe("what an agent's line says changed", () => {
     expect(heard()).toMatchObject([{ seq: 41 }, { seq: 42 }]);
   });
 
+  it("tells the repository an assignment or a review request was heard, by the event that made it (githost#756)", async () => {
+    const cases: ((access: Repo.ContextAccess) => void)[] = [
+      (access) => {
+        assign(access, issue(access), [A.agent], at + 1);
+      },
+      (access) => {
+        PullsOps.requestReviewers(
+          access,
+          ada,
+          {
+            number: pull(access, ada),
+            mode: "add",
+            accounts: [A.agent],
+            teams: [],
+          },
+          at + 1,
+        );
+      },
+    ];
+    for (const handed of cases) {
+      const name = await fresh("agent");
+      fake.mentionsHeard = [];
+      const [d] = await told(handed);
+      if (d === undefined) throw new Error("a delivery");
+      await deliver(name, d);
+      await settle(name);
+      expect(fake.mentionsHeard).toEqual([]);
+      expect((await hear(name)).map(([reason]) => reason)).toEqual([d.reason]);
+      await settle(name);
+      expect(
+        fake.mentionsHeard.map((m) =>
+          m.heard.map(
+            (h) =>
+              "r" + String(m.repoId) + "." + String(isObject(h) ? h.seq : null),
+          ),
+        ),
+      ).toEqual([[d.event]]);
+    }
+  });
+
   it("leaves a person's Inbox as it was: a thread folds until they read it", async () => {
     const name = await fresh("person");
     const on = (v: number, count: number): Inbox.Delivery =>

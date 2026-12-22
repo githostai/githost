@@ -1,7 +1,7 @@
 // What /agents says beside an agent's words (lib/account/spoke-words.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { causeOfMany } from "@githost/auth/cause-words";
+import { causeOfMany, causeWords } from "@githost/auth/cause-words";
 import {
   actOf,
   asksYou,
@@ -92,6 +92,16 @@ void test("what stopped several agents is said of them all", () => {
   assert.equal(causeOfMany("creator-left"), "the person they worked for left");
 });
 
+void test("one out of Claude usage is said never to go on only where that's known (githost#470)", () => {
+  assert.equal(causeWords("limit", 90), "out of Claude usage");
+  assert.equal(causeWords("limit"), "out of Claude usage");
+  assert.equal(causeOfMany("limit"), "out of Claude usage");
+  assert.equal(
+    causeWords("limit", null),
+    "out of Claude usage, and no longer woken by itself",
+  );
+});
+
 void test("the viewer's words stay until the agent heard them and spoke again, and a day at least", () => {
   const H = 3_600_000;
   const told = (
@@ -129,6 +139,29 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   assert.equal(
     whenRead({ ...a, working: true }, "mara"),
     "It reads this after the step it's on.",
+  );
+  assert.equal(
+    whenRead({ ...a, working: true, starting: true }, "mara"),
+    "It's starting. It reads this once it has.",
+  );
+  // Held on a machine that's off: nothing it asked, and nothing to answer (githost#763).
+  assert.equal(
+    whenRead(
+      {
+        ...a,
+        asleep: true,
+        asks: {
+          id: 9,
+          since: 1,
+          on: "computer",
+          repoId: null,
+          thing: "offline",
+          machine: { name: "laptop", displayName: "laptop" },
+        },
+      },
+      "mara",
+    ),
+    "It's waiting to start. It reads this once it has.",
   );
   assert.equal(
     whenRead({ ...a, waiting: true }, "mara"),
@@ -297,7 +330,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   });
   assert.deepEqual(heldAsk(held("codespace", "sign-in"), 7), {
     head: "Waiting for you to sign in to Claude in garden",
-    line: "Waiting for you to sign in to Claude in garden. Finish the sign-in in its terminal, or type githost-runner there to open it again. It starts by itself then.",
+    line: "Nobody is signed in to Claude in garden, or that sign-in has stopped working. Sign in from its terminal, or type githost-runner there to open the sign-in. It starts by itself then.",
     at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
   });
   assert.equal(
@@ -306,10 +339,10 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   );
   assert.equal(
     heldAsk(held("codespace", "stopped"), 7)?.head,
-    "Held since you stopped garden",
+    "Waiting for you to let it go on in garden",
   );
-  // The sandbox doesn't hold a start: where it can't start, agents run without it, as on a laptop.
-  assert.equal(heldAsk(held("codespace", "sandbox"), 7), null);
+  // A reason this page doesn't know is said only as a wait, with nowhere to go.
+  assert.equal(heldAsk(held("codespace", "sandbox"), 7)?.at, null);
   assert.deepEqual(heldAsk(held("computer", "offline"), 7), {
     head: "Waiting for you to start garden",
     line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes.",
@@ -317,14 +350,17 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   });
   // Words it said aren't a held start.
   assert.equal(
-    heldAsk({
-      id: 7,
-      since: 5,
-      on: "message",
-      repoId: null,
-      thing: null,
-      machine: null,
-    }, 7),
+    heldAsk(
+      {
+        id: 7,
+        since: 5,
+        on: "message",
+        repoId: null,
+        thing: null,
+        machine: null,
+      },
+      7,
+    ),
     null,
   );
 });

@@ -182,6 +182,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...AuditSql.migrations,
   ...ReachSql.migrations,
   ...AuditNames.migrations,
+  ...AuditRead.migrations,
   // After reach's own: its triggers are on `members`.
   ...OwnersSql.migrations,
   ...IngestSql.migrations,

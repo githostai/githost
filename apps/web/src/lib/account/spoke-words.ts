@@ -2,7 +2,7 @@
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
 import { whoDid } from "../format.ts";
-import { heldOnAnother, heldWords, type Held } from "../where.ts";
+import { heldOnWords } from "@githost/lib/held-words";
 
 /** The issue or pull request a status is indexed by. */
 export interface SpokeIssue {
@@ -107,6 +107,9 @@ export const machineOf = (x: {
     ? null
     : { name: x.machine, displayName: x.machineName ?? x.machine };
 
+/** Why a start is held (auth's MachineAsk). */
+const HELD_FOR = ["runner", "sign-in", "offline", "stopped"] as const;
+
 /** A held start as a list says it: `at` is where the viewer goes to move it, null where it isn't theirs to. */
 export interface HeldAsk {
   readonly head: string;
@@ -127,50 +130,30 @@ export function heldAsk(
 ): HeldAsk | null {
   if (asks === null || !isHeldStart(asks)) return null;
   const mine = selfId !== null && asks.id === selfId;
-  if (asks.machine === null || (!mine && asks.on !== "computer"))
-    return { ...heldOnAnother(person), at: null };
-  const name = asks.machine.displayName;
-  const codespace = (
-    r: Partial<
-      Pick<
-        Extract<Held, { on: "codespace" }>,
-        "standingBy" | "signedIn" | "stopped"
-      >
-    >,
-  ): Held => ({
-    on: "codespace",
-    name,
-    waking: false,
-    standingBy: r.standingBy ?? true,
-    signedIn: r.signedIn ?? true,
-    stopped: r.stopped,
+  const { on, thing } = asks;
+  const reason = HELD_FOR.find((r) => r === thing);
+  // Told no machine, or no reason for one: only that it waits on them.
+  const name = reason === undefined ? null : asks.machine?.displayName;
+  const words = heldOnWords({
+    on: on === "computer" ? on : "codespace",
+    reason: reason ?? "offline",
+    name: name ?? null,
+    person,
+    mine,
   });
-  const held: Held | null =
-    asks.on === "computer" && asks.thing === "offline"
-      ? { on: "computer", name, waits: "offline", mine }
-      : asks.on !== "codespace"
-        ? null
-        : asks.thing === "runner"
-          ? codespace({ standingBy: false })
-          : asks.thing === "sign-in"
-            ? codespace({ signedIn: false })
-            : asks.thing === "stopped"
-              ? codespace({ stopped: true })
-              : null;
-  if (held === null) return null;
-  const words = heldWords(held);
   return {
     head: words.head,
     line: words.line,
-    at: mine
-      ? {
-          href:
-            asks.on === "codespace"
-              ? `/codespaces/${encodeURIComponent(asks.machine.name)}`
-              : "/settings/runners",
-          place: name,
-        }
-      : null,
+    at:
+      mine && asks.machine !== null && reason !== undefined
+        ? {
+            href:
+              asks.on === "codespace"
+                ? `/codespaces/${encodeURIComponent(asks.machine.name)}`
+                : "/settings/runners",
+            place: asks.machine.displayName,
+          }
+        : null,
   };
 }
 
