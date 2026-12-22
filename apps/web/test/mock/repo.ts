@@ -2012,6 +2012,15 @@ const ciWorkflow = {
   canStart: true,
   unsupportedEvents: [],
 };
+/** One nothing starts: its file asks only for what another workflow does. */
+const ciIdle = {
+  ...ciWorkflow,
+  workflowId: 2,
+  path: ".githost/workflows/deploy.yml",
+  name: "Deploy",
+  canStart: false,
+  unsupportedEvents: ["workflow_run"],
+};
 const ciRun = (runId: number, over: Record<string, unknown>) => ({
   repoId: 7,
   runId,
@@ -2247,7 +2256,8 @@ const CI_PARTS: ReadonlyMap<string, readonly string[]> = new Map([
 /** repo's CI routes for atlas, or undefined for a path that isn't one. */
 function ciAnswer(url: URL): Response | undefined {
   const p = url.pathname;
-  if (p === "/ci/workflows") return json({ items: [ciWorkflow], next: null });
+  if (p === "/ci/workflows")
+    return json({ items: [ciWorkflow, ciIdle], next: null });
   // One past the list's first page: only asking for it finds it.
   if (p === "/ci/workflows/files/past-the-page.yml")
     return json({
@@ -2255,6 +2265,8 @@ function ciAnswer(url: URL): Response | undefined {
       path: ".githost/workflows/past-the-page.yml",
       name: "Past the page",
     });
+  if (p === "/ci/workflows/2/runs")
+    return json({ items: [], next: null, total: 0 });
   if (p === "/ci/runs" || p === "/ci/workflows/1/runs") {
     const status = url.searchParams.get("status");
     const branch = url.searchParams.get("branch");
