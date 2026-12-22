@@ -1410,6 +1410,10 @@ void describe("a principal seal carries no authority", () => {
       { ...token, madeSignedIn: false },
       { ...token, opened: "yes" },
       { ...token, opened: false, madeSignedIn: true },
+      // Only a web session has one: the token itself was opened by none.
+      { ...token, webSession: "ws-1" },
+      { ...token, opened: true, webSession: 7 },
+      { kind: "signed-in", webSession: "" },
     ])
       assert.deepEqual(
         await refusalOf(
@@ -1426,8 +1430,14 @@ void describe("a principal seal carries no authority", () => {
       madeSignedIn: true,
       opened: true,
     } as const;
-    const read = await open(await sign(auth, { ...user, credential: opened }));
-    assert.deepEqual(Reflect.get(Object(read), "credential"), opened);
+    for (const credential of [
+      opened,
+      { ...opened, webSession: "ws-1" },
+      { kind: "signed-in", webSession: "ws-1" } as const,
+    ]) {
+      const read = await open(await sign(auth, { ...user, credential }));
+      assert.deepEqual(Reflect.get(Object(read), "credential"), credential);
+    }
   });
 
   void it("reads a codespace's keep as what it is, naming its codespace", async () => {
@@ -1463,60 +1473,13 @@ void describe("a principal seal carries no authority", () => {
           expiresAt: null,
           madeSignedIn: true,
           opened: true,
+          webSession: "ws-1",
           via: "agent-programs",
           viaApp: 7,
         },
       },
       signedIn,
-      { ...agent, stopped: { at: T0, by: "ana" } },
-      connector,
-    ];
-    /** Every path to a key in `value`. */
-    const paths = (value: unknown, at: readonly string[]): string[][] =>
-      isRecordValue(value)
-        ? Object.entries(value).flatMap(([key, item]) => [
-            [...at, key],
-            ...paths(item, [...at, key]),
-          ])
-        : [];
-    /** `value` with what's at `path` made `{}`: a wrong value for nearly any key, and no key of its own. */
-    const emptied = (value: unknown, path: readonly string[]): unknown => {
-      const [key, ...rest] = path;
-      if (key === undefined || !isRecordValue(value)) return {};
-      return { ...value, [key]: emptied(value[key], rest) };
-    };
-    for (const sub of subs) {
-      const all = paths(sub, []);
-      assert.ok(all.length >= 10, String(all.length));
-      for (const path of all) {
-        const seal = await signRaw(auth, payloadOf(auth, emptied(sub, path)));
-        // Opened (`{}` is a token's scopes when it has none) or refused, the key itself is known:
-        // never the 503 that says a later release's shape.
-        const answer = await open(seal).then(
-          () => "opened",
-          (e: unknown) =>
-            e instanceof HttpError ? { status: e.status, type: e.type } : e,
-        );
-        assert.notDeepEqual(answer, unknownShape, path.join("."));
-      }
-    }
-  });
-
-  void it("knows every key a principal's parsers read: a wrong value at any of them is refused outright, never a later release's", async () => {
-    at(T0);
-    const auth = await principalKey();
-    const subs: readonly Principal[] = [
-      {
-        ...user,
-        credential: {
-          kind: "token",
-          id: "tok-1",
-          expiresAt: null,
-          madeSignedIn: true,
-          opened: true,
-        },
-      },
-      signedIn,
+      { ...user, credential: { kind: "signed-in", webSession: "ws-1" } },
       { ...agent, stopped: { at: T0, by: "ana" } },
       connector,
     ];

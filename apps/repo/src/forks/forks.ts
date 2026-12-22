@@ -236,6 +236,25 @@ interface ForkVal {
   readonly createdAt: number;
 }
 
+/** What a repository knows of its forks, and of pulls elsewhere from its branches: carried over a recovery. */
+interface ForkKnown {
+  /** Its network (fork_network); null: none. */
+  readonly network: number | null;
+  /** Its direct forks, newest first. */
+  readonly forks: readonly (ForkVal & {
+    readonly madeBy: Repo.AccountId | null;
+    readonly gone: boolean;
+  })[];
+  /** Its branches that head pulls elsewhere, each with a base; `tip` null: the branch is gone. */
+  readonly heads: readonly {
+    readonly ref: string;
+    readonly base: number;
+    readonly tip: Repo.Oid | null;
+  }[];
+  /** There were more than are carried. */
+  readonly cut: boolean;
+}
+
 /** GET /forks's page, newest first; `next` is the cursor for the page after it, or null. */
 interface ForkList {
   readonly forks: readonly ForkVal[];
@@ -261,6 +280,7 @@ interface ForkCreated {
 
 export type {
   ForkBorrower as Borrower,
+  ForkKnown as Known,
   ForkFate as Fate,
   ForkGoing as Going,
   ForkParentHeard as ParentHeard,

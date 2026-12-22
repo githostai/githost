@@ -26,6 +26,7 @@ import * as ProjectsOps from "../src/projects/projects-ops.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { endPitr, goBack, momentOf } from "./fixtures/recovery.ts";
 import { declared, rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
@@ -3634,6 +3635,7 @@ describe("its items follow their issues", () => {
           },
           extras,
           readAt: Date.now(),
+          epoch: 0,
         }).then(
           (a) => a.itemId,
           (e: unknown) => Reflect.get(Object(e), "status") as unknown,
@@ -3739,6 +3741,7 @@ describe("its items follow their issues", () => {
         reviewers: [],
       },
       readAt: Date.now(),
+      epoch: 0,
     };
     const repoSeal = await testSeal({
       iss: "repo",
@@ -3823,6 +3826,7 @@ describe("its items follow their issues", () => {
             reviewers: [],
           },
           readAt: Date.now(),
+          epoch: 0,
           issue,
         }),
       );
@@ -4092,6 +4096,7 @@ describe("its items follow their issues", () => {
             reviewers: [],
           },
           readAt: Date.now(),
+          epoch: 0,
         },
       ),
     );
@@ -4644,6 +4649,7 @@ describe("its items follow their issues", () => {
         reviewers: [],
       },
       readAt: 1,
+      epoch: 0,
     };
     for (const path of ["/items/facts", "/items/offer"])
       await ok(call(P, repoSeal, "PUT", path, stale));
@@ -4692,6 +4698,7 @@ describe("its items follow their issues", () => {
       ...stale,
       issue: { ...stale.issue, number: late },
       readAt: soon + 1,
+      epoch: 0,
     };
     expect(
       (await call(P, repoSeal, "PUT", "/items/facts", retold)).status,
@@ -4798,6 +4805,7 @@ describe("its items follow their issues", () => {
         reviewers: [],
       },
       readAt: Date.now(),
+      epoch: 0,
     });
     expect(changed.status).toBe(404);
     expect(await items()).toEqual([]);
@@ -4839,6 +4847,225 @@ describe("its items follow their issues", () => {
         await ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup"))
       ).points.at(-1)?.open,
     ).toBe(3);
+  });
+
+  it("tells its Projects how its issues stand once the repository is recovered to an earlier moment, and again once that's undone (githost#745)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Recovered");
+    const other = await makeProject(OWNER, "p4801", OWNER, "Added since");
+    const repo = await makeRepo(OWNER);
+    const [P, Q, R] = [projectOf(p.id), projectOf(other.id), repoOf(repo.id)];
+    const open = async (title: string) =>
+      (
+        await ok(
+          call<{ number: number }>(R, owner, "POST", "/issues", {
+            title,
+            body: "",
+          }),
+        )
+      ).number;
+    const add = async (to: typeof P, number: number) =>
+      (
+        await ok(
+          call<Projects.FramedItem>(to, owner, "POST", "/items", {
+            repoId: repo.id,
+            owner: "p4801",
+            repo: repo.name,
+            number,
+          }),
+        )
+      ).item.itemId;
+    const rename = (number: number, title: string) =>
+      ok(call(R, owner, "PATCH", "/issues/" + String(number), { title }));
+    const drain = async () => {
+      for (let i = 0; i < 30 && (await runDurableObjectAlarm(R)); i++);
+    };
+    const held = async (of: typeof P) =>
+      (
+        await ok(call<Projects.FramedItems>(of, owner, "GET", "/items"))
+      ).page.rows.map((i) => [
+        i.itemId,
+        Projects.contentFacts(i.content)?.title,
+      ]);
+    const tables = ["issues", "issues_hidden", "project_items"];
+    const [first, second] = [await open("First"), await open("Second")];
+    const one = await add(P, first);
+    const two = await add(P, second);
+    await drain();
+    const then = await momentOf(R, tables);
+
+    // Since: one renamed, one deleted, more opened than one call sets aside, and all of it in another Project.
+    await rename(first, "First, renamed");
+    await ok(call(R, owner, "DELETE", "/issues/" + String(second)));
+    const since: number[] = [];
+    for (let i = 0; i < 12; i++) since.push(await open("Since " + String(i)));
+    const made: number[] = [];
+    for (const n of since) made.push(await add(P, n));
+    const oneThere = await add(Q, first);
+    await drain();
+    const now = await momentOf(R, tables);
+    const [before, there] = [await held(P), await held(Q)];
+    expect(before).toEqual([
+      [one, "First, renamed"],
+      ...made.map((id, i) => [id, "Since " + String(i)]),
+    ]);
+
+    const at = Date.now();
+    const end = async (moment: typeof then, when: number) => {
+      const was = await goBack(R, moment);
+      expect(
+        await endPitr(R, { at: when, ownerId: OWNER, name: repo.name, was }),
+      ).toMatchObject({ status: 200 });
+      await drain();
+    };
+    await end(then, at);
+    expect(await held(P)).toEqual([
+      [one, "First"],
+      [two, "Second"],
+    ]);
+    // Its row there went back with the rest, and it hears again all the same.
+    expect(await held(Q)).toEqual([[oneThere, "First"]]);
+    expect(await members(repo.id)).toEqual([
+      expect.objectContaining({ number: first, project_id: p.id, pending: 0 }),
+      expect.objectContaining({ number: second, project_id: p.id, pending: 0 }),
+      expect.objectContaining({
+        number: first,
+        project_id: other.id,
+        pending: 0,
+      }),
+    ]);
+    await rename(first, "First, again");
+    await drain();
+    for (const of of [P, Q])
+      expect((await held(of))[0]).toEqual([
+        of === P ? one : oneThere,
+        "First, again",
+      ]);
+
+    // Told before the recovery and arriving after it, under the epoch of then, it changes nothing: neither a
+    // later state nor one of the issue that had the number.
+    const repoSeal = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+    });
+    const issue = await ok(
+      call<Issues.Val>(R, owner, "GET", "/issues/" + String(first)),
+    );
+    const standing = await held(P);
+    for (const late of [
+      { title: "Late", updatedAt: issue.updatedAt + 60_000 },
+      { title: "Late", createdAt: 1 },
+    ])
+      await ok(
+        call(P, repoSeal, "PUT", "/items/facts", {
+          repoId: repo.id,
+          repo: repo.name,
+          ownerId: OWNER,
+          issue: { ...issue, ...late },
+          extras: {
+            parentTitle: null,
+            draft: false,
+            linkedPulls: [],
+            reviewers: [],
+          },
+          readAt: Date.now(),
+        }),
+      );
+    expect(await held(P)).toEqual(standing);
+
+    // Undone: what was set aside is back, in its place.
+    await end(now, at + 60_000);
+    expect(await held(P)).toEqual(before);
+    expect(await held(Q)).toEqual(there);
+  });
+
+  it("asks a Project with more than a page of a recovered repository's issues for each page, and keeps those that are there (githost#745)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Pages");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const { number } = await ok(
+      call<{ number: number }>(R, owner, "POST", "/issues", {
+        title: "One",
+        body: "",
+      }),
+    );
+    await ok(
+      call(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number,
+      }),
+    );
+    /** Copies of a table's row, under `ids`. */
+    const copies = (
+      of: typeof P,
+      table: string,
+      set: Record<string, string>,
+      ids: readonly number[],
+    ) =>
+      runInDurableObject(of, (o: object, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const columns = sql
+          .exec<{ name: string }>(
+            `SELECT name FROM pragma_table_xinfo('${table}') WHERE hidden = 0`,
+          )
+          .toArray()
+          .map((c) => c.name);
+        for (const n of ids)
+          sql.exec(
+            `INSERT INTO ${table} (${columns.join(", ")}) SELECT ${columns.map((c) => set[c] ?? c).join(", ")} FROM ${table} LIMIT 1`,
+            ...(Object.keys(set).length > 0 ? [n] : []),
+          );
+        ProjectsSql.forget(sql);
+        Reflect.set(o, "context", undefined);
+      });
+    // 130 more of its items: the repository has the first 60 of their issues, and never heard of them there.
+    const all = Array.from({ length: 130 }, (_, i) => 1_001 + i);
+    await copies(
+      P,
+      "items",
+      {
+        item_id: "?1",
+        number: "?1",
+        facts: "json_set(facts, '$.number', ?1) || ''",
+      },
+      all,
+    );
+    for (const table of ["issue_numbers", "issues"])
+      await copies(R, table, { number: "?1" }, all.slice(0, 60));
+    const drain = async () => {
+      for (let i = 0; i < 400 && (await runDurableObjectAlarm(R)); i++);
+    };
+    await drain();
+    const was = await goBack(R, {});
+    expect(was?.projects).toEqual({
+      projects: [p.id],
+      autoAdds: [],
+      cut: false,
+    });
+    expect(
+      await endPitr(R, {
+        at: Date.now(),
+        ownerId: OWNER,
+        name: repo.name,
+        was,
+      }),
+    ).toMatchObject({ status: 200 });
+    await drain();
+    const there = await runInDurableObject(P, (_o, state: DurableObjectState) =>
+      state.storage.sql
+        .exec<{ number: number }>("SELECT number FROM items ORDER BY number")
+        .toArray()
+        .map((r) => r.number),
+    );
+    expect(there).toEqual([number, ...all.slice(0, 60)]);
+    expect(
+      (await members(repo.id)).map((m) => [m.number, m.pending]),
+    ).toHaveLength(61);
+    expect((await members(repo.id)).filter((m) => m.pending !== 0)).toEqual([]);
   });
 
   it("records the membership at the add, and a change reaches the item through the Repo's queue, closed → Done", async () => {
