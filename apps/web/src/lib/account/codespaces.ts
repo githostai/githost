@@ -144,6 +144,7 @@ async function shown(
         signedIn: c.signedIn,
         standingBy: c.standingBy,
         agents: c.agents,
+        held: c.held,
         accessEndedAt: accessEnded,
       }),
       why: c.stateWhy === null ? null : whyAsSentence(c.stateWhy),
