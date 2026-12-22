@@ -42,11 +42,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/pitr",
     accepts: [service(["api"], "admin")],
     subrequests: 0,
-    // Served before the account's own state is read: the storage's bookmarks, no rows (spend.test.ts,
-    // "a point-in-time recovery's request").
-    rows: { read: 0, written: 0 },
+    // Served before the account's own state is read: the storage's bookmarks, and the oldest entry of the
+    // audit log still on its way (its row in audit_out and in the log).
+    rows: { read: 4, written: 0 },
     summary:
-      "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days). Served before the account's own state is read.",
+      "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days); 503 pitr-waiting for a time asked while the audit log's last entries are on their way to its home, for at most 5 minutes. Served before the account's own state is read.",
   },
   {
     aspect: "account",
@@ -67,7 +67,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 2,
     summary:
-      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the grant version held there, the delivery). 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
+      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the grant version held there, the delivery), with its audit log's next entries numbered above all it had sent. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
     rows: { read: 130, written: 100 },
   },
   {
@@ -1016,7 +1016,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "runner",
     method: "GET",
     path: "/runners",
-    accepts: [principal],
+    // Its codespaces too, where a chat about to start a program could run it in one.
+    accepts: [principal, service(["mcp"], "proposal")],
     subrequests: 1,
     summary:
       "The account's runners: the person itself, or an org member (whichMembers).",
@@ -2443,6 +2444,30 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 4 },
     summary:
       "{clones}, replacing what was there: from whoever may append the session's transcript, refused where that's not kept, deleted, or its session ended over a day ago. 413 past MAX_CHANGES_BYTES; 422 a path outside the agent's folder.",
+  },
+  {
+    aspect: "transcript",
+    method: "GET",
+    path: "/transcripts/:session/pictures/:sha256",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "A picture the session's agent looked at, streamed from R2 (1), to whoever may read its transcript, checked the same way (1). 404 where it isn't kept: an agent keeps its last 200.",
+  },
+  {
+    aspect: "transcript",
+    method: "PUT",
+    path: "/transcripts/:session/pictures/:sha256",
+    accepts: [runner, principal, service(FRONTS, "session")],
+    // The R2 put; before it, for a machine's session, its person still in the organization (1) and their
+    // answer (1).
+    subrequests: 3,
+    // Its row and its index, its transcript's row, and the oldest let go: 10 written at its most
+    // (transcript-pictures.test.ts). It reads the agent's MAX_PICTURES by that index, from the code.
+    rows: { read: 230, written: 12 },
+    summary:
+      "A picture the session's agent looked at, its bytes the body and their SHA-256 its name, put in R2 (1), at most 4 MiB: from the session's runner. The same one again puts nothing. Past the agent's last 200, its oldest goes. Refused as the transcript's other parts are, and `not-a-picture` where the first bytes are no PNG, JPEG, GIF or WebP.",
   },
   {
     aspect: "transcript",
