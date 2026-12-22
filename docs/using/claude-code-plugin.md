@@ -103,6 +103,9 @@ one thing is done, such as its commit's builds
    claude plugin install githost@githost
    ```
 
+   Claude Code warns that a hook may approve or rewrite every tool call. It says so of every plugin like
+   this one: here's [what githost's does](#what-the-plugin-does-in-your-session).
+
    A repository can make it every agent's that works in it: name the marketplace and enable the plugin
    in the repository's `.claude/settings.json`, with the git URL of githost's repository (or an
    absolute path to a clone, as a `directory` source). Each session started there has it once the
@@ -145,6 +148,34 @@ githost brings this one, in its containers and on a computer of yours.
 Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
 `take_delivery`, `waiting_delivery`, `ack_delivery`, `recheck_deliveries`, `session`, `begin_session`, `come_back`,
 `append_transcript`, `append_picture`, `append_subagent`, `end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
+
+## What the plugin does in your session
+
+As you install it, Claude Code (2.1.355) warns:
+
+> A hook may approve or rewrite every tool call before you're asked
+>
+> Couldn't check what this hook does
+
+It says this of every plugin whose hooks are code, githost's or anybody's, as it doesn't read what the code does.
+This is what githost's does:
+
+- **It never answers "may this run?" for you.** Claude Code still asks, by your own settings, and shows you the
+  call as it will be sent.
+- **It changes calls to two of githost's own tools.** In `comment`, a picture given as a file on your computer
+  becomes the picture itself. The file is read before you're asked, and sent only if you allow the call. In
+  `commit_files`, it adds which session made the commit.
+- **It adds a hint to one kind of refusal:** when a command that uses both `cd` and `git` was refused, how to
+  write it so Claude Code can run it. The command stays refused.
+- **Its own calls to githost don't ask you.** They go through the connection you set up. They fetch what's
+  waiting for you, and say that the session is open, with your computer's name and the conversation's id. In an
+  agent's session they also say when it's working, what each turn used, and what it's waiting on when it stops.
+- **What's said in your session goes to githost only if you've said yes** to
+  [sharing it from this computer](agents.md#read-its-conversation).
+
+It also adds messages to your prompts, and in an agent's session it can start a turn, keep one going until its
+goal is met, and stop it when its budget is spent. The rest of this page has each. The code is
+[one file](https://github.com/githostai/githost/blob/live/plugins/githost/hooks/register.ts).
 
 ## An agent started on a runner knows its goal
 
