@@ -666,10 +666,10 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             }
         }
         #[cfg(unix)]
-        "held" => githostd::standing_by::say_held(&config::home(None, true)),
+        "held" => githostd::standing_by::say_held(&config::codespaces_home()),
         #[cfg(unix)]
         "ssh-shell" => {
-            if githostd::ssh_shell::show(&config::home(home, true)).is_err() {
+            if githostd::ssh_shell::show().is_err() {
                 std::process::exit(1);
             }
         }
@@ -704,7 +704,7 @@ fn join(
     };
     // A codespace is on githost from the start, as its person's, with its githost-runner at this home.
     #[cfg(unix)]
-    if githostd::standing_by::answers(&config::home(None, false)) {
+    if githostd::standing_by::answers(&config::codespaces_home()) {
         say!("This codespace is already on githost, for you. Run githost-runner.");
         return;
     }
@@ -839,7 +839,7 @@ fn main() {
         return internal(&cmd, args);
     }
     #[cfg(unix)]
-    let codespace = githostd::standing_by::here(&config::home(None, true));
+    let codespace = githostd::standing_by::here(&config::codespaces_home());
     #[cfg(not(unix))]
     let codespace = false;
     let typed = cli::read(&args, codespace).unwrap_or_else(|e| die(e));
@@ -856,7 +856,7 @@ fn main() {
             // In a codespace one is running already: this one stands by in front of it.
             #[cfg(unix)]
             if let Some(stood) = githostd::standing_by::front(
-                &config::home(None, false),
+                &config::codespaces_home(),
                 &config::Config::default().claude,
             ) {
                 return stood.unwrap_or_else(|e| die(e));
@@ -865,7 +865,7 @@ fn main() {
         }
         Asked::RetrySetup => {
             #[cfg(unix)]
-            if let Some(ran) = githostd::standing_by::retry_setup(&config::home(None, true)) {
+            if let Some(ran) = githostd::standing_by::retry_setup(&config::codespaces_home()) {
                 return ran.unwrap_or_else(|e| die(e));
             }
             // On a computer, whoever types this wants to set the computer up.

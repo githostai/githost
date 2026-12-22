@@ -337,6 +337,9 @@ pub struct Door {
     apps: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
+    /// Where shells opened over ssh are answered (`serve_ssh_shells`).
+    #[cfg(unix)]
+    ssh_shells: std::sync::OnceLock<std::path::PathBuf>,
     searches: find::Searches,
     names: find::Names,
 }
@@ -402,6 +405,8 @@ impl Door {
             terminals: Arc::new(crate::terminals::Terminals::new(move |how| {
                 noted.lock().unwrap_or_else(|e| e.into_inner()).note(how);
             })),
+            #[cfg(unix)]
+            ssh_shells: std::sync::OnceLock::new(),
             searches: find::Searches::default(),
             names: find::Names::default(),
         }))
@@ -410,7 +415,9 @@ impl Door {
     /// Answer shells opened over ssh (ssh_shell.rs), at a socket in `home`.
     #[cfg(unix)]
     pub fn serve_ssh_shells(&self, home: &Path) -> std::io::Result<()> {
-        crate::ssh_shell::serve(&self.terminals, home)
+        crate::ssh_shell::serve(&self.terminals, home)?;
+        let _ = self.ssh_shells.set(home.to_path_buf());
+        Ok(())
     }
 
     /// When the machine last showed any sign of use: an act, something printed in a terminal, a read by a
@@ -2267,6 +2274,10 @@ fn tunnel(
     // Whose shell one opened over it is (ssh_shell.rs).
     if let Some(by) = h.header("x-githost-by") {
         env.push((crate::ssh_shell::BY_ENV.into(), by.into()));
+    }
+    if let Some(home) = door.ssh_shells.get() {
+        let home = home.display().to_string();
+        env.push((crate::ssh_shell::HOME_ENV.into(), home));
     }
     let protocol = h
         .header("sec-websocket-protocol")
