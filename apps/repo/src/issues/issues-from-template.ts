@@ -17,6 +17,18 @@ import * as IssuesTemplates from "./issues-templates.ts";
 import * as IssuesTypes from "./issues-types.ts";
 import type * as Issues from "./issues.ts";
 
+/** Longest name a template goes by in the events it causes, which reach people's Inboxes and phones. */
+const NAME_MAX = 100;
+
+/** A template's name, cut to NAME_MAX and never through a character. */
+const shortened = (name: string): string =>
+  name.length <= NAME_MAX
+    ? name
+    : name
+        .slice(0, NAME_MAX - 1)
+        .replace(/[\uD800-\uDBFF]$/, "")
+        .trimEnd() + "…";
+
 /** The template `file` names, read by itself; undefined for anything that isn't one. */
 async function read(
   context: Repo.Context,
@@ -101,7 +113,7 @@ async function fromTemplate(
       }),
     );
     return {
-      name: t.name,
+      name: shortened(t.name),
       labels: [...labels.values()],
       assignees,
       type: type?.isEnabled === true ? type.typeId : null,

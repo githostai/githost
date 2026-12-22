@@ -28,6 +28,7 @@ import { noEngine } from "./fixtures/engine-fake.ts";
 const FILES: Readonly<Record<string, string>> = {
   "bug.md":
     "---\nname: Bug report\nabout: Something broke\nlabels: bug, nowhere\nassignees: Mara, stranger, gone\n---\nWhat happened?\n",
+  "long.md": `---\nname: ${"x".repeat(98)}🙂 and on\nabout: Long\nlabels: bug\n---\n`,
   "damage.yml":
     "name: Damage\ndescription: Broken\nlabels: [dock]\nbody:\n  - type: input\n    attributes:\n      label: Where\n",
 };
@@ -192,6 +193,12 @@ describe("an issue filed from a template", () => {
 
   it("reads a YAML form's too", async () => {
     expect((await filed("damage.yml", "read")).labels).toEqual(["dock"]);
+  });
+
+  it("goes by a name of at most 100 characters in what it causes", async () => {
+    expect((await filed("long.md", "read")).events).toEqual([
+      expect.objectContaining({ template: "x".repeat(98) + "…" }),
+    ]);
   });
 
   it("by someone who may triage, gets only their own choices", async () => {
