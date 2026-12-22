@@ -17,7 +17,6 @@ import {
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type * as KeyPlace from "@githost/lib/key-place";
-import { mayRunAgents } from "@githost/lib/secret-names";
 import type * as Keys from "@githost/repo/keys";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
@@ -701,7 +700,7 @@ export async function claudeKept(s: Services, p: KeysPlace, admin: boolean) {
         kind: name === PLAN ? ("plan" as const) : ("api-key" as const),
         setAt: x.updatedAt,
         who: agents + where,
-        runs: mayRunAgents(x.heldBack),
+        runs: x.mayRunAgents,
         href: pagePath(place, { edit: name }),
       },
     ];
