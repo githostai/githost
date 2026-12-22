@@ -5270,6 +5270,30 @@ void describe("server rendering", () => {
     assert.match(to, /#side-maintainers$/);
   });
 
+  void test("a suggestion on a fork's pull request is offered to a maintainer its author let in, and says the pull request follows", async () => {
+    const files = `${base}/acceptance/atlas/pull/78/files`;
+    const cookie = `githost_session=${SESSION}`;
+    const page = await (await fetch(files, { headers: { cookie } })).text();
+    assert.match(page, /name="action" value="apply"/);
+    const applied = await fetch(files, {
+      method: "POST",
+      body: new URLSearchParams({ action: "apply", comment: "71" }),
+      headers: {
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+        cookie,
+      },
+      redirect: "manual",
+    });
+    assert.match(
+      decodeURIComponent(applied.headers.get("location") ?? "").replace(
+        /\+/g,
+        " ",
+      ),
+      /done=Suggestion applied as 6b6b6b6b, in the fork\. The pull request takes it in a moment/,
+    );
+  });
+
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
     const get = (b: string) =>
       fetch(`${base}/acceptance/atlas/queue/${b}`, {

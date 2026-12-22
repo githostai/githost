@@ -1928,6 +1928,11 @@ async function notesRepo(request: Request): Promise<Response> {
       next: null,
     });
   }
+  if (request.method === "POST" && url.pathname === "/commits")
+    return json(
+      { commit: oid(0x6b), tree: oid(0x6c), old: oid(0xa1), blobs: {} },
+      201,
+    );
   if (url.pathname === "/log")
     return json({
       items: [
@@ -3298,6 +3303,21 @@ export class RepoDomain {
         Array.isArray(b.comments)
           ? b.comments.filter((x): x is number => typeof x === "number")
           : [];
+      // A fork's branch is the fork's to move: what to ask it for (ada's notes stands in for the fork).
+      if (forkPulls.some((p) => url.pathname.startsWith(`/pulls/${p.number}/`)))
+        return json({
+          elsewhere: {
+            repoId: 10,
+            commit: {
+              branch: "fix-typo",
+              expect: oid(0xa1),
+              message: "Apply suggestion from code review",
+              edits: [],
+            },
+          },
+          applied: asked,
+          revision: 2,
+        });
       return json({ sha: oid(0x5a), applied: asked, revision: 2 }, 201);
     }
     // A pull's page read: its window's review (ada's comment), one thread with a line comment by
@@ -3319,7 +3339,9 @@ export class RepoDomain {
         reviewId: null,
         author: { accountId: BUILDER, ownerId: ADA },
         authorRelation: "MEMBER",
-        body: "Quotes inside quotes are doubled, as RFC 4180 says.",
+        body: forkPulls.some((f) => f.number === p.number)
+          ? "Say which RFC.\n\n```suggestion\n  // Doubled, as RFC 4180 says.\n```"
+          : "Quotes inside quotes are doubled, as RFC 4180 says.",
         path: "src/parse.ts",
         line: 2,
         side: "RIGHT",

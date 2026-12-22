@@ -148,7 +148,8 @@ export interface PullWrites {
   editLine(comment: string, body: string, was?: string): Promise<void>;
   deleteLine(comment: string): Promise<void>;
   editReview(review: string, body: string, was?: string): Promise<void>;
-  applySuggestion(comment: string): Promise<{ sha: string }>;
+  /** `inFork`: the commit is in the fork the head is in, and the pull request follows it in a moment. */
+  applySuggestion(comment: string): Promise<{ sha: string; inFork: boolean }>;
   /** Resolve or unresolve the thread `comment` is in. */
   resolve(comment: string, resolved: boolean): Promise<void>;
   merge(m: {
@@ -174,12 +175,16 @@ export interface PullWrites {
   updateBranch(u: {
     method: "merge" | "rebase";
     head?: string | undefined;
-  }): Promise<void>;
+  }): Promise<{ inFork: boolean }>;
   /** Out of the queue (`queued`), or auto-merge off. */
   dequeue(queued: boolean): Promise<void>;
   /** Deletes the merged pull's head branch, by name; refused when it isn't done with (Merge.MergeBox.doneWith). */
   deleteHead(): Promise<string>;
 }
+
+/** Said after a commit to a fork's branch: the fork tells the pull request of it after the write. */
+const FOLLOWS =
+  "The pull request takes it in a moment: reload if this page doesn't show it yet.";
 
 /**
  * Close or reopen, after the comment sent with it was posted: a refusal then says the comment is
@@ -607,12 +612,16 @@ export async function pullAction(
     }
     case "update-branch": {
       const method = formText(form, "method") === "rebase" ? "rebase" : "merge";
-      await w.updateBranch({ method, head: formText(form, "head") });
+      const { inFork } = await w.updateBranch({
+        method,
+        head: formText(form, "head"),
+      });
       return {
         done:
-          method === "rebase"
+          (method === "rebase"
             ? "Branch updated: its commits are rebased onto the base branch."
-            : "Branch updated: the base branch is merged into it.",
+            : "Branch updated: the base branch is merged into it.") +
+          (inFork ? " " + FOLLOWS : ""),
         anchor: "merge",
       };
     }
@@ -730,7 +739,11 @@ export async function pullAction(
       const id = formText(form, "comment");
       const r = await w.applySuggestion(id);
       return {
-        done: `Suggestion applied as ${r.sha.slice(0, 8)}: the pull request has a new head.`,
+        done:
+          `Suggestion applied as ${r.sha.slice(0, 8)}` +
+          (r.inFork
+            ? `, in the fork. ${FOLLOWS}`
+            : ": the pull request has a new head."),
       };
     }
     default:
