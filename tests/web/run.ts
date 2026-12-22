@@ -5330,7 +5330,7 @@ jobs:
       );
       const after = await b.get(at);
       expect(
-        text(after.html).includes("every event") &&
+        text(after.html).includes("Every event") &&
           text(after.html).includes("application/x-www-form-urlencoded"),
         "the change isn't shown",
       );
