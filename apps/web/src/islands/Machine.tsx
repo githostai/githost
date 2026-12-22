@@ -5,6 +5,7 @@
 // to `/-/machine/<op>` (lib/machine.ts says what each answers), same origin. `gh codespace`
 // reaches it too; on githost's own pages a codespace is one that a person made.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
+import type { ImageAsked } from "@githost/lib/devcontainer";
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import {
   useCallback,
@@ -21,13 +22,15 @@ import {
 } from "../lib/limit-words";
 import { heldWords } from "../lib/where";
 import {
+  type AgentThere,
+  folderOf,
+  isOwn,
   limitedAtOf,
   limitLookMs,
   machineUrl,
   type MachineChange,
   type MachineListing,
   type HeldIn,
-  type ImageMissing,
   type MachineRefusal,
   placeOf,
   type StandIn,
@@ -36,6 +39,7 @@ import {
 } from "../lib/machine-view";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
+import { WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
@@ -59,9 +63,13 @@ interface Props {
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
   ended?: boolean | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
-  imageMissing?: ImageMissing | undefined;
+  imageMissing?: ImageAsked | undefined;
   /** One's own codespace: the limit its account had reached as the page was read. */
   limited?: LimitSeen | undefined;
+  /** Who's at work in one's own codespace. */
+  agents?: readonly AgentThere[] | undefined;
+  /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
+  codespaceName?: string | undefined;
 }
 
 /** A limit reached for the month, on a codespace that's still running. */
@@ -91,7 +99,9 @@ interface Opened {
  * the agent stays asleep, which takes about a minute.
  */
 export default function Machine(props: Props): ReactNode {
-  const { whose, short, back } = props;
+  const { whose, back } = props;
+  // Until it's open, what there is to say is of the machine: in an agent's place in a codespace, the codespace.
+  const short = props.codespaceName ?? props.short;
   const [state, setState] = useState<
     | { readonly kind: "arriving" }
     | { readonly kind: "open"; readonly opened: Opened }
@@ -911,6 +921,8 @@ function Open({
   pushes,
   imageMissing,
   limited,
+  agents = [],
+  codespaceName,
   limitedAt: limitedAtFirst,
   onEnded,
 }: Props & Opened & { onEnded: () => void }): ReactNode {
@@ -935,28 +947,39 @@ function Open({
     workspace,
     root,
   });
+  const face = (
+    <span
+      className="mark critter square"
+      style={{ "--size": "28px" } as React.CSSProperties}
+      aria-hidden="true"
+      dangerouslySetInnerHTML={{ __html: mark.day + mark.night }}
+    />
+  );
   return (
     <div className="mc" ref={root} data-doing={following.doing}>
       <div className="mc-strip">
         <a
           className="mc-back"
           href={back}
-          aria-label={`Back to ${backTo ?? (whose.agent === undefined ? "your codespaces" : short)}`}
+          aria-label={`Back to ${codespaceName !== undefined ? `your files in ${codespaceName}` : (backTo ?? (whose.agent === undefined ? "your codespaces" : short))}`}
         >
-          <span
-            className="mark critter square"
-            style={{ "--size": "28px" } as React.CSSProperties}
-            aria-hidden="true"
-            dangerouslySetInnerHTML={{ __html: mark.day + mark.night }}
-          />
-          <span className="mc-name">{short}</span>
+          {codespaceName === undefined && face}
+          <span className="mc-name">{codespaceName ?? short}</span>
         </a>
         <span className="mc-slash" aria-hidden="true">
           /
         </span>
-        <h1 className="mc-title">
-          {whose.agent === undefined ? "Your codespace" : "Its machine"}
-        </h1>
+        {codespaceName === undefined ? (
+          <h1 className="mc-title">
+            {whose.agent !== undefined ? "Its machine" : "Your codespace"}
+          </h1>
+        ) : (
+          // The same file names are in both, so whose folder this is shows at every width.
+          <h1 className="mc-title mc-whose">
+            {face}
+            {folderOf(whose, short)}
+          </h1>
+        )}
         <span className="mc-state">
           <span
             className={up.kind === "up" ? "mc-dot" : "mc-dot off"}
@@ -970,7 +993,15 @@ function Open({
                 ? "stopped"
                 : "not running"}
         </span>
-        {following.line}
+        {isOwn(whose) && whose.codespace !== undefined ? (
+          <WhoIsHere
+            codespace={whose.codespace}
+            agents={agents}
+            starts={starts}
+          />
+        ) : (
+          following.line
+        )}
       </div>
       <div role="status">
         {limit !== null && limited?.kind === "cost" && (
@@ -978,7 +1009,7 @@ function Open({
             words={limitWords(
               limited,
               limit.stopped
-                ? { as: "asleep", name: short }
+                ? { as: "asleep", name: codespaceName ?? short }
                 : { as: "running", sleepsAt: limit.stopsAt },
             )}
           />
@@ -998,12 +1029,19 @@ function Open({
           />
         )}
         {up.kind !== "up" && limit?.stopped !== true && (
-          <WentDown whose={whose} short={short} up={up} onStart={start} />
+          <WentDown
+            whose={whose}
+            short={codespaceName ?? short}
+            up={up}
+            onStart={start}
+          />
         )}
       </div>
-      {whose.agent === undefined && imageMissing !== undefined && (
-        <ImageLine codespace={whose.codespace} missing={imageMissing} />
-      )}
+      {whose.agent === undefined &&
+        isOwn(whose) &&
+        imageMissing !== undefined && (
+          <ImageLine codespace={whose.codespace} missing={imageMissing} />
+        )}
       <div className="mc-with">
         <Workspace
           ref={workspace}
