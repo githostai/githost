@@ -114,9 +114,9 @@ const hostList = (hosts: readonly string[]) => hosts.join(", ");
           <p class="key-plain">There's a key called {ask.name} here already, so {agent} gets to use that one, where it's allowed to go: {hostList(saved.hosts)}.</p>
         ) : (
           <>
-            {!elsewhere && <p class="key-plain">{agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>{ask.usual === null ? `. Type the ${ask.place.hosts.length === 1 ? "address" : "addresses"} this key is for.` : `, which is ${ask.usual.service}'s.`}</p>}
+            {!elsewhere && ask.usual !== null && <p class="key-plain">{agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>, which is {ask.usual.service}'s.</p>}
             <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint={`Once it's saved, nobody can read it back here, you included, and ${agent} uses it without having it.`} />
-            <KeyFields typed={typed} problems={problems} focus={focus} ask={ask} />
+            <KeyFields typed={typed} problems={problems} focus={focus} ask={{ agent, place: ask.place, known: ask.usual !== null }} />
             {elsewhereKey !== undefined && (
               <div class="ask-sure" role="alert">
                 <p>{elsewhereKey} Check the address above. The key isn't kept until you save again.</p>

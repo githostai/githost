@@ -12120,8 +12120,8 @@ jobs:
       const typing = await get(unknownPage);
       expect(
         typing.status === 200 &&
-          text(typing.html).includes("asks to use it at api.tides.example") &&
-          text(typing.html).includes("Type the address this key is for.") &&
+          text(typing.html).includes("asked for api.tides.example") &&
+          text(typing.html).includes("in its words: read.") &&
           !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
           />GET \/v1\/tides\/\*\*</.test(typing.html) &&
           /<details class="key-more[^>]*\bopen\b/.test(typing.html),

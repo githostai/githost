@@ -225,7 +225,10 @@ export default async function walk(w: Walk): Promise<void> {
     },
   });
   await open(unknown);
-  await says("asks for the address", /Type the address this key is for\./);
+  await says(
+    "asks for the address",
+    /asked for api\.tides\.example ?\. Type it from where you got the key/,
+  );
   check(
     "the address is its person's to type",
     (await page.inputValue("#key-hosts")) === "",
