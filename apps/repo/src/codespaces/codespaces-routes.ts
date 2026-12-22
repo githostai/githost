@@ -234,7 +234,7 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "codespaces-start")],
     subrequests: 1,
     summary:
-      "As an agent's container starts, or a person's own codespace: may the claim's account write here as it stands ({ownerId, chain}, ownerId null for a person: can(contents:write) for it, its chain capping its role, 1)? {may}. Only then does its start get this repository's Codespaces secrets, and its organization's, as GitHub gives them only to those with write access.",
+      "As an agent's container starts, or a person's own codespace: may the claim's account write here as it stands ({ownerId, chain}, ownerId null for a person: can(contents:write) for it, its chain capping its role, 1)? {may: true, private} (private or internal, for its organization's secrets kept for those) or {may: false}. Only then does its start get this repository's Codespaces secrets, and its organization's, as GitHub gives them only to those with write access.",
     rows: { read: 10, written: 0 },
   },
   {

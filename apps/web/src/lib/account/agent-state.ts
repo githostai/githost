@@ -3,6 +3,7 @@
 // header says it in a line; the "On" card says why it isn't working and offers the one next act.
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
+import type * as Session from "@githost/auth/session";
 import type * as Started from "@githost/auth/started";
 import type { AgentSession, AsleepWhy, Budget, Compact } from "../sessions";
 
@@ -37,7 +38,18 @@ export interface AgentState {
   readonly keptFailing?: true;
   /** It waits for a place among its owner's agents running at once: its page says how many run (WaitingWhy). */
   readonly waiting?: true;
+  /**
+   * It waits for its computer, offline since `since`, and starts somewhere else at `movesAt` if it may; null:
+   * nothing moves it by itself, so it goes on when the computer is back (githost#237).
+   */
+  readonly lost?: Session.Lost;
+  /** Its person stopped githost-runner on its computer while it worked: it waits there, unless a press starts it elsewhere. */
+  readonly stoppedThere?: true;
 }
+
+/** Between turns: done for now, or waiting for something it started. */
+export const atRest = (s: Pick<AgentState, "state">): boolean =>
+  s.state === "done" || s.state === "waiting";
 
 /** The causes githost wakes a session from by itself until they come too often in a row (cut-ops.ts). */
 const KEPT_FAILING: ReadonlySet<string> = new Set([
@@ -96,6 +108,12 @@ export interface AgentStateFacts {
    * where it's online, githost's, or not among them.
    */
   readonly off?: string | null;
+  /** It has a goal and has never had a session. */
+  readonly unstarted?: boolean;
+  /** That computer is the viewer's own: a stop of it was theirs. */
+  readonly offMine?: boolean;
+  /** Its computer went offline under it, from its sessions' list (auth's `lost`); null where it doesn't wait for one. */
+  readonly lost?: Session.Lost | null;
 }
 
 /**
@@ -130,10 +148,15 @@ export const asleepOff = (
   (s.asleepWhy === null ||
     s.asleepWhy.detail === `${off} was stopped by its person`);
 
-/** What's said of an agent asleep on a computer that's off: its state's word, and what starts it again. */
-export const offWords = (off: string) => ({
+/**
+ * What's said of an agent asleep on a computer that's off: its state's word, and what starts it again. `stopped`:
+ * the viewer stopped githost-runner there themselves while the agent was at work (githost#237).
+ */
+export const offWords = (off: string, stopped = false) => ({
   label: `Asleep: ${off} is off`,
-  goesOn: `It goes on once githost-runner runs on ${off} again`,
+  goesOn: stopped
+    ? `You stopped githost-runner on ${off}. It carries on when you run it again`
+    : `It goes on once githost-runner runs on ${off} again`,
 });
 
 /**
@@ -157,6 +180,9 @@ export const fundedRecently = (fundedAt: number | null, now: number): boolean =>
  * agent's page says it beside Working. Renew (under More) is the act.
  */
 export const UNHEARD = "Not getting messages";
+
+/** It has never had a session: made, perhaps with a goal set, and nobody has started it. */
+export const NOT_STARTED = "Not started";
 
 /** An asleep agent's state and word by what starts it again: funds, its Claude usage, or a person. */
 const AGAINST: Readonly<
@@ -186,8 +212,20 @@ export function notHeard(st: AgentState): string {
   // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
   if (st.state === "starting" && st.why === null)
     return "Not read yet. It's waking, and reads this as it starts.";
+  // Its computer is offline (githost#237): nothing is waking there, so the line says what it waits for.
+  if (st.lost !== undefined)
+    return st.lost.movesAt === null
+      ? `Not read yet. It reads this once ${st.lost.computer} is back.`
+      : `Not read yet. It reads this once ${st.lost.computer} is back, or when it starts somewhere else.`;
   return "Not read yet";
 }
+
+/**
+ * Asleep on a person's own machine with no runner there. githost hears nothing from it, which is as true of
+ * a window that's open and cut off as of one that's closed, so it says no more than that (githost#167).
+ */
+export const CLOSED_THERE =
+  "githost can't hear from Claude Code on its machine, and can't start it there. What you send waits until it's open and connected again";
 
 export const WAITS_FOR_PLACE =
   "As many of its owner's agents are running as may at once. It starts by itself when one finishes or is stopped";
@@ -292,8 +330,8 @@ export function agentState(f: AgentStateFacts): AgentState {
         : null;
     if (started !== null)
       return {
-        state: "done",
-        label: "Waiting",
+        state: "waiting",
+        label: undefined,
         at: restingAt,
         live: true,
         by: null,
@@ -314,6 +352,26 @@ export function agentState(f: AgentStateFacts): AgentState {
         next: "none",
         waiting: true,
       };
+    // Asleep on a computer that went offline: nothing it did failed. It goes on there, or somewhere else once it
+    // has waited (githost#237).
+    const lost = f.lost ?? null;
+    if (
+      !out &&
+      lost !== null &&
+      newest?.id === compact.session &&
+      compact.state === "asleep"
+    )
+      return {
+        state: "waiting",
+        label: undefined,
+        at: compact.since,
+        live: true,
+        by: null,
+        why: `Its computer, ${lost.computer}, is offline`,
+        session: compact.session,
+        next: "none",
+        lost,
+      };
     // Asleep on a computer its person stopped: nothing wakes it until githost-runner runs there again.
     if (
       !out &&
@@ -327,9 +385,13 @@ export function agentState(f: AgentStateFacts): AgentState {
         at: compact.since,
         live: true,
         by: null,
-        why: offWords(f.off ?? "").goesOn,
+        why: offWords(
+          f.off ?? "",
+          f.offMine === true && newest.asleepWhy !== null,
+        ).goesOn,
         session: compact.session,
         next: "none",
+        ...(newest.asleepWhy === null ? {} : { stoppedThere: true as const }),
       };
     // Asleep with something against it isn't done for now: its last turn was refused, or it waits
     // on its Claude usage. Why is its session's to say, as its session page does.
@@ -384,14 +446,19 @@ export function agentState(f: AgentStateFacts): AgentState {
       why: out
         ? "Its budget is spent: it waits, its memory kept, until it's funded"
         : closed
-          ? "Claude Code isn't open on its machine, and githost can't start it there. What you send waits until someone opens it"
+          ? CLOSED_THERE
           : null,
       session: compact.session,
       next: out ? "fund" : "none",
     };
   }
   if (newest === undefined)
-    return { ...none, state: "none", label: undefined, next: "none" };
+    return {
+      ...none,
+      state: "none",
+      label: f.unstarted === true ? NOT_STARTED : undefined,
+      next: "none",
+    };
   // How it ended, in a person's words (@githost/auth/ending); the runner's own text is the stream's.
   const e = Ending.endingOf({
     state: "ended",
@@ -480,7 +547,7 @@ export function stateWords(
     case "none":
       return o.hadWork
         ? { state: "done", label: undefined }
-        : { state: "none", label: "Not started" };
+        : { state: "none", label: NOT_STARTED };
     default:
       // Asleep, stopping, ended: between turns, whatever its machine is doing.
       return { state: "done", label: undefined };

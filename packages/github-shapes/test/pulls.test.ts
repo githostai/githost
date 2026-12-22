@@ -437,7 +437,7 @@ void describe("reviews", () => {
       repoId: 1001,
       owner: "acme",
       name: "web",
-      key: "1",
+      key: "4/1",
     });
     assert.equal(j.user.login, "acme");
     assert.equal(j.state, "CHANGES_REQUESTED");

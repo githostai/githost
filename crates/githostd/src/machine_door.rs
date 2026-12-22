@@ -20,7 +20,8 @@
 //!
 //! Routes (plain HTTP/1.1, one request a connection):
 //! - `GET /health`: 200.
-//! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`.
+//! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`. `names` tells this listing's names from
+//!   another's, for `/watch`; absent when it's cut short.
 //! - `GET /file?path=&offset=&length=`: a file's bytes, at most `MAX_READ`; a negative offset
 //!   counts from the end. `x-size` and `x-mtime` say the whole file's; `Content-Digest` (RFC 9530,
 //!   `sha-256=:<base64>:`) is the bytes answered's, so the reader can check what reached it.
@@ -73,7 +74,8 @@
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
-//!   `{ports: [{port, program, since}]}`, `since` when the program started. On a person's own computer,
+//!   `{ports: [{port, program, since}], stopped: [{port, program, crashed, agent}]}`, `since` when the program
+//!   started, and `stopped` the apps that ended as their `agent` last went to sleep. On a person's own computer,
 //!   only what the agent's session has listening, `since` null, and `computer`, what it's called.
 //! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
 //!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
@@ -188,6 +190,12 @@ pub trait Machine: Send + Sync {
     fn computer(&self, session: Option<&str>) -> Option<Computer> {
         let _ = session;
         None
+    }
+    /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
+    /// everybody's in a machine of githost's.
+    fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::sweep::Stopped)> {
+        let _ = session;
+        Vec::new()
     }
     /// Where what people typed and haven't saved is kept (unsaved.rs), outside `folder`.
     fn keeps(&self) -> Option<PathBuf> {
@@ -740,7 +748,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
         let (ports, computer) = door.ports(whose(&h));
-        let mut said = crate::ports::json(ports);
+        let mut said = crate::ports::json(ports, door.machine.stopped(whose(&h)));
         if let Some(name) = computer {
             said["computer"] = serde_json::json!(name);
         }
@@ -1032,6 +1040,7 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
     }
     let rd = std::fs::read_dir(&dir).map_err(|e| (500, e.to_string()))?;
     let mut entries = Vec::new();
+    let mut names = Vec::new();
     let mut truncated = false;
     for e in rd.flatten() {
         if entries.len() >= MAX_ENTRIES {
@@ -1054,6 +1063,7 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
         } else {
             "file"
         };
+        names.push((e.file_name().to_string_lossy().into_owned(), kind == "dir"));
         let mut v = serde_json::json!({
             "name": e.file_name().to_string_lossy(),
             "type": kind,
@@ -1068,7 +1078,11 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
         entries.push(v);
     }
     entries.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    Ok(serde_json::json!({ "entries": entries, "truncated": truncated }))
+    let mut listing = serde_json::json!({ "entries": entries, "truncated": truncated });
+    if !truncated {
+        listing["names"] = crate::watch::names_tag(names).into();
+    }
+    Ok(listing)
 }
 
 /// The branch a work tree has checked out, from its HEAD alone.

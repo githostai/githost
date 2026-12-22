@@ -14,8 +14,6 @@ export interface Me {
   name: string;
   kind: Kind;
   admin: boolean;
-  /** Whether this is the person themselves: a person's web session, signed in or opened by their full-access token; false for an agent's. Display only. */
-  signedIn?: boolean;
   /** Present on a host with plans: the Plan settings page exists. */
   plans?: boolean;
   /** Present where Stripe billing is configured too: plans can be bought (docs/api/billing.md "Billing"). */

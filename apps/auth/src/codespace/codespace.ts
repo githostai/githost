@@ -23,6 +23,7 @@ import {
 } from "@githost/lib/machine-unpushed";
 import type { OrgCodespaces } from "@githost/repo/tenant";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
+import type * as Runner from "../runner/runner.ts";
 
 /** Most made in one press, and most named in one stop or delete. */
 const MAX_AT_ONCE = 20;
@@ -276,7 +277,7 @@ interface CodespaceVal extends CodespaceSettings {
   readonly standingBy: boolean;
   /** That choice's number, which its queue counts. */
   readonly choice: number;
-  /** How many agents are placed there now. */
+  /** How many agents have a live session there now. */
   readonly agents: number;
   /** Counts its changes, so the owner of its repository never takes an older word for a newer one. */
   readonly seq: number;
@@ -447,6 +448,14 @@ type CodespaceStartSecrets = {
   readonly personId: number;
   readonly repoId: number | null;
 } | null;
+
+/**
+ * POST /codespaces/agent-secrets: what the secrets of one agent's session there are chosen by, as its own container's
+ * would be (Runner.StartSecrets), and who owns the codespace's own repository (null: it has none). Null: none.
+ */
+type CodespaceAgentSecrets =
+  | (Runner.StartSecrets & { readonly repoOwnerId: number | null })
+  | null;
 
 /** Its machine's word of itself, or its queue's (Inbound.RunnerCodespaceMessage). */
 type CodespaceTold = Omit<RunnerCodespaceMessage, "kind" | "ownerId">;
@@ -755,6 +764,7 @@ export type {
   CodespaceQuery as Query,
   CodespaceRow as Row,
   CodespaceSettings as Settings,
+  CodespaceAgentSecrets as AgentSecrets,
   CodespaceStartSecrets as StartSecrets,
   CodespaceStop as Stop,
   CodespaceVal as Val,
