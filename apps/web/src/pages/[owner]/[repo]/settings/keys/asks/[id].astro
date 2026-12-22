@@ -1,9 +1,9 @@
 ---
 // Answering an agent's ask for a key it lacks (apps/repo/src/keys): what it asked for and why, in its words,
-// then where the key may go, said by the person. The ask's place is only the agent's suggestion: where the
-// name is a service githost knows and the agent asked for another host, the known host is filled in and the
-// page says so first, naming both, since that's where a key could go to the wrong place; where the name isn't
-// known, each asked host is said plainly. With a key of that name saved already, answering lets the agent
+// then where the key may go, said by the person. The ask's place is only the agent's suggestion: an address is
+// filled in only where the name is a service githost knows, and then it's that service's own. If the agent asked
+// for another host, the page says so first, naming both, since that's where a key could go to the wrong place;
+// where the name isn't known, the asked hosts are said, and the person types the address. With a key of that name saved already, answering lets the agent
 // use that one. A refusal shows the form again with everything but the key.
 //
 // Calls: the list (4: the keys, workflow secrets, the asks, the names); answering or declining 1 more.
@@ -43,7 +43,7 @@ const saved = listed.keys.find((k) => k.name === ask.name);
 // The known service's hosts, where the agent asked for others: filled in instead of the asked ones.
 const elsewhere = ask.usual !== null && !ask.usualHosts;
 // An ask that names no requests starts with neither choice made: the person picks.
-const startAt: KeyTyped = { ...typedOf(ask.place), any: ask.place.calls === null ? null : false, name: ask.name, hosts: (elsewhere && ask.usual !== null ? ask.usual.hosts : ask.place.hosts).join("\n") };
+const startAt: KeyTyped = { ...typedOf(ask.place), any: ask.place.calls === null ? null : false, name: ask.name, hosts: (ask.usual === null ? [] : elsewhere ? ask.usual.hosts : ask.place.hosts).join("\n") };
 const now = Date.now();
 
 let typed = startAt;
@@ -114,9 +114,9 @@ const hostList = (hosts: readonly string[]) => hosts.join(", ");
           <p class="key-plain">There's a key called {ask.name} here already, so {agent} gets to use that one, where it's allowed to go: {hostList(saved.hosts)}.</p>
         ) : (
           <>
-            {!elsewhere && <p class="key-plain">{agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>{ask.usual === null ? ". githost doesn't know this name, so check that address is the service's own." : `, which is ${ask.usual.service}'s.`}</p>}
+            {!elsewhere && <p class="key-plain">{agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>{ask.usual === null ? `. Type the ${ask.place.hosts.length === 1 ? "address" : "addresses"} this key is for.` : `, which is ${ask.usual.service}'s.`}</p>}
             <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint={`Once it's saved, nobody can read it back here, you included, and ${agent} uses it without having it.`} />
-            <KeyFields typed={typed} problems={problems} focus={focus} />
+            <KeyFields typed={typed} problems={problems} focus={focus} ask={ask} />
             {elsewhereKey !== undefined && (
               <div class="ask-sure" role="alert">
                 <p>{elsewhereKey} Check the address above. The key isn't kept until you save again.</p>
