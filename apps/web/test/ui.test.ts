@@ -11410,13 +11410,13 @@ void describe("docs", () => {
       await miss.text(),
       /No docs page at this address[\s\S]*value="using rotate a token"/,
     );
-    // A page's file name: 301 to the page, still calling nothing.
+    // A page's file name: 301 to the page, which, as every signed-out redirect, says nothing of how it was answered.
     const file = await fetch(`${base}/docs/using/mods.md`, {
       redirect: "manual",
     });
     assert.equal(file.status, 301);
     assert.equal(file.headers.get("location"), "/docs/using/mods");
-    assert.equal(file.headers.get("x-githost-web-subrequests"), "0");
+    assert.equal(file.headers.get("x-githost-web-subrequests"), null);
   });
 
   void test("every docs page has its h1, and every /docs link and #anchor in it resolves", () => {
