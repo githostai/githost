@@ -572,26 +572,6 @@ export const askersOf = (needs: Needs): string[] =>
       : [],
   );
 
-/**
- * Where "is waiting for you" leads: the Agents list, whose top has each agent whose session or goal waits for the
- * reader. The list can't mark an agent that asked without a session, as one that has only a token does; its question
- * is on Home under Ready for you, so with one of those among them, and all of theirs there, it leads to that.
- */
-export function waitsHref(i: {
-  /** Everyone who waits for the reader. */
-  readonly waiting: readonly string[];
-  /** The ones the Agents list has under Waiting for you. */
-  readonly listed: readonly string[];
-  /** The ones whose question is in the reader's Inbox. */
-  readonly asking: readonly string[];
-  /** Ready for you has more than Home shows. */
-  readonly more: boolean;
-}): string {
-  const all = (of: readonly string[]) => i.waiting.every((l) => of.includes(l));
-  if (all(i.listed) || !all(i.asking)) return "/agents#day-asking";
-  return i.more ? "/notifications#g-ready" : "#ready-h";
-}
-
 /** The failing default branches, where nothing else went wrong: "3 main branches are failing". */
 function branchesWords(failing: readonly Failing[]): string {
   const [first] = failing;

@@ -494,6 +494,7 @@ const WHO: Account.WhoAmI = {
     retiredAt: null,
     placeholder: false,
     standIn: false,
+    zone: null,
   },
   session: {
     id: "0123456789abcdef0123",

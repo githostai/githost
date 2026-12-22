@@ -2,7 +2,8 @@
 // organization's agent has two keys, its first person's own and the organization's. Its first person uses both from a
 // terminal in its machine. Then another owner adopts it while the machine is up, and runs the same commands in a
 // terminal of theirs: the organization's key goes on working, the first person's is refused, and neither terminal, nor
-// anything else in the machine, ever has a key's value.
+// anything else in the machine, ever has a key's value. Last, the new person is removed from the organization with a
+// terminal open, which closes.
 //
 //   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443 &&
@@ -411,9 +412,9 @@ try {
     answers: await kept.shows(/still-2-here/, 10),
     closed: kept.closed ?? null,
   });
-  // The relay asks every five minutes whether its person may still be there (auth's shell-relay.ts).
+  // The agent's own Account knows who's above it, so its relay closes this at once (auth's shell-relay.ts).
   const adopted = Date.now();
-  while (kept.closed === undefined && Date.now() - adopted < 7 * 60_000)
+  while (kept.closed === undefined && Date.now() - adopted < 2 * 60_000)
     await sleep(1000);
   check(
     `after: that terminal closed as no longer theirs (${String(kept.closed ?? "still open")}, ${String(Math.round((Date.now() - adopted) / 1000))} s later)`,
@@ -424,6 +425,32 @@ try {
   step(
     "after: the first person's key, as its page has it",
     await rest(first.token, "GET", `/api/accounts/${FIRST}/keys/FIRST_TOKEN`),
+  );
+
+  // ---- its new person is removed from the organization, a terminal of theirs open ----
+  const open = new Terminal(next, agent);
+  check("removed: their terminal opens", await open.shows(/./, 30));
+  open.type("while sleep 1; do date +%T; done\r");
+  await open.shows(/\d\d:\d\d:\d\d/, 20);
+  await rest(first.token, "DELETE", `/api/v3/orgs/${ORG}/members/${NEXT}`);
+  const removed = Date.now();
+  let last = removed;
+  let length = open.seen.length;
+  // The relay asks each minute whether they're still in the organization. It may close sooner, since the
+  // organization also stops an agent whose person has left.
+  while (open.closed === undefined && Date.now() - removed < 3 * 60_000) {
+    await sleep(200);
+    if (open.seen.length > length) last = Date.now();
+    length = open.seen.length;
+  }
+  check(
+    `removed: that terminal closed within 75 s (${String(open.closed ?? "still open")}, ${String(Math.round((Date.now() - removed) / 1000))} s later; its last line ${String(Math.round((last - removed) / 1000))} s after)`,
+    open.closed !== undefined && Date.now() - removed < 75_000,
+  );
+  const refused = await opens(next);
+  check(
+    `removed: the machine doesn't open for them again (${String(refused)})`,
+    refused === 403 || refused === 404,
   );
 } catch (e) {
   failed = true;
