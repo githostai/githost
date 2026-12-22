@@ -574,7 +574,24 @@ export type CodeListedCommit = CodeCommit & {
   tree: string;
   /** With `landedIn`: the pull request that merged as that merge, if one did. */
   landedPull?: number | undefined;
+  /** Asked with `whose`. */
+  came?: CodeCame | undefined;
 };
+
+/** How a commit came to a repository, as far as githost knows (code-ops.ts `cameBy`). */
+export type CodeCame =
+  /** Whoever pushed it wrote it, under the address githost gives them. */
+  | { readonly kind: "own" }
+  /** Pushed, and what's in it may be anybody's. */
+  | { readonly kind: "pushed" }
+  /** githost made it from others' commits, for whoever pressed; the pull request it came of, and who opened that. */
+  | {
+      readonly kind: "made";
+      readonly pull: {
+        readonly number: number;
+        readonly by: string | null;
+      } | null;
+    };
 
 export interface CodeCommit extends Omit<
   CodeEngineCommit,
@@ -853,7 +870,14 @@ export interface CodeActions {
   };
   /** History of a path, a page at a time: `next` is an opaque cursor. */
   history: {
-    params: { ref?: string; path: string; limit?: number; cursor?: string };
+    params: {
+      ref?: string;
+      path: string;
+      limit?: number;
+      cursor?: string;
+      /** Say of each commit how it came to be here (`came`). */
+      whose?: boolean;
+    };
     answer: {
       commits: CodeListedCommit[];
       next: string | null;

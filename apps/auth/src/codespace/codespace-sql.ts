@@ -20,6 +20,7 @@ import migration0014 from "../../migrations/codespace/0014-connection-line-kept.
 import migration0015 from "../../migrations/codespace/0015-signed-out.sql";
 import migration0016 from "../../migrations/codespace/0016-save.sql";
 import migration0017 from "../../migrations/codespace/0017-folders.sql";
+import migration0018 from "../../migrations/codespace/0018-unused.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -66,11 +67,12 @@ const migrations: readonly Migration[] = [
   },
   { aspect: "codespace", version: 16, name: "save", sql: migration0016 },
   { aspect: "codespace", version: 17, name: "folders", sql: migration0017 },
+  { aspect: "codespace", version: 18, name: "unused", sql: migration0018 },
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
-// by RunnerPlacement's index. Codespace's own `agents` column was never written, and nothing reads it. Those
-// running are its runner's last word, and any placed since (as Runner's own room is counted); null until it has said.
+// by RunnerPlacement's index. Those running are its runner's last word, and any placed since (as Runner's own room is
+// counted); null until it has said.
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
