@@ -110,7 +110,10 @@ interface EventsQuery {
   readonly actorId: number | null;
 }
 
-/** An event in the merge, with the Tenant whose feed it's from (the merge orders by at, tenant, seq). */
+/**
+ * An event in the merge, with the Tenant whose feed it's from (the merge orders by at, tenant, seq).
+ * In an answer, `seq` is the event's id: the same for every reader, and no order (reads-position.ts).
+ */
 interface MergedEvent extends Feed.Item {
   readonly tenantId: number;
 }

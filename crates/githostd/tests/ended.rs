@@ -204,10 +204,11 @@ fn a_refused_push_keeps_just_the_unpushed_work_as_a_bundle_in_the_folder() {
     // Not on githost; nothing half-written beside the bundle.
     let bare = fake.bare("r413");
     assert_eq!(git(&bare, &["branch", "--list", "ended/*"]), "");
-    let names: Vec<String> = std::fs::read_dir(wd.join(".githost-kept"))
+    let mut names: Vec<String> = std::fs::read_dir(wd.join(".githost-kept"))
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
+    names.sort();
     assert_eq!(
         names,
         vec!["20261216T232453Z-work.bundle", "20261216T232453Z-work.json"]

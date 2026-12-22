@@ -744,6 +744,7 @@ function accountAnswer(s: Sent): Answer {
         next: null,
         chosen: { model: null, effort: null },
         yourLogin: false,
+        begun: true,
         held: null,
         lost: null,
       } satisfies Session.List,
@@ -5659,6 +5660,7 @@ describe("the supervisor tools", () => {
                 next: null,
                 chosen: { model: null, effort: null },
                 yourLogin: false,
+                begun: true,
                 held: null,
                 lost: null,
               } satisfies Session.List,
@@ -5737,6 +5739,7 @@ describe("the supervisor tools", () => {
                   next: null,
                   chosen: { model: null, effort: null },
                   yourLogin: false,
+                  begun: true,
                   held: null,
                   lost: null,
                 } satisfies Session.List,
@@ -5803,6 +5806,7 @@ describe("the supervisor tools", () => {
                   next: null,
                   chosen: { model: null, effort: null },
                   yourLogin: false,
+                  begun: true,
                   held,
                   lost: null,
                 } satisfies Session.List,
@@ -6728,6 +6732,26 @@ describe("send", () => {
       text: "hi",
     });
     expect(at(many.body, "result", "isError")).toBe(true);
+  });
+
+  it("says a message sent on a fine-grained token goes only up, and not that the token's other acts are refused", async () => {
+    const held: Inbox.Held = {
+      state: "narrowed",
+      why: "it's on a fine-grained token, which can message only whoever answers for it",
+    };
+    const w = fakeWorld({
+      inbox: () => ({
+        status: 201,
+        body: { messageId: "m-1", held } satisfies Inbox.MessageAnswer,
+      }),
+    });
+    const r = await callTool(w, w.accounts.agent.token, "send", {
+      to: "mona",
+      text: "stuck: I can't push",
+    });
+    expect(at(r.body, "result", "structuredContent", "says")).toBe(
+      "sent to mona. On your fine-grained token you may message only your person and the agents above you; each message says so",
+    );
   });
 
   it("says when a message went through though the agent's other acts are refused, and keeps one whose version is on its way home to one recipient's refusal", async () => {

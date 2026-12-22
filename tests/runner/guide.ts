@@ -89,13 +89,14 @@ function says(words: string): string {
   reached = at + words.length;
   return words;
 }
-/** The next block of commands that begins with `start`, whole. */
+/**
+ * The block of commands that begins with `start`, whole, wherever the guide has it. It's read out of its order: the page's
+ * own command installs and joins at once, and what installs alone comes later, for whoever has no page.
+ */
 function block(start: string): string {
   const at = guide.indexOf("```sh\n" + start, reached);
   if (at < 0) throw new Error(`the guide has no block that begins: ${start}`);
-  const end = guide.indexOf("\n```", at);
-  reached = end;
-  return guide.slice(at + 6, end);
+  return guide.slice(at + 6, guide.indexOf("\n```", at));
 }
 
 // ---- the model, made up: each session it's asked by does what its first words name

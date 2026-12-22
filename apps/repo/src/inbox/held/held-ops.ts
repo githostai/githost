@@ -35,7 +35,10 @@ const windowBy = new WeakMap<object, Window>();
 const iso = (at: number): string =>
   new Date(at).toISOString().replace(/\.\d+Z$/, "Z");
 
-/** What a held refusal says of the agent's state, to whoever it messages. */
+/**
+ * What a held refusal says of the agent's state, to whoever it messages: the page's word, stopped, and no
+ * time, since a time in words can't be in its reader's zone. The agent's page says when.
+ */
 function heldOf(
   refusal: HttpError,
   stopped: ClaimsStopped | undefined,
@@ -46,11 +49,10 @@ function heldOf(
         state: "suspended",
         why:
           stopped === undefined
-            ? "it's suspended"
+            ? "it's stopped"
             : stopped.ending === true
-              ? "the session it sent this from has been ending since " +
-                iso(stopped.at)
-              : "it was suspended by " + stopped.by + " at " + iso(stopped.at),
+              ? "the session it sent this from is ending"
+              : "it was stopped by " + stopped.by,
       };
     case "no-grant":
     case "grant-pending":
@@ -61,16 +63,18 @@ function heldOf(
     default:
       return {
         state: "narrowed",
-        why: "it's on a fine-grained token, which may not send messages",
+        why: "it's on a fine-grained token, which can message only whoever answers for it",
       };
   }
 }
 
-/** The line ahead of a held message's text. */
+/** The line ahead of a held message's text. A narrow token still does what it allows, so its line says only that. */
 const labelOf = (held: Inbox.Held): string =>
-  "*Sent while githost refuses this agent's other acts: " +
-  held.why +
-  ". A message to whoever answers for it still goes through.*\n\n";
+  held.state === "narrowed"
+    ? "*Sent on a fine-grained token, which can message only whoever answers for this agent.*\n\n"
+    : "*Sent while githost refuses this agent's other acts: " +
+      held.why +
+      ". A message to whoever answers for it still goes through.*\n\n";
 
 /** Whether `refusal` is one held for a message: about the sender's authority, not its credential. */
 const holds = (refusal: unknown): refusal is HttpError =>

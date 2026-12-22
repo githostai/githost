@@ -235,14 +235,23 @@ async function requireStartsReader(
   );
 }
 
-/** GET /starts: whether the agent may start agents, and on what. */
+/** GET /starts: whether the agent may start agents, and on what; to auth, whether it's halted too. */
 async function getStarts(
   access: Account.ContextAccess,
-): Promise<Agents.Starts> {
+): Promise<Agents.Starts | Agents.StartsNow> {
   const { sql, entity } = access.context;
   if (entity.type !== "Bot") throw notAnAgent();
   await requireStartsReader(access, entity.ownerId);
-  return startsOf(sql, entity.accountId);
+  const starts = startsOf(sql, entity.accountId);
+  return isServiceClaim(access, "auth", "starts")
+    ? {
+        ...starts,
+        halted:
+          entity.retiredAt !== null ||
+          entity.revokedAt !== null ||
+          StopOps.markOf(access.context) !== undefined,
+      }
+    : starts;
 }
 
 function startsOf(sql: SqlStorage, accountId: number): Agents.Starts {
@@ -256,7 +265,7 @@ function startsOf(sql: SqlStorage, accountId: number): Agents.Starts {
 async function startsAt(
   access: Account.ContextAccess,
   accountId: number,
-): Promise<Agents.Starts> {
+): Promise<Agents.StartsNow> {
   const { env, entity } = access.context;
   const token = await signService({
     keys: env.SERVICE_KEYS,
@@ -265,7 +274,7 @@ async function startsAt(
     acting: { for: entity.accountId },
     rid: access.rid,
   });
-  return await AgentsClient.getStarts(
+  return await AgentsClient.getStartsNow(
     { AccountDomain: env.AccountDomain, token },
     { accountId },
   );
@@ -293,6 +302,21 @@ async function requireStartsAgents(
 ): Promise<Agents.Limits> {
   const held = await startsAt(access, agent.id);
   requireMayStart(agent.login, held);
+  return held;
+}
+
+/**
+ * As requireStartsAgents, and 403 if the agent is stopped, retired or revoked by now. For what starts a session on
+ * an act of the agent's just before, that would have been refused had it come after: an assignment, a message.
+ */
+async function requireStartsNow(
+  access: Account.ContextAccess,
+  agent: { readonly id: number; readonly login: string },
+): Promise<Agents.Limits> {
+  const held = await startsAt(access, agent.id);
+  requireMayStart(agent.login, held);
+  if (held.halted)
+    throw forbidden(agent.login + " is stopped, so it can't start agents");
   return held;
 }
 
@@ -2349,6 +2373,7 @@ export {
   parseGiven,
   parseStartsBody,
   requireStartsAgents,
+  requireStartsNow,
   requireChoiceWithin,
   requireManager,
   recordChoice,

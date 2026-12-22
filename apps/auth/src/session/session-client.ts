@@ -465,6 +465,22 @@ async function startByAssign(
   return response.json<Session.ModStart>();
 }
 
+/** `POST /session/first`: a message's start of an agent that has never been at work (auth `message-start`). */
+async function startByMessage(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.MessageStartMessage,
+): Promise<Session.ModStart> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/first",
+    { json: body },
+  );
+  return response.json<Session.ModStart>();
+}
+
 /** `POST /session/program` on S(auth, program): a program's lead started for the person who pressed Start. */
 async function startByProgram(
   access: Client.AccountAccess,
@@ -1039,6 +1055,7 @@ export {
   runnerBack,
   sessionMoved,
   startByAssign,
+  startByMessage,
   startByMod,
   wakeCheck,
   covered,

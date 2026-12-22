@@ -38,6 +38,7 @@ import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import type * as Tenant from "../tenant.ts";
+import * as AgentTimeOps from "../agent-time/agent-time-ops.ts";
 import * as UsageActor from "../usage/usage-actor.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import { isAgentId } from "@githost/directory/read";
@@ -1109,6 +1110,7 @@ function applyEvent(
       ListingSql.setMachine(sql, e.accountId, e.machine, e.at);
       return true;
     case "account/deleted":
+      AgentTimeOps.leaving(sql, e.accountId, Date.now());
       ListingSql.remove(sql, e.accountId);
       RetiredSql.remove(sql, e.accountId);
       DirectorySql.removeAccount(sql, e.accountId);
@@ -1151,6 +1153,7 @@ function applyEvent(
       ListingSql.setRevoked(sql, e.accountId, e.at);
       return true;
     case "account/retired":
+      AgentTimeOps.leaving(sql, e.accountId, Date.now());
       ListingSql.remove(sql, e.accountId);
       // For good: the lists of agents at work leave it out. Its place among members and teams and its
       // roles go once it has ended (retiredLeaves).

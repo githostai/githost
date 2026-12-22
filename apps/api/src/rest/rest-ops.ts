@@ -337,6 +337,14 @@ function refuseFineGrainedWrite(
     /^\/api\/v3\/user\/web-session\/?$/.test(path)
   )
     return;
+  // An agent's message: on a fine-grained token it still reaches its person and the agents above it, and
+  // the recipient's Inbox refuses it anyone else (held-ops.ts, githost#77). A person's is refused here.
+  if (
+    principal.kind === "agent" &&
+    request.method === "POST" &&
+    /^\/api\/v3\/users\/[^/]+(\/[^/]+)?\/messages\/?$/.test(path)
+  )
+    return;
   if (
     token.agentsOrg !== null &&
     (request.method === "POST"

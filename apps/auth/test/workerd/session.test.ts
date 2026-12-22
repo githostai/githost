@@ -9733,6 +9733,10 @@ describe("the owner's list", () => {
       reason: "full",
       machine: null,
     });
+    // Still being set up: the same.
+    await held({ ...ask, reason: "setup" });
+    expect(await lastRun()).toMatchObject({ asksThing: "setup" });
+    expect((await waitsTold()).at(-1)).toBe("codespace-setup");
     // Freed: nobody.
     await held(null);
     expect(await lastRun()).toMatchObject({ state: "starting", asks: null });

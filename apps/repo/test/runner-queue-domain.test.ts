@@ -5395,6 +5395,37 @@ describe("a person's own codespace", () => {
     }
   });
 
+  it("tells a start in a codespace that's still being set up so, and clears it when that's over (githost#763)", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await report({ setup: { state: "cloning" } });
+    await enqueue("a-1", 901);
+    await later(0);
+    await later(0);
+    expect(f.helds).toMatchObject([
+      { agentId: 901, ask: { on: "codespace", reason: "setup" } },
+    ]);
+    // Its repository is there, and its commands run: still the same wait, told once.
+    await report({ setup: { state: "running", step: "postCreateCommand" } });
+    await later(0);
+    expect(f.helds).toHaveLength(1);
+    // Signed out meanwhile, that's what its person has to do first.
+    await report({ claude_signed_in: false });
+    await later(0);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "sign-in" } });
+    await report({ claude_signed_in: true });
+    await later(0);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "setup" } });
+    // One that failed is over too: agents start then.
+    await report({ setup: { state: "failed", why: "exit 1", log: "/log" } });
+    await later(0);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
+    expect(await takeOne()).toMatchObject({ session: "a-1" });
+  });
+
   it("holds a start for its person where it's up, whatever the limit", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });
