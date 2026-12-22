@@ -31,6 +31,7 @@ const group = (
     by: null,
     mention: null,
     read: false,
+    asks: false,
   })),
   more,
 });

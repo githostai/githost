@@ -102,6 +102,8 @@ function askShape(
   } | null;
   /** Read already, and still waiting on the caller. */
   readonly read: boolean;
+  /** A person who mentioned the caller, or an agent that can't go on without them, waits for their answer there. */
+  readonly asks: boolean;
 } {
   const { reader, names } = said;
   const mentions = a.mentions.flatMap((m) => {
@@ -123,6 +125,7 @@ function askShape(
     by: a.by === null ? null : (names?.accounts.get(a.by)?.login ?? null),
     mention: mentions[0] ?? null,
     read: a.read,
+    asks: a.asks,
   };
 }
 
@@ -132,6 +135,7 @@ const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({
   subject: { type: a.subject.type, title: "", url: origin + INBOX_PAGE },
   by: null,
   mentions: [],
+  asks: false,
 });
 
 export type ReadyItem = ReturnType<typeof askShape>;

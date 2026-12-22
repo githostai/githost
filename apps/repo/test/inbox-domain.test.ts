@@ -9260,6 +9260,7 @@ describe("what's ready (GET /ready)", () => {
         g.asks.map((a) => ({
           n: a.subject.number,
           read: a.read,
+          asks: a.asks,
           by: a.by,
           quoted: a.mentions.length,
         })),
@@ -9288,13 +9289,13 @@ describe("what's ready (GET /ready)", () => {
         { assigned: "0" },
       ),
     );
-    expect((await all()).map((a) => [a.n, a.read])).toEqual([
-      [3, false],
-      [2, false],
-      [1, false],
+    expect((await all()).map((a) => [a.n, a.read, a.asks])).toEqual([
+      [3, false, false],
+      [2, false, false],
+      [1, false, true],
     ]);
     await readAll();
-    const one = { n: 1, read: true, by: A.member, quoted: 1 };
+    const one = { n: 1, read: true, asks: true, by: A.member, quoted: 1 };
     expect(await all()).toEqual([one]);
     // The Notifications page lists the same, and nothing counts as unread.
     const listed = (await threadsOf(name, "person", "?ready=true")).threads;

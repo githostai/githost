@@ -1332,6 +1332,7 @@ const readyAsk = (
   by: repoId === null || kind === "mention" ? null : HUBBER,
   mentions,
   read: kind === "review",
+  asks: kind === "review",
 });
 
 /**

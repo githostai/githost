@@ -997,6 +997,11 @@ interface ReadyAsk {
   readonly mentions: readonly ReadyMention[];
   /** Read already, and still waiting on them. */
   readonly read: boolean;
+  /**
+   * Somebody waits on their answer there: a person who mentioned them, or an agent that said it can't go on
+   * without it. Read or not, until they write there (asks.ts awaited).
+   */
+  readonly asks: boolean;
 }
 
 interface ReadyMention {

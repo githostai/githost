@@ -242,6 +242,7 @@ describe("waiting_for_me", () => {
       at: n,
       by: null,
       read: false,
+      asks: false,
       mentions: [],
     });
     const { text, data } = await ask([], {
@@ -296,6 +297,7 @@ describe("waiting_for_me", () => {
                 at: 5,
                 by: PERSON.id,
                 read: false,
+                asks: false,
                 mentions: [
                   { by: PERSON.id, passages: ["@mona 1950 or 1900?"] },
                 ],
@@ -321,6 +323,7 @@ describe("waiting_for_me", () => {
                 at: 6,
                 by: PERSON.id,
                 read: false,
+                asks: false,
                 mentions: [],
               },
             ],

@@ -125,6 +125,7 @@ function askShown(
           by: null,
           mentions: [],
           read: false,
+          asks: false,
         };
   }
   const row = SlotsSql.selectAsk(sql, c.ask, scope);
@@ -132,6 +133,7 @@ function askShown(
     row === undefined ? undefined : subjectOf(parseText(row.subject));
   if (row === undefined || subject === undefined) return undefined;
   const mentions = mentionsIn(row, "unread");
+  const held = SlotsSql.heldOf(row.now);
   return {
     kind: c.kind,
     key: row.key,
@@ -140,9 +142,10 @@ function askShown(
     reason: row.reason,
     by:
       (c.kind === "mention" ? mentions[0]?.by : undefined) ??
-      askedBy(c.kind, SlotsSql.heldOf(row.now)),
+      askedBy(c.kind, held),
     mentions,
     read: row.read !== 0,
+    asks: awaited(held) !== undefined,
   };
 }
 
