@@ -1901,14 +1901,36 @@ function parseFullTokenBody(
   };
 }
 
-/** This account's personal tokens that work at `now`, newest first (at most MAX_LIVE_TOKENS). */
-function workingTokens(
+/**
+ * `person` took this agent over: every personal token of its ends but those they made, whoever made it. One it made
+ * itself, or an agent above it did, was made from another token, in a Claude Code window or a script of whoever held that
+ * one, since a session a runner has makes none. That session's own credential is no personal token, and goes on.
+ * Which ended, newest first. Call it in the act that hands the agent over.
+ */
+function endTakenOver(
   context: Account.Context,
+  person: number,
   now: number,
-): readonly Agents.WorkingToken[] {
-  return CredentialSql.list(context.sql, context.entity.accountId, now)
-    .tokens.filter((t) => Credential.isLive(t, now))
-    .map(({ name, madeBy, expiresAt }) => ({ name, madeBy, expiresAt }));
+): readonly Agents.EndedToken[] {
+  const { sql, entity } = context;
+  const { accountId } = entity;
+  const ended = CredentialSql.revokeTokensNotMadeBy(
+    sql,
+    accountId,
+    person,
+    now,
+  );
+  if (ended.length === 0) return [];
+  for (const { tokenId } of ended)
+    CredentialSql.deleteSessionsOpenedBy(sql, { accountId, tokenId });
+  scheduleAfterChange(context);
+  // A seal verified with one of them before goes stale at once.
+  AgentsOps.bumpVersion(context, now);
+  return ended.map(({ name, madeBy, lastUsedAt }) => ({
+    name,
+    madeBy,
+    lastUsedAt,
+  }));
 }
 
 /** GET /tokens's answer, for whoever may read it: refused otherwise. */
@@ -3439,7 +3461,7 @@ export {
   mintSessionToken,
   signIn,
   tokensOf,
-  workingTokens,
+  endTakenOver,
   verify,
   viewOf,
 };

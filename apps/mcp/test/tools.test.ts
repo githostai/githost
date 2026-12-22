@@ -730,7 +730,7 @@ function accountAnswer(s: Sent): Answer {
         accountId: SCOUT,
         creatorId: SCOUT + 1,
         chain: [SCOUT + 1],
-        tokens: [{ name: "first", madeBy: SCOUT + 1, expiresAt: null }],
+        endedTokens: [],
       } satisfies Agents.Adopted,
     };
   if (s.path.startsWith("/agents?"))
