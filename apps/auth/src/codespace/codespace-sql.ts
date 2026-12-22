@@ -59,7 +59,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, orgSecrets, setup, unpushed, held, crashes, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, orgSecrets, setup, unpushed, held, crashes, savedAs, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
@@ -370,20 +370,6 @@ function setSetup(sql: SqlStorage, id: string, setup: MachineSetup): void {
     "UPDATE Codespace SET setup = ?1 WHERE id = ?2 AND setup IS NOT ?1",
     JSON.stringify(setup),
     id,
-  );
-}
-
-/** Why Claude Code's sandbox can't start there, as its machine last said; null: it started, or nothing said. */
-function setSandboxRefused(
-  sql: SqlStorage,
-  id: string,
-  why: string | null,
-): void {
-  sql.exec(
-    "UPDATE Codespace SET sandboxRefused = ? WHERE id = ? AND sandboxRefused IS NOT ?",
-    why,
-    id,
-    why,
   );
 }
 
@@ -963,7 +949,6 @@ export {
   setUnpushed,
   setSettings,
   setSetup,
-  setSandboxRefused,
   setSignedIn,
   setStandingBy,
   setState,

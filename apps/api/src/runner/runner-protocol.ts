@@ -17,7 +17,7 @@
 //   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
 //        workflows?: {refused: string | null}} → {stop, unknown}
-//        a codespace's: {sandbox_refused?, unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        a codespace's: {unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //        and held [login, …]: the agents its person's Stop holds there, until they let them go on
 //   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
 //        as githost reads one (lib's devcontainer.ts)
@@ -726,10 +726,6 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       b["unpushed"] === undefined
         ? undefined
         : (machineUnpushedOf(b["unpushed"]) ?? null),
-    sandbox_refused:
-      typeof b["sandbox_refused"] === "string"
-        ? b["sandbox_refused"]
-        : undefined,
     standing_by: chosenOf(b["standing_by"]),
     // How many it runs at once, from its own config file; its queue checks the range.
     capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,
