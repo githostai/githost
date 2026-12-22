@@ -329,12 +329,14 @@ fn choose(left: &[Left]) -> std::io::Result<Option<String>> {
     loop {
         print!("{}", question(left));
         std::io::stdout().flush()?;
-        let mut line = String::new();
-        if std::io::stdin().read_line(&mut line)? == 0 {
+        // One read is one line of a terminal's, and Ctrl-C ends one with no newline to wait for.
+        let mut line = [0; 256];
+        let n = std::io::stdin().read(&mut line)?;
+        if n == 0 {
             println!();
             return Ok(None);
         }
-        if let Some(which) = chosen(left, &line) {
+        if let Some(which) = chosen(left, &String::from_utf8_lossy(&line[..n])) {
             return Ok(which.map(|i| left[i].id.clone()));
         }
     }
