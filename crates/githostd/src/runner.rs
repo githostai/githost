@@ -3966,10 +3966,13 @@ impl Runner {
             return Err(e);
         }
         // githost keeps it for as long as this sleeps: what's here that a delete would lose.
-        if self.cfg.codespace() {
-            *self.unpushed.lock().unwrap() = Some(self.unpushed_here());
-        }
-        self.look_at_folders(None);
+        // Both looks at once, so its sleep waits for one look's time.
+        std::thread::scope(|both| {
+            both.spawn(|| self.look_at_folders(None));
+            if self.cfg.codespace() {
+                *self.unpushed.lock().unwrap() = Some(self.unpushed_here());
+            }
+        });
         let _ = self.report();
         // SAFETY: takes nothing and can't fail.
         #[cfg(unix)]
