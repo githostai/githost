@@ -9,6 +9,7 @@ import {
 import {
   createOrgRepo,
   createUserRepo,
+  generateRepo,
   type RepoCreate,
 } from "../src/repos.ts";
 import { putSiteAdmin, updateViewer } from "../src/users.ts";
@@ -18,6 +19,7 @@ import { invitationId } from "@githost/github-shapes/invitations";
 import {
   AGENT,
   MONA,
+  KIOSK,
   ORG,
   ORIGIN,
   WEB,
@@ -272,6 +274,97 @@ void describe("repositories and profiles", () => {
     );
   });
 
+  void it("starts a repository with a license and a .gitignore, in one commit under the caller's name", async () => {
+    const { deps, counts, collabCalls } = world(mona);
+    const create: RepoCreate = () => Promise.resolve({ repoId: WEB });
+    await createUserRepo(deps, create, {
+      name: "x",
+      auto_init: true,
+      license_template: "MIT",
+      gitignore_template: "Node",
+    });
+    const commits = collabCalls.filter((c) => c.path === "/commits");
+    assert.equal(commits.length, 1);
+    const [commit] = commits;
+    assert.ok(commit !== undefined);
+    const { edits } = commit.body as {
+      edits: { path: string; content: string }[];
+    };
+    assert.deepEqual(
+      edits.map((e) => e.path),
+      [".gitignore", "LICENSE", "README.md"],
+    );
+    assert.match(edits[0]?.content ?? "", /^node_modules\/$/m);
+    assert.match(
+      edits[1]?.content ?? "",
+      new RegExp(`^Copyright \\(c\\) ${new Date().getUTCFullYear()} \\S`, "m"),
+    );
+    assert.doesNotMatch(edits[1]?.content ?? "", /\[(?:year|fullname)\]/);
+    within(counts, REPO_BOUNDS.createUserRepo - 1, 4);
+  });
+
+  void it("refuses a license or .gitignore there isn't before anything is made", async () => {
+    const { deps } = world(mona);
+    let asked = 0;
+    const create: RepoCreate = () => {
+      asked += 1;
+      return Promise.resolve({ repoId: WEB });
+    };
+    // GitHub's .gitignore names match by case, and no name reaches what every object has.
+    for (const b of [
+      { license_template: "wtfpl-9" },
+      { gitignore_template: "node" },
+      { gitignore_template: "constructor" },
+    ])
+      await assert.rejects(
+        createUserRepo(deps, create, { name: "x", ...b }),
+        status(422),
+      );
+    assert.equal(asked, 0);
+  });
+
+  void it("starts a repository from a template: asked of repo's create, by its name now", async () => {
+    const { deps, counts } = world(mona);
+    const asked: Parameters<RepoCreate>[0][] = [];
+    const create: RepoCreate = (body) => {
+      asked.push(body);
+      return Promise.resolve({ repoId: WEB });
+    };
+    await generateRepo(deps, create, "mona", "kiosk", {
+      name: "new-kiosk",
+      include_all_branches: true,
+      private: false,
+    });
+    assert.deepEqual(asked, [
+      {
+        owner: { id: mona.accountId },
+        name: "new-kiosk",
+        visibility: "public",
+        description: undefined,
+        template: { id: KIOSK, name: "mona/kiosk", everyBranch: true },
+      },
+    ]);
+    within(counts, REPO_BOUNDS.generateRepo - 1, 3);
+    await generateRepo(deps, create, "mona", "kiosk", {
+      name: "ours",
+      owner: "octo-org",
+    });
+    assert.deepEqual(asked.at(-1)?.owner, { id: ORG });
+    assert.equal(asked.at(-1)?.visibility, "private");
+    // Another person's account, a template nobody has, and a field it doesn't take: nothing made.
+    for (const [repo, b, code] of [
+      ["kiosk", { name: "x", owner: "hubber" }, 422],
+      ["nothing-here", { name: "x" }, 404],
+      ["kiosk", { name: "x", license_template: "mit" }, 422],
+      ["kiosk", {}, 422],
+    ] as const)
+      await assert.rejects(
+        generateRepo(deps, create, "mona", repo, b),
+        status(code),
+      );
+    assert.equal(asked.length, 2);
+  });
+
   void it("makes a repository under the caller's account and answers it as GitHub's", async () => {
     const { deps, counts } = world(mona);
     const asked: Parameters<RepoCreate>[0][] = [];
@@ -295,13 +388,6 @@ void describe("repositories and profiles", () => {
     assert.equal(made.repository.id, WEB);
     // The create itself is the function api passes, counted by api; here, the directory and Repo.
     within(counts, REPO_BOUNDS.createUserRepo - 1, 2);
-    // GitHub's templates aren't taken: refused, naming them, before anything is made.
-    const before = asked.length;
-    await assert.rejects(
-      createUserRepo(deps, create, { name: "x", gitignore_template: "Node" }),
-      status(422),
-    );
-    assert.equal(asked.length, before);
     // What it can't do is refused, unless it's asked not to; its homepage and settings are passed on.
     await createUserRepo(deps, create, {
       name: "x",
