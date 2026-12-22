@@ -1774,6 +1774,8 @@ export interface Acted {
   readonly place: Session.View["place"];
   readonly overflowed: Session.Overflow | null;
   readonly waits: Session.StartWaits | null;
+  /** A start's: the codespace it left, stopped, with what it hadn't pushed; null where it left none. */
+  readonly filesIn: { readonly name: string | null } | null;
   /** The computer or codespace it went to; null where auth doesn't say. */
   readonly on: Session.On | null;
 }
@@ -1926,6 +1928,7 @@ export async function agentAct(
     place: null,
     overflowed: null,
     waits: null,
+    filesIn: null,
     on: null,
   };
   switch (act.kind) {
@@ -1984,6 +1987,7 @@ export async function agentAct(
         place: started.place,
         overflowed: started.overflowed ?? null,
         waits: started.waits ?? null,
+        filesIn: started.filesIn ?? null,
         on: started.on ?? null,
       };
     }

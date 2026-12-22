@@ -196,6 +196,9 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     2,
     "Repo GET /labels (a page by name or by when made), and its picker GET /labels?q= for the total when the page alone doesn't give it, or for the labels `query` finds, with their count",
   ),
+  S("label", 1, "Repo GET /labels/:name"),
+  S("saveLabel", 1, "Repo PUT /labels/:name"),
+  S("deleteLabel", 1, "Repo DELETE /labels/:name"),
   S(
     "assignableUsers",
     3,
@@ -208,8 +211,8 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S(
     "issueClosing",
-    1,
-    "Repo GET /issues/:n/closing: what a pull request's description closes, or the pull requests that close an issue",
+    2,
+    "Repo GET /issues/:n/closing: what a pull request's description closes, or the pull requests that close an issue, and those pull requests' authors' names",
   ),
   S(
     "ownOrgs",
@@ -561,7 +564,7 @@ const PROVIDES: ReadonlyMap<string, readonly string[]> = new Map([
   ["Issue.blocking", ["issueHead"]],
   // And those a pull request closes, and the pull requests that close one (issueClosing).
   ["PullRequest.closingIssuesReferences", ["issueHead"]],
-  ["Issue.closedByPullRequestsReferences", ["linkedPull"]],
+  ["Issue.closedByPullRequestsReferences", ["linkedPull", "closingPull"]],
   ["PullRequest.commits", ["prHead"]],
   // A thread's comments come together, with the one its replies answer.
   ["PullRequestReviewThread.comments", ["inThread"]],
@@ -590,6 +593,7 @@ const PROVIDES: ReadonlyMap<string, readonly string[]> = new Map([
   ["User.projectV2", PROJECT_WHOLE],
   ["Organization.projectV2", PROJECT_WHOLE],
   ["Query.node", PROJECT_WHOLE],
+  ["Query.nodes", PROJECT_WHOLE],
   ["User.projectsV2", ["projectCounts"]],
   ["Organization.projectsV2", ["projectCounts"]],
   ["Repository.projectsV2", ["projectCounts"]],
@@ -641,6 +645,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Repository.issues", "issueList"],
   ["Repository.pullRequests", "pullList"],
   ["Repository.labels", "labelList"],
+  ["Repository.label", "label"],
   ["Repository.refs", "refList"],
   ["Repository.assignableUsers", "assignableUsers"],
   ["Repository.milestones", "milestoneList"],
@@ -688,6 +693,9 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.deleteIssueComment", "deleteIssueComment"],
   ["Mutation.deleteIssue", "deleteIssue"],
   ["Mutation.addLabelsToLabelable", "addLabelsToLabelable"],
+  ["Mutation.createLabel", "saveLabel"],
+  ["Mutation.updateLabel", "saveLabel"],
+  ["Mutation.deleteLabel", "deleteLabel"],
   ["Mutation.lockLockable", "lockLockable"],
   ["Mutation.unlockLockable", "lockLockable"],
   ["Mutation.removeLabelsFromLabelable", "removeLabelsFromLabelable"],
@@ -788,6 +796,8 @@ const NEEDED_UNLESS: ReadonlyMap<string, string> = new Map([
   // An issue's linked pull requests (a Project item's, and those that close it) are what the link
   // says of them (linkedPull).
   ...fields("PullRequest", "title state closed merged isDraft", "linkedPull"),
+  // One that closes an issue says who opened it too.
+  ...fields("PullRequest", "author", "closingPull"),
 ]);
 
 /** What a search across repositories has of each it finds (`found`): anything more is its own read. */

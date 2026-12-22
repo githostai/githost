@@ -5,7 +5,7 @@
 //   node tests/billing/run.ts --serve
 //
 // What runs:
-// - stripe-mock (tests/billing/fetch-pinned.ts; pinned, verified), which answers every call
+// - stripe-mock (tests/fetch-pinned.ts; pinned, verified), which answers every call
 //   from Stripe's OpenAPI spec and refuses a request the spec doesn't allow. So every request
 //   githost makes to Stripe is checked against the real API's shape.
 // - In front of it, "Stripe's memory": stripe-mock is stateless (every subscription it returns is
@@ -45,7 +45,7 @@ import {
   type Person,
   type View,
 } from "./pages.ts";
-import { toolPath } from "./fetch-pinned.ts";
+import { toolPath } from "../fetch-pinned.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const SERVE = process.argv.includes("--serve");
