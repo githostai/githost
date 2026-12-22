@@ -1,6 +1,6 @@
 // githost's own raw tokens where they shouldn't be: in a transcript, or in pushed history
-// (docs/contributing/secrets.md). A token's text is `gh<kind>_` + 43 base64url
-// characters + `.` + version + `.` + account id (apps/auth/src/credential/credential.ts, mintToken),
+// (docs/contributing/secrets.md). A token's text is `gh<kind>_`, or
+// `github_pat_` for a fine-grained one, + 43 base64url characters + `.` + version + `.` + account id (apps/auth/src/credential/credential.ts, mintToken),
 // so a match names the one account that can tell whether it's live, and revoke it.
 //
 // Bytes are scanned as bytes: offsets are the caller's, so a redaction keeps every byte where it
@@ -22,10 +22,10 @@ interface Leak {
  * the rest of the shape is specific enough alone.
  */
 const LEAK =
-  /gh[pourcanwbm]_[A-Za-z0-9_-]{43}\.[1-9][0-9]{0,5}\.([1-9][0-9]{0,15})(?![0-9])/g;
+  /(?:gh[pourcanwbm]_|github_pat_)[A-Za-z0-9_-]{43}\.[1-9][0-9]{0,5}\.([1-9][0-9]{0,15})(?![0-9])/g;
 
-/** The longest a token's text is: `ghp_`, the secret, `.` and 6 digits, `.` and 16 digits. */
-const MAX_TOKEN = 4 + 43 + 1 + 6 + 1 + 16;
+/** The longest a token's text is: `github_pat_`, the secret, `.` and 6 digits, `.` and 16 digits. */
+const MAX_TOKEN = 11 + 43 + 1 + 6 + 1 + 16;
 
 /**
  * What to keep of a stream's end for the next piece's scan: one byte short of the longest token, so
@@ -33,8 +33,10 @@ const MAX_TOKEN = 4 + 43 + 1 + 6 + 1 + 16;
  */
 const LEAK_TAIL = MAX_TOKEN - 1;
 
-/** Where a token's secret starts within it (past `gh<kind>_`), and how long it is. */
-const SECRET_AT = 4;
+/** Where a token's secret starts within it: past `gh<kind>_` or `github_pat_`. */
+const secretAt = (token: string): number =>
+  token.startsWith("github_pat_") ? 11 : 4;
+/** How long it is. */
 const SECRET_LENGTH = 43;
 
 /** Most leaks one scan returns: past it, `more` says so. */
@@ -72,8 +74,10 @@ function findLeaks(
 function redact(bytes: Uint8Array, leaks: readonly Leak[]): Uint8Array {
   if (leaks.length === 0) return bytes;
   const out = bytes.slice();
-  for (const l of leaks)
-    out.fill(0x2a, l.start + SECRET_AT, l.start + SECRET_AT + SECRET_LENGTH);
+  for (const l of leaks) {
+    const from = l.start + secretAt(l.token);
+    out.fill(0x2a, from, from + SECRET_LENGTH);
+  }
   return out;
 }
 
