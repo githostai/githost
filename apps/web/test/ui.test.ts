@@ -8245,6 +8245,9 @@ void describe("server rendering", () => {
     // write to it; said on its row alone where it's its lead's.
     const lamp = own.slice(own.indexOf('data-agent="ada/lamp-keeper"'));
     assert.ok(own.indexOf('id="day-asking"') < own.indexOf(lamp));
+    // After those that can't go on without her answer, however long it has been stopped.
+    assert.ok(own.indexOf('data-agent="ada/scribe"') < own.indexOf(lamp));
+    assert.ok(own.indexOf('data-agent="ada/builder-1"') < own.indexOf(lamp));
     assert.match(
       lamp.slice(0, lamp.indexOf("</li>")),
       /Stopped <time[\s\S]*?goal not done\.[\s\S]*?data-write-open="ada\/lamp-keeper"/,

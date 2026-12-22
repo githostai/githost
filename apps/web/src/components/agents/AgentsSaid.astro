@@ -122,9 +122,10 @@ const dayName = (at: number) => {
 // Those waiting for the reader's answer, first, on the newest page: what they asked for is what needs them.
 // Each is said once, there, and not again under its day.
 // A goal it says is met, which they may answer, waits on them too (githost#681).
-// So does one that stopped with a goal of theirs not done (githost#834).
-const waitsSince = (r: Spoke) => waitsOnYou(r, selfId) ?? idleForYou(r, self);
-const asking = before === undefined && selfId !== null ? rows.filter((r) => waitsSince(r) !== null).sort((x, y) => (waitsSince(x) ?? 0) - (waitsSince(y) ?? 0)) : [];
+const longestFirst = (since: (r: Spoke) => number | null) => rows.filter((r) => since(r) !== null).sort((x, y) => (since(x) ?? 0) - (since(y) ?? 0));
+const answers = before === undefined && selfId !== null ? longestFirst((r) => waitsOnYou(r, selfId)) : [];
+// One that stopped with a goal of theirs not done waits for a word too, after those that can't go on without an answer, as on Home (githost#834).
+const asking = before === undefined && selfId !== null ? [...answers, ...longestFirst((r) => idleForYou(r, self)).filter((r) => !answers.includes(r))] : [];
 /** One waits for the reader's word, or has it and hasn't gone on yet: the newest page keeps up while it's looked at (githost#746). */
 const following = before === undefined && called === null && rows.some((r) => r.trouble === null && ((selfId !== null && waitsOnYou(r, selfId) !== null) || r.wroteBack !== null));
 const days = byDay(rows.filter((r) => !asking.includes(r)), dayName);
