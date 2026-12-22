@@ -512,6 +512,32 @@ fn a_matrix_calls_once_for_each_of_its_combinations() {
 }
 
 #[test]
+fn a_call_to_another_repository_is_named_whole_and_never_inherits_secrets_from_another_owner() {
+    let calling = |uses: &str, secrets: &str, file: Value| {
+        let mut r = Run::calling(&format!("  a:\n    uses: {uses}\n    with: {{target: x}}\n    secrets: {secrets}\n"), &[]);
+        let mut f = json!({"path": uses});
+        f.as_object_mut().unwrap().extend(file.as_object().unwrap().clone());
+        r.calls = json!([f]);
+        r.step()
+    };
+    // The run asks for it by its whole `uses`.
+    let theirs = "docs/shared/.github/workflows/build.yml@v1";
+    let source = format!("on: push\njobs:\n  a: {{uses: {theirs}}}\n");
+    assert_eq!(start_with(&[(PATH, &source)], push(), json!({})).runs[0].calls, [theirs]);
+
+    let read = json!({"content": SHARED_SRC});
+    let o = calling(theirs, "{DEPLOY_KEY: '${{ secrets.K }}'}", read.clone());
+    assert_eq!(o.expand[0].jobs[0].key, "a / build");
+    assert_eq!(o.expand[0].jobs[0].call.as_ref().unwrap().path, theirs);
+    let why = |o: &StepOut| o.end[0].error.clone().unwrap();
+    assert!(why(&calling(theirs, "inherit", read.clone())).contains("only for a workflow of the same owner"));
+    // The run's own owner, however it's cased.
+    assert!(!calling("Acme/lib/.github/workflows/build.yml@v1", "inherit", read).expand.is_empty());
+    // One that couldn't be had says what Repo was told.
+    assert!(why(&calling(theirs, "inherit", json!({"why": "there's no v1"}))).contains("there's no v1"));
+}
+
+#[test]
 fn a_call_that_cant_be_made_says_why() {
     // The calling job ends failed at its turn, saying why; the run's other jobs go on.
     let start = |jobs: &str, others: &[(&str, &str)]| {
@@ -521,7 +547,9 @@ fn a_call_that_cant_be_made_says_why() {
         o.end[0].error.clone().unwrap_or_default()
     };
     let call = |uses: &str| format!("  a:\n    uses: {uses}\n");
-    assert!(start(&call("acme/lib/.github/workflows/x.yml@v1"), &[]).contains("another repository"));
+    for wrong in ["acme/lib/.github/workflows/x.yml", "acme/lib@v1", "acme/lib/build/x.yml@v1", "acme/lib/.github/workflows/in/x.yml@v1", "./.github/workflows/../x.yml", "./x.yml"] {
+        assert!(start(&call(wrong), &[]).contains("workflow"), "{wrong}");
+    }
     assert!(start(&call("./.github/workflows/none.yml"), &[]).contains("isn't a workflow file in this commit"));
     let plain = "on: pull_request\njobs: {j: {runs-on: ubuntu-latest, steps: [{run: x}]}}";
     assert!(start(&call("./.github/workflows/shared.yml"), &[(SHARED, plain)]).contains("has no workflow_call"));

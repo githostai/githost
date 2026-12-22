@@ -1562,6 +1562,7 @@ function tenantAnswer(s: Sent): Answer {
             agentId: SCOUT_FAILED.agentId,
             now: SCOUT_FAILED.now,
             waitsForPlace: false,
+            asks: null,
           },
         ],
         refused: [],
@@ -1615,6 +1616,7 @@ const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   openPulls: 0,
   archived: false,
   hasWiki: true,
+  hasIssues: true,
   role: "admin",
 };
 
@@ -4839,6 +4841,7 @@ describe("the supervisor tools", () => {
                     agentId: SCOUT_FAILED.agentId,
                     now: null,
                     waitsForPlace: true,
+                    asks: null,
                   },
                 ],
                 refused: [],
@@ -4856,6 +4859,55 @@ describe("the supervisor tools", () => {
         "waiting_for_place",
       ),
     ).toBe(true);
+    // One that can't go on without somebody says whom, since when and where it asked (#373).
+    const k = fakeWorld({
+      account: accountAnswer,
+      reads: answerFor,
+      tenant: (s) =>
+        s.path.startsWith("/feed/agents/now?")
+          ? {
+              status: 200,
+              body: {
+                agents: [
+                  {
+                    agentId: SCOUT_FAILED.agentId,
+                    now: null,
+                    waitsForPlace: false,
+                    asks: {
+                      account: 102,
+                      at: Date.UTC(2026, 11, 3),
+                      on: "mention",
+                      repoId: 501,
+                      thing: "pull/7",
+                      machine: null,
+                      machineName: null,
+                    },
+                  },
+                ],
+                refused: [],
+              } satisfies Tenant.Feed.AgentsNowAnswer,
+            }
+          : tenantAnswer(s),
+    });
+    expect(
+      at(
+        (await callTool(k, k.accounts.person.token, "agents", {})).body,
+        "result",
+        "structuredContent",
+        "agents",
+        0,
+        "waiting_for",
+      ),
+    ).toEqual({
+      who: "hubot",
+      since: "2026-12-03T00:00:00.000Z",
+      on: "mention",
+      url: expect.stringMatching(/\/mona\/kiosk\/pull\/7$/) as unknown,
+    });
+    // One read of the repositories, its goal's and the question's together.
+    expect(
+      k.repoCalls().filter((c) => c.path === "/reads/readable"),
+    ).toHaveLength(1);
     // Where `now` couldn't be read, it's left out and said so: null would read as no session.
     for (const answer of [
       {
@@ -5223,14 +5275,16 @@ describe("the supervisor tools", () => {
     expect(answer).not.toHaveProperty("pull_requests");
   });
 
-  it("agent says since when it has waited for the caller's answer, by its own word, and not at work", async () => {
-    const since = async (
+  it("agent says whom it waits for, since when and where it asked, by its own word, and not at work", async () => {
+    const waits = async (
       ask: Partial<Session.RestOn>,
-      activity: "idle" | "working",
-    ): Promise<unknown> => {
+      activity: "idle" | "working" = "idle",
+      found: Reads.ReadableAnswer["found"] = [
+        { asked: "mona/kiosk", repo: KIOSK },
+      ],
+    ): Promise<{ waiting: unknown; words: string }> => {
       const w = fakeWorld({
         tenant: tenantAnswer,
-        reads: answerFor,
         account: (s) => {
           if (s.path === "/goal")
             return {
@@ -5285,19 +5339,54 @@ describe("the supervisor tools", () => {
             };
           return accountAnswer(s);
         },
+        reads: (s) =>
+          s.path === "/reads/readable"
+            ? {
+                status: 200,
+                body: { ...ALL_READ, found } satisfies Reads.ReadableAnswer,
+              }
+            : answerFor(s),
       });
       const r = await callTool(w, w.accounts.person.token, "agent", {
         agent: "scout",
       });
-      return at(r.body, "result", "structuredContent", "waiting_for_you_since");
+      return {
+        waiting: at(r.body, "result", "structuredContent", "waiting_for"),
+        words: String(at(r.body, "result", "content", 0, "text")),
+      };
     };
-    expect(await since({ asks: true }, "idle")).toBe(
-      "2026-12-03T00:00:00.000Z",
+    const mine = await waits({ asks: true });
+    expect(mine.waiting).toEqual({
+      who: "mona",
+      since: "2026-12-03T00:00:00.000Z",
+      on: "message",
+      url: expect.stringMatching(/\/agents\/mona\/scout$/) as unknown,
+    });
+    expect(mine.words).toContain("It's waiting for your answer, and asked ");
+    // Somebody else, on an issue: its page, where the caller reads the repository.
+    const theirs = {
+      asks: true,
+      account: 102,
+      on: "mention",
+      repoId: 501,
+      thing: "issue/12",
+    } as const;
+    const other = await waits(theirs);
+    expect(other.waiting).toMatchObject({
+      who: "hubot",
+      on: "mention",
+      url: expect.stringMatching(/\/mona\/kiosk\/issues\/12$/) as unknown,
+    });
+    expect(other.words).toContain(
+      "It's waiting for hubot's answer, and asked ",
     );
-    // It wrote and didn't say it was asking; it asks somebody else; it's at work again.
-    expect(await since({}, "idle")).toBeNull();
-    expect(await since({ asks: true, account: 102 }, "idle")).toBeNull();
-    expect(await since({ asks: true }, "working")).toBeNull();
+    expect((await waits(theirs, "idle", [])).waiting).toMatchObject({
+      who: "hubot",
+      url: null,
+    });
+    // It wrote and didn't say it was asking; it's at work again.
+    expect((await waits({})).waiting).toBeNull();
+    expect((await waits({ asks: true }, "working")).waiting).toBeNull();
   });
 
   it("agent says asleep wakes on a message only where it does", async () => {
