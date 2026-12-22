@@ -492,6 +492,11 @@ type RunnerPick =
       readonly wakes?: boolean;
       /** A codespace whose machine isn't up, whatever else a start there waits for. */
       readonly asleep?: true;
+      /** A codespace's address, and whether Claude is signed in there as it last said; null: it hasn't said. */
+      readonly codespace?: {
+        readonly name: string;
+        readonly signedIn: boolean | null;
+      };
       /**
        * The codespace its conversation is in (`resumes`), by the name its person gave it, when they had stopped
        * it as this start came: one that names another place leaves it (githost/program#474).

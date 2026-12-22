@@ -7,6 +7,7 @@ import type {
   DurableObjectStorage,
   SqlStorage,
 } from "@cloudflare/workers-types";
+import type * as Inbound from "@githost/lib/inbound";
 import type { Env } from "../cloudflare.ts";
 import type { Reads, StandIn } from "@githost/directory/read";
 import type { OpenedClaims } from "@githost/lib/claims";
@@ -111,6 +112,11 @@ interface AskerPort {
   answered(personId: number, body: Inbox.AnsweredBody): Promise<void>;
 }
 
+/** auth, asked to start an agent somebody wrote to: one queue send. */
+interface StartsPort {
+  send(message: Inbound.MessageStartMessage): Promise<void>;
+}
+
 /** The repositories whose comments mentioned the agent: one subrequest each. */
 interface InboxRepoPort {
   /** `POST /mentions/heard` at one repository: the agent heard these comments that mentioned it. */
@@ -139,6 +145,7 @@ interface InboxPorts {
   readonly heir: HeirPort;
   readonly held: HeldPort;
   readonly asker: AskerPort;
+  readonly starts: StartsPort;
   readonly repo: InboxRepoPort;
   readonly runner: RunnerPort;
 }
@@ -209,6 +216,7 @@ export type {
   HeldPort,
   InboxRepoPort,
   RunnerPort,
+  StartsPort,
   InboxContext as Context,
   InboxKept as Kept,
   InboxContextAccess as ContextAccess,

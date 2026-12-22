@@ -15,6 +15,7 @@ import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
 import * as Merge from "../src/reads/reads-merge.ts";
+import * as Position from "../src/reads/reads-position.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
@@ -901,7 +902,14 @@ describe("the merged reads", () => {
     };
     expect(tail).not.toBeNull();
     const quiet = await readTail(tail ?? "");
-    expect(quiet).toEqual({ events: [], cursor: null, tail });
+    // The tail stands where it did, sealed again.
+    const at = (t: string | null): Promise<string | null> =>
+      Position.open(env.DATA_KEYS, A.member, t);
+    expect({ ...quiet, tail: await at(quiet.tail) }).toEqual({
+      events: [],
+      cursor: null,
+      tail: await at(tail),
+    });
     await deliver(A.org, { kind: "repo", id: REPOS.orgRepo }, [
       feed(6, 700),
       feed(7, 650),
@@ -919,7 +927,7 @@ describe("the merged reads", () => {
     const started = Date.now();
     const waited = await readTail(rest.tail ?? "", "&wait=2");
     expect(waited.events).toEqual([]);
-    expect(waited.tail).toBe(rest.tail);
+    expect(await at(waited.tail)).toBe(await at(rest.tail));
     expect(Date.now() - started).toBeGreaterThanOrEqual(1500);
   });
 
@@ -960,6 +968,10 @@ describe("the merged reads", () => {
       return res.json<Reads.EventsAnswer>();
     };
     const inNotes = await read("repoId=601");
+    const outside = await readsClaim("person");
+    const inNotesOutside = await (
+      await service("GET", "/reads/events?repoId=601", outside)
+    ).json<Reads.EventsAnswer>();
     expect(inNotes.events.map((e) => [e.tenantId, e.at])).toEqual([
       [A.member, 200],
     ]);
@@ -996,7 +1008,6 @@ describe("the merged reads", () => {
       const a = await res.json<Reads.EventsAnswer>();
       return a.events.map((e) => [e.tenantId, e.at]);
     };
-    const outside = await readsClaim("person");
     const nobody = await testSeal({
       iss: "api",
       key: TEST_KEYS.apiPrivate,
@@ -1012,7 +1023,7 @@ describe("the merged reads", () => {
     expect(
       await inNotesBy(
         outside,
-        "repoId=601&after=" + encodeURIComponent(inNotes.tail ?? ""),
+        "repoId=601&after=" + encodeURIComponent(inNotesOutside.tail ?? ""),
       ),
     ).toEqual([
       [A.member, 400],
@@ -1097,8 +1108,15 @@ describe("the merged reads", () => {
     ]);
     const claim = await readsClaim("member");
     // A cursor from before the org was one of the member's sources.
-    const old = Merge.encodeCursor(new Map([[A.member, "0"]])) ?? "";
-    const joined = await eventsOf(claim, "after=" + encodeURIComponent(old));
+    const old = await Position.given(env.DATA_KEYS, A.member, {
+      events: [],
+      cursor: null,
+      tail: Merge.encodeCursor(new Map([[A.member, "0"]])),
+    });
+    const joined = await eventsOf(
+      claim,
+      "after=" + encodeURIComponent(old.tail ?? ""),
+    );
     expect([ats(joined), joined.joined]).toEqual([[], [A.org]]);
     await deliver(A.org, { kind: "repo", id: REPOS.orgRepo }, [
       opened(3, 200, REPOS.orgRepo),
@@ -1138,6 +1156,67 @@ describe("the merged reads", () => {
       nobody,
     );
     expect(all.status).toBe(401);
+  });
+
+  it("gives a public repository's events the ids and cursors that are its own", async () => {
+    await addRepo(A.org, 603, "notes", "public");
+    const nobody = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: { kind: "service", purpose: "reads", anonymous: true },
+    });
+    const q = "repoId=603";
+    const from = (a: Reads.EventsAnswer): string =>
+      q + "&after=" + encodeURIComponent(a.tail ?? "");
+    // A cursor is another each time, so its shape is what's compared: how long it is, and its prefix.
+    const shape = (a: Reads.EventsAnswer): unknown => ({
+      ...a,
+      tail: a.tail?.replace(/^(c1\.).*/, "$1") + String(a.tail?.length),
+    });
+    await deliver(A.org, { kind: "repo", id: 603 }, [opened(2, 100, 603)]);
+    const page = await eventsOf(nobody, q);
+    const quiet = await eventsOf(nobody, from(page));
+    expect(page.events).toHaveLength(1);
+    expect(() => Merge.decodeCursor(page.tail)).toThrow();
+    // Another repository's events don't change them.
+    await deliver(
+      A.org,
+      { kind: "repo", id: REPOS.orgRepo },
+      Array.from({ length: 12 }, (_, i) =>
+        opened(2 + i, 110 + i, REPOS.orgRepo),
+      ),
+    );
+    expect(shape(await eventsOf(nobody, q))).toEqual(shape(page));
+    expect(shape(await eventsOf(nobody, from(page)))).toEqual(shape(quiet));
+
+    // Following from it finds what's next, and once.
+    await deliver(A.org, { kind: "repo", id: 603 }, [opened(3, 300, 603)]);
+    const next = await eventsOf(nobody, from(page));
+    expect(ats(next)).toEqual([300]);
+    expect(ats(await eventsOf(nobody, from(next)))).toEqual([]);
+    // Every reader has the same id for an event, and it's no order.
+    const ids = (a: Reads.EventsAnswer): number[] => a.events.map((e) => e.seq);
+    const seen = ids(await eventsOf(nobody, q));
+    expect(seen).toEqual(ids(await eventsOf(await readsClaim("member"), q)));
+    expect(seen).toEqual([...ids(next), ...ids(page)]);
+    expect(seen.every(Number.isSafeInteger)).toBe(true);
+    // The merge's own cursor, another reader's and one changed are none this feed gave: start again.
+    const own = Merge.encodeCursor(new Map([[A.org, "1"]])) ?? "";
+    const tail = page.tail ?? "";
+    for (const [claim, name, c] of [
+      [nobody, "after", own],
+      [nobody, "cursor", own],
+      [await readsClaim("member"), "after", tail],
+      [nobody, "after", tail.slice(0, -4) + "AAAA"],
+    ] as const) {
+      const res = await service(
+        "GET",
+        "/reads/events?" + q + "&" + name + "=" + encodeURIComponent(c),
+        claim,
+      );
+      expect(res.status).toBe(410);
+      expect(await res.json()).toMatchObject({ type: "cursor-gone" });
+    }
   });
 
   it("shows a narrowed token only the events its permissions open, says what's left out, and a public repository's whole", async () => {
@@ -1305,10 +1384,13 @@ describe("the merged reads", () => {
       q + "&after=" + encodeURIComponent(start),
     );
     expect(ats(quiet)).toEqual([]);
-    expect(
-      Merge.tailSeq(Merge.decodeCursor(quiet.tail).get(A.member)) -
-        Merge.tailSeq(Merge.decodeCursor(start).get(A.member)),
-    ).toBe(2);
+    const at = async (tail: string | null): Promise<number> =>
+      Merge.tailSeq(
+        Merge.decodeCursor(
+          await Position.open(env.DATA_KEYS, A.member, tail),
+        ).get(A.member),
+      );
+    expect((await at(quiet.tail)) - (await at(start))).toBe(2);
     await deliver(A.member, { kind: "repo", id: 601 }, [
       opened(4, 300, 601, A.member),
     ]);

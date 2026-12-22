@@ -236,6 +236,20 @@ interface BudgetView {
   }[];
   /** Whose budget it spends from; its own id when it has one. */
   readonly spendsFrom: number;
+  /** What was used besides model calls, over the agents and the span that `state.spent` covers. Absent: its owner's home couldn't say, which isn't none. */
+  readonly time?: BudgetTime | undefined;
+}
+
+/** Hours and minutes, not money: nothing holds an agent to them (githost#456). */
+interface BudgetTime {
+  /** How long machines of githost's were up, waiting included. A person's own computer or codespace isn't one. */
+  readonly machineMs: number;
+  /** The CI of the runs these agents set going, as a plan counts it: each job up to a whole minute. */
+  readonly ciSeconds: number;
+  /** The part of each that's this agent's own: the rest is of agents below it that spend from its budget. */
+  readonly own: { readonly machineMs: number; readonly ciSeconds: number };
+  /** When counting began, where the spend goes back further; null: it's all counted. */
+  readonly since: number | null;
 }
 
 /** PUT /budget/children/:id: hand an agent an amount of this agent's budget. */
@@ -547,6 +561,7 @@ export type {
   BudgetKind as Kind,
   BudgetAfter as After,
   BudgetLine as Line,
+  BudgetTime as Time,
   BudgetView as View,
   BudgetPace as Pace,
   BudgetSlot as Slot,
