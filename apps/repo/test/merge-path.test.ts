@@ -1371,6 +1371,8 @@ describe("MergePath", () => {
         ended: false,
         stopped: null,
         teams: [],
+        shutOut: false,
+        org: false,
       };
       const { context } = w.access;
       const access: Repo.ContextAccess = {
@@ -1811,6 +1813,8 @@ describe("MergePath", () => {
                   ended: false,
                   stopped: null,
                   teams: [],
+                  shutOut: false,
+                  org: false,
                 }),
               },
             },
@@ -1898,6 +1902,8 @@ describe("MergePath", () => {
                     ended: false,
                     stopped: null,
                     teams: [],
+                    shutOut: false,
+                    org: false,
                   };
                 },
               },

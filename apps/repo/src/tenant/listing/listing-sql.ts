@@ -1050,10 +1050,10 @@ const FIRST_HEARD_MS = 11 * 60_000;
 function setSpend(
   sql: SqlStorage,
   accountId: number,
-  spend: Listing.Spend,
+  spend: Listing.SpendTold,
   at: number,
 ): boolean {
-  const own = spend.own ?? null;
+  const { own } = spend;
   let grew = 0;
   patch(
     sql,
@@ -1061,14 +1061,14 @@ function setSpend(
     (held) => {
       const late =
         held.spendOwn === null && at - (spend.ownSince ?? at) > FIRST_HEARD_MS;
-      grew = own === null || late ? 0 : Math.max(0, own - (held.spendOwn ?? 0));
-      if (own !== null && held.spendOwn === null) SpendSql.began(sql, at);
+      grew = late ? 0 : Math.max(0, own - (held.spendOwn ?? 0));
+      if (held.spendOwn === null) SpendSql.began(sql, at);
       return {
         spent: spend.spent,
         budget: spend.budget,
         allotted: spend.allotted,
         exhausted_at: spend.exhaustedAt,
-        spend_own: own ?? held.spendOwn,
+        spend_own: own,
         spend_pending: held.spendPending + grew,
       };
     },

@@ -290,6 +290,11 @@ const moveOf = (
   nativeId: "n-" + session,
   workdir: "/work/scout",
   kept: null,
+  until: null,
+  remoteControlUrl: null,
+  remoteControlLink: null,
+  asking: null,
+  ran: null,
   ...over,
 });
 

@@ -57,6 +57,11 @@ const moved: Inbound.SessionMovedMessage = {
   nativeId: null,
   workdir: null,
   kept: null,
+  until: null,
+  remoteControlUrl: null,
+  remoteControlLink: null,
+  asking: null,
+  ran: null,
 };
 
 const INBOUND_FIXTURES: readonly InboundFixture[] = [

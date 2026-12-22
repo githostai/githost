@@ -72,7 +72,7 @@ function queueKeyAnswer(
 ): void {
   const { key } = JobsSql.stored(job).spec;
   if (key === undefined) return;
-  // Said nothing of: never up, never answered, or a githostd from before these jobs.
+  // Said nothing of: never up, never answered, or a githostd too old for these jobs.
   const notSet = result.ok
     ? null
     : (Inbound.keyNotSetOf(result.key) ?? "next-start");

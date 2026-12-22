@@ -81,17 +81,6 @@ async function postVerifyFront(
   );
 }
 
-/**
- * A sign-in's body, which says where it came from. None is a sign-in all the same, as from a web of the
- * version before while githost is upgraded.
- */
-async function signInBody(request: Request): Promise<unknown> {
-  const text = await request.text();
-  return text === ""
-    ? undefined
-    : await AccountOps.readJson(new Response(text));
-}
-
 /** POST /sessions: sign in with a full personal token. */
 async function postSessions(
   access: Account.ContextAccess,
@@ -102,7 +91,7 @@ async function postSessions(
     await CredentialOps.signIn(
       access.context,
       credential,
-      WebSessionsOps.parseFrom(await signInBody(request)),
+      WebSessionsOps.parseFrom(await AccountOps.readJson(request)),
       Date.now(),
     ),
     201,
@@ -114,7 +103,7 @@ async function postSessionsOidc(
   access: Account.ContextAccess,
   request: Request,
 ): Promise<Response> {
-  const body = await signInBody(request);
+  const body = await AccountOps.readJson(request);
   const signedInAs = WebSessionsOps.parseSignedInAs(body);
   const asked = WebSessionsOps.parseMethodAsked(body, signedInAs);
   const { context } = access;

@@ -15,8 +15,6 @@
 // - Nor an answer the engine says will be fuller next time (`hlLate`: a diff whose highlighting ran
 //   out of its second, crates/engine code.rs DiffHl). Kept, its first reader's plain lines would be
 //   everyone's for a day. Its reader is told, and may ask again (`hlWait`).
-// - Nor a comparison asked about a pull request (`onto`) that an engine from before `since` answered: a
-//   deploy's old Containers go on for a while, and it's the plain comparison under the new one's key.
 // - A KV failure is a miss, never the read's failure: the cache only saves the engine its work.
 //
 // Subrequests: one get; on a miss, the engine's call and one put. A blob's bytes (≤ MAX_VALUE) are
@@ -89,13 +87,6 @@ function settled<T>(value: T): { readonly value: T; readonly late: boolean } {
   return { value: rest as T, late: hlLate === true };
 }
 
-/** An answer without what `params` asked for, from an engine that doesn't know it yet. */
-const before = (params: Engine.Params, value: unknown): boolean =>
-  "onto" in params &&
-  typeof value === "object" &&
-  value !== null &&
-  !("since" in value);
-
 /**
  * The engine's answer to `action` with `params`, from the cache when it holds it, else from
  * `ask` (the engine), kept when it's an answer of at most MAX_VALUE. Nobody waits for the keeping:
@@ -122,7 +113,7 @@ async function cachedRead<T>(
   if (held !== undefined) return { ok: true, value: held.hit as T };
   const asked = await ask();
   if (!asked.ok) return asked;
-  if (!settled(asked.value).late && !before(params, asked.value))
+  if (!settled(asked.value).late)
     void keep(kv, key, JSON.stringify({ a: asked.value }));
   return asked;
 }

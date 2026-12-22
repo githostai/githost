@@ -546,6 +546,8 @@ describe("a person's auto-merge on a pull a stopped agent put in the queue", () 
             ended: false,
             stopped: null,
             teams: [],
+            shutOut: false,
+            org: false,
           };
           await MergeActor.receive(
             {
@@ -635,6 +637,8 @@ describe("auto-merge a stopped agent turned on", () => {
         ended: false,
         stopped: STOPPED.stopped,
         teams: [],
+        shutOut: false,
+        org: false,
       };
       await MergeActor.receive(
         {

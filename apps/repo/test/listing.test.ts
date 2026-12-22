@@ -256,6 +256,8 @@ describe("the owner's listing row", () => {
         budget: 5_000_000,
         allotted: 1_000_000,
         exhaustedAt: null,
+        own: 1_500_000,
+        ownSince: null,
       },
     ]);
     await deliver(CHILD, [
@@ -374,6 +376,8 @@ describe("the owner's listing row", () => {
         budget: 5_000_000,
         allotted: 1_000_000,
         exhaustedAt: null,
+        own: 1_600_000,
+        ownSince: null,
       },
     ]);
     expect(await ok("GET", "/agents/listing?sort=changed", seal)).toMatchObject(
@@ -394,6 +398,8 @@ describe("the owner's listing row", () => {
         budget: 5_000_000,
         allotted: 1_000_000,
         exhaustedAt: 40,
+        own: 4_000_000,
+        ownSince: null,
       },
     ]);
     expect(
@@ -410,7 +416,7 @@ describe("the owner's listing row", () => {
     });
   });
 
-  it("reads a page in one index range, flat as the team grows; a spend tick writes the row alone", async () => {
+  it("reads a page in one index range, flat as the team grows; a spend tick writes the row and its place among those to add up", async () => {
     const pagesAt = (size: number) =>
       within((raw) => {
         raw.exec("DELETE FROM agent_listing");
@@ -491,13 +497,18 @@ describe("the owner's listing row", () => {
       expect(n, kind).toBeLessThanOrEqual(kind === "below" ? 21 : 110);
     const writes = await within((raw) => {
       const id = 2 ** 40 + 10_001;
+      const spent = (n: number) => ({
+        spent: n,
+        budget: null,
+        allotted: 0,
+        exhaustedAt: null,
+        own: n,
+        ownSince: null,
+      });
+      // The first starts its count, once; every one after it is a tick.
+      ListingSql.setSpend(raw, id, spent(1), 4);
       const tick = metered(raw);
-      ListingSql.setSpend(
-        tick.sql,
-        id,
-        { spent: 1, budget: null, allotted: 0, exhaustedAt: null },
-        5,
-      );
+      ListingSql.setSpend(tick.sql, id, spent(2), 5);
       const run = metered(raw);
       ListingSql.setRun(
         run.sql,
@@ -538,9 +549,10 @@ describe("the owner's listing row", () => {
       };
     });
     console.log("LISTING WRITES", JSON.stringify(writes));
-    // The row (1), and for a change the page orders by, its entry in the changed index out and in (2);
+    // The row (1); for a spend, its entry among those with some to add up (1); for a change the page orders by,
+    // its entry in the changed index out and in (2);
     // for a status, its entries among the team's and among its maker's (4).
-    expect(writes.spendTick).toBe(1);
+    expect(writes.spendTick).toBe(2);
     expect(writes.runTransition).toBeLessThanOrEqual(3);
     expect(writes.statusSet).toBeLessThanOrEqual(5);
   });
@@ -784,6 +796,7 @@ describe("the owner's listing row", () => {
       allotted: 0,
       exhaustedAt: null,
       own,
+      ownSince: null,
     });
     await deliver(lead, [
       {
@@ -926,7 +939,14 @@ describe("the owner's listing row", () => {
           ListingSql.setSpend(
             sql,
             AGENT,
-            { spent: own, budget: null, allotted: 0, exhaustedAt: null, own },
+            {
+              spent: own,
+              budget: null,
+              allotted: 0,
+              exhaustedAt: null,
+              own,
+              ownSince: null,
+            },
             at,
           );
           SpendOps.heard(context, at);
@@ -993,7 +1013,14 @@ describe("the owner's listing row", () => {
           ListingSql.setSpend(
             sql,
             id,
-            { spent: 0, budget: null, allotted: 0, exhaustedAt: null, own },
+            {
+              spent: 0,
+              budget: null,
+              allotted: 0,
+              exhaustedAt: null,
+              own,
+              ownSince: null,
+            },
             at,
           );
         const leads = () => SpendSql.leads(sql, 0, 15).map((l) => l.accountId);
@@ -1145,6 +1172,7 @@ describe("the owner's listing row", () => {
                 allotted: 0,
                 exhaustedAt: null,
                 own: (9 - d) * 1_000,
+                ownSince: null,
               },
               5,
             );
@@ -2039,6 +2067,7 @@ describe("the owner's listing row", () => {
             allotted: 0,
             exhaustedAt: null,
             own: 1_000,
+            ownSince: null,
           },
           Date.now(),
         );
@@ -3992,6 +4021,8 @@ describe("POST /agents/startable", () => {
     budget,
     allotted: 0,
     exhaustedAt,
+    own: 1_000_000,
+    ownSince: null,
   });
   const READY = AGENT;
   const STOPPED = AGENT + 10;

@@ -155,10 +155,14 @@ interface ListingSpend {
   readonly budget: number | null;
   readonly allotted: number;
   readonly exhaustedAt: number | null;
-  /** What it spent itself, wherever charged, as a running total; null before its Account said. */
-  readonly own?: number | null;
-  /** When that total began. */
-  readonly ownSince?: number | null;
+}
+
+/** What an Account tells of it (account/spend). */
+interface ListingSpendTold extends ListingSpend {
+  /** What it spent itself, wherever charged, as a running total. */
+  readonly own: number;
+  /** When that total began; null: nothing spent since. */
+  readonly ownSince: number | null;
 }
 
 /** The model and effort chosen for it, and the most it may choose: null where nobody chose. */
@@ -576,6 +580,7 @@ export type {
   ListingRun as Run,
   ListingRunState as RunState,
   ListingSpend as Spend,
+  ListingSpendTold as SpendTold,
   ListingHome as Home,
   ListingSaid as Said,
   ListingLed as Led,

@@ -142,6 +142,8 @@ function fakes(
             ended: false,
             stopped: null,
             teams: [],
+            shutOut: false,
+            org: false,
           };
         },
         standing: () => Promise.reject(new Error("no standing reads here")),
