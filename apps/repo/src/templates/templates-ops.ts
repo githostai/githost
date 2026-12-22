@@ -417,17 +417,24 @@ async function copy(
     refused === undefined
       ? await roomFor(context, adopted.bytes)
       : { reservation: "", over: undefined };
-  const why =
-    refused ?? room.over ?? (await judged(access, row, adopted, receive.key));
-  context.storage.transactionSync(() => {
-    const stopped = typeof why === "string" ? why : null;
-    land(access, { row, m, maker, receive, adopted }, why);
-    if (stopped !== null && TemplatesSql.select(context.sql)?.due === m.at)
-      TemplatesSql.setFailed(context.sql, stopped.slice(0, MAX_WHY));
-    // Let go once the pack is counted, or isn't kept.
-    if (room.reservation !== "")
+  try {
+    const why =
+      refused ?? room.over ?? (await judged(access, row, adopted, receive.key));
+    context.storage.transactionSync(() => {
+      const stopped = typeof why === "string" ? why : null;
+      land(access, { row, m, maker, receive, adopted }, why);
+      if (stopped !== null && TemplatesSql.select(context.sql)?.due === m.at)
+        TemplatesSql.setFailed(context.sql, stopped.slice(0, MAX_WHY));
+      // Let go once the pack is counted, or isn't kept.
       PacksActor.enqueueSettleOf(context.sql, room.reservation);
-  });
+    });
+  } catch (error) {
+    // Each try holds its own room: kept, a few tries of a large template would fill the plan.
+    context.storage.transactionSync(() =>
+      PacksActor.enqueueSettleOf(context.sql, room.reservation),
+    );
+    throw error;
+  }
 }
 
 /**

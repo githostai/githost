@@ -222,6 +222,8 @@ interface Copied {
   readonly packs: number;
   readonly garbage: number;
   readonly defaultBranch: string;
+  /** The holds let go of. */
+  readonly settled: readonly string[];
 }
 
 /** The copy, run as the queue does; `during` runs while the engine makes the pack. */
@@ -231,6 +233,11 @@ async function copy(
   during: (context: Repo.Context) => void = () => {},
   /** Bytes its owner's plan has left. */
   left = 1_000,
+  /** The engine's answer about the hooks in what was copied: by default, that there are none. */
+  hooks: () => Promise<{ ok: true; value: never }> = async () => ({
+    ok: true,
+    value: {} as never,
+  }),
 ): Promise<Copied> {
   return inside(repoId, async (_, instance) => {
     const real = instance.portsOf(reads(env.directory));
@@ -247,12 +254,11 @@ async function copy(
                 reason: "over-limit",
                 message: "This pack doesn't fit in what's left",
               }
-            : { ok: true, reservationId: "copy" },
+            : { ok: true, reservationId: `held-${String(body.bytes)}` },
       },
       engine: {
         ...real.engine,
-        // No hooks in what was copied.
-        code: async () => ({ ok: true, value: {} as never }),
+        code: hooks,
         adopt: async (req) => {
           asks.push(req);
           if (context !== undefined) during(context);
@@ -300,6 +306,12 @@ async function copy(
           .exec<{ n: number }>("SELECT COUNT(*) AS n FROM pack_garbage")
           .one().n,
         defaultBranch: context.entity.defaultBranch,
+        settled: sql
+          .exec<{ id: string }>(
+            "SELECT json_extract(payload, '$.reservationId') AS id FROM actor_queue WHERE type = 'packs/settle' ORDER BY id",
+          )
+          .toArray()
+          .map((r) => r.id),
       };
     } finally {
       instance.ports = real;
@@ -390,6 +402,24 @@ describe("a repository started from a template", () => {
     const after = await copy(id, {}, () => {}, 499);
     expect(after).toMatchObject({ branches: {}, packs: 0, garbage: 1 });
     expect(after.row?.why).toContain("doesn't fit in what's left");
+  });
+
+  it("lets go of the room it held when a step after that fails, so the next try has it", async () => {
+    const owner = await account(71_017);
+    const id = await made(owner, ask(await template(owner)));
+    const failed = await copy(
+      id,
+      {},
+      () => {},
+      500,
+      async () => Promise.reject(new Error("the engine didn't answer")),
+    );
+    expect(failed).toMatchObject({ branches: {}, packs: 0 });
+    expect(failed.row?.due).not.toBeNull();
+    expect(failed.settled).toContain("held-500");
+    expect((await copy(id, {}, () => {}, 500)).branches).toEqual({
+      trunk: oid(0xf0),
+    });
   });
 
   it("has the template's default branch as its own when that was renamed before another try", async () => {
