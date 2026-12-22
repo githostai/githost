@@ -10502,7 +10502,7 @@ mod tests {
         );
         // What a shell there says of an agent its person's Stop holds, once githost has said so.
         let line = r.held_line().unwrap_or_default();
-        assert!(line.starts_with("scout was in the middle"), "{line}");
+        assert!(line.starts_with("scout is waiting"), "{line}");
         assert!(line.ends_with("/codespaces/harbor-1x"), "{line}");
         // On a disk that's set up, nothing waits for githost to say what it's opened on.
         let woken = Runner::new(d.clone(), cfg, "t", None);
