@@ -4368,7 +4368,10 @@ impl Runner {
         live: &dyn Fn() -> bool,
     ) -> Res<()> {
         let (url, env) = self.own_origin(r, session)?;
+        let [set, packs] = crate::history::IN_PACKS;
         let args = [
+            set,
+            packs,
             "clone",
             "-q",
             "--bare",

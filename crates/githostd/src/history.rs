@@ -25,6 +25,9 @@ const STALE: Duration = Duration::from_secs(600);
 /// to the one it was made on.
 pub const EVERY_BRANCH: &str = "+refs/heads/*:refs/remotes/origin/*";
 
+/// How `whole` is cloned: git unpacks a download of fewer than a hundred objects into a file each, and `join` takes packs.
+pub const IN_PACKS: [&str; 2] = ["-c", "fetch.unpackLimit=1"];
+
 /// Put the history in `whole`, a bare clone of the same repository on the same disk, into the clone at `work`. True once
 /// `work` has it all; false when its branch was rewritten in between, so what it was made on isn't in `whole`.
 pub fn join(work: &Path, whole: &Path) -> Res<bool> {

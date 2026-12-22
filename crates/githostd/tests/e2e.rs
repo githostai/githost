@@ -3793,11 +3793,11 @@ fn a_codespaces_files_come_first_and_its_history_before_its_setup() {
 /// One whose branch is all there at once still has its other branches and its tags.
 #[test]
 fn a_codespace_on_a_short_branch_has_the_others_too() {
-    let said = a_codespace_on(&["two"]);
+    let said = a_codespace_on(&[]);
     assert!(!said.contains("Bringing the rest"), "{said}");
 }
 
-/// Opened on `harbor`, with these commits after its first, a tag on that and a branch `tide` of one more commit;
+/// Opened on `harbor`, with these commits after its first, which is tagged, and a branch `tide` of one more commit;
 /// checked once its setup is done. Its log.
 fn a_codespace_on(commits: &[&str]) -> String {
     let fake = Fake::start();
@@ -3814,11 +3814,11 @@ fn a_codespace_on(commits: &[&str]) -> String {
             seed.to_str().unwrap(),
         ],
     );
+    git(&seed, &["tag", "v1"]);
     for n in commits {
         std::fs::write(seed.join("README.md"), n).unwrap();
         git(&seed, &["commit", "-qam", n]);
     }
-    git(&seed, &["tag", "v1", "main~1"]);
     git(&seed, &["checkout", "-q", "-b", "tide"]);
     std::fs::write(seed.join("tide.txt"), "in").unwrap();
     git(&seed, &["add", "."]);
@@ -3864,7 +3864,7 @@ fn a_codespace_on(commits: &[&str]) -> String {
         .copied()
         .chain(["seed", "  origin/main", "  origin/tide", "v1"])
     {
-        assert!(seen.lines().any(|l| l == line), "{seen}");
+        assert!(seen.lines().any(|l| l == line), "{seen}\n{}", log());
     }
     let work = root.join("harbor");
     assert!(!work.join(".git/shallow").exists());
