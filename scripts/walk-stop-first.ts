@@ -220,7 +220,7 @@ export default async function walk(w: Walk): Promise<void> {
   // 4. githost-runner looks in the folders once a session has ended: what it found is what the question says.
   const folderOf = (name: string, files: readonly string[]) => ({
     agent: `mara/${name}`,
-    path: `/home/mara/.githostd/agents/mara/${name}`,
+    path: `/srv/githostd/agents/mara/${name}`,
     bytes: 120_000,
     last_used_at: Date.now(),
     looked_at: Date.now(),
