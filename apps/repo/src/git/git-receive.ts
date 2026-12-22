@@ -389,6 +389,7 @@ type ReceiveOpened =
  * at an object stored already (objects-ops.ts), which is a push of an empty pack.
  * `hold` keeps it until its commit: in a row, for a push whose commit is another request, and whose
  * pack somebody has to clear if that never comes.
+ * `stored`: it brings no pack, so its tip may be anywhere, a hidden pack included.
  */
 async function openReceive(
   access: Repo.ContextAccess,
@@ -396,6 +397,7 @@ async function openReceive(
   hold: (receive: PacksSql.Receive) => void = (receive) => {
     PacksSql.insertReceive(access.context.sql, receive);
   },
+  stored = false,
 ): Promise<ReceiveOpened> {
   const once = roleOnce(access);
   let paths;
@@ -499,8 +501,14 @@ async function openReceive(
   const id = PacksSql.receiveId(exp);
   const packs = context.storage.transactionSync((): PacksSql.Val[] => {
     // Not the hidden packs: what a push builds on is then always in a
-    // pack a clone is given, so no push makes a ref reach into a hidden one.
-    const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
+    // pack a clone is given, so no push makes a ref reach into a hidden one. A ref pointed at a kept
+    // tip or a save has nothing to send again: it's found there, and its commit marks them (applyRefs).
+    // They're last, so what a visible pack holds too is found in that one, and marks nothing.
+    const all = PacksSql.select(context.sql);
+    const listed = [
+      ...all.filter((p) => !p.hidden),
+      ...(stored ? all.filter((p) => p.hidden) : []),
+    ];
     hold({
       id,
       packKey: key,
@@ -1137,7 +1145,7 @@ function applyReceive(
       // looked for the hooks there.
       choosesDefault:
         req.choosesDefault && req.refused.length + refusals.length === 0,
-      // Its check saw no hidden pack. A listed pack with a mark other than a move's (a made object's, a
+      // A push's check saw no hidden pack, and one a pointed ref was found in isn't `closed`. A listed pack with a mark other than a move's (a made object's, a
       // refused push's) may itself name what only a hidden one holds, so what it relied on there
       // (a thin pack's base, a tip pointed at with no pack) leaves the hidden packs to be marked.
       ...(o.used.every((k) => closed.has(k)) ? { visibleOnly: true } : {}),

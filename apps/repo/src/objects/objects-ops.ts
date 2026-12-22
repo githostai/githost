@@ -509,6 +509,7 @@ async function push(
     (held) => {
       receive = held;
     },
+    true,
   );
   if ("overLimit" in opened) throw overLimit(opened.overLimit);
   if ("refused" in opened) return fail(403, "forbidden", opened.message);

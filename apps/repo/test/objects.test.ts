@@ -69,6 +69,8 @@ interface World {
   readonly kinds: Map<string, "commit" | "tree" | "blob">;
   /** The commits a tip reaches, besides the tips. */
   readonly reached: Set<string>;
+  /** The pack that alone holds an object, by id: the engine's check says it relied on it. Else on the others. */
+  readonly heldBy: Map<string, string>;
   /** Run as the engine makes an object. */
   during: () => void;
   /** What `make` answers instead of making, when set: the engine's refusal. */
@@ -102,6 +104,7 @@ function world(base: Repo.ContextAccess): World {
     [STRANGER, "commit"],
   ]);
   const reached = new Set<string>();
+  const heldBy = new Map<string, string>();
   const w: Pick<World, "during" | "refuse"> = {
     during: () => {},
     refuse: null,
@@ -150,9 +153,15 @@ function world(base: Repo.ContextAccess): World {
       Promise.resolve(code(action, params) as Engine.Answer<T>),
     receiveNothing: (head) => {
       calls.push(["receive", { commands: head.commands }]);
+      const { keys } = head.scope;
+      const alone = new Set(heldBy.values());
+      const only = head.commands.flatMap((c) => heldBy.get(c.new) ?? []);
+      const missing = head.commands.find(
+        (c) => !keys.includes(heldBy.get(c.new) ?? keys[0] ?? ""),
+      );
       const answer: ReceiveAnswer = {
         kind: "received",
-        error: null,
+        error: missing === undefined ? null : "missing object " + missing.new,
         stored: false,
         objects: 0,
         bytes: 0,
@@ -162,7 +171,7 @@ function world(base: Repo.ContextAccess): World {
           kind: kinds.get(c.new) ?? "commit",
           peeled: null,
         })),
-        used: head.scope.keys,
+        used: only.length > 0 ? only : keys.filter((k) => !alone.has(k)),
         commits: [],
         cut: { bottom: [], heads: [] },
         protected: [],
@@ -176,6 +185,7 @@ function world(base: Repo.ContextAccess): World {
     reserved,
     kinds,
     reached,
+    heldBy,
     access: {
       claims: owner,
       iss: "auth" as const,
@@ -328,6 +338,10 @@ describe("POST /objects", () => {
           0,
         );
       add("r1001/hidden.pack", [], true);
+      const kept = "7".repeat(40);
+      w.kinds.set(kept, "commit");
+      w.reached.add(kept);
+      w.heldBy.set(kept, "r1001/hidden.pack");
       const marked = () =>
         PacksSql.select(sql).find((p) => p.key === "r1001/hidden.pack")
           ?.stray ?? [];
@@ -350,12 +364,22 @@ describe("POST /objects", () => {
       w.reached.add(other);
       await point(w, "refs/heads/other", other);
       const onRefused = marked();
+      // A kept tip or a save only the hidden pack holds: found there, and a clone needs it now.
       clear();
-      return { atRoot, inClosed, onRefused };
+      writePacksByHand(
+        sql,
+        "DELETE FROM packs WHERE key = 'r1001/refused.pack'",
+      );
+      const pointed = await point(w, "refs/heads/kept", kept);
+      const inHidden = marked();
+      clear();
+      return { atRoot, inClosed, onRefused, pointed: pointed.oid, inHidden };
     });
     expect(out.atRoot).toEqual([]);
     expect(out.inClosed).toEqual([]);
     expect(out.onRefused).toEqual([PacksSql.UNKNOWN_TIP]);
+    expect(out.pointed).toBe("7".repeat(40));
+    expect(out.inHidden).toEqual([PacksSql.UNKNOWN_TIP]);
   });
 
   it("in a fork, fences out what's borrowed from a repository its writer can't read, asking only when an id is named", async () => {
