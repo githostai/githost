@@ -22,6 +22,7 @@ const SIGNIN_MIGRATIONS: readonly string[] = [
   "0008-role-compare-done.sql",
   "0009-sign-in-changes.sql",
   "0010-made-with.sql",
+  "0011-stand-ins.sql",
 ];
 
 /** Most identities one person may link, and most invites listed. */
@@ -651,6 +652,16 @@ function upsertAdminQuery(
   };
 }
 
+/** The account just claimed is a stand-in, for good: no way to sign in is ever added to it (0011-stand-ins.sql). */
+function insertStandInQuery(
+  accountId: number,
+): Query<{ account_id: number }[]> {
+  return {
+    sql: "INSERT INTO stand_ins (account_id) VALUES (?) RETURNING account_id",
+    params: [accountId],
+  };
+}
+
 function deleteAdminQuery(accountId: number): Query<{ account_id: number }[]> {
   return {
     sql: "DELETE FROM admins WHERE account_id = ? RETURNING account_id",
@@ -703,6 +714,7 @@ export {
   selectIdentity,
   settingsQuery,
   touchIdentityQuery,
+  insertStandInQuery,
   upsertAdminQuery,
   upsertSettingQuery,
   useInviteQuery,

@@ -199,8 +199,11 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
       Unsaved.sweep(sessionStorage, login);
       keepBoxes(sessionStorage, login);
       Write.sweep(sessionStorage, login);
-      if (committed) {
-        url.searchParams.delete("committed");
+      // Said for the boxes above, with nothing to show: off the address.
+      const quiet = url.searchParams.get("done") === "";
+      if (quiet) url.searchParams.delete("done");
+      if (committed) url.searchParams.delete("committed");
+      if (committed || quiet) {
         history.replaceState(history.state, "", url);
       }
     }

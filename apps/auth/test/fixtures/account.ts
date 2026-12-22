@@ -16,6 +16,7 @@ const personVal: Account.Val = {
   revokedAt: null,
   retiredAt: null,
   placeholder: false,
+  standIn: false,
 };
 
 const personPublic: Account.PublicView = {
@@ -56,9 +57,9 @@ const ACCOUNT_FIXTURES = {
     },
     body: null,
     status: 200,
-    answer: { siteAdmin: true },
-    match: ["siteAdmin"],
-  } satisfies Fixture<null, Account.SiteAdmin>,
+    answer: { siteAdmin: true, acts: true },
+    match: ["siteAdmin", "acts"],
+  } satisfies Fixture<null, Account.SiteAdminView>,
   anAgentAsksWhoItIsItsAccountSessionAndBudget: {
     name: "an agent asks who it is: its account, session and budget",
     method: "GET",

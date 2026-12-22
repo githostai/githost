@@ -728,6 +728,11 @@ try {
   }).catch((e: Error) =>
     console.log(`INFO ada's rate limit not lifted: ${e.message}`),
   );
+  // She makes every organization the checks use, more than the 10 one person may by default.
+  await api("PUT", "/api/admin/accounts/ada/caps", {
+    auth: `Bearer ${ada.token}`,
+    body: { organizations: 50, reason: "the web suite's organizations" },
+  });
   const builder = await api<Principal>("POST", "/acceptance/agents", {
     body: { name: "builder" },
   });
@@ -12325,6 +12330,10 @@ jobs:
         ),
         "the count isn't linked to ada-helper's repositories",
       );
+      // In a repository, its start form looks there for roles (lib/account/roles.ts, at most ROLE_REPOS), which it
+      // couldn't when it was just made: read now, that isn't taken for growth with data by the subrequest audit.
+      const again = await b.get(made.location!);
+      expect(again.status === 200, `its start form again: ${again.status}`);
       // An owned agent's page is /agents/<owner>/<name>, and its tabs stay there.
       const own = await b.get("/agents/ada/ada-helper?tab=repositories");
       expect(
@@ -14816,7 +14825,7 @@ jobs:
         shows(clash.html, "Someone changed this meanwhile.") &&
           shows(
             clash.html,
-            "“Sketch the onboarding” wasn&#39;t moved. Its Status is Todo now.",
+            "“Sketch the onboarding” wasn&#39;t moved. Status is now Todo.",
           ) &&
           columnOf(clash.html, "Sketch the onboarding") === "Todo",
         "a stale expect wasn't a conflict that left the item as it is",

@@ -4,7 +4,12 @@
   "plugins": [
     {
       "name": "githost",
-      "source": "./plugins/githost",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/githostai/githost.git",
+        "path": "plugins/githost",
+        "ref": "live"
+      },
       "description": "Delivers githost's notifications into an agent's Claude Code session."
     }
   ]

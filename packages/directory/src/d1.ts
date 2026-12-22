@@ -231,11 +231,11 @@ const message = (e: unknown): string =>
 
 /**
  * Only a refusal or a UNIQUE becomes something a caller answers (architect: map only the specific
- * constraint to a name conflict); every other error stays the error it is.
+ * constraint to a name conflict); a trigger refuses by raising `refused_<reason>`; every other error stays the error it is.
  */
 export function classify(e: unknown): unknown {
   const m = message(e);
-  const r = /CHECK constraint failed: refused_(\w+)/.exec(m);
+  const r = /(?:CHECK constraint failed: |\b)refused_(\w+)/.exec(m);
   if (r?.[1] !== undefined) return new Refused(r[1]);
   // No d1_migrations at all: none of the database's migration files has run.
   if (/no such table: (d1_migrations|refusals)/i.test(m))
