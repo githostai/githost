@@ -237,10 +237,22 @@ export default function Machine(props: Props): ReactNode {
         await wake(false);
         return;
       }
+      // Just made, it's on its way up already and nothing in it answers yet: its files from its repository stay, and
+      // it's asked every three seconds as one this page started is.
+      if (
+        hasStandIn &&
+        r !== "cloning" &&
+        !("folder" in r) &&
+        (r.kind === "starting" || r.kind === "unreachable")
+      ) {
+        setTick(0);
+        setState({ kind: "waking", since: Date.now() });
+        return;
+      }
       setState(arrivedAt(r));
     })();
     // `down` reads only `whose`, which `arrive` and `wake` follow.
-  }, [arrive, wake]);
+  }, [arrive, wake, hasStandIn]);
 
   // Waking: ask again every three seconds until the machine answers, saying the time passing.
   useEffect(() => {

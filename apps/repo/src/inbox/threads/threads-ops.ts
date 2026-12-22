@@ -8,7 +8,8 @@ import * as MentionsOps from "../mentions/mentions-ops.ts";
 import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_BACKGROUND } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import { messageEnds } from "@githost/directory/read";
+import type * as Inbound from "@githost/lib/inbound";
+import { isAgentId, messageEnds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
   isInt,
@@ -97,6 +98,71 @@ async function tellAsker(
     shownAt: message.shownAt,
     answers: message.answers,
   });
+}
+
+/**
+ * Someone wrote to this agent, which has never called its Inbox: auth starts it, if it has never been at work and
+ * they may (githost#813).
+ */
+interface StartMessage {
+  readonly type: "threads/start";
+  readonly message: string;
+  readonly by: Inbound.ModStartPerson;
+  readonly byOwner: number | null;
+  readonly at: number;
+  readonly attempt: number;
+}
+
+/** Tries of one start whose send didn't go: a minute on, doubling, at most half an hour, as an assignment's. */
+const START_TRIES = 11;
+
+const startPolicy: Queue.TypePolicy = {
+  kind: "must-not-be-lost",
+  why:
+    "Lost, an agent that has never run would leave what was written to it unread until somebody pressed Start. " +
+    "Queued so that sending never waits on, or fails for, the start. Schedules its own retry; never throws.",
+  cost: 1,
+  // A retry's own message is the queue's to count.
+  rows: { read: 0, written: 0 },
+};
+
+/** threads/start: one send to auth's queue, which answers a repeat as it did the first. */
+async function askStart(
+  access: Queue.ReceiveAccess<Ctx.Context>,
+  m: StartMessage,
+): Promise<void> {
+  const { entity, ports, sql } = access.context;
+  try {
+    await ports.starts.send({
+      kind: "message-start",
+      key: "m" + m.message,
+      agentId: entity.accountId,
+      message: m.message,
+      by: m.by,
+      byOwner: m.byOwner,
+      at: m.at,
+    });
+  } catch (error) {
+    if (m.attempt < START_TRIES)
+      QueueSql.enqueue<StartMessage>(
+        sql,
+        { ...m, attempt: m.attempt + 1 },
+        {
+          priority: PRIORITY_BACKGROUND,
+          scheduled:
+            ports.now() + Math.min(60_000 * 2 ** (m.attempt - 1), 1_800_000),
+        },
+      );
+    else
+      console.error(
+        "threads/start: asking for a start of agent",
+        entity.accountId,
+        "failed after",
+        START_TRIES,
+        "tries",
+        error,
+      );
+  }
 }
 
 /** `POST /answered`'s body. */
@@ -486,6 +552,31 @@ function message(
         },
         { priority: PRIORITY_BACKGROUND, scheduled: at },
       );
+    // Written to it, not passed on; only a full credential sends one (inbox-domain.ts FULL_CREDENTIAL). One that
+    // has called here is at work somewhere, or was, and its wakes are the wake rule's.
+    if (
+      given === null &&
+      meantFor === null &&
+      isAgentId(context.entity.accountId) &&
+      sender.id !== context.entity.accountId &&
+      ChainSql.select(context.sql) === undefined
+    )
+      QueueSql.enqueue<StartMessage>(
+        context.sql,
+        {
+          type: "threads/start",
+          message: id,
+          by: {
+            id: sender.id,
+            kind: sender.kind === "agent" ? "agent" : "user",
+            login: sender.login,
+          },
+          byOwner: sender.owner,
+          at,
+          attempt: 1,
+        },
+        { priority: PRIORITY_BACKGROUND, scheduled: at },
+      );
   });
   // Outside its tree, the sender is told only that it may wait, alike whatever the reason; inside,
   // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
@@ -581,12 +672,14 @@ function readKeys(
   });
 }
 
-export type { AnsweredMessage, Reachable, ReadMessage };
+export type { AnsweredMessage, Reachable, ReadMessage, StartMessage };
 export {
   answered,
   answeredOf,
   answeredPolicy,
   tellAsker,
+  askStart,
+  startPolicy,
   MAX_TEXT,
   noOne,
   deliver,

@@ -733,6 +733,11 @@ interface SessionList {
    * to that person alone; false for anyone else, who reads nothing of whose login it is.
    */
   readonly yourLogin: boolean;
+  /**
+   * Whether it has been at work, here or anywhere else: a session of its is open or began a conversation, or its
+   * own credential has been used. While it hasn't, a message from someone who may start it does (githost#813).
+   */
+  readonly begun: boolean;
   /** What its starting session waits on its person for; null when nothing holds it (program#474). */
   readonly held: SessionListHeld | null;
   readonly next: number | null;
@@ -1692,12 +1697,13 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
  * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
  * their cloud machines that keeps it asleep (githost#163). Or it's
- * full, which nobody is asked to do anything about.
+ * full, or still being set up, which nobody is asked to do anything about.
  */
 type MachineAskReason =
   | "runner"
   | "sign-in"
   | "limit"
+  | "setup"
   | "offline"
   | "stopped"
   | "full"
@@ -1707,6 +1713,7 @@ const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
   "limit",
+  "setup",
   "offline",
   "stopped",
   "full",

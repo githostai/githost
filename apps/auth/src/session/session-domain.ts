@@ -458,6 +458,23 @@ async function postAssign(
   );
 }
 
+/** POST /session/first: a message's start of an agent that has never been at work, answered as {key, session, why}. */
+async function postFirst(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isMessageStartMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A message-start message",
+    });
+  return Response.json(
+    await SessionOps.startByMessage(access, body, Date.now()),
+  );
+}
+
 /** POST /session/wake-check. */
 async function postWakeCheck(
   access: Account.ContextAccess,
@@ -520,6 +537,7 @@ export {
   postCovered,
   postHeard,
   postAssign,
+  postFirst,
   postProgram,
   postMod,
   postDisk,
