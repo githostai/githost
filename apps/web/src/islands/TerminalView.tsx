@@ -121,18 +121,22 @@ function theme(el: HTMLElement): ITheme {
   return colors;
 }
 
-/** What each key of the touch row sends: the bytes a keyboard's key would. */
+/**
+ * What each key of the touch row sends: the bytes a keyboard's key would. Enter and the arrows lead, so a question is
+ * answered from here with the phone's own keyboard down and the whole question in sight.
+ */
 const KEYS: readonly {
   readonly label: string;
   readonly name: string;
   readonly send: string;
 }[] = [
+  { label: "Enter", name: "Enter", send: "\r" },
+  { label: "↑", name: "Up", send: "\x1b[A" },
+  { label: "↓", name: "Down", send: "\x1b[B" },
   { label: "Esc", name: "Escape", send: "\x1b" },
   { label: "Tab", name: "Tab", send: "\t" },
   { label: "Ctrl‑C", name: "Control C", send: "\x03" },
   { label: "Ctrl‑D", name: "Control D", send: "\x04" },
-  { label: "↑", name: "Up", send: "\x1b[A" },
-  { label: "↓", name: "Down", send: "\x1b[B" },
   { label: "←", name: "Left", send: "\x1b[D" },
   { label: "→", name: "Right", send: "\x1b[C" },
   { label: "|", name: "Pipe", send: "|" },
@@ -466,7 +470,6 @@ export default function TerminalView({
     void navigator.clipboard.readText().then(
       (text) => {
         term.current?.paste(text);
-        term.current?.focus();
       },
       () => setSaid({ kind: "paste" }),
     );
@@ -562,26 +565,29 @@ export default function TerminalView({
       <div
         className="mc-keys"
         role="group"
-        aria-label="Keys a touch keyboard lacks"
+        aria-label="Keys for the terminal"
+        // A press leaves the focus where it is: the phone's keyboard stays up, or stays down.
+        onMouseDown={(e) => e.preventDefault()}
       >
-        <button type="button" className="mc-key-paste" onClick={paste}>
-          Paste
-        </button>
         {KEYS.map((k) => (
           <button
             key={k.label}
             type="button"
             aria-label={k.name}
+            // With nothing joined a press would go nowhere, and it isn't kept for later.
+            disabled={state !== "open"}
             onClick={() => {
               const ws = sock.current;
               if (ws !== null && ws.readyState === WebSocket.OPEN)
                 ws.send(new TextEncoder().encode(k.send));
-              term.current?.focus();
             }}
           >
             {k.label}
           </button>
         ))}
+        <button type="button" disabled={state !== "open"} onClick={paste}>
+          Paste
+        </button>
       </div>
     </div>
   );

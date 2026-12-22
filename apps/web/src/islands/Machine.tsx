@@ -47,6 +47,7 @@ import { CrashLine } from "./workspace/CrashLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
+import { useSeen } from "./workspace/useSeen.ts";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 interface Props {
@@ -1073,6 +1074,7 @@ function Open({
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
+  useSeen();
   const [atSession, setAtSession] = useState(false);
   const following = useFollowing({
     whose,
