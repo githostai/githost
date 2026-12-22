@@ -917,7 +917,119 @@ function nextTold(
  * dropped. A head-gone that throws holds only its own lane, so the purge looks.
  */
 function telling(context: Repo.Context): boolean {
-  return QueueSql.pending(context.sql, "forks/head-gone");
+  return (
+    QueueSql.pending(context.sql, "forks/head-gone") ||
+    QueueSql.pending(context.sql, "forks/tell-forks")
+  );
+}
+
+/** How many forks one forks/tell-forks step tells: the rest go to the next step. */
+const TELL_FORKS_STEP = 4;
+/** A fork made this lately may not exist yet, its parent having recorded it first: it's told again. */
+const MAKING_MS = 10 * 60_000;
+const MAKING_AGAIN_MS = 15_000;
+
+/** A repository that isn't public telling its forks that it was deleted, restored or purged. */
+interface ForksTellForksMessage {
+  readonly type: "forks/tell-forks";
+  readonly stands: Forks.ParentStands;
+  /** The last fork told: the step resumes after it. */
+  readonly cursor: number;
+  readonly seq: number;
+  readonly until: number;
+}
+
+/**
+ * This repository is being deleted, restored or purged by event `seq`, in the caller's transaction: its
+ * private forks go with it (forks-with-parent.ts), so each fork is told. Every one is, whatever its row
+ * here says: that's its visibility when it was made. A public repository's forks stay as they are, as on GitHub.
+ */
+function tellForks(
+  context: Repo.Context,
+  told: Pick<ForksTellForksMessage, "stands" | "seq" | "until">,
+): void {
+  if (context.entity.visibility === "public") return;
+  if (ForksSql.selectForksAfter(context.sql, 0, 1).length === 0) return;
+  QueueSql.enqueue<ForksTellForksMessage>(
+    context.sql,
+    { type: "forks/tell-forks", cursor: 0, ...told },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
+/** The state a repository has while each telling is still true. */
+const STANDS_IN: Readonly<Record<Forks.ParentStands, Repo.Val["state"]>> = {
+  deleted: "deleted",
+  restored: "live",
+  purged: "deleting",
+};
+
+/**
+ * One step of forks/tell-forks: the next TELL_FORKS_STEP forks by id, one call each. A telling this
+ * repository has since undone says nothing more: the one queued after it goes to every fork. A step that
+ * fails runs again whole, and a fork that heard it already changes nothing.
+ */
+async function tellForksStep(
+  context: Repo.Context,
+  message: ForksTellForksMessage,
+  now: number,
+): Promise<void> {
+  const { repoId, ownerId, name, state } = context.entity;
+  const { stands, seq, until } = message;
+  if (state !== STANDS_IN[stands]) return;
+  const forks = ForksSql.selectForksAfter(
+    context.sql,
+    message.cursor,
+    TELL_FORKS_STEP,
+  );
+  const answers = await Promise.all(
+    forks.map((f) =>
+      context.ports.forks.parentTold(f.repoId, {
+        parentId: repoId,
+        ownerId,
+        name,
+        stands,
+        seq,
+        until,
+      }),
+    ),
+  );
+  const making = forks.findIndex(
+    (f, i) => answers[i] === "gone" && now - f.createdAt < MAKING_MS,
+  );
+  const done = making === -1 ? forks : forks.slice(0, making);
+  const cursor = done.at(-1)?.repoId ?? message.cursor;
+  context.storage.transactionSync(() => {
+    forks.forEach((f, i) => {
+      const answer = answers[i];
+      ForksSql.setForkGoes(
+        context.sql,
+        f.repoId,
+        answer !== undefined && answer !== "gone" && answer.goes,
+      );
+    });
+    if (making !== -1 || forks.length === TELL_FORKS_STEP)
+      QueueSql.enqueue<ForksTellForksMessage>(
+        context.sql,
+        { ...message, cursor },
+        {
+          priority: Queue.PRIORITY_BACKGROUND,
+          ...(making === -1 ? {} : { scheduled: now + MAKING_AGAIN_MS }),
+        },
+      );
+  });
+}
+
+/** How many of the forks that go with a deleted repository are named. */
+const GOING_NAMED = 3;
+
+/**
+ * GET /forks/going, of a deleted repository, for whoever may restore it: the private forks that go for good
+ * if it does, how many and the first few.
+ */
+async function going(access: Repo.ContextAccess): Promise<Forks.Going> {
+  await can(access, "members:admin", { deleted: true });
+  return ForksSql.selectGoing(access.context.sql, GOING_NAMED);
 }
 
 /**
@@ -1036,6 +1148,7 @@ function headGone(
 
 export type {
   ForksHeadGoneMessage as HeadGoneMessage,
+  ForksTellForksMessage as TellForksMessage,
   ForksCopyRefsMessage as CopyRefsMessage,
   ForksSyncOutgoingMessage as SyncOutgoingMessage,
   ForksFollowMessage as FollowMessage,
@@ -1048,6 +1161,9 @@ export {
   loanFor,
   copyRefsStep,
   tellBases,
+  tellForks,
+  tellForksStep,
+  going,
   telling,
   followStep,
   headGone,

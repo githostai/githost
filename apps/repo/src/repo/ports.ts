@@ -247,13 +247,14 @@ function tenantPort(env: Env): Tenant.Port {
         { slugs, actorId, after },
       );
     },
-    async approvers(tenantId, repoId, except) {
+    async approvers(tenantId, repoId, except, ownerId) {
       const ref = { tenantId };
       const answer = await TenantClient.approvers(
         await tenantAccess(env, ref, "authorize"),
         ref,
         repoId,
         except,
+        ownerId,
       );
       return answer.ids;
     },
@@ -946,6 +947,25 @@ function forksPort(env: Env): ForksPort.Port {
       }
       if (!res.ok) throw await fromHttpErrorResponse(res);
       return await res.json<Forks.HeadGoneAnswer>();
+    },
+    async parentTold(forkId, told) {
+      const res = await env.RepoDomain.getByName(storageKey(forkId)).fetch(
+        "https://repo/forks/parent-told",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + (await seal("fork")),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(told),
+        },
+      );
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return "gone";
+      }
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      return await res.json<Forks.ParentToldAnswer>();
     },
     async synchronized(baseRepoId, body) {
       const res = await env.RepoDomain.getByName(storageKey(baseRepoId)).fetch(

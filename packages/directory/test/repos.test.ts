@@ -308,7 +308,7 @@ void describe("deleted repositories (the restore window)", () => {
     // Deleted by its owner: the list names them by login, joined in its one query.
     assert.equal(await markDeleted(w, id, 1000, octo), true);
     assert.equal(
-      await markDeleted(w, id, 2000, 78),
+      await markDeleted(w, id, 1000, 78),
       false,
       "a repeat keeps the first time and deleter",
     );

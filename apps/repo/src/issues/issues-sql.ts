@@ -2480,6 +2480,23 @@ function deleteAssignee(
     .toArray();
 }
 
+/** The most open issues and pull requests looked at for whose they are: the newest. */
+const OPEN_WORK_SCAN = 200;
+
+/** Who has work open here: the authors and assignees of the newest open issues and pull requests, at most `limit`. */
+function selectWithOpenWork(sql: SqlStorage, limit: number): Repo.AccountId[] {
+  return sql
+    .exec<{ id: number }>(
+      "WITH open AS (SELECT number, author_id FROM issues WHERE state = 'open' ORDER BY number DESC LIMIT ?1) " +
+        "SELECT author_id AS id FROM open UNION " +
+        "SELECT a.account_id FROM open o JOIN issue_assignees a ON a.number = o.number ORDER BY id LIMIT ?2",
+      OPEN_WORK_SCAN,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
+}
+
 /** Open issues and pull requests `accountId` is assigned, by number, at most `limit`. */
 function selectOpenAssignedTo(
   sql: SqlStorage,
@@ -4919,6 +4936,7 @@ function withMentionedPage<
 
 export type { FinishedRow, Handed, LabelOrder, MentionHeard };
 export {
+  selectWithOpenWork,
   hasDependencies,
   selectUnblockedBy,
   selectHidden,

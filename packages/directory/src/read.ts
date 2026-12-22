@@ -495,7 +495,7 @@ export function reposByIdsQuery(ids: readonly number[]): Query<RepoRow[]> {
 }
 
 /**
- * reposByIdsQuery, and those deleted and still restorable: for a site administrator's export alone. A function of its own, so no ordinary list asks for them by a slip.
+ * reposByIdsQuery, and those deleted and still restorable: for a site administrator's export, and for whoever may restore the repository they go with. A function of its own, so no ordinary list asks for them by a slip.
  */
 export function restorableReposByIdsQuery(
   ids: readonly number[],
@@ -526,6 +526,16 @@ export async function reposByIds(
     [reposByIdsQuery(asked)],
     ([got]) => got.length < asked.length,
   );
+  return new Map(rows.map((x) => [x.id, repo(x)]));
+}
+
+/** reposByIds, and those deleted and still restorable, in one query: for whoever may restore what they go with. */
+export async function restorableReposByIds(
+  r: Reads,
+  ids: readonly number[],
+): Promise<Map<number, DirectoryRepo>> {
+  if (ids.length === 0) return new Map();
+  const [rows] = await batch(r, [restorableReposByIdsQuery(ids)]);
   return new Map(rows.map((x) => [x.id, repo(x)]));
 }
 
