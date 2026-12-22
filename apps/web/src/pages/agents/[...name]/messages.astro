@@ -45,7 +45,7 @@ const { login, short } = head;
 const note = flash(Astro.url);
 ---
 <ProfileLayout solo login={login} kind="Bot" title={`Your messages with ${short}`} tabs={tabsUnder(login, "overview")}>
-  <AgentHeader slot="header" {...head} tokens={null} reaches={false} level={2} />
+  <AgentHeader slot="header" {...head} tokens={null} level={2} />
   <div class="ex">
     <h1 class="ex-title" id="ex-h">Your messages with {short}</h1>
     {older !== null && <p class="ex-page"><a href={`${here}?${new URLSearchParams({ before: older })}`}>Older messages</a></p>}
