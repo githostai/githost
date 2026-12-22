@@ -318,6 +318,9 @@
   padding: var(--space-pair);
   overflow-wrap: anywhere;
 }
+.ws-ch-by {
+  color: var(--fg-muted);
+}
 .ws-diff {
   flex: 1;
   min-height: 0;
