@@ -57,6 +57,7 @@ import { Search } from "./Search.tsx";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { usePaced, type Looked } from "./usePaced.ts";
 import type { AgentRun } from "../MachineShell.tsx";
+import type { Reach } from "../TerminalView.tsx";
 
 const MachineShell = lazy(() => import("../MachineShell.tsx"));
 
@@ -114,14 +115,15 @@ interface Props {
   beside?: Beside | undefined;
   /** A commit can go out from here as this person: their own codespace, and never an agent's machine. */
   pushes?: boolean | undefined;
-  /** The machine is down, and how many times it has come back since: its terminals went with it each time. */
-  stopped: boolean;
-  /** What the page shows is how it is: while it can't look, it doesn't say that nothing is there. */
-  live: boolean;
+  /** Whether the machine can be reached. While it's "unheard", the page doesn't say that nothing is there. */
+  reach: Reach;
+  /** The agents here, by login, that wait since their person stopped them. */
+  held: readonly string[];
   /** The agent has a question open for its person. */
   asking: boolean;
   /** Whether the agent's session is what's in front. */
   onSession: (inFront: boolean) => void;
+  /** How many times it has come back, or gone to another machine: its terminals went with it each time. */
   starts: number;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
@@ -205,8 +207,8 @@ export default function Workspace({
   now,
   beside,
   pushes = false,
-  stopped,
-  live,
+  reach,
+  held,
   asking,
   onSession,
   starts,
@@ -263,10 +265,17 @@ export default function Workspace({
   const arrived = useRef(false);
   const root = useRef<HTMLDivElement>(null);
 
+  /** Counts the listings asked for, and which one each folder shows: answers can come out of order. */
+  const asks = useRef(0);
+  const listed = useRef(new Map<string, number>());
   const refresh = useCallback(
     async (dir: string, byItself = false): Promise<void> => {
+      const n = ++asks.current;
       try {
         const l = await list(whose, dir, byItself);
+        // One asked for later has answered already: this is older.
+        if (n < (listed.current.get(dir) ?? 0)) return;
+        listed.current.set(dir, n);
         setListings((m) => new Map(m).set(dir, l));
       } catch {
         // The tree keeps what it had.
@@ -541,12 +550,18 @@ export default function Workspace({
         const etag = states.get(t.path)?.etag;
         return etag === undefined ? [] : [{ path: t.path, etag }];
       }),
-      folders: ["", ...open].filter((d) => listings.has(d)),
+      folders: ["", ...open].flatMap((d): Watched["folders"] => {
+        const l = listings.get(d);
+        if (l === undefined) return [];
+        return l.names === undefined ? [d] : [{ path: d, names: l.names }];
+      }),
     }),
     [tabs, states, open, listings],
   );
   useEffect(() => {
-    folders.current = watched.folders;
+    folders.current = watched.folders.map((f) =>
+      typeof f === "string" ? f : f.path,
+    );
     watch.current?.want(watched);
   }, [watched]);
 
@@ -1090,7 +1105,7 @@ export default function Workspace({
             onDragOver={onDragOver}
             onDrop={onDrop}
           />
-          {live && nothingYet(listings.get("")) && (
+          {reach !== "unheard" && nothingYet(listings.get("")) && (
             <p className="mc-cut">
               {whose.as !== undefined || whose.agent !== undefined
                 ? `${short} hasn't put any files here yet.`
@@ -1212,7 +1227,7 @@ export default function Workspace({
               whose={whose}
               path={t.path}
               login={login}
-              stopped={stopped}
+              stopped={reach === "stopped" || reach === "offline"}
               shown={on === t.path}
               at={t.at}
               focus={t.focus}
@@ -1291,14 +1306,14 @@ export default function Workspace({
                 key={starts}
                 whose={whose}
                 short={short}
-                stopped={stopped}
+                reach={reach}
                 shown={terminalShows}
                 full={onlyTerminal}
                 run={run}
                 asking={asking}
                 toSession={toSession}
                 onSession={onSession}
-                running={<Running whose={whose} />}
+                running={<Running whose={whose} held={held} />}
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {
                   onOnlyTerminal(false);

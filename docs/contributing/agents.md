@@ -155,8 +155,10 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 **Whom it asks** (`asks`: the account, since when, and on what, meaning `message` or a `mention` with its repository
 and `issue/12`) is on the row while it's between turns or asleep and its rest said it can't go on without that answer
 (`send`'s or `comment`'s `asks: true`). With `with_me`, a row asking the reader also carries `asked`, its newest message
-to them (one more index seek, for those rows only), so a list shows what it asked. A list says "Waiting for you" only
-with something to answer: that message, or the comment it asked in. The Account tells it with `account/run`, again only
+to them (one more index seek, for those rows only), so a list shows what it asked. An answer
+written under it on the row carries that message's id, so the person's Inbox reads that one and leaves a newer one
+unread (githost/githost#730). A list says "Waiting for you" only with something to answer: that message, or the
+comment it asked in. The Account tells it with `account/run`, again only
 when the answer changes, so a turn's end that says the same costs nothing. It's withheld with `stop`, since why it
 waits is its own words. The lists put those asking the reader first within the page they already read (Agents) or
 among the agents shown (Home), with no index and no order of their own, so a reader it's withheld from sees nothing move.

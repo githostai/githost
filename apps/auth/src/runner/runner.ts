@@ -283,8 +283,10 @@ type RunnerPlacement = {
 /** A runner with its load, as pick weighs it. */
 interface RunnerLoad {
   readonly runner: RunnerVal;
-  /** The owner's agents with a live session on it. */
+  /** The owner's agents running, starting or waking on it, which take its places. Those asleep take none. */
   readonly live: number;
+  /** All of its owner's agents there, asleep ones included. */
+  readonly placed: number;
 }
 
 /** GET /runners. */
@@ -307,8 +309,10 @@ interface RunnerCodespace {
   readonly displayName: string;
   /** How many agents it takes at once, as githost-runner there last said. */
   readonly capacity: number;
-  /** The person's agents with a live session there. */
+  /** The person's agents running, starting or waking there, which take its places. */
   readonly live: number;
+  /** All of their agents there, asleep ones included. */
+  readonly placed: number;
   /** Whether its person said agents may work there, and githost-runner stands by. */
   readonly standingBy: boolean;
   readonly state: Codespace.Val["state"];
@@ -440,7 +444,7 @@ type RunnerPick =
        */
       readonly others?: readonly RunnerOther[];
       readonly capacity: number;
-      /** The owner's agents with a live session on it. */
+      /** The owner's agents running, starting or waking on it (RunnerLoad). */
       readonly live: number;
       readonly seenAt: number | null;
       readonly online: boolean;
@@ -560,7 +564,7 @@ function pickedOf(
 
 /**
  * The runner a start that names none goes to: an online one with room, the one
- * with the most room, then the most recently seen; else the most recently seen, online or not, full
+ * with the most room, then the fewest agents asleep there, then the most recently seen; else the most recently seen, online or not, full
  * or not, because its queue holds the start until it has a place. Ties go to the lower id. Only an
  * owner with no runner gets none.
  */
@@ -573,6 +577,8 @@ function chooseRunner(loads: readonly RunnerLoad[], now: number): RunnerPick {
   const best = [...loads].sort((x, y) => {
     if (roomy(x) !== roomy(y)) return roomy(x) ? -1 : 1;
     if (roomy(x) && room(x) !== room(y)) return room(y) - room(x);
+    // Those asleep there will want its room when they wake.
+    if (roomy(x) && x.placed !== y.placed) return x.placed - y.placed;
     if (seen(x) !== seen(y)) return seen(y) - seen(x);
     return x.runner.id < y.runner.id ? -1 : 1;
   })[0];

@@ -676,6 +676,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.postMachine(access, request);
       case "POST /codespaces/start-secrets":
         return await CodespaceDomain.postStartSecrets(access, request);
+      case "POST /codespaces/agent-secrets":
+        return await CodespaceDomain.postAgentSecrets(access, request);
       case "POST /codespaces/org-secrets":
         return await CodespaceDomain.postOrgSecrets(access, request);
       case "GET /codespaces/held/:id":
@@ -727,6 +729,9 @@ class AccountDomain extends DurableObject<Env> {
             Date.now(),
           ),
         );
+      case "DELETE /proposals/:id":
+        ProposalOps.giveUp(access, params["id"] ?? "", Date.now());
+        return AccountOps.json({});
       case "PUT /proposals/:id/plan":
         return AccountOps.json(
           ProposalOps.press(
@@ -861,7 +866,7 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /session/limited":
         return await SessionDomain.postLimited(access, request);
       case "GET /session/start-of":
-        return SessionDomain.getStartOf(access);
+        return SessionDomain.getStartOf(access, request);
       case "POST /session/moved":
         return await SessionDomain.postMoved(access, request);
       case "POST /session/disk":

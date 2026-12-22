@@ -24,6 +24,38 @@ pub struct Swept {
     pub how: &'static str,
 }
 
+/// An app that stopped with the agent that had it running.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Stopped {
+    pub port: u16,
+    /// The program, as a person would name it.
+    pub program: String,
+    /// Its agent's Claude Code died, where otherwise it went to sleep.
+    #[serde(default)]
+    pub crashed: bool,
+}
+
+/// What a session has listening now, as it will have stopped: those a person is shown (ports.rs), which are the
+/// ones with a name. None on Windows, where nobody is shown any.
+pub fn apps_of(nonce: &str, folder: &Path, crashed: bool) -> Vec<Stopped> {
+    #[cfg(unix)]
+    return crate::ports::of_session(nonce, folder)
+        .into_iter()
+        .filter_map(|l| {
+            Some(Stopped {
+                port: l.port,
+                program: l.program?,
+                crashed,
+            })
+        })
+        .collect();
+    #[cfg(not(unix))]
+    {
+        let _ = (nonce, folder, crashed);
+        Vec::new()
+    }
+}
+
 struct Proc {
     pid: i32,
     cwd: Option<String>,
