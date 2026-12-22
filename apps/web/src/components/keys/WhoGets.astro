@@ -1,0 +1,48 @@
+---
+/**
+ * Who gets a key as it's saved: its owner's agents, and for an organization's also repositories, where every
+ * agent that may write has it while it works there. None chosen is allowed, and says what it means.
+ *
+ * @example <WhoGets agents={agents} repositories={null} chosen={{ agents: [], repositories: [] }} owner="your" />
+ */
+import KeyWhy from "./KeyWhy.astro";
+
+interface Pick { readonly id: number; readonly name: string }
+interface Props {
+  /** The agents it can be given to, by name. */
+  agents: readonly Pick[];
+  /** An organization's repositories; null for a person's key. */
+  repositories: readonly Pick[] | null;
+  chosen: { readonly agents: readonly number[]; readonly repositories: readonly number[] };
+  /** "your", or "harbor's". */
+  whose: string;
+  /** Why it wasn't given, naming who couldn't be given it. */
+  why?: string | undefined;
+}
+const { agents, repositories, chosen, whose, why } = Astro.props;
+const picked = new Set(chosen.agents);
+const pickedRepos = new Set(chosen.repositories);
+---
+<fieldset class="key-choice" aria-describedby={why === undefined ? undefined : "key-gets-why"}>
+  <legend>Which agents get it?</legend>
+  <KeyWhy id="key-gets-why" why={why} />
+  {agents.length === 0 ? <p class="hint">{whose === "your" ? "You have" : `${whose.replace(/'s$/, "")} has`} no agents yet. Save it now, and give it to one later.</p> : (
+    <ul class="wg-picks" aria-label="Agents" tabindex={agents.length > 6 ? 0 : undefined}>
+      {agents.map((a) => <li><label><input type="checkbox" name="agent" value={a.id} checked={picked.has(a.id)} /> <span class="mono">{a.name}</span></label></li>)}
+    </ul>
+  )}
+  <p class="hint">They have it in whatever repository they work. With none chosen, nobody has it{repositories === null ? "." : ", unless you choose a repository below."}</p>
+</fieldset>
+{repositories !== null && repositories.length > 0 && (
+  <fieldset class="key-choice">
+    <legend>Any agent working in a repository?</legend>
+    <ul class="wg-picks" aria-label="Repositories" tabindex={repositories.length > 6 ? 0 : undefined}>
+      {repositories.map((r) => <li><label><input type="checkbox" name="repo" value={r.id} checked={pickedRepos.has(r.id)} /> <span class="mono">{r.name}</span></label></li>)}
+    </ul>
+    <p class="hint">Every agent that can write there has it while it works there, those added later included.</p>
+  </fieldset>
+)}
+<style>
+  .wg-picks { list-style: none; margin: 0; padding: var(--space-inline) var(--space-parts); max-height: 14rem; overflow-y: auto; border: 1px solid var(--border-default); border-radius: var(--radius-control); display: grid; gap: var(--space-pair); }
+  .wg-picks label { display: flex; gap: var(--space-inline); align-items: center; overflow-wrap: anywhere; font-weight: var(--fw-normal); min-height: 1.5rem; }
+</style>

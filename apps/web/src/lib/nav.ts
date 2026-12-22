@@ -540,6 +540,13 @@ export function userSettingsNav(
       enabled: true,
     },
     {
+      key: "keys",
+      label: "Keys",
+      icon: "key",
+      href: settingsPath("keys"),
+      enabled: viewer.human !== false,
+    },
+    {
       key: "codespaces",
       label: "Codespaces",
       icon: "lock",
@@ -708,6 +715,7 @@ export type OrgSettingsKey =
   | "repositories"
   | "hooks"
   | "blocked_users"
+  | "keys"
   | "secrets-actions"
   | "secrets-codespaces"
   | "codespaces"
@@ -802,6 +810,14 @@ export function orgSettingsNav(
       href: runnersPath(org),
       enabled: true,
       group: "Actions",
+    },
+    {
+      key: "keys",
+      label: "Keys",
+      icon: "key",
+      href: at("/keys"),
+      enabled: true,
+      group: "Secrets and variables",
     },
     {
       key: "secrets-actions",

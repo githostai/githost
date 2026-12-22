@@ -1,0 +1,103 @@
+---
+/**
+ * Who has a person's or an organization's key: each agent, with when and where it last used it, and where it
+ * uses another key of the same name instead; each repository, with how many agents have it there; or that
+ * nobody does. "Take away…" asks in place (`taking`), and the default slot is the form that gives it.
+ *
+ * @example <KeyHolders here={here} name={key.name} held={key} taken={null} taking={undefined} giving={false} />
+ */
+import { type AccountKey, type KeyHolder, type KeyRepository, ended, whoHas } from "../../lib/keys-held";
+import { accountPath, dateValue, longDate, repoPath } from "../../lib/format";
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
+import Icon from "../Icon.astro";
+import IdentityMark from "../IdentityMark.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  here: string;
+  held: Pick<AccountKey, "name" | "agents" | "repositories" | "taken">;
+  /** The agent or repository "Take away…" was pressed for. */
+  taking: { readonly agent: number } | { readonly repository: number } | undefined;
+  /** The form that gives it is open (the slot). */
+  giving: boolean;
+}
+const { here, held, taking, giving } = Astro.props;
+const now = Date.now();
+const has = whoHas(held, now);
+const shown = (h: KeyHolder) => h.login ?? "an agent that's gone";
+const from = (x: KeyHolder | KeyRepository) => `Given by ${x.fromViewer ? "you" : (x.from ?? "someone who's gone")}`;
+const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !held.agents.some((h) => h.agentId === held.taken?.agent?.id) ? held.taken : null;
+---
+<section class="set-sec" aria-labelledby="who-h" id="who">
+  <h2 id="who-h">Who has it</h2>
+  <div class="set-sheet">
+    {has.nobody && <p class="kh-nobody"><Icon name="alert" /> <b>Nobody has it.</b> {taken !== null ? <>{taken.byViewer ? "You" : (taken.by ?? "Someone who's gone")} took it from {taken.agent?.login ?? "an agent that's gone"} <Time at={taken.at} />.</> : held.repositories.length > 0 && held.agents.length === 0 ? "No agent can write in the repository it was given to." : held.agents.length === 0 ? "Give it to an agent to put it to use." : ""}</p>}
+    {(held.agents.length > 0 || held.repositories.length > 0) && (
+      <ul class="set-rows" aria-labelledby="who-h">
+        {held.agents.map((h) => {
+          const asks = taking !== undefined && "agent" in taking && taking.agent === h.agentId;
+          return (
+            <li>
+              <div class="set-row">
+                <div class="set-who kh-who">
+                  <IdentityMark name={h.login ?? "?"} kind={h.login === undefined ? "unknown" : "Bot"} size={32} />
+                  <div class="set-row-main">
+                    <p class="set-row-h">{h.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(h.login, "Bot")}>{h.login}</a>}</p>
+                    {ended(h, now)
+                      ? <p class="set-row-d key-fact"><b>Ended <time datetime={dateValue(h.until ?? now)}>{longDate(h.until ?? now)}</time>,</b> so it can't use it.</p>
+                      : h.stopped && <p class="set-row-d key-fact">It's stopped, so it can't use it until it's started again.</p>}
+                    <p class="set-row-d key-fact">{h.lastUsed === null
+                      ? (h.fromNextStart && !ended(h, now) ? "It can use it from its next start." : "Hasn't used it.")
+                      : <>Used it <Time at={h.lastUsed.at} />{h.lastUsed.repository !== null && <>, in <a href={repoPath(h.lastUsed.repository)}>{h.lastUsed.repository}</a></>}.</>}</p>
+                    {h.instead.map((k) => <p class="set-row-d key-fact">{k.level === "repository" ? <>In {k.of} it uses <a href={k.href}>that repository's {held.name}</a>, not this one.</> : <>It uses <a href={k.href}>{k.of}'s {held.name}</a>, not this one.</>}</p>)}
+                    <p class="set-row-d">{from(h)}{h.until !== null && !ended(h, now) && <> · Until <time datetime={dateValue(h.until)}>{longDate(h.until)}</time></>}</p>
+                  </div>
+                </div>
+                {!asks && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(h.agentId)}#take`} aria-label={`Take away from ${shown(h)}`}>Take away…</Button></div>}
+              </div>
+              {asks && (
+                <Confirm id="take" title={`Take ${held.name} from ${shown(h)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
+                  Its next use of this key fails.{h.instead.map((k) => ` It keeps ${k.of}'s ${held.name}.`)}{has.repositories.length > 0 && ` It still has this one while it works in ${new Intl.ListFormat("en", { type: "disjunction" }).format(has.repositories.map((r) => r.name))}, if it can write there.`} You can give it back later.
+                  <Fragment slot="fields"><input type="hidden" name="agent" value={String(h.agentId)} /><input type="hidden" name="was" value={held.name} /></Fragment>
+                </Confirm>
+              )}
+            </li>
+          );
+        })}
+        {held.repositories.map((r) => {
+          const asks = taking !== undefined && "repository" in taking && taking.repository === r.repoId;
+          return (
+            <li>
+              <div class="set-row">
+                <div class="set-who kh-who">
+                  <span class="set-icon" aria-hidden="true"><Icon name="repo" /></span>
+                  <div class="set-row-main">
+                    <p class="set-row-h">Any agent working in <a class="set-name" href={repoPath(r.name)}>{r.name}</a></p>
+                    <p class="set-row-d key-fact">{r.agents === 0 ? "No agent can write there now, so nobody has it there." : r.agents === 1 ? "1 agent can write there now, and has it while it works there." : `${String(r.agents)} agents can write there now, and have it while they work there.`}</p>
+                    <p class="set-row-d">{from(r)}</p>
+                  </div>
+                </div>
+                {!asks && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&repo=${String(r.repoId)}#take`} aria-label={`Take away from agents in ${r.name}`}>Take away…</Button></div>}
+              </div>
+              {asks && (
+                <Confirm id="take" title={`Take ${held.name} from agents in ${r.name}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
+                  Their next use of it there fails, but for any agent that has it by name above.
+                  <Fragment slot="fields"><input type="hidden" name="repo" value={String(r.repoId)} /><input type="hidden" name="was" value={held.name} /></Fragment>
+                </Confirm>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    )}
+    {giving ? <slot /> : <div class="set-foot key-foot"><Button size="sm" variant={has.nobody ? "primary" : undefined} href={`${here}?give=1#give`}>{held.agents.length + held.repositories.length > 0 ? "Give it to another" : "Give it to an agent"}</Button></div>}
+  </div>
+  <p class="key-meta">Agents can use keys only while they run on githost, not in a codespace or on somebody's computer.</p>
+</section>
+<style>
+  .kh-who { align-items: flex-start; }
+  .kh-nobody { margin: 0; padding: var(--pad-sheet); font-size: var(--text-sm); }
+  .kh-nobody + .set-rows { border-top: 1px solid var(--border-muted); }
+  .kh-nobody :global(.octicon) { color: var(--fg-attention); vertical-align: -0.125em; } /* spacing: scales with its text */
+</style>
