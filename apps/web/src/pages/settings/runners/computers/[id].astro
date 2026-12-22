@@ -190,6 +190,8 @@ const title = `Keep transcripts from ${m.name} on githost?`;
   .tr-earlier label { font-weight: var(--fw-medium); }
   .tr-earlier-d { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+  /* A computer's name may be longer than a phone is wide. */
+  .tr-choose > :global(.btn) { max-width: 100%; padding-block: var(--space-pair); white-space: normal; overflow-wrap: anywhere; }
   /* The answer in force, beside the other: neither leans, but the person can see which they gave. */
   .tr-choose [aria-pressed="true"] { border-color: var(--fg-default); font-weight: var(--fw-semibold); }
   .tr-form + .tr-after { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }

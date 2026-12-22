@@ -279,8 +279,12 @@ export default async function walk(w: Walk): Promise<void> {
         const cut = await page.evaluate<string[]>(
           `[...document.querySelectorAll("main .confirm *")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches("input, select")).map((e) => e.className)`,
         );
-        if (wide > 0 || cut.length > 0)
-          check(`${n} fits ${String(width)}`, false, { wide, cut });
+        // The card clips what runs over its edge, so a button that does is looked for by where it ends.
+        const over = await page.evaluate<number>(
+          `[...document.querySelectorAll("main .confirm-acts .btn")].filter((b) => b.getBoundingClientRect().right > b.closest(".confirm").getBoundingClientRect().right).length`,
+        );
+        if (wide > 0 || cut.length > 0 || over > 0)
+          check(`${n} fits ${String(width)}`, false, { wide, cut, over });
         await shot(`${n}-${String(width)}-${colorScheme}`);
       }
     await page.emulateMedia({ colorScheme: "light" });

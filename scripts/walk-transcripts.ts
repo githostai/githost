@@ -348,6 +348,14 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("link", { name: "Remove computer…" }).click();
   await page.getByRole("heading", { name: `Remove ${COMPUTER}?` }).waitFor();
   await four("computer-remove");
+  await page.setViewportSize({ width: 390, height: 900 });
+  check(
+    "at 390 a long name wraps inside its button, and its button inside the card",
+    await page.evaluate<boolean>(
+      `[...document.querySelectorAll(".confirm-acts .btn, .tr-choose .btn")].every((b) => { const box = b.closest(".confirm, .tr-choose").getBoundingClientRect(); return b.getBoundingClientRect().right <= box.right && b.scrollWidth <= b.clientWidth; })`,
+    ),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("link", { name: "Cancel" }).click();
   check(
     "Cancel leaves the computer on the list",
