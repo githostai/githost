@@ -9960,6 +9960,23 @@ void describe("server rendering", () => {
       // Those signing out everywhere stopped come back, but none starts.
       assert.match(list, /They come back asleep, with agents let in/);
       assert.match(list, />\s*Put them back\s*</);
+      assert.match(list, /aria-label="Put atlas back"/);
+      const put = await fetch(at + "/codespaces", {
+        method: "POST",
+        headers: { cookie: `githost_session=${SESSION}`, origin: at },
+        redirect: "manual",
+        body: new URLSearchParams([
+          ["action", "put-back"],
+          ["name", "atlas-8888888888888888"],
+          ["name", "tern-10101010101010101010101010101010"],
+        ]),
+      });
+      assert.match(
+        decodeURIComponent(
+          (put.headers.get("location") ?? "").replaceAll("+", " "),
+        ),
+        /done=2 codespaces are back, asleep\. They can start once this month's limit lifts\./,
+      );
       const terminals = await (await ask("/codespaces/terminals")).text();
       assert.match(rowOf(terminals, "wren"), /data-standing="asleep"/);
       assert.match(terminals, /1 codespace is waiting for you to sign in/);
@@ -10511,7 +10528,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       page,
-      /Never pushed: acceptance\/harbor: 2 commits and 1 changed file\./,
+      /In acceptance\/harbor, 2 commits and 1 changed file were never pushed\./,
     );
     assert.match(page, /githost couldn't look in it/);
     assert.match(page, /githost is about to look in it\./);
@@ -10521,6 +10538,17 @@ void describe("server rendering", () => {
     assert.equal(
       [...page.matchAll(/aria-label="Delete ada\/[\w-]+'s folder/g)].length,
       3,
+    );
+    // Each opens in the workspace, but the one that still has a session there.
+    assert.deepEqual(
+      [...page.matchAll(/aria-label="Open (ada\/[\w-]+)'s folder/g)].map(
+        (m) => m[1],
+      ),
+      ["ada/old-scribe", "ada/indexer", "ada/fixer"],
+    );
+    assert.match(
+      page,
+      /href="\/codespaces\/harbor-2{16}\?agent=ada\/old-scribe"/,
     );
     const ask = await get(`${at}?folder=ada/indexer`);
     assert.match(ask, /Delete indexer's folder\?/);
@@ -10615,17 +10643,19 @@ void describe("server rendering", () => {
       /href="\/codespaces\/harbor-2{16}\?agent=acceptance\/scout"/,
     );
     assert.match(left.html, /Started in harbor again, it goes on from there/);
-    // Retired, it can't be started again, and the page says only what's true of it.
-    const retired = await read(`${C}?agent=ada/old-scribe`);
+    // Retired, the folder it left opens in the workspace, by its login, with what's only there and where it can go.
+    const retired = await read(`${C}?agent=Ada/old-scribe`);
+    assert.match(retired.html, /<title>old-scribe's folder in harbor\b/);
+    assert.match(retired.html, /"as":\[0,"ada\/old-scribe"\]/);
+    assert.match(retired.html, /"ended":\[0,"retired"\]/);
     assert.match(
       retired.html,
-      /It's retired\. Its folder is still there\. Never pushed: acceptance\/harbor: 2 commits and 1 changed file\. 4 files found that aren't saved anywhere else/,
+      /In acceptance\/harbor, 2 commits and 1 changed file were never pushed\./,
     );
     assert.match(
       retired.html,
-      /href="\/codespaces\/harbor-2{16}\/settings#folder-ada\/old-scribe"/,
+      /\/codespaces\/harbor-2{16}\/settings#folder-ada\/old-scribe"/,
     );
-    assert.doesNotMatch(retired.html, /it goes on from there/);
     const nobody = await read(`${C}?agent=acceptance/tide`);
     assert.match(nobody.html, /No agent is called acceptance\/tide now/);
     assert.doesNotMatch(nobody.html, /its folder is still there/);

@@ -329,6 +329,17 @@ void describe("issue comments", () => {
     );
   });
 
+  void it("names the session it was written in only where it was given one, and an issue's the same (githost#127)", () => {
+    assert.equal(
+      commentShape(s, { ...comment, session: "s-1" }).session,
+      "s-1",
+    );
+    assert.equal(issueShape(s, { ...issue, session: "s-1" }).session, "s-1");
+    // Absent, never null: a null would say there's one its reader isn't shown.
+    assert.equal("session" in commentShape(s, comment), false);
+    assert.equal("session" in issueShape(s, issue), false);
+  });
+
   void it("shapes the fixture comment, an agent's, with its owner", () => {
     const j = commentShape(s, comment);
     assert.equal(j.id, 1);
