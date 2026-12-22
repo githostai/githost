@@ -31,8 +31,10 @@ import Follow from "../../../../../components/Follow.astro";
 import PullHeader from "../../../../../components/collab/PullHeader.astro";
 import ReviewForm from "../../../../../components/collab/ReviewForm.astro";
 import ReviewThread from "../../../../../components/collab/ReviewThread.astro";
-import { menuQuery, menusOf, withParam } from "../../../../../lib/paging";
+import { menuFilter, menuQuery, menusOf, withParam } from "../../../../../lib/paging";
 import Sidebar from "../../../../../components/collab/Sidebar.astro";
+import TeamAsked from "../../../../../components/collab/TeamAsked.astro";
+import MenuFilter from "../../../../../components/MenuFilter.astro";
 import SideLock from "../../../../../components/collab/SideLock.astro";
 import Locked from "../../../../../components/collab/Locked.astro";
 import SideSubscribe from "../../../../../components/collab/SideSubscribe.astro";
@@ -49,7 +51,8 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as OverlapsClient from "@githost/repo/overlaps-client";
 import * as PullsClient from "@githost/repo/pulls-client";
-import { assignable } from "../../../../../lib/repo/assignable";
+import { ASSIGNABLE_LISTED, assignable } from "../../../../../lib/repo/assignable";
+import { askedTeamIds, teamNames } from "../../../../../lib/repo/asked-teams";
 import { bodies, labelOf, lineCommentOf, milestoneOf, onRepo, overlapIds, overlapOf, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
@@ -75,7 +78,7 @@ const readAt = Date.now();
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
-const place = { repoId: found.repoId, full: name };
+const place = { repoId: found.repoId, ownerId: found.view.repo.ownerId, full: name };
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -162,7 +165,7 @@ const data = await load(Astro, async () => {
     const sessions = whole.sessions ?? [];
     const lineComments = page.threads.items.flatMap((t) => t.comments);
     const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
-    const [who, html, readable, sources, owners, deletable] = await Promise.all([
+    const [who, html, readable, sources, owners, deletable, teams] = await Promise.all([
       nameAll(s, [
         ...pullIds(page.pull),
         ...timelineIds(page.timeline),
@@ -180,6 +183,8 @@ const data = await load(Astro, async () => {
       sourcesNow(s, page.timeline, found.repoId),
       headOwners(s, page.pull),
       deletableIn(s, found.repoId, name, [page.pull.issue.body, ...comments.map((c) => c.body)], me !== null),
+      // The teams asked to review it, by name, for whoever may know them (1, only where one was asked).
+      teamNames(s, { id: found.view.repo.ownerId, login: name.split("/")[0] ?? "" }, askedTeamIds(page.pull, page.timeline)),
     ]);
     return {
       page,
@@ -196,6 +201,7 @@ const data = await load(Astro, async () => {
       sources,
       owners,
       deletable,
+      teams,
       labels: byLabel?.labels ?? page.labels,
       milestones: (menuQ.milestones === menuQ.labels ? byLabel : byOther)?.milestones ?? page.milestones,
       html: {
@@ -211,7 +217,7 @@ if (data instanceof Response) return data;
 if (typeof data === "string") return Astro.redirect(data, 301);
 const { page, who } = data;
 const pull = withMergeBox(
-  { ...withHeadOwner(pullOf(page.pull, who), page.pull, data.owners), ...(data.html.body === undefined ? {} : { body_html: data.html.body }), viewer: pullViewerOf(page.viewer, page.pull), provenance: provenanceOf(data.sessions, data.sessionsTotal, who), merge_queue_entry: pullQueueEntry(data.whole, who) },
+  { ...withHeadOwner(pullOf(page.pull, who, null, data.teams), page.pull, data.owners), ...(data.html.body === undefined ? {} : { body_html: data.html.body }), viewer: pullViewerOf(page.viewer, page.pull), provenance: provenanceOf(data.sessions, data.sessionsTotal, who), merge_queue_entry: pullQueueEntry(data.whole, who) },
   data.box,
   who,
   { required: data.queue.required, queued: data.queue.queued, mayMerge: repo.permissions?.push === true, me: me?.name },
@@ -237,7 +243,7 @@ const reviewComments = {
   ),
 };
 const pending = page.pending === null ? null : pendingOf(page.pending, who, Date.now());
-const win = windowOf(page.timeline, who, { origin: Astro.url.origin, here: place, readable: data.readable, sources: data.sources }, data.html.comments, page.viewer, (id) => {
+const win = windowOf(page.timeline, who, { origin: Astro.url.origin, here: place, readable: data.readable, sources: data.sources, teams: data.teams }, data.html.comments, page.viewer, (id) => {
   const r = byId.get(id);
   return r === undefined ? undefined : asEntry(r);
 });
@@ -253,9 +259,13 @@ const heldEntries = windowEntries(win);
 const comments = heldEntries.filter(isCommented);
 const eventOf = (e: (typeof heldEntries)[number]): e is IssueEvent => !isCommented(e) && !isReviewed(e);
 const can = abilities(me, repo, pull);
-// Who can be assigned (1, lib/repo/assignable.ts), only for someone who may assign: the menu's
-// first 100 by login, or those starting with what was typed in its filter.
-const assignees = can.can_label.ok ? await load(Astro, () => assignable(s, me !== null, repo.full_name ?? name, menuQ.assignees)) : { items: [], more: false };
+// Review requests (GitHub's requested_reviewers): the author, or whoever may triage, asks, withdraws
+// and asks again, from the sidebar, while it's open.
+const mayRequest = (can.can_label.ok || me?.name === pull.user.login) && pull.state === "open" && !pull.merged;
+// Who can be assigned and who can be asked to review (1 for both, lib/repo/assignable.ts), only for someone who
+// may do either: each menu's first 100 by login, or those starting with what was typed in its filter.
+const reviewersQ = menuFilter(Astro.url, "reviewers");
+const assignees = can.can_label.ok || mayRequest ? await load(Astro, () => assignable(s, me !== null, repo.full_name ?? name, menuQ.assignees, mayRequest ? reviewersQ : undefined)) : { items: [], reviewers: [], teams: [], more: false };
 if (assignees instanceof Response) return assignees;
 const people = menuList<User>(assignees.items, assignees.items.length + (assignees.more ? 1 : 0));
 // A comment's ⋯ menu (Edit, Delete): its author's, or anyone's who may triage, as on the issue page.
@@ -407,9 +417,7 @@ const isMe = (login: string | undefined) => me !== null && login?.toLowerCase() 
 const mayAllow = forkBranch && !pull.maintainer_can_modify && isMe(pull.user.login);
 const mayDisallow = isMe(pull.user.login) || isMe(pull.head.owner) || mayPush;
 const requested = pull.requested_reviewers.filter((u) => !latest.has(u.login));
-// Review requests (GitHub's requested_reviewers): the author, or whoever may triage, asks, withdraws
-// and asks again, from the sidebar, while it's open. Anyone it can go to: the people and agents who could be
-// assigned, and whoever is asked now; never the author.
+// Anyone it can go to: the people and agents with a role here, and whoever is asked now; never the author.
 const asked = new Set(pull.requested_reviewers.map((u) => u.login));
 // The agents assigned it or asked to review it that have said nothing here since: the page says whether each has
 // read it (Assigned).
@@ -417,8 +425,10 @@ const saidHere = [...comments.flatMap((c) => (c.created_at === null ? [] : [{ lo
 const handed = pull.state === "open" && !pull.merged && me !== null ? { events: heldEntries.filter(eventOf), said: saidHere } : null;
 const unread = { assigned: handed === null ? [] : assignedAgents({ assignees: pull.assignees, ...handed }), review: handed === null ? [] : assignedAgents({ assignees: pull.requested_reviewers, review: true, ...handed }) };
 const reviewLineOf = (login: string) => unread.review.filter((x) => x.login === login);
-const mayRequest = (can.can_label.ok || me?.name === pull.user.login) && pull.state === "open" && !pull.merged;
-const reviewerChoices = [...new Map([...people.items, ...pull.requested_reviewers].filter((u) => u.login !== pull.user.login).map((u) => [u.login, u])).values()];
+const reviewerChoices = [...new Map([...assignees.reviewers, ...pull.requested_reviewers].filter((u) => u.login !== pull.user.login).map((u) => [u.login, u])).values()];
+// The organization's teams that can open it, and whichever was asked; past the field's filter, only by a name that has it.
+const askedTeams = new Set(pull.requested_teams.map((t) => t.id));
+const teamChoices = [...new Map([...assignees.teams.filter((t) => t.named?.name.toLowerCase().includes(reviewersQ.toLowerCase()) === true), ...pull.requested_teams].map((t) => [t.id, t])).values()];
 // Reviewers who only commented (no verdict that still counts), listed once each, as GitHub does.
 const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENTED" && r.user.login !== pull.user.login && !latest.has(r.user.login)).map((r) => [r.user.login, r.user])).values()].filter((u) => !requested.some((q) => q.login === u.login));
 ---
@@ -501,7 +511,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         )}
         <section class="side-sec" aria-labelledby="side-reviewers" data-live-part="reviewers">
           <h2 id="side-reviewers" class="side-h">Reviewers</h2>
-          {latest.size === 0 && requested.length === 0 && commenters.length === 0 ? <p class="muted small">No reviews</p> : (
+          {latest.size === 0 && requested.length === 0 && commenters.length === 0 && pull.requested_teams.length === 0 ? <p class="muted small">No reviews</p> : (
             <ul class="side-list">
               {[...latest.values()].map((r) => (
                 <li class="side-pair"><Who name={r.user.login} kind={kindOf(r.user)} showKind />
@@ -522,16 +532,27 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                   {reviewLineOf(u.login).length > 0 || u.waits !== undefined ? <Assigned agent={u.login} at={reviewLineOf(u.login)[0]?.event?.at} repo={name} number={pull.number} pull review cant={u.waits?.why} /> : null}
                 </li>
               ))}
+              {pull.requested_teams.map((t) => (
+                <li class="side-pair"><TeamAsked team={t} />
+                  <span class="rv-state">
+                    <StateLabel state="pending" label="review requested" size="sm" />
+                    {mayRequest && <form method="post" class="rv-act"><input type="hidden" name="action" value="withdraw_team" /><input type="hidden" name="team" value={t.id} /><button type="submit" class="rv-btn" title={`Withdraw the request from ${t.named?.name ?? "the team"}`} aria-label={`Withdraw the request from ${t.named?.name ?? "the team"}`}><Icon name="x" /></button></form>}
+                  </span>
+                </li>
+              ))}
             </ul>
           )}
-          {mayRequest && reviewerChoices.length > 0 && (
-            <details class="side-edit" data-live-key="request" open={Astro.url.searchParams.get("ask") === "1" ? true : undefined}>
+          {mayRequest && (reviewerChoices.length > 0 || teamChoices.length > 0 || reviewersQ !== "") && (
+            <details class="side-edit" data-live-key="request" open={Astro.url.searchParams.get("ask") === "1" || reviewersQ !== "" ? true : undefined}>
               <summary>Request<span class="sr-only"> reviews</span></summary>
+              {(reviewersQ !== "" || assignees.more || assignees.reviewers.length >= ASSIGNABLE_LISTED) && <MenuFilter name="reviewers_q" value={reviewersQ} label="Filter people" shown={assignees.reviewers.length} total={{ n: assignees.reviewers.length, exact: !assignees.more && assignees.reviewers.length < ASSIGNABLE_LISTED }} noun={["person", "people"]} hash="side-reviewers" />}
               <form method="post" class="stack-sm">
                 <input type="hidden" name="action" value="reviewers" />
                 {pull.requested_reviewers.map((u) => <input type="hidden" name="requested" value={u.login} />)}
+                {pull.requested_teams.map((t) => <input type="hidden" name="requested_team" value={t.id} />)}
                 <fieldset><legend class="sr-only">Request reviews from</legend>
                   {reviewerChoices.map((u) => <label class="choice"><input type="checkbox" name="reviewer" value={u.login} checked={asked.has(u.login)} /><Who name={u.login} kind={kindOf(u)} link={false} showKind /></label>)}
+                  {teamChoices.map((t) => <label class="choice"><input type="checkbox" name="team" value={t.id} checked={askedTeams.has(t.id)} /><TeamAsked team={t} link={false} /></label>)}
                 </fieldset>
                 <button type="submit" class="btn btn-sm">Apply reviewers</button>
               </form>

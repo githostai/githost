@@ -6,6 +6,7 @@
 // costs one more again: signin's row that refuses it any way to sign in.
 import { Conflict, type Reads } from "@githost/directory/d1";
 import { createAccount, TooManyMade } from "@githost/directory/accounts";
+import { accountByLogin } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import { HttpError } from "@githost/lib/http-error";
 import type { Env } from "../cloudflare.ts";
@@ -28,6 +29,9 @@ const STAND_IN_BIO = "A stand-in this site's administrators act as.";
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
+
+const taken = (message: string): HttpError =>
+  new HttpError({ status: 422, type: "already_exists", message });
 
 function parseBody(body: unknown): Service.AccountCreateBody {
   if (!AccountOps.isRecord(body)) throw invalid("The body must be an object");
@@ -134,6 +138,8 @@ async function postAccounts(
   if (body.type === "User" || body.ownerless === true)
     await requireSiteAdmin(env, rid, creator);
   let id: number;
+  // Claimed by an earlier try of theirs, which may have stopped before there was an account (githost#858).
+  let before = false;
   try {
     // A person's organizations count against them while they last (docs/using/limits.md): each is
     // a payer of its own, with its own plan.
@@ -162,11 +168,17 @@ async function postAccounts(
           "need, or ask a site administrator to raise the limit for you",
       });
     if (!(error instanceof Conflict)) throw error;
-    throw new HttpError({
-      status: 422,
-      type: "already_exists",
-      message: "Login is taken",
-    });
+    const holder = await accountByLogin(directory, body.login);
+    if (
+      body.type !== "Organization" ||
+      body.ownerless === true ||
+      holder?.type !== "Organization" ||
+      holder.creatorId !== creator ||
+      holder.login.toLowerCase() !== body.login.toLowerCase()
+    )
+      throw taken("Login is taken");
+    id = holder.id;
+    before = true;
   }
   // Before there's an account to sign in to, so none is ever added.
   if (body.standIn === true)
@@ -201,7 +213,11 @@ async function postAccounts(
           madeBy: creator,
           standIn: body.standIn,
         },
-  );
+  ).catch((error: unknown) => {
+    // Made already: by this claim's other try, at the same moment, or by one before that finished.
+    if (!AccountOps.isConstructed(error)) throw error;
+    if (before) throw taken("You already made an organization with this login");
+  });
   const answer: Service.AccountCreated = { accountId: id, login: body.login };
   return AccountOps.json(answer, 201);
 }

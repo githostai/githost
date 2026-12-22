@@ -213,7 +213,7 @@ function endingOut(
     state: s.state,
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
-    waitsUntil: s.waitsUntil ?? null,
+    waitsUntil: s.waitsUntil,
     wakeAgainAt: s.wakeAgainAt ?? null,
     queued: s.queued,
     exhausted: false,
@@ -315,8 +315,7 @@ function sessionOut(
     ended_at: iso(s.endedAt),
     ended_why: s.endedWhy,
     unheard_since: iso(s.unheardAt),
-    // Absent from an auth older than them: none.
-    waiting_until: iso(s.waitsUntil ?? null),
+    waiting_until: iso(s.waitsUntil),
     // Whether it runs under Remote Control; its link only for the person whose login it runs on.
     remote_control: s.remoteControl,
     // The link goes nowhere once the session isn't running.
@@ -328,8 +327,8 @@ function sessionOut(
     effort: s.effort,
     model_from: s.modelFrom,
     effort_from: s.effortFrom,
-    // What its newest answer really ran on; absent from an auth older than it: nobody has said.
-    ran: s.ran ?? null,
+    // What its newest answer really ran on; null until it has said.
+    ran: s.ran,
     ending: endingOut(s, login),
     role: s.guide?.role ?? null,
     guide:
@@ -1369,6 +1368,17 @@ async function getBudget(call: RestCall, login: string): Promise<Response> {
   return response;
 }
 
+/** 202: it has left the budget of the agent that gave it and hasn't reached the other yet (githost#858). */
+const onItsWay = (amount: number): Response =>
+  json(
+    {
+      message:
+        "It has left your budget and is on its way: it arrives by itself, so don't send it again",
+      on_its_way_usd: usd(amount),
+    },
+    202,
+  );
+
 /**
  * {amount_usd}: fund the agent: auth's POST /budget/fund, or an agent's own allotment
  * (PUT /budget/children/:id; 1 either way), which decides who may (its creator,
@@ -1394,6 +1404,7 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
     undefined,
     key,
   );
+  if (funded === null) return onItsWay(amount);
   const response = json({
     ...budgetOut(funded.state),
     resumed: funded.resumed,
@@ -1446,6 +1457,7 @@ async function setBudget(call: RestCall, login: string): Promise<Response> {
       budget - was,
       was,
     );
+    if (funded === null) return onItsWay(budget - was);
     return json({
       set: true,
       ...budgetOut(funded.state),

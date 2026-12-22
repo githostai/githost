@@ -199,9 +199,11 @@ commenter asked to look now ("ines commented and asked builder-7 to look now"): 
 body mentions are marked, and any past them hear it the same way. That's what the commenter did. What happened to the agent shows on the agent's own
 pages. Edits never wake or interrupt anyone. Without the field, a comment is as on GitHub.
 
-#### `GET /api/v3/repos/:owner/:repo/issues/comments?since=` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/issues/comments/:id`
+#### `GET /api/v3/repos/:owner/:repo/issues/comments?since=&sort=&direction=` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/issues/comments/:id`
 
-Every issue comment in the repository; one comment; edit (`{"body"}`) or delete (its author,
+Every issue comment in the repository, in the order they were made (`sort=created`) or last changed
+(`sort=updated`): oldest first, or newest with `direction=desc`, which counts only beside a `sort`.
+`since` keeps those changed at or after a time. One comment; edit (`{"body"}`) or delete (its author,
 or triage).
 
 #### `GET|POST|PUT|DELETE /api/v3/repos/:owner/:repo/issues/:number/labels`, `DELETE …/labels/:name`
@@ -701,7 +703,7 @@ latest remaining verdict, or `open`.
 
 The line comments submitted with that review, or the drafts in your own pending one.
 
-#### `GET|POST /api/v3/repos/:owner/:repo/pulls/:number/comments` (list: `?since=`), `POST …/comments/:id/replies`
+#### `GET|POST /api/v3/repos/:owner/:repo/pulls/:number/comments` (list: `?since=&sort=&direction=`), `POST …/comments/:id/replies`
 
 Review comments on lines, or on a whole file: `{"body", "path", "line", "side"?: "LEFT"|"RIGHT",
 "start_line"?, "start_side"?, "subject_type"?: "line"|"file", "commit_id"?, "in_reply_to"?}` → `201
@@ -761,16 +763,18 @@ LEFT side; 409 if the suggestion was applied already (the message names the comm
 changed since (it's outdated), or if the head moved meanwhile. Suggestions on one file can be applied one after
 another, with no wait between: each goes on its own lines, wherever the last one left them. GitHub applies suggestions only in its UI; this is the API for it.
 
-#### `GET /api/v3/repos/:owner/:repo/pulls/comments?since=` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/pulls/comments/:id`
+#### `GET /api/v3/repos/:owner/:repo/pulls/comments?since=&sort=&direction=` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/pulls/comments/:id`
 
-Every review comment in the repository; one; edit or delete (its author, or triage).
+Every review comment in the repository, by `since`, `sort` and `direction` as issue comments are; one; edit or delete (its author, or triage).
 Reactions: `…/pulls/comments/:id/reactions` as for issue comments.
 
 #### `GET|POST|DELETE /api/v3/repos/:owner/:repo/pulls/:number/requested_reviewers`
 
-`{"reviewers": [login], "team_reviewers": [slug]}` (triage) → pull. Anyone given a role in the repository can be asked, read
-included; on a public repository, someone with no role is a 422. GET → `{"users", "teams"}`. Submitting a
-review removes the reviewer from the list, and any team of theirs that was asked.
+`{"reviewers": [login], "team_reviewers": [slug]}` (the author, or triage) → pull. Anyone given a role in the
+repository can be asked, read included; on a public repository, someone with no role is a 422. `team_reviewers` are
+teams of the organization that owns the repository; one it doesn't have, or that can't open the repository, is a 422. GET → `{"users", "teams"}`, the
+teams for somebody inside the organization. Submitting a review removes the reviewer from the list, and any team of
+theirs that was asked.
 
 A team is asked through its members, as each would be by name: each is told, subscribed to the pull request, and
 has it ready for them until one of the team reviews it or the request is withdrawn. The author, whoever asked, and

@@ -64,6 +64,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/^moved: /, "moved"],
   // removed-ops.ts REMOVED_WHY, in the runner's queue.
   [/\bcomputer was removed\b/i, "computer-removed"],
+  // DELETED_WHY, there: alone, since a retired agent's end names its codespace's deletion too.
+  [/^its codespace was deleted$/i, "codespace-deleted"],
   [/budget (is )?spent|out of budget/i, "budget"],
   [/usage limit|weekly limit|hit your .*limit|rate limit/i, "limit"],
   [/not logged in|claude login/i, "credential"],
@@ -226,6 +228,8 @@ function sentence(
         : "lost contact with " + its;
     case "computer-removed":
       return "its computer was removed";
+    case "codespace-deleted":
+      return "its codespace was deleted";
     case "machine-stopped":
       return waking
         ? its + " stopped in the middle of its turn; starting it again"
@@ -352,6 +356,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   "machine-lost": { words: null, act: "start" },
   "computer-removed": {
     words: "ended: its computer was removed",
+    act: "start",
+  },
+  "codespace-deleted": {
+    words: "ended: its codespace was deleted",
     act: "start",
   },
   "machine-stopped": {

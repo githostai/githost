@@ -4,6 +4,7 @@
 import * as ChainSince from "@githost/lib/chain-since";
 import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
+import * as RunnerQueueParse from "@githost/repo/runner-queue-parse";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import {
   env,
@@ -693,6 +694,38 @@ describe("an agent's goal", () => {
       });
     });
 
+    it("as long as its words may be, the runner's queue takes the job", async () => {
+      /** The job as repo's queue reads it, which refuses one it can't take. */
+      const taken = () =>
+        inAgent((c) => {
+          const s = SessionSql.selectLive(c.sql, AGENT);
+          if (s === undefined) throw new Error("no session");
+          const job = SessionSql.selectPrepare(c.sql, s)?.job;
+          if (job === undefined) throw new Error("no job");
+          return RunnerQueueParse.parseEnqueue(
+            JSON.parse(job) as Parameters<
+              typeof RunnerQueueParse.parseEnqueue
+            >[0],
+          ).spec;
+        });
+      const most = "w".repeat(10_000);
+      await set({ ...WORDS, body: most });
+      await begin();
+      expect(await taken()).toMatchObject({ message: most });
+      await ended();
+      const said = "s".repeat(10_000);
+      const both = said + AFTER + most;
+      await begin({ message: said });
+      expect(await taken()).toMatchObject({ message: both });
+      // Started on another machine, it's told as much of the conversation it left.
+      await ended(", runner = 'gone'");
+      await inAgent((c) => {
+        c.sql.exec("UPDATE Goal SET setAt = 1");
+      });
+      await begin({ resume: true });
+      expect(await taken()).toMatchObject({ stopped_on: { message: both } });
+    });
+
     it("with no brief, nothing is added", async () => {
       await set({ ...WORDS, body: "" });
       expect(await begin()).toMatchObject({ message: null, job: undefined });
@@ -981,10 +1014,19 @@ describe("an agent's goal", () => {
     expect((await call("person", "GET", "/goal")).body).toMatchObject({
       rest: { ...resting, what: other },
     });
+    // A key it asked for, by its ask, as repo's waiting facts name it (githost#757).
+    const key = [
+      { on: "key", account: LEAD, repoId: null, thing: "key/a5.3", asks: true },
+    ];
+    expect((await rest({ as: "waiting", on: ["key"], what: key })).status).toBe(
+      204,
+    );
+    expect(await lastRest()).toMatchObject({ on: ["key"], what: key });
     for (const bad of [
       [{ on: "mention" }],
       [{ ...what[0], account: -1 }],
       [{ ...what[0], thing: "issue/12 <b>" }],
+      [{ ...what[0], thing: "issue/1.2" }],
       "hazel",
     ])
       expect((await rest({ ...resting, what: bad })).status).toBe(422);

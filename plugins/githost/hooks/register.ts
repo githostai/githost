@@ -2766,6 +2766,18 @@ export const DEAF_LINE =
 export const CUT_OFF_LINE =
   DEAF_LINE +
   " It may reconnect by itself. To try now, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
+/**
+ * The same where githost answers and refuses the token in Claude Code's own settings, as once somebody has ended it
+ * or taken the agent over: no waiting helps, and nor does looking at the network (githost#835).
+ */
+export const REFUSED_LINE =
+  "githost refused this session's token, so it can't deliver messages here. The token may have been ended or have expired, or somebody took this agent over. To go on, give Claude Code's githost server a token that works, then type /mcp, choose githost, then Reconnect.";
+/** The model's, with REFUSED_LINE. */
+export const REFUSED_TEXT =
+  "githost: messages can't reach this session, whatever you've been sent: githost refused the token Claude Code connects with. It may have been ended or have expired, or somebody took this agent over. If somebody here asks, they need to give Claude Code's githost server a token that works, then type /mcp, choose githost, then Reconnect.";
+/** Claude Code's answer to a call where githost refused the token in its settings. */
+const tokenRefused = (err: unknown): boolean =>
+  /rejected the Authorization header in its config/i.test(String(err));
 /** Claude Code's answer to a call on a server it isn't connected to (or, rarely, one without the tool). */
 const notConnected = (err: unknown): boolean =>
   /no (connected MCP )?tool "[^"]*" on a server named/i.test(String(err));
@@ -2962,7 +2974,9 @@ export class Courier {
     } catch (err) {
       // githost isn't reachable, or the session hasn't connected it yet: back
       // off, doubling to a minute, and try again.
-      const cutOff = notConnected(err instanceof Unread ? err.cause : err);
+      const cause = err instanceof Unread ? err.cause : err;
+      const cutOff = notConnected(cause);
+      const refused = tokenRefused(cause);
       this.failures++;
       this.skip = Math.min(
         cutOff ? CUT_OFF_BACKOFF_TICKS : MAX_BACKOFF_TICKS,
@@ -2971,10 +2985,12 @@ export class Courier {
       if (this.failures === 3)
         this.warn(
           "unreachable",
-          "githost can't be reached, so messages and goals for this session wait until it can" +
-            (err instanceof Unread || cutOff
-              ? ""
-              : `; tried again at most a minute apart (${String(err)})`),
+          refused
+            ? "githost refused this session's token, so messages and goals can't come here until Claude Code has one that works"
+            : "githost can't be reached, so messages and goals for this session wait until it can" +
+                (err instanceof Unread || cutOff
+                  ? ""
+                  : `; tried again at most a minute apart (${String(err)})`),
         );
       this.failingSince ??= this.now();
       if (
@@ -2988,14 +3004,18 @@ export class Courier {
         this.onCutOff?.(this.now());
       }
       // Said again where the reason changes: only one of them is the person's to put right.
-      const line = cutOff ? CUT_OFF_LINE : DEAF_LINE;
+      const [line, text] = refused
+        ? [REFUSED_LINE, REFUSED_TEXT]
+        : cutOff
+          ? [CUT_OFF_LINE, CUT_OFF_TEXT]
+          : [DEAF_LINE, DEAF_TEXT];
       if (
         this.deaf !== line &&
         this.failures >= 3 &&
         this.now() - this.failingSince >= DEAF_MS
       ) {
         this.deaf = line;
-        this.hearing = cutOff ? CUT_OFF_TEXT : DEAF_TEXT;
+        this.hearing = text;
         this.onDeaf?.(line);
       }
     } finally {
@@ -3973,11 +3993,20 @@ export function deskPort(
   };
 }
 
-/** How usage is reported: githost's `report_usage`, over the session's own connection. */
+/**
+ * How usage is reported: githost's `report_usage`, over the session's own connection. `onEnded` hears
+ * when githost says the session reported for has ended.
+ */
 export const reporter =
-  ($: Host) =>
-  async (session: string, turns: Turn[]): Promise<Budget | null | undefined> =>
-    parseBudget(await callWithin($, ANSWER_MS, USAGE, { session, turns }));
+  ($: Host, onEnded?: () => void) =>
+  async (
+    session: string,
+    turns: Turn[],
+  ): Promise<Budget | null | undefined> => {
+    const answer = await callWithin($, ANSWER_MS, USAGE, { session, turns });
+    if (isObj(answer) && answer.ended === true) onEnded?.();
+    return parseBudget(answer);
+  };
 
 /** The log's line for turns dropped uncounted, as githost will never take them. */
 const droppedLine = (session: string, turns: readonly Turn[], why: string) =>
@@ -8081,12 +8110,16 @@ let returning = false;
  * hours later, and what held the agent gone by then.
  */
 let askedOnLeaving = false;
+/** When its person last typed in this window. */
+let typedAt: number | undefined;
 
 /**
  * At a turn's end in a window the agent was moved from: its run begins here again where nothing else
  * holds it (githost#725), as a program's session, which nobody types in, would otherwise stay left for
  * good. Another window still heard, or a runner's session, keeps it left (#315), and it asks again at
- * the next turn's end: one call a turn, only here. githost out of reach, a githost without the call, or
+ * the next turn's end: one call a turn, only here. Ended by somebody on githost, it stays left unless its
+ * person has typed here since, which this says: the window hears of the end only once that turn has begun
+ * (githost#818). githost out of reach, a githost without the call, or
  * a stop: it stays left, quietly, and asks again.
  */
 async function returnIfFree($: Host): Promise<void> {
@@ -8094,12 +8127,12 @@ async function returnIfFree($: Host): Promise<void> {
   if (start === undefined || courier?.moved !== true || returning) return;
   returning = true;
   try {
-    const answer = await callWithin(
-      $,
-      ANSWER_MS,
-      BACK,
-      await beginArgs($, start.nativeId),
-    );
+    const answer = await callWithin($, ANSWER_MS, BACK, {
+      ...(await beginArgs($, start.nativeId)),
+      ...(typedAt === undefined
+        ? {}
+        : { typed_ago: Math.max(0, Math.round(Date.now() - typedAt)) }),
+    });
     if (!isObj(answer) || open !== start) return;
     if (answer.back !== true) {
       const by = str(answer, "ended_by");
@@ -8372,8 +8405,23 @@ export function register(on: On): void {
         (await $.env.get("GITHOST_AGENT")) ?? "",
       );
       const who = (): string | undefined => shipping?.who ?? runnerWho;
+      // A turn's first report says the session was ended, long before that turn's end would
+      // (githost#818). Only this window's own run, at the generation it was sent at, and only while a turn
+      // runs: a window that's closing would begin its session again with its last report.
+      const report: Report = async (session, turns) => {
+        const live = c.live;
+        return await reporter($, () => {
+          if (
+            turning &&
+            session === ran &&
+            live !== undefined &&
+            c.live === live
+          )
+            c.leave();
+        })(session, turns);
+      };
       const p = new Purse(
-        settler($),
+        settler($, report),
         () => spentIn(ran, c),
         (text) => void submitOwn($, text).catch(() => undefined),
         () => Date.now(),
@@ -8524,6 +8572,7 @@ export function register(on: On): void {
       typeof e.text === "string"
     )
       now?.notified(e.text);
+    if (isObj(e) && typedHere(e)) typedAt = Date.now();
     await follow($).catch(() => undefined);
     // Its person typed in a window the agent had left: it comes back here first, before anything
     // of the prompt is taken or written.
@@ -8664,6 +8713,7 @@ export function register(on: On): void {
     // Its run never became known: what it used is counted on the agent's live one (spentIn), or kept
     // for the next session to send, and not lost.
     ran ??= null;
+    turning = false;
     const clear = isObj(e) && e.reason === "clear";
     clearedAt = clear ? Date.now() : undefined;
     // Marked ended, so the next session here sends its last piece and closes it (catchUp). Only /clear

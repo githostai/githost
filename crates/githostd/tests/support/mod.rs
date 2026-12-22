@@ -61,6 +61,8 @@ pub struct State {
     pub transcripts: BTreeMap<String, Vec<u8>>,
     /// How many of the next pieces of a transcript arrive changed: refused, and none of them kept.
     pub change_pieces: usize,
+    /// githost can't take what a session said or spent: a 503 for each, as while it's deployed.
+    pub cant_take: bool,
     pub finals: Vec<String>,
     pub minted: usize,
     /// Jobs handed out, by id.
@@ -736,6 +738,10 @@ fn handle(
                 drop(g);
                 return json(rq, 200, given);
             }
+            if g.cant_take && s.contains("/transcript") {
+                drop(g);
+                return json(rq, 503, serde_json::json!({"message": "Try again"}));
+            }
             if let Some(sid) = s.strip_suffix("/transcript") {
                 if g.finals.iter().any(|f| f == sid) {
                     drop(g);
@@ -887,10 +893,13 @@ fn handle(
         }
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
         let (m, cv) = &**st;
-        m.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .calls
-            .push((method, path.clone(), v));
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+        if g.cant_take {
+            drop(g);
+            return json(rq, 503, serde_json::json!({"message": "Try again"}));
+        }
+        g.calls.push((method, path.clone(), v));
+        drop(g);
         cv.notify_all();
         return json(rq, 200, serde_json::json!({"recorded": 1}));
     }

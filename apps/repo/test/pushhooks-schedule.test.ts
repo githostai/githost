@@ -427,6 +427,8 @@ function standingWorld(access0: Repo.ContextAccess, standing: Standing) {
               version: 1,
               ended: false,
               teams: [],
+              shutOut: false,
+              org: false,
               stopped: standing.stopped,
             };
             return answer;

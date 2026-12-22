@@ -152,6 +152,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "stopped-above": "with everyone it works with",
   "started-above": "with everyone it works with",
   "team-deleted": "as its team was deleted",
+  "account-removed": "as that account was removed",
   "writers-said-no":
     "as its organization stopped people bringing their own agents",
   retired: "as the agent was retired",
@@ -988,7 +989,7 @@ export function rowOf(
   const { entry: e } = l;
   const named = (id: number | string): string =>
     l.names.find((n) => n.id === Number(id))?.name ??
-    `account ${String(id)}${l.deleted?.includes(Number(id)) === true ? SINCE_DELETED : ""}`;
+    `account ${String(id)}${l.deleted.includes(Number(id)) ? SINCE_DELETED : ""}`;
   const team = (id: number | string): string =>
     `team ${l.teams.find((n) => n.id === Number(id))?.name ?? String(id)}`;
   const why = e.from?.why ?? null;

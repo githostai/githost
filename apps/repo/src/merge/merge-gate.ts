@@ -424,12 +424,7 @@ function evaluate(input: GateInput): Merge.Gate {
   }
 
   // Strict: the head must contain the base's tip (its merge would be a fast-forward).
-  const behind =
-    input.tip !== null &&
-    methods !== null &&
-    methods.merge.state !== "fast-forward" &&
-    methods.merge.state !== "up-to-date";
-  if (checks?.strict === true && behind)
+  if (checks?.strict === true && isBehind({ tip: input.tip, methods }))
     add({
       rule: "strict",
       reason: "behind",
@@ -512,4 +507,14 @@ function evaluate(input: GateInput): Merge.Gate {
 }
 
 export type { Verdict, GateInput, GateVerdicts };
-export { evaluate };
+/** Whether the base has commits the head lacks: false while either is unknown. */
+function isBehind(g: Pick<Merge.Gate, "tip" | "methods">): boolean {
+  return (
+    g.tip !== null &&
+    g.methods !== null &&
+    g.methods.merge.state !== "fast-forward" &&
+    g.methods.merge.state !== "up-to-date"
+  );
+}
+
+export { evaluate, isBehind };

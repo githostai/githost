@@ -21,8 +21,10 @@ import migration0021 from "../../migrations/pulls/0021-comment-acts.sql";
 import migration0022 from "../../migrations/pulls/0022-maintainer-can-modify.sql";
 import migration0023 from "../../migrations/pulls/0023-applied-as.sql";
 import migration0024 from "../../migrations/pulls/0024-lines-follow.sql";
+import migration0025 from "../../migrations/pulls/0025-comments-changed.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
+import * as CommentOrder from "../issues/comment-order.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as IssuesListSql from "../issues/issues-list-sql.ts";
@@ -48,6 +50,12 @@ const pullsMigrations: readonly Migration[] = [
   },
   { aspect: "pulls", version: 23, name: "applied-as", sql: migration0023 },
   { aspect: "pulls", version: 24, name: "lines-follow", sql: migration0024 },
+  {
+    aspect: "pulls",
+    version: 25,
+    name: "comments-changed",
+    sql: migration0025,
+  },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -1355,8 +1363,9 @@ function selectOpenRequestsOf(
 }
 
 /**
- * The review requests on `authorId`'s open pull requests, at most `limit`, by number: what a retired
- * agent asked of others, which nobody is asking any more (agent-work's handBack).
+ * The review requests `authorId` made on its own open pull requests, at most `limit`, by number: what a retired
+ * agent asked of others, which nobody is asking any more (agent-work's handBack). One somebody else made there is
+ * still theirs.
  */
 function selectOpenRequestsOn(
   sql: SqlStorage,
@@ -1365,9 +1374,10 @@ function selectOpenRequestsOn(
 ): { readonly number: number; readonly reviewerId: number }[] {
   return sql
     .exec<{ number: number; reviewerId: number }>(
-      "SELECT r.number, r.reviewer_id AS reviewerId FROM pull_reviewers r JOIN issues i ON i.number = r.number " +
-        "WHERE r.kind = 'account' AND i.author_id = ? AND i.state = 'open' " +
+      "SELECT r.number, r.reviewer_id AS reviewerId FROM pull_reviewers r JOIN issues i ON i.number = r.number JOIN acts a ON a.id = r.act " +
+        "WHERE r.kind = 'account' AND i.author_id = ? AND i.state = 'open' AND a.account_id = ? " +
         "ORDER BY r.number, r.reviewer_id LIMIT ?",
+      authorId,
       authorId,
       limit,
     )
@@ -2129,12 +2139,13 @@ function selectKeptReviewComment(
   return row === undefined ? undefined : fromCommentRow(sql, repoId, row);
 }
 
-/** One page of a pull's live review comments, oldest first, after comment `after`. */
+/** One page of a pull's live review comments, in `order`, after the comment at `after`. */
 function selectReviewComments(
   sql: SqlStorage,
   repoId: number,
   number: number,
-  after: number,
+  order: CommentOrder.CommentOrder,
+  after: CommentOrder.CommentPlace | null,
   limit: number,
   skip = 0,
   /** Only those changed at or after it. */
@@ -2143,46 +2154,57 @@ function selectReviewComments(
   return selectCommentPage(
     sql,
     repoId,
-    "number = ? AND COALESCE(updated_at, created_at) >= ?",
-    [number, since],
+    "number = ?",
+    [number],
+    order,
     after,
     limit,
     skip,
+    since,
   );
 }
 
 /**
- * One page of live review comments by `where` (a pull, its review, or the whole repository), oldest
- * first, after comment `after`.
+ * One page of live review comments by `where` (a pull, its review, or the whole repository), in
+ * `order`, after the comment at `after`.
  */
 function selectCommentPage(
   sql: SqlStorage,
   repoId: number,
   where: string,
   bindings: readonly number[],
-  after: number,
+  order: CommentOrder.CommentOrder,
+  after: CommentOrder.CommentPlace | null,
   limit: number,
-  skip = 0,
+  skip: number,
+  /** Only those changed at or after it. */
+  since: number,
 ): Repo.Page<Pulls.ReviewCommentVal> {
+  const asked = CommentOrder.commentPage(order, after, since);
   const rows = sql
     .exec<ReviewCommentRow>(
       "SELECT " +
         COMMENT_COLUMNS +
         " FROM review_comments WHERE " +
         where +
-        " AND deleted_at IS NULL AND comment_id > ? ORDER BY comment_id LIMIT ? OFFSET ?",
+        " AND deleted_at IS NULL AND " +
+        asked.where +
+        " ORDER BY " +
+        asked.order +
+        " LIMIT ? OFFSET ?",
       ...bindings,
-      after,
+      ...asked.args,
       limit + 1,
       skip,
     )
     .toArray();
   const page = rows.slice(0, limit);
+  const last = page.at(-1);
   return {
     items: page.map((row) => fromCommentRow(sql, repoId, row)),
     next:
-      rows.length > limit
-        ? String(page[page.length - 1]?.commentId ?? 0)
+      rows.length > limit && last !== undefined
+        ? CommentOrder.cursorAfter(order, last)
         : null,
   };
 }
@@ -2202,17 +2224,20 @@ function selectReviewCommentsOf(
     repoId,
     "review_id = ? AND number = ?",
     [reviewId, number],
-    after,
+    CommentOrder.OLDEST_FIRST,
+    after === 0 ? null : { at: 0, commentId: after },
     limit,
     skip,
+    0,
   );
 }
 
-/** One page of the repository's live review comments, every pull's, oldest first. */
+/** One page of the repository's live review comments, every pull's, in `order`. */
 function selectRepoReviewComments(
   sql: SqlStorage,
   repoId: number,
-  after: number,
+  order: CommentOrder.CommentOrder,
+  after: CommentOrder.CommentPlace | null,
   limit: number,
   skip = 0,
   /** Only those changed at or after it. */
@@ -2221,11 +2246,13 @@ function selectRepoReviewComments(
   return selectCommentPage(
     sql,
     repoId,
-    "COALESCE(updated_at, created_at) >= ?",
-    [since],
+    "TRUE",
+    [],
+    order,
     after,
     limit,
     skip,
+    since,
   );
 }
 

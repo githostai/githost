@@ -69,7 +69,11 @@ function selectWalk(
     .toArray()[0];
 }
 
-/** Start a walk from the first agent, in place of any that runs and what it was to come back to. */
+/**
+ * Start a walk from the first agent, in place of any that runs. A restore keeps the agents the delete was
+ * to come back to: one whose answer was lost may be revoked all the same. Any other walk goes through every
+ * agent itself, so it starts with none.
+ */
 function putWalk(
   sql: SqlStorage,
   accountId: number,
@@ -83,7 +87,7 @@ function putWalk(
     kind,
     at,
   );
-  sql.exec("DELETE FROM OrgDeletionMissed");
+  if (kind !== "restore") sql.exec("DELETE FROM OrgDeletionMissed");
 }
 
 /** Move the walk begun at `at` past `after`; nothing when a newer one replaced it. */
@@ -158,6 +162,15 @@ function insertRevoked(sql: SqlStorage, agentId: number): void {
   );
 }
 
+/** Whether the delete heard that it revoked `agentId`. */
+function isRevoked(sql: SqlStorage, agentId: number): boolean {
+  return (
+    sql
+      .exec("SELECT agentId FROM OrgDeletionRevoked WHERE agentId = ?", agentId)
+      .toArray().length > 0
+  );
+}
+
 /** The agents the delete revoked after `after`, in id order, at most `limit`. */
 function revokedAfter(
   sql: SqlStorage,
@@ -193,6 +206,7 @@ export {
   nextMissed,
   finishWalk,
   insertRevoked,
+  isRevoked,
   revokedAfter,
   deleteRevoked,
 };

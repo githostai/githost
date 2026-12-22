@@ -82,6 +82,7 @@ async function signedIn(as: "person" | "stranger" | "admin"): Promise<string> {
     await serviceSeal("auth", "sign-in", { for: id }),
     "POST",
     "/sessions/oidc",
+    {},
   );
   expect(opened.status).toBe(201);
   return await sealFor(id, text(opened.body, "session"));
@@ -95,6 +96,7 @@ async function fullTokenSeal(): Promise<string> {
     await serviceSeal("auth", "sign-in", { for: person }),
     "POST",
     "/sessions/oidc",
+    {},
   );
   const made = await call(
     person,
@@ -515,6 +517,28 @@ describe("its agents", () => {
     });
     await steps(1);
     expect(await missed()).toEqual({ missed: [], walking: false });
+  });
+
+  it("are given back by a restore where the delete never heard that it revoked them, and only those it did (githost#858)", async () => {
+    const owner = await signedIn("person");
+    const unheard = await agent(owner, "unheard");
+    const before = await agent(owner, "before");
+    const heard = await agent(owner, "heard");
+    expect((await call(before.id, owner, "POST", "/revoke")).status).toBe(200);
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    await drain(org);
+    // As if two hadn't answered, and the walk were still to come back to them.
+    await runInDurableObject(stubOfId(org), (_instance, state) => {
+      const { sql } = state.storage;
+      DeletionSql.deleteRevoked(sql, unheard.id);
+      DeletionSql.putWalk(sql, org, "stop", Date.now());
+      for (const { id } of [unheard, before]) DeletionSql.putMissed(sql, id, 0);
+    });
+    expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(200);
+    await drain(org);
+    expect((await standing(heard.id)).revoked).toBe(false);
+    expect((await standing(unheard.id)).revoked).toBe(false);
+    expect((await standing(before.id)).revoked).toBe(true);
   });
 
   it("includes one whose making began before the delete and finished after its walk had ended", async () => {

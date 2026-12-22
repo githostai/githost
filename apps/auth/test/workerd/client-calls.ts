@@ -91,6 +91,14 @@ const CALLS = {
     const ref = refOf(f);
     return AccountClient.updateProfile(access, ref, f.body);
   },
+  "PUT /zone": (
+    f: Fixture<{ readonly zone: string }, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AccountClient.setZone(access, ref, f.body.zone);
+  },
   "DELETE /": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -1042,7 +1050,7 @@ const CALLS = {
     sent: Sent[],
   ) => MachineClient.beginOnMachine(account(f, sent), refOf(f), f.body),
   "POST /session/machine/back": (
-    f: Fixture<Machine.BeginBody, unknown>,
+    f: Fixture<Machine.BackBody, unknown>,
     sent: Sent[],
   ) => MachineClient.backOnMachine(account(f, sent), refOf(f), f.body),
   "POST /session/machine/end": (
@@ -1150,7 +1158,7 @@ const CALLS = {
     sent: Sent[],
   ) => DeletionClient.agentDeleted(account(f, sent), refOf(f), f.body),
   "DELETE /org-deleted": (f: AnyFixture, sent: Sent[]) =>
-    DeletionClient.agentRestored(account(f, sent), refOf(f)),
+    DeletionClient.agentRestored(account(f, sent), refOf(f), { sure: true }),
   "PUT /stop/tree": (
     f: Fixture<{ readonly why: string | null }, unknown>,
     sent: Sent[],

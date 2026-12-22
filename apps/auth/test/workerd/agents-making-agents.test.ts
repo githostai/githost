@@ -1575,6 +1575,11 @@ describe("handing an agent on", () => {
             nativeId: "n-s1",
             workdir: "/work/middle",
             kept: null,
+            until: null,
+            remoteControlUrl: null,
+            remoteControlLink: null,
+            asking: null,
+            ran: null,
           },
         )
       ).status;

@@ -30,6 +30,7 @@ const start = {
     harness: "claude-code",
     place: null,
     retiredWork: null,
+    deletedWith: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -137,6 +138,7 @@ const sessionById = {
     harness: "claude-code",
     place: null,
     retiredWork: null,
+    deletedWith: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -226,6 +228,11 @@ const moved = {
     nativeId: "n1",
     workdir: "/work/scout",
     kept: null,
+    until: null,
+    remoteControlUrl: null,
+    remoteControlLink: null,
+    asking: null,
+    ran: null,
   },
   status: 204,
   answer: null,
@@ -712,8 +719,9 @@ const usage = {
       exhaustedAt: null,
     },
     lowered: null,
+    ended: false,
   },
-  match: ["budget", "lowered"],
+  match: ["budget", "lowered", "ended"],
 } satisfies Fixture<Session.UsageBody, Session.UsageRecorded>;
 
 const usageGoals = {
@@ -1101,6 +1109,7 @@ const above = {
   body: {
     budgetId: ACCOUNTS.agent + 1,
     left: 1_500_000,
+    at: 1_700_000_000_000,
   },
   status: 204,
   answer: null,

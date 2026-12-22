@@ -88,7 +88,7 @@ if (Astro.request.method === "POST") {
         const leaves = owner && !quits && !login.includes("/") && (await madeAgentsFor(services, await accountIdOf(services, login), o.login));
         await removeMember(services, o, login, keep);
         if (quits) return go(`You've left ${o.login}, and its teams.${keep ? " You keep the repositories you were given directly." : ""}`);
-        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `${keep ? "They keep the repositories they were given directly." : "They lost every role they had here."} Any agents of theirs lost theirs.${leaves ? ` ${o.login}'s agents that ${login} made will stop until an owner takes the agents over.` : ""}`}`, leaves ? { stopped: "1" } : {});
+        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `${keep ? `${login} keeps the repositories given to them directly. Any agents ${login} owns` : `${login}, and any agents ${login} owns,`} have lost every role they had here.${leaves ? ` ${o.login}'s agents that ${login} made will stop until an owner takes the agents over.` : ""}`}`, leaves ? { stopped: "1" } : {});
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;

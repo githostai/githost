@@ -51,6 +51,7 @@ async function readRepos(
           cursor: q.cursor,
           limit: q.limit,
           skip: skipOf(q),
+          ...DirectoryNarrow.reposParams(q),
         }),
     )
   ).json<Reads.ReposAnswer>();
@@ -159,7 +160,13 @@ async function readAssignable(
       access,
       "GET",
       "/reads/assignable" +
-        query({ owner: q.owner, name: q.name, q: q.q, limit: q.limit }),
+        query({
+          owner: q.owner,
+          name: q.name,
+          q: q.q,
+          ...(q.reviewersQ === undefined ? {} : { reviewers: q.reviewersQ }),
+          limit: q.limit,
+        }),
     )
   ).json<Reads.AssignableAnswer>();
 }
