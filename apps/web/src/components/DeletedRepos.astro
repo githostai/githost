@@ -73,7 +73,7 @@ const { owner, rows, here, confirming, going = null, titled = false } = Astro.pr
             )}
             {confirming?.id === r.id && confirming.action === "restore" && (
               <Confirm id="restore" title={`Restore ${owner}/${r.name}?`} action={here} value="restore" confirm={`Restore ${owner}/${r.name}`} cancel={here} neutral>
-                It comes back as it was when it was deleted: its branches, tags, pull requests, issues and runs, and who could reach it. The private forks that were deleted with it come back too.
+                It comes back as it was when it was deleted: its branches, tags, pull requests, issues and runs, and who could reach it. The private forks that were deleted with it come back too.{r.deletedBy === null && <> If it's a private fork that was deleted with the repository it was forked from, it comes back when that one is restored, and not before.</>}
                 <input slot="fields" type="hidden" name="id" value={String(r.id)} />
               </Confirm>
             )}
