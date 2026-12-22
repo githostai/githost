@@ -82,7 +82,7 @@ function parseModelTokens(value: unknown): Session.TurnTokens {
   };
 }
 
-/** Searches past this are no real call's. */
+/** The most searches one call is charged for: far past any real one. */
 const MAX_SEARCHES = 1000;
 
 /** One call's: a report kept from before the engine said how a call ran has none of the last three. */
@@ -95,9 +95,14 @@ function parseCallTokens(value: unknown): Session.CallTokens {
     return v;
   };
   const searches = part("searches") ?? 0;
-  if (!isCount(searches) || searches > MAX_SEARCHES)
+  if (!isCount(searches))
     throw invalid("usage.searches: how many web searches");
-  return { ...tokens, fast: flag("fast"), us: flag("us"), searches };
+  return {
+    ...tokens,
+    fast: flag("fast"),
+    us: flag("us"),
+    searches: Math.min(searches, MAX_SEARCHES),
+  };
 }
 
 function parseTurn(value: unknown): Session.Turn {

@@ -388,6 +388,8 @@ interface Message {
         readonly maxTokens: number;
         /** In fast mode, at its higher price. */
         readonly fast: boolean;
+        /** In the US alone, at its higher price. */
+        readonly us: boolean;
       }
     | undefined;
 }
@@ -431,6 +433,7 @@ async function messageOf(request: Request): Promise<Message | "too large"> {
             model,
             maxTokens,
             fast: Reflect.get(Object(json), "speed") === "fast",
+            us: Reflect.get(Object(json), "inference_geo") === "us",
           }
         : undefined,
   };
@@ -473,7 +476,7 @@ function counted(
   const { body, used, ended } = ClaudeUsage.reading(
     answer.body,
     type,
-    message.asks?.fast,
+    message.asks,
   );
   egress.afterwards(
     Promise.all([used, ended]).then(async ([read, whole]) => {
@@ -531,7 +534,7 @@ function owed(
     cacheRead: 0,
     cacheCreation1h: 0,
     fast: asks.fast,
-    us: false,
+    us: asks.us,
     searches: 0,
   };
 }

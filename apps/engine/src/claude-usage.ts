@@ -24,11 +24,14 @@ interface ClaudeUsed {
   readonly cacheCreation1h: number;
   /** Claude answered in fast mode (`usage.speed`), or was asked to and didn't say. */
   readonly fast: boolean;
-  /** It ran in the US alone (`usage.inference_geo`). */
+  /** It ran in the US alone (`usage.inference_geo`), or was asked to and didn't say. */
   readonly us: boolean;
   /** Web searches Claude made for it, each paid for by itself. One that failed isn't counted. */
   readonly searches: number;
 }
+
+/** What a call asks for that sets its price. */
+type Asked = Pick<ClaudeUsed, "fast" | "us">;
 
 /** A whole answer bigger than this isn't kept to be read: no answer of Claude's comes near it. */
 const MAX_WHOLE = 8 * 1024 * 1024;
@@ -129,13 +132,13 @@ function isStop(data: string): boolean {
 
 /**
  * The counts, once there's a model to price them by; undefined when the answer said nothing. Output is
- * at least what `written` characters of streamed text come to (0 for an answer that ended). Fast where it
- * says so, or was asked to be and doesn't say: Claude's docs don't show a stream saying it.
+ * at least what `written` characters of streamed text come to (0 for an answer that ended). How it ran is as
+ * it says, or as it was asked to where it doesn't: Claude's docs don't show a stream saying it.
  */
 function done(
   seen: Seen,
   written: number,
-  askedFast: boolean,
+  asked: Asked,
 ): ClaudeUsed | undefined {
   if (seen.model === undefined) return undefined;
   return {
@@ -148,8 +151,8 @@ function done(
       seen.cacheCreation1h ?? 0,
       seen.cacheCreation ?? 0,
     ),
-    fast: seen.fast ?? askedFast,
-    us: seen.us ?? false,
+    fast: seen.fast ?? asked.fast,
+    us: seen.us ?? asked.us,
     searches: seen.searches ?? 0,
   };
 }
@@ -158,13 +161,13 @@ function done(
  * `body` passed on as it comes, and what it says the call used: settled once it ends, or is cut off
  * (what was used up to then is still owed, its output reckoned from what it streamed), with undefined
  * when it said nothing. `ended` settles with it: whether the answer was read to its end (a stream's
- * message_stop, a whole message parsed), so its counts are Claude's own and not a reckoning. `askedFast`:
- * the call asked for fast mode.
+ * message_stop, a whole message parsed), so its counts are Claude's own and not a reckoning. `asked`: how
+ * the call asked to run.
  */
 function reading(
   body: ReadableStream<Uint8Array>,
   type: string,
-  askedFast = false,
+  asked: Asked = { fast: false, us: false },
 ): {
   readonly body: ReadableStream<Uint8Array>;
   readonly used: Promise<ClaudeUsed | undefined>;
@@ -212,7 +215,7 @@ function reading(
       } catch {
         // Not a message: nothing to count.
       }
-    settle(done(seen, stopped ? 0 : written, askedFast));
+    settle(done(seen, stopped ? 0 : written, asked));
     settleEnded(stopped);
   };
   const through = new TransformStream<Uint8Array, Uint8Array>({

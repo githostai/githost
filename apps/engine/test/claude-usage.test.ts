@@ -136,19 +136,20 @@ void describe("what a call to Claude used", () => {
     assert.deepEqual(await r.used, { ...USED, searches: 1 });
   });
 
-  void it("is fast where it was asked to be, unless the answer says it wasn't", async () => {
+  void it("ran as it was asked to, unless the answer says otherwise", async () => {
+    const ASKED = { fast: true, us: true };
     const silent = reading(
       body([START, DELTA, STOP]),
       "text/event-stream",
-      true,
+      ASKED,
     );
     await new Response(silent.body).text();
-    assert.deepEqual(await silent.used, { ...USED, fast: true });
+    assert.deepEqual(await silent.used, { ...USED, ...ASKED });
     const slow = sse("message_delta", {
       type: "message_delta",
-      usage: { output_tokens: 57, speed: "standard" },
+      usage: { output_tokens: 57, speed: "standard", inference_geo: "global" },
     });
-    const r = reading(body([START, slow, STOP]), "text/event-stream", true);
+    const r = reading(body([START, slow, STOP]), "text/event-stream", ASKED);
     await new Response(r.body).text();
     assert.deepEqual(await r.used, USED);
   });
