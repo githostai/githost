@@ -1587,8 +1587,8 @@ type SessionStateRow = {
   readonly toldComputer: string | null;
   /** Why a message would wait, as its Inbox was last told (githost#200): a cause, or null. */
   readonly toldWaits: string | null;
-  /** The `since` of the down Remote Control link its person was told of, until they hear it's over. */
-  readonly linkTold: number | null;
+  /** The down Remote Control link its person was told of (JSON), until they hear it's over. */
+  readonly linkTold: string | null;
 };
 
 /**

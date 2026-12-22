@@ -1696,16 +1696,16 @@ function setToldWaits(
     .toArray();
 }
 
-/** Note the down link its person is told of, by its `since`; null once they're told it's over. */
+/** Note the down link its person is told of; null once they're told it's over. */
 function setLinkTold(
   sql: SqlStorage,
   accountId: number,
-  since: number | null,
+  link: RemoteControlLink | null,
 ): void {
   sql
     .exec(
       "UPDATE SessionState SET linkTold = ? WHERE accountId = ? RETURNING accountId",
-      since,
+      link === null ? null : JSON.stringify(link),
       accountId,
     )
     .toArray();

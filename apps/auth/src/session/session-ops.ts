@@ -58,9 +58,10 @@ import * as GoalToldOps from "../goal/goal-told-ops.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
 import * as QueueSql from "@githost/lib/queue-sql";
-import type {
-  RemoteControlCause,
-  RemoteControlLink,
+import {
+  remoteControlLinkOf,
+  type RemoteControlCause,
+  type RemoteControlLink,
 } from "@githost/lib/remote-control";
 import * as Queue from "@githost/lib/queue";
 import * as ChainSince from "@githost/lib/chain-since";
@@ -636,8 +637,12 @@ function recompact(
   const stopped = stoppedOf(context, heldAt, open, marked);
   const said = stopped === null ? null : JSON.stringify(stopped);
   tellWaitsIfChanged(context, row, stopped, marked, always === true);
-  // Nothing holds a Remote Control link open now: the line that said it was down is over.
-  if (row.linkTold !== null && open?.state !== "running")
+  // No session for a Remote Control link to be of, or none wanted: the line that said it was down is
+  // over. Not at a sleep, or one that can't come up would be news again after each wake.
+  if (
+    row.linkTold !== null &&
+    (open === undefined || !SessionSql.selectRemoteControl(sql, accountId))
+  )
     lookAtLink(context, null, Date.now());
   const moved =
     before.state !== next.state ||
@@ -7741,24 +7746,93 @@ function noteLink(
   if (!link.live) lookAtLink(context, link.since, now + Session.LINK_TOLD_MS);
   else if (
     typeof SessionSql.selectState(context.sql, ref.accountId)?.linkTold ===
-    "number"
+    "string"
   )
     lookAtLink(context, null, now);
 }
 
-/** The causes a new session doesn't mend: Claude isn't signed in there, or not as someone it lets. */
-const LINK_SIGN_IN: ReadonlySet<RemoteControlCause> = new Set([
-  "signed-out",
-  "other-account",
-  "no-login",
-]);
+/**
+ * What a person can do about a down link, and why it's down where that's theirs to know. `renew`: a new
+ * session may well connect. `sign-in`: only signing in to Claude mends it. `look`: a new session would
+ * meet it again, so none is offered for the work it would end.
+ */
+const LINK_DOWN: Readonly<
+  Record<
+    RemoteControlCause,
+    {
+      readonly act: "renew" | "sign-in" | "look";
+      readonly why: string | null;
+    }
+  >
+> = {
+  disconnected: { act: "renew", why: null },
+  unreachable: { act: "renew", why: null },
+  "did-not-start": { act: "renew", why: null },
+  other: { act: "renew", why: null },
+  "signed-out": { act: "sign-in", why: "Claude Code there is signed out" },
+  "no-login": { act: "sign-in", why: "Claude Code there isn't signed in" },
+  "other-account": {
+    act: "sign-in",
+    why: "Claude Code there is signed in to a different Claude account",
+  },
+  refused: { act: "look", why: "Claude refused the connection" },
+  "asked-consent": {
+    act: "look",
+    why: "Claude Code there is asking whether to turn Remote Control on",
+  },
+  "refused-settings": {
+    act: "look",
+    why: "Claude Code there didn't take its settings",
+  },
+  "not-a-subscription": {
+    act: "look",
+    why: "Claude Code there isn't using a Claude subscription",
+  },
+  "org-policy": {
+    act: "look",
+    why: "the Claude organization it's signed in to doesn't allow it",
+  },
+  "base-url": {
+    act: "look",
+    why: "Claude Code there is set to call Claude at another address",
+  },
+  "nonessential-traffic": {
+    act: "look",
+    why: "Claude Code there has nonessential traffic turned off",
+  },
+};
+
+/** The line about a down link, and the page its act is on. */
+function linkDownLine(
+  context: Account.Context,
+  agent: Account.BotDef,
+  cause: RemoteControlCause,
+): Line {
+  const { act, why } = LINK_DOWN[cause];
+  const page = agentPage(agent.login);
+  return {
+    title:
+      agent.login +
+      "'s Remote Control link is down" +
+      (why === null
+        ? ": the Claude app can't reach it"
+        : ", so the Claude app can't reach it: " + why),
+    url:
+      act === "sign-in"
+        ? claudeSignInPage(context, agent)
+        : act === "renew"
+          ? page + "?tab=sessions&confirm=renew#renew"
+          : page + "?tab=sessions",
+  };
+}
 
 /**
  * The session/link message (githost#280): the agent's Remote Control link as it stands, told to the
  * person whose Claude login it runs on, who alone can use it (1 call). Still down as it was at `since`,
- * they hear so, with its one act, starting it again. One they were told of, and live now or its session
- * no longer running: the line is marked done. One line an agent, however often its link drops. The mark
- * is kept before the line is sent, so a link that comes back meanwhile is told as over. Never throws: a
+ * they hear so. One they were told of, and live now, or of an agent with no session open or no Remote
+ * Control any more: the line is marked done. One line an agent, however often its link drops or its
+ * session sleeps meanwhile, said again only when there's something else to do about it. The mark is
+ * kept before the line is sent, so a link that comes back meanwhile is told as over. Never throws: a
  * send that may pass later queues its own successor.
  */
 async function tellLink(
@@ -7771,66 +7845,70 @@ async function tellLink(
   const { sql, entity: agent } = context;
   if (agent.type !== "Bot") return;
   const { accountId } = agent;
-  const told = SessionSql.selectState(sql, accountId)?.linkTold ?? null;
+  const kept = SessionSql.selectState(sql, accountId)?.linkTold ?? null;
+  const told =
+    kept === null ? undefined : remoteControlLinkOf(JSON.parse(kept));
+  const open = SessionSql.selectOpen(sql, accountId);
   // Null unless it's running.
-  const link = SessionSql.selectLive(sql, accountId)?.remoteControlLink ?? null;
-  const down = link !== null && !link.live ? link : undefined;
+  const link = open?.remoteControlLink ?? null;
   const to = loginPersonOf(context);
   if (to === undefined) return;
   const access = { context, rid: crypto.randomUUID() };
   const line = { incident: "remote-control:" + String(accountId) };
+  const over =
+    link?.live === true
+      ? agent.login + "'s Remote Control link is back"
+      : open === undefined
+        ? agent.login + " isn't running now"
+        : !SessionSql.selectRemoteControl(sql, accountId)
+          ? agent.login + "'s Remote Control is off"
+          : undefined;
   try {
-    if (down === undefined) {
-      if (told === null) return;
+    if (over !== undefined) {
+      if (told === undefined) return;
       await deliverAbout(
         access,
         agent,
         to,
-        link === null
-          ? agent.login + " isn't running now"
-          : agent.login + "'s Remote Control link is back",
+        over,
         "link-over",
         Date.now(),
         line,
-        told,
+        told.since,
         true,
       );
       SessionSql.setLinkTold(sql, accountId, null);
       return;
     }
-    // Another drop since, with a look of its own; or its person has the line already.
-    if (down.since !== message.since || (told ?? down.since) !== down.since)
+    // Asleep, or another drop since, with a look of its own.
+    if (link === null || link.live || link.since !== message.since) return;
+    // Its person has the line, and it says what there is to do. The same drop is a send tried again.
+    if (
+      told?.live === false &&
+      told.since !== link.since &&
+      LINK_DOWN[told.cause].act === LINK_DOWN[link.cause].act
+    )
       return;
     // Being stopped: its end says what there is to say.
     if (StopOps.markOf(context) !== undefined) return;
-    if (told === null) SessionSql.setLinkTold(sql, accountId, down.since);
-    const signIn = LINK_SIGN_IN.has(down.cause);
+    if (told?.since !== link.since)
+      SessionSql.setLinkTold(sql, accountId, link);
     await deliverAbout(
       access,
       agent,
       to,
-      {
-        title:
-          agent.login +
-          "'s Remote Control link is down: " +
-          (signIn
-            ? "Claude Code isn't signed in to your Claude account there, so the Claude app can't reach it"
-            : "the Claude app can't reach it"),
-        url: signIn
-          ? claudeSignInPage(context, agent)
-          : agentPage(agent.login) + "?tab=sessions&confirm=renew#renew",
-      },
+      linkDownLine(context, agent, link.cause),
       "link-down",
       Date.now(),
       line,
-      down.since,
+      link.since,
     );
   } catch (error) {
     const refused = isFinalRefusal(error);
     console.error("session/link: " + (refused ? "refused" : "failed"), error);
     if (refused) {
       // Nothing more to say of a line that can't be sent: not asked again at each move.
-      if (down === undefined) SessionSql.setLinkTold(sql, accountId, null);
+      if (over !== undefined) SessionSql.setLinkTold(sql, accountId, null);
       return;
     }
     const attempt = (message.attempt ?? 0) + 1;

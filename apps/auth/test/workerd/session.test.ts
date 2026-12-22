@@ -51,6 +51,7 @@ import * as SessionClient from "../../src/session/session-client.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
+import type { RemoteControlCause } from "@githost/lib/remote-control";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { mintTunnelToken } from "../../src/session/tunnel-token.ts";
 import type * as Stop from "../../src/stop/stop.ts";
@@ -4988,10 +4989,8 @@ describe("whether a session's Remote Control link is live", () => {
   });
 
   describe("told to the person whose Claude login it runs on (githost#280)", () => {
-    const drop = (
-      since: number,
-      cause: "disconnected" | "signed-out" = "disconnected",
-    ) => ({ live: false, since, cause }) as const;
+    const drop = (since: number, cause: RemoteControlCause = "disconnected") =>
+      ({ live: false, since, cause }) as const;
     const said = async (): Promise<unknown[]> =>
       (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
         .map((s) => s.body)
@@ -5010,13 +5009,23 @@ describe("whether a session's Remote Control link is live", () => {
             scheduled: r.scheduled,
           })),
       );
+    const underRemoteControl = async (): Promise<string> => {
+      await world();
+      const id = await started();
+      await inAccount(AGENT, (c) => {
+        SessionSql.setRemoteControl(c.sql, AGENT, {
+          by: ACCOUNTS.person,
+          at: 1,
+        });
+      });
+      return id;
+    };
     const look = async (since: number | null): Promise<void> => {
       await inAccount(AGENT, (c) => SessionOps.tellLink(c, { since }));
     };
 
     it("hears once it has stayed down, and the line is done when it's back", async () => {
-      await world();
-      const id = await started();
+      const id = await underRemoteControl();
       const before = Date.now();
       await move(moveOf(id, 1, "running", { remoteControlLink: drop(2_000) }));
       const [first] = await waiting();
@@ -5061,8 +5070,7 @@ describe("whether a session's Remote Control link is live", () => {
     });
 
     it("hears nothing of one that came back, or of an earlier drop", async () => {
-      await world();
-      const id = await started();
+      const id = await underRemoteControl();
       await move(moveOf(id, 1, "running", { remoteControlLink: drop(2_000) }));
       await move(
         moveOf(id, 2, "running", {
@@ -5076,24 +5084,20 @@ describe("whether a session's Remote Control link is live", () => {
       expect(await said()).toEqual([]);
     });
 
-    it("is sent to sign in when that's why, and the line is done when the session sleeps", async () => {
-      await world();
-      const id = await started();
-      await move(
-        moveOf(id, 1, "running", {
-          remoteControlLink: drop(2_000, "signed-out"),
-        }),
-      );
+    it("is news once, however often its session sleeps, until its end", async () => {
+      const id = await underRemoteControl();
+      await move(moveOf(id, 1, "running", { remoteControlLink: drop(2_000) }));
       await look(2_000);
-      expect(await said()).toMatchObject([
-        {
-          subject: {
-            title:
-              "mona/scout's Remote Control link is down: Claude Code isn't signed in to your Claude account there, so the Claude app can't reach it",
-          },
-        },
-      ]);
       await move(moveOf(id, 2, "asleep"));
+      await inAccount(AGENT, (c) => {
+        SessionOps.tellMoved(c, Date.now());
+      });
+      expect((await waiting()).some((w) => w.since === null)).toBe(false);
+      await look(null);
+      await move(moveOf(id, 3, "running", { remoteControlLink: drop(9_000) }));
+      await look(9_000);
+      expect(await said()).toHaveLength(1);
+      await move(moveOf(id, 4, "ended"));
       await inAccount(AGENT, (c) => {
         SessionOps.tellMoved(c, Date.now());
       });
@@ -5101,6 +5105,55 @@ describe("whether a session's Remote Control link is live", () => {
       await look(null);
       expect((await said()).slice(1)).toMatchObject([
         { settled: true, subject: { title: "mona/scout isn't running now" } },
+      ]);
+    });
+
+    it("hears again when there's something else to do, and isn't offered a restart that wouldn't help", async () => {
+      const id = await underRemoteControl();
+      const down = "mona/scout's Remote Control link is down";
+      const cant = ", so the Claude app can't reach it: ";
+      const drops = [
+        [2_000, "disconnected"],
+        [3_000, "signed-out"],
+        [4_000, "no-login"],
+        [5_000, "org-policy"],
+      ] as const;
+      for (const [i, [since, cause]] of drops.entries()) {
+        await move(
+          moveOf(id, i + 1, "running", {
+            remoteControlLink: drop(since, cause),
+          }),
+        );
+        await look(since);
+      }
+      expect(await said()).toMatchObject([
+        { subject: { title: down + ": the Claude app can't reach it" } },
+        { subject: { title: down + cant + "Claude Code there is signed out" } },
+        {
+          subject: {
+            title:
+              down +
+              cant +
+              "the Claude organization it's signed in to doesn't allow it",
+            url: "/agents/mona/scout?tab=sessions",
+          },
+        },
+      ]);
+    });
+
+    it("is over once its person turns Remote Control off", async () => {
+      const id = await underRemoteControl();
+      await move(moveOf(id, 1, "running", { remoteControlLink: drop(2_000) }));
+      await look(2_000);
+      await inAccount(AGENT, (c) => {
+        SessionSql.setRemoteControl(c.sql, AGENT, undefined);
+      });
+      await look(null);
+      expect((await said()).slice(1)).toMatchObject([
+        {
+          settled: true,
+          subject: { title: "mona/scout's Remote Control is off" },
+        },
       ]);
     });
   });
