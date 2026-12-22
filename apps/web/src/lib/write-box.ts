@@ -2,6 +2,7 @@
 // switch without a load, ⌘ or Ctrl + Enter sends, and what's typed is kept in the browser tab
 // (lib/write-draft.ts). A list that opens a box in a row calls it for the one it put there
 // (components/agents/AgentsSaid.astro).
+import { SEND_ID } from "./sent";
 import * as Draft from "./write-draft";
 
 /** Forget what was typed to `login` in a list: it was sent. */
@@ -73,8 +74,8 @@ export function bindWriteBox(box: HTMLElement): void {
     ].find((b) => b.closest<HTMLElement>("[data-for]")?.hidden !== true);
     form.requestSubmit(btn);
   });
-  // What was typed stays in this browser tab until it's sent: a refusal (?failed=) fills the box
-  // again, on the tab it was written in; a send (?done=) forgets it.
+  // What was typed stays in this browser tab until it's sent (?done=, which forgets it): refused, or sent and
+  // never answered, it fills the box again on the tab it was written in, with its id, so it still goes once.
   const key = box.dataset["writeKey"] ?? location.pathname;
   const inRow = box.dataset["writeKey"] !== undefined;
   // Who's writing: the account this page's header is signed in as (components/AppHeader.astro).
@@ -82,16 +83,18 @@ export function bindWriteBox(box: HTMLElement): void {
     document.querySelector<HTMLElement>("[data-signout]")?.dataset["signout"];
   if (login === undefined) return;
   const title = form.querySelector<HTMLInputElement>("input[name=title]");
+  const id = form.querySelector<HTMLInputElement>(`input[name="${SEND_ID}"]`);
   const q = new URLSearchParams(location.search);
   try {
     if (!inRow && q.has("done")) Draft.drop(sessionStorage, key);
-    else if ((inRow || q.has("failed")) && text.value === "") {
+    else if (text.value === "") {
       const kept = Draft.kept(sessionStorage, key, login);
       if (kept !== undefined) {
         if (tabs.some((t) => t.dataset["writeTab"] === kept.tab))
           show(kept.tab);
         text.value = kept.text;
         if (title !== null) title.value = kept.title;
+        if (id !== null && kept.id !== undefined) id.value = kept.id;
       }
     }
     const keep = () => {
@@ -100,6 +103,7 @@ export function bindWriteBox(box: HTMLElement): void {
         text: text.value,
         title: title?.value ?? "",
         tab: current(),
+        id: id?.value,
       });
     };
     form.addEventListener("submit", keep);

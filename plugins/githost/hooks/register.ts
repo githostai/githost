@@ -2766,6 +2766,18 @@ export const DEAF_LINE =
 export const CUT_OFF_LINE =
   DEAF_LINE +
   " It may reconnect by itself. To try now, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
+/**
+ * The same where githost answers and refuses the token in Claude Code's own settings, as once somebody has ended it
+ * or taken the agent over: no waiting helps, and nor does looking at the network (githost#835).
+ */
+export const REFUSED_LINE =
+  "githost refused this session's token, so it can't deliver messages here. The token may have been ended or have expired, or somebody took this agent over. To go on, give Claude Code's githost server a token that works, then type /mcp, choose githost, then Reconnect.";
+/** The model's, with REFUSED_LINE. */
+export const REFUSED_TEXT =
+  "githost: messages can't reach this session, whatever you've been sent: githost refused the token Claude Code connects with. It may have been ended or have expired, or somebody took this agent over. If somebody here asks, they need to give Claude Code's githost server a token that works, then type /mcp, choose githost, then Reconnect.";
+/** Claude Code's answer to a call where githost refused the token in its settings. */
+const tokenRefused = (err: unknown): boolean =>
+  /rejected the Authorization header in its config/i.test(String(err));
 /** Claude Code's answer to a call on a server it isn't connected to (or, rarely, one without the tool). */
 const notConnected = (err: unknown): boolean =>
   /no (connected MCP )?tool "[^"]*" on a server named/i.test(String(err));
@@ -2962,7 +2974,9 @@ export class Courier {
     } catch (err) {
       // githost isn't reachable, or the session hasn't connected it yet: back
       // off, doubling to a minute, and try again.
-      const cutOff = notConnected(err instanceof Unread ? err.cause : err);
+      const cause = err instanceof Unread ? err.cause : err;
+      const cutOff = notConnected(cause);
+      const refused = tokenRefused(cause);
       this.failures++;
       this.skip = Math.min(
         cutOff ? CUT_OFF_BACKOFF_TICKS : MAX_BACKOFF_TICKS,
@@ -2971,10 +2985,12 @@ export class Courier {
       if (this.failures === 3)
         this.warn(
           "unreachable",
-          "githost can't be reached, so messages and goals for this session wait until it can" +
-            (err instanceof Unread || cutOff
-              ? ""
-              : `; tried again at most a minute apart (${String(err)})`),
+          refused
+            ? "githost refused this session's token, so messages and goals can't come here until Claude Code has one that works"
+            : "githost can't be reached, so messages and goals for this session wait until it can" +
+                (err instanceof Unread || cutOff
+                  ? ""
+                  : `; tried again at most a minute apart (${String(err)})`),
         );
       this.failingSince ??= this.now();
       if (
@@ -2988,14 +3004,18 @@ export class Courier {
         this.onCutOff?.(this.now());
       }
       // Said again where the reason changes: only one of them is the person's to put right.
-      const line = cutOff ? CUT_OFF_LINE : DEAF_LINE;
+      const [line, text] = refused
+        ? [REFUSED_LINE, REFUSED_TEXT]
+        : cutOff
+          ? [CUT_OFF_LINE, CUT_OFF_TEXT]
+          : [DEAF_LINE, DEAF_TEXT];
       if (
         this.deaf !== line &&
         this.failures >= 3 &&
         this.now() - this.failingSince >= DEAF_MS
       ) {
         this.deaf = line;
-        this.hearing = cutOff ? CUT_OFF_TEXT : DEAF_TEXT;
+        this.hearing = text;
         this.onDeaf?.(line);
       }
     } finally {

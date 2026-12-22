@@ -14,7 +14,9 @@ import NoteBox from "../../components/agents/NoteBox.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Layout from "../../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
+import { ApiError } from "../../lib/api-error";
 import * as Inbox from "../../lib/inbox/read";
+import { sendIdOf } from "../../lib/sent";
 import { accountPath, notificationsPath } from "../../lib/format";
 
 const s = Astro.locals.services;
@@ -32,12 +34,14 @@ if (Astro.request.method === "POST") {
   else if (draft.trim() === "") refused = "Write a message first.";
   else
     try {
-      const waits = await Inbox.message(s, { login: named }, draft);
+      const waits = await Inbox.message(s, { login: named }, draft, {}, sendIdOf(form));
       const short = named.slice(named.indexOf("/") + 1);
       return Astro.redirect(`${accountPath(named, "agent")}?${new URLSearchParams({ done: waits === undefined ? `Sent to ${short}.` : `Sent to ${short}, who ${waits}.` })}`, 303);
     } catch (e) {
-      if (!(e instanceof HttpError)) throw e;
-      refused = e.status >= 500 ? "Something went wrong here, and it may not have gone. What you wrote is still below." : e.status === 404 ? `There's no agent ${named} that you can reach.` : e.message;
+      if (e instanceof ApiError) refused = e.message;
+      // Nobody can tell whether it went: the middleware's page sends it again (pages/-/unsure.astro).
+      else if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      else refused = e.status === 404 ? `There's no agent ${named} that you can reach.` : e.message;
     }
   Astro.response.status = 422;
 }

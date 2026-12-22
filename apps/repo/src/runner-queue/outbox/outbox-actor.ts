@@ -112,6 +112,7 @@ async function receiveSend(context: Ctx.Context): Promise<void> {
     ...(m.by === null || m.by === undefined ? {} : { by: m.by }),
     ...(m.cause === null ? {} : { cause: m.cause }),
     ...(m.work === null ? {} : { work: m.work }),
+    ...(m.deleted === null ? {} : { deleted: m.deleted }),
     kept:
       m.kept?.map((k) => ({
         repo: k.repo,

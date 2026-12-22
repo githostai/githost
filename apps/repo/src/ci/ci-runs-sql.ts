@@ -495,6 +495,11 @@ interface RunFilter {
   readonly status?: Ci.Status | Ci.Conclusion | undefined;
   /** The account that started the run (its `actor`). */
   readonly actorId?: number | undefined;
+  /** Made at or after this, and at or before that (epoch ms). */
+  readonly createdFrom?: Repo.Millis | undefined;
+  readonly createdTo?: Repo.Millis | undefined;
+  /** The run its check suite is of. */
+  readonly suiteId?: number | undefined;
 }
 
 /** One filter's column, its index, and its value. */
@@ -539,6 +544,55 @@ function runKeys(f: RunFilter): RunKey[] {
 }
 
 /**
+ * The first run made at or after `at` (one past the newest when none was). Runs are numbered as they're
+ * made, so a time is a place in the key, found by halving it: a seek for each halving, about 20 for a
+ * million runs.
+ */
+function firstRunSince(sql: SqlStorage, at: Repo.Millis): number {
+  let low = 1;
+  let high = sql
+    .exec<{ n: number }>(
+      "SELECT COALESCE(MAX(run_id), 0) + 1 AS n FROM ci_runs",
+    )
+    .one().n;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const next = sql
+      .exec<{ runId: number; createdAt: number }>(
+        "SELECT run_id AS runId, created_at AS createdAt FROM ci_runs WHERE run_id >= ? ORDER BY run_id LIMIT 1",
+        mid,
+      )
+      .toArray()[0];
+    if (next === undefined || next.createdAt >= at) high = mid;
+    else low = next.runId + 1;
+  }
+  return low;
+}
+
+/** The runs a time and a check suite leave: from `from`, and before `below`. */
+function runBounds(
+  sql: SqlStorage,
+  f: RunFilter,
+): { readonly from: number; readonly below: number } {
+  let from = 0;
+  let below = Number.MAX_SAFE_INTEGER;
+  if (f.createdFrom !== undefined) from = firstRunSince(sql, f.createdFrom);
+  if (f.createdTo !== undefined) below = firstRunSince(sql, f.createdTo + 1);
+  if (f.suiteId !== undefined) {
+    const run =
+      sql
+        .exec<{ runId: number | null }>(
+          "SELECT run_id AS runId FROM ci_suites WHERE suite_id = ?",
+          f.suiteId,
+        )
+        .toArray()[0]?.runId ?? 0;
+    from = Math.max(from, run);
+    below = Math.min(below, run + 1);
+  }
+  return { from, below };
+}
+
+/**
  * Runs newest first, before run `before` (a page's cursor), at most `limit`. The first filter walks
  * its index; any others filter a window of at most RUN_WINDOW of its entries. When a window ends
  * before the page fills, the page is short and its `next` continues after the window, so a page never
@@ -555,22 +609,24 @@ function selectRuns(
   skip = 0,
 ): Repo.Page<Ci.RunVal> {
   const [lead, ...rest] = runKeys(f);
-  const below = before ?? Number.MAX_SAFE_INTEGER;
+  const bounds = runBounds(sql, f);
+  const { from } = bounds;
+  const below = Math.min(before ?? Number.MAX_SAFE_INTEGER, bounds.below);
   const filtered = rest.length > 0;
   const window = filtered ? RUN_WINDOW : limit;
   const leadSkip = filtered ? 0 : skip;
   const leadSql =
     lead === undefined
-      ? "SELECT run_id FROM ci_runs WHERE run_id < ? ORDER BY run_id DESC LIMIT ? OFFSET ?"
+      ? "SELECT run_id FROM ci_runs WHERE run_id < ? AND run_id >= ? ORDER BY run_id DESC LIMIT ? OFFSET ?"
       : "SELECT run_id FROM ci_runs INDEXED BY " +
         lead.index +
         " WHERE " +
         lead.column +
-        " = ? AND run_id < ? ORDER BY run_id DESC LIMIT ? OFFSET ?";
+        " = ? AND run_id < ? AND run_id >= ? ORDER BY run_id DESC LIMIT ? OFFSET ?";
   const leadArgs: (string | number)[] =
     lead === undefined
-      ? [below, window, leadSkip]
-      : [lead.value, below, window, leadSkip];
+      ? [below, from, window, leadSkip]
+      : [lead.value, below, from, window, leadSkip];
   const restSql = rest.map((k) => " AND r." + k.column + " = ?").join("");
   const rows = sql
     .exec<RunRow>(
@@ -621,11 +677,17 @@ const COUNT_DIMS: Readonly<Record<string, string>> = {
 
 /**
  * How many runs match `f`, from the totals the triggers keep: one row, never a count. Null with two
- * filters or more, which no row keeps (GET /ci/runs' `total`).
+ * filters or more, a time or a check suite, which no row keeps (GET /ci/runs' `total`).
  */
 function runTotal(sql: SqlStorage, f: RunFilter): number | null {
   const keys = runKeys(f);
-  if (keys.length > 1) return null;
+  if (
+    keys.length > 1 ||
+    f.createdFrom !== undefined ||
+    f.createdTo !== undefined ||
+    f.suiteId !== undefined
+  )
+    return null;
   const key = keys[0];
   const dim = key === undefined ? "" : (COUNT_DIMS[key.column] ?? null);
   if (dim === null) return null;
