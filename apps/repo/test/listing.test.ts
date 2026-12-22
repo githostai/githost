@@ -552,14 +552,15 @@ describe("the owner's listing row", () => {
       accountId: number,
       seq: number,
       stopped: Ingest.AgentStopped | null,
+      live = true,
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
       at: seq,
       accountId,
-      state: stopped === null ? "running" : "asleep",
+      state: !live ? "none" : stopped === null ? "running" : "asleep",
       since: seq,
-      session: "s" + String(accountId),
+      session: live ? "s" + String(accountId) : null,
       resting: null,
       cause: null,
       last: null,
@@ -649,16 +650,12 @@ describe("the owner's listing row", () => {
     });
     // One of them ended, for someone to start again, while the others are asleep: some of each. Counted
     // from its rows as a deploy's migration does, it says the same.
-    const ended = {
-      ...runOf(AGENT + 1, 3, {
-        cause: "budget",
-        about: budget,
-        since: 101,
-        until: null,
-      }),
-      state: "none" as const,
-      session: null,
-    };
+    const ended = runOf(
+      AGENT + 1,
+      3,
+      { cause: "budget", about: budget, since: 101, until: null },
+      false,
+    );
     await deliver(AGENT + 1, [ended]);
     const some = {
       incidents: [{ cause: "budget", agents: 3, asleep: null }, {}],
