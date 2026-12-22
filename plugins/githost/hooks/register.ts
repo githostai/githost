@@ -5312,11 +5312,11 @@ const STARTS =
 
 /**
  * githost's own tokens, wherever their shape appears: packages/lib/src/leaked.ts LEAK, whose secret
- * (43 characters after `gh<kind>_`) is masked. Copied, as the module imports nothing;
+ * (43 characters after `gh<kind>_` or `github_pat_`) is masked. Copied, as the module imports nothing;
  * test/transcript.test.ts fails if the two ever find different tokens.
  */
 export const GITHOST_TOKEN =
-  /gh[pourcanwb]_[A-Za-z0-9_-]{43}\.[1-9][0-9]{0,5}\.([1-9][0-9]{0,15})(?![0-9])/g;
+  /(gh[pourcanwbm]_|github_pat_)[A-Za-z0-9_-]{43}(\.[1-9][0-9]{0,5}\.[1-9][0-9]{0,15})(?![0-9])/g;
 /**
  * How known keys begin (packages/lib/src/known-keys.ts, each prefix; test/transcript.test.ts fails
  * if one is missing here), and Anthropic's, which a Claude Code session is most likely to meet.
@@ -5389,7 +5389,10 @@ const stars = (n: number): string => "*".repeat(n);
 /** githost's token formats, known keys, stand-ins and email addresses in `text`, masked in place. */
 export function maskKnown(text: string): string {
   return text
-    .replace(GITHOST_TOKEN, (m) => m.slice(0, 4) + stars(43) + m.slice(47))
+    .replace(
+      GITHOST_TOKEN,
+      (_all, start: string, end: string) => start + stars(43) + end,
+    )
     .replace(
       KNOWN_KEY,
       (_m, prefix: string, rest: string) => prefix + stars(rest.length),

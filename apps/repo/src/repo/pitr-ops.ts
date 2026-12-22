@@ -13,6 +13,7 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Forks from "../forks/forks.ts";
 import type * as Pitr from "./pitr.ts";
 import type * as Repo from "./repo.ts";
+import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as PitrNumbers from "./pitr-numbers.ts";
 import * as RepoOps from "./repo-ops.ts";
 import * as RepoSql from "./repo-sql.ts";
@@ -132,6 +133,7 @@ async function startOver(
       // It may have been read as public since it went back; and what leaving public takes away (repo-ops.ts
       // editRepo) is back with the rest.
       RepoOps.enqueueBeaconPurge(context, now);
+      ReclaimOps.noteVisibility(sql, false, now);
       IssuesDepsAway.turnedPrivate(context, now);
     }
     context.entity = RepoSql.recover(

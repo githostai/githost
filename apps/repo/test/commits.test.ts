@@ -1268,7 +1268,7 @@ describe("POST /commits", () => {
       return { onTip, onOld: marked() };
     });
     expect(out.onTip).toEqual([]);
-    expect(out.onOld).toEqual([PacksSql.UNKNOWN_TIP]);
+    expect(out.onOld).toEqual([PacksSql.MOVED_TIP]);
   });
 
   it("starts a new branch only with from, and from only while it doesn't exist", async () => {

@@ -375,11 +375,11 @@ void test("a start refused last time and now gives one reason, and a run that fa
     lastToo: true,
   });
   assert.equal(both.last?.why, null);
-  assert.equal(both.last?.trouble, true);
+  assert.equal(both.last.trouble, true);
   // It could start now: last time's reason stands by itself.
   const past = of({}, null);
   assert.equal(past?.wontStart, null);
-  assert.equal(past?.last?.why, "didn't start acme/a: acme/a has no budget");
+  assert.equal(past.last?.why, "didn't start acme/a: acme/a has no budget");
   // Last time failed in its own way, which isn't the agent's.
   const failed = of(
     {
