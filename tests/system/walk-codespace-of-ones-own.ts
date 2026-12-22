@@ -589,6 +589,74 @@ try {
   note("asleep for", `${String(messaged - sleptAt)} ms`);
   await shots;
   await page?.close();
+
+  // Its machine dies just after a message was answered. Whether or not the conversation that comes back has that
+  // message, the agent has it once: kept there, or given again (githost/githost#742).
+  await tool(token, "send", {
+    to: [agent],
+    text: "RUN echo before the kill",
+  });
+  await until(
+    "the message before the kill answered",
+    () =>
+      Promise.resolve(
+        standIn.answers.find(
+          (a) =>
+            "text" in a &&
+            a.text.startsWith("It printed") &&
+            a.text.includes("before the kill"),
+        ),
+      ),
+    300,
+  );
+  // The plugin says so to githost at once: killed sooner, it was never heard, which isn't this case.
+  await new Promise((r) => setTimeout(r, 3000));
+  docker("kill", "-s", "KILL", container);
+  const killed = Date.now();
+  await tool(token, "send", {
+    to: [agent],
+    text: "RUN echo after the kill",
+  });
+  container = await until(
+    "a new container after the kill",
+    () => Promise.resolve(ours().find((id) => !made.includes(id))),
+    600,
+  );
+  made.push(container);
+  note("a new container after the kill", `${String(Date.now() - killed)} ms`);
+  toModel();
+  /** What the person's messages say in the conversation written last, a line each. */
+  const heard = (): readonly string[] =>
+    inside(
+      'cat "$(ls -t ~/.claude/projects/*/*.jsonl | head -1)" 2>/dev/null || true',
+    )
+      .split("\n")
+      .filter(
+        (l) => l.includes('"type":"user"') && l.includes("githost delivery "),
+      )
+      .map((l) => l.slice(0, 1200));
+  await until(
+    "the message after the kill in its conversation",
+    () =>
+      Promise.resolve(
+        heard().some((l) => l.includes("echo after the kill"))
+          ? true
+          : undefined,
+      ),
+    300,
+  );
+  const beforeKill = heard().filter((l) => l.includes("echo before the kill"));
+  check(
+    "it has the message from before the kill, once",
+    beforeKill.length === 1,
+    beforeKill,
+  );
+  note(
+    "that message was",
+    beforeKill[0]?.includes("You were given this") === true
+      ? "lost with the machine, and given again"
+      : "still in the conversation",
+  );
 } catch (e) {
   failed = true;
   console.log(`FAIL ${String(e)}`);
