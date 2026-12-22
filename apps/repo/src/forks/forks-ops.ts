@@ -917,7 +917,193 @@ function nextTold(
  * dropped. A head-gone that throws holds only its own lane, so the purge looks.
  */
 function telling(context: Repo.Context): boolean {
-  return QueueSql.pending(context.sql, "forks/head-gone");
+  return (
+    QueueSql.pending(context.sql, "forks/head-gone") ||
+    QueueSql.pending(context.sql, "forks/tell-forks")
+  );
+}
+
+/** How many forks one forks/tell-forks step tells: the rest go to the next step. */
+const TELL_FORKS_STEP = 4;
+/** A fork made this lately may not exist yet, its parent having recorded it first: it's told again. */
+const MAKING_MS = 10 * 60_000;
+/** A fork that couldn't be told is told again after this, doubling to TELL_AGAIN_MAX_MS. */
+const TELL_AGAIN_MS = 5_000;
+const TELL_AGAIN_MAX_MS = 3_600_000;
+/** How often a whole step that reached no fork is tried again before its forks are each told apart. */
+const TELL_STEP_TRIES = 5;
+/** How long a purge's telling waits for the deletion's to end. */
+const PURGED_AGAIN_MS = 2_000;
+
+/** A repository that isn't public telling its forks that it was deleted, restored or purged. */
+interface ForksTellForksMessage {
+  readonly type: "forks/tell-forks";
+  readonly stands: Forks.ParentStands;
+  /** The last fork told: the step resumes after it. */
+  readonly cursor: number;
+  /** One fork the walk couldn't reach, told by itself so that no other waits for it. Absent: the walk. */
+  readonly only?: number | undefined;
+  /** How many tries reached nobody. */
+  readonly attempt?: number | undefined;
+  readonly seq: number;
+  readonly until: number;
+}
+
+/**
+ * This repository is being deleted, restored or purged by event `seq`, in the caller's transaction: its
+ * private forks go with it (forks-with-parent.ts), so each fork is told. Every one is, whatever its row
+ * here says: that's its visibility when it was made. A public repository's forks stay as they are, as on GitHub.
+ */
+function tellForks(
+  context: Repo.Context,
+  told: Pick<ForksTellForksMessage, "stands" | "seq" | "until">,
+): void {
+  if (context.entity.visibility === "public") return;
+  if (ForksSql.selectForksAfter(context.sql, 0, 1).length === 0) return;
+  QueueSql.enqueue<ForksTellForksMessage>(
+    context.sql,
+    { type: "forks/tell-forks", cursor: 0, ...told },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
+/** What's still to be said to this repository's forks, beside `message`. */
+interface Pending {
+  /** A later deletion or restore is being told, so this one says nothing more. */
+  readonly superseded: boolean;
+  /** Before a purge's telling: whether forks are still hearing of the deletion, and which are told it apart. */
+  readonly deleting: boolean;
+  readonly apart: ReadonlySet<number>;
+}
+
+function pendingBeside(
+  sql: SqlStorage,
+  message: ForksTellForksMessage,
+): Pending {
+  const all = QueueSql.messages<ForksTellForksMessage>(sql, "forks/tell-forks");
+  const before = all.filter(
+    (m) => m.stands === "deleted" && m.seq < message.seq,
+  );
+  return {
+    superseded: all.some(
+      (m) =>
+        m.stands !== "purged" &&
+        m.seq > message.seq &&
+        (m.only === undefined ||
+          message.only === undefined ||
+          m.only === message.only),
+    ),
+    deleting: before.some((m) => m.only === undefined),
+    apart: new Set(before.flatMap((m) => m.only ?? [])),
+  };
+}
+
+/**
+ * One step of forks/tell-forks: the next TELL_FORKS_STEP forks by id, or the `only` one, one call each. It
+ * goes on until every fork has heard, unless a later telling is queued to go to them all, and never by this
+ * repository's own state: made public and deleted again, it queues none, and its forks still have to hear
+ * that it was restored. A purge is told to a fork only once its deletion has been. It never throws, since that would hold
+ * every telling after it: a fork that can't be reached is told again by itself.
+ */
+async function tellForksStep(
+  context: Repo.Context,
+  message: ForksTellForksMessage,
+  now: number,
+): Promise<void> {
+  const { sql } = context;
+  const { repoId, ownerId, name } = context.entity;
+  const { stands, seq, until, only, attempt = 0 } = message;
+  const again = (m: ForksTellForksMessage, delayMs: number): void => {
+    QueueSql.enqueue(sql, m, {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: now + delayMs,
+    });
+  };
+  const beside = pendingBeside(sql, message);
+  if (beside.superseded) return;
+  if (
+    stands === "purged" &&
+    (beside.deleting || (only !== undefined && beside.apart.has(only)))
+  ) {
+    again(message, PURGED_AGAIN_MS);
+    return;
+  }
+  const forks =
+    only === undefined
+      ? ForksSql.selectForksAfter(sql, message.cursor, TELL_FORKS_STEP)
+      : ForksSql.selectForksAfter(sql, only - 1, 1).filter(
+          (f) => f.repoId === only,
+        );
+  const answers = await Promise.all(
+    forks.map(async (f): Promise<Forks.ParentToldAnswer | "gone" | "again"> => {
+      if (stands === "purged" && beside.apart.has(f.repoId)) return "again";
+      try {
+        const answer = await context.ports.forks.parentTold(f.repoId, {
+          parentId: repoId,
+          ownerId,
+          name,
+          stands,
+          seq,
+          until,
+        });
+        return answer === "gone" && now - f.createdAt < MAKING_MS
+          ? "again"
+          : answer;
+      } catch (error) {
+        console.warn(
+          `forks/tell-forks r${String(repoId)}: r${String(f.repoId)} hears that it was ${stands} later:`,
+          error,
+        );
+        return "again";
+      }
+    }),
+  );
+  const wait = Math.min(TELL_AGAIN_MAX_MS, TELL_AGAIN_MS * 2 ** attempt);
+  context.storage.transactionSync(() => {
+    // Nobody reached: more likely a moment's trouble than every one of them, so the walk waits.
+    if (
+      only === undefined &&
+      forks.length > 0 &&
+      answers.every((a) => a === "again") &&
+      attempt < TELL_STEP_TRIES
+    ) {
+      again({ ...message, attempt: attempt + 1 }, wait);
+      return;
+    }
+    forks.forEach((f, i) => {
+      const answer = answers[i];
+      if (answer === undefined || answer === "again")
+        again(
+          {
+            ...message,
+            only: f.repoId,
+            attempt: only === undefined ? 0 : attempt + 1,
+          },
+          only === undefined ? TELL_AGAIN_MS : wait,
+        );
+      else
+        ForksSql.setForkGoes(sql, f.repoId, answer !== "gone" && answer.goes);
+    });
+    const last = forks.at(-1);
+    if (
+      only === undefined &&
+      last !== undefined &&
+      forks.length === TELL_FORKS_STEP
+    )
+      again({ ...message, cursor: last.repoId, attempt: 0 }, 0);
+  });
+}
+
+/** How many of the forks that go with a deleted repository are named. */
+const GOING_NAMED = 3;
+
+/**
+ * GET /forks/going, of a deleted repository, for whoever may restore it: the private forks that go for good
+ * if it does, how many and the first few.
+ */
+async function going(access: Repo.ContextAccess): Promise<Forks.Going> {
+  await can(access, "members:admin", { deleted: true });
+  return ForksSql.selectGoing(access.context.sql, GOING_NAMED);
 }
 
 /**
@@ -1036,6 +1222,7 @@ function headGone(
 
 export type {
   ForksHeadGoneMessage as HeadGoneMessage,
+  ForksTellForksMessage as TellForksMessage,
   ForksCopyRefsMessage as CopyRefsMessage,
   ForksSyncOutgoingMessage as SyncOutgoingMessage,
   ForksFollowMessage as FollowMessage,
@@ -1048,6 +1235,9 @@ export {
   loanFor,
   copyRefsStep,
   tellBases,
+  tellForks,
+  tellForksStep,
+  going,
   telling,
   followStep,
   headGone,

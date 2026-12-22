@@ -1033,6 +1033,8 @@ function planRoutes(
 /** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
 let builderChoice: "githost" | "machine" | null = null;
 let builderEarlier = false;
+/** Whether the wrong words were just typed for the computer that answered a code. */
+let joinEnded = false;
 const builderOnLaptop = () => ({
   machineId: "laptop-0001",
   name: "Ada's laptop",
@@ -1309,10 +1311,12 @@ async function runnerRoutes(
       refusedBy: null,
     });
   if (method === "GET" && path === `/joins/${joinId}`)
-    return json(joinView("ready"));
+    return json(joinView(joinEnded ? "refused" : "ready"));
   if (method === "POST" && path === `/joins/${joinId}/add`) {
     const b = record(await request.json());
-    return b.words === "apple river stone"
+    // Auth ends the code for a wrong word on a token. Here the right ones still work after, for the next test.
+    joinEnded = b.words !== "apple river stone";
+    return !joinEnded
       ? json(joinView("adding"))
       : json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404);
   }
