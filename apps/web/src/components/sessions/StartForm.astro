@@ -126,7 +126,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <textarea id="start-message" name="message" rows="3" maxlength="10000" aria-describedby="start-message-hint">{values?.what ?? ""}</textarea>
       <span class="hint" id="start-message-hint">{first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}</span>
     </div>
-    <details class="sf-goal" open={roles !== null || (values !== null && values.goal !== "")}>
+    <details class="form-more" open={roles !== null || (values !== null && values.goal !== "")}>
       <summary>It can also take its work from an issue</summary>
       <div class="field">
         <label for="start-goal">Issue <span class="muted">(optional)</span></label>
@@ -228,8 +228,6 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-not-named { margin: 0; padding-inline-start: var(--space-parts); display: grid; gap: var(--space-pair); }
   .sf-self { margin: var(--space-inline) 0 0; padding-inline: var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .sf-kept { margin-top: var(--space-inline); }
-  .sf-goal > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
-  .sf-goal[open] > summary { margin-bottom: var(--space-inline); }
   .sf-detail { color: var(--fg-muted); font-size: var(--text-sm); }
   .sf-amount { display: flex; align-items: center; gap: var(--space-pair); max-width: 12rem; }
   .sf-amount > input { flex: 1; min-width: 0; }
