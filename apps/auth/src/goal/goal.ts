@@ -256,17 +256,21 @@ const readAt = (login: string): string =>
   "GET /api/v3/users/" + encodeURIComponent(login) + "/goal";
 
 /**
- * Why its goal was called done, as the agent's Inbox says it on one line: whole where that fits, else its
- * lead and where the rest is.
+ * That its goal was called done, and why, as the agent's Inbox says it on one line: whole where that fits,
+ * else its lead and where the rest is. githost's plugin knows the line by its first words, and gives it room
+ * (register.ts lineOf; plugin.test.ts holds the two together).
  */
 function doneWords(reason: string, login: string): string {
   const line = reason.replace(/\s+/g, " ").trim();
-  return line.length <= MAX_LEAD
-    ? line
-    : leadOf(reason) +
+  return (
+    "called done: " +
+    (line.length <= MAX_LEAD
+      ? line
+      : leadOf(reason) +
         " (cut here: `last_call` in " +
         readAt(login) +
-        " has it whole)";
+        " has it whole)")
+  );
 }
 
 /** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */

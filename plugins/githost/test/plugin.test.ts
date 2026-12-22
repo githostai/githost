@@ -5,6 +5,7 @@
 //   node --test plugins/githost/test/*.test.ts
 
 import assert from "node:assert/strict";
+import { doneWords } from "../../../apps/auth/src/goal/goal.ts";
 import { after, describe, mock, test } from "node:test";
 import {
   Courier,
@@ -1923,7 +1924,9 @@ void describe("the goal", () => {
   });
 
   void test("why a goal was called done is said whole, and where the rest is", () => {
-    const why = `called done: ${"The tide tables hold. ".repeat(12).trim()} (cut here: \`last_call\` in GET /api/v3/users/maya%2Fscout/goal has it whole)`;
+    // auth's own words, so rewording them there can't have the plugin cut them again.
+    const why = doneWords("The tide tables hold. ".repeat(40), "maya/scout");
+    assert.match(why, / \(cut here: .*maya%2Fscout\/goal has it whole\)$/);
     const line = (change: string): string =>
       renderLine({
         thread: "9",

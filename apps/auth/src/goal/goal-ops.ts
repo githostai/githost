@@ -671,7 +671,7 @@ async function call(
       by: by.id,
       now,
       said: done
-        ? "called done: " + Goal.doneWords(body.reason, agent.login)
+        ? Goal.doneWords(body.reason, agent.login)
         : before.sentence +
           " (called not yet: " +
           Goal.leadOf(body.reason) +
