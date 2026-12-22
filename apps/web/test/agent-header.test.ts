@@ -354,7 +354,7 @@ void test("a start held on its person's codespace says what to do to them, and o
   assert.equal(
     askedOf({ ...starting, state: "asleep" }, held("stopped"), 1, "ada")?.words
       .head,
-    "Held since you stopped studio",
+    "Waiting for you to let it go on in studio",
   );
   // Someone else above it, whom auth tells whom it waits on and not where: that, never the machine or why.
   const theirs = askedOf(

@@ -306,7 +306,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   });
   assert.deepEqual(heldAsk(held("codespace", "sign-in")), {
     head: "Waiting for you to sign in to Claude in garden",
-    line: "Waiting for you to sign in to Claude in garden. Finish the sign-in in its terminal, or type githost-runner there to open it again. It starts by itself then.",
+    line: "Nobody is signed in to Claude in garden, or that sign-in has stopped working. Sign in from its terminal, or type githost-runner there to open the sign-in. It starts by itself then.",
     href: "/codespaces/fuzzy-garden-7x9",
     place: "garden",
   });
@@ -316,7 +316,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   );
   assert.equal(
     heldAsk(held("codespace", "stopped"))?.head,
-    "Held since you stopped garden",
+    "Waiting for you to let it go on in garden",
   );
   // The sandbox doesn't hold a start: where it can't start, agents run without it, as on a laptop.
   assert.equal(heldAsk(held("codespace", "sandbox")), null);
