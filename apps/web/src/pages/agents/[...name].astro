@@ -84,7 +84,7 @@ import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
-import { leftByRevoked, leftWorkWords } from "../../lib/account/left-work";
+import { leftWorkWords } from "../../lib/account/left-work";
 import { NO_REPOSITORY } from "@githost/lib/inbound";
 import { countUnder } from "../../lib/account/stopped-together";
 import { WHY_MISSING, whyMissing, whyOf } from "../../lib/account/stepping-in";
@@ -658,7 +658,7 @@ const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner
 const workAt = workLeft === null ? null : sessionPath(login, workLeft.session);
 // What an earlier session left in a codespace it no longer runs in, and the one place that settles it: the codespace
 // to start, for its person, or that session for why it couldn't be saved.
-const leftBehind = (a?.revoked === true ? [] : (a?.leftElsewhere ?? [])).filter((w) => w.session !== workLeft?.session).flatMap((w) => {
+const leftBehind = (a?.leftElsewhere ?? []).filter((w) => w.session !== workLeft?.session).flatMap((w) => {
   const there = codespaces.find((c) => c.id === w.runner);
   const said = leftWorkWords(w, nameOfRunner(w.runner) ?? null, "an earlier session");
   if (said === null) return [];
@@ -666,7 +666,7 @@ const leftBehind = (a?.revoked === true ? [] : (a?.leftElsewhere ?? [])).filter(
   return [{ ...said, link }];
 });
 // Revoked, it saves nothing anymore: what it hadn't pushed is only where it ran, which its person may open.
-const revokedThere = a?.revoked === true && a.retired === null ? leftByRevoked(sessions) : null;
+const revokedThere = a?.leftByRevoked ?? null;
 const revokedIn = revokedThere === null ? undefined : codespaces.find((c) => c.id === revokedThere.runner);
 const revokedOn = revokedThere === null ? undefined : nameOfRunner(revokedThere.runner);
 /** Its session is somewhere it no longer runs: said until it's stopped, or ends (program#474). */

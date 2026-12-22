@@ -632,6 +632,42 @@ void describe("ContainerEgress", () => {
     assert.equal(asked.length, 0);
   });
 
+  void it("holds a key its owner limited to messages to them, and refuses the rest one by one", async () => {
+    const place = {
+      hosts: ["api.anthropic.com"],
+      headers: [{ header: "x-api-key", how: "bare" }],
+      calls: [{ name: "message", method: "POST", path: "/v1/messages" }],
+    };
+    const signed: unknown = JSON.parse((await signs(KEY)).body);
+    spend = {
+      status: 200,
+      body: JSON.stringify({ ...Object(signed), place }),
+    };
+    const counted = await call(
+      "POST",
+      "/claude/v1/messages/count_tokens",
+      SENT,
+    );
+    assert.equal(counted.status, 404);
+    assert.match(counted.body, /limited to other calls/);
+    assert.equal((await call("GET", "/claude/v1/models")).status, 404);
+    assert.equal(claude.length, 0);
+    assert.equal((await call("POST", "/claude/v1/messages", SENT)).status, 200);
+    assert.deepEqual(
+      claude.map((c) => c.path),
+      ["/v1/messages"],
+    );
+  });
+
+  void it("sends Claude no key in another service's form that's kept with no limits, and says why", async () => {
+    spend = await signs("gateway-made-up-key");
+    const r = await call("POST", "/claude/v1/messages", SENT);
+    assert.equal(r.status, 400);
+    assert.match(r.body, /no_key_error.*form of Anthropic's keys/);
+    assert.doesNotMatch(r.body, /gateway-made-up-key/);
+    assert.equal(claude.length, 0);
+  });
+
   void it("says why when the agent may not spend, as Claude would say it, and asks to try again when githost is away", async () => {
     spend = {
       status: 200,
@@ -724,7 +760,10 @@ void describe("ContainerEgress", () => {
       "sk-ant-oat02-stand-in-",
       "standin-token",
     ]) {
-      spend = await signs(key);
+      spend = await signs(
+        key,
+        key === "standin-token" ? "CLAUDE_CODE_OAUTH_TOKEN" : undefined,
+      );
       const r = await call("POST", "/claude/v1/messages", SENT);
       assert.equal(r.status, 400, key);
       assert.match(r.body, /won't send a real key/);

@@ -576,18 +576,16 @@ const isMarked = (marks: LedgerSql.Marks, { stream, seq }: Budget.Mark) =>
 function spendLater(
   context: Account.Context,
   message: Omit<Budget.SpendMessage, "type">,
-  mark: Budget.Mark | undefined,
+  mark: Budget.Mark,
 ): void {
   const self = context.entity.accountId;
   context.storage.transactionSync(() => {
-    if (mark !== undefined) {
-      const { marks } = LedgerSql.selectCounting(context.sql, self);
-      if (isMarked(marks, mark)) return;
-      LedgerSql.setMarks(context.sql, self, {
-        ...marks,
-        [mark.stream]: mark.seq,
-      });
-    }
+    const { marks } = LedgerSql.selectCounting(context.sql, self);
+    if (isMarked(marks, mark)) return;
+    LedgerSql.setMarks(context.sql, self, {
+      ...marks,
+      [mark.stream]: mark.seq,
+    });
     queueSpend(context, message);
   });
 }

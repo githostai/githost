@@ -552,6 +552,8 @@ type RunnerPick =
       | { readonly because: "off" | "no-key" }
       /** The owner's secret that isn't for this agent. */
       | { readonly because: "not-chosen"; readonly secret: string }
+      /** The owner's secret, limited to other hosts or calls than messages to Claude. */
+      | { readonly because: "elsewhere"; readonly secret: string }
     ))
   | {
       readonly picked: false;
