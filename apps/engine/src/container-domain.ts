@@ -513,7 +513,10 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       claude,
       keys.env,
       this.nextSize(),
-      CodespaceSecrets.besides(secrets, keys.env),
+      {
+        ...CodespaceSecrets.besides(secrets, keys.env),
+        ...CodespaceSecrets.leftEnv(secrets),
+      },
       this.newDoor(),
     );
   }
