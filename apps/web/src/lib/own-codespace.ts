@@ -6,6 +6,7 @@
 import { nothingUnpushed } from "@githost/lib/machine-unpushed";
 import type * as Codespace from "@githost/auth/codespace";
 import * as CodespaceClient from "@githost/auth/codespace-client";
+import * as SessionClient from "@githost/auth/session-client";
 import { HttpError } from "@githost/lib/http-error";
 import { namedByIds } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -80,8 +81,61 @@ const MOST_AGENTS = 50;
  */
 export async function agentsThere(
   s: Services,
-  c: Pick<Codespace.Val, "id">,
+  c: Pick<Codespace.Val, "id" | "state" | "standingBy" | "signedIn">,
 ): Promise<readonly AgentThere[]> {
+  return (await sessionsThere(s, c)).map((x) => x.there);
+}
+
+/**
+ * Let the agent whose session `session` is held in the viewer's codespace `c` go on, or end that session, with
+ * what waited dropped and its machine left as it is. Its person's own act, and that agent's alone. Bounds: 3.
+ */
+export async function settleHeld(
+  s: Services,
+  c: Pick<Codespace.Val, "id" | "state" | "standingBy" | "signedIn">,
+  session: string,
+  what: "go-on" | "end",
+): Promise<void> {
+  const agent = (await sessionsThere(s, c)).find(
+    (a) => a.there.session === session,
+  );
+  if (agent === undefined)
+    throw new HttpError({
+      status: 404,
+      type: "no-session",
+      message: "That agent isn't in this codespace any more",
+    });
+  await s.withSeal(async (on) => {
+    s.budget.spend(
+      what === "go-on" ? "auth wake session" : "auth stop session",
+    );
+    const env = await s.env();
+    const access = { AccountDomain: env.AccountDomain, token: on ?? undefined };
+    const ref = { accountId: agent.agentId };
+    if (what === "go-on") await SessionClient.wakeSession(access, ref);
+    else await SessionClient.stopSession(access, ref);
+  });
+}
+
+/** What a start waits for there, once the codespace is up: before that it only waits for that. */
+const needsOf = (
+  c: Pick<Codespace.Val, "state" | "standingBy" | "signedIn">,
+): AgentThere["needs"] =>
+  c.state !== "Available"
+    ? null
+    : !c.standingBy
+      ? "runner"
+      : c.signedIn === false
+        ? "sign-in"
+        : null;
+
+/** Its sessions as its page lists them, each with its agent's id, which stays on the server. */
+async function sessionsThere(
+  s: Services,
+  c: Pick<Codespace.Val, "id" | "state" | "standingBy" | "signedIn">,
+): Promise<
+  readonly { readonly agentId: number; readonly there: AgentThere }[]
+> {
   const e = await s.env();
   let view: Awaited<ReturnType<typeof RunnerQueueClient.view>>;
   try {
@@ -109,13 +163,20 @@ export async function agentsThere(
       if (login === undefined || x.state === "ended") return [];
       return [
         {
-          session: x.id,
-          login,
-          name: login.split("/").at(-1) ?? login,
-          state: x.state === "running" ? ("awake" as const) : x.state,
-          mark: critter(login, false, 20, `cr-${x.id}`),
+          agentId: x.agentId,
+          there: {
+            session: x.id,
+            login,
+            name: login.split("/").at(-1) ?? login,
+            state: x.state === "running" ? ("awake" as const) : x.state,
+            held: x.held,
+            needs: x.state === "starting" ? needsOf(c) : null,
+            mark: critter(login, false, 20, `cr-${x.id}`),
+          },
         },
       ];
     })
-    .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+    .sort(
+      (a, b) => ORDER.indexOf(a.there.state) - ORDER.indexOf(b.there.state),
+    );
 }

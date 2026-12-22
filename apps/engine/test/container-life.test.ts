@@ -1046,6 +1046,48 @@ void describe("an agent's container", () => {
     assert.deepEqual(agents.slept, []);
   });
 
+  void it("says when a codespace stopped by itself and when its files are from, and not when it was asked to", async () => {
+    const died = async (savedAgo: number | undefined): Promise<unknown> => {
+      const w = await ownUp();
+      w.savedAt = savedAgo === undefined ? undefined : w.now - savedAgo;
+      w.exit(new Error("exit 137"));
+      await settle();
+      return w.reports.at(-1);
+    };
+    const saved = await died(105_000);
+    assert.match(
+      String(Reflect.get(Object(saved), "cut")),
+      /exit 137\); its files are as they were 2 minutes before that$/,
+    );
+    assert.equal(
+      typeof Reflect.get(
+        Object(Reflect.get(Object(saved), "crash")),
+        "saved_at",
+      ),
+      "number",
+    );
+    const never = await died(undefined);
+    assert.deepEqual(Reflect.get(Object(never), "crash"), { saved_at: null });
+    assert.doesNotMatch(String(Reflect.get(Object(never), "cut")), /files/);
+
+    const asked = await ownUp();
+    await asked.life.askStop("stopped");
+    await settle();
+    asked.exit();
+    await settle();
+    assert.equal(Reflect.get(Object(asked.reports.at(-1)), "crash"), undefined);
+    // An agent's container has no disk of its own to come back with.
+    const agents = new World();
+    agents.work = { open_jobs: 0, sessions: [{ state: "running" }] };
+    await agents.life.boot(OF);
+    agents.exit(new Error("exit 137"));
+    await settle();
+    assert.equal(
+      Reflect.get(Object(agents.reports.at(-1)), "crash"),
+      undefined,
+    );
+  });
+
   void it("saves a codespace's disk before it ends one that's stuck, and keeps it when it can't", async () => {
     const w = await ownUp();
     await w.life.askStop("stopped");
