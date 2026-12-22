@@ -188,8 +188,9 @@ function hearers(
  * Refs hooks judge: branches, not the merge queue's own. Nor saved work (ended/) where the repository
  * isn't public: a save keeps what would be lost and proposes nothing, and a branch or a merge made from it
  * is judged whole, against what it moves (pushhooks.rs), whether or not its commits are here already
- * (#691). In a public repository a save can be read by anyone, so a hook that keeps something from being
- * published judges it as any branch.
+ * (#691). In a public repository no list or clone shows a save to a stranger, but whoever has its full
+ * commit id can still open it (#776). So a hook that keeps something from being published judges it there
+ * as any branch.
  */
 function judged(ref: string, isPublic: boolean): boolean {
   return (

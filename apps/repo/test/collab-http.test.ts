@@ -21,6 +21,7 @@ import * as Issues from "../src/issues/issues.ts";
 import type * as Merge from "../src/merge/merge.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import { RUN_HEADER } from "../src/repo/run.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import migrationWhenSaid from "../migrations/said/0007-when-said.sql";
@@ -2979,7 +2980,10 @@ describe("collab caps", () => {
 
 describe("the collab fixtures, replayed against the Domain", () => {
   const W = ACCOUNTS;
-  const sealOf = async (caller: Caller): Promise<Record<string, string>> => {
+  const sealOf = async (
+    caller: Caller,
+    session: string | null = null,
+  ): Promise<Record<string, string>> => {
     if (caller.kind !== "seal") return {};
     const owner = caller.as === "agent" ? W.person : null;
     const sub: Principal = {
@@ -2990,8 +2994,8 @@ describe("the collab fixtures, replayed against the Domain", () => {
       chain: [],
       token: null,
       grantVersion: owner === null ? null : 0,
-      credential: { kind: "signed-in" },
-      session: null,
+      credential: { kind: session === null ? "signed-in" : "session" },
+      session,
     };
     return {
       Authorization:
@@ -3142,6 +3146,60 @@ describe("the collab fixtures, replayed against the Domain", () => {
       );
     });
   }
+
+  it("a write keeps the run an agent says it's from, unless its credential is a session's own (githost#127)", async () => {
+    const stub = await world();
+    const RUN = "0123456789abcdef0123";
+    const OWN = "fedcba9876543210fedc";
+    const say = async (
+      as: "agent" | "person",
+      session: string | null,
+      run: string,
+    ): Promise<number> => {
+      const res = await stub.fetch("https://repo/issues/1/comments", {
+        method: "POST",
+        headers: {
+          ...(await sealOf({ kind: "seal", as }, session)),
+          "Content-Type": "application/json",
+          [RUN_HEADER]: run,
+        },
+        body: JSON.stringify({ body: "I chose the slower way because…" }),
+      });
+      expect(res.status).toBe(201);
+      return (await res.json<Issues.CommentVal>()).commentId;
+    };
+    const named = await say("agent", null, RUN);
+    const both = await say("agent", OWN, RUN);
+    const persons = await say("person", null, RUN);
+    // Not a run's id: the words are taken, with no link.
+    const odd = await say("agent", null, "../../settings");
+    const shown = async (caller: Caller): Promise<unknown[]> =>
+      Promise.all(
+        [named, both, persons, odd].map(async (id) => {
+          const res = await send(
+            stub,
+            caller,
+            "GET",
+            `/issues/comments/${String(id)}`,
+            null,
+          );
+          return (await res.json<Issues.CommentVal>()).session;
+        }),
+      );
+    // Its person, who may open its sessions.
+    expect(await shown({ kind: "seal", as: "person" })).toEqual([
+      RUN,
+      OWN,
+      undefined,
+      undefined,
+    ]);
+    expect(await shown({ kind: "anonymous" })).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
 });
 
 describe("mods' runs over HTTP", () => {

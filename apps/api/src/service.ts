@@ -476,6 +476,7 @@ const UNDER_USER = new Set([
   "statuses",
   "timeline",
   "received_events",
+  "events",
   "tokens",
   "retire",
   "repository_invitations",
@@ -853,6 +854,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await get(() => StatusesOps.getStatuses(call, login));
     if (what === "received_events" && rest.length === 0)
       return await get(() => ReposOps.getReceivedEvents(call, login));
+    if (what === "events" && rest.length === 0)
+      return await get(() => ReposOps.getUserEvents(call, login, false));
+    if (what === "events" && rest.length === 1 && rest[0] === "public")
+      return await get(() => ReposOps.getUserEvents(call, login, true));
     if (what === "timeline" && rest.length === 0)
       return await get(() => TimelineOps.getTimeline(call, login));
     if (what === "timeline" && rest.length === 1 && rest[0] === "agents")
@@ -977,6 +982,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await ReposOps.postUserRepo(call);
     return await get(() => RestOps.getViewerRepos(call));
   }
+  // Any account by its id, as GitHub has it.
+  if (
+    s.length === 2 &&
+    a === "user" &&
+    b !== undefined &&
+    /^[1-9]\d{0,14}$/.test(b)
+  )
+    return await get(() => RestOps.getUserById(call, Number(b)));
   if (s.length === 1 && a === "user")
     return routing.request.method === "PATCH"
       ? await ReposOps.patchUser(call)
