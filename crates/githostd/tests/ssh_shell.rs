@@ -163,9 +163,13 @@ fn its_persons_terminal_answers_and_gets_everything_printed() {
     ssh.types("seq 1 300000; echo do''ne\r");
     ssh.until("done");
     let text = ssh.text();
+    // The first follows what bash writes as a command begins, on its line.
     let numbers: Vec<u32> = text.lines().filter_map(|l| l.trim().parse().ok()).collect();
-    assert_eq!(numbers.len(), 300_000);
-    assert_eq!(numbers.last(), Some(&300_000));
+    assert!(
+        numbers.iter().copied().eq(2..=300_000),
+        "{} of them",
+        numbers.len()
+    );
 }
 
 #[test]
