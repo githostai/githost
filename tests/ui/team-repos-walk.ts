@@ -222,7 +222,7 @@ try {
     );
     await Promise.all([
       p.waitForEvent("framenavigated"),
-      p.getByRole("button", { name: "Remove berths" }).click(),
+      p.getByRole("button", { name: "Remove from Crew" }).click(),
     ]);
     await p.waitForLoadState("load");
     const said = (await p.locator("main").innerText()).replace(/\s+/g, " ");

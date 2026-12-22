@@ -530,7 +530,9 @@ fn side_size(g: &gix::Repository, (id, mode): &Side) -> Res<u64> {
 /// patch only within `budget`, and its `hl` after it (code.rs `DiffHl::color`). `omitted`: null (inline), "budget", "large", "binary",
 /// "generated", or "whitespace" (with whitespace hidden, its only change was whitespace). `additions`, `deletions`, `lines` and `changes` are null where it wasn't read.
 pub(crate) fn budgeted(g: &gix::Repository, c: &Changed, budget: &mut Budget, ws: Whitespace) -> Res<Value> {
-    let (osize, nsize) = (side_size(g, &c.old)?, side_size(g, &c.new)?);
+    // One blob on both sides, moved or with its mode changed: no line to show, and nothing to read, whatever it is.
+    let same = c.old.0 == c.new.0;
+    let (osize, nsize) = if same { (0, 0) } else { (side_size(g, &c.old)?, side_size(g, &c.new)?) };
     let sha = if c.status == "deleted" { c.old.0 } else { c.new.0 }.to_string();
     let head = |omitted: &str| {
         json!({"path": c.path, "oldPath": c.from, "status": c.status, "additions": null, "deletions": null, "binary": false,
@@ -543,8 +545,7 @@ pub(crate) fn budgeted(g: &gix::Repository, c: &Changed, budget: &mut Budget, ws
         return Ok(head(if budget.spent { "budget" } else { "large" }));
     }
     budget.read -= osize + nsize;
-    let od = blob_data(g, &c.old.0, c.old.1)?;
-    let nd = blob_data(g, &c.new.0, c.new.1)?;
+    let (od, nd) = if same { Default::default() } else { (blob_data(g, &c.old.0, c.old.1)?, blob_data(g, &c.new.0, c.new.1)?) };
     let mut v = file_diff(c.path.clone(), c.from.clone(), c.status, &od, &nd, ws);
     let lines = v["additions"].as_u64().unwrap_or(0) + v["deletions"].as_u64().unwrap_or(0);
     v["lines"] = json!(lines);

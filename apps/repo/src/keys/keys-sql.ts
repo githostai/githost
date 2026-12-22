@@ -7,7 +7,10 @@ import migration0015 from "../../migrations/keys/0015-users-count.sql";
 import migration0016 from "../../migrations/keys/0016-send-failed.sql";
 import migration0017 from "../../migrations/keys/0017-accounts.sql";
 import migration0018 from "../../migrations/keys/0018-asked.sql";
+import migration0019 from "../../migrations/keys/0019-asks.sql";
+import * as Inbound from "@githost/lib/inbound";
 import type { Shape } from "@githost/lib/known-keys";
+import { MAX_ASKS_OVER } from "./keys.ts";
 import type * as Keys from "./keys.ts";
 
 /** Append only. */
@@ -17,6 +20,7 @@ const migrations: readonly Migration[] = [
   { aspect: "keys", version: 16, name: "send-failed", sql: migration0016 },
   { aspect: "keys", version: 17, name: "accounts", sql: migration0017 },
   { aspect: "keys", version: 18, name: "asked", sql: migration0018 },
+  { aspect: "keys", version: 19, name: "asks", sql: migration0019 },
 ];
 
 type KeyRow = {
@@ -44,6 +48,8 @@ type UserRow = {
   readonly givenAt: number;
   readonly until: number | null;
   readonly mayPassOn: number;
+  readonly thereAt: number | null;
+  readonly notThere: string | null;
 };
 
 const KEY_COLUMNS =
@@ -51,7 +57,8 @@ const KEY_COLUMNS =
   "saver_home AS saverHome, changed_by AS changedBy, changed_at AS changedAt, sealed_as AS sealedAs";
 const USER_COLUMNS =
   "number, agent_id AS agentId, from_id AS fromId, owner_id AS ownerId, " +
-  "given_by AS givenBy, given_at AS givenAt, until, may_pass_on AS mayPassOn";
+  "given_by AS givenBy, given_at AS givenAt, until, may_pass_on AS mayPassOn, " +
+  "there_at AS thereAt, there AS notThere";
 
 /** A stored place was checked when it was written, so one that doesn't read is a damaged row. */
 function fromKeyRow(row: KeyRow): Keys.Val {
@@ -65,9 +72,13 @@ function fromKeyRow(row: KeyRow): Keys.Val {
   };
 }
 
-const fromUserRow = (row: UserRow): Keys.UserVal => ({
+const fromUserRow = ({ thereAt, notThere, ...row }: UserRow): Keys.UserVal => ({
   ...row,
   mayPassOn: row.mayPassOn !== 0,
+  there:
+    thereAt === null
+      ? null
+      : { at: thereAt, notSet: Inbound.keyNotSetOf(notThere) ?? null },
 });
 
 type OwnerRow = { readonly tenantId: number; readonly generation: number };
@@ -660,7 +671,10 @@ function selectUser(
   return row === undefined ? undefined : fromUserRow(row);
 }
 
-function upsertUser(sql: SqlStorage, user: Keys.UserVal): Keys.UserVal {
+function upsertUser(
+  sql: SqlStorage,
+  user: Omit<Keys.UserVal, "there">,
+): Keys.UserVal {
   return fromUserRow(
     sql
       .exec<UserRow>(
@@ -668,7 +682,7 @@ function upsertUser(sql: SqlStorage, user: Keys.UserVal): Keys.UserVal {
           "until, may_pass_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT (number, agent_id, from_id) DO UPDATE SET owner_id = excluded.owner_id, " +
           "given_by = excluded.given_by, given_at = excluded.given_at, until = excluded.until, " +
-          "may_pass_on = excluded.may_pass_on RETURNING " +
+          "may_pass_on = excluded.may_pass_on, there_at = NULL, there = NULL RETURNING " +
           USER_COLUMNS,
         user.number,
         user.agentId,
@@ -681,6 +695,23 @@ function upsertUser(sql: SqlStorage, user: Keys.UserVal): Keys.UserVal {
       )
       .one(),
   );
+}
+
+/** What became of a key in the machine of an agent that was given it, however it came by it. */
+function setThere(
+  sql: SqlStorage,
+  ref: Keys.Ref & { readonly agentId: number },
+  there: Keys.There,
+): void {
+  sql
+    .exec(
+      "UPDATE keys_users SET there_at = ?, there = ? WHERE number = ? AND agent_id = ? RETURNING number",
+      there.at,
+      there.notSet,
+      ref.number,
+      ref.agentId,
+    )
+    .toArray();
 }
 
 /**
@@ -1196,10 +1227,45 @@ type AskRow = {
   readonly why: string;
   readonly askedAt: number;
   readonly told: string;
+  readonly workRepoId: number | null;
 };
 
 const ASK_COLUMNS =
-  "id, agent_id AS agentId, owner_id AS ownerId, name, place, why, asked_at AS askedAt, told";
+  "id, agent_id AS agentId, owner_id AS ownerId, name, place, why, asked_at AS askedAt, told, " +
+  "work_repo_id AS workRepoId";
+
+/** An ask that's over, and how. */
+interface AskEnded {
+  readonly ask: Keys.Ask;
+  readonly over: Keys.AskOver;
+  /** Null for one asked before lines were kept. */
+  readonly line: Keys.AskLine | null;
+}
+
+type AskOverRow = AskRow & {
+  readonly line: string | null;
+  readonly overAt: number;
+  readonly byId: number | null;
+  readonly given: number;
+  readonly because: string | null;
+};
+
+const ASK_OVER_COLUMNS =
+  ASK_COLUMNS + ", line, over_at AS overAt, by_id AS byId, given, because";
+
+const fromAskOverRow = ({
+  line,
+  overAt,
+  byId,
+  given,
+  because,
+  ...row
+}: AskOverRow): AskEnded => ({
+  ask: fromAskRow(row),
+  over: { at: overAt, by: byId, given: given === 1, because },
+  // Written here alone (setTold).
+  line: line === null ? null : (JSON.parse(line) as Keys.AskLine),
+});
 
 /** `told` as kept: [{id, login}], written here alone. */
 function toldOf(text: string): readonly Keys.Told[] {
@@ -1230,9 +1296,9 @@ function putAsk(sql: SqlStorage, ask: Omit<Keys.Ask, "id" | "told">): Keys.Ask {
   return fromAskRow(
     sql
       .exec<AskRow>(
-        "INSERT INTO keys_asks (agent_id, owner_id, name, place, why, asked_at) VALUES (?, ?, ?, ?, ?, ?) " +
+        "INSERT INTO keys_asks (agent_id, owner_id, name, place, why, asked_at, work_repo_id) VALUES (?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT (agent_id, name) DO UPDATE SET owner_id = excluded.owner_id, place = excluded.place, " +
-          "why = excluded.why, asked_at = excluded.asked_at RETURNING " +
+          "why = excluded.why, asked_at = excluded.asked_at, work_repo_id = excluded.work_repo_id RETURNING " +
           ASK_COLUMNS,
         ask.agentId,
         ask.ownerId,
@@ -1240,6 +1306,7 @@ function putAsk(sql: SqlStorage, ask: Omit<Keys.Ask, "id" | "told">): Keys.Ask {
         JSON.stringify(ask.place),
         ask.why,
         ask.askedAt,
+        ask.workRepoId,
       )
       .one(),
   );
@@ -1260,17 +1327,33 @@ function selectAsks(sql: SqlStorage): Keys.Ask[] {
     .map(fromAskRow);
 }
 
-/** Whether `agentId` has an open ask for `name`, which a new one would replace rather than add to. */
-function hasAsk(sql: SqlStorage, agentId: number, name: string): boolean {
-  return (
-    sql
-      .exec(
-        "SELECT 1 FROM keys_asks WHERE agent_id = ? AND name = ?",
-        agentId,
-        name,
-      )
-      .toArray().length > 0
-  );
+/** `agentId`'s open ask for `name`, which a new one would replace rather than add to, and a key it's given answers. */
+function selectAskBy(
+  sql: SqlStorage,
+  agentId: number,
+  name: string,
+): Keys.Ask | undefined {
+  const row = sql
+    .exec<AskRow>(
+      "SELECT " +
+        ASK_COLUMNS +
+        " FROM keys_asks WHERE agent_id = ? AND name = ?",
+      agentId,
+      name,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : fromAskRow(row);
+}
+
+/** Where an open ask's line stands (setTold). */
+function selectAskLine(sql: SqlStorage, id: number): Keys.AskLine | null {
+  const line = sql
+    .exec<{ readonly line: string | null }>(
+      "SELECT line FROM keys_asks WHERE id = ?",
+      id,
+    )
+    .toArray()[0]?.line;
+  return line == null ? null : (JSON.parse(line) as Keys.AskLine);
 }
 
 function countAsksBy(sql: SqlStorage, agentId: number): number {
@@ -1288,36 +1371,129 @@ function countAsks(sql: SqlStorage): number {
     .one().n;
 }
 
-/** The ask gone, as it stood; undefined when there was none. */
-function deleteAsk(sql: SqlStorage, id: number): Keys.Ask | undefined {
+/** What an ask keeps once it's over. */
+const KEPT_COLUMNS =
+  "id, agent_id, owner_id, name, place, why, asked_at, told, work_repo_id, line";
+
+/** The ask is over, and waits to be told (selectUntold). False when there was none. */
+function endAsk(sql: SqlStorage, id: number, over: Keys.AskOver): boolean {
+  const moved = sql
+    .exec(
+      "INSERT INTO keys_asks_over (" +
+        KEPT_COLUMNS +
+        ", over_at, by_id, given, because) SELECT " +
+        KEPT_COLUMNS +
+        ", ?, ?, ?, ? FROM keys_asks WHERE id = ? RETURNING id",
+      over.at,
+      over.by,
+      over.given ? 1 : 0,
+      over.because,
+      id,
+    )
+    .toArray();
+  if (moved.length === 0) return false;
+  sql.exec("DELETE FROM keys_asks WHERE id = ? RETURNING id", id).toArray();
+  sql
+    .exec(
+      "DELETE FROM keys_asks_over WHERE untold = 0 AND id <= " +
+        "(SELECT id FROM keys_asks_over ORDER BY id DESC LIMIT 1 OFFSET ?) RETURNING id",
+      MAX_ASKS_OVER,
+    )
+    .toArray();
+  return true;
+}
+
+function selectAskOver(sql: SqlStorage, id: number): AskEnded | undefined {
   const row = sql
-    .exec<AskRow>(
-      "DELETE FROM keys_asks WHERE id = ? RETURNING " + ASK_COLUMNS,
+    .exec<AskOverRow>(
+      "SELECT " +
+        ASK_OVER_COLUMNS +
+        " FROM keys_asks_over WHERE id = ? AND by_id IS NOT NULL",
       id,
     )
     .toArray()[0];
-  return row === undefined ? undefined : fromAskRow(row);
+  return row === undefined ? undefined : fromAskOverRow(row);
 }
 
-/** Who an ask's line went to. */
+/** The first ask over that somebody hasn't heard of. */
+function selectUntold(sql: SqlStorage): AskEnded | undefined {
+  const row = sql
+    .exec<AskOverRow>(
+      "SELECT " +
+        ASK_OVER_COLUMNS +
+        " FROM keys_asks_over WHERE untold = 1 ORDER BY id LIMIT 1",
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : fromAskOverRow(row);
+}
+
+const anyUntold = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT 1 FROM keys_asks_over WHERE untold = 1 LIMIT 1").toArray()
+    .length > 0;
+
+/** One nobody answered is of no use once it's told. */
+function askTold(sql: SqlStorage, id: number): void {
+  sql
+    .exec(
+      "DELETE FROM keys_asks_over WHERE id = ? AND by_id IS NULL RETURNING id",
+      id,
+    )
+    .toArray();
+  sql
+    .exec("UPDATE keys_asks_over SET untold = 0 WHERE id = ? RETURNING id", id)
+    .toArray();
+}
+
+/** Who an ask's line went to, and where it stands there. */
 function setTold(
   sql: SqlStorage,
   id: number,
   told: readonly Keys.Told[],
+  line: Keys.AskLine,
 ): void {
   sql.exec(
-    "UPDATE keys_asks SET told = ? WHERE id = ?",
+    "UPDATE keys_asks SET told = ?, line = ? WHERE id = ?",
     JSON.stringify(told),
+    JSON.stringify(line),
     id,
   );
 }
 
-/** No ask stands: the repository changed hands. */
-function deleteAsks(sql: SqlStorage): void {
+/**
+ * No ask stands, nor what became of one, for whoever has the keys next: the repository changed hands, or the keys went.
+ * What somebody still waits to hear stays until it's told, and `because` is what the agents hear of theirs.
+ */
+function closeAsks(sql: SqlStorage, at: number, because: string): void {
+  sql
+    .exec("DELETE FROM keys_asks_over WHERE untold = 0 RETURNING id")
+    .toArray();
+  sql
+    .exec(
+      "UPDATE keys_asks_over SET by_id = NULL WHERE by_id IS NOT NULL RETURNING id",
+    )
+    .toArray();
+  sql
+    .exec(
+      "INSERT INTO keys_asks_over (" +
+        KEPT_COLUMNS +
+        ", over_at, given, because) SELECT " +
+        KEPT_COLUMNS +
+        ", ?, 0, ? FROM keys_asks WHERE true RETURNING id",
+      at,
+      because,
+    )
+    .toArray();
   sql.exec("DELETE FROM keys_asks RETURNING id").toArray();
 }
 
-export type { HomeWord, LastSent, MirrorRow, UsedCursor, WorkflowsRow };
+export type {
+  AskEnded,
+  HomeWord,
+  LastSent,
+  MirrorRow,
+  UsedCursor,
+  WorkflowsRow,
+};
 export {
   ackHomesOut,
   deleteRepo,
@@ -1337,11 +1513,17 @@ export {
   settlePassed,
   countAsks,
   countAsksBy,
-  deleteAsk,
+  anyUntold,
+  askTold,
+  endAsk,
+  selectAskLine,
+  selectAskOver,
+  selectUntold,
+  setThere,
   deleteSaved,
   setTold,
-  deleteAsks,
-  hasAsk,
+  closeAsks,
+  selectAskBy,
   putAsk,
   selectAsk,
   selectAsks,

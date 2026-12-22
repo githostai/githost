@@ -12,6 +12,7 @@ import { COMMAND_STOPPED, GOAL_UNASKED } from "@githost/lib/causes";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
+import * as KeyPlace from "@githost/lib/key-place";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
@@ -64,6 +65,8 @@ interface Fakes {
   readonly said: Inbound.RunnerSaidMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
   readonly keys: Inbound.RunnerKeyMessage[];
+  /** What a keys object was told of a key given: `a5.7 901 set`. */
+  readonly there: string[];
   readonly backs: Inbound.RunnerBackMessage[];
   readonly helds: Inbound.RunnerHeldMessage[];
   /** Whom its person's Stop holds in a codespace, each time that was said. */
@@ -118,6 +121,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     said: [],
     removed: [],
     keys: [],
+    there: [],
     backs: [],
     helds: [],
     machines: [],
@@ -270,6 +274,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
         if (f.failSends) throw new Error("queue unavailable");
         if (message.kind === "runner/key") f.keys.push(message);
         else f.removed.push(message);
+      },
+      async keyThere(key, agentId, notSet) {
+        if (f.failSends) throw new Error("keys object unavailable");
+        f.there.push(
+          [KeyPlace.formatKeyId(key), agentId, notSet ?? "set"].join(" "),
+        );
       },
       async sendBacks(messages) {
         if (f.failSends) throw new Error("queue unavailable");
@@ -8714,6 +8724,13 @@ describe("a container runner", () => {
     expect(f.keys.map((k) => [k.agentId, k.name, k.notSet])).toEqual([
       [901, "ONE", null],
       [901, "TWO", "name-taken"],
+    ]);
+    // Whoever gave them sees each.
+    expect(f.there).toEqual([
+      "a5.7 901 set",
+      "a5.7 901 name-taken",
+      "a5.7 901 set",
+      "a5.7 901 next-start",
     ]);
     // One a githostd from before these jobs refuses, and those the machine stopped before.
     expect((await give("OLD")).status).toBe(201);

@@ -141,11 +141,11 @@ const steer = canAct && !gone;
 // which may be stuck without saying.
 const waitsOnGoal = goalWaits !== null && steer && !halted && state.live;
 // The state says whose answer it waits for, with its words under it, and a goal that waits on them has its own line:
-// the rest says neither again.
+// the rest says neither again, except a key it asked for: no words of its own say that, or where it's answered.
 const waits: RestShown | null = (() => {
   if (resting === null || resting.kind !== "waiting") return resting;
   const { asking } = resting;
-  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && (asking === null || c.from?.text !== asking));
+  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && (asking === null || c.from?.text !== asking || c.answerAt !== null));
   return clauses.length === 0 ? null : { ...resting, clauses };
 })();
 // A start held on a computer that's off or full, or one that gave up waiting: said in place of Working, with
