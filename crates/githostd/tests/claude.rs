@@ -1132,12 +1132,8 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     write(&home.join("runner-token"), &fake.runner_token);
     let mut before = BTreeMap::new();
     let claudes: Vec<PathBuf> = CLAUDES.iter().map(|p| person.join(p)).collect();
-    // githost-runner's own: its folder, and the copy of ~/.claude.json it makes before it changes it, which
-    // `join` names.
-    let backup = person.join(".claude.json.githostd-backup");
     let mut but: Vec<&Path> = claudes.iter().map(PathBuf::as_path).collect();
     but.push(&home);
-    but.push(&backup);
     // Their settings are the agent's sessions' too, so their hook writes one of these for the agent.
     let hooked = person.join(format!("env-{login}"));
     but.push(&hooked);
