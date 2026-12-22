@@ -3,12 +3,13 @@
 //! each as one object under that call's id, so the session's page can open it from the call's row.
 //!
 //! Agents a workflow starts have no call of their own, and are in a folder further down: they're left out.
-use crate::said::Sent;
+use crate::said::{Rules, Sent};
+use crate::util::parse_time_ms;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// A long one goes without its middle: what it was asked is at its start, and what it concluded at its end.
 const START: usize = 1 << 20;
@@ -23,6 +24,8 @@ pub struct Subagent {
     pub call: String,
     pub file: PathBuf,
     pub size: u64,
+    /// When it was last written, in ms since the epoch.
+    pub written: i64,
     /// Claude Code has said it was done, and its last lines are in. It still says so of one that works again on
     /// another message: its last words tell (`Told::answered`).
     pub finished: bool,
@@ -54,15 +57,20 @@ fn one(about: &Path, now: SystemTime) -> Option<Subagent> {
     let kept = std::fs::metadata(&file).ok()?;
     let about: Value = serde_json::from_slice(&std::fs::read(about).ok()?).ok()?;
     let call = about["toolUseId"].as_str().filter(|c| is_call(c))?;
-    let quiet = kept
-        .modified()
-        .is_ok_and(|at| now.duration_since(at).is_ok_and(|d| d >= QUIET));
+    let written = kept.modified().ok()?;
+    let quiet = now.duration_since(written).is_ok_and(|d| d >= QUIET);
     Some(Subagent {
         call: call.into(),
         file,
         size: kept.len(),
+        written: ms(written)?,
         finished: about["finished"] == true && quiet,
     })
+}
+
+fn ms(at: SystemTime) -> Option<i64> {
+    let since = at.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_millis()).ok()
 }
 
 /// Whether it can be part of an address as it is.
@@ -82,21 +90,60 @@ pub struct Told {
     pub answered: bool,
 }
 
-/// What goes of the conversation in `file`, read a line at a time since one can be hundreds of MB: the same of
-/// each line as of the session's own, and of a long one its start and its end, with how much is missing.
-pub fn told(file: &Path, sent: &Sent) -> std::io::Result<Told> {
-    told_within(file, sent, START, END)
+/// The tool some subagents answer with, in place of words.
+const HANDS_BACK: &str = "SubagentHandback";
+
+/// Whether a subagent has answered once it wrote `goes`, having answered before it with the call `handed`.
+fn answers(goes: &Value, handed: &mut Option<String>) -> bool {
+    let parts = goes["message"]["content"].as_array();
+    let of = |kind: &'static str| {
+        parts
+            .into_iter()
+            .flatten()
+            .filter(move |p| p["type"] == kind)
+    };
+    if goes["type"] == "assistant" {
+        *handed = of("tool_use")
+            .find(|p| p["name"] == HANDS_BACK)
+            .and_then(|p| p["id"].as_str())
+            .map(Into::into);
+        return handed.is_some() || of("text").next().is_some() && of("tool_use").next().is_none();
+    }
+    // What Claude Code says to that call.
+    handed.is_some() && of("tool_result").any(|p| p["tool_use_id"].as_str() == handed.as_deref())
 }
 
-fn told_within(file: &Path, sent: &Sent, start: usize, end: usize) -> std::io::Result<Told> {
+/// What goes of the conversation in `file`, read a line at a time since one can be hundreds of MB: the same of
+/// each line as of the session's own, and of a long one its start and its end, with how much is missing.
+///
+/// `rules`: on a person's machine, what Claude Code said of their data rules. It says nothing of a subagent's
+/// lines, so they go by when they were written, and None goes unless all of them, and the file as it was read,
+/// are from times it said none applied.
+pub fn told(file: &Path, sent: &Sent, rules: Option<&Rules>) -> std::io::Result<Option<Told>> {
+    told_within(file, sent, rules, START, END)
+}
+
+fn told_within(
+    file: &Path,
+    sent: &Sent,
+    rules: Option<&Rules>,
+    start: usize,
+    end: usize,
+) -> std::io::Result<Option<Told>> {
+    let covered = |at: Option<i64>| rules.is_none_or(|r| at.is_some_and(|at| r.cleared(at)));
     let mut lines = BufReader::new(std::fs::File::open(file)?);
     let mut text = Vec::new();
     let mut last = VecDeque::<String>::new();
     let (mut held, mut left_out, mut answered) = (0, 0, false);
     let mut raw = Vec::new();
+    let mut handed = None;
     while lines.read_until(b'\n', &mut raw)? > 0 {
-        if let Some((goes, ends)) = sent.line(&raw) {
-            answered = ends;
+        if let Some(goes) = sent.line(&raw) {
+            if !covered(goes["timestamp"].as_str().and_then(parse_time_ms)) {
+                return Ok(None);
+            }
+            answered = answers(&goes, &mut handed);
+            let goes = format!("{goes}\n");
             if last.is_empty() && left_out == 0 && text.len() + goes.len() <= start {
                 text.extend(goes.into_bytes());
             } else {
@@ -112,12 +159,16 @@ fn told_within(file: &Path, sent: &Sent, start: usize, end: usize) -> std::io::R
         }
         raw.clear();
     }
+    // Once it's read, so nothing was added to it later than this says.
+    if !covered(ms(lines.get_ref().metadata()?.modified()?)) {
+        return Ok(None);
+    }
     if left_out > 0 {
         let gap = json!({ "type": "githost", "left_out": left_out });
         text.extend(format!("{gap}\n").into_bytes());
     }
     text.extend(last.into_iter().flat_map(String::into_bytes));
-    Ok(Told { text, answered })
+    Ok(Some(Told { text, answered }))
 }
 
 #[cfg(test)]
@@ -185,15 +236,96 @@ mod tests {
             + &line("assistant", "Done");
         std::fs::write(&file, &text).unwrap();
         let goes = sends("user", "Look in ~/x, ask [email]") + &sends("assistant", "Done");
-        let told_of = told(&file, &sent).unwrap();
+        let told_of = told(&file, &sent, None).unwrap().unwrap();
         assert_eq!(String::from_utf8(told_of.text).unwrap(), goes);
         assert!(told_of.answered);
         // Cut off: asked again and not answered, and a line that was still being written.
         std::fs::write(&file, text + &line("user", "And y?") + "{\"type\":\"assi").unwrap();
-        let told_of = told(&file, &sent).unwrap();
+        let told_of = told(&file, &sent, None).unwrap().unwrap();
         let more = goes + &sends("user", "And y?");
         assert_eq!(String::from_utf8(told_of.text).unwrap(), more);
         assert!(!told_of.answered);
+    }
+
+    #[test]
+    fn one_that_hands_its_answer_back_with_a_call_has_answered() {
+        let uses = |id: &str, name: &str| {
+            json!({ "type": "assistant", "message": {
+                "content": [{ "type": "tool_use", "id": id, "name": name, "input": {} }]
+            } })
+        };
+        let result = |id: &str| {
+            json!({ "type": "user", "message": {
+                "content": [{ "type": "tool_result", "tool_use_id": id, "content": "ok" }]
+            } })
+        };
+        let asked = serde_json::from_str(&sends("user", "And y?")).unwrap();
+        let mut handed = None;
+        let mut seen = |line: &Value| answers(line, &mut handed);
+        assert!(!seen(&uses("t1", "Read")));
+        assert!(!seen(&result("t1")));
+        assert!(seen(&uses("t2", HANDS_BACK)));
+        assert!(seen(&result("t2")));
+        // Sent on, it's at work again.
+        assert!(!seen(&asked));
+        assert!(!seen(&uses("t3", "Read")));
+        assert!(!seen(&result("t2")));
+    }
+
+    #[test]
+    fn what_was_typed_in_the_session_isnt_the_subagents() {
+        let typed = |more: Value| {
+            let mut a = json!({ "type": "queued_command", "prompt": "look" });
+            a.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            json!({ "type": "attachment", "attachment": a }).to_string()
+        };
+        let sent = Sent::from(HOME);
+        let forwarded = typed(json!({ "forwardedIntent": { "by": "x" } }));
+        assert_eq!(sent.line(forwarded.as_bytes()), None);
+        assert!(sent.line(typed(json!({})).as_bytes()).is_some());
+    }
+
+    #[test]
+    fn on_a_persons_machine_it_goes_only_if_all_of_it_is_from_when_no_rule_applied() {
+        let d = TestDir::new("subagents-rules");
+        let file = d.join("a.jsonl");
+        let sent = Sent::from(HOME);
+        let at = |time: &str| {
+            json!({ "type": "assistant", "timestamp": time, "message": {
+                "content": [{ "type": "text", "text": "x" }]
+            } })
+            .to_string()
+                + "\n"
+        };
+        let of = |s: &str| parse_time_ms(s).unwrap();
+        let goes = |lines: &[&str], written: &str, times: Value| {
+            std::fs::write(&file, lines.concat()).unwrap();
+            let on = std::fs::File::options().append(true).open(&file).unwrap();
+            on.set_modified(UNIX_EPOCH + Duration::from_millis(of(written) as u64))
+                .unwrap();
+            let rules = json!({ "now": "clear", "file": "n1", "spans": [], "times": times });
+            let rules: Rules = serde_json::from_value(rules).unwrap();
+            told(&file, &sent, Some(&rules)).unwrap().is_some()
+        };
+        let [t1, t2, t3, t4] = [1, 2, 3, 4].map(|n| format!("2026-12-22T10:00:0{n}.500Z"));
+        let (one, two, four) = (at(&t1), at(&t2), at(&t4));
+        let whole = json!([[of(&t1), of(&t4)]]);
+        assert!(goes(&[&one, &two, &four], &t4, whole.clone()));
+        // Claude Code couldn't say between the second and the fourth: each side of it was cleared.
+        let parted = json!([[of(&t1), of(&t2)], [of(&t4), of(&t4) + 9]]);
+        assert!(goes(&[&one, &two, &four], &t4, parted.clone()));
+        assert!(!goes(&[&one, &at(&t3), &four], &t4, parted.clone()));
+        assert!(!goes(&[&one, &two], &t3, parted));
+        // The last moment before a stop, by a millisecond.
+        let short = json!([[of(&t1), of(&t4) - 1]]);
+        assert!(!goes(&[&one, &four], &t4, short.clone()));
+        assert!(!goes(&[&one], &t4, short));
+        // No time, or none that can be read, and a plugin that says no times.
+        assert!(!goes(&[&one, &line("user", "x")], &t4, whole.clone()));
+        assert!(!goes(&[&one, &at("soon")], &t4, whole));
+        assert!(!goes(&[&one], &t1, json!([])));
     }
 
     #[test]
@@ -206,7 +338,10 @@ mod tests {
         let sent = Sent::from(HOME);
         let one = sends("user", "0").len();
         let goes = |start, end| {
-            String::from_utf8(told_within(&file, &sent, start, end).unwrap().text).unwrap()
+            let told_of = told_within(&file, &sent, None, start, end)
+                .unwrap()
+                .unwrap();
+            String::from_utf8(told_of.text).unwrap()
         };
         let some = |r: std::ops::Range<usize>| -> String {
             said[r].iter().map(|t| sends("user", t)).collect()

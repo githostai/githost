@@ -2271,8 +2271,10 @@ fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
     let beside = conversation.with_extension("").join("subagents");
     std::fs::create_dir_all(&beside).unwrap();
     for (call, kind, done) in [("toolu_a", "assistant", true), ("toolu_b", "user", false)] {
-        let line =
-            json!({ "type": kind, "message": { "content": [{ "type": "text", "text": "x" }] } });
+        let line = json!({
+            "type": kind, "timestamp": "2026-12-22T10:00:00.500Z",
+            "message": { "content": [{ "type": "text", "text": "x" }] }
+        });
         std::fs::write(
             beside.join(format!("agent-{call}.jsonl")),
             format!("{line}\n"),

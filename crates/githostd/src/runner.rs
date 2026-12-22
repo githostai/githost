@@ -1031,7 +1031,7 @@ pub struct Runner {
     /// The sessions whose transcript stopped short, each with why, as recorded (`stopped_short`).
     transcript_stopped: Mutex<std::collections::HashSet<(String, Stopped)>>,
     /// Subagents' files read and not sent, by session and call, each with its size then: at work again, though
-    /// Claude Code says they're done. Not read again until they grow.
+    /// Claude Code says they're done, or staying on a person's computer. Not read again until they grow.
     subagents_at_work: Mutex<HashMap<(String, String), u64>>,
     /// Per session: when githost couldn't take a subagent's conversation, to try again a while later.
     subagents_wait: Mutex<HashMap<String, Instant>>,
@@ -8864,17 +8864,20 @@ impl Runner {
         folders
     }
 
-    /// Whether all of the session's conversation so far may leave the machine. Claude Code says of the session's
-    /// own lines which a data rule covers, and nothing of its subagents', so theirs go only once all of its own
-    /// was looked at, and where none of it stayed.
-    fn no_rule_applies(&self, s: &Session, path: &Path, stopped: bool) -> bool {
-        if !self.cfg.persons() {
+    /// Whether all of the session's conversation so far may leave the machine, and what's said of its data rules
+    /// now. Its subagents' goes only then, and by when it was written (`subagents::told`): Claude Code says
+    /// nothing of their lines.
+    fn no_rule_applies(
+        &self,
+        s: &Session,
+        path: &Path,
+        rules: Option<&Rules>,
+        stopped: bool,
+    ) -> bool {
+        let Some(rules) = rules else {
             return true;
-        }
-        let file = path
-            .file_stem()
-            .and_then(|f| f.to_str())
-            .unwrap_or_default();
+        };
+        let file = file_of(path);
         let size = std::fs::metadata(path).map_or(u64::MAX, |m| m.len());
         // As a session stops, all of it was just looked at, whether or not githost could be reached.
         let looked =
@@ -8882,9 +8885,7 @@ impl Runner {
         looked
             && s.transcript_kept.is_empty()
             && !self.rules_waits.lock().unwrap().contains_key(&s.session)
-            && self
-                .data_rules(s, file)
-                .is_none_or(|r| r.now == RulesNow::Clear)
+            && rules.now == RulesNow::Clear
     }
 
     /// What the session's subagents did, each when it's finished, and again if it was sent on since
@@ -8909,7 +8910,11 @@ impl Runner {
     fn send_these(&self, s: &Session, path: &Path, found: Vec<subagents::Subagent>, stopped: bool) {
         let tried = self.subagents_wait.lock().unwrap().get(&s.session).copied();
         let waits = !stopped && tried.is_some_and(|at| at.elapsed() < SUBAGENTS_AGAIN);
-        if waits || !self.no_rule_applies(s, path, stopped) {
+        if waits {
+            return;
+        }
+        let rules = self.data_rules(s, file_of(path));
+        if !self.no_rule_applies(s, path, rules.as_ref(), stopped) {
             return;
         }
         let home = person_home();
@@ -8925,11 +8930,19 @@ impl Runner {
             if s.subagents.get(&a.call) == Some(&a.size) || !stopped && (!a.finished || read) {
                 continue;
             }
+            if rules.as_ref().is_some_and(|r| r.may_yet_clear(a.written)) {
+                continue;
+            }
             if left == 0 {
                 break;
             }
             left -= 1;
-            let Ok(told) = subagents::told(&a.file, &sent) else {
+            let Ok(told) = subagents::told(&a.file, &sent, rules.as_ref()) else {
+                continue;
+            };
+            // All of it stays: some was written while Claude Code didn't say no rule applied.
+            let Some(told) = told else {
+                self.subagents_at_work.lock().unwrap().insert(key, a.size);
                 continue;
             };
             if !told.answered && !stopped {
@@ -10329,6 +10342,13 @@ impl Drop for TakenJob {
 /// turn ends is then done once more.
 fn turn_goes_on(busy: bool, conversation: Option<&Path>) -> bool {
     busy && conversation.is_none_or(crate::harness::mid_turn)
+}
+
+/// A conversation file's name, without `.jsonl`.
+fn file_of(path: &Path) -> &str {
+    path.file_stem()
+        .and_then(|f| f.to_str())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -13005,9 +13025,14 @@ mod tests {
 
     /// As githost's plugin leaves it: what Claude Code says now, and the spans it said no data rule covers.
     fn says(h: &Holding, now: &str, spans: &[(usize, usize)]) {
+        says_when(h, now, spans, &[(0, 1 << 50)]);
+    }
+
+    /// And when it said so.
+    fn says_when(h: &Holding, now: &str, spans: &[(usize, usize)], times: &[(i64, i64)]) {
         let dir = h.r.files_dir(&h.session());
         std::fs::create_dir_all(&dir).unwrap();
-        let rules = json!({ "now": now, "file": "n1", "spans": spans });
+        let rules = json!({ "now": now, "file": "n1", "spans": spans, "times": times });
         std::fs::write(dir.join(DATA_RULES), rules.to_string()).unwrap();
     }
 
@@ -13053,7 +13078,10 @@ mod tests {
         };
         let writes = |id: &str, kind: &str| {
             use std::io::Write;
-            let line = json!({ "type": kind, "message": { "content": [{ "type": "text", "text": "x" }] } });
+            let line = json!({
+                "type": kind, "timestamp": "2026-12-22T10:00:00.500Z",
+                "message": { "content": [{ "type": "text", "text": "x" }] }
+            });
             let mut f = std::fs::File::options()
                 .append(true)
                 .create(true)
@@ -13103,7 +13131,31 @@ mod tests {
             says(&h, now, &[(0, 1 << 40)]);
             assert_eq!(look(true), none, "{now}");
         }
-        says(&h, "clear", &[(0, 1 << 40)]);
+        h.r.subagents_wait.lock().unwrap().clear();
+        // Written since Claude Code last said none applied, it waits for that. As the session stops it stays, and
+        // nothing about the session's own conversation shows it: only the subagent wrote.
+        let now = now_ms();
+        let all = [(0, 1 << 40)];
+        says_when(&h, "clear", &all, &[(0, now - 60_000)]);
+        assert_eq!(look(false), none);
+        assert_eq!(look(true), none);
+        // Written while Claude Code couldn't say, it stays for good.
+        let later = (now + 60_000, now + 90_000);
+        says_when(&h, "clear", &all, &[(0, now - 60_000), later]);
+        assert_eq!(look(false), none);
+        assert_eq!(look(true), none);
+        // One that wrote nothing then still goes: each has its own.
+        says_done("c", true);
+        writes("c", "assistant");
+        let quiet = std::fs::File::options()
+            .append(true)
+            .open(dir.join("agent-c.jsonl"))
+            .unwrap();
+        quiet
+            .set_modified(SystemTime::now() - Duration::from_secs(120))
+            .unwrap();
+        assert_eq!(look(false), ["c?state=finished 1"]);
+        says(&h, "clear", &all);
         let stayed = Kept {
             file: "n1".into(),
             at: 0,
