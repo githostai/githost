@@ -4,6 +4,7 @@
 // another for Claude's API; no real key is used anywhere.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { resolve } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
@@ -268,6 +269,10 @@ void describe("ContainerEgress", () => {
       ["POST", "/api/runner/sessions/s-1/token"],
       ["PUT", "/api/runner/sessions/s-1/transcript"],
       ["PUT", "/api/runner/sessions/s-1/changes"],
+      [
+        "PUT",
+        "/api/runner/sessions/s-1/transcript/pictures/" + "ab".repeat(32),
+      ],
     ] as const) {
       const r = await call(method, path, {
         ...SENT,
@@ -283,6 +288,30 @@ void describe("ContainerEgress", () => {
       assert.equal(last.headers["content-digest"], "sha-256=:stated:");
       assert.equal(last.headers.cookie, undefined);
       assert.equal(last.headers["x-api-key"], undefined);
+    }
+  });
+
+  void it("passes on every call githost-runner makes, so a new one can't work on a computer and not here", async () => {
+    const source = readFileSync(
+      resolve(DIR, "../../crates/githostd/src/api.rs"),
+      "utf8",
+    );
+    const paths = new Set(
+      [...source.matchAll(/"(?:\{\})?(\/api\/runner\/[^"?: ]+)/g)].map((m) =>
+        (m[1] ?? "").replaceAll(/\{\w*\}/g, "ab".repeat(32)),
+      ),
+    );
+    assert.ok(paths.size >= 10, [...paths].join("\n"));
+    for (const path of paths) {
+      // Only a person's own computer joins githost, or takes the jobs of a repository's workflows.
+      if (/^\/api\/runner\/(?:join|ci)(?:\/|$)/.test(path)) continue;
+      const answers: number[] = [];
+      for (const method of ["GET", "POST", "PUT"])
+        answers.push((await call(method, path, {}, "Own")).status);
+      assert.ok(
+        answers.includes(200),
+        `${path}: no call to it is passed on (CODESPACE_CALLS)`,
+      );
     }
   });
 
