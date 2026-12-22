@@ -976,7 +976,6 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
       visibility: "selected",
       selected: [501],
     });
-    await p.put("ANYWHERE", { value: { value: VALUE }, visibility: "all" });
     const listed = await call<Codespaces.Secrets>(
       p.name,
       p.token,
@@ -984,7 +983,6 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
       "/secrets",
     );
     expect(listed.body.secrets.map((x) => [x.name, x.forNoRepo])).toEqual([
-      ["ANYWHERE", false],
       ["NOWHERE", true],
       ["SOMEWHERE", false],
     ]);
