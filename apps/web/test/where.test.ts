@@ -388,7 +388,7 @@ describe("any of a person's own codespaces", () => {
 
   it("says what a start there does now, and links the one to act on", () => {
     const never =
-      " Only there: never on your own computer, or in a container of githost's.";
+      " Never on your own computer, or in a container of githost's.";
     const ready = { state: "ready", at, ...fresh } as const;
     assert.equal(
       line({ ...ready, wakes: false })?.detail,

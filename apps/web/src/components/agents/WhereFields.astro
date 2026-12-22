@@ -31,11 +31,11 @@ const { choices, chosen, headed = false } = Astro.props;
 <style>
   .wf { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); }
   .wf > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: 600; }
-  .wf-choice { display: grid; border: 1px solid var(--border-default); border-radius: var(--radius-container); }
-  .wf-choice > label { display: flex; gap: var(--space-parts); align-items: flex-start; padding: var(--space-parts); cursor: pointer; }
+  .wf-choice { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
+  .wf-choice > label { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; padding: var(--space-parts); cursor: pointer; }
   .wf-choice:has(input:checked) { border-color: var(--border-current); }
   .wf-choice input { margin-top: 0.2em; } /* spacing: scales with its text */
   .wf-choice label > span { display: grid; gap: var(--space-pair); min-width: 0; }
-  .wf-link { justify-self: start; margin: 0 var(--space-parts) var(--space-parts); font-size: var(--text-sm); }
+  .wf-link { grid-column: 2; justify-self: start; margin: 0 var(--space-parts) var(--space-parts) 0; font-size: var(--text-sm); }
   .wf-detail { color: var(--fg-muted); font-size: var(--text-sm); font-weight: 400; }
 </style>

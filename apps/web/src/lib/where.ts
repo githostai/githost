@@ -75,7 +75,7 @@ function inCodespacesChoice(now: InCodespaces): WhereChoice | null {
   return {
     value: IN_CODESPACES,
     label: IN_CODESPACES_LABEL,
-    detail: `${inCodespacesWords(now)} Only there: never on your own computer, or in a container of githost's.`,
+    detail: `${inCodespacesWords(now)} Never on your own computer, or in a container of githost's.`,
     link:
       letIn !== undefined
         ? {

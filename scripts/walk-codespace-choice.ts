@@ -106,7 +106,7 @@ export default async function walk(w: Walk): Promise<void> {
   await any.locator("input").check();
   await says(
     "it says agents can't work in any of them now, and that it's only there",
-    /In your codespaces Agents can't work in any of them now: press Let agents work here on \S+'s page first\. Only there: never on your own computer, or in a container of githost's\./,
+    /In your codespaces Agents can't work in any of them now: press Let agents work here on \S+'s page first\. Never on your own computer, or in a container of githost's\./,
   );
   const letIn = any.getByRole("link", { name: /^Let agents work in / });
   check(
@@ -143,5 +143,9 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/new/program`);
   check("a program's page offers it", (await any.count()) === 1, await main());
   await any.locator("input").check();
+  check(
+    "it doesn't ask for a Claude key while it can't run on githost",
+    !(await page.locator("[data-sp-key]").isVisible()),
+  );
   await four("program");
 }

@@ -12,7 +12,7 @@ import Layout from "../../layouts/Layout.astro";
 import { programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
 import { amountWords, claudeKeyPath, dollars, secretPath } from "../../lib/account/start";
 import { AGENTS_FILE, startProgramPath } from "../../lib/start-program";
-import { ON_GITHOST, STOPS } from "../../lib/where";
+import { ON_GITHOST, STOPS, usesGithost } from "../../lib/where";
 
 const { services, me } = Astro.locals;
 if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search })}`, 303);
@@ -40,6 +40,9 @@ const signedIn = me.signedIn !== false;
 const canStart = !nowhere && signedIn;
 // githost is where it would run, and there's no Claude key for it: adding one is the page's next step, not Start.
 const needsKey = d.where === ON_GITHOST && (state?.state === "none" || state?.state === "not-chosen");
+// Said only while githost is where it would run, or may be.
+const keyAside = d.where !== "" && !usesGithost(d.where);
+const KEY_FIRST = "It can start once there's a Claude API key for it, above.";
 const n = dollars(d.amount);
 const upTo = Number.isFinite(n) && n > 0 ? amountWords(n) : null;
 const chosen = p.choices.find((c) => c.value === d.where);
@@ -173,14 +176,14 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         {p.choices.length === 1 && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `It runs on githost once ${whose} Claude API key is added, which pays for it.` : <>It runs {p.choices[0]!.label.replace(/^[OI]n /, (on) => on.toLowerCase())}. <span class="sp-quiet">{p.choices[0]!.value === ON_GITHOST && state?.state === "kept" ? "No computer to keep on." : p.choices[0]!.detail}</span></>}</p></>}
 
         {(state?.state === "none" || state?.state === "not-chosen") && (
-          <div class="sp-set">
+          <div class="sp-set" data-sp-key data-first={KEY_FIRST} hidden={keyAside}>
             {state.state !== "not-chosen" ? (
               <p class="sp-plain"><strong>To run on githost, it needs a Claude API key.</strong> It's kept as {whose} secret, and no agent is ever shown it. Anthropic bills {owner.org ? owner.login : "you"} for what it uses.</p>
             ) : (
               <p class="sp-plain"><strong><code>{state.secret}</code> isn't for new agents.</strong> Choose “All agents” on that secret, and this one can use it.</p>
             )}
             <div class="sp-acts">
-              <a class:list={["btn", needsKey && "btn-primary"]} href={state.state !== "not-chosen" ? claudeKeyPath(owner) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
+              <a class:list={["btn", needsKey && "btn-primary"]} data-sp-key-go href={state.state !== "not-chosen" ? claudeKeyPath(owner) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
               <a href={computers} target="_blank" rel="noopener">Or run it on your own computer, with your Claude plan</a>
             </div>
             <p class="hint">It opens beside this page, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
@@ -215,7 +218,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         <p class="sp-public" data-sp-public hidden={!isPublic}><span class="sp-mark"><Icon name="globe" /></span> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
       </div>
       <div class="set-foot sp-foot">
-        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{needsKey ? "It can start once there's a Claude API key for it, above." : chosen?.spend ?? STOPS}</span></p>
+        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{needsKey ? KEY_FIRST : chosen?.spend ?? STOPS}</span></p>
         <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} block aria-describedby="sp-pays" data-sp-go>{upTo === null ? "Start" : `Start, up to ${upTo}`}</Button>
       </div>
     </section>
@@ -226,6 +229,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
 <script>
   import { nameFrom } from "../../lib/start-program";
   import { amountWords, dollars } from "../../lib/amounts";
+  import { ON_GITHOST } from "../../lib/where";
   const form = document.querySelector<HTMLFormElement>("form[data-start-program]");
   if (form !== null) {
     const one = <T extends HTMLElement>(q: string) => form.querySelector<T>(q);
@@ -254,8 +258,17 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         put("[data-sp-lead-name]", `${owner.value}/${lead.value === "" ? "…" : lead.value}`);
       const n = dollars(amount?.value ?? "");
       if (go !== null) go.textContent = Number.isFinite(n) && n > 0 ? `Start, up to ${amountWords(n)}` : "Start";
-      const spend = one<HTMLInputElement>("input[name=where]:checked")?.dataset["spend"];
-      if (spend !== undefined) put("[data-sp-spend]", spend);
+      const picked = one<HTMLInputElement>("input[name=where]:checked");
+      const spend = picked?.dataset["spend"];
+      // Adding a key is the page's next step only while githost alone is picked; where it can't go there, it isn't asked for.
+      const key = one("[data-sp-key]");
+      const first = key !== null && picked?.value === ON_GITHOST ? key.dataset["first"] : undefined;
+      if (key !== null && picked !== null) {
+        key.hidden = !picked.hasAttribute("data-githost");
+        one("[data-sp-key-go]")?.classList.toggle("btn-primary", first !== undefined);
+        go?.classList.toggle("btn-primary", first === undefined);
+      }
+      if (spend !== undefined) put("[data-sp-spend]", first ?? spend);
     };
     // What it makes depends on whose it is and on what's in the repository: the page is asked again, with everything written kept.
     const AT = "githost:start-program:at";
@@ -321,6 +334,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
   .sp-amount { display: flex; align-items: center; gap: var(--space-pair); max-width: 12rem; }
   .sp-amount > input { flex: 1; min-width: 0; }
   .sp-set { display: grid; gap: var(--space-parts); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
+  .sp-set[hidden] { display: none; }
   .sp-set .hint { margin: 0; color: var(--fg-default); }
   .sp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--gap-rows); }
   .sp-link { padding: 0; border: 0; background: none; color: var(--fg-accent); font: inherit; text-decoration: underline; cursor: pointer; }
