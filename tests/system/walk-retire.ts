@@ -1,6 +1,7 @@
 // A walk, not a test: an agent retired on githost's own machine leaves what it hadn't pushed on its `ended/`
 // branch (githost#780), however it was when it was retired: at work, asleep, or stopped as it slept, which starts
-// no machine and so saves nothing by itself.
+// no machine and so saves nothing by itself. One stopped as it slept and then started on its person's computer leaves
+// it there too, as it goes on, and is retired after.
 //
 //   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-retire.ts
@@ -15,6 +16,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+import { joinComputer } from "../runner/join.ts";
 import { keepModelSecret } from "./model-secret.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -133,14 +135,19 @@ const inside = (id: string, command: string): string | undefined => {
 let failed = false;
 try {
   if (!ready) throw new Error("serve exited before ready");
-  ({ token } = await claimFirstAdminSession(BASE, code, PERSON));
+  const claimed = await claimFirstAdminSession(BASE, code, PERSON);
+  ({ token } = claimed);
   await keepModelSecret(rest);
   await rest("POST", "/user/repos", {
     name: "notes",
     private: true,
     auto_init: true,
   });
-  for (const how of ["working", "asleep", "stopped"] as const) {
+  const computer = await joinComputer(BASE, {
+    session: claimed.session,
+    name: "rhea-laptop",
+  });
+  for (const how of ["working", "asleep", "stopped", "moved"] as const) {
     const agent = `${PERSON}/${how}`;
     const sessions = `/users/${encodeURIComponent(agent)}/sessions`;
     const session = async (): Promise<unknown> =>
@@ -173,7 +180,7 @@ try {
     );
     if (how === "working") await reaches("running");
     else await reaches("asleep");
-    if (how === "stopped") {
+    if (how === "stopped" || how === "moved") {
       await rest(
         "POST",
         `${sessions}/${String(field(await session(), "id"))}/cancel`,
@@ -190,7 +197,15 @@ try {
     };
     if ((await ended()) !== undefined)
       throw new Error(`${how}: an ended branch before it's retired`);
-    await rest("POST", `/users/${encodeURIComponent(agent)}/retire`);
+    // Its last session on githost's machine is the one its work is told of.
+    let nth = 0;
+    if (how === "moved") {
+      await rest("POST", sessions, {
+        runner: computer.id,
+        message: "Go on there",
+      });
+      nth = 1;
+    } else await rest("POST", `/users/${encodeURIComponent(agent)}/retire`);
     const ref = await until(`${how}: its ended branch`, 300, ended);
     const file = await rest(
       "GET",
@@ -204,12 +219,21 @@ try {
       throw new Error(`${how}: unsaved.txt on ${ref} is ${text}`);
     // Its session names the branch, and it has no role once that's over.
     await until(`${how}: its session naming the branch`, 120, async () =>
-      JSON.stringify(field(await session(), "kept")).includes(
-        ref.replace("refs/heads/", ""),
-      )
+      JSON.stringify(
+        field(await rest("GET", sessions), "sessions", nth, "kept"),
+      ).includes(ref.replace("refs/heads/", ""))
         ? true
         : undefined,
     );
+    if (how === "moved") {
+      // Its folder is there still, and goes once it's retired, with nothing more pushed.
+      if (
+        inside(container() ?? "", "find /home/agent -name unsaved.txt") === ""
+      )
+        // paths-ok: the container's own home
+        throw new Error("moved: its folder went as it was saved");
+      await rest("POST", `/users/${encodeURIComponent(agent)}/retire`);
+    }
     await until(`${how}: no role left`, 120, async () =>
       JSON.stringify(
         await rest("GET", `/repos/${REPO}/collaborators`),
@@ -217,6 +241,12 @@ try {
         ? undefined
         : true,
     );
+    const refs = await rest(
+      "GET",
+      `/repos/${REPO}/git/matching-refs/heads/ended/${agent}/`,
+    );
+    if (field(refs, "length") !== 1)
+      throw new Error(`${how}: ${JSON.stringify(refs)}`);
     console.log(
       `${how}: saved on ${ref}; ${String(field(await session(), "ended_why"))}`,
     );

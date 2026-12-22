@@ -22,8 +22,8 @@ function endAll(context: Ctx.Context, now: number): void {
   if (entity.revokedAt === null || entity.kind === "container") return;
   const open = JobsSql.selectOpen(sql);
   for (const job of open)
-    if (job.kind === "stop" || job.kind === "retire")
-      // Someone asked for that end: it stays theirs, not confirmed, its folder kept.
+    if (job.kind === "stop" || job.kind === "retire" || job.kind === "save")
+      // Someone asked for that end: it stays theirs, not confirmed, its folder kept. What was to be saved is gone.
       JobsOps.failUntaken(context, job, REMOVED_WHY, now);
     else {
       JobsSql.markDone(sql, job.id, { ok: false, error: REMOVED_WHY }, now);
