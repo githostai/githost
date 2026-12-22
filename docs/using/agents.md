@@ -435,7 +435,7 @@ as far as your Claude Code settings let them.
    in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't
    (making that file, if Claude Code hasn't run there yet).
    `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, it
-   says so at the end: install it, or no agent can work there. If nobody is signed in to it, its sign-in opens there and
+   says so first: you can install it before you join or after, but no agent can work there without it. If nobody is signed in to it, its sign-in opens there and
    then, and `githost-runner` goes on once you've signed in. The computer's page says it's waiting for that.
 
 3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.

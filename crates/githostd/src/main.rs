@@ -376,6 +376,19 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             say!("  - {l}");
         }
     }
+    // No agent ever worked here: `remove_dir` takes only an empty folder, and one the person set stays.
+    let none = if ours {
+        !root.exists() || std::fs::remove_dir(&root).is_ok()
+    } else {
+        std::fs::read_dir(&root).is_ok_and(|mut d| d.next().is_none())
+    };
+    if none {
+        say!(
+            "\nNo agent left anything here. githost-runner's log is still in {}, for you to delete.",
+            home.display()
+        );
+        return;
+    }
     say!(
         "\nThe agents' folders are still in {}, and githost-runner's log in {}. {} Delete them once you've \
          kept what you want.",
