@@ -924,10 +924,6 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.moved,
     call: (sent) => CALLS["POST /session/moved"](SessionF.moved, sent),
   },
-  retell: {
-    f: SessionF.retell,
-    call: (sent) => CALLS["POST /session/retell"](SessionF.retell, sent),
-  },
   removed: {
     f: SessionF.removed,
     call: (sent) => CALLS["POST /session/removed"](SessionF.removed, sent),
