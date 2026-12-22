@@ -10,7 +10,8 @@
 //
 // Signing in to Claude is what it's held to (program#474). Claude Code prints a link too long for one row, breaks it
 // itself, and marks each row with the whole address (OSC 8), so any row opens it, in one press. "c to copy" there is
-// OSC 52. What's pasted goes to the terminal and nowhere else: never logged, kept or shown by the page.
+// OSC 52. What's pasted goes to the terminal and nowhere else: never logged or shown by the page, nor kept past the
+// few seconds a terminal takes to connect (lib/typed-early.ts).
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITheme } from "@xterm/xterm";
@@ -18,6 +19,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { shutFor } from "../lib/machine-view";
 import { copyOf, linkOf } from "../lib/terminal-copy";
+import { type Early, typedEarly } from "../lib/typed-early";
 
 /** One of the person's terminals on the machine, or the agent's session they've stepped into. */
 export interface TerminalHere {
@@ -218,6 +220,9 @@ export default function TerminalView({
   const [shut, setShut] = useState<string | undefined>(undefined);
   const [typing, setTyping] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
+  /** What became of anything typed before the connection was there (lib/typed-early.ts). */
+  const [early, setEarly] = useState<Early>("none");
+  const typeAgain = useRef(() => {});
   /** The address of the link under the pointer, as a browser shows a page's. */
   const [link, setLink] = useState<string | null>(null);
 
@@ -320,6 +325,20 @@ export default function TerminalView({
         colors: { foreground: hex(foreground), background: hex(background) },
       });
     };
+    const encode = new TextEncoder();
+    const keep = typedEarly({
+      send: (text) => {
+        const ws = sock.current;
+        if (ws?.readyState !== WebSocket.OPEN) return false;
+        ws.send(encode.encode(text));
+        return true;
+      },
+      told: setEarly,
+    });
+    typeAgain.current = () => {
+      keep.again();
+      t.focus();
+    };
     const connect = (): void => {
       again = 0;
       const url = new URL(at, location.href);
@@ -339,6 +358,7 @@ export default function TerminalView({
         colors();
         // One joined has the size it was last given, which may have been another window's.
         send({ resize: [t.cols, t.rows] });
+        keep.opened();
       };
       ws.onmessage = (m) => {
         if (m.data instanceof ArrayBuffer) {
@@ -366,6 +386,7 @@ export default function TerminalView({
         if (told.size !== undefined) t.resize(told.size[0], told.size[1]);
         if (told.ended === true) {
           ended = true;
+          keep.stop();
           setWhy(told.why);
           setState("ended");
           on.current.onEnded(told.why);
@@ -375,6 +396,8 @@ export default function TerminalView({
         if (ended || sock.current !== ws) return;
         const closed = shutFor(e);
         if (closed !== undefined) {
+          ended = true;
+          keep.stop();
           setShut(closed);
           setState("ended");
           return;
@@ -401,10 +424,9 @@ export default function TerminalView({
     window.addEventListener("online", rejoin);
     connect();
     if (take) t.focus();
-    const encode = new TextEncoder();
     const typed = t.onData((d) => {
-      const ws = sock.current;
-      if (ws?.readyState === WebSocket.OPEN) ws.send(encode.encode(d));
+      // Ended, there's nothing it could go to.
+      if (!ended) keep.typed(d);
     });
     // Its size is what fits here, asked for only when that changes: asking at every change would have two
     // windows on one terminal answer each other for ever. Turned to again (`back`), it takes its size back from
@@ -454,6 +476,7 @@ export default function TerminalView({
       document.removeEventListener("visibilitychange", turnedTo);
       cancelAnimationFrame(frame);
       typed.dispose();
+      keep.stop();
       window.clearTimeout(again);
       document.removeEventListener("visibilitychange", rejoin);
       window.removeEventListener("focus", rejoin);
@@ -514,6 +537,9 @@ export default function TerminalView({
                   ? "It didn't open. This tries again by itself."
                   : LOST[reach](place)
                 : (shut ?? endedWords(why))}
+            {early === "waits" &&
+              reach !== "stopped" &&
+              " What you've typed goes in then."}
           </p>
         )}
         {link !== null && (
@@ -522,6 +548,22 @@ export default function TerminalView({
           </p>
         )}
       </div>
+      {early === "unsent" && (
+        <div className="mc-said" role="status">
+          <p>
+            What you typed wasn't sent: the terminal took too long to connect.
+          </p>
+          {state === "open" && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => typeAgain.current()}
+            >
+              Type again
+            </button>
+          )}
+        </div>
+      )}
       {said !== null && (
         <div className="mc-said" role="status">
           {said.kind === "copied" && <p>Copied</p>}
@@ -576,7 +618,7 @@ export default function TerminalView({
             className="btn btn-sm"
             // Lost, what's typed would go nowhere, and the terminal says so above.
             disabled={state === "ended" || state === "lost"}
-            onClick={() => term.current?.focus()}
+            onClick={() => typeAgain.current()}
           >
             {typeWords}
           </button>

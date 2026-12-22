@@ -83,6 +83,8 @@ export interface AgentHead {
   readonly owner: string;
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
+  /** They may start it: narrower than `canAct`, which whoever may only wake or stop it has too. */
+  readonly mayStart: boolean;
   /** Fund… is offered: they add money to it, or, an agent, give it some of the budget they spend from. */
   readonly canFund: boolean;
   /** What they fund it with comes out of the budget they spend from (auth's `may.give`). */
@@ -278,6 +280,7 @@ export function headerOf(
     labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
+    mayStart: acts && may.start,
     canFund: acts && (may.fund || may.give),
     fundsFromOwn: acts && !may.fund && may.give,
     halted: halt !== null,
@@ -351,6 +354,7 @@ export function waitsFor(
     AgentHead,
     | "halted"
     | "unavailable"
+    | "mayStart"
     | "short"
     | "state"
     | "stateKnown"
@@ -365,6 +369,8 @@ export function waitsFor(
       ? `${h.short} reads this when it's started again.`
       : `${h.short} reads this once it starts.`;
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
+  if (h.state.unbegun === true)
+    return `${h.short} hasn't been started yet. It reads this once ${h.mayStart ? "you start it" : "it's started"}.`;
   // Out of budget and out of Claude usage look alike; only one of them waits for money (githost#470).
   if (h.state.state === "exhausted")
     return h.state.next === "wait"

@@ -533,6 +533,8 @@ function unbroken(line: string): string {
 
 /** A watch's answer at most: what happened, and a reason of up to 500 characters. */
 const MAX_ANSWER = 900;
+/** A mod's words at most: `$.start`'s 4,000 characters, for an agent already at work, and what githost says of them. */
+const MAX_HOOK = 5_000;
 
 export function renderLine(l: Line, now = Date.now()): string {
   const line = lineOf(l, now);
@@ -553,8 +555,16 @@ function lineOf(l: Line, now: number): string {
         : `${dated(l.writtenAt, now)}, passed on ${ago(l.at, now)}`;
   if (l.message !== undefined)
     return renderMessage(l.message, l.meantFor, when);
-  // A watch's answer carries the agent's own reason, which it may have forgotten: kept whole.
-  const change = flat(l.change, l.reason === "watch_done" ? MAX_ANSWER : 120);
+  // A watch's answer carries the agent's own reason, which it may have forgotten, and a mod's words are
+  // nowhere else: both kept whole. A mod's may run to several lines, quoted below as a message's are.
+  const hook = l.reason === "hook";
+  const [first = "", ...more] = hook
+    ? l.change.slice(0, MAX_HOOK).split(/\r\n?|\n|\u2028|\u2029/)
+    : [l.change];
+  const change = flat(
+    first,
+    hook ? MAX_HOOK : l.reason === "watch_done" ? MAX_ANSWER : 120,
+  );
   const reason =
     why(l.reason) +
     (l.reach === "now"
@@ -578,6 +588,9 @@ function lineOf(l: Line, now: number): string {
     ago(t, now) === told ? "" : ago(t, now);
   return [
     head,
+    ...more
+      .filter((line) => line.trim() !== "")
+      .map((line) => `  > ${unbroken(line)}`.trimEnd()),
     ...renderSaid(l.said, flat(l.subject.url, 200), quoteTime),
   ].join("\n");
 }
