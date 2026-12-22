@@ -1,5 +1,6 @@
 // What an issue and a pull request say when the agent whose move it is was retired or revoked, or is stopped
-// (githost#842): on the page, in both lists, and beside an assignee and a reviewer. Only made-up agents and words.
+// (githost#842), or is out of budget, waiting on a Claude usage limit or on a computer that's off: on the page, in both lists, and beside an assignee and a reviewer. Only made-up agents and words.
+import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
 
 const REPO = "harbor/slips";
@@ -14,14 +15,17 @@ export default async function walk(w: Walk): Promise<void> {
     token: string,
     body?: unknown,
   ): Promise<T> => {
-    const r = await fetch(`${base}/api/v3${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
+    const r = await fetch(
+      `${base}/api${path.startsWith("/runner/") ? "" : "/v3"}${path}`,
+      {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    );
     const text = await r.text();
     if (!r.ok)
       throw new Error(`${method} ${path}: ${String(r.status)} ${text}`);
@@ -129,6 +133,101 @@ export default async function walk(w: Walk): Promise<void> {
     seed.token,
     { title: "Count the cleats", assignees: [heron.login, tern.login] },
   );
+  // Three that can't go on for now, each with a draft: spent, on a usage limit, and on a computer that's off.
+  const attic = await joinComputer(base, {
+    session: seed.session,
+    name: "attic",
+    capacity: 4,
+  });
+  const loft = await joinComputer(base, {
+    session: seed.session,
+    name: "loft",
+    capacity: 4,
+  });
+  const starts = async (who: Made, runner: string): Promise<string> =>
+    (
+      await send<{ id: string }>(
+        "POST",
+        `/users/${who.login}/sessions`,
+        seed.token,
+        { runner },
+      )
+    ).id;
+  const running = new Map<string, string>();
+  const inTouch = (): Promise<unknown> =>
+    send("POST", "/runner/report", attic.token, {
+      sessions: [...running].map(([session, agent]) => ({
+        session,
+        agent,
+        state: "running",
+      })),
+      folders: [],
+      budgets: true,
+    });
+  const runs = async (session: string, agent: string): Promise<void> => {
+    for (let n = 0; n < 20; n++) {
+      const { job } = (await send<{
+        job?: { id: string; session: string } | null;
+      } | null>("POST", "/runner/jobs/take", attic.token)) ?? { job: null };
+      if (job?.session === session) {
+        await send("POST", `/runner/jobs/${job.id}/ack`, attic.token, {
+          ok: true,
+          native_id: crypto.randomUUID(),
+          workdir: "/srv/harbor/agents",
+        });
+        running.set(session, agent);
+        return;
+      }
+      await page.waitForTimeout(500);
+    }
+    throw new Error(`${agent} never started on attic`);
+  };
+  const wren = await agent("wren");
+  const lark = await agent("lark");
+  const finch = await agent("finch");
+  const spent = await opens(wren, "Price the new rope", true);
+  const limited = await opens(lark, "Chart the shallows", true);
+  const held = await opens(finch, "Oil the winches", true);
+  await send("POST", `/users/${wren.login}/budget`, seed.token, {
+    amount_usd: 0.5,
+  });
+  await inTouch();
+  const spends = await starts(wren, attic.id);
+  await runs(spends, wren.login);
+  const { token: its } = await send<{ token: string }>(
+    "POST",
+    `/runner/sessions/${spends}/token`,
+    attic.token,
+  );
+  await send("POST", `/users/${wren.login}/sessions/${spends}/usage`, its, {
+    turns: [
+      {
+        turn: "wren-1",
+        state: "idle",
+        at: new Date().toISOString(),
+        usage: [
+          {
+            model: "claude-opus-5-5",
+            input_tokens: 90_000,
+            output_tokens: 90_000,
+            cache_creation_input_tokens: 80_000,
+            cache_read_input_tokens: 400_000,
+          },
+        ],
+      },
+    ],
+  });
+  const limits = await starts(lark, attic.id);
+  await runs(limits, lark.login);
+  await send("POST", `/runner/sessions/${limits}/state`, attic.token, {
+    state: "asleep",
+    status: "waiting",
+    cause: "limit",
+    until: Date.now() + 2 * 3_600_000,
+  });
+  running.delete(limits);
+  await starts(finch, loft.id);
+
   await send(
     "POST",
     `/users/${encodeURIComponent(gull.login)}/retire`,
@@ -154,6 +253,8 @@ export default async function walk(w: Walk): Promise<void> {
     // An agent's standing reaches the directory a moment after the act.
     do {
       await page.goto(`${base}${path}`);
+      // How an agent stands is asked once the page is up.
+      await page.waitForTimeout(1500);
       text = (await page.locator("main").innerText()).replaceAll(/\s+/g, " ");
       if (words.every((x) => text.includes(x))) break;
       await page.waitForTimeout(1500);
@@ -187,6 +288,28 @@ export default async function walk(w: Walk): Promise<void> {
     at(waiting),
     [REVIEW, "It was revoked, so somebody else has to review this."],
     ["Ready for plover"],
+  );
+  await says(
+    "spent",
+    at(spent),
+    [
+      "wren is out of budget. Once you fund it, wren can finish this draft. Fund it…",
+    ],
+    ["still working on it"],
+  );
+  await says(
+    "limited",
+    at(limited),
+    [
+      "lark is waiting for its Claude usage limit, which resets in 2 hours. Then lark can finish this draft.",
+    ],
+    ["still working on it"],
+  );
+  await says(
+    "held",
+    at(held),
+    ["finch isn't running yet. Waiting for you to start loft"],
+    ["still working on it"],
   );
   await says("owed", at(owed), [
     "Your review is requested. scout is addressing review comments.",

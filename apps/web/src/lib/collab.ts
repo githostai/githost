@@ -691,6 +691,11 @@ export function blockerChecks(b: Blocker): string[] {
     : [];
 }
 
+/** What there is for an author to do, after "can" or "has to". */
+export const authorTodo = (base: string, conflict: boolean): string =>
+  conflict ? `update the branch with ${base}` : "address the review comments";
+export const DRAFT_TODO = "finish this draft";
+
 /**
  * The author's move, said as what stands in the way: conflicts with the base first (nothing else can
  * be settled until the branch is updated), else review comments to address. Failing required checks
@@ -702,19 +707,14 @@ export const authorMove = (
   conflict: boolean,
   why?: AgentWaits["why"],
 ): string =>
-  cantDo(
-    author,
-    why,
-    conflict ? `update the branch with ${base}` : "address the review comments",
-  ) ??
+  cantDo(author, why, authorTodo(base, conflict)) ??
   (conflict
     ? `${author} needs to update the branch with ${base}`
     : `${author} is addressing review comments`);
 
 /** A draft, to anyone but its author: `author` as the sentence names them. */
 export const draftMove = (author: string, why?: AgentWaits["why"]): string =>
-  cantDo(author, why, "finish this draft") ??
-  `${author} is still working on it`;
+  cantDo(author, why, DRAFT_TODO) ?? `${author} is still working on it`;
 
 /**
  * The branch a pull request comes from, or undefined when it has none: one opened by a push to

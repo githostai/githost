@@ -40,23 +40,7 @@ const it = shown ?? "It";
   import { LIVE_MS, paceMs, REFUSED_MS, refusedMs } from "../../lib/live-page";
   import { localizeAll } from "../../lib/local-times";
   import { assignedPieces, reachUrl, type OutsideRead, type Piece, type ReachRead } from "../../lib/reach";
-
-  /** One piece as it's drawn: words, a link, or a moment, linked or not. */
-  function draw(p: Piece): Node {
-    let inner: Node = document.createTextNode(p.text);
-    if (p.at !== undefined) {
-      const t = document.createElement("time");
-      t.dateTime = p.at;
-      t.dataset["f"] = "relative";
-      inner = t;
-    }
-    if (p.href === undefined && p.cls === undefined) return inner;
-    const e = document.createElement(p.href === undefined ? "span" : "a");
-    if (e instanceof HTMLAnchorElement && p.href !== undefined) e.href = p.href;
-    if (p.cls !== undefined) e.className = p.cls;
-    e.append(inner);
-    return e;
-  }
+  import { draw } from "../../lib/reach-draw";
 
   const lines = [...document.querySelectorAll<HTMLElement>("[data-asg]")];
   // An agent both assigned it and asked to review it is asked about twice.

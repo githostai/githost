@@ -68,6 +68,8 @@ export interface ReachRead {
     /** Which one: to that person alone. */
     machine: { name: string; display_name: string } | null;
   } | null;
+  /** When the Claude usage limit it's waiting on resets; null: none, or not the viewer's to know. */
+  limited_until: string | null;
   /** Whether it has read its assignment, where an issue was asked about; null where that isn't kept. */
   read?: { at: string | null; session: string | null } | null;
 }
@@ -208,6 +210,11 @@ export function statePieces(
       }
       break;
     case "asleep":
+      if (r.limited_until !== null)
+        return [
+          ...limitPieces("", r.limited_until),
+          { text: " It reads this then." },
+        ];
       p.push({ text: " is asleep." });
       break;
     case "away":
@@ -236,6 +243,82 @@ export function statePieces(
   if (isWorking(r.state) || r.state === "asleep")
     p.push({ text: ` ${nowWords(r, viewer)}` });
   return p;
+}
+
+/** That `shown` waits on a Claude usage limit, and when that resets. */
+const limitPieces = (shown: string, until: string): Piece[] => [
+  {
+    text: `${shown} is waiting for its Claude usage limit, which resets `,
+  },
+  { text: "", at: until },
+  { text: "." },
+];
+
+/** What a held start waits for, and the way to it where that's the viewer's own codespace. */
+function heldPieces(
+  held: NonNullable<ReachRead["held"]>,
+  viewer: string,
+): Piece[] {
+  const { machine, on, reason, person } = held;
+  const line = heldOnWords({
+    on,
+    reason,
+    name: machine?.display_name ?? null,
+    person: person === "" ? null : person,
+    mine: person === viewer,
+  }).line;
+  if (machine === null || on !== "codespace" || asksNobody(reason))
+    return [{ text: line }];
+  return [
+    { text: line },
+    { text: " " },
+    {
+      text: "Open it…",
+      href: `${ownCodespacePath(machine.name)}?view=terminal`,
+      cls: "reach-go",
+    },
+  ];
+}
+
+/**
+ * What a pull request's Next line says when the move is `shown`'s and `shown` can't make it for now (githost#842):
+ * out of budget, stopped, held where it starts, or waiting on a usage limit, with what gets it going and then what it can do (`todo`, "address the
+ * review comments"). Null where it can go on, or where the viewer isn't told how it stands: the line stays as it is.
+ */
+export function nextPieces(
+  shown: string,
+  r: ReachRead | OutsideRead,
+  todo: string,
+  viewer: string,
+): Piece[] | null {
+  if (r.state === "uncertain") return null;
+  // Another agent goes by its own name here, as `shown` does.
+  const own = (login: string): string => login.slice(login.indexOf("/") + 1);
+  if (r.state === "exhausted")
+    return [
+      {
+        text: `${shown} is out of budget. Once ${r.funder === viewer ? "you fund" : `${own(r.funder)} funds`} it, ${shown} can ${todo}.`,
+      },
+      ...(r.manage ? fundIt(r.login) : []),
+    ];
+  if (r.halted)
+    return [
+      {
+        text: `${shown} is stopped. Once ${r.owner === viewer ? "you start" : `${r.owner} starts`} it again, ${shown} can ${todo}.`,
+      },
+      ...(r.manage ? startIt(r.login) : []),
+    ];
+  if (r.held !== null)
+    return [
+      { text: `${shown} isn't running yet. ` },
+      ...heldPieces(r.held, viewer),
+    ];
+  if (r.state === "asleep" && r.limited_until !== null)
+    return [
+      ...limitPieces(shown, r.limited_until),
+      { text: ` Then ${shown} can ${todo}.` },
+    ];
+  return null;
 }
 
 /** How long an assignment's start or wake may take to show, before the page stops saying it's coming. */
@@ -279,32 +362,10 @@ export function assignedPieces(
   }
   if (r.state === "exhausted" || r.halted)
     return statePieces(login, r, here, viewer);
-  if (r.held !== null) {
-    const { machine, on, reason, person } = r.held;
-    const p: Piece[] = [
-      { text: " isn't running yet. " },
-      {
-        text: heldOnWords({
-          on,
-          reason,
-          name: machine?.display_name ?? null,
-          person: person === "" ? null : person,
-          mine: person === viewer,
-        }).line,
-      },
-    ];
-    if (machine !== null && on === "codespace" && !asksNobody(reason))
-      p.push(
-        { text: " " },
-        {
-          text: "Open it…",
-          href: `${ownCodespacePath(machine.name)}?view=terminal`,
-          cls: "reach-go",
-        },
-      );
-    return p;
-  }
-  if (r.state === "away") return statePieces(login, r, here, viewer);
+  if (r.held !== null)
+    return [{ text: " isn't running yet. " }, ...heldPieces(r.held, viewer)];
+  if (r.state === "away" || (r.state === "asleep" && r.limited_until !== null))
+    return statePieces(login, r, here, viewer);
   // Assigning it is what wakes or starts it, unless whoever assigned it couldn't: then it soon says so.
   if (r.starting || (!isWorking(r.state) && since < COMING_MS))
     return [{ text: " is waking. It reads this as it starts." }];

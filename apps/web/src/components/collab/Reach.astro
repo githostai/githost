@@ -12,6 +12,8 @@
  * @example <Reach repo="acme/atlas" here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
 import type { ReachHere } from "../../lib/reach";
+  import { localizeAll } from "../../lib/local-times";
+  import { draw } from "../../lib/reach-draw";
 interface Props {
   /** The repository the comment is in, for the read. */
   repo: string;
@@ -67,14 +69,8 @@ const viewer = Astro.locals.me?.name ?? "";
     const who = el("a", "reach-who", login);
     who.href = agentPath(login);
     words.append(who);
-    for (const p of statePieces(login, r, here, viewer)) {
-      if (p.href !== undefined) {
-        const a = el("a", p.cls, p.text);
-        a.href = p.href;
-        words.append(a);
-      } else if (p.cls !== undefined) words.append(el("span", p.cls, p.text));
-      else words.append(p.text);
-    }
+    words.append(...statePieces(login, r, here, viewer).map(draw));
+    localizeAll(words);
     state.append(mark(login), words);
     const told = el("div", "reach-row reach-told");
     told.dataset.login = login;

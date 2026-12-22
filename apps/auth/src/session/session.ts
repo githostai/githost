@@ -586,6 +586,11 @@ interface SessionReach {
   readonly halted: boolean;
   /** What its start or its wake waits on its person for; null: nothing, or the viewer may not read its sessions. */
   readonly held: SessionListHeld | null;
+  /**
+   * When the Claude usage limit it sleeps on resets (ms), and it goes on by itself; null: it isn't waiting on one, or
+   * the viewer may not read its sessions.
+   */
+  readonly limitedUntil: number | null;
   /** Its budget is spent: nothing reaches it until it's funded. */
   readonly exhausted: boolean;
   /** The viewer is its person owner or in its chain: they may start and fund it. */
