@@ -12654,7 +12654,11 @@ jobs:
       expect(teamId !== "", "the reviewers menu doesn't offer the team");
       ok(await b.post(gp, { action: "reviewers", team: teamId }), "ask a team");
       const teamAsked = await b.get(gp);
-      inBudget(gp, teamAsked);
+      expect(
+        teamAsked.calls <=
+          (CEILINGS["[owner]/[repo]/pull/[n]/index.astro"] ?? 0),
+        `${gp}: ${teamAsked.calls} subrequests`,
+      );
       expect(
         (await reviewers()).includes(
           'aria-label="Withdraw the request from reviewers"',

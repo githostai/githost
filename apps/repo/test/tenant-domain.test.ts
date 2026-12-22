@@ -6543,7 +6543,12 @@ describe("roles for an Inbox's settle", () => {
     expect(await asked("assignable")).toEqual(roles([A.person]));
     expect(await asked("people")).toEqual(roles([A.person]));
     // Nor is it among those offered, where it would take a place from one at work.
-    expect(await listed()).toEqual({ ids: [A.person, A.member], more: false });
+    expect(await listed()).toEqual({
+      ids: [A.person, A.member],
+      readers: [],
+      teams: [],
+      more: false,
+    });
     // Its rows go once it has ended: it holds nothing any more.
     await deliver(o, { kind: "account", id: A.orgAgent }, [
       standingEvent(4, A.orgAgent, 9, "ended"),
@@ -17865,10 +17870,20 @@ describe("the feed and reviews, as a reader sees them", () => {
         "/reach/assignable?repoId=" + String(REPOS.orgRepo),
         as(who),
       );
-    const everyone = { ids: [A.person, A.member], more: false };
+    const everyone = {
+      ids: [A.person, A.member],
+      readers: [],
+      teams: [],
+      more: false,
+    };
     expect(await assignable("member")).toEqual(everyone);
     // A stranger reads the public repository, but the list would name the org's members.
-    expect(await assignable("stranger")).toEqual({ ids: [], more: false });
+    expect(await assignable("stranger")).toEqual({
+      ids: [],
+      readers: [],
+      teams: [],
+      more: false,
+    });
     // Given triage (an accepted invitation's row), the stranger may assign, so it reads who can be.
     await runInDurableObject(
       env.TenantDomain.getByName(t),
@@ -17913,11 +17928,15 @@ describe("the feed and reviews, as a reader sees them", () => {
     await readers(0, 1_900);
     expect(await assignable()).toEqual({
       ids: [A.person, A.member],
+      readers: [],
+      teams: [],
       more: false,
     });
     await readers(1_900, 2_050);
     expect(await assignable()).toEqual({
       ids: [A.person, A.member],
+      readers: [],
+      teams: [],
       more: true,
     });
   });
