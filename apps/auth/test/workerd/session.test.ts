@@ -1495,6 +1495,57 @@ describe("starting", () => {
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "resume", resumes: first, native_id: "n-" + first },
     });
+    // What the first took in was the refused one's to answer for: it's this one's now (githost#742).
+    const next = { to: field(resumed.body, "id") };
+    expect(await leftTold()).toMatchObject([
+      { sessionId: first, next: { to: refused } },
+      { sessionId: first, next },
+      { sessionId: refused, next },
+    ]);
+  });
+
+  /** What the agent's Inbox was told of a session another went on from, oldest first. */
+  const leftTold = async (): Promise<unknown[]> => {
+    await runDurableObjectAlarm(stubOf("agent"));
+    return (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+      .filter((x) => x.path === "/left")
+      .map((x) => x.body);
+  };
+
+  it("a new conversation is given what was taken in since githost's last copy, the resumed one's before it included", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    await call(AGENT, await seal("person"), "DELETE", "/session", null);
+    await move(moveOf(first, 2, "ended", { why: "stopped" }));
+    const SAID_AT = Date.UTC(2026, 11, 21, 12);
+    await inAccount(AGENT, (c) =>
+      c.sql
+        .exec(
+          "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, lastSaidAt) VALUES (?, ?, 10, 0, 1, ?) " +
+            "ON CONFLICT DO UPDATE SET bytes = 10, parts = 1, lastSaidAt = excluded.lastSaidAt RETURNING session",
+          AGENT,
+          first,
+          SAID_AT,
+        )
+        .toArray(),
+    );
+    // It went on with that conversation, and its computer was gone before githost had any more of it.
+    const second = await started({ resume: true });
+    await move(moveOf(second, 1, "running"));
+    await laptopReplaced();
+    await move(
+      moveOf(second, 2, "ended", {
+        why: "its computer was removed",
+        incident: "computer-removed:r1",
+      }),
+    );
+    const next = await start({ resume: true, goal: null });
+    expect(next.body).toMatchObject({ runner: "r3", resumes: null });
+    expect((await leftTold()).at(-1)).toMatchObject({
+      sessionId: second,
+      next: { since: SAID_AT - 2 * 60_000 },
+    });
   });
 
   /** The person's r1 taken off githost, and another computer of theirs, r3, registered. */
@@ -1781,6 +1832,30 @@ describe("starting", () => {
     const named = await start({ ...bare, runner: "r3" });
     expect(named.status, JSON.stringify(named.body)).toBe(202);
     expect(named.body).toMatchObject({ runner: "r3" });
+  });
+
+  it("an agent on a computer its person stopped stays there, unless a start names somewhere else (githost#237)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", { why: "laptop was stopped by its person" }),
+    );
+    await offlineFor(id, 60 * 60_000);
+    await laptopGone(true);
+    const bare = { goal: null, message: null, role: undefined };
+    const woken = { authors: [ACCOUNTS.person] };
+    expect(await wakeCheck(woken)).toMatchObject({ wake: true, runner: "r1" });
+    expect((await start(bare)).body).toMatchObject({ type: "busy" });
+    const back = await start({ ...bare, runner: "r1" });
+    expect(back.body).toMatchObject({ type: "waits-for-computer" });
+    expect(await newest()).toMatchObject({ id, state: "asleep" });
+    const named = await start({ ...bare, runner: "r3" });
+    expect(named.status, JSON.stringify(named.body)).toBe(202);
+    expect(named.body).toMatchObject({ runner: "r3", resumes: null });
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "stop", session: id },
+    });
   });
 
   it("an agent asleep on a computer that's gone starts on another when started, and its old session stops there once it's back (githost#237)", async () => {
@@ -6340,6 +6415,32 @@ describe("the wake check", () => {
     };
     await started();
     expect(await stopped()).toBe(0);
+    // Its home hears of an ask as it comes, though its run didn't move: nothing else is told by that.
+    const held = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "PUT",
+      "/session/machine-ask",
+      {
+        ask: {
+          account: ACCOUNTS.person,
+          on: "codespace",
+          reason: "sign-in",
+          runner: { name: "fuzzy-garden-7x9", displayName: "garden" },
+          at: Date.now(),
+        },
+      },
+    );
+    expect(held.status, JSON.stringify(held.body)).toBe(204);
+    expect(
+      await inAccount(AGENT, (c) =>
+        c.sql
+          .exec(
+            "SELECT type FROM actor_queue WHERE type IN ('session/waits', 'session/stop-mark')",
+          )
+          .toArray(),
+      ),
+    ).toEqual([]);
     await press("PUT");
     expect(await stopped()).toBe(1);
     // Let go on, it's still not running: a message waits until it's started.

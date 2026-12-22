@@ -8844,7 +8844,7 @@ void describe("server rendering", () => {
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
   });
 
-  void test("putting a codespace to sleep says what sets the agents there going again (program#474)", async () => {
+  void test("putting a codespace to sleep says what the agents there wait for (program#474)", async () => {
     const ask = async (q: string) =>
       (
         await fetch(`${base}/codespaces?${q}`, {
@@ -8854,11 +8854,89 @@ void describe("server rendering", () => {
     // harbor has two agents at work, docs has none.
     assert.match(
       await ask("ask=stop&name=harbor-2222222222222222"),
-      /They go on from where they were when you start harbor again, or ask them for something\. Nothing else wakes them\./,
+      /Each goes on from where it was when you let it, or ask it for something\. Until then they wait, even if you open their codespace\./,
     );
     const docs = await ask("ask=stop&name=docs-7777777777777777");
     assert.match(docs, /Put docs to sleep\?/);
-    assert.doesNotMatch(docs, /wakes (?:it|them)\./);
+    assert.doesNotMatch(docs, /Until then/);
+    // One she stopped with scout at work: its row says so, and only the presses that name scout let it go on.
+    const list = await ask("");
+    assert.match(list, /scout waits, since you stopped this codespace\./);
+    assert.match(
+      list,
+      /name="letGo" value="1"[^>]*>\s*<button[^>]*value="start"[^>]*>\s*Start, and scout goes on\s*</,
+    );
+    // Where she stopped agents too, it's letting them work there that sets them going, and Start is a plain one.
+    assert.match(
+      list,
+      /name="letGo" value="1"[^>]*>\s*<button[^>]*value="stand-by"[^>]*>\s*Let agents work here, and 2 agents go on\s*</,
+    );
+    // Opened again, it's up, and only scout waits: the press names scout, and answers for scout.
+    assert.match(
+      list,
+      /name="up" value="1"[^>]*>\s*<button[^>]*value="start"[^>]*>\s*Let scout go on\s*</,
+    );
+    const press = await fetch(`${base}/codespaces`, {
+      method: "POST",
+      body: new URLSearchParams([
+        ["action", "start"],
+        ["name", "harbor-2222222222222222"],
+        ["said", "harbor"],
+        ["letGo", "1"],
+        ["up", "1"],
+      ]),
+      headers: { cookie: `githost_session=${SESSION}`, origin: base },
+      redirect: "manual",
+    });
+    assert.match(
+      decodeURIComponent(
+        (press.headers.get("location") ?? "").replaceAll("+", " "),
+      ),
+      /done=Agents you stopped in harbor go on now\./,
+    );
+    // Those three are the only forms that carry it: Select's Start, for several, names nobody.
+    assert.equal([...list.matchAll(/name="letGo"/g)].length, 3);
+    assert.doesNotMatch(
+      await ask("select=1"),
+      /name="letGo"[^>]*form="cs-many"/,
+    );
+  });
+
+  void test("the page of terminals wakes without setting a stopped agent going, and names the one a press lets go on", async () => {
+    const T = "/codespaces/terminals";
+    const opened = await fetch(base + T, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    const page = (await opened.text()).replaceAll("&#39;", "'");
+    const row = (name: string): string => {
+      const from = page.search(new RegExp(`id="${name}-\\d{16}"`));
+      assert.ok(from !== -1, name);
+      return page.slice(from, page.indexOf("</li>", from));
+    };
+    const asleep = row("week-numbers");
+    assert.match(asleep, /scout waits, since you stopped this codespace/);
+    assert.match(asleep, /value="start"[^>]*>\s*Wake\s*</);
+    assert.doesNotMatch(asleep, /goes? on\s*</);
+    const up = row("harbor");
+    assert.match(up, /scout waits, since you stopped this codespace/);
+    assert.match(up, /value="let-go"[^>]*>\s*Let scout go on\s*</);
+    const press = await fetch(base + T, {
+      method: "POST",
+      body: new URLSearchParams([
+        ["action", "let-go"],
+        ["name", "harbor-2222222222222222"],
+        ["said", "harbor"],
+      ]),
+      headers: { cookie: `githost_session=${SESSION}`, origin: base },
+      redirect: "manual",
+    });
+    assert.equal(press.status, 303);
+    assert.match(
+      decodeURIComponent(
+        (press.headers.get("location") ?? "").replaceAll("+", " "),
+      ),
+      /done=Agents you stopped in harbor go on now\./,
+    );
   });
 
   void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {

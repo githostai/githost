@@ -101,6 +101,7 @@ function ownCodespaces(
       save: null,
       git: null,
       unpushed: null,
+      held: null,
       ...rest,
     };
   };
@@ -146,12 +147,17 @@ function ownCodespaces(
           git: clean,
           standingBy: true,
           agents: 2,
+          // Opened again since she stopped it, with one still waiting for her.
+          held: { count: 1, names: ["ada/scout"] },
         }),
         one(3, "week-numbers", {
           state: "Shutdown",
           used: 20,
           on: on(7, "week-numbers"),
           size: "standard-3",
+          // She stopped it with an agent in the middle of something.
+          held: { count: 1, names: ["ada/scout"] },
+          standingBy: true,
           git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
           // Work in its own repository and in another cloned beside it, and one githost couldn't read.
           unpushed: {
@@ -210,8 +216,8 @@ function ownCodespaces(
           state: "Shutdown",
           used: 300,
           on: null,
-          standingBy: true,
           unpushed: { ...looked, clones: [] },
+          held: { count: 2, names: ["ada/scout", "ada/builder"] },
         }),
         one(7, "docs", {
           state: "Available",

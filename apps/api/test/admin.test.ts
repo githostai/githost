@@ -1462,8 +1462,6 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
     expect(lifted.status).toBe(200);
     expect(w.sent.at(-1)?.body).toEqual({
       caps: {
-        core: null,
-        graphql: null,
         web: 20_000,
         writesPerMinute: 1000,
         writesPerHour: 5000,

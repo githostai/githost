@@ -54,7 +54,7 @@ const title = draft?.title ?? facts?.title ?? "Redacted item";
 const link = facts === undefined ? undefined : (c.type === "PullRequest" ? pullPath : issuePath)(`${facts.owner}/${facts.repo}`, facts.number);
 // Refused for someone who may no longer write, the form still shows: it's where their words are.
 const editing = draft !== undefined && (can.write || refused !== undefined);
-const typed = refused?.typed;
+const typed = refused?.op === "draft" || refused?.op === "convert" ? refused.typed : undefined;
 const was = draft === undefined ? "" : await draftMark(draft);
 // Its own fields, set together here by a writer, read by anyone else.
 const own = ownOf(framed);
@@ -106,7 +106,7 @@ const choices = offered === undefined || draft === undefined ? [] : [...draft.as
         <input type="hidden" name="was" value={was} />
         <input type="hidden" name="expect" value={item.updatedAt} />
         {/* Read as it reads, like an issue's description here; typed, in place, behind Edit. */}
-        <details class="pj-pane-edit" open={refused !== undefined || !can.write}>
+        <details class="pj-pane-edit" open={typed !== undefined || !can.write}>
           <summary class="small">Edit title and body</summary>
           <div class="stack">
             <div class="field">
@@ -204,7 +204,7 @@ const choices = offered === undefined || draft === undefined ? [] : [...draft.as
     <section class="pj-pane-sec" aria-labelledby="pj-pane-fields-h">
       <h3 id="pj-pane-fields-h" class="pj-pane-sub">Fields</h3>
       {can.write ? (
-        <ItemFields at={own} action={action} hidden={[["back", back], ["op", "fields"]]} />
+        <ItemFields at={own} action={action} hidden={[["back", back], ["op", "fields"]]} unsaved={refused?.unsaved} />
       ) : (
         <dl class="pj-pane-dl">
           {own.fields.map(({ field: f, value }) => (
