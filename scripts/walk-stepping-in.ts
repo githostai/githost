@@ -2,16 +2,20 @@
 // in as mara on the seeded team (scripts/look.ts --walk). noor is locked out: mara makes a link that signs in to
 // noor's account, saying why, and noor gets back in with it. mara gives ines a role on noor's repository, and
 // revokes noor's agent from its page. noor finds each in the Inbox and in the security log: who, what, why, and
-// when the link was used. Only made-up people.
+// when the link was used. Only made-up people. Run with GITHOST_CRONS=1: auth's cron takes a sign-in link's making
+// and use on to the log.
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 
-/** How long a notice may take: the entry is copied to noor's log, then told from its queue. */
-const TOLD_WITHIN_MS = 60_000;
+/** How long a notice may take: auth's cron takes a link's entries on every other minute, and the rest come sooner. */
+const TOLD_WITHIN_MS = 4 * 60_000;
 
 const LOCKED_OUT = "Noor lost their phone and called me";
 const NIGHT = "Noor asked for a second pair of eyes tonight";
 const LOOPING = "It was opening the same issue over and over";
+
+/** It waits for the cron. */
+export const minutes = 15;
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
@@ -114,11 +118,11 @@ export default async function walk(w: Walk): Promise<void> {
     ],
     [
       "the role",
-      `mara, a site administrator, gave ines Write in noor/tides. Their reason: “${NIGHT}.”`,
+      `mara, a site administrator, gave ines Write in tides. Their reason: “${NIGHT}.”`,
     ],
     [
       "the agent",
-      `mara, a site administrator, revoked noor/lookout. Their reason: “${LOOPING}.”`,
+      `mara, a site administrator, revoked lookout. Their reason: “${LOOPING}.”`,
     ],
   ];
   const from = Date.now();
@@ -133,7 +137,8 @@ export default async function walk(w: Walk): Promise<void> {
     check(`noor hears of ${what}`, inbox.includes(line), inbox.slice(0, 1600));
   check(
     "each once",
-    (inbox.match(/a site administrator,/g) ?? []).length === wanted.length,
+    // Their account being made is the fifth.
+    (inbox.match(/Unread: /g) ?? []).length === wanted.length + 1,
     inbox.slice(0, 1600),
   );
   await four("inbox");

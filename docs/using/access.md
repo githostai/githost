@@ -146,7 +146,7 @@ administrator, with the reason. Nobody can change or remove what's in either one
 You hear only about what they could do because they administer githost. If an administrator is also an owner of your
 organization, or has a role on your repository, what that alone lets them do is in the log like anyone else's.
 
-**A sign-in link is told twice:** when it's made, and when somebody signs in with it. If you hear that a link was used
+**A sign-in link is told twice,** within a few minutes: when it's made, and when somebody signs in with it. If you hear that a link was used
 and it wasn't you, choose **Sign out everywhere** under **Settings › Sign-in methods**, then go through
 [If a token leaks](#if-a-token-leaks). **Where you're signed in**, on the same page, shows which browser came in by a
 link.

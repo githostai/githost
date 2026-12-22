@@ -37,12 +37,23 @@ interface SteppedInMessage {
 /** Owners told by one message: an Inbox call each, and the directory's one for the names. */
 const OWNERS_EACH = 4;
 
-/** An act's entries read for its line: the first says what was done, and one act rarely makes more. */
+/** An act's entries read for its line, which one of them says (leadOf). */
 const ENTRIES_READ = 10;
 
 /** Whether an entry follows from an administrator's sign-in link being used, which its reader hears whoever did it. */
 const usesLink = (e: Audit.Act): boolean =>
   e.from?.why === "sign-in-link" && e.from.act !== null;
+
+/**
+ * The entry that says what an administrator's act did: the account or agent itself where it changed, since its
+ * tokens end and its session stops because of that, and are written first; else the first.
+ */
+const leadOf = (entries: readonly Audit.Entry[]): Audit.Entry | undefined => {
+  const theirs = entries.filter((e) => e.admin);
+  return (
+    theirs.find((e) => e.what === "agent" || e.what === "account") ?? theirs[0]
+  );
+};
 
 const enqueue = (
   { sql }: Pick<Tenant.Kept, "sql">,
@@ -264,7 +275,7 @@ function lineOf(
       " If that wasn't you, sign out everywhere."
     );
   }
-  const first = entries.find((e) => e.admin);
+  const first = leadOf(entries);
   if (first === undefined) return null;
   const reason = AuditSql.reasonFor(sql, act);
   const by =
@@ -300,10 +311,8 @@ function idsOf(
   const from = entries.find(usesLink)?.from?.act;
   const made =
     from === undefined || from === null ? [] : AuditSql.entriesOf(sql, from, 1);
-  const first = [
-    ...entries.filter((e) => e.admin || usesLink(e)).slice(0, 1),
-    ...made,
-  ];
+  const said = entries.find(usesLink) ?? leadOf(entries);
+  const first = [...(said === undefined ? [] : [said]), ...made];
   return [tenantId, ...first.flatMap((e) => AuditSql.accountIds(e))];
 }
 
@@ -320,7 +329,7 @@ async function tell(
   const { tenantId } = entity;
   const { act, at, after } = message;
   const entries = AuditSql.entriesOf(sql, act, ENTRIES_READ);
-  const first = entries.find((e) => e.admin || usesLink(e));
+  const first = entries.find(usesLink) ?? leadOf(entries);
   if (first === undefined) return;
   // Whoever did it knows. A link's use is told to the person it signed in as, who may not be who used it.
   const doer = usesLink(first) ? null : (first.by?.id ?? null);

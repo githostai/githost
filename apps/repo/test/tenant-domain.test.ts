@@ -9047,6 +9047,40 @@ describe("a site administrator's step into somebody's own, told to them (githost
     expect(await lines("person")).toEqual([]);
   });
 
+  it("says an agent was revoked, not that its token ended, whichever was written first", async () => {
+    const said = {
+      v: 1,
+      act: "act-revoke",
+      at: 5,
+      by: { kind: "user", id: A.stranger, owner: null, chain: [] },
+      admin: true,
+      through: null,
+      from: null,
+      who: null,
+      on: { kind: "agent", id: A.agent },
+    };
+    const entries = [
+      { ...said, what: "token", before: { kind: "full" }, after: null },
+      {
+        ...said,
+        what: "agent",
+        before: { revokedAt: null, retiredAt: null },
+        after: { revokedAt: 5, retiredAt: null },
+      },
+    ];
+    await ok(tenantName("person"), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r9",
+      copies: entries.map((entry, i) => ({
+        seq: i + 1,
+        entry: JSON.stringify(entry),
+        names: [],
+      })),
+    });
+    await tellAll("person");
+    const [line] = await lines("person");
+    expect(line).toMatch(/^chris, a site administrator, revoked /);
+  });
+
   it("tells of a kind of act nobody wrote words for", async () => {
     const me = { kind: "account", id: A.person };
     await ok(

@@ -631,3 +631,43 @@ void test("money moved between agents' budgets names the other one, and says whe
     money("$1.00", "$3.00"),
   ]);
 });
+
+void test("a sign-in, a sign-in link and a restore each say what they are, with an administrator's reason", () => {
+  const mine = {
+    who: { kind: "account", id: 101 },
+    on: { kind: "account", id: 101 },
+  } as const;
+  const row = (
+    entry: Partial<Audit.Entry>,
+    l: Partial<Audit.Listed> = {},
+  ): ReturnType<typeof rowOf> =>
+    rowOf("mona", listed({ ...mine, ...entry }, l));
+  // A browser signed in, by a provider or a token: no link was made.
+  const signedIn = row({ what: "sign-in", after: { session: "s1" } });
+  ok(signedIn.sentence.endsWith(" signed in on the web"), signedIn.sentence);
+  strictEqual(signedIn.reason, null);
+  const link = row(
+    {
+      what: "sign-in",
+      admin: true,
+      by: { kind: "user", id: 102, owner: null, chain: [] },
+      after: { link: "made", expiresAt: 5 },
+    },
+    {
+      names: [
+        { id: 101, name: "mona" },
+        { id: 102, name: "chris" },
+      ],
+      reason: "Mona lost her phone",
+    },
+  );
+  ok(link.sentence.includes("made a link to sign in to"), link.sentence);
+  strictEqual(link.reason, "Mona lost her phone");
+  const restore = row({
+    what: "restore",
+    who: null,
+    admin: true,
+    after: { wasAt: 5 },
+  });
+  ok(restore.sentence.includes("back as it was"), restore.sentence);
+});

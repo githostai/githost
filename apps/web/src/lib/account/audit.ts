@@ -724,6 +724,8 @@ function sentenceOf(
         return `${by} signed in on the web with a link a token made`;
       if (typeof before?.["session"] === "string")
         return `${by} signed out one of ${whose} browsers`;
+      if (typeof after?.["session"] === "string")
+        return `${by} signed in on the web`;
       if (made) return `${by} made a link to sign in to ${whose} account`;
       return r.by !== null && r.by === r.who
         ? `${by} used a link to sign in to ${whose} account`
