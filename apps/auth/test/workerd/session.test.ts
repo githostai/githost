@@ -51,6 +51,7 @@ import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as Session from "../../src/session/session.ts";
 import * as Ending from "../../src/session/ending.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
+import * as GoalSql from "../../src/goal/goal-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
@@ -1835,6 +1836,26 @@ describe("starting", () => {
     expect(named.body).toMatchObject({ runner: "r3" });
   });
 
+  it("a start that doesn't wait moves it at once wherever it may go, and says so where that's nowhere (githost#470)", async () => {
+    await world();
+    const lost = await lostOnLaptop(60_000);
+    await laptopGone(false);
+    const bare = { goal: null, message: null, role: undefined, wait: false };
+    const nowhere = await start(bare);
+    expect(nowhere.status).toBe(409);
+    expect(nowhere.body).toMatchObject({ type: "waits-for-computer" });
+    expect(await newest()).toMatchObject({ id: lost, state: "asleep" });
+    await laptopGone(true);
+    const moved = await start(bare);
+    expect(moved.status, JSON.stringify(moved.body)).toBe(202);
+    expect(moved.body).toMatchObject({ runner: "r3", overflowed: "offline" });
+    expect(await newest()).toMatchObject({
+      guide: { role: "lead", program: "mona/program" },
+      goal: { repo: "mona/site", number: 7 },
+    });
+    expect(await lostSaid()).toBeNull();
+  });
+
   it("an agent on a computer its person stopped stays there, unless a start names somewhere else (githost#237)", async () => {
     await world();
     const id = await started({ runner: "r1" });
@@ -1857,6 +1878,24 @@ describe("starting", () => {
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "stop", session: id },
     });
+  });
+
+  it("a start that doesn't wait leaves a computer its person stopped, for wherever else it may go (githost#470)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", { why: "laptop was stopped by its person" }),
+    );
+    await laptopGone(true);
+    const moved = await start({
+      goal: null,
+      message: null,
+      role: undefined,
+      wait: false,
+    });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(202);
+    expect(moved.body).toMatchObject({ runner: "r3", resumes: null });
   });
 
   it("an agent asleep on a computer that's gone starts on another when started, and its old session stops there once it's back (githost#237)", async () => {
@@ -6234,6 +6273,77 @@ describe("what a move writes (#373)", () => {
 });
 
 describe("the wake check", () => {
+  it("takes what whoever it asked wrote since as their answer: it waits for them no more, and its list hears when (githost#666)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const at = Date.now();
+    const what = {
+      on: "mention",
+      account: ACCOUNTS.person,
+      repoId: 7,
+      thing: "issue/12",
+      asks: true,
+    } as const;
+    await inAccount(AGENT, (c) => {
+      const live = SessionSql.selectLive(c.sql, AGENT);
+      if (live === undefined) throw new Error("no session");
+      SessionOps.keepRest(c, live, {
+        as: "waiting",
+        on: ["mention"],
+        what: [what],
+        personOnly: true,
+        at,
+        wakeAt: null,
+        lookAt: null,
+      });
+    });
+    const rest = async (): Promise<unknown> =>
+      await inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        return live === undefined ? null : GoalSql.selectRest(c.sql, live);
+      });
+    const told = async (): Promise<unknown> => {
+      await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
+      return (await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person)))
+        .flatMap((s) => {
+          const events = field(s.body, "events");
+          const list: readonly unknown[] = Array.isArray(events) ? events : [];
+          return list.filter((e) => field(e, "type") === "account/run");
+        })
+        .at(-1);
+    };
+    expect(await told()).toMatchObject({
+      asks: ACCOUNTS.person,
+      answered: null,
+    });
+    // Somebody else there, the person elsewhere, and what they wrote before it asked answer nothing.
+    const here = { repoId: 7, number: 12 };
+    await wakeCheck({
+      wrote: [
+        { by: ACCOUNTS.person + 1, at: at + 5, on: here },
+        { by: ACCOUNTS.person, at: at + 5, on: { repoId: 7, number: 13 } },
+        { by: ACCOUNTS.person, at: at - 5, on: here },
+      ],
+    });
+    expect(await rest()).toMatchObject({ what: [what] });
+    expect(await told()).toMatchObject({ asks: ACCOUNTS.person });
+    // The person, where it asked: said once, however often what waits is told again.
+    for (const later of [9, 20])
+      await wakeCheck({
+        wrote: [{ by: ACCOUNTS.person, at: at + later, on: here }],
+      });
+    expect(await rest()).toMatchObject({
+      what: [{ ...what, answeredAt: at + 9 }],
+    });
+    expect(await told()).toMatchObject({
+      asks: null,
+      answered: ACCOUNTS.person,
+      answeredAt: at + 9,
+    });
+  });
+
   it("wakes an asleep session whoever caused what waits, and says who", async () => {
     await world();
     expect(await wakeCheck({})).toEqual({ wake: false, why: "no-session" });
@@ -6705,6 +6815,58 @@ describe("the wake check", () => {
     await move(moveOf(id, 9, "asleep", { why: "failed: no" }));
     await look();
     expect(await looks()).toEqual([]);
+  });
+
+  it("says an agent hasn't answered once its Inbox gives up waking it, and tells its maker once (#280)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const said = async (body: object): Promise<void> => {
+      const answer = await call(
+        AGENT,
+        await serviceSeal("auth", "inbox/wake", { for: AGENT }),
+        "POST",
+        "/session/heard",
+        body,
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+    };
+    const gaveUp = (at = Date.now()): Promise<void> =>
+      said({ at, gaveUp: true });
+    const live = (): Promise<Session.Val | undefined> =>
+      inAccount(AGENT, (c) => SessionSql.selectLive(c.sql, AGENT));
+    const told = async (): Promise<unknown[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).filter(
+        (m) => JSON.stringify(m.body).includes("hasn't answered since"),
+      );
+    // Its wake is still on its way, as in a place that hasn't started: nothing to say yet.
+    await wakeCheck({ at: Date.now() });
+    await gaveUp();
+    expect((await live())?.wakeRefused).toBeNull();
+    // It ran, and slept again without taking anything.
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 3, "running"));
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 4, "asleep"));
+    await gaveUp();
+    expect(await live()).toMatchObject({
+      state: "asleep",
+      stopCause: "unanswered",
+    });
+    await gaveUp();
+    expect(await told()).toHaveLength(1);
+    // Woken again, it takes what waits as its Inbox gives up: that word comes late, and isn't so.
+    await wakeCheck({ at: Date.now() });
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 5, "running"));
+    const late = Date.now();
+    await said({ at: late + 1 });
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 6, "asleep"));
+    await gaveUp(late);
+    expect((await live())?.wakeRefused).toBeNull();
+    expect(await told()).toHaveLength(1);
   });
 
   it("writes nothing more for a turn its plugin already reported", async () => {

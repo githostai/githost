@@ -10,6 +10,7 @@
 // While the run moves, the open page asks for itself again every few seconds and writes what
 // changed into its `data-live-part`s (lib/live-page.ts), each ask within this page's own ceiling;
 // without JavaScript, Reload. An earlier attempt is over, so it doesn't ask.
+import { notAllowed } from "../../../../../lib/rule-words";
 import Button from "../../../../../components/Button.astro";
 import Flash from "../../../../../components/Flash.astro";
 import Icon from "../../../../../components/Icon.astro";
@@ -75,7 +76,7 @@ if (Astro.request.method === "POST") {
     await controlRun(Astro.locals.services, repo.repoId, runN, action);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    return say("failed", e.status === 403 ? `You aren't allowed to do that here (${e.message}).` : e.message);
+    return say("failed", e.status === 403 ? notAllowed(e.message) : e.message);
   }
   return say("done", DONE[action]);
 }

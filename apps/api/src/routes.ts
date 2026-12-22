@@ -5863,6 +5863,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
+    path: "/api/v3/users/:agent/sessions/:session_id/transcript/pictures/:sha256",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "A picture the session's agent looked at, by the SHA-256 its transcript names it by, streamed from R2: the agent (1), auth's GET /transcripts/:session/pictures/:sha256 (1), to whoever may read the transcript. 404 once it's no longer kept: an agent keeps its last 200.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
     path: "/api/v3/users/:agent/sessions/:session_id/changes",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
@@ -6812,6 +6821,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "{clones: [{path, branch, commits, total, unsure, files: [{path, was, added, deleted, gone, new}]}]}, ≤ 128 KiB: what a session's agent has changed and not pushed, names and line counts only, replacing what was there: verify (1), the session's agent (1), the agent's PUT /transcripts/:session/changes (1). 409 where its conversation isn't kept.",
+  },
+  {
+    aspect: "runner",
+    method: "PUT",
+    path: "/api/runner/sessions/:id/transcript/pictures/:sha256",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "A picture the session's agent looked at, its bytes the body, ≤ 4 MiB (413 before any call past it), sent before the line that names it: verify (1), the session's agent (1), the agent's PUT /transcripts/:session/pictures/:sha256 (1), which puts it in R2. 415 for no PNG, JPEG, GIF or WebP; 409 where its conversation isn't kept.",
   },
   {
     aspect: "runner",

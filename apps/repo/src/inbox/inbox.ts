@@ -742,14 +742,19 @@ type WakeMessage =
       readonly count?: number | undefined;
       /** The newest its owner, or someone in its chain, addressed to it. */
       readonly asked?: Inbound.WakeAsked | undefined;
+      /** What each of them wrote last, in each conversation. */
+      readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
       readonly reasons: readonly string[];
       /** When the newest of it happened. */
       readonly newest?: number | undefined;
       readonly at: number;
     }
   | {
-      /** It listens again after a wake or a gone; or nothing has listened for a while. */
-      readonly kind: "took" | "gone";
+      /**
+       * It listens again after a wake or a gone; or nothing has listened for a while; or it was woken as
+       * often as it's tried, and nothing has listened since.
+       */
+      readonly kind: "took" | "gone" | "gave-up";
       readonly agentId: number;
       readonly at: number;
     }

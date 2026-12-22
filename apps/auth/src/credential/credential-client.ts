@@ -109,19 +109,20 @@ async function endSession(
 
 /**
  * `GET /web-sessions`: the browsers signed in as this person; `session`, the text of the page's own
- * cookie, marks the one asking.
+ * cookie, marks the one asking. `by`, a token's id, lists that token's browsers in place of the tokens.
  */
 async function listWebSessions(
   access: Client.AccountAccess,
   ref: Account.Ref,
   session: string | null,
+  by: string | null,
   after: string | null,
 ): Promise<Credential.WebSessionList> {
   const response = await Client.callAccount(
     access,
     ref,
     "GET",
-    "/web-sessions" + Client.query({ after }),
+    "/web-sessions" + Client.query({ by, after }),
     null,
     session === null
       ? {}

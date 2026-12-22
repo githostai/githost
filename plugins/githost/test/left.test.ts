@@ -171,6 +171,10 @@ void test("a left window asks once a turn whether anything else holds the agent,
     heldWhere({ place: "codespace", state: "asleep", since: 0 }, 3 * HOUR),
     where,
   );
+  assert.equal(
+    heldWhere({ place: "githost", state: "asleep", since: 0 }, 3 * HOUR),
+    "a session in githost's own container (asleep for 3 hours)",
+  );
   const left = await turn();
   assert.ok(
     left.some((c) =>

@@ -8182,6 +8182,34 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       ["invitation", "Invitation to join octo-org"],
       ["invitation", "Invitation to join octo-org/vault"],
     ]);
+    // The newest one declined, its number is the next one's: invited again, they hear it again.
+    const [newest] = (
+      (await ok(org(), "GET", "/reach/invitations", as("stranger"))) as {
+        readonly invitations: readonly {
+          readonly inviteId: number;
+          readonly kind: string;
+        }[];
+      }
+    ).invitations.filter((i) => i.kind === "org");
+    await ok(
+      org(),
+      "DELETE",
+      "/reach/invitations/" + String(newest?.inviteId),
+      as("stranger"),
+    );
+    await ok(
+      org(),
+      "PUT",
+      "/reach/members/" + String(A.stranger),
+      as("person"),
+      { role: "member" },
+    );
+    for (let i = 0; i < 4; i += 1) await drainOrg();
+    expect(await held(A.stranger)).toEqual([
+      ["invitation", "Invitation to join octo-org"],
+      ["invitation", "Invitation to join octo-org"],
+      ["invitation", "Invitation to join octo-org/vault"],
+    ]);
     // The agent's goes to its person, named for the agent.
     expect(await held(A.person)).toEqual([
       ["invitation", "Invitation for your agent to join octo-org/vault"],
@@ -9647,6 +9675,35 @@ describe("the audit log, read (GET /audit)", () => {
       as("person"),
     )) as Audit.Page;
     expect(roles.entries).toEqual([]);
+  });
+
+  it("keeps the first entry under a number, and says so when another comes as the same one", async () => {
+    await keepMade();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // Sent again, as after an answer that was lost.
+      await keepMade();
+      expect(said).not.toHaveBeenCalled();
+      await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+        origin: "r901",
+        copies: [{ seq: 1, entry: made(901, 3_000), names: [] }],
+      });
+      expect(said).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("r901 sent another entry as its 1,"),
+      );
+    } finally {
+      said.mockRestore();
+    }
+    const kept = (await ok(
+      t(),
+      "GET",
+      "/audit?why=repository-made",
+      as("person"),
+    )) as Audit.Page;
+    expect(kept.entries.map((e) => [e.origin, e.entry.at])).toEqual([
+      ["r902", 2_000],
+      ["r901", 1_000],
+    ]);
   });
 
   it("pages by when each thing happened, whenever its entry got here, each once, and reads no more than the page", async () => {
@@ -12707,6 +12764,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       asksThing: null,
       asksMachine: null,
       asksMachineName: null,
+      answered: null,
+      answeredAt: null,
       goal: null,
       stopped: null,
     });
@@ -21642,6 +21701,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
               machineName: null,
             },
             null,
+            null,
             1,
           );
           if (spent !== null || budget !== null)
@@ -21682,6 +21742,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             machine: null,
             machineName: null,
           },
+          null,
           null,
           2,
         );

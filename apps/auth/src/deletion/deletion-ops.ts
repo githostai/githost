@@ -6,6 +6,7 @@
 // the mark. Its agents are stopped and revoked at once, and given back by a restore, by the walk each
 // act starts (step), a page of them a run of the queue.
 import { clearOrgDeleted, markOrgDeleted } from "@githost/directory/accounts";
+import { orgMaker } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
@@ -16,6 +17,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import { organizationsCap } from "../caps/organizations-cap.ts";
 import { actsAsPerson } from "@githost/lib/claims";
 import { signInRequired } from "../route-guard.ts";
 import { signService } from "../sign.ts";
@@ -166,15 +168,46 @@ async function remove(access: Account.ContextAccess): Promise<Deletion.View> {
 }
 
 /**
+ * A deleted organization gave its place back, so a restore takes one of its maker's again, whoever
+ * restores it (githost/githost#769): 422 where they have none, saying what frees one. The directory's
+ * count (1) and the maker's cap (1). Two restores at once may both find the last place: the maker is
+ * then one over, and can make no more until they're under.
+ */
+async function requirePlace(
+  access: Account.ContextAccess,
+  by: number,
+): Promise<void> {
+  const { context, rid } = access;
+  const { entity, directory, env } = context;
+  const maker = await orgMaker(directory, entity.accountId);
+  if (maker === undefined) return;
+  const cap = await organizationsCap(env, rid, maker.id);
+  if (maker.made < cap) return;
+  const [has, another, whom] =
+    maker.id === by
+      ? ["you've", "another you made", "you"]
+      : [maker.login + " has", "another they made", "them"];
+  throw new HttpError({
+    status: 422,
+    type: "too_many_organizations",
+    message:
+      `There's no place for ${entity.login}: ${has} made ${String(maker.made)} organizations that ` +
+      `still exist, and one person may have ${String(cap)}. Delete ${another}, or ask a site ` +
+      `administrator to raise the limit for ${whom}, then restore ${entity.login}`,
+  });
+}
+
+/**
  * DELETE /deletion: an owner restores the organization within its window, as it was. One act, as
- * remove's; 404 once the window has ended (the purge's), and for one that isn't deleted.
+ * remove's; 422 where its maker has no place for it (requirePlace, 2); 404 once the window has ended (the purge's), and for one that isn't deleted.
  */
 async function restore(access: Account.ContextAccess): Promise<Deletion.View> {
   const { context } = access;
   const { entity } = context;
   const before = markOf(context);
   if (before === undefined) throw gone();
-  await requireOwner(access, "Restoring an organization");
+  const by = await requireOwner(access, "Restoring an organization");
+  await requirePlace(access, by.id);
   const now = Date.now();
   if (now >= before.until) throw gone();
   const cleared = AuditActs.byCaller(access, now, () => {
