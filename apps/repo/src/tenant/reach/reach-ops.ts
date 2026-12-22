@@ -18,6 +18,7 @@ import {
   MAX_LOOKUP,
   agentNamed,
   agentsByIdsNow,
+  actsFor,
   ownersOfAgents,
 } from "@githost/directory/read";
 import { ownersWhoAct } from "@githost/directory/org-owners";
@@ -2619,7 +2620,7 @@ function writeAccess(
     return grant;
   };
   return cause === undefined || why === undefined
-    ? AuditActs.byCaller(access, now, write, why)
+    ? AuditActs.byCaller(access, now, write, why, repoId)
     : AuditActs.following(context, now, why, write, cause);
 }
 
@@ -3106,7 +3107,7 @@ function personHere(
   };
 }
 
-/** The person at the top of an agent's chain, where this Tenant knows its chain. */
+/** The person at the top of an agent's chain, where this Tenant knows its chain (actedForHere, where it doesn't). */
 const topOf = (sql: SqlStorage, accountId: number): number | undefined =>
   AccessSetSql.selectLineage(sql, accountId)?.chain.find(
     (id) => !isAgentId(id),
@@ -3202,9 +3203,8 @@ function peopleHere(
 
 /**
  * Each agent as it acts here: at most what the person it acts for holds, as GET /reach/role has it: the
- * one at its chain's root where this Tenant knows its chain, else its owner. Trimmed, the org's roles
- * are hidden, and with them an owner's: no limits show, and no `person`. Calls: at most one, the directory's owners of the
- * agents this Tenant holds no row for.
+ * one at its chain's root. Trimmed, the org's roles are hidden, and with them an owner's: no limits show, and
+ * no `person`. Calls: at most one, to the directory, for the agents whose chain this Tenant doesn't keep.
  */
 async function actingAsHere(
   context: Tenant.Context,
@@ -3218,28 +3218,29 @@ async function actingAsHere(
     const root = topOf(sql, accountId);
     if (root !== undefined) roots.set(accountId, root);
   }
-  const agentOwners = await ownersHere(
+  const others = await actedForHere(
     context,
     people
       .map((p) => p.accountId)
       .filter((id) => isAgentId(id) && !roots.has(id)),
   );
   return people.map((p): Person => {
-    const owner = agentOwners.get(p.accountId);
-    const person = roots.get(p.accountId) ?? owner?.ownerId;
-    if (person === undefined) return p;
+    const person = roots.get(p.accountId);
+    const other = others.get(p.accountId);
+    const by = person ?? other?.person;
     // An organization holds no role of its own on a repository, and caps nothing: GET /reach/role holds an
-    // agent only by a person in its chain (ReachSql.judgedOn), and an organization's own agent has none
+    // agent only by a person in its chain (ReachSql.judgedOn), and an organization's own agent may have none
     // (githost#694). Nor does its own organization, here.
-    if (person === context.entity.tenantId || owner?.org === true)
-      return { ...p, person };
-    const rank = ReachSql.rankOn(sql, repoId, person, {
+    if (by === undefined)
+      return other === undefined ? p : { ...p, person: other.ownerId };
+    if (by === context.entity.tenantId) return { ...p, person: by };
+    const rank = ReachSql.rankOn(sql, repoId, by, {
       public: true,
       direct: true,
     });
-    if (rank >= ReachSql.rankOf(p.role)) return { ...p, person };
+    if (rank >= ReachSql.rankOf(p.role)) return { ...p, person: by };
     const role = ReachSql.roleAt(rank);
-    return { ...p, person, role, limitedBy: { accountId: person, role } };
+    return { ...p, person: by, role, limitedBy: { accountId: by, role } };
   });
 }
 
@@ -3249,7 +3250,7 @@ async function actingAsHere(
  * carries every source of its role, a team by slug, and an agent what the person it acts for
  * takes away (`limitedBy`). An administrator is also told which agents with "all of" are kept out. The page reads one window of
  * PEOPLE_WINDOW logins, so it may be short, even empty, with `next` to follow. Calls: at most one,
- * the directory's owners of the page's agents this Tenant holds no row for.
+ * the directory's, for whom the page's agents act where this Tenant doesn't keep their chain.
  */
 async function people(
   access: Tenant.ContextAccess,
@@ -3434,46 +3435,59 @@ async function ownersOf(
   return owners;
 }
 
+/** Whom an agent acts for here: the person whose role holds it, none for an organization's own that no person started. */
+type ActedFor = { readonly ownerId: number; readonly person?: number };
+
 /**
- * The owners of agents this Tenant knows no chain for, each with whether it's an organization: from this
- * Tenant's rows where it holds the agent and its owner, else one directory read for the rest.
+ * Whom agents act for whose chain this Tenant doesn't keep, since they came by an invitation or an administrator's
+ * grant: a person's agent for its owner, where this Tenant holds that person; for the rest, as one directory read
+ * has it. An organization's agent acts for the member who started its chain, whom nothing here names (githost#698).
  */
-async function ownersHere(
+async function actedForHere(
   context: Tenant.Context,
   agents: readonly number[],
-): Promise<Map<number, AgentOwner>> {
-  const owners = new Map<number, AgentOwner>();
+): Promise<Map<number, ActedFor>> {
+  const { sql } = context;
+  const out = new Map<number, ActedFor>();
   const asked: number[] = [];
   // Its owner as this Tenant holds it: its account's, else its home's, which is its owner's account.
-  const held = new Map<number, number>();
+  const held = new Map<number, ActedFor>();
   for (const id of agents) {
     const ownerId =
-      DirectorySql.selectAccount(context.sql, id)?.ownerId ??
-      ReachSql.selectAgentHome(context.sql, id);
+      DirectorySql.selectAccount(sql, id)?.ownerId ??
+      ReachSql.selectAgentHome(sql, id);
     const kind =
       ownerId === null
         ? undefined
         : ownerId === context.entity.tenantId
           ? context.entity.kind
-          : DirectorySql.selectAccount(context.sql, ownerId)?.kind;
-    if (ownerId !== null && kind !== undefined)
-      owners.set(id, { ownerId, org: kind === "Organization" });
+          : DirectorySql.selectAccount(sql, ownerId)?.kind;
+    if (ownerId !== null && kind !== undefined && kind !== "Organization")
+      out.set(id, { ownerId, person: ownerId });
     else {
-      if (ownerId !== null) held.set(id, ownerId);
+      // One the directory doesn't answer for (made a moment ago, not copied there yet) is capped by the owner
+      // this Tenant holds, unless it's known to be an organization (githost#694): a list that shows a cap
+      // where there's none says too little, never too much.
+      if (ownerId !== null)
+        held.set(
+          id,
+          kind === undefined ? { ownerId, person: ownerId } : { ownerId },
+        );
       asked.push(id);
     }
   }
-  if (asked.length === 0) return owners;
-  for (const [id, agent] of await agentsByIdsNow(context.directory, asked))
-    owners.set(id, {
-      ownerId: agent.ownerId,
-      org: agent.ownerType === "Organization",
-    });
-  // One the directory doesn't answer for (made a moment ago, not copied there yet) is capped by the owner this
-  // Tenant holds, as before githost#694: a list that shows a cap where there's none says too little, never too much.
-  for (const [id, ownerId] of held)
-    if (!owners.has(id)) owners.set(id, { ownerId, org: false });
-  return owners;
+  if (asked.length === 0) return out;
+  const found = await actsFor(context.directory, asked);
+  for (const id of asked) {
+    const f = found.get(id);
+    const person = f?.ownerType === "User" ? f.ownerId : f?.person;
+    const acted =
+      f === undefined
+        ? held.get(id)
+        : { ownerId: f.ownerId, ...(person === undefined ? {} : { person }) };
+    if (acted !== undefined) out.set(id, acted);
+  }
+  return out;
 }
 
 /** Repositories one Users row names above its standing, at most. */

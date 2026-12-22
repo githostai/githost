@@ -1,0 +1,23 @@
+---
+/**
+ * Why a site administrator steps into what's somebody else's (githost#766): one line, asked by every form that does it,
+ * and told to whoever it happens to in a notice and in their log. The page checks it (lib/account/stepping-in.ts):
+ * `required` is only a hint.
+ *
+ * @example <WhyStepIn id="revoke-why" told="mona" />
+ */
+import { MAX_REASON, WHY_FIELD } from "../lib/account/stepping-in";
+
+interface Props {
+  id: string;
+  /** Who's told: a login, or in words ("acme's owners"). */
+  told: string;
+  value?: string | undefined;
+}
+const { id, told, value } = Astro.props;
+---
+<div class="field">
+  <label for={id}>Why?</label>
+  <input id={id} name={WHY_FIELD} type="text" required maxlength={MAX_REASON} value={value} autocomplete="off" aria-describedby={`${id}-hint`} />
+  <span class="hint" id={`${id}-hint`}>{told.charAt(0).toUpperCase() + told.slice(1)} {told.endsWith("owners") ? "are" : "is"} told that you did this, and why, in these words.</span>
+</div>

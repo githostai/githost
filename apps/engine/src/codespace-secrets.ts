@@ -15,7 +15,8 @@
 //   starts the container without secrets: its programs then fail as they would without them, and nothing leaks.
 //
 // An agent working in a person's own codespace isn't what that machine was started for, so githostd asks for its
-// secrets as its session is launched there (forAgent, by agent-egress.ts), and keeps them for that session.
+// secrets as its session is launched there (forAgent, by agent-egress.ts), and keeps them for that session. A
+// held-back one is a stand-in there too, made for that session (held-there.ts).
 //
 // Subrequests: one, at a start.
 import { HttpError } from "@githost/lib/http-error";
@@ -147,8 +148,12 @@ const unreadable = (names: readonly string[]): Left[] =>
 
 /** What an agent's session in a person's own codespace is given, as githostd asks for it (agent-egress.ts). */
 interface AgentsSecrets {
+  /** Each value by its name; a held-back one's stand-in. */
   readonly secrets: Readonly<Record<string, string>>;
-  /** Chosen for it, and not given there: each with why, as api says it, or `unreadable` when it can't be opened or set. */
+  /**
+   * Chosen for it, and not given there: each with why, as api says it, `unreadable` when it can't be opened or set, or
+   * `held-back` when there's no stand-in for it.
+   */
   readonly left: readonly Left[];
 }
 
@@ -183,6 +188,10 @@ async function forAgent(
   of: AgentGithost.CodespaceOf,
   session: string,
   opens: string | undefined,
+  /** The codespace's own object makes the stand-ins: each by its secret's name, and none for one it can't. */
+  hold: (
+    held: readonly AgentKeys.HeldKey[],
+  ) => Promise<Readonly<Record<string, string>>>,
 ): Promise<AgentsSecrets> {
   if (opens === undefined || opens.trim() === "")
     return { secrets: {}, left: [] };
@@ -225,11 +234,15 @@ async function forAgent(
   }
   const secrets: Record<string, string> = {};
   const unopened: string[] = [];
+  const held: AgentKeys.HeldKey[] = [];
   for (const e of read.entries) {
+    const goesIn = !kept(e.name, read.remoteControl);
+    if (e.standIn !== null && goesIn && SCOPE.test(e.scope)) {
+      held.push(e.standIn);
+      continue;
+    }
     const value =
-      e.standIn !== null || kept(e.name, read.remoteControl)
-        ? undefined
-        : await opened(e, opens);
+      e.standIn === null && goesIn ? await opened(e, opens) : undefined;
     if (value === undefined) unopened.push(e.name);
     else secrets[e.name] = value;
   }
@@ -242,7 +255,17 @@ async function forAgent(
         ": " +
         unopened.join(" "),
     );
-  return { secrets, left: [...leftOf(notGiven), ...unreadable(unopened)] };
+  const standIns = held.length === 0 ? {} : await hold(held);
+  const unheld: Left[] = [];
+  for (const { name } of held) {
+    const standIn = standIns[name];
+    if (standIn === undefined) unheld.push({ name, why: "held-back" });
+    else secrets[name] = standIn;
+  }
+  return {
+    secrets,
+    left: [...leftOf(notGiven), ...unreadable(unopened), ...unheld],
+  };
 }
 
 /** The secrets of the start, opened. */
@@ -377,17 +400,16 @@ function besides(
  * What a person's own codespace starts with: theirs, named in GITHOST_PERSONS_SECRET_ENV and never in
  * GITHOST_SECRET_ENV, whose secrets githostd gives an agent's session. A githostd from before that name, which a
  * codespace woken from an older disk can run, gives them to nobody. A stand-in is named there too, since
- * githostd passes GITHOST_PASS_ENV on to every agent's session. `trust` goes to all.
+ * githostd passes GITHOST_PASS_ENV on to every agent's session. What makes programs trust the key door goes to all,
+ * whether or not its person holds any back (agent-start.ts codespaceStart).
  */
 function ofPerson(
   secrets: StartSecrets,
   heldBack: AgentKeys.AgentKeys,
-): {
-  readonly env: Readonly<Record<string, string>>;
-  readonly trust: Readonly<Record<string, string>>;
-} {
-  const all = Object.entries(heldBack.env);
-  const standIns = all.filter(([name]) => !(name in AgentKeys.TRUST_ENV));
+): Readonly<Record<string, string>> {
+  const standIns = Object.entries(heldBack.env).filter(
+    ([name]) => !(name in AgentKeys.TRUST_ENV),
+  );
   const env: Record<string, string> = {};
   for (const name of secrets.secretNames) {
     const value = secrets.env[name];
@@ -395,15 +417,9 @@ function ofPerson(
   }
   for (const [name, standIn] of standIns) env[name] = standIn;
   const names = Object.keys(env).sort();
-  return {
-    env:
-      names.length === 0
-        ? {}
-        : { ...env, GITHOST_PERSONS_SECRET_ENV: names.join(" ") },
-    trust: Object.fromEntries(
-      all.filter(([name]) => name in AgentKeys.TRUST_ENV),
-    ),
-  };
+  return names.length === 0
+    ? {}
+    : { ...env, GITHOST_PERSONS_SECRET_ENV: names.join(" ") };
 }
 
 export type { AgentsSecrets, StartSecrets };

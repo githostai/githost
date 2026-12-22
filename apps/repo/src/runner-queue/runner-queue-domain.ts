@@ -174,8 +174,8 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
 function noteAfter(context: Ctx.Context, read = false): void {
   try {
     context.storage.transactionSync(() => {
-      HeldOps.note(context, Date.now());
       // A read takes no place, so it isn't made to count what something else wrote: the next write does.
+      HeldOps.note(context, Date.now(), read);
       if (!read) SaidActor.note(context, Date.now());
     });
   } catch (error) {
@@ -304,7 +304,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       startedAt: Date.now(),
       activeStream: undefined,
       ports: this.ports,
-      held: { reason: undefined, untold: false, runnerAt: 0 },
+      held: { reason: undefined, full: undefined, untold: false, runnerAt: 0 },
     };
     return this.context;
   }
@@ -736,9 +736,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
               now,
             );
           else await MachineOps.noteGone(context, failed === true, now);
-          CodespaceOps.isOff(context, now);
           await BootActor.givePlaceBack(context);
-          // Last: its start asks for a place of its own, and is told after its end.
+          // Last, both: its next start asks for a place of its own, and is told after its end.
+          CodespaceOps.isOff(context, now);
           if (again) CodespaceOps.again(context);
         }
         return noContent();
@@ -840,8 +840,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     });
     const context = this.initContext();
     if (context === undefined) return notFound();
-    if (def.locked !== undefined)
-      CodespaceOps.setLocked(context, def.locked, Date.now());
+    CodespaceOps.setLocked(context, def.locked, Date.now());
     // Before the start, which their month's limit can refuse: what they chose stands all the same.
     const standing = CodespaceOps.press(
       context,

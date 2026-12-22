@@ -151,7 +151,7 @@ void test("a popover's made-up address isn't a change", () => {
   assert.equal(one(d, "[popover]").id, "pop-1");
 });
 
-void test("a page where nothing changes asks less and less, and spends few of its reader's 2,000 pages an hour", () => {
+void test("a page where nothing changes asks less and less, and spends few of the asks its reader's open pages have", () => {
   assert.equal(paceMs(0), LIVE_MS);
   assert.equal(paceMs(5 * 60_000), 30_000);
   assert.equal(paceMs(60 * 60_000), SLOWEST_MS);
@@ -181,6 +181,9 @@ void test("refused, a page waits as long as it's told", () => {
 
 void test("a page that isn't live says so, and when it goes on where it knows", () => {
   const at = new Date(2026, 11, 21, 17, 47).getTime();
-  assert.match(notLive(at), /isn't live just now.*by itself at .*47/);
+  assert.match(
+    notLive(at),
+    /isn't live just now: your open pages have asked .*by itself at .*47/,
+  );
   assert.match(notLive(undefined), /isn't live just now.*tries again/);
 });

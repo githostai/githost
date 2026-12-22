@@ -1,6 +1,6 @@
 // A site administrator gives someone a role on a repository at once:
 //
-//   PUT /api/admin/repos/<owner%2Fname>/grants/<login> {role, refs?, paths?}
+//   PUT /api/admin/repos/<owner%2Fname>/grants/<login> {role, refs?, paths?, reason?}
 //     → 200 {name, role, permission, refs, paths}
 //
 // The grant is written with no invitation: a person, or another owner's agent, has it at once.
@@ -81,7 +81,7 @@ async function readGrant(
     return badRequest("body must be a JSON object");
   }
   if (!isRecord(v)) return badRequest("body must be a JSON object");
-  const unknown = unknownFields(v, ["role", "refs", "paths"]);
+  const unknown = unknownFields(v, ["role", "refs", "paths", "reason"]);
   if (unknown !== undefined) return badRequest(unknown);
   return {
     role: roleOf(v["role"]),
@@ -112,7 +112,7 @@ async function putGrant(
   full: string,
   login: string,
 ): Promise<Response> {
-  const { caller, req } = await siteAdmin(call);
+  const { caller, req, reason } = await siteAdmin(call);
   const named = repoNameOf(full);
   if (named === undefined) return notFound("Not Found");
   const grant = await readGrant(call.request);
@@ -146,6 +146,7 @@ async function putGrant(
   await TenantClient.putAccessByAdmin(
     {
       TenantDomain: call.env.TenantDomain,
+      reason,
       token: await serviceClaim(
         call.env.SERVICE_KEYS,
         {

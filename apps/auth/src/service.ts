@@ -5,6 +5,7 @@
 import { importIssuerKeys } from "@githost/lib/claims";
 import { reads } from "@githost/directory/d1";
 import { HttpError } from "@githost/lib/http-error";
+import { readReason } from "@githost/lib/reason";
 import { errorResponse } from "./error-response.ts";
 import type { Env } from "./cloudflare.ts";
 import * as AccountService from "./account/account-service.ts";
@@ -37,6 +38,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     env,
     caller,
     rid,
+    reason: readReason(request.headers),
     directory: reads(env.directory),
     signin: reads(env.signin),
   };

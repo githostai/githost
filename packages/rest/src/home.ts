@@ -229,6 +229,8 @@ function stopsShape(origin: string, r: OwnersRead<Tenant.Listing.Incidents>) {
       since: whenOf(i.since),
       until: iso(i.until),
       next: nextShape(i.cause, i.until),
+      // Asleep, what they lacked brings them back; ended, someone starts them again. Null: some of each.
+      asleep: i.asleep,
       agents_count: i.agents,
       // Where it stopped one agent, that one, so a page can name it and offer what puts it right.
       agent:

@@ -417,6 +417,11 @@ interface RunnerPickBody {
    * a codespace's person brings it up (program#474). Absent: not.
    */
   readonly asked?: boolean;
+  /**
+   * Its session is asleep in the codespace `resumes`, and the start is for leaving it, which it may only where
+   * its person stopped that codespace (githost/program#474): refused as `live` otherwise. Absent: not.
+   */
+  readonly leaves?: boolean;
 }
 
 /**
@@ -495,8 +500,15 @@ type RunnerPick =
       readonly waits?: InCodespaces.Waits | "stopped";
       /** It runs in its person's codespaces, and this one isn't up: the start wakes it. */
       readonly wakes?: boolean;
+      /**
+       * The codespace its conversation is in (`resumes`), by the name its person gave it, when they had stopped
+       * it as this start came: one that names another place leaves it (githost/program#474).
+       */
+      readonly stoppedIn?: string;
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
+  /** `leaves`, and the codespace its session is asleep in wasn't stopped by its person. */
+  | { readonly picked: false; readonly why: "live" }
   | {
       /** It runs on a computer, as a person chose or it last ran, and its owner has none now. */
       readonly picked: false;
@@ -565,8 +577,11 @@ type RunnerPick =
       readonly owner: string | null;
     };
 
+/** Where a start would go, apart from whether the session it leaves may be left (`live`). */
+type RunnerPlaced = Exclude<RunnerPick, { readonly why: "live" }>;
+
 /** A pick that found nowhere for the start. */
-type RunnerRefused = Extract<RunnerPick, { readonly picked: false }>;
+type RunnerRefused = Extract<RunnerPlaced, { readonly picked: false }>;
 
 /** Another place a start could go: a computer, or a person's own codespace (told to them alone). */
 interface RunnerOther {
@@ -585,7 +600,7 @@ function pickedOf(
   load: RunnerLoad,
   now: number,
   container: RunnerContainer | null = null,
-): RunnerPick {
+): RunnerPlaced {
   const seenAt = load.runner.lastUsedAt;
   return {
     picked: true,
@@ -607,7 +622,7 @@ function pickedOf(
  * or not, because its queue holds the start until it has a place. Ties go to the lower id. Only an
  * owner with no runner gets none.
  */
-function chooseRunner(loads: readonly RunnerLoad[], now: number): RunnerPick {
+function chooseRunner(loads: readonly RunnerLoad[], now: number): RunnerPlaced {
   const online = (l: RunnerLoad): boolean => isOnline(l.runner, now);
   const roomy = (l: RunnerLoad): boolean =>
     online(l) &&
@@ -651,6 +666,7 @@ export type {
   LastRan,
   RunnerOther as Other,
   RunnerPick as Pick,
+  RunnerPlaced as Placed,
   RunnerRefused as Refused,
   RunnerAllowed as Allowed,
   RunnerAllowedList as AllowedList,

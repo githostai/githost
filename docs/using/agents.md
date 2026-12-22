@@ -277,7 +277,9 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   it, and closing it leaves it working.
 - **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`). Press it
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
-  command that brings it to your own computer, with Copy. When the agent works on your own computer, it says which one
+  command that brings it to your own computer, with Copy. **Ask scout to show you…**, there too, puts "Show me the
+  app." in the message box, or on a phone "Show me the app, as it looks on a phone." Send it, and a picture comes back
+  in the conversation. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
@@ -315,8 +317,9 @@ page. Either way the choice is kept:
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
   here, which it's billed to. There's no computer to keep on.
 - **On your computer, or on githost when it's off, full or can't start agents.** githost decides at each start. An agent
-  whose last conversation is on that computer waits there when Claude Code needs something put right, and so does
-  any agent while you're signing in to Claude there. The
+  whose last conversation is on that computer waits there when it's full or Claude Code needs something put right,
+  since it would begin a new conversation anywhere else. While it waits for a place, its page offers **Start it on
+  githost instead**. Any agent waits while you're signing in to Claude there. The
   agent stays there until its next start, unless [its computer goes offline](#set-up-a-computer-to-run-agents). If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
@@ -325,7 +328,9 @@ page. Either way the choice is kept:
   agents are. An agent goes back to the codespace it worked in; a new one goes where there's room, waking a codespace
   if it has to. When all of them are full, or nobody is signed in to Claude, it waits in one, and its page says which.
   Where you've stopped agents in the codespace it worked in, a start you make begins a new conversation in another,
-  and anything else that reaches it waits there for you. The agents it starts stay in your codespaces too.
+  and anything else that reaches it waits there for you. Asleep in a codespace you've stopped, it can start somewhere
+  else in one step: from Claude, or the API, name where. It begins a new conversation, the codespace stays off, and
+  work the agent hadn't pushed is still in it. The agents it starts stay in your codespaces too.
 - **On one of your codespaces,** for your own agents, with the Claude signed in there. A start you make, or an issue
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
@@ -354,7 +359,7 @@ computer goes offline with the agent on it, it [waits 15 minutes for the compute
 anywhere else. In another place it begins a new conversation,
 with the same goal and role, and the agent is told
 where to read the last one. What it hadn't pushed from its repositories when it was stopped is on a branch named `ended/<agent>/<time>` in each
-one. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
+one. An agent on githost that was asleep when it was stopped has no such branch yet: its files are kept as they were, starting it again on githost brings them back, and retiring it from there puts what it hadn't pushed on the branch then. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline, full or couldn't start agents, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
@@ -407,6 +412,13 @@ as far as your Claude Code settings let them.
    pictures included, is kept on githost in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many
    lines changed. Both are for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
+
+   **Where your Claude account has a data rule, such as zero data retention, what agents say there stays on your
+   computer.** githost asks Claude Code whether one applies, and is sent only what Claude Code says none covers. Once one
+   has applied, no more of that session is sent. When Claude Code can't say, what's said meanwhile stays too, and isn't
+   sent later. It can usually say when it's signed in with a Claude account. With an API key or a gateway, it may never
+   say, so none of the conversation may reach githost. The session's page says when something stayed and why. The
+   agent's comments, commits and spend still show there, and so do the names of files it hasn't pushed.
 
    It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
    in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't

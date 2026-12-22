@@ -75,7 +75,7 @@ const MAX_RUNNER_ID = 128;
 /** POST /runners/pick's body. */
 function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, by, runner, renews, resumes, asked } = body;
+  const { agentId, by, runner, renews, resumes, asked, leaves } = body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -89,6 +89,8 @@ function parsePickBody(body: unknown): Runner.PickBody {
     throw invalid("renews: true or false");
   if (asked !== undefined && typeof asked !== "boolean")
     throw invalid("asked: true or false");
+  if (leaves !== undefined && typeof leaves !== "boolean")
+    throw invalid("leaves: true or false");
   if (
     resumes !== undefined &&
     resumes !== null &&
@@ -103,6 +105,7 @@ function parsePickBody(body: unknown): Runner.PickBody {
     resumes: resumes ?? null,
     ran: parseRan(body.ran),
     asked: asked ?? false,
+    leaves: leaves ?? false,
   };
 }
 
@@ -1138,7 +1141,7 @@ function pickContainer(
   context: Account.Context,
   body: Runner.PickBody,
   now: number,
-): Runner.Pick {
+): Runner.Placed {
   const { accountId, type } = context.entity;
   if (type === "Bot") throw forbidden("An agent holds no runners");
   const runner =
@@ -1232,11 +1235,11 @@ const MAX_OTHERS = 5;
  * start. An agent may not, where a person chose, and may not name githost, or its person's codespaces,
  * where nobody did. In its person's codespaces (program#474), only those can answer (pickCodespace).
  */
-async function pickRunner(
+async function pickPlace(
   access: Account.ContextAccess,
   body: Runner.PickBody,
   now: number,
-): Promise<Runner.Pick> {
+): Promise<Runner.Placed> {
   const { caller, context } = access;
   if (
     caller.kind !== "claims" ||
@@ -1309,7 +1312,7 @@ async function requireSomewhere(
 }
 
 /** githost's container of an agent that isn't made yet, as a pick answers it. */
-const CONTAINER_TO_COME: Runner.Pick = {
+const CONTAINER_TO_COME: Runner.Placed = {
   picked: true,
   id: Runner.CONTAINER_RUNNER,
   name: Runner.CONTAINER_NAME,
@@ -1357,10 +1360,10 @@ function decide(
   credential: Awaited<ReturnType<typeof credentialFor>> | undefined,
   now: number,
   acts: {
-    readonly container: () => Runner.Pick;
+    readonly container: () => Runner.Placed;
     readonly offer: (id: string) => void;
   },
-): Runner.Pick {
+): Runner.Placed {
   const { accountId } = context.entity;
   const { runner } = body;
   const {
@@ -1481,13 +1484,13 @@ function decide(
       ? { picked: false, why: "none" }
       : noContainer(context, credential);
   }
-  const one = (load: Runner.Load): Runner.Pick =>
+  const one = (load: Runner.Load): Runner.Placed =>
     kept(load) ? Runner.pickedOf(load, now) : notAllowed(context, load.runner);
   // Its person starting an agent there themselves, just now: githost starting one again in their name
   // (a wake, going on after a stop, a move) isn't, nor is a mod's start or an agent's (program#474).
   const ownAct = (load: Runner.Load): boolean => isOwnAct(body, load);
   // Where else it could go now, for a start that would wait: said so its person can choose (githost#583).
-  const withOthers = (at: Runner.Pick): Runner.Pick => {
+  const withOthers = (at: Runner.Placed): Runner.Placed => {
     if (!at.picked || canTake(at)) return at;
     const others = every
       .filter(
@@ -1543,13 +1546,13 @@ function decide(
     Runner.isOnline(load.runner, now);
   const allowed = loads.filter(may);
   // Another computer the starter may use that's on and has room, for one whose own is offline (githost#237).
-  const elsewhere = (): Runner.Pick | undefined => {
+  const elsewhere = (): Runner.Placed | undefined => {
     const other = Runner.choose(allowed, now);
     return other.picked && canTake(other)
       ? { ...other, moved: "offline" }
       : undefined;
   };
-  const pick = ((): Runner.Pick => {
+  const pick = ((): Runner.Placed => {
     if (chosen !== undefined) return one(chosen);
     // The one its conversation is on, while it's there; gone, a new conversation on another goes on
     // with its role and goal sooner than this one waits for a computer that may not come back.
@@ -1588,9 +1591,30 @@ function decide(
   );
 }
 
+/**
+ * Where the start goes (`pickPlace`), and whether the codespace it leaves was one its person had stopped: read
+ * first, since a start of theirs that names that codespace brings it up.
+ */
+async function pickRunner(
+  access: Account.ContextAccess,
+  body: Runner.PickBody,
+  now: number,
+): Promise<Runner.Pick> {
+  const { sql } = access.context;
+  const from = body.resumes ?? null;
+  const stoppedIn =
+    from !== null && CodespaceSql.selectStopped(sql).has(from)
+      ? CodespaceSql.selectNamed(sql, from)
+      : undefined;
+  if (body.leaves === true && stoppedIn === undefined)
+    return { picked: false, why: "live" };
+  const pick = await pickPlace(access, body, now);
+  return pick.picked && stoppedIn !== undefined ? { ...pick, stoppedIn } : pick;
+}
+
 /** Whether a computer picked can take a start now: it's on, has room, and says nothing stops every agent there. */
 const canTake = (
-  at: Extract<Runner.Pick, { readonly picked: true }>,
+  at: Extract<Runner.Placed, { readonly picked: true }>,
 ): boolean => at.online && at.live < at.capacity && at.cannotStart === null;
 
 /** Whether this start is a codespace's person starting an agent there themselves, just now. */
@@ -1610,8 +1634,8 @@ function heldIfStopped(
   context: Account.Context,
   body: Runner.PickBody,
   load: Runner.Load,
-  pick: Runner.Pick,
-): Runner.Pick {
+  pick: Runner.Placed,
+): Runner.Placed {
   return pick.picked &&
     load.runner.kind === "codespace" &&
     !isOwnAct(body, load) &&
@@ -1631,7 +1655,7 @@ function pickCodespace(
   body: Runner.PickBody,
   every: readonly Runner.Load[],
   now: number,
-): Runner.Pick {
+): Runner.Placed {
   const { accountId } = context.entity;
   const own = body.by === accountId;
   // Somebody else's codespaces are nobody's to name: only that person's choice sends an agent there.
@@ -1816,7 +1840,7 @@ function namedIn(
 function noContainer(
   context: Account.Context,
   credential: { readonly notChosen?: string | undefined } | undefined,
-): Runner.Pick {
+): Runner.Placed {
   const because =
     credential === undefined
       ? { because: "off" as const }
@@ -1833,7 +1857,10 @@ function noContainer(
 }
 
 /** A start refused on a computer, saying whose it is and who can allow it. */
-function notAllowed(context: Account.Context, runner: Runner.Val): Runner.Pick {
+function notAllowed(
+  context: Account.Context,
+  runner: Runner.Val,
+): Runner.Placed {
   const { login, type } = context.entity;
   return {
     picked: false,

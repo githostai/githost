@@ -1124,6 +1124,34 @@
 .ws-fwd p {
   margin: 0 0 var(--space-pair);
 }
+/* Asking the agent to show it: beside the command, and before it on a narrow page, where nobody runs gh. */
+.ws-fwd:has(> .ws-show) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-inline);
+}
+.ws-fwd:has(> .ws-show) > :not(.ws-show) {
+  grid-column: 1;
+}
+.ws-show {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: start;
+}
+.ws-on-computer {
+  display: none;
+}
+@media (max-width: 47.99rem) {
+  .ws-fwd:has(> .ws-show) {
+    display: block;
+  }
+  .ws-show {
+    margin-block-end: var(--space-inline);
+  }
+  .ws-on-computer {
+    display: inline;
+  }
+}
 .ws-fwd-cmd {
   display: flex;
   align-items: center;
