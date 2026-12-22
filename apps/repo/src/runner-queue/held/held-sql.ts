@@ -3,6 +3,10 @@
 // index, and touches at most the runner's open jobs (MAX_OPEN_JOBS).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
+import {
+  type CodespaceShut,
+  isCodespaceShut,
+} from "@githost/lib/codespace-shut";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/runner-queue/held/0001-tables.sql";
 import migration0002 from "../../../migrations/runner-queue/held/0002-stopped.sql";
@@ -10,6 +14,7 @@ import migration0003 from "../../../migrations/runner-queue/held/0003-cannot-sta
 import migration0004 from "../../../migrations/runner-queue/held/0004-full.sql";
 import migration0005 from "../../../migrations/runner-queue/held/0005-limit.sql";
 import migration0006 from "../../../migrations/runner-queue/held/0006-setup.sql";
+import migration0007 from "../../../migrations/runner-queue/held/0007-shut.sql";
 
 const heldMigrations: readonly Migration[] = [
   { aspect: "held", version: 1, name: "tables", sql: migration0001 },
@@ -18,10 +23,11 @@ const heldMigrations: readonly Migration[] = [
   { aspect: "held", version: 4, name: "full", sql: migration0004 },
   { aspect: "held", version: 5, name: "limit", sql: migration0005 },
   { aspect: "held", version: 6, name: "setup", sql: migration0006 },
+  { aspect: "held", version: 7, name: "shut", sql: migration0007 },
 ];
 
 /**
- * What holds the runner's starts: a codespace's two reasons, or that it's still being set up, a limit for the month that keeps it asleep, a computer that's offline or where no agent can start
+ * What holds the runner's starts: a codespace that's shut to its person, and why, its two reasons, or that it's still being set up, a limit for the month that keeps it asleep, a computer that's offline or where no agent can start
  * now, or either one full, which holds those that need room alone.
  */
 type HeldRunnerReason =
@@ -31,6 +37,7 @@ type HeldRunnerReason =
   | "setup"
   | "offline"
   | "full"
+  | CodespaceShut
   | CannotStart;
 
 /** What holds one start: what holds them all, or that its person stopped their codespace on it. */
@@ -43,6 +50,7 @@ const isRunnerReason = (v: unknown): v is HeldRunnerReason =>
   v === "setup" ||
   v === "offline" ||
   v === "full" ||
+  isCodespaceShut(v) ||
   cannotStartOf(v) !== null;
 
 const isReason = (v: unknown): v is HeldReason =>

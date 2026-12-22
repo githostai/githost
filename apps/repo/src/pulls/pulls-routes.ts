@@ -179,8 +179,10 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls/:number(\\d+)/reviews/pending",
     accepts: [principal, COLLAB],
-    subrequests: 1,
-    summary: "The caller's own pending review and its draft comments, or 404.",
+    // One more than its own for a fork head's loan, and one for the engine, both only with `placed_at`.
+    subrequests: 3,
+    summary:
+      "The caller's own pending review and its draft comments, or 404. With `placed_at` (the head a page draws), each line draft written on an earlier commit says where its lines are there (`at`; null where they changed).",
     rows: { read: 10, written: 0 },
   },
   {
@@ -190,9 +192,10 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 3,
     summary:
-      "Add a draft comment to the caller's pending review, with its diff hunk (can() 1, a fork head's loan ≤1, the engine 1).",
+      "Add a draft comment to the caller's pending review, with its diff hunk (can() 1, a fork head's loan ≤1, the engine 1): one alone, once for its `sentId`, starting the review where there's none, 201 {commentId}; or {comments, review?}, 1 to 100 to a review already there, Pulls.PendingReviewVal.",
     // Rows: measured at most 8 R / 3 W past the floor (rows, system and api suites, 2026-12-20: api-2 8/3), and a quarter more.
-    rows: { read: 20, written: 6 },
+    // One that starts the review writes its row and number too, and a send's id its own.
+    rows: { read: 30, written: 14 },
   },
   {
     aspect: "pulls",
@@ -236,9 +239,10 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 2,
     summary:
-      "Submit the caller's pending review with an event; it and its comments keep their ids. Teams it mentions are expanded (1).",
+      "Submit the caller's pending review with an event; it and its comments keep their ids. Once for its `sentId`. Teams it mentions are expanded (1).",
     // Rows: measured at most 156 R / 35 W past the floor (rows, system and api suites, 2026-12-20: api-2 156/35), and a quarter more.
-    rows: { read: 210, written: 46 },
+    // A send's id writes its own row.
+    rows: { read: 212, written: 49 },
   },
   {
     aspect: "pulls",

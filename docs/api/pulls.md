@@ -654,7 +654,7 @@ give any of the three, except that its author can't APPROVE or REQUEST_CHANGES, 
 limited to branches that leave its base out. **Only reviews from people with write access count
 toward a merge:** a reader's is shown, and satisfies no rule, holds nothing back and dismisses nobody's.
 It counts only if they could write when they gave it and still can when it merges.
-`commit_id`, if given, must be the current head. Without `event`, the review is pending (below).
+`commit_id`, if given, is one of the pull request's heads, now or earlier (`422` otherwise); without it, the review is on the current head. Without `event`, the review is pending (below).
 These are the reviews API's verdicts: APPROVE is `approve`,
 REQUEST_CHANGES `reject`. PUT edits the body (its author). At most 1,000 reviewers approve or request
 changes on one pull request with write access, and 1,000 without, so the merge check reads every one's
@@ -676,7 +676,8 @@ they're sent.
   pull request (a second is `422`); at most 100 comments in it.
 - `POST …/reviews/:id/comments` (ours; GitHub does this in GraphQL) `{"path", "line", "side"?,
   "start_line"?, "start_side"?, "subject_type"?, "commit_id"?, "body"}` or `{"in_reply_to", "body"}` (a reply to
-  a submitted thread) → `201` its comment. `PATCH|DELETE /pulls/comments/:id` edit or delete one.
+  a submitted thread) → `201` its comment. `commit_id` is the commit the review was started on, which is what's
+  meant without it, or the pull request's head, if somebody has pushed since (`409` for any other). `PATCH|DELETE /pulls/comments/:id` edit or delete one.
 - `GET …/reviews` lists yours last, after every submitted one; `GET …/reviews/:id` and `…/reviews/:id/comments` show it.
   `PUT …/reviews/:id` edits its body.
 - `POST …/reviews/:id/events` `{"event": "APPROVE"|"REQUEST_CHANGES"|"COMMENT", "body"?}`

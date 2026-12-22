@@ -14,6 +14,7 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { type CodespaceShut, isCodespaceShut } from "./codespace-shut.ts";
 import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
 import { type AgentFolders, agentFoldersOf } from "./agent-folders.ts";
 import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
@@ -600,7 +601,8 @@ interface InboundRunnerHeldAsk {
   readonly on: "codespace" | "computer";
   /**
    * Of a codespace the first three and `stopped`; of a computer the rest; of either, `full`, which asks nothing of
-   * them, as `setup` doesn't: it's still being set up. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
+   * them, as `setup` doesn't: it's still being set up. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there. Nor can it
+   * where it's shut to them (CodespaceShut).
    */
   readonly reason:
     | "runner"
@@ -610,6 +612,7 @@ interface InboundRunnerHeldAsk {
     | "offline"
     | "stopped"
     | "full"
+    | CodespaceShut
     | CannotStart;
   /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
   readonly runner: { readonly name: string; readonly displayName: string };
@@ -1285,6 +1288,7 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
           reason === "limit" ||
           reason === "setup" ||
           reason === "stopped" ||
+          isCodespaceShut(reason) ||
           reason === "full")))
   );
 }

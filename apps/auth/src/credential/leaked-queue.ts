@@ -3,8 +3,8 @@
 // by their form alone and stored nothing; repo put their hashes here, since repo never calls auth. Per
 // message the holder's Account ends each live credential a hash names (POST /credential/leaked, 1 call)
 // and tells its people where. Only an exact hash of a stored credential ends anything, and ending one
-// twice ends it once, so the queue's at-least-once delivery is harmless. Acked, retried and
-// dead-lettered as session-queue.ts's consumers are: a lost message is a live token someone handled.
+// twice ends it once, so the queue's at-least-once delivery is harmless. A lost message is a live token someone
+// handled, so a failed one is tried for days (session-queue.ts's Kept).
 import type { MessageBatch } from "@cloudflare/workers-types";
 import * as Inbound from "@githost/lib/inbound";
 import type { Env } from "../cloudflare.ts";
@@ -41,7 +41,10 @@ async function consumeCredentialLeaked(
   env: Env,
   batch: MessageBatch<unknown>,
 ): Promise<void> {
-  await consume(env, batch, Inbound.isCredentialLeakedMessage, leakedOne);
+  await consume(env, batch, Inbound.isCredentialLeakedMessage, leakedOne, {
+    names: ({ accountId, hashes }) =>
+      `githost credentials not ended yet: account ${String(accountId)}, hashes ${hashes.join(",")}`,
+  });
 }
 
 export { consumeCredentialLeaked, leakedOne };
