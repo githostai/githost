@@ -382,6 +382,14 @@ offline: `overflowed` is `offline`, and it begins a new conversation. One back o
 ran on was removed, with none left and nobody having chosen where it runs (or only that computer), has `overflowed` `removed`, and whoever
 answers for it is told.
 
+`on` says more of that place, to whoever starts it just now (null where the same start was asked again): `{"name", "codespace", "others"}`.
+`name` is what the computer or the codespace is called, null in githost's own container. `codespace` is
+`{"name", "asleep", "signed_in"}`: its name in REST's paths, whether it was asleep, and whether somebody was signed in to Claude there
+when it last said, null if it hasn't. Only its person hears which codespace it is; anyone else gets null for both. **A start that names no `runner` can go to a
+codespace of yours that's asleep and wake it,** on your machine time. Canceling the session then doesn't put the codespace back
+to sleep: it sleeps once it has been idle for its own time, or when you stop it. To have the start go to githost's own container, say
+`"runner": "githost"`. While the start waits, `others` is where else you could start it now, each `{"name", "place"}`.
+
 `repos` (up to 10, each `"owner/name"`) names the repositories the runner clones into the agent's
 folder, on a start or a renew; left out, it's the goal's repository. Each goes in a folder of the
 repository's own name, so two with one name are a 422. The job says who asked for it (`by`), so the
