@@ -445,22 +445,28 @@ fn signed_out(cfg: &config::Config) -> bool {
     githostd::claude_code::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env))
 }
 
-/// Nobody is signed in to Claude Code: its own sign-in, opened here at the person's terminal, and then
-/// githost-runner goes on. Skipped (Ctrl-C), not finished, or with no terminal to open it at, it says it
-/// found none and goes on all the same: they may sign in while it runs.
-fn sign_in(cfg: &config::Config) {
+/// Nobody is signed in to Claude Code: its own sign-in, opened here at the person's terminal, while githost
+/// hears that this computer waits for it. Skipped (Ctrl-C), not finished, or with no terminal to open it at,
+/// it says it found none and goes on all the same: they may sign in while it runs.
+fn sign_in(r: &std::sync::Arc<runner::Runner>, cfg: &config::Config) {
     use std::io::IsTerminal;
     if !signed_out(cfg) {
         return;
     }
-    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-        match githostd::sign_in::open(&cfg.claude) {
-            Err(e) => eprintln!("githost-runner: running {}: {e}", cfg.claude),
-            Ok(()) if !signed_out(cfg) => return,
-            Ok(()) => {}
-        }
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        println!("{NO_SIGN_IN_FOUND}\n");
+        return;
     }
-    println!("{NO_SIGN_IN_FOUND}\n");
+    let cfg = cfg.clone();
+    r.signs_in(move |r| {
+        let over = || r.ending() || STOP.load(Ordering::Relaxed);
+        if let Err(e) = githostd::sign_in::open(&cfg.claude, over) {
+            eprintln!("githost-runner: running {}: {e}", cfg.claude);
+        }
+        if !over() && signed_out(&cfg) {
+            println!("{NO_SIGN_IN_FOUND}\n");
+        }
+    });
 }
 
 /// `githostd run`, and `githostd container` in the container githost started for one agent.
@@ -478,9 +484,6 @@ fn run(home: PathBuf, in_container: bool) {
     };
     let token = config::runner_token(&home, in_container).unwrap_or_else(|e| die(e));
     let said_as = joined.clone();
-    if let Some(cfg) = &joined {
-        sign_in(cfg);
-    }
     let (cfg, memory) = if let Some(mut cfg) = joined {
         if let Some(dir) = &cfg.plugin_dir {
             // Someone who set it before githostd carried a plugin would go on with an old one.
@@ -509,6 +512,9 @@ fn run(home: PathBuf, in_container: bool) {
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
     on_stop();
+    if let Some(cfg) = &said_as {
+        sign_in(&r, cfg);
+    }
     // Said once githost has heard this computer, so the page says the same as soon as it's said here.
     if let Some(cfg) = &said_as {
         let said = std::sync::Arc::new(AtomicBool::new(false));
@@ -518,7 +524,11 @@ fn run(home: PathBuf, in_container: bool) {
             println!("{lines}");
         });
         let site = cfg.host().trim_start_matches("https://").to_string();
+        let r = r.clone();
         std::thread::spawn(move || {
+            while r.signing_in() {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
             std::thread::sleep(std::time::Duration::from_secs(15));
             if !said.load(Ordering::SeqCst) && !STOP.load(Ordering::Relaxed) {
                 println!("Still connecting to {site}. Your agents can work here once it says so.");

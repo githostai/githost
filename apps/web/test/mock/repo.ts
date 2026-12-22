@@ -6543,6 +6543,7 @@ export class RunnerQueueDomain {
         diskFree: 120e9,
         conditions: [],
         claudeSignedIn: null,
+        cannotStart: null,
         // The laptop's githost-runner was upgraded but not started again, and its Claude Code is old; the
         // rack hasn't said what it runs.
         runnerVersion: this.name === "rr1" ? "0.1.0" : null,

@@ -14,6 +14,7 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { machineUnpushedOf, type MachineUnpushed } from "./machine-unpushed.ts";
@@ -383,6 +384,8 @@ interface InboundRunnerSaidMessage {
   readonly claudeSignedIn: boolean | null;
   /** What stands on it, a sentence each. */
   readonly conditions: readonly string[];
+  /** What stops every agent from starting there; null: nothing it knows of, or it hasn't said. */
+  readonly cannotStart: CannotStart | null;
   /** How many sessions it runs at once, as its own config file says. */
   readonly capacity: number;
   /** When it was told, ms: an older word than the one kept changes nothing. */
@@ -907,6 +910,7 @@ function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
       typeof v["claudeSignedIn"] === "boolean") &&
     Array.isArray(v["conditions"]) &&
     v["conditions"].every((c) => typeof c === "string") &&
+    (v["cannotStart"] === null || cannotStartOf(v["cannotStart"]) !== null) &&
     isId(v["capacity"]) &&
     isBytes(v["at"])
   );

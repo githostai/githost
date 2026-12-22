@@ -22,6 +22,7 @@ const runnerView: Runner.View = {
   revokedBy: null,
   endsAt: null,
   claudeSignedIn: null,
+  cannotStart: null,
   conditions: [],
 };
 
@@ -401,6 +402,7 @@ const said = {
     ownerId: ACCOUNTS.person,
     runner: "r1",
     claudeSignedIn: false,
+    cannotStart: null,
     conditions: ["Couldn't find a Claude Code sign-in on this computer"],
     capacity: 4,
     at: 1,

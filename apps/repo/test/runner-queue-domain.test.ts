@@ -2204,7 +2204,10 @@ describe("sessions", () => {
   it("tells its owner's Account whether Claude Code is signed in on a computer and what stands on it, once each time either changes", async () => {
     const f = await buildWorld();
     const report = async (
-      said: Pick<RunnerQueue.Report, "conditions" | "claude_signed_in">,
+      said: Pick<
+        RunnerQueue.Report,
+        "conditions" | "claude_signed_in" | "cannot_start"
+      >,
     ): Promise<void> => {
       await ok(RN1, "POST", "/report", runnerSeal, {
         sessions: [],
@@ -2243,8 +2246,14 @@ describe("sessions", () => {
     ]);
     // An older githostd that doesn't say: not known.
     await report({ conditions: [] });
-    expect(f.said.at(-1)).toMatchObject({ claudeSignedIn: null });
+    expect(f.said.at(-1)).toMatchObject({
+      claudeSignedIn: null,
+      cannotStart: null,
+    });
     expect(f.said).toHaveLength(3);
+    await report({ cannot_start: "signing-in", conditions: [] });
+    expect(f.said.at(-1)).toMatchObject({ cannotStart: "signing-in" });
+    expect(f.said).toHaveLength(4);
   });
 
   it("takes a computer's capacity from what its config file says, telling its owner once, and a number out of range changes nothing", async () => {

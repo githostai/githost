@@ -32,6 +32,7 @@ const runner = (id: string, name: string, online: boolean): WhereRunner => ({
   online,
   conditions: [],
   claudeSignedIn: null,
+  cannotStart: null,
 });
 const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);

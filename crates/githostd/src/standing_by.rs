@@ -246,7 +246,7 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
     let mut first = next()?;
     if first.as_deref() == Some(NEEDS_SIGN_IN) {
         // Whether anybody is signed in after it is the codespace's runner's to say, below.
-        let _ = crate::sign_in::open(claude);
+        let _ = crate::sign_in::open(claude, || false);
         STOP.store(false, Ordering::SeqCst);
         writeln!(s, "{up}").map_err(gone)?;
         first = next()?;

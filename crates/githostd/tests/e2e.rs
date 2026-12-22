@@ -2851,6 +2851,8 @@ fn nobody_signed_in_is_said_until_someone_signs_in() {
     fake.wait_call(30, |c| {
         c.1 == "/api/runner/report"
             && c.2["claude_signed_in"] == false
+            // Claude Code can be wrong about that, so it isn't said to stop anybody.
+            && c.2["cannot_start"].is_null()
             && c.2["conditions"].as_array().is_some_and(|a| {
                 a.iter().any(|w| {
                     w.as_str().is_some_and(|w| {
@@ -2891,6 +2893,7 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
             })
     };
     let said = fake.wait_call(30, untrusted).2;
+    assert_eq!(said["cannot_start"], "not-trusted", "{said}");
     let home = std::env::var("HOME").unwrap_or_default();
     if home.len() > 1 {
         assert!(
@@ -2906,7 +2909,7 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
         let reports = fake.calls("/api/runner/report");
         if reports[before..]
             .iter()
-            .any(|c| c.2["conditions"].is_array() && !untrusted(c))
+            .any(|c| c.2["conditions"].is_array() && !untrusted(c) && c.2["cannot_start"].is_null())
         {
             break;
         }

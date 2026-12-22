@@ -4,6 +4,7 @@
 // that runs in one (the wiki's What-we-learned-about-Cloudflare-Containers): nobody registers it,
 // and it speaks the same protocol, signed for by the engine Worker.
 
+import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
 import * as Caps from "../caps/caps.ts";
 import type * as Codespace from "../codespace/codespace.ts";
 import type * as InCodespaces from "../place/in-codespaces.ts";
@@ -91,6 +92,8 @@ interface RunnerView {
   readonly claudeSignedIn: boolean | null;
   /** What stands on it, as it last said, a sentence each. */
   readonly conditions: readonly string[];
+  /** What stops every agent from starting there, as it last said; null: nothing it knows of, or it hasn't said. */
+  readonly cannotStart: CannotStart | null;
 }
 
 /** Where a computer's credential was last found leaked: it still works, and its owner ends it. */
@@ -153,6 +156,7 @@ interface RunnerVal extends RunnerDef {
   /** What it says of itself, as its queue last told it: null and none before it has. */
   readonly claudeSignedIn: boolean | null;
   readonly conditions: readonly string[];
+  readonly cannotStart: CannotStart | null;
 }
 
 /** The SQL row: its kind as text, checked on the way out. */
@@ -175,6 +179,7 @@ type RunnerRow = {
   readonly endsAt: number | null;
   readonly claudeSignedIn: number | null;
   readonly conditions: string | null;
+  readonly cannotStart: string | null;
 };
 
 function isRunnerKind(value: unknown): value is RunnerKind {
@@ -221,6 +226,7 @@ function fromRunnerRow(row: RunnerRow): RunnerVal {
     claudeSignedIn:
       row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
     conditions: conditionsOf(row.conditions),
+    cannotStart: cannotStartOf(row.cannotStart),
   };
 }
 
@@ -259,6 +265,7 @@ function viewOfRunner(runner: RunnerVal, now: number): RunnerView {
     endsAt: runner.endsAt,
     claudeSignedIn: runner.claudeSignedIn,
     conditions: runner.conditions,
+    cannotStart: runner.cannotStart,
   };
 }
 

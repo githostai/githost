@@ -15,7 +15,7 @@
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
 //   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
-//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
+//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, cannot_start?, platform?: {os, arch},
 //        workflows?: {refused: string | null}} → {stop, unknown}
 //        a codespace's: {unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //        and held [login, …]: the agents its person's Stop holds there, until they let them go on
@@ -65,6 +65,7 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import { cannotStartOf } from "@githost/lib/cannot-start";
 import { ciTake } from "./ci-take.ts";
 import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
@@ -720,6 +721,8 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       typeof b["claude_signed_in"] === "boolean"
         ? b["claude_signed_in"]
         : undefined,
+    // What stops every agent from starting there: a word that isn't one is no word, never refused.
+    cannot_start: cannotStartOf(b["cannot_start"]) ?? undefined,
     setup: machineSetupOf(b["setup"]),
     // What was never pushed there, as it goes to sleep; null while it's up, or where it can't be read.
     unpushed:

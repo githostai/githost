@@ -2,6 +2,7 @@
 // theirs, on githost, or on the computer and on githost when that's off or full. The start form and the
 // agent's Sessions tab offer the same choices. Reading and keeping one: lib/account/place.ts.
 
+import type { CannotStart } from "@githost/lib/cannot-start";
 import type * as Place from "@githost/auth/place";
 import {
   IN_CODESPACES_LABEL,
@@ -21,6 +22,8 @@ export interface WhereRunner {
   readonly conditions: readonly string[];
   /** Whether Claude Code is signed in there, as githost-runner last said; null: it hasn't. */
   readonly claudeSignedIn: boolean | null;
+  /** What stops every agent from starting there, as it last said; null: nothing it knows of, or it hasn't said. */
+  readonly cannotStart: CannotStart | null;
 }
 
 /**

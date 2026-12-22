@@ -1,5 +1,6 @@
 // An agent's sessions and the runners they run on (docs/api/runners.md) as the pages show them: their
 // shapes and their words. lib/account/sessions.ts and runners.ts read and write them.
+import type { CannotStart } from "@githost/lib/cannot-start";
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import type * as Started from "@githost/auth/started";
@@ -352,6 +353,8 @@ export interface Runner {
   conditions: string[];
   /** Whether Claude Code is signed in there, as it last said; null: it hasn't. */
   claudeSignedIn: boolean | null;
+  /** What stops every agent from starting there, as it last said; null: nothing it knows of, or it hasn't said. */
+  cannotStart: CannotStart | null;
   /** What it runs, as githost-runner last reported it: null where it hasn't said. */
   runnerVersion: string | null;
   runnerInstalledVersion: string | null;

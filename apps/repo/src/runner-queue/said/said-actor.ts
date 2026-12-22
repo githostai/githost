@@ -3,7 +3,8 @@
 // A computer's page asks this object, but the list of an owner's computers and the choice of one for a
 // start are the Account's, which can't ask every computer's queue. So what a report says that whoever
 // picks a computer needs is told when it changes, on githost-session-moved as `runner/said`: whether
-// Claude Code is signed in there, what stands on it, and how many it runs at once. A report that says
+// Claude Code is signed in there, what stands on it, what stops agents from starting there, and how many it
+// runs at once. A report that says
 // the same tells nothing.
 //
 // The message says how things stand when it's sent. A computer that's off goes on as it last said.
@@ -26,7 +27,12 @@ const MESSAGE: SaidMessage = { type: "said/tell" };
 const RETRY_MS = 30_000;
 
 const saidOf = (runner: RunnerQueue.Val): string =>
-  JSON.stringify([runner.claudeSignedIn, runner.conditions, runner.capacity]);
+  JSON.stringify([
+    runner.claudeSignedIn,
+    runner.conditions,
+    runner.capacity,
+    runner.cannotStart,
+  ]);
 
 /** A report was kept: its owner's Account hears what it says of itself, if it was last told otherwise. */
 function queueSaid(context: Ctx.Context, now: number): void {
@@ -54,6 +60,7 @@ async function receiveSaidMessage(
       runner: entity.runnerId,
       claudeSignedIn: entity.claudeSignedIn,
       conditions: entity.conditions,
+      cannotStart: entity.cannotStart,
       capacity: entity.capacity,
       at: now,
     });

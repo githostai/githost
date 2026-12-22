@@ -2,6 +2,7 @@
 // its row's values; removal stopping it at once; the cap; an organization's owners and members; a
 // pick weighing load, and refusing a caller acting for another agent; and each route's calls counted
 // against its row in routes.ts.
+import type { CannotStart } from "@githost/lib/cannot-start";
 import { reads } from "@githost/directory/d1";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
@@ -956,6 +957,7 @@ describe("pick", () => {
       conditions: readonly string[],
       at: number,
       capacity = 4,
+      cannotStart: CannotStart | null = null,
     ): Promise<void> => {
       const told = await call(
         "person",
@@ -970,6 +972,7 @@ describe("pick", () => {
           runner: id,
           claudeSignedIn,
           conditions,
+          cannotStart,
           capacity,
           at,
         },
@@ -980,7 +983,9 @@ describe("pick", () => {
       (await call("person", await seal("person"), "GET", "/runners", null))
         .body;
     expect(await listed()).toMatchObject({
-      runners: [{ id, claudeSignedIn: null, conditions: [] }],
+      runners: [
+        { id, claudeSignedIn: null, conditions: [], cannotStart: null },
+      ],
     });
     await tell(false, ["Nobody is signed in"], 20);
     const out = {
@@ -991,9 +996,17 @@ describe("pick", () => {
     expect(await listed()).toMatchObject(out);
     await tell(true, [], 10);
     expect(await listed()).toMatchObject(out);
-    await tell(true, [], 30, 9);
+    await tell(true, [], 30, 9, "signing-in");
     expect(await listed()).toMatchObject({
-      runners: [{ id, claudeSignedIn: true, conditions: [], capacity: 9 }],
+      runners: [
+        {
+          id,
+          claudeSignedIn: true,
+          conditions: [],
+          capacity: 9,
+          cannotStart: "signing-in",
+        },
+      ],
     });
   });
 

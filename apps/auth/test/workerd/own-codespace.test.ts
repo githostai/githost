@@ -1015,6 +1015,7 @@ describe("what a codespace says of itself", () => {
             ownerId: ACCOUNTS.person,
             runner: id,
             claudeSignedIn: null,
+            cannotStart: null,
             conditions: ["Low on disk"],
             capacity,
             at,
