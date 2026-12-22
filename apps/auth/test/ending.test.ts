@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Cause } from "@githost/lib/causes";
 import {
+  AGAIN_LATE_MS,
   CAUSES,
   cutTo,
   causeOfEnd,
@@ -25,6 +26,7 @@ const ended = (endedWhy: string, by: string | null = null): EndingFacts => ({
   endedWhy,
   wakeRefused: null,
   waitsUntil: null,
+  wakeAgainAt: null,
   exhausted: false,
   by,
   cause: causeOfEnd(endedWhy, null),
@@ -38,6 +40,7 @@ const asleep = (
   endedWhy: null,
   wakeRefused: null,
   waitsUntil: null,
+  wakeAgainAt: null,
   exhausted: false,
   by: null,
   ...f,
@@ -301,6 +304,36 @@ void describe("ending: a session that isn't running", () => {
         assert.equal(e.until, Date.UTC(2027, 0, 1));
         assert.equal(e.next, "wait");
       }
+  });
+
+  void it("refused for what may pass, waits while githost is going to try again, and no longer", () => {
+    const now = Date.UTC(2026, 11, 22, 9);
+    const at = now + 4 * 60_000;
+    const refused = (cause: Cause, wakeAgainAt: number | null, when = now) =>
+      endingOf(asleep({ wakeRefused: "failed: x", cause, wakeAgainAt }), when);
+    assert.partialDeepStrictEqual(refused("secrets-unread", at), {
+      why: "waiting for its secrets, which githost couldn't read",
+      until: at,
+      next: "wait",
+    });
+    // The last try, or a time gone by with none: a person starts it.
+    const over = {
+      why: "couldn't start: the secrets chosen for it couldn't be read",
+      until: null,
+      next: "restart",
+    };
+    assert.partialDeepStrictEqual(refused("secrets-unread", null), over);
+    assert.partialDeepStrictEqual(
+      refused("secrets-unread", at, at + AGAIN_LATE_MS),
+      over,
+    );
+    // Trying again doesn't put these right, and only a person does.
+    for (const cause of ["disk-full", "key-refused", "credential"] as const)
+      assert.partialDeepStrictEqual(
+        refused(cause, at),
+        { until: null, next: "restart" },
+        cause,
+      );
   });
 
   void it("a refused wake says why, plainly", () => {

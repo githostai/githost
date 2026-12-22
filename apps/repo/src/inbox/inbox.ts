@@ -761,6 +761,8 @@ type WakeMessage =
       readonly reasons: readonly string[];
       /** When the newest of it happened. */
       readonly newest?: number | undefined;
+      /** When it's said again if nothing listens by then; absent: this is the last. */
+      readonly again?: number | undefined;
       readonly at: number;
     }
   | {
