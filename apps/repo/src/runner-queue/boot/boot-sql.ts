@@ -2,11 +2,13 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0002 from "../../../migrations/runner-queue/boot/0002-tables.sql";
 import migration0003 from "../../../migrations/runner-queue/boot/0003-limited.sql";
+import migration0004 from "../../../migrations/runner-queue/boot/0004-ends-only.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const bootMigrations: readonly Migration[] = [
   { aspect: "boot", version: 2, name: "tables", sql: migration0002 },
   { aspect: "boot", version: 3, name: "limited", sql: migration0003 },
+  { aspect: "boot", version: 4, name: "ends-only", sql: migration0004 },
 ];
 
 type BootRow = {
@@ -131,8 +133,29 @@ function selectLimitedAt(sql: SqlStorage): number | null {
   );
 }
 
+/** Whether its container may be handed only what ends something, until the Tenant lets more start. */
+function isEndsOnly(sql: SqlStorage): boolean {
+  return (
+    sql.exec("SELECT 1 FROM boot WHERE k = 1 AND ends_only = 1").toArray()
+      .length > 0
+  );
+}
+
+function setEndsOnly(sql: SqlStorage, on: boolean): void {
+  sql
+    .exec(
+      "INSERT INTO boot (k, ends_only) VALUES (1, ?) " +
+        "ON CONFLICT (k) DO UPDATE SET ends_only = excluded.ends_only " +
+        "WHERE ends_only != excluded.ends_only RETURNING k",
+      on ? 1 : 0,
+    )
+    .toArray();
+}
+
 export type { BootRow as Row };
 export {
+  isEndsOnly,
+  setEndsOnly,
   bootMigrations as migrations,
   clearAsk,
   countAsk,
