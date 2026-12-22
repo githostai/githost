@@ -111,9 +111,11 @@ function standing(
   const before = (a: Needs.Agent, b: Needs.Agent): number =>
     a.since === b.since ? a.agentId - b.agentId : a.since - b.since;
   theirs.sort((a, b) => (a.need === b.need ? before(a, b) : rank(a) - rank(b)));
+  const untils = theirs.flatMap((a) => (a.until === null ? [] : [a.until]));
   return {
     agents: theirs.slice(0, Needs.MAX_NAMED),
     counts,
+    waitsUntil: untils.length === 0 ? null : Math.min(...untils),
     more:
       below.length === most ||
       unplaced.length === most ||

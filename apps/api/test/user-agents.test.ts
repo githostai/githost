@@ -203,10 +203,10 @@ describe("GET /api/v3/user/home/stops", () => {
     });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({
-      // The one whose limit has lifted, and which hasn't gone on, is stuck like the rest.
-      stuck_count: 31,
+      // The two whose limit has lifted, and which haven't gone on, are stuck like the rest, named or not.
+      stuck_count: 32,
       asks_count: 2,
-      waits_count: 0,
+      waits_count: 3,
       unheard_count: 1,
       more: false,
       agents: [

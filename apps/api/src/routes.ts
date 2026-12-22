@@ -125,7 +125,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "?limit (≤500)&after (a login): every person and organization, by login, from the directory's primary (1), after the caller and auth's site-admin (1). 200 [{name, id, type, revoked, createdAt}], a full page linking the next.",
+      "?limit (≤500)&after (a login): every account, live agents among them (type Bot, named owner/name), by login, from the directory's primary (1), after the caller and auth's site-admin (1). 200 [{name, id, type, revoked, createdAt}], a full page linking the next.",
   },
   {
     aspect: "admin",

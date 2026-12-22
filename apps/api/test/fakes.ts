@@ -2951,6 +2951,7 @@ async function fakeTenant(
               },
             ],
             counts: { stuck: 0, asks: 0, waits: 1, unheard: 0 },
+            waitsUntil: 1_700_000_200_000,
             more: false,
           },
           {
@@ -2965,7 +2966,9 @@ async function fakeTenant(
                 lead: null,
               },
             ],
-            counts: { stuck: 30, asks: 2, waits: 0, unheard: 1 },
+            // One of the four that wait is past its time, and isn't among those named.
+            counts: { stuck: 30, asks: 2, waits: 4, unheard: 1 },
+            waitsUntil: 1_700_000_300_000,
             more: false,
           },
         ],

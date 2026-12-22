@@ -220,17 +220,23 @@ export async function homeNeeds(deps: Deps) {
   const counts = { ...Tenant.Needs.NO_COUNTS };
   for (const s of standings)
     for (const need of Tenant.Needs.NEEDS) counts[need] += s.counts[need];
-  const all = standings.flatMap((s) =>
-    s.agents.map((a) => {
-      // One that should have gone on by itself by now, and hasn't, is waiting for somebody.
-      const late = a.need === "waits" && a.until !== null && a.until <= now;
-      if (late) {
-        counts.waits--;
-        counts.stuck++;
-      }
-      return { ...a, need: late ? ("stuck" as const) : a.need };
-    }),
-  );
+  const passed = (until: number | null): boolean =>
+    until !== null && until <= now;
+  const all = standings.flatMap((s) => {
+    // One that should have gone on by itself by now, and hasn't, is waiting for somebody.
+    const late = s.agents.filter(
+      (a) => a.need === "waits" && passed(a.until),
+    ).length;
+    // Those that wait are named last: one past its time that isn't named still counts, once at least.
+    const stuck = Math.max(late, passed(s.waitsUntil) ? 1 : 0);
+    counts.waits -= stuck;
+    counts.stuck += stuck;
+    return s.agents.map((a) =>
+      a.need === "waits" && passed(a.until)
+        ? { ...a, need: "stuck" as const }
+        : a,
+    );
+  });
   const rank = (a: (typeof all)[number]): number =>
     Tenant.Needs.NEEDS.indexOf(a.need);
   const agents = all

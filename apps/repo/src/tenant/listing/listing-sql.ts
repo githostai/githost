@@ -365,28 +365,43 @@ function needsMoved(
     }
   if (Needs.canAct(before) !== (after !== null && Needs.canAct(after))) {
     for (const r of [before, after]) if (r !== null) people.add(headOf(r));
-    for (const { headId } of sql
-      .exec<{ headId: number }>(
-        "SELECT DISTINCT head_id AS headId FROM agent_listing INDEXED BY agent_listing_needs_who " +
-          "WHERE needs_who = ? AND head_id IS NOT NULL LIMIT ?",
-        accountId,
-        MAX_ASKERS_HEADS,
-      )
-      .toArray())
-      people.add(headId);
+    for (const head of askersHeads(sql, accountId)) people.add(head);
   }
   if (people.size === 0) return;
   const now = Date.now();
   for (const person of people) tellPerson(sql, person, now);
 }
 
+/** The people at the head of those that asked this agent. */
+const askersHeads = (sql: SqlStorage, accountId: number): number[] =>
+  sql
+    .exec<{ headId: number }>(
+      "SELECT DISTINCT head_id AS headId FROM agent_listing INDEXED BY agent_listing_needs_who " +
+        "WHERE needs_who = ? AND head_id IS NOT NULL LIMIT ?",
+      accountId,
+      MAX_ASKERS_HEADS,
+    )
+    .toArray()
+    .map((r) => r.headId);
+
+/**
+ * What the fill below reads: its own list, never COLUMNS, which will name columns a later migration adds, and
+ * which aren't there yet when this one runs.
+ */
+const FILLED =
+  "account_id AS accountId, head_id AS headId, path, stopped_at AS stoppedAt, revoked_at AS revokedAt, " +
+  "incident_cause AS incidentCause, incident_until AS incidentUntil, run_state AS runState, run_asks AS runAsks, " +
+  "run_asks_on AS runAsksOn, run_asks_thing AS runAsksThing, goal_state AS goalState, goal_set_by AS goalSetBy";
+
+type FilledRow = Pick<Row, keyof Needs.Facts | "accountId" | "headId" | "path">;
+
 /** What each row needs, for a listing kept before it was: only rows with something to say are written. */
 function fillNeeds(sql: SqlStorage, now: number): void {
   const people = new Set<number>();
   for (const r of sql
-    .exec<Row>(
+    .exec<FilledRow>(
       "SELECT " +
-        COLUMNS +
+        FILLED +
         " FROM agent_listing WHERE stopped_at IS NULL AND revoked_at IS NULL AND (incident_cause IS NOT NULL " +
         "OR run_asks IS NOT NULL OR goal_state = 'says_done' OR run_state = 'unheard')",
     )
@@ -1162,8 +1177,13 @@ function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
     )
     .toArray();
   // Made again, it runs nothing until it says so; one already listed was left as it is.
-  if (made.length > 0 && held.revokedAt === null)
-    moveCounted(sql, NOT_COUNTED, { ...NOT_COUNTED, agents: 1 });
+  if (made.length === 0 || held.revokedAt !== null) return;
+  moveCounted(sql, NOT_COUNTED, { ...NOT_COUNTED, agents: 1 });
+  // It can act again, so what the agents it made need is its move, and no longer their person's.
+  const now = Date.now();
+  const heads = new Set(askersHeads(sql, accountId));
+  heads.add(last === undefined || isAgentId(last) ? ownerId : last);
+  for (const head of heads) tellPerson(sql, head, now);
 }
 
 /** Every row's count of the live agents it made, once all are in: one pass, about two reads an agent. */

@@ -3,7 +3,7 @@
 // agents is stuck" and mean all of them.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { DurableObjectState } from "@cloudflare/workers-types";
+import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Principal } from "@githost/lib/claims";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -205,6 +205,28 @@ const within = <R>(
     act(state, domain),
   );
 
+/** What `act` reads, in rows. */
+function rowsRead(sql: SqlStorage, act: (on: SqlStorage) => void): number {
+  const cursors: { rowsRead: number }[] = [];
+  act(
+    new Proxy(sql, {
+      get: (at, key) =>
+        key === "exec"
+          ? (query: string, ...bound: unknown[]) => {
+              const cursor = at.exec(query, ...bound);
+              cursors.push(cursor);
+              return cursor;
+            }
+          : (Reflect.get(at, key) as unknown),
+    }),
+  );
+  return cursors.reduce((n, c) => n + c.rowsRead, 0);
+}
+
+const ORG_ENTITY = { tenantId: ORG, kind: "Organization" } as Parameters<
+  typeof NeedsOps.standing
+>[1];
+
 describe("how a person's agents stand", () => {
   beforeEach(async () => {
     seqs.clear();
@@ -241,6 +263,7 @@ describe("how a person's agents stand", () => {
             },
           ],
           counts: { stuck: 1, asks: 0, waits: 0, unheard: 0 },
+          waitsUntil: null,
           more: false,
         },
       ],
@@ -391,27 +414,11 @@ describe("how a person's agents stand", () => {
             .toArray().length,
       );
     expect(await waiting("needs/tell")).toBe(1);
-    const used = await within(ORG, (state) => {
-      const { sql } = state.storage;
-      const cursors: { rowsRead: number }[] = [];
-      NeedsOps.standing(
-        new Proxy(sql, {
-          get: (at, key) =>
-            key === "exec"
-              ? (query: string, ...bound: unknown[]) => {
-                  const cursor = at.exec(query, ...bound);
-                  cursors.push(cursor);
-                  return cursor;
-                }
-              : (Reflect.get(at, key) as unknown),
-        }),
-        { tenantId: ORG, kind: "Organization" } as Parameters<
-          typeof NeedsOps.standing
-        >[1],
-        ADA,
-      );
-      return cursors.reduce((n, c) => n + c.rowsRead, 0);
-    });
+    const used = await within(ORG, (state) =>
+      rowsRead(state.storage.sql, (on) => {
+        NeedsOps.standing(on, ORG_ENTITY, ADA);
+      }),
+    );
     expect(used).toBeLessThan(220);
     expect(policies["needs/tell"].rows?.read).toBeGreaterThan(3 * 200);
     const { standings } = await told(ADA);
@@ -461,6 +468,86 @@ describe("how a person's agents stand", () => {
     });
     expect(await brief(ADA)).toEqual([[ORG, WORKER, "stuck", "no-key", null]]);
     expect(await brief(BO)).toEqual([]);
+  });
+
+  it("fills by columns that are there when it runs, whatever later ones the listing reads", async () => {
+    await made(ORG, WORKER, ADA);
+    await say(ORG, WORKER, stoppedBy("no-key"));
+    await within(ORG, (state) => {
+      const { sql } = state.storage;
+      // A later migration's column, as this one finds the table: the listing reads it, and it isn't there yet.
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_machine_name");
+      sql.exec("UPDATE agent_listing SET needs = NULL, needs_who = NULL");
+      const fill = ListingSql.migrations.find(
+        (m) => m.aspect === "listing-needs" && m.version === 2,
+      );
+      if (fill === undefined || !("run" in fill)) throw new Error("no fill");
+      fill.run(state.storage);
+      expect(sql.exec("SELECT needs FROM agent_listing").one()).toEqual({
+        needs: "stuck",
+      });
+    });
+  });
+
+  it("reads within its policy with as many as it counts of each kind, each under a lead of its own", async () => {
+    await within(ORG, (state) => {
+      const { sql } = state.storage;
+      const row = (id: number, head: number, who: number | null): void => {
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, created_at, path, changed_at, said_at, creator_id, " +
+            "head_id, incident_cause, incident_about, incident_since, needs, needs_who) " +
+            "VALUES (?, ?, '', 1, '', 1, 1, ?, ?, 'turn-refused', 'account:1', 1, ?, ?)",
+          id,
+          "a" + String(id),
+          id + 10_000,
+          head,
+          who === null ? "stuck" : "asks",
+          who,
+        );
+      };
+      for (let i = 0; i < 250; i++) {
+        row(LEAD + 1_000 + i, ADA, null);
+        row(LEAD + 2_000 + i, BO, ADA);
+      }
+      const used = rowsRead(sql, (on) => {
+        const stands = NeedsOps.standing(on, ORG_ENTITY, ADA);
+        expect(stands.more).toBe(true);
+      });
+      expect(used).toBeLessThanOrEqual(policies["needs/tell"].rows?.read ?? 0);
+    });
+  });
+
+  it("says when the first of those that wait should have gone on, though it isn't among those named", async () => {
+    await made(ORG, LEAD, ADA);
+    for (let i = 0; i < Needs.MAX_NAMED; i++) {
+      await made(ORG, LEAD + 100 + i, LEAD, ADA);
+      await say(ORG, LEAD + 100 + i, stoppedBy("no-key"));
+    }
+    await made(ORG, WORKER, LEAD, ADA);
+    await say(ORG, WORKER, stoppedBy("limit", "account:1", 1_234));
+    await made(ORG, OTHER, LEAD, ADA);
+    await say(ORG, OTHER, stoppedBy("limit", "account:1", 5_678));
+    const { standings } = await told(ADA);
+    expect(standings[0]?.agents.map((a) => a.need)).not.toContain("waits");
+    expect(standings[0]?.waitsUntil).toBe(1_234);
+    expect(standings[0]?.counts.waits).toBe(2);
+  });
+
+  it("leaves it to a lead that's listed again, after a retirement that was taken back", async () => {
+    await made(ORG, LEAD, ADA);
+    await made(ORG, WORKER, LEAD, ADA);
+    await within(ORG, (state) => {
+      state.storage.sql.exec(
+        "DELETE FROM agent_listing WHERE account_id = ?",
+        LEAD,
+      );
+    });
+    await say(ORG, WORKER, stoppedBy("machine-lost", "runner:r1"));
+    expect(await brief(ADA)).toHaveLength(1);
+    await within(ORG, (state) => {
+      ListingSql.fill(state.storage.sql, ORG, LEAD);
+    });
+    expect(await brief(ADA)).toEqual([]);
   });
 
   it("says whose move every cause is, and none for what somebody asked for", () => {

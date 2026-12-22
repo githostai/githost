@@ -174,7 +174,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
   So a lead that stops makes the agents it was looking after its person's, with one telling.
-- What's told is the whole standing, at most 20 agents by name and the counts, so the last one to arrive is the truth.
+- What's told is the whole standing, at most 20 agents by name, the counts, and when the first that waits should have gone on, so the last one to arrive is the truth.
   It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
   clear it, which is why "none is stuck" is read from here and not from notifications.
 - A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.

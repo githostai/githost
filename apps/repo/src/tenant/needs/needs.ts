@@ -101,6 +101,11 @@ interface NeedsStanding {
   readonly agents: readonly NeedsAgent[];
   /** All of them, by what they need. */
   readonly counts: Readonly<Record<Need, number>>;
+  /**
+   * The first time one of those that wait should have gone on by itself, named or not, so that one still waiting
+   * past it is never missed. Null where none says.
+   */
+  readonly waitsUntil: number | null;
   /** There are more than were counted (MAX_COUNTED). */
   readonly more: boolean;
 }
@@ -152,12 +157,14 @@ function standingOf(v: unknown): NeedsStanding | null {
   if (typeof v !== "object" || v === null) return null;
   const list: unknown = Reflect.get(v, "agents");
   const counted: unknown = Reflect.get(v, "counts");
+  const waitsUntil: unknown = Reflect.get(v, "waitsUntil");
   const more: unknown = Reflect.get(v, "more");
   if (
     !Array.isArray(list) ||
     list.length > MAX_NAMED ||
     typeof counted !== "object" ||
     counted === null ||
+    !isIntOrNull(waitsUntil) ||
     typeof more !== "boolean"
   )
     return null;
@@ -173,7 +180,7 @@ function standingOf(v: unknown): NeedsStanding | null {
     if (!isInt(n) || n < 0) return null;
     counts[need] = n;
   }
-  return { agents, counts, more };
+  return { agents, counts, waitsUntil, more };
 }
 
 /** Whether there's nothing to tell. */
