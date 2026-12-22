@@ -55,11 +55,11 @@ const here = peoplePath(name);
       </Confirm>
     ) : direct ? (
       <div class="set-sheet"><div class="set-row">
-        <p class="set-row-main">You have {roleOf(top)}{top.kind === "direct" ? ", given to you directly" : ` ${how(top)}, and a role given to you directly`}.</p>
+        <div class="set-row-main"><p>You have {roleOf(top)}{top.kind === "direct" ? ", given to you directly" : ` ${how(top)}, and a role given to you directly`}.</p></div>
         <div class="set-row-side"><Button size="sm" href={`${here}?confirm=leave#leave`}>Leave this repository…</Button></div>
       </div></div>
     ) : (
-      <div class="set-sheet"><div class="set-row"><p class="set-row-main">You have {roleOf(top)} {top.kind === "team" && top.team !== undefined ? <>through the <a href={teamPath(owner, top.team)}>{top.team}</a> team</> : how(top)}. It comes with <a href={orgPeoplePath(owner)}>your place in {owner}</a>, so it ends there.</p></div></div>
+      <div class="set-sheet"><div class="set-row"><div class="set-row-main"><p>You have {roleOf(top)} {top.kind === "team" && top.team !== undefined ? <>through the <a href={teamPath(owner, top.team)}>{top.team}</a> team</> : how(top)}. It comes with <a href={orgPeoplePath(owner)}>your place in {owner}</a>, so it ends there.</p></div></div></div>
     )}
   </section>
 )}

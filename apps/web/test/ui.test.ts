@@ -5604,6 +5604,10 @@ void describe("server rendering", () => {
       ),
       /done=Suggestion applied as 6b6b6b6b, in the fork\. The pull request takes it in a moment/,
     );
+    // Followed, and its comment not outdated yet: it's in, so it isn't offered again.
+    const followed = await (await fetch(files, { headers: { cookie } })).text();
+    assert.match(followed, /Applied as </);
+    assert.doesNotMatch(followed, /name="action" value="apply"/);
   });
 
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
@@ -8695,6 +8699,11 @@ void describe("server rendering", () => {
         /You have Admin as a member of acceptance\./,
       );
       assert.doesNotMatch(through, /confirm=leave#leave|id="leave"/);
+      // One sentence: the row lays out its children in a column, so its link would be a line of its own.
+      assert.match(
+        through,
+        /class="set-row-main"[^>]*><p[^>]*>You have Read[^<]*<a [^>]*>your place in acceptance<\/a>, so it ends there\.<\/p>/,
+      );
     } finally {
       await yours([{ kind: "org", owns: true, role: "admin" }]);
     }
