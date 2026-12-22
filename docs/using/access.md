@@ -276,7 +276,8 @@ working, so go on at step 4.
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Runners**,
    and in each organization's settings: a computer receives the session tokens of the agents it runs.
-   Delete any codespace you didn't make, on your **Codespaces** page.
+   Look through your **Codespaces** page and delete any you don't recognize, including ones a connected app
+   made. Neither revoking the token nor ending the app's connection removes them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
