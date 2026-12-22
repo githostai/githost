@@ -5218,7 +5218,7 @@ void describe("server rendering", () => {
     // The three words are compared before the yes at the computer, not after it.
     assert.match(
       madeHtml,
-      /shows three words too\. If they(?:'|&#39;)re the same, answer yes there\. If not, answer no\./,
+      /It shows three words too, or asks you to type the ones you see\. Answer yes there only if you made this code yourself, and no if the words differ\./,
     );
     // How to take it off again, and the page moves on by itself once the computer answers.
     assert.match(
