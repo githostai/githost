@@ -742,6 +742,14 @@ pub(crate) fn last_records(conversation: &Path) -> Vec<serde_json::Value> {
     records_within(conversation, 256 << 10)
 }
 
+/// The latest time any record near the end of a conversation says it was written, in seconds since the epoch.
+pub(crate) fn last_time(conversation: &Path) -> Option<i64> {
+    last_records(conversation)
+        .iter()
+        .filter_map(|v| crate::util::parse_time(v["timestamp"].as_str()?))
+        .max()
+}
+
 /// The records in the last `bytes` of a conversation, newest first.
 fn records_within(conversation: &Path, bytes: u64) -> Vec<serde_json::Value> {
     use std::io::{Seek, SeekFrom};
