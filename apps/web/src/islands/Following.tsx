@@ -155,7 +155,7 @@ export function useFollowing({
       if (command === undefined) return;
       if (turnOver.current && command.over === undefined) return;
       goTo({ at: "run" });
-      if (followingNow.current) workspace.current?.showTerminal();
+      if (followingNow.current) workspace.current?.seeTerminals();
       setRun({
         id: command.id,
         text: command.text,
@@ -291,7 +291,7 @@ export function useFollowing({
           what: "a command",
           text: (had.kind === "writing" && !again ? had.text : "") + text,
         }));
-        if (followingNow.current) workspace.current?.showTerminal();
+        if (followingNow.current) workspace.current?.seeTerminals();
         setRun((had) => ({
           id,
           text: (had?.id === id && !again ? had.text : "") + text,

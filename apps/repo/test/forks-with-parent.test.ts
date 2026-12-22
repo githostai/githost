@@ -345,17 +345,9 @@ describe("a private repository's forks", () => {
     const { host, ines, parent, fork } = await forked(w, "private", "private");
     await send(w, parent, "DELETE", "/", host);
     await settle(w, parent, fork);
-    const going = await domain(parent).fetch("https://repo/forks/going", {
-      headers: {
-        authorization:
-          "Bearer " +
-          (await testSeal({
-            iss: "web",
-            key: TEST_KEYS.webPrivate,
-            sub: { kind: "service", purpose: "collab", on: await seal(host) },
-          })),
-      },
-    });
+    // As the page that asks before deleting it for good does: with the person's own seal.
+    const going = await send(w, parent, "GET", "/forks/going", host);
+    expect(going.status).toBe(200);
     expect(await going.json<Forks.Going>()).toEqual({
       count: 1,
       more: false,

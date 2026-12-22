@@ -3505,6 +3505,7 @@ jobs:
         new RegExp(`name="${name}" value="([^"]*)"`).exec(page.html)?.[1] ?? "";
       expect(
         page.html.includes("Approve what goes to production?") &&
+          / for you to approve\./.test(page.html) &&
           hidden("job") !== "",
         `${path} doesn't ask (${page.status})`,
       );
