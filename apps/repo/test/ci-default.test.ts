@@ -12,6 +12,7 @@ import { AGENT_IDS, JOB_ID } from "@githost/directory/read";
 import type * as Plan from "@githost/engine/plan";
 import { describe, expect, it } from "vitest";
 import * as CiActor from "../src/ci/ci-actor.ts";
+import runIssue from "../migrations/ci/0040-run-issue.sql";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
 import * as CiDefaultOps from "../src/ci/ci-default-ops.ts";
 import type * as Dispatch from "../src/ci/ci-dispatch.ts";
@@ -769,6 +770,7 @@ describe("the default branch's events", () => {
     const SECRET = "zanzibar";
     const w = await withFiles([
       { path: TRIAGE, content: "name: Triage\non: [issues, issue_comment]" },
+      { path: ".github/workflows/ci.yml", content: "on: push" },
     ]);
     await drain(w, Date.now());
     await drive(w);
@@ -789,6 +791,22 @@ describe("the default branch's events", () => {
     const title = "The " + SECRET + " leak";
     expect(await titles()).toEqual([title, title]);
     const runId = (await issueRuns())[0]?.runId ?? 0;
+    // Those stored before a run said which issue started it learn it (migrations/ci/0040); a push's has none.
+    const said = await withAccess(w, ({ context: { sql } }) => {
+      sql.exec("DROP INDEX ci_runs_issue");
+      sql.exec("DROP INDEX ci_dispatches_issue");
+      sql.exec("ALTER TABLE ci_runs DROP COLUMN issue");
+      sql.exec(runIssue);
+      return sql
+        .exec<{ event: string; issue: number | null }>(
+          "SELECT event, issue FROM ci_runs ORDER BY run_id",
+        )
+        .toArray();
+    });
+    expect(said.map((r) => r.event)).toContain("push");
+    expect(said.map((r) => r.issue)).toEqual(
+      said.map((r) => (r.event.startsWith("issue") ? number : null)),
+    );
     /** Runs `runId` again as its owner, or says why not. */
     const again = () =>
       withAccess(w, (a) => {

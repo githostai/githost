@@ -6,6 +6,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesClosing from "./issues-closing.ts";
+import * as IssuesDelete from "./issues-delete.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as IssuesDeps from "./issues-deps.ts";
 import * as IssuesDepsAway from "./issues-deps-away.ts";
@@ -25,6 +26,7 @@ type IssuesMessage =
   | IssuesClosing.ClosesMessage
   | IssuesClosing.PullClosesMessage
   | IssuesXref.Message
+  | IssuesDelete.UnquoteMessage
   | IssuesSubs.SubLinkDropMessage
   | IssuesDepsAway.DepsAwayMessage
   | IssuesDeps.UnblockedMessage
@@ -74,6 +76,9 @@ function receiveIssuesMessage(
         message,
         Date.now(),
       );
+    case "issues/unquote":
+      IssuesDelete.receiveUnquote(access.context, message);
+      return Promise.resolve();
     case "issues/xref-out":
       return IssuesXref.outStep(access.context, message, Date.now());
     case "issues/xref-send":
@@ -111,6 +116,7 @@ function receiveIssuesMessage(
 
 const issuesPolicies: Queue.Policies<IssuesMessage> = {
   ...IssuesXref.policies,
+  "issues/unquote": IssuesDelete.unquotePolicy,
   ...IssuesSubs.subLinkPolicies,
   ...IssuesDepsAway.depsAwayPolicies,
   ...IssuesDeps.unblockedPolicies,

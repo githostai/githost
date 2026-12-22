@@ -33,6 +33,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { rank, type Role } from "../repo/actions.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Notify from "../notify/notify.ts";
+import * as NotifyStands from "../notify/notify-stands.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
@@ -2261,11 +2262,23 @@ function sweep(access: Repo.ContextAccess, now: number): SweepStep {
     });
     // A deleted issue whose window has passed, or whose purge a person asked for (githost#551).
     const purged = IssuesSql.purgeHiddenStep(context.sql, now, SWEEP_PAGE);
-    // Gone for good: its Projects drop what they kept of it for a restore, and its owner's Tenant
-    // clears the words its feed kept.
+    // Gone for good: its Projects and everyone's Inboxes drop what they kept of it for a restore, and
+    // its owner's Tenant clears the words its feed kept.
     if (purged.purged !== null) {
       ProjectItemsOps.queueFacts(context.sql, purged.purged, now);
       ReplicationOps.recordReview(context, purged.purged, now);
+      // Its dependencies elsewhere drop their ends (issues-deps-away.ts stateStep).
+      if (IssuesSql.hasDependenciesAway(context.sql, purged.purged))
+        QueueSql.enqueue(
+          context.sql,
+          { type: "issues/dep-state", number: purged.purged },
+          { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+        );
+      NotifyStands.enqueue(context.sql, {
+        number: purged.purged,
+        stands: "purged",
+        at: now,
+      });
     }
     const dueAt = [
       IssuesSql.selectNextSweepDue(context.sql),

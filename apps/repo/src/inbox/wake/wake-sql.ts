@@ -419,6 +419,46 @@ function selectAcks(
     .map(ackOf);
 }
 
+/**
+ * What a slot's acknowledgments say had been seen of it no longer says these facets: their words were
+ * taken back (1 row read, and written if they said any).
+ */
+function forgetSeen(
+  sql: SqlStorage,
+  key: string,
+  gone: (facet: string) => boolean,
+): void {
+  const row = sql
+    .exec<AckRow>(
+      "SELECT " + ACK_COLUMNS + " FROM session_acks WHERE key = ?",
+      key,
+    )
+    .toArray()[0];
+  if (row === undefined) return;
+  const without = <T extends Acked>(a: T): T => {
+    const seen = Object.entries(JSON.parse(a.before.seen) as object);
+    return {
+      ...a,
+      before: {
+        ...a.before,
+        seen: JSON.stringify(
+          Object.fromEntries(seen.filter(([facet]) => !gone(facet))),
+        ),
+      },
+    };
+  };
+  const ack = ackOf(row);
+  const before = JSON.stringify(without(ack).before);
+  const earlier = JSON.stringify(ack.earlier.map(without));
+  if (before === row.before && earlier === row.earlier) return;
+  sql.exec(
+    "UPDATE session_acks SET before = ?, earlier = ? WHERE key = ?",
+    before,
+    earlier,
+    key,
+  );
+}
+
 /** The slots went (retention): their last acknowledgments go with them. */
 function forgetAcks(sql: SqlStorage, keys: readonly string[]): void {
   if (keys.length > 0)
@@ -503,6 +543,7 @@ export {
   listenChanges,
   listened,
   forgetAcks,
+  forgetSeen,
   pruneEnded,
   putBack,
   selectAcks,
