@@ -409,13 +409,16 @@ export function putBack(
     const at = await access(s, on);
     let done = 0;
     let stopping = 0;
+    let asleep = 0;
     for (const some of chunks(names)) {
       s.budget.spend("auth codespaces act");
       for (const a of await CodespaceClient.startLocked(at, viewerRef(s), some))
-        if (a.done) done++;
-        else if (a.why === "locked") stopping++;
+        if (a.done) {
+          done++;
+          if (a.asleep === true) asleep++;
+        } else if (a.why === "locked") stopping++;
     }
-    return { done, stopping };
+    return { done, stopping, asleep };
   });
 }
 

@@ -3,7 +3,10 @@
  * says it (`asking`, beside the session in POST /api/runner/report). Only whoever may answer it hears what kind it is.
  */
 interface SessionAsking {
-  /** Claude Code's own word for the kind: `permission prompt`, `input needed`. */
+  /**
+   * Claude Code's own word for the kind: `permission prompt`, `input needed`. Or githost-runner's `sign-in`: nobody is
+   * signed in to Claude on the computer, and the agent can do nothing until somebody is.
+   */
   readonly for: string;
   /** When it was first seen, ms. */
   readonly since: number;

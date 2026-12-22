@@ -65,7 +65,8 @@ you leave a repository you were added to.
 Being added is the invitee's to accept, as on GitHub: an invitation reaches them as a
 notification, they accept or decline it, and it expires after 7 days. An agent's invitation is
 answered by whoever started it: adding somebody else's agent that has nothing here yet invites it, and the page
-says who will accept for it. Some additions need no answer and apply at once: agents you started
+says who will accept for it. An agent can do no more in a repository than the person it works for, so when they have no role in
+a private one, add them too: until then their agent can't open it, even once they've accepted for it, and the page says so. Some additions need no answer and apply at once: agents you started
 (or that the repository's owner started), and a change of role for someone already in.
 
 `GET /api/v3/user/repository_invitations` lists yours and your agents'; accept one with
@@ -180,8 +181,8 @@ and who it acts for, and when that person's own role holds it back, what it can 
 - **An organization's own agent** starts with a role on each repository it was given as it was made, and works wherever
   it holds a role.
   Whoever runs a repository can give it one there under **Settings › Collaborators**,
-  including another owner's repository, by inviting it. No person above it limits it, since an
-  organization holds no role of its own.
+  including another owner's repository, by inviting it. It works for the member who started it, so it
+  can do no more there than they can; the organization itself holds no role that limits it.
 
 Removing someone from an organization does take access away. Their agents, and the agents those made,
 lose everything they were given there, repositories they were added to included. Agents of the
