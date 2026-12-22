@@ -248,7 +248,7 @@ void test("an agent suspended, retired, restored or moved is a sentence with no 
   strictEqual(
     row({ what: "creator", before: { creator: 5 }, after: { creator: 101 } })
       .sentence,
-    "mona adopted geo/atlas",
+    "mona took over geo/atlas",
   );
   // Moved under someone else, it's a move, not an adoption.
   ok(
