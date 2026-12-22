@@ -310,6 +310,28 @@ function selectOpen(
   return row === undefined ? undefined : Session.fromRow(row);
 }
 
+/**
+ * Whether the renewal of `ref` was asked to stop, rather than ending by itself: the last of its line, where that one was
+ * renewed too, since each before the last is in stopping for its own renewal. False where nothing renewed it.
+ */
+function isRenewalStopped(sql: SqlStorage, ref: Session.Ref): boolean {
+  let last: { id: string; stoppingAt: number | null } | undefined;
+  for (;;) {
+    // `+startedAt`: as selectRenewedBy, found by SessionRenews.
+    const next = sql
+      .exec<{ id: string; stoppingAt: number | null }>(
+        "SELECT id, stoppingAt FROM Session WHERE accountId = ? AND renews = ? " +
+          "ORDER BY +startedAt DESC LIMIT 1",
+        ref.accountId,
+        last?.id ?? ref.id,
+      )
+      .toArray()[0];
+    if (next === undefined)
+      return last !== undefined && last.stoppingAt !== null;
+    last = next;
+  }
+}
+
 /** When someone asked this ended session to stop; when it ended, for one stopped before that was kept. */
 function selectStoppedAt(
   sql: SqlStorage,
@@ -1871,28 +1893,6 @@ function forgetTurnMarks(
 }
 
 /**
- * A start that never reached its runner goes as if it hadn't been made, its guide with it: whatever
- * moved it meanwhile (a stop), no job of its was ever queued.
- */
-function deleteUnstarted(sql: SqlStorage, ref: Session.Ref): void {
-  sql.exec(
-    "DELETE FROM Session WHERE accountId = ? AND id = ?",
-    ref.accountId,
-    ref.id,
-  );
-  sql.exec(
-    "DELETE FROM SessionGuide WHERE accountId = ? AND session = ?",
-    ref.accountId,
-    ref.id,
-  );
-  sql.exec(
-    "DELETE FROM SessionFrom WHERE accountId = ? AND session = ?",
-    ref.accountId,
-    ref.id,
-  );
-}
-
-/**
  * Keep the newest KEEP_SESSIONS as rows of Session: up to PRUNE_SESSIONS ended ones past them move to
  * SessionPast, where they stay (githost#765). One its agent left (markLeft) stays a row, for a retire to ask
  * for its folder and its token to save it. `askedOf` says whose computer one ran on, which the
@@ -2484,11 +2484,11 @@ export {
   forgetTurnMarks,
   raiseTurnMarks,
   selectTurnMarks,
-  deleteUnstarted,
   revertSession as revert,
   selectLastEnded,
   selectNewest,
   selectStoppedAt,
+  isRenewalStopped,
   selectNewestOnRunner,
   selectLeft,
   selectLastRanOn,

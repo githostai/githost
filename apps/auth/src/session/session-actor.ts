@@ -260,7 +260,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/prepare": {
     kind: "must-not-be-lost",
     why: "A start answers once its session is recorded, and only this reads its guide and queues its runner's job: if it's lost, the session stays starting for good and the agent never runs. Queued because a program's engine may take minutes to read a guide, longer than a request should wait, and so a failed read or enqueue is tried again with backoff. The receiver never throws: a try that may pass later queues its own successor, and one refused for good, or still failing after ten minutes, ends the start as failed, so none is left starting.",
-    cost: 4,
+    cost: 5,
     rows: { read: 30, written: 7 },
   },
   "session/listed": {
@@ -317,7 +317,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/stop": {
     kind: "must-not-be-lost",
-    why: "Queued with the revoke or retire, or the stop of an organization's agent whose creator left: nothing else tells the runner, so if this is lost the session goes on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
+    why: "Queued with whatever ends the agent's work, for its session and any that one was renewing (askToStop): it's what makes sure the runner hears, so if this is lost the session may go on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
     cost: 1,
     // Most runs read the session and queue the next look. One that ends an overdue session writes its
     // end and what its home is told.

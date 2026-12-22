@@ -173,6 +173,7 @@ const PORTED = new Set([
   "GET /runners",
   "GET /runners/:id",
   "GET /runners/:id/allowed",
+  "GET /runners/:id/takes/:accountId",
   "PUT /runners/:id/allowed/:accountId",
   "DELETE /runners/:id/allowed/:accountId",
   "DELETE /runners/:id",
@@ -300,6 +301,8 @@ const SETUP: Readonly<Record<string, () => Promise<void>>> = {
   "a person removes their runner": personsRunner,
   "a person lets their agent start agents on their computer": personsRunner,
   "a person reads who may start agents on their computer": personsRunner,
+  "auth asks whether a person may start agents on a computer, for an agent they're taking over":
+    personsRunner,
   "a person takes someone off their computer's list": personsRunner,
   "the owner's one runner is picked, though it hasn't been seen": personsRunner,
   "an agent's person owner starts its session": personsRunner,

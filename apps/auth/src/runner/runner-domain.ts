@@ -38,6 +38,15 @@ async function getAllowed(
   return AccountOps.json(await RunnerOps.listAllowed(access, id));
 }
 
+/** GET /runners/:id/takes/:accountId: whether they may start agents on it. */
+function getTakes(
+  access: Account.ContextAccess,
+  id: string,
+  accountId: string,
+): Response {
+  return AccountOps.json(RunnerOps.takes(access, id, Number(accountId)));
+}
+
 /** PUT or DELETE /runners/:id/allowed/:accountId: add to a computer's list, or take off it. */
 async function changeAllowed(
   access: Account.ContextAccess,
@@ -217,6 +226,7 @@ export {
   postAdderGone,
   changeAllowed,
   getAllowed,
+  getTakes,
   deleteRunner,
   getRunner,
   getRunners,
