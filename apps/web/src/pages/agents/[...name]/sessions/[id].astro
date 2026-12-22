@@ -175,9 +175,11 @@ const note = flash(Astro.url);
 // only they get the link. A person's own agent ran on their computer, named among the runners already
 // read; an organization's agent may have run on any member's, so the viewer's own list is read (1 more).
 const keptThere = onMachine(s.runner) && deleted === null && first !== null && first.rows.length === 0;
+// githost takes nothing more from a plugin older than it needs, and that plugin says nothing where it runs.
+const pluginOld = deleted === null && read.transcript?.pluginOld === true;
 const machineId = s.runner.slice(s.runner.indexOf(":") + 1);
 const machinePage = `/settings/runners/computers/${encodeURIComponent(machineId)}`;
-const mine: string | undefined = !keptThere || me === null || me.kind === "agent"
+const mine: string | undefined = (!keptThere && !pluginOld) || me === null || me.kind === "agent"
   ? undefined
   : owner === me.name && runner !== null
     ? runner
@@ -290,6 +292,16 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
 
     <section aria-labelledby="tx-h" class="ss-conv">
       <h2 id="tx-h" class="sr-only">Conversation</h2>
+      {pluginOld && (
+        <div class="ss-old">
+          <Flash variant="attention" live={false} title={keptThere ? "This conversation isn't here." : "The rest of this conversation isn't here."}>
+            The githost plugin on <strong>{keptOn}</strong> is too old to send it. In a terminal on that computer, run:
+            <pre tabindex="0"><code>claude plugin marketplace update githost{"\n"}claude plugin update githost@githost</code></pre>
+            Then start Claude Code again. What's said before that stays on that computer, and this note goes once you've written to your agent again.
+            <p class="ss-old-else">If it says the plugin isn't found, run both in the folder of the repository you're working in.</p>
+          </Flash>
+        </div>
+      )}
       {deleted !== null ? (
         <p class="ss-deleted">{deleted.by === me?.name ? "You" : deleted.by} deleted this transcript for good{deleted.at !== null && <> <Time at={deleted.at} /></>}. What the agent was asked to do and the messages sent to it stay, with when the session began and ended, where it ran, and what it did on githost.</p>
       ) : first === null ? (
@@ -300,12 +312,12 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         </p>
       ) : neverStarted && first.rows.length === 0 ? (
         <p class="empty">It didn't start, so there's no conversation.</p>
-      ) : keptThere ? (
+      ) : keptThere && pluginOld ? null : keptThere ? (
         <p class="tx-empty">
           Its conversation is kept on {keptOn}, and none of it has been sent.
           {mine !== undefined && <> <a href={machinePage}>Choose whether it comes to githost</a>.</>}
         </p>
-      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
+      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
     </section>
 
     {confirmDelete ? (
@@ -353,6 +365,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-path { overflow-wrap: anywhere; }
   .ss-conv { min-width: 0; }
   .ss-note { margin-top: var(--space-inline); }
+  .ss-old { margin-block-end: var(--space-parts); }
+  .ss-old pre { margin-block: var(--space-inline); overflow-x: auto; }
+  .ss-old-else { margin-block-start: var(--space-inline); font-size: var(--text-sm); }
   .ss-deleted { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ss-delete-link { margin: 0; font-size: var(--text-sm); }
   .ss-delete-link a { color: var(--fg-muted); }

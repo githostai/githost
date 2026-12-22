@@ -376,6 +376,22 @@ interface IssueCreate {
   readonly milestone?: number | null | undefined;
   /** Its issue type, by name or id (triage; dropped for others, as labels are). */
   readonly type?: IssueTypeRef | null | undefined;
+  /**
+   * The issue template it was written from, by its file's name in `.github/ISSUE_TEMPLATE/`. For a
+   * filer without triage the repository sets the labels, assignees and type that file names
+   * (issues-from-template.ts); with triage they've chosen their own, and it says nothing.
+   */
+  readonly template?: string | undefined;
+}
+
+/** What an issue template set on an issue as it was opened, by somebody who may not: all of it known here. */
+interface IssueFromTemplate {
+  /** The template's name, which the timeline gives as who did it. */
+  readonly name: string;
+  readonly labels: readonly LabelVal[];
+  /** Each may be assigned here. */
+  readonly assignees: readonly Repo.AccountId[];
+  readonly type: IssueTypeRef | null;
 }
 
 /** PATCH /issues/:n. Title and body: the author or triage. The rest: triage. */
@@ -594,11 +610,15 @@ type IssueEventData =
   | {
       readonly event: "labeled" | "unlabeled";
       readonly label: { readonly name: string; readonly color: string };
+      /** Set by the issue template of this name, as the issue was opened: the event has no actor. */
+      readonly template?: string;
     }
   | {
       readonly event: "assigned" | "unassigned";
       readonly assignee: Repo.AccountId;
       readonly handedFrom?: IssueHandedFrom;
+      /** As a label's. */
+      readonly template?: string;
     }
   | {
       readonly event: "milestoned" | "demilestoned";
@@ -713,6 +733,8 @@ type IssueEventData =
         | "issue_type_removed";
       readonly typeName: string | null;
       readonly fromName: string | null;
+      /** As a label's. */
+      readonly template?: string;
     }
   | {
       /**
@@ -976,6 +998,39 @@ interface IssueTexts {
   readonly texts: readonly { readonly number: number; readonly body: string }[];
 }
 
+/** How many issues and comments one reactors read takes: a page of them. */
+const MAX_REACTED = 100;
+
+/** How many people one reactors read may be asked for one reaction, over all it's asked of. */
+const MAX_REACTORS = 1000;
+
+/** How many people one reactors read names in all, over every reaction: what one read of names takes. */
+const MAX_REACTORS_NAMED = 2000;
+
+/** What a reactors read asks: who reacted to each issue and comment, `most` people a reaction (0: the caller's own alone). */
+interface IssueReactorsAsk {
+  readonly issues: readonly number[];
+  readonly comments: readonly number[];
+  readonly most: number;
+}
+
+/** Who left one reaction on one thing: the first of them, in the order they reacted. */
+interface IssueReactorsVal extends IssueReacted {
+  readonly people: readonly {
+    readonly account: Repo.AccountId;
+    readonly at: Repo.Millis;
+  }[];
+}
+
+/**
+ * GET /issues/reactors: who reacted to a page's issues and comments, each reaction that has any
+ * (MAX_REACTORS_NAMED people in all, so fewer than were asked on a busy page), and which of them are the caller's own.
+ */
+interface IssueReactors {
+  readonly items: readonly IssueReactorsVal[];
+  readonly mine: readonly IssueReacted[];
+}
+
 /**
  * GET /issues/link-facts: which of a page's `#n` references exist here, and which are pull
  * requests, so a body's autolinks render in one read (with the directory's and the engine's).
@@ -1202,8 +1257,12 @@ export type {
   Restorable,
   IssueDeleted as Deleted,
   IssueTexts as Texts,
+  IssueReactors as Reactors,
+  IssueReactorsAsk as ReactorsAsk,
+  IssueReactorsVal as ReactorsVal,
   IssueTemplate as Template,
   IssueTemplates as Templates,
+  IssueFromTemplate as FromTemplate,
   IssueFormField as FormField,
   IssueContactLink as ContactLink,
   Finished,
@@ -1307,6 +1366,9 @@ export {
   MAX_LABEL_NAME,
   MAX_LINK_NUMBERS,
   MAX_TEXTS,
+  MAX_REACTED,
+  MAX_REACTORS,
+  MAX_REACTORS_NAMED,
   MAX_SUB_DEPTH,
   TYPES_HELD_MS,
   MAX_SUB_ISSUES,

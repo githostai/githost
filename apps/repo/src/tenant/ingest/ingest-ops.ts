@@ -57,6 +57,7 @@ import * as OrgCodespacesActor from "../org-codespaces/org-codespaces-actor.ts";
 import * as RecoveredOps from "./recovered-ops.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
 import * as SpendOps from "../listing/spend-ops.ts";
+import * as MachineTimeActor from "../machine-time/machine-time-actor.ts";
 import * as IngestSql from "./ingest-sql.ts";
 import * as Ingest from "./ingest.ts";
 import {
@@ -1028,14 +1029,14 @@ function applyEvent(
           at: e.createdAt ?? e.at,
         });
       if (e.accountId === owner)
-        UsageOps.followPlan(sql, UsageOps.payerOf(context));
+        MachineTimeActor.followPlan(context, Date.now());
       return true;
     case "account/renamed":
       DirectorySql.renameAccount(sql, e.accountId, e.login);
       ListingSql.setNames(sql, e.accountId, { login: e.login });
       // Its limits' refusals and warnings name the payer, and link its plan page.
       if (e.accountId === owner)
-        UsageOps.followPlan(sql, UsageOps.payerOf(context));
+        MachineTimeActor.followPlan(context, Date.now());
       return true;
     case "account/profile":
       DirectorySql.setAccountName(sql, e.accountId, e.name);
@@ -1142,7 +1143,7 @@ function applyEvent(
     case "account/plan":
       // The payer's limits: only this Tenant's own account pays here.
       if (e.accountId !== context.entity.tenantId) return false;
-      UsageOps.assignPlan(sql, UsageOps.payerOf(context), e.assigned);
+      MachineTimeActor.assignPlan(context, e.assigned, Date.now());
       return true;
     case "account/deletion":
       // Only an organization's own Tenant holds its mark. Everyone's role goes with it, or comes back,

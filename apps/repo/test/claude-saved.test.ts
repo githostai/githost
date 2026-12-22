@@ -182,7 +182,7 @@ describe("a Claude secret saved at the person's account", () => {
     await agent(FIRST + 5, null);
     await agent(FIRST + 6, "credential", "running");
     await drain(tenant());
-    const token = await service("auth", "codespaces", A.person);
+    const token = await service("auth", "codespaces-user", A.person);
     const { keyId, key } = (await ok(
       keys(),
       "GET",
@@ -206,6 +206,38 @@ describe("a Claude secret saved at the person's account", () => {
     expect(first?.at).toBeGreaterThanOrEqual(before);
     await drain(tenant());
     expect(told()).toEqual([1, 2, 3]);
+  });
+
+  it("reaches the one agent it's given to, all the way from the giving", async () => {
+    await agent(FIRST + 1, "no-key");
+    await agent(FIRST + 2, "no-key");
+    await drain(tenant());
+    const token = await service("auth", "codespaces-user", A.person);
+    const { keyId, key } = (await ok(
+      keys(),
+      "GET",
+      "/codespaces/public-key",
+      token,
+    )) as { keyId: string; key: string };
+    const at = "/codespaces/secrets/" + LOGIN;
+    await ok(keys(), "PUT", at, token, {
+      actor,
+      agents: "selected",
+      value: { encrypted: sealValue("made-up-" + "v".repeat(24), key), keyId },
+    });
+    const settle = async (): Promise<void> => {
+      for (let n = 0; n < 5 && (await runDurableObjectAlarm(keys())); n++);
+      await drain(tenant());
+    };
+    await settle();
+    for (const act of ["PUT", "DELETE", "PUT"]) {
+      sent = [];
+      await ok(keys(), act, at + "/agents/" + String(FIRST + 2), token, {
+        actor,
+      });
+      await settle();
+      expect(told(), act).toEqual(act === "PUT" ? [2] : []);
+    }
   });
 });
 

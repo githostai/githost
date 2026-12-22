@@ -8,7 +8,7 @@
  */
 import MarkdownBox from "../MarkdownBox.astro";
 import { nested } from "../../lib/nest";
-import { lineHtml, nameOf, type Answers, type Field } from "../../lib/repo/issue-form";
+import { idOf, lineHtml, nameOf, type Answers, type Field } from "../../lib/repo/issue-form";
 interface Props {
   /** The form's file, which its answers are kept under as they're typed. */
   file: string;
@@ -28,7 +28,7 @@ const rows = fields.map((f) =>
 ---
 {rows.map(({ f, help, boxes }) => {
   if (f.type === "markdown") return help.html === undefined ? <p class="as-written">{help.text}</p> : <div class="markdown talk" set:html={nested(help.html, 2)} />;
-  const id = `answer-${f.key}`;
+  const id = idOf(f);
   const name = nameOf(f);
   const given = answers.get(f.key) ?? [];
   const bad = wrong.get(f.key);
@@ -51,10 +51,10 @@ const rows = fields.map((f) =>
           {f.options.map((o) => <option value={o} selected={given.includes(o)}>{o}</option>)}
         </select>
       )}
-      {f.type === "dropdown" && f.multiple && f.options.map((o) => <label class="choice"><input type="checkbox" name={name} value={o} checked={given.includes(o)} /><span>{o}</span></label>)}
+      {f.type === "dropdown" && f.multiple && f.options.map((o, i) => <label class="choice"><input id={i === 0 ? id : undefined} type="checkbox" name={name} value={o} checked={given.includes(o)} /><span>{o}</span></label>)}
       {boxes.map((o, i) => {
         const line = o.html === undefined ? undefined : lineHtml(o.html);
-        return <label class="choice"><input type="checkbox" name={name} value={o.text} checked={given.includes(String(i))} required={o.required} /><span>{line === undefined ? o.text : <Fragment set:html={line} />}{o.required && <span class="must"> (required)</span>}</span></label>;
+        return <label class="choice"><input id={i === 0 ? id : undefined} type="checkbox" name={name} value={o.text} checked={given.includes(String(i))} required={o.required} /><span>{line === undefined ? o.text : <Fragment set:html={line} />}{o.required && <span class="must"> (required)</span>}</span></label>;
       })}
       {bad !== undefined && <p class="wrong" id={`${id}-wrong`}>{bad}</p>}
     </Tag>

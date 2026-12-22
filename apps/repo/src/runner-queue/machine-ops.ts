@@ -170,6 +170,15 @@ const isDown = (state: MachineState | null): boolean =>
   state === "Shutdown" || state === "Failed" || state === "Queued";
 
 /**
+ * Whether nothing can be running in its machine: it never started, it ended as it was asked to, or it waits
+ * for a place. Not one that failed: what didn't come up in time may be up all the same.
+ */
+const isOff = ({ entity }: Ctx.Context): boolean =>
+  entity.machineState === null ||
+  entity.machineState === "Shutdown" ||
+  entity.machineState === "Queued";
+
+/**
  * Its githostd reported: what it says of its machine, or that it's up. Once its container is gone
  * (Shutdown or Failed), or while the next waits for a place (Queued), no report counts until it's asked up again (noteAsked, the only way a
  * container starts): a gone githostd's last report can reach here after the engine's word that it's
@@ -274,6 +283,17 @@ async function noteGone(
   );
 }
 
+/**
+ * Its account's limit for the month kept it from starting: asleep, not failed. Told even where it was asleep
+ * already, since its person's press has their Account saying it's on its way. One that's on its way up, up or
+ * going down says so itself: the limit holds only what more would have started there.
+ */
+async function noteLimited(context: Ctx.Context, now: number): Promise<void> {
+  const { machineState } = context.entity;
+  if (machineState !== null && !isDown(machineState)) return;
+  await tell(context, "Shutdown", context.entity.machineIdleMinutes, now, null);
+}
+
 /** A codespace's stopped with nobody asking. */
 async function noteCrashed(
   context: Ctx.Context,
@@ -329,10 +349,12 @@ const machinePolicies: Queue.Policies<MachineMessage> = {
 export type { MachineMessage as Message };
 export {
   isDown,
+  isOff,
   machinePolicies as policies,
   noteAsked,
   noteCrashed,
   noteGone,
+  noteLimited,
   noteQueued,
   noteReport,
   noteStillUp,

@@ -5,7 +5,6 @@
 //
 // Its machine is started for a job, as an agent's is, and also because its person wants it up
 // (`wanted_at`), with nothing to run.
-import { HttpError } from "@githost/lib/http-error";
 import type { OpenedClaims } from "@githost/lib/claims";
 import * as BootActor from "../boot/boot-actor.ts";
 import * as BootSql from "../boot/boot-sql.ts";
@@ -16,6 +15,7 @@ import type * as RunnerQueue from "../runner-queue.ts";
 import * as HeldOps from "../held/held-ops.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
+import * as UnansweredActor from "../jobs/unanswered-actor.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as StandingBy from "./standing-by.ts";
 import { unwant, wanted } from "./wanted.ts";
@@ -41,18 +41,39 @@ function want(context: Ctx.Context, now: number): void {
 }
 
 /**
+ * Whether it's locked, as its person's Account says each time it says anything. Locked, nobody waits for it to
+ * come up, and the ends that wait for its machine wait on, but for the stops of what isn't running (boot-actor.ts).
+ * Unlocked, each has its bound from now, as if it had just been asked.
+ */
+function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
+  const { sql, storage } = context;
+  storage.transactionSync(() => {
+    if (CodespaceSql.select(sql)?.locked === locked) return;
+    CodespaceSql.setLocked(sql, locked, now);
+    if (locked) unwant(context);
+    else UnansweredActor.queueOverdue(context, now);
+    BootActor.queueAsk(context, now);
+  });
+}
+
+/** Its machine has ended: what waited for that is seen to, if it's locked. */
+function isOff(context: Ctx.Context, now: number): void {
+  if (StandingBy.isLocked(context))
+    context.storage.transactionSync(() => {
+      BootActor.queueAsk(context, now);
+    });
+}
+
+/**
  * Its person's start: 403 `over-limit` when their account may start no machine now, said while they
  * wait for it rather than at its boot (1 call). One that's up already says so again (1 send).
  */
 async function start(context: Ctx.Context): Promise<void> {
+  // Their Account asks for no locked one; one locked since it was asked stays down.
+  if (StandingBy.isLocked(context)) return;
   const { ownerId, runnerId } = context.entity;
   const refused = await context.ports.admitMinutes(ownerId, runnerId);
-  if (refused !== null)
-    throw new HttpError({
-      status: 403,
-      type: "over-limit",
-      message: refused.why,
-    });
+  if (refused !== null) throw refused;
   const now = Date.now();
   context.storage.transactionSync(() => {
     CodespaceSql.setCrashes(context.sql, 0);
@@ -67,7 +88,7 @@ async function start(context: Ctx.Context): Promise<void> {
  * Its container ended, once for each: `crash` when nobody asked it to, which its person is told (1 send). Whether
  * to start it `again` by itself, as whoever was using it would do: not when the last such start ended the same way
  * before it had run RAN_WELL_MS, since what stops it would go on stopping it, nor when it was up only to hand its
- * work over (nobody may open it any more).
+ * work over (nobody may open it any more), nor while it's locked.
  */
 async function ended(
   context: Ctx.Context,
@@ -86,7 +107,8 @@ async function ended(
   }
   const before = CodespaceSql.selectCrashes(context.sql);
   const crashes = ran.to - ran.start >= RAN_WELL_MS ? 1 : (before ?? 0) + 1;
-  const starts = before !== null && crashes < MAX_CRASHES;
+  const starts =
+    before !== null && crashes < MAX_CRASHES && !StandingBy.isLocked(context);
   CodespaceSql.setCrashes(context.sql, starts ? crashes : null);
   await MachineOps.noteCrashed(
     context,
@@ -153,6 +175,7 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
   });
   if (context.entity.machineState !== "Queued") return true;
   await MachineOps.noteGone(context, false, now);
+  isOff(context, now);
   return false;
 }
 
@@ -264,10 +287,12 @@ export {
   ended,
   idleTold,
   isItsPerson,
+  isOff,
   isUp,
   notStopped,
   press,
   ready,
+  setLocked,
   start,
   stopping,
 };
