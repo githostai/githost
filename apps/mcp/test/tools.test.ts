@@ -504,7 +504,6 @@ const WHO: Account.WhoAmI = {
     modelFrom: null,
     effortFrom: null,
     ran: null,
-    failed: null,
     goalSetAt: Date.UTC(2026, 11, 3),
     goalSetBy: 101,
     goalVersion: 0,
@@ -572,7 +571,6 @@ const SCOUT_SESSION: Session.View = {
   modelFrom: null,
   effortFrom: null,
   ran: null,
-  failed: null,
   goalSetAt: Date.UTC(2026, 11, 3),
   goalSetBy: 101,
   goalVersion: 1,
@@ -762,6 +760,7 @@ function accountAnswer(s: Sent): Answer {
         chosen: { model: null, effort: null },
         yourLogin: false,
         held: null,
+        lost: null,
         prunedBefore: null,
       } satisfies Session.List,
     };
@@ -5194,6 +5193,7 @@ describe("the supervisor tools", () => {
                 chosen: { model: null, effort: null },
                 yourLogin: false,
                 held: null,
+                lost: null,
                 prunedBefore: null,
               } satisfies Session.List,
             };
@@ -5235,6 +5235,7 @@ describe("the supervisor tools", () => {
                   chosen: { model: null, effort: null },
                   yourLogin: false,
                   held: null,
+                  lost: null,
                   prunedBefore: null,
                 } satisfies Session.List,
               }
@@ -5250,7 +5251,9 @@ describe("the supervisor tools", () => {
     expect(await said({})).toMatch(
       /^scout is asleep, and wakes when someone writes to it\./,
     );
-    expect(await said({ wakeRefused: "Its budget is spent." })).toMatch(
+    expect(
+      await said({ wakeRefused: "Its budget is spent.", stopCause: "budget" }),
+    ).toMatch(
       /^scout is asleep, and writing to it won't wake it: its budget is spent\./,
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
@@ -5280,6 +5283,7 @@ describe("the supervisor tools", () => {
                   chosen: { model: null, effort: null },
                   yourLogin: false,
                   held,
+                  lost: null,
                   prunedBefore: null,
                 } satisfies Session.List,
               }
