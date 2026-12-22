@@ -6474,7 +6474,7 @@ jobs:
       // Its author's move, as the API says (waiting_on: author), on the page, /pulls and the
       // Overview (the review index's rows carry draft). Escaped: the page's own text.
       const working = (h: string) =>
-        h.includes("is still working on it") ||
+        h.includes("This draft is ") ||
         h.includes("Your draft: mark it ready for review");
       expect(
         working(shown.html),

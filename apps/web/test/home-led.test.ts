@@ -70,6 +70,7 @@ const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
     claim: null,
     lastCall: null,
     version: 1,
+    idleSince: null,
   },
 });
 

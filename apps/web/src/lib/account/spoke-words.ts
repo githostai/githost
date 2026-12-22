@@ -226,6 +226,18 @@ export function waitsOnYou(a: Spoke, selfId: number | null): number | null {
     : null;
 }
 
+/** Since when it has been stopped with its goal not done, waiting for a word from whoever it answers to (githost#834); null: it isn't. */
+export const idleSince = (a: Spoke): number | null =>
+  a.retired || a.trouble !== null || a.working
+    ? null
+    : (a.goal?.idleSince ?? null);
+
+/** The same where that word is the viewer's first of all: they set the goal. */
+export const idleForYou = (a: Spoke, viewer: string | null): number | null =>
+  viewer !== null && a.goal?.setBy.toLowerCase() === viewer.toLowerCase()
+    ? idleSince(a)
+    : null;
+
 /** How long the viewer's words stay under a line once the agent has said something since. */
 const STAYS_MS = 24 * 3_600_000;
 
@@ -295,6 +307,8 @@ export interface HeldGoal {
   readonly version: number | null;
   /** When the agent said it's done; null where it hasn't. */
   readonly claimedAt: number | null;
+  /** Since when it has been stopped with this goal not done, and nobody it answers to has written to it; null where it isn't. */
+  readonly idleSince: number | null;
   /** The last answer anyone gave it. */
   readonly lastCall: {
     readonly verdict: "done" | "not_yet";
