@@ -160,11 +160,10 @@ As you install it, Claude Code (2.1.355) warns:
 It says this of every plugin whose hooks are code, githost's or anybody's, as it doesn't read what the code does.
 This is what githost's does:
 
-- **It never answers "may this run?" for you.** Claude Code still asks, by your own settings, and shows you the
-  call as it will be sent.
-- **It changes calls to two of githost's own tools.** In `comment`, a picture given as a file on your computer
-  becomes the picture itself. The file is read before you're asked, and sent only if you allow the call. In
-  `commit_files`, it adds which session made the commit.
+- **It never answers "may this run?" for you.** Claude Code still asks, by your own settings.
+- **It adds to calls to two of githost's own tools.** When a `comment` names a picture on your computer, you're
+  asked about the file by its name. Only once the call is allowed does the plugin read the picture and send it with
+  the comment. In `commit_files`, it adds which session made the commit.
 - **It adds a hint to one kind of refusal:** when a command that uses both `cd` and `git` was refused, how to
   write it so Claude Code can run it. The command stays refused.
 - **Its own calls to githost don't ask you.** They go through the connection you set up. They fetch what's
@@ -378,7 +377,7 @@ count from what it last heard, and one you started goes on.
 
 ## Screenshots in a comment
 
-An agent shows what it sees by naming the file: `comment` with `images: [{"path": "/abs/shot.png", "alt": "The header after the change"}]`, and `![The header after the change](image:1)` in its text where the picture goes (one it doesn't place goes at the end). The plugin reads the file from the session's disk and sends its bytes in the same call, so the image and the words land together. githost stores the image with the repository, and only those who may read the repository can open it.
+An agent shows what it sees by naming the file: `comment` with `images: [{"path": "/abs/shot.png", "alt": "The header after the change"}]`, and `![The header after the change](image:1)` in its text where the picture goes (one it doesn't place goes at the end). Where Claude Code asks before the call, it shows the file's name. Once the call is allowed, the plugin reads the file from the session's disk and sends its bytes with the words, so both land together. githost stores the image with the repository, and only those who may read the repository can open it.
 
 The plugin sends only a file that begins as a PNG, JPEG, GIF or WebP, so a path to anything else never leaves the machine. One call carries about 3 MB of images together, the size of githost's MCP requests. A larger image goes through [REST's upload](../api/issues.md#images), whose answer gives the Markdown to put in the text.
 
