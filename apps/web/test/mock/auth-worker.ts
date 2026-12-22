@@ -336,6 +336,7 @@ function sessions(
     guide: null,
     usage: null,
     remoteControlLink: null,
+    asking: null,
     goal: { repo: "acceptance/atlas", number: Number(id.slice(1)) + 10 },
     ...extra,
   });
