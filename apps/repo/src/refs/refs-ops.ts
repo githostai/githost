@@ -809,7 +809,11 @@ function protectedOf(sql: SqlStorage): (ref: string) => boolean {
  * whether another follows. The whole list reads its page, one more, and those before it. Only the
  * protected or unprotected ones reads on until it has found that many, or the branches end.
  */
-function branches(sql: SqlStorage, q: Refs.BranchQuery): Refs.BranchPage {
+function branches(
+  sql: SqlStorage,
+  q: Refs.BranchQuery,
+  hideSaved: boolean,
+): Refs.BranchPage {
   const covered = protectedOf(sql);
   const from = (q.page - 1) * q.perPage;
   const found: Refs.Branch[] = [];
@@ -823,12 +827,18 @@ function branches(sql: SqlStorage, q: Refs.BranchQuery): Refs.BranchPage {
     protected: covered(r.name),
   });
   if (q.protected === null) {
-    const page = { prefix: HEADS, after: "", limit: q.perPage + 1, skip: from };
+    const page = {
+      prefix: HEADS,
+      after: "",
+      limit: q.perPage + 1,
+      skip: from,
+      hideSaved,
+    };
     found.push(...RefsSql.selectMany(sql, page).map(shown));
     return pageOf();
   }
   let skipped = 0;
-  for (const r of RefsSql.iterateBranches(sql)) {
+  for (const r of RefsSql.iterateBranches(sql, hideSaved)) {
     const b = shown(r);
     if (b.protected !== q.protected) continue;
     if (skipped < from) skipped += 1;

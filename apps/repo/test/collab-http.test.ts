@@ -1617,6 +1617,56 @@ describe("pulls over HTTP", () => {
     ).toBe(200);
   });
 
+  it("opens no pull request from a public repository's saved work, nor into it, for who can't write there (githost#776)", async () => {
+    const f = fakes(new Map([[MEMBER, "write"]]));
+    const { stub, repoId } = await repo("public", f);
+    const saved = "ended/helper/20261221T000000Z";
+    await runInDurableObject(stub, (_i: RepoDomain, state) => {
+      for (const [name, oid] of [
+        ["main", A],
+        [saved, B],
+      ])
+        state.storage.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          "refs/heads/" + String(name),
+          oid,
+        );
+    });
+    const open = async (
+      who: number,
+      head: string,
+      base: string,
+    ): Promise<{ status: number; body: unknown }> =>
+      call(stub, who, "POST", "/pulls", {
+        title: "What it left",
+        head: { ref: head, repoId },
+        base: { ref: base, repoId },
+      });
+    for (const [head, base] of [
+      [saved, "main"],
+      ["main", saved],
+    ] as const) {
+      const refused = await open(OTHER, head, base);
+      expect(refused.status).toBe(422);
+      expect(JSON.stringify(refused.body)).toContain(
+        "branch " + saved + " doesn't exist",
+      );
+    }
+    const opened = await open(MEMBER, saved, "main");
+    expect(opened.status).toBe(201);
+    // A stranger's own pull request isn't moved onto one either.
+    await runInDurableObject(stub, (_i: RepoDomain, state) => {
+      state.storage.sql.exec("UPDATE issues SET author_id = ?", OTHER);
+    });
+    expect(
+      (
+        await call(stub, OTHER, "PATCH", "/pulls/1", {
+          base: { ref: saved, repoId },
+        })
+      ).status,
+    ).toBe(422);
+  });
+
   it("dismisses a review only inside the caller's ref scope on the pull's base, as main did", async () => {
     const f = fakes(
       new Map([

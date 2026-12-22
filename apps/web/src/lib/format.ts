@@ -352,6 +352,11 @@ export const teamPath = (org: string, slug?: string) =>
 export const newOrgPath = () => "/organizations/new";
 export const newRepoPath = (owner?: string) =>
   `/new${owner !== undefined && owner !== "" ? `?${new URLSearchParams({ owner })}` : ""}`;
+/** Create a repository from the template `name` (owner/name), at GitHub's address. */
+export const fromTemplatePath = (name: string) => {
+  const [template_owner = "", template_name = ""] = name.split("/");
+  return `/new?${new URLSearchParams({ template_owner, template_name })}`;
+};
 /** The organizations the signed-in account belongs to (GitHub: /settings/organizations). */
 export const yourOrgsPath = () => "/orgs";
 /** Target: `/orgs/<org>/people`. */

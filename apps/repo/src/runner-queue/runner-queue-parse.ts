@@ -1,6 +1,7 @@
 // Request bodies into the RunnerQueue contract's types, checked without casts: a body that doesn't
 // fit is a 400 `contract`, and a report past its caps a 413. The runner's own wire (specs, results,
 // reports) is checked field by field, since crates/runner and githost's callers both send it.
+import { cannotStartOf } from "@githost/lib/cannot-start";
 import { machineSetupOf } from "@githost/lib/machine-setup";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
@@ -695,6 +696,7 @@ function parseReport(body: Json): Report {
       typeof body.claude_signed_in === "boolean"
         ? body.claude_signed_in
         : undefined,
+    cannot_start: cannotStartOf(body.cannot_start) ?? undefined,
     // Never refused, as with versions: a setup nobody can read is no word of one.
     setup: machineSetupOf(body.setup),
     // What can't be read is no longer known, and an older word mustn't stand for it.

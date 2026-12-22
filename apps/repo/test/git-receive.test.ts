@@ -4057,6 +4057,37 @@ describe("RepoService POST /git/receive", () => {
     });
   });
 
+  it("answers a push to refs/for/ended/… as for a branch that doesn't exist, whether or not the save is there", async () => {
+    const saved = "ended/acme/bot/2026-12-21T10-00-00Z";
+    const r = await repository("public", [
+      ["refs/heads/main", A],
+      ["refs/heads/" + saved, B],
+    ]);
+    const { engine } = fakeEngine((h) => stored(h));
+    const none = saved.replace("10-00", "11-00");
+    for (const base of [saved, none])
+      expect(
+        await push(
+          await pushClaim(OWNER),
+          r.name,
+          [{ ref: "refs/for/" + base, old: ZERO_OID, new: C }],
+          engine,
+        ),
+      ).toMatchObject({
+        report: {
+          refs: [
+            {
+              ref: "refs/for/" + base,
+              error: `pull request failed: base branch ${base} doesn't exist`,
+            },
+          ],
+        },
+      });
+    expect(await sql(r.repoId, (s) => PullsSql.selectRow(s, 1))).toBe(
+      undefined,
+    );
+  });
+
   it("refuses a refs/for ref that names no branch, deletes, or proposes nothing, ref by ref; past 20, the push", async () => {
     const r = await repository("private", [["refs/heads/main", A]]);
     const { engine } = fakeEngine((h) => stored(h));
