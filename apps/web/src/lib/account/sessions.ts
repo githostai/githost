@@ -331,6 +331,7 @@ export function sessionFrom(
             endedWhy: null,
             wakeRefused: d.wakeRefused,
             waitsUntil: d.waitsUntil,
+            wakeAgainAt: d.wakeAgainAt,
             exhausted: false,
             by: null,
             place: d.place,

@@ -81,13 +81,20 @@ import {
   shownName,
 } from "./page-parts";
 import { viewerRef } from "./read";
-import { needsYou, spokeOfListed } from "./spoke";
+import { spokeOfListed } from "./spoke";
 import { workingIn } from "./stopped-together";
 import { timeUsedOf, type TimeUsed } from "./time-used";
 import type * as SessionApps from "@githost/auth/session-apps";
+import type { Listing } from "@githost/repo/tenant";
+
 import { outranOf, workSeen, type Outran } from "./spend-since";
-import type { Spoke } from "./spoke-words";
-import { leftElsewhere, leftWorkOf, type LeftWork } from "./left-work";
+import { needsYou, type Spoke } from "./spoke-words";
+import {
+  leftByRevoked,
+  leftElsewhere,
+  leftWorkOf,
+  type LeftWork,
+} from "./left-work";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
@@ -612,7 +619,7 @@ export interface AgentProfile {
   /** The agents it made and still has, with their state, spend and newest words; overview only. */
   readonly started: readonly StartedAgent[];
   /**
-   * Those below it, at any depth, that need whoever answers for it (spoke.ts needsYou), as /agents
+   * Those below it, at any depth, that need whoever answers for it (spoke-words.ts needsYou), as /agents
    * shows them, in tree order; overview only.
    */
   readonly needsYou: readonly Spoke[];
@@ -631,6 +638,8 @@ export interface AgentProfile {
   readonly apps: SessionApps.Held | null;
   /** What it left unsaved in codespaces it no longer runs in (left-work.ts); none once it's retired. */
   readonly leftElsewhere: readonly LeftWork[];
+  /** Revoked, where it last ran, if what it hadn't pushed may still be only there (left-work.ts). */
+  readonly leftByRevoked: LeftWork | null;
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
   readonly uses: AgentKeys;
   /** What it may do, in sentences (may-do.ts); null off the overview, or where neither part is shown to the viewer. */
@@ -726,7 +735,7 @@ export interface StartedAgent {
   /** Dollars spent, and its budget; null for none. */
   readonly spent: number | null;
   readonly budget: number | null;
-  /** Stopped by someone, or its creator left the organization. */
+  /** Stopped, by someone or by itself, or its creator left the organization. */
   readonly stopped: boolean;
   readonly said: StreamStatus | null;
   /** The viewer may not read its newest status, so `said` null says nothing; `spent` null alike, where they don't answer for it. */
@@ -736,6 +745,12 @@ export interface StartedAgent {
   /** Something holds it, and the viewer isn't told what. */
   readonly unavailable: boolean;
 }
+
+/** Its budget ran out. */
+const out = (m: Listing.Listed): boolean =>
+  m.spend !== null &&
+  (m.spend.exhaustedAt !== null ||
+    (m.spend.budget !== null && m.spend.spent >= m.spend.budget));
 
 export interface AgentStream {
   /**
@@ -1203,7 +1218,7 @@ async function profileOf(
         : ("User" as const),
   };
   const needing = below.filter((m) =>
-    needsYou(spokeOfListed(owner, m, String)),
+    needsYou(spokeOfListed(owner, m, String), s.viewerId),
   );
   const saidOn = [
     ...(latestRead === null ? [] : [latestRead]),
@@ -1467,7 +1482,10 @@ async function profileOf(
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,
     unavailable: tree.stopped?.reason === "unavailable",
-    leftElsewhere: tree.retired !== null ? [] : leftElsewhere(sessions),
+    leftElsewhere:
+      tree.retired !== null || agent.revoked ? [] : leftElsewhere(sessions),
+    leftByRevoked:
+      agent.revoked && tree.retired === null ? leftByRevoked(sessions) : null,
     halt:
       halted === null
         ? null
@@ -1616,13 +1634,11 @@ async function profileOf(
         m.spend === null || m.spend.budget === null
           ? null
           : m.spend.budget / 1_000_000,
-      stopped: m.stop !== null || m.creatorLeft,
+      stopped:
+        m.stop !== null || m.creatorLeft || (m.incident !== null && !out(m)),
       said: m.status === null ? null : statusOf(m.status),
       saidWithheld: m.statusWithheld,
-      exhausted:
-        m.spend !== null &&
-        (m.spend.exhaustedAt !== null ||
-          (m.spend.budget !== null && m.spend.spent >= m.spend.budget)),
+      exhausted: out(m),
       unavailable: m.unavailable,
     })),
     uses,

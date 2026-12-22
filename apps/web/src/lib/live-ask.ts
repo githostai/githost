@@ -2,6 +2,7 @@
 // it's done. A background tab doesn't ask; it catches up as soon as it's looked at. While nothing changes it
 // asks less and less often (paceMs), and often again once something does or its reader does something there.
 import {
+  leadToNewest,
   LIVE_MS,
   movedOn,
   notLive,
@@ -74,25 +75,8 @@ const holdPlace = (): (() => void) => {
   };
 };
 
-/**
- * Shows `too`, a line about what moved on. Its link (`data-live-from`, an address that ends where the newest goes) leads
- * to what came since, where the page knows what that is (`data-live-now`) and it isn't what's shown.
- */
-const sayToo = (
-  too: HTMLElement,
-  gone: Element,
-  read: Document | null,
-): void => {
-  const now = read
-    ?.querySelector("[data-live-now]")
-    ?.getAttribute("data-live-now");
-  if (typeof now === "string" && now !== gone.getAttribute("data-live-now"))
-    for (const a of too.querySelectorAll<HTMLAnchorElement>(
-      "a[data-live-from]",
-    )) {
-      a.href = (a.dataset["liveFrom"] ?? "") + encodeURIComponent(now);
-      a.hidden = false;
-    }
+/** Shows `too`, a line about what moved on, with its Reload. */
+const sayToo = (too: HTMLElement): void => {
   for (const b of too.querySelectorAll<HTMLButtonElement>("[data-live-reload]"))
     b.addEventListener("click", () => {
       location.reload();
@@ -114,6 +98,8 @@ export function keepAsking(saying: (state: string) => string): void {
   /** When something last changed, or the reader last did something here. */
   let moved = Date.now();
   let due = moved + LIVE_MS;
+  /** What somebody acts on that has moved on since they read it: nothing's written then but where what came since leads. */
+  let past: Element | null = null;
   /** Told to wait until then, it does, whatever its reader does meanwhile. */
   let until = 0;
   /** The line that says what's shown may be old, while it's there. */
@@ -155,6 +141,22 @@ export function keepAsking(saying: (state: string) => string): void {
       const read = res.ok
         ? new DOMParser().parseFromString(await res.text(), "text/html")
         : null;
+      if (past !== null) {
+        if (read === null) {
+          wait = refusedMs(res.headers.get("retry-after"));
+          if (res.status === 429) until = Date.now() + wait;
+        } else if (leadToNewest(page, past, read)) moved = Date.now();
+        // Closed, merged, or not this page anymore: nothing more comes.
+        if (
+          read !== null &&
+          read.querySelector("[data-live-page][data-live]") === null
+        ) {
+          page.removeAttribute("data-live");
+          return;
+        }
+        askIn(wait ?? paceMs(Date.now() - moved));
+        return;
+      }
       const held = document.activeElement;
       const inPlace = holdPlace();
       const gone = read === null ? undefined : movedOn(document, read);
@@ -169,16 +171,20 @@ export function keepAsking(saying: (state: string) => string): void {
         for (const too of page.querySelectorAll<HTMLElement>(
           "[data-live-gone-too]",
         ))
-          sayToo(too, gone, read);
+          sayToo(too);
+        if (read !== null) leadToNewest(page, gone, read);
         for (const b of gone.querySelectorAll<HTMLButtonElement>(
           "button[type=submit]",
         )) {
           if (b === held) again.focus({ preventScroll: true });
           b.disabled = true;
         }
-        page.removeAttribute("data-live");
         delete page.dataset["asking"];
         inPlace();
+        // More may come while they read: it goes on asking, for the link alone.
+        past = gone;
+        moved = Date.now();
+        askIn(LIVE_MS);
         return;
       }
       const moving = read === null ? null : update(document, read);
@@ -209,9 +215,11 @@ export function keepAsking(saying: (state: string) => string): void {
     } catch {
       // Offline for a moment: the next ask catches up.
       wait = REFUSED_MS;
-      const inPlace = holdPlace();
-      sayNotLive(notLive(undefined));
-      inPlace();
+      if (past === null) {
+        const inPlace = holdPlace();
+        sayNotLive(notLive(undefined));
+        inPlace();
+      }
     } finally {
       asking = false;
     }

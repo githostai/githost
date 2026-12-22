@@ -53,7 +53,9 @@ stopped, and no state.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
-**Waking** for a short while, because a wake can still fail (`agent-header.ts`). One whose session a
+**Waking** for a short while, because a wake can still fail (`agent-header.ts`). While githost is going to try a refused
+wake again by itself, the agent reads **Waiting**, with why and when the next try is, no Wake or Start beside it, and no
+place among the stopped (`isTrying` in auth's `ending.ts`). After the last try it reads as stopped, with Start. One whose session a
 person ended reads "Session ended", with Start it again, whether or not someone has written to it since. Asleep,
 starting and unreachable are never shown.
 
@@ -201,8 +203,9 @@ all.
   - It's said only from its own budget, and never for an agent with any agent below it, retired ones included: their
     spend from its budget is in the same slots, and their work is theirs.
 - **What needs you below it** leads a lead's overview, and shows only when something does: each agent at any depth below
-  it that has stopped (by itself, or because someone stopped it), spent its budget, stopped getting messages, or says its
-  goal is met where the reader may answer. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
+  it that something stopped, spent its budget, stopped getting messages, waits for the reader's answer, or says its goal
+  is met where the reader may answer (`needsYou`). One somebody stopped was a choice, and one githost starts again by
+  itself needs nobody, as on Home. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
   the same mapping /agents uses), with its one act, so the two lists say the same.
   - It costs nothing more: the overview reads the subtree once (tree order, its first 100), and "Agents it started" is
     the part of that read it made itself.

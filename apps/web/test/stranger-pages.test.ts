@@ -89,6 +89,23 @@ void describe("strangers' pages", () => {
     deepStrictEqual(p.spent, []);
   });
 
+  void it("renders a web page's frame here: a forward couldn't say it's asked for as a frame", async () => {
+    const p = ports(true);
+    strictEqual(
+      await viaPages(
+        "/acme/tools/frame",
+        "https://githost.example/acme/tools/frame?path=index.html",
+        p,
+      ),
+      null,
+    );
+    deepStrictEqual(p.spent, []);
+    // A folder or a branch of that name is a page like any other.
+    const tree = "/acme/tools/tree/main/frame";
+    await viaPages(tree, `https://githost.example${tree}`, p);
+    deepStrictEqual(p.forwarded, [`https://githost.example${tree}`]);
+  });
+
   void it("reads the beacon as public only when it says exactly that", async () => {
     const answer = (ok: boolean, body: unknown) => ({
       ok,

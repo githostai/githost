@@ -10,6 +10,7 @@ export type ReadyKind =
   | "review"
   | "merge"
   | "mention"
+  | "answer"
   | "team_mention"
   | "assign"
   | "approval";
@@ -19,6 +20,8 @@ export const READY_WORDS: Readonly<Record<ReadyKind, string>> = {
   review: "requested your review on",
   merge: "has this ready to merge:",
   mention: "mentioned you on",
+  // An agent that said it can't go on without them, so a question isn't taken for a mention in passing (githost#793).
+  answer: "needs your answer on",
   team_mention: "mentioned your team on",
   assign: "assigned you to",
   approval: "has a run waiting for your approval on",
@@ -103,3 +106,17 @@ export const stillReady = (t: {
   readonly unread: boolean;
   readonly asks: string | null;
 }): boolean => t.unread || t.asks !== null;
+
+/**
+ * Words said to their reader, without the reader's own name at the start ("@ada, which gauge?" is "Which gauge?" to ada):
+ * only where a comma, a colon or a dash follows it, since "@ada is right" is about them.
+ */
+export function unaddressed(text: string, reader: string | undefined): string {
+  if (reader === undefined) return text;
+  const name = `@${reader}`;
+  if (!text.toLowerCase().startsWith(name.toLowerCase())) return text;
+  const sep = /^\s*(?:[,:]|[-–—](?=\s))\s*/.exec(text.slice(name.length));
+  if (sep === null) return text;
+  const words = text.slice(name.length + sep[0].length);
+  return words === "" ? text : words.charAt(0).toUpperCase() + words.slice(1);
+}

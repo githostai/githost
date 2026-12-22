@@ -4137,7 +4137,7 @@ async function withPersonRoles(
           ...i,
           personRole: ReachSql.roleAt(
             ReachSql.rankOn(access.context.sql, repoId, person, {
-              public: true,
+              public: false,
               direct: true,
             }),
           ),

@@ -169,6 +169,8 @@ export interface ThreadFacts {
   readonly asks?: string | undefined;
   /** When that was last asked, in ms; there whenever `asks` is. */
   readonly askedAt?: number | undefined;
+  /** Its actor waits on their answer there (Inbox.Thread's `answerAwaited`). */
+  readonly answerAwaited?: true | undefined;
 }
 
 /** What a thread's shape needs besides the Inbox's value. */
@@ -380,6 +382,8 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
     asks: t.asks ?? null,
     /** Ours: when that was last asked, as `GET /user/ready` orders it; null where nothing is. */
     asked_at: iso(t.askedAt ?? null),
+    /** Ours: `actor` mentioned them and waits on their answer there, read or not. */
+    answer_awaited: t.answerAwaited === true,
     unread: t.unread,
     updated_at: iso(t.updatedAt),
     last_read_at: iso(t.lastReadAt),
