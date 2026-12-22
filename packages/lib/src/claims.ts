@@ -503,8 +503,12 @@ type ClaimsPrincipalKind = "user" | "agent";
 
 /** The credential a principal's seal was signed for. */
 type ClaimsCredential =
-  /** A web session the person signed in to. */
-  | { readonly kind: "signed-in" }
+  /**
+   * A web session the person signed in to. `webSession`: its id at their Account, for what's made there to
+   * keep. Read from this release on, and written by none yet: a Worker of an older release refuses a seal
+   * with a field it doesn't know, and a deploy runs both for some minutes.
+   */
+  | { readonly kind: "signed-in"; readonly webSession?: string }
   /**
    * A personal token by its id, or a web session that token opened, which ends with it. `expiresAt`:
    * when the token ends, ms since the epoch, null never. A token it gives ends no later (auth).
@@ -523,6 +527,8 @@ type ClaimsCredential =
        * session can't open another (auth's person sign-in link). Absent for the token.
        */
       readonly opened?: true;
+      /** With `opened`, that web session's id, as a signed-in one's. */
+      readonly webSession?: string;
       /**
        * The token's name, for a token whose acts are shown as a program's: "mona via agent-programs"
        * (githost#112). Absent for one that's its person's own hands (gh's device flow), and for one
@@ -1143,6 +1149,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   "expiresAt",
   "madeSignedIn",
   "opened",
+  "webSession",
   // A keep's (program#474): a release before it refuses its seal as a later release's.
   "codespace",
   "agent",
@@ -1220,6 +1227,15 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
   if (!isRecord(value)) return undefined;
   switch (value.kind) {
     case "signed-in":
+      return hasOnly(value, ["kind", "webSession"]) &&
+        (value.webSession === undefined || isName(value.webSession))
+        ? {
+            kind: "signed-in",
+            ...(value.webSession === undefined
+              ? {}
+              : { webSession: value.webSession }),
+          }
+        : undefined;
     case "session":
     case "browser":
       return hasOnly(value, ["kind"]) ? { kind: value.kind } : undefined;
@@ -1257,6 +1273,7 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
         "expiresAt",
         "madeSignedIn",
         "opened",
+        "webSession",
         "via",
         "viaApp",
       ]) &&
@@ -1264,6 +1281,8 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
         (value.expiresAt === null || isId(value.expiresAt)) &&
         (value.madeSignedIn === undefined || value.madeSignedIn === true) &&
         (value.opened === undefined || value.opened === true) &&
+        (value.webSession === undefined ||
+          (value.opened === true && isName(value.webSession))) &&
         (value.via === undefined || isName(value.via)) &&
         (value.viaApp === undefined ||
           (value.via !== undefined && isId(value.viaApp)))
@@ -1273,6 +1292,9 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
             expiresAt: value.expiresAt,
             ...(value.madeSignedIn === true ? { madeSignedIn: true } : {}),
             ...(value.opened === true ? { opened: true } : {}),
+            ...(typeof value.webSession === "string"
+              ? { webSession: value.webSession }
+              : {}),
             ...(typeof value.via === "string" ? { via: value.via } : {}),
             ...(typeof value.viaApp === "number"
               ? { viaApp: value.viaApp }

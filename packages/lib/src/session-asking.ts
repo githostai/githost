@@ -25,4 +25,9 @@ function sessionAskingOf(v: unknown): SessionAsking | undefined {
     : undefined;
 }
 
-export { type SessionAsking, sessionAskingOf };
+/** A question as a row keeps it, its JSON; null for none, or for what doesn't read. */
+function sessionAskingOfRow(text: string | null): SessionAsking | null {
+  return text === null ? null : (sessionAskingOf(JSON.parse(text)) ?? null);
+}
+
+export { type SessionAsking, sessionAskingOf, sessionAskingOfRow };
