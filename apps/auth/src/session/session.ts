@@ -2,6 +2,10 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import {
+  type SessionAsking,
+  sessionAskingOfRow,
+} from "@githost/lib/session-asking";
 import type * as Audit from "@githost/lib/audit";
 import * as Started from "./started.ts";
 import {
@@ -210,6 +214,12 @@ interface SessionStopped {
 }
 
 /** A session as the agent's record keeps it. */
+/** A question open in a session as a reader sees it: its kind only to the person who may answer it. */
+interface SessionAskingSeen {
+  readonly for: string | null;
+  readonly since: number;
+}
+
 interface SessionView {
   readonly id: string;
   readonly runner: string;
@@ -265,6 +275,12 @@ interface SessionView {
    */
   readonly remoteControlLink: RemoteControlLink | null;
   /**
+   * The question Claude Code has open in it, such as whether it may run a command (githost#760); null for
+   * none. `for`, its kind, only for the person who may answer it, and null for anyone else (session-ops.ts
+   * withLink). Asleep, it's what nobody had answered as it fell asleep, gone once it's woken.
+   */
+  readonly asking: SessionAskingSeen | null;
+  /**
    * The model it runs on and its effort, as it was started, and where each came from. Null until its
    * start is prepared, and for an ended session githost didn't record them for, which can't be known now.
    */
@@ -307,7 +323,9 @@ interface SessionView {
    * Of a retired agent's in its person's codespace: what became of what it hadn't pushed. `later`: it's saved as that
    * codespace next starts; one that was tried and couldn't be is asked for again a day on, and `kept` says what of.
    * `left`: it stays in the agent's folder there, as githost can't take it, and nobody asks again. `endedWhy` says
-   * each in words. Null for any other session, and until its codespace has answered.
+   * each in words. Null for any other session, and until its codespace has answered. On githost's own machine it's
+   * only ever `later`, for the hour at most that one which had ended already has to be saved (reclaimFolder), and
+   * readers aren't told it: `endedWhy` says it.
    */
   readonly retiredWork: Inbound.RetiredWork | null;
 }
@@ -502,6 +520,11 @@ interface SessionStarted extends SessionView {
   readonly waits?: SessionStartWaits;
   /** The place it went, to whoever started it just now; absent for a start asked again. */
   readonly on?: SessionOn;
+  /**
+   * It left a codespace its person had stopped, and what it hadn't pushed is still there: its name, null to
+   * anyone but that person (githost/program#474).
+   */
+  readonly filesIn?: { readonly name: string | null };
 }
 
 /** Where a start went, in what a person calls it (githost#583). */
@@ -512,7 +535,8 @@ interface SessionOn {
   /** While it waits: where else its starter could start it now. */
   readonly others: readonly {
     readonly name: string;
-    readonly kind: "computer" | "codespace";
+    /** `githost`: its own container, for one that waits where its conversation is, in a new one. */
+    readonly kind: "computer" | "codespace" | "githost";
   }[];
 }
 
@@ -1219,6 +1243,7 @@ type SessionRow = {
   readonly waitsUntil: number | null;
   readonly remoteControlUrl: string | null;
   readonly remoteControlLink: string | null;
+  readonly asking: string | null;
   readonly activity: string | null;
   readonly activitySince: number | null;
   readonly activityAt: number | null;
@@ -1249,6 +1274,8 @@ interface SessionVal extends SessionView {
   readonly accountId: number;
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;
+  /** The question open in it, its kind too, whoever reads: the view's has that only for who may answer. */
+  readonly asking: SessionAsking | null;
   readonly lastMoveSeq: number;
   /** Stopping: when it ends if its runner has not stopped it; null, an hour after it began. */
   readonly stopsBy: number | null;
@@ -1457,6 +1484,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
         ? null
         : (remoteControlLinkOf(JSON.parse(row.remoteControlLink)) ?? null),
     link: row.remoteControlUrl,
+    asking: row.state === "ended" ? null : sessionAskingOfRow(row.asking),
     model: row.model,
     effort: row.effort,
     // The table's CHECK keeps these to RunsOnFrom.
@@ -1556,6 +1584,10 @@ function viewOfSession(session: SessionVal): SessionView {
     remoteControl: session.remoteControl,
     remoteControlUrl: session.remoteControlUrl,
     remoteControlLink: session.remoteControlLink,
+    asking:
+      session.asking === null
+        ? null
+        : { for: null, since: session.asking.since },
     model: session.model,
     effort: session.effort,
     modelFrom: session.modelFrom,
@@ -1574,7 +1606,7 @@ function viewOfSession(session: SessionVal): SessionView {
     guide: session.guide,
     cause: session.cause,
     place: session.place,
-    retiredWork: session.retiredWork,
+    retiredWork: session.place === "codespace" ? session.retiredWork : null,
   };
 }
 
@@ -1716,9 +1748,28 @@ function isOverdue(session: SessionVal, now: number): boolean {
 }
 
 /**
+ * Is `session`, ended before its agent was retired, being saved on githost's own machine (SessionOps.reclaimFolder)?
+ * Its token may stand again for that, for LAST_HOUR_MS after the retire. In a codespace the person's own saves it.
+ */
+function savesAfterEnd(
+  agent: Account.Val,
+  session: SessionVal,
+  now: number,
+): boolean {
+  return (
+    agent.retiredAt !== null &&
+    agent.revokedAt === null &&
+    session.place === "githost" &&
+    session.retiredWork === "later" &&
+    now - agent.retiredAt < LAST_HOUR_MS
+  );
+}
+
+/**
  * May a token stand for `session` of `agent` at `now`? While the session isn't ended: stopping still
  * may, so its runner pushes the work home with it, but only until endsBy, so a runner that never
- * finishes a stop can't mint forever. A revoked agent's may not, and a retired agent's stopping session may for LAST_HOUR_MS after the retire.
+ * finishes a stop can't mint forever. A revoked agent's may not, and a retired agent's stopping session may for LAST_HOUR_MS after the retire,
+ * and so may one that ended with its work unsaved (savesAfterEnd).
  */
 function mayHoldToken(
   agent: Account.Val,
@@ -1726,7 +1777,7 @@ function mayHoldToken(
   now: number,
 ): boolean {
   if (agent.type !== "Bot" || session === undefined) return false;
-  if (session.state === "ended") return false;
+  if (session.state === "ended") return savesAfterEnd(agent, session, now);
   if (isOverdue(session, now)) return false;
   if (agent.retiredAt !== null)
     return session.state === "stopping" && now - agent.retiredAt < LAST_HOUR_MS;
@@ -1737,9 +1788,12 @@ function mayHoldToken(
  * Since when `session` is ending, or null while it isn't: a stopping session (stopped, or left on a
  * computer it was moved off) still holds its token until endsBy, but that token may only save its work
  * (credential-ops signPrincipal: a seal `stopped`, `ending`), as the agent goes on in its next session.
+ * So does one that has ended, whose token stands again only to save (savesAfterEnd).
  */
 function endingSince(session: SessionVal | undefined): number | null {
-  return session?.state === "stopping" ? session.since : null;
+  return session?.state === "stopping" || session?.state === "ended"
+    ? session.since
+    : null;
 }
 
 /**

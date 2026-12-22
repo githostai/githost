@@ -96,11 +96,11 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "A batch of ≤100 events from one stream, in increasing seq order, applied in one transaction. Answers {acked, refused}. Recipients are computed here; the send runs on the next alarm turn.",
     // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6. An
-    // agent's retirement also drops its made_agents row, 7 R 3 W with that row's triggers, and up to
-    // RETIRED_AT_ONCE (4) of its rows here: 84 and 45 in all, with the rest queued.
+    // agent's retirement, once it has ended, also drops its made_agents row, 7 R 3 W with that row's
+    // triggers, and up to RETIRED_AT_ONCE (4) of its rows here: 97 and 52 in all, with the rest queued.
     rows: {
-      read: 78,
-      written: 42,
+      read: 87,
+      written: 44,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
   },
@@ -1882,6 +1882,16 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted; `every`, an agent's role on every repository of the home's, new ones included (null: none). An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
     rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
+    path: "/views/writes",
+    accepts: [service(["api"], "codespaces-start")],
+    subrequests: 0,
+    summary:
+      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755).",
+    rows: { read: 2000, written: 0 },
   },
   {
     aspect: "views",

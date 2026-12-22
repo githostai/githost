@@ -914,6 +914,76 @@ function tellBases(
   );
 }
 
+/** The most forks, and the most branches heading pulls elsewhere, a recovery carries over. */
+const MAX_CARRIED = 100;
+
+/** What it knows of its forks and of pulls elsewhere from here, for Pitr.Was. */
+function standing(sql: SqlStorage): Forks.Known {
+  const forks = ForksSql.selectForksHeld(sql, MAX_CARRIED + 1);
+  const heads = ForksSql.selectOutgoingHeld(sql, MAX_CARRIED + 1);
+  return {
+    network: ForksSql.selectNetwork(sql) ?? null,
+    forks: forks.slice(0, MAX_CARRIED),
+    heads: heads.slice(0, MAX_CARRIED).map((h) => ({
+      ...h,
+      tip: RefsSql.select(sql, HEADS + h.ref)?.oid ?? null,
+    })),
+    cut: forks.length > MAX_CARRIED || heads.length > MAX_CARRIED,
+  };
+}
+
+/**
+ * This repository went back to an earlier moment (pitr-ops.ts startOver), in its transaction. The forks
+ * and the pulls elsewhere made since are still there, so it knows them again; and each base with a pull
+ * from a branch that stands elsewhere now hears where, as from a push. All are told that it's here, by
+ * `seq`: one that had only heard it was deleted, or was still to hear it was restored, would hear no more.
+ * `was`: standing's, just before; null where nobody can say.
+ */
+function recovered(
+  context: Repo.Context,
+  was: Forks.Known | null,
+  seq: number,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  // Its forks may borrow its packs: they're deleted only as the network's ledger says (collect-ops.ts).
+  // Where nobody can say whether it had one, it's asked all the same.
+  const network = was === null ? entity.repoId : was.network;
+  if (network !== null) ForksSql.setNetwork(sql, network);
+  for (const { madeBy, gone, ...fork } of was?.forks ?? []) {
+    ForksSql.insertFork(sql, fork, madeBy);
+    ForksSql.markForkGone(sql, fork.repoId, gone);
+  }
+  const heads = was?.heads ?? ForksSql.selectOutgoingHeld(sql, MAX_CARRIED);
+  const moved = new Map<
+    string,
+    Pick<ForksSyncOutgoingMessage, "before" | "after">
+  >();
+  for (const head of heads) {
+    ForksSql.trackOutgoing(sql, head.ref, head.base);
+    const after = RefsSql.select(sql, HEADS + head.ref)?.oid;
+    const before = "tip" in head ? head.tip : null;
+    if (after !== undefined && after !== before)
+      moved.set(head.ref, { before: before ?? after, after });
+  }
+  for (const [ref, move] of moved)
+    QueueSql.enqueue<ForksSyncOutgoingMessage>(
+      sql,
+      {
+        type: "forks/sync-outgoing",
+        ref,
+        ...move,
+        forced: true,
+        act: Acts.NOBODY,
+        cursor: 0,
+      },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
+  if (entity.state !== "live") return;
+  tellBases(context, null, seq, true);
+  tellForks(context, { stands: "restored", seq, until: now });
+}
+
 /**
  * The next repository past `cursor` (by id) to tell of this one's deletion or restoring: a base its
  * branches head pulls in, or its parent; `pulls` false for a parent that's no base. One row.
@@ -1256,6 +1326,8 @@ export {
   borrowedFor,
   loanFor,
   copyRefsStep,
+  standing,
+  recovered,
   tellBases,
   tellForks,
   tellForksStep,

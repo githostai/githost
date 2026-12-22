@@ -824,6 +824,39 @@ function selectLastTip(sql: SqlStorage, ref: string): string | null {
   );
 }
 
+/** How many of a branch's latest moves selectTipBefore looks through for one by its time. */
+const TIP_BEFORE_MOVES = 50;
+
+/**
+ * What `ref` pointed at before the move that first put `oid` there or, with none, before its last move at
+ * or before `at`, among its latest TIP_BEFORE_MOVES; undefined when neither is found. The first: a branch
+ * set back to `oid` later moved from a tip that already had it, and branches made from `oid`, any
+ * number of them, come after it in ref_log_new.
+ */
+function selectTipBefore(
+  sql: SqlStorage,
+  ref: string,
+  oid: string | null,
+  at: number,
+): string | undefined {
+  const set = sql
+    .exec<{ old: string }>(
+      "SELECT old FROM ref_log INDEXED BY ref_log_new WHERE new = ? AND ref = ? ORDER BY seq LIMIT 1",
+      oid,
+      ref,
+    )
+    .toArray()[0];
+  if (set !== undefined) return set.old;
+  return sql
+    .exec<{ old: string }>(
+      "SELECT old FROM (SELECT old, at, seq FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT ?) WHERE at <= ? ORDER BY seq DESC LIMIT 1",
+      ref,
+      TIP_BEFORE_MOVES,
+      at,
+    )
+    .toArray()[0]?.old;
+}
+
 /** One row of the acceptance log: who by name, as recorded, and the update. */
 type AcceptanceLogRow = {
   readonly seq: number;
@@ -1532,6 +1565,7 @@ export {
   selectLastReplaced,
   isTip,
   selectLastTip,
+  selectTipBefore,
   selectRefLog as selectLog,
   selectAcceptanceLog,
   lastLogSeq,

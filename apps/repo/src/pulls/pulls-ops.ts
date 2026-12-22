@@ -34,6 +34,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as Pulls from "./pulls.ts";
 import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
+import * as PullsCommits from "./pulls-commits.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
@@ -1251,6 +1252,7 @@ function recordMerged(
     merged.at,
   );
   refreshWaiting(access, number);
+  PullsCommits.want(access.context.sql);
 }
 
 // ---- reviewers ----

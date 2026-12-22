@@ -198,7 +198,10 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   );
   assert.match(
     whenRead(
-      { ...a, trouble: { kind: "fault", cause: "budget", ...at } },
+      {
+        ...a,
+        trouble: { kind: "fault", cause: "budget", asleep: true, ...at },
+      },
       "mara",
     ),
     /once it's funded/,
@@ -240,7 +243,13 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     whenRead(
       {
         ...a,
-        trouble: { kind: "fault", cause: "limit", since: null, until: 9 },
+        trouble: {
+          kind: "fault",
+          cause: "limit",
+          since: null,
+          until: 9,
+          asleep: true,
+        },
       },
       "mara",
     ),
@@ -426,4 +435,46 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
     waitsOnYou({ ...goal("says_done", true), retired: true }, 7),
     null,
   );
+});
+
+void test("a refused key says what brings the agent back, and claims neither where that isn't known (githost#470)", () => {
+  assert.equal(
+    causeWords("key-refused", undefined, true),
+    "Claude refused its key or sign-in: save a new one, and it goes on by itself",
+  );
+  assert.equal(
+    causeWords("key-refused", undefined, false),
+    "Claude refused its key: save a new one, then start it again",
+  );
+  assert.equal(
+    causeWords("key-refused"),
+    "Claude refused its key or sign-in: save a new one",
+  );
+  assert.equal(
+    causeOfMany("key-refused", true),
+    "Claude refused their key or sign-in: save a new one, and they go on by themselves",
+  );
+  assert.equal(
+    causeOfMany("key-refused", false),
+    "Claude refused their key: save a new one, then start them again",
+  );
+});
+
+void test("a question open in its session waits for whoever may answer it, and a message is read after that (githost#760)", () => {
+  const asks = {
+    id: 1,
+    since: 5,
+    on: "session",
+    repoId: null,
+    thing: "question",
+    machine: null,
+  };
+  const open: Spoke = { ...of, asks };
+  assert.equal(asksYou(open, 1), true);
+  assert.equal(asksYou(open, 2), false);
+  // Never words for a start held on a machine, nor one it asked in a message.
+  assert.equal(heldAsk(asks, 1), null);
+  assert.match(whenRead(open, "ada"), /reads this after that/);
+  // One it fell asleep on is over: a message brings it back.
+  assert.match(whenRead({ ...open, asleep: true }, "ada"), /brings it back/);
 });

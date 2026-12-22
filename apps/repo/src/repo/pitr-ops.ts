@@ -6,8 +6,11 @@ import type { PitrBarrier } from "@githost/lib/pitr";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as EventsSql from "../events/events-sql.ts";
+import * as ForksOps from "../forks/forks-ops.ts";
 import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
+import * as ProjectItemsOps from "../project-items/project-items-ops.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import type * as Forks from "../forks/forks.ts";
 import type * as Pitr from "./pitr.ts";
 import type * as Repo from "./repo.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
@@ -52,6 +55,8 @@ function standing(sql: SqlStorage): Pitr.Was | null {
           epoch: repo.epoch,
           version: Number(repo.version),
           counters: CountersSql.select(sql),
+          forks: ForksOps.standing(sql),
+          projects: ProjectItemsOps.standing(sql),
         };
   } catch (error) {
     console.error("pitr: can't say what it is now: " + errorText(error));
@@ -100,7 +105,8 @@ type Acting = (now: number, change: () => void) => void;
  * The repository's storage went back to a moment before, and everyone it told since hasn't. Its streams
  * start over under a higher epoch, so what it says now replaces what they held, and its version passes
  * every one it had, so its wiki and whoever kept an answer follow it. No number it gave out is given again
- * (pitr-numbers.ts). `after`: the epoch left behind; once past it, this changes nothing. At most one call.
+ * (pitr-numbers.ts). Its forks, the repositories with pull requests from it and the Projects its issues
+ * are in hear how it stands now. `after`: the epoch left behind; once past it, this changes nothing. At most one call.
  */
 async function startOver(
   context: Repo.Context,
@@ -144,6 +150,8 @@ async function startOver(
       now,
     );
     ReplicationOps.startOver(context, now);
+    ForksOps.recovered(context, ended.was?.forks ?? null, epoch, now);
+    ProjectItemsOps.recovered(context, ended.was?.projects ?? null, now);
   });
   return { keptNarrower };
 }
@@ -189,6 +197,9 @@ async function foundRecovered(
   });
 }
 
+/** The most of anything `was` lists: what ForksOps.standing and ProjectItemsOps.standing carry. */
+const MAX_LISTED = 100;
+
 const isCounters = (v: unknown): v is CountersSql.Counters =>
   typeof v === "object" &&
   v !== null &&
@@ -196,37 +207,72 @@ const isCounters = (v: unknown): v is CountersSql.Counters =>
     (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0,
   );
 
+const field = (v: unknown, name: string): unknown =>
+  typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
+
+const count = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+const isVisibility = (v: unknown): v is Repo.Visibility =>
+  v === "public" || v === "private" || v === "internal";
+
+const listed = <T>(v: unknown, is: (each: unknown) => each is T): v is T[] =>
+  Array.isArray(v) && v.length <= MAX_LISTED && v.every(is);
+
+const isFork = (v: unknown): v is Forks.Known["forks"][number] =>
+  count(field(v, "repoId")) &&
+  count(field(v, "ownerId")) &&
+  typeof field(v, "name") === "string" &&
+  isVisibility(field(v, "visibility")) &&
+  count(field(v, "createdAt")) &&
+  (field(v, "madeBy") === null || count(field(v, "madeBy"))) &&
+  typeof field(v, "gone") === "boolean";
+
+const isHead = (v: unknown): v is Forks.Known["heads"][number] =>
+  typeof field(v, "ref") === "string" &&
+  count(field(v, "base")) &&
+  (field(v, "tip") === null || typeof field(v, "tip") === "string");
+
+const isForks = (v: unknown): v is Forks.Known =>
+  (field(v, "network") === null || count(field(v, "network"))) &&
+  listed(field(v, "forks"), isFork) &&
+  listed(field(v, "heads"), isHead) &&
+  typeof field(v, "cut") === "boolean";
+
+const isProjects = (v: unknown): v is Pitr.ProjectsStanding =>
+  listed(field(v, "projects"), count) &&
+  listed(field(v, "autoAdds"), count) &&
+  typeof field(v, "cut") === "boolean";
+
 /** The body of `POST /pitr/ended`. 400 for anything else. */
 function parseEnded(body: unknown): Pitr.Ended {
-  const field = (v: unknown, name: string): unknown =>
-    typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
-  const count = (v: unknown): v is number =>
-    typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
   const [at, ownerId, name] = ["at", "ownerId", "name"].map((n) =>
     field(body, n),
   );
   const was = field(body, "was");
-  const [visibility, epoch, version, counters] = [
+  const [visibility, epoch, version, counters, forks, projects] = [
     "visibility",
     "epoch",
     "version",
     "counters",
+    "forks",
+    "projects",
   ].map((n) => field(was, n));
   if (count(at) && at > 0 && count(ownerId) && typeof name === "string") {
     if (was === null) return { at, ownerId, name, was };
     if (
-      (visibility === "public" ||
-        visibility === "private" ||
-        visibility === "internal") &&
+      isVisibility(visibility) &&
       count(epoch) &&
       count(version) &&
-      isCounters(counters)
+      isCounters(counters) &&
+      isForks(forks) &&
+      isProjects(projects)
     )
       return {
         at,
         ownerId,
         name,
-        was: { visibility, epoch, version, counters },
+        was: { visibility, epoch, version, counters, forks, projects },
       };
   }
   throw new HttpError({

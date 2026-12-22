@@ -285,8 +285,9 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
 1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Browsers
    it signed in, tokens it made and apps connected with any of those end with it.
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
-   methods**, since a full-access token can link one. If you unlinked one, choose **Sign out everywhere** there too,
-   since the browsers it signed in stay signed in.
+   methods**, since a full-access token can link one. Unlinking it signs out the browsers signed in with it, within a few
+   minutes. It leaves what those browsers made, a token for example, so if you unlinked one, choose **Sign out
+   everywhere** there too.
 3. **Connected apps.** End any you didn't approve under **Settings › Connections**. The ones the token
    connected have ended with it, unless they were connected before githost kept which token connected an
    app, and those keep working. An app can make agents too, and

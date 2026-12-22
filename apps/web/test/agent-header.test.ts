@@ -124,6 +124,7 @@ const endedSession: AgentSession = {
   ran: null,
   remoteControlUrl: null,
   remoteControlLink: null,
+  asking: null,
 };
 
 /** That agent as ada sees it. */
@@ -291,6 +292,19 @@ void test("a start queued on its person's own computer that's off waits for them
   assert.match(
     full.words.line,
     /^Waiting for room on laptop: 2 of 2 are running/,
+  );
+  assert.equal(full.elsewhere, undefined);
+  // Its conversation there, which is why it waits: githost is offered in its place.
+  const back = heldOf(
+    { ...queued, resumes: "s0" },
+    queued,
+    [{ ...laptop, online: true, sessions: [{}, {}] }],
+    "ada",
+  );
+  assert.equal(back?.elsewhere, "githost");
+  assert.equal(
+    back.words.line,
+    "Waiting for room on laptop, where its conversation is: 2 of 2 are running. It starts by itself when one finishes.",
   );
   // On, with room, but no agent can start there: its person's to put right.
   const cannot = heldOf(

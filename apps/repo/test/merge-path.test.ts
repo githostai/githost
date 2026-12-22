@@ -849,6 +849,12 @@ describe("MergePath", () => {
         return {
           done,
           feature: RefsSql.select(sql, "refs/heads/feature")?.oid ?? null,
+          left: sql
+            .exec<{ name: string }>(
+              "SELECT name FROM refs WHERE name LIKE 'refs/heads/%' ORDER BY name",
+            )
+            .toArray()
+            .map((r) => r.name),
           log: sql
             .exec<{ old: string; new: string; reason: string; login: string }>(
               "SELECT l.old, l.new, l.reason, a.login FROM ref_log l JOIN acts a ON a.id = l.act WHERE l.ref = 'refs/heads/feature'",
@@ -895,6 +901,17 @@ describe("MergePath", () => {
       );
     });
     expect(based.feature).toBeNull();
+    // The branch githost made for a program's start goes without the setting (program#493).
+    const starts = "githost/start-" + "0123456789abcdef".repeat(2);
+    const started = await run(false, (access) => {
+      access.context.sql.exec(
+        "UPDATE refs SET name = ? WHERE name = 'refs/heads/feature'",
+        "refs/heads/" + starts,
+      );
+      access.context.sql.exec("UPDATE pulls SET head_ref = ?", starts);
+    });
+    expect(started.done).toMatchObject({ ok: true, merged: true });
+    expect(started.left).toEqual(["refs/heads/main"]);
     const protectedHead = await run(true, (access) => {
       Rules.put(
         access.context.sql,
