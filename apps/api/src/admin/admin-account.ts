@@ -176,18 +176,21 @@ async function putAdminPlan(call: AdminCall, login: string): Promise<Response> {
   return json({ account: login, plan: set.plan });
 }
 
-/** The cap fields PATCH .../rate_limit takes. */
+/** The cap fields PATCH .../rate_limit takes, by the API's names (docs/api/rate-limits.md), and auth's. */
 const CAP_NAMES = {
-  core: true,
-  graphql: true,
-  pages: true,
-  writes_per_minute: true,
-  writes_per_hour: true,
-} as const;
+  core: "core",
+  graphql: "graphql",
+  pages: "web",
+  writes_per_minute: "writesPerMinute",
+  writes_per_hour: "writesPerHour",
+} as const satisfies Record<string, keyof Caps>;
+
+const isCapName = (name: string): name is keyof typeof CAP_NAMES =>
+  Object.hasOwn(CAP_NAMES, name);
 
 /** A cap: a positive whole number, or null for the default. */
 function capOf(v: unknown, name: string): number | null {
-  if (v === undefined || v === null) return null;
+  if (v === null) return null;
   if (typeof v === "number" && Number.isSafeInteger(v) && v > 0) return v;
   return invalid(`rate_limit.${name} must be a positive whole number`);
 }
@@ -202,24 +205,20 @@ async function patchRateLimit(
   if (!("rate_limit" in b))
     return invalid("rate_limit is required: an object or null");
   const raw = b.rate_limit;
-  let caps: Caps | null = null;
+  let caps: Partial<Caps> | null = null;
   if (raw !== null) {
     if (!isRecord(raw)) return invalid("rate_limit must be an object or null");
-    // The API's names (docs/api/rate-limits.md). Any other field is refused, so a cap misspelled is
-    // never silently the default.
-    for (const name of Object.keys(raw))
-      if (!Object.hasOwn(CAP_NAMES, name))
+    // One left out stays as it is, so raising one never undoes another. Any other field is refused, so a
+    // cap misspelled never seems to be set.
+    const named: { -readonly [K in keyof Caps]?: Caps[K] } = {};
+    for (const [name, value] of Object.entries(raw)) {
+      if (!isCapName(name))
         return invalid(
           `rate_limit has no field ${name}; use core, graphql, pages, writes_per_minute, writes_per_hour`,
         );
-    const cap = (name: string): number | null => capOf(raw[name], name);
-    caps = {
-      core: cap("core"),
-      graphql: cap("graphql"),
-      web: cap("pages"),
-      writesPerMinute: cap("writes_per_minute"),
-      writesPerHour: cap("writes_per_hour"),
-    };
+      named[CAP_NAMES[name]] = capOf(value, name);
+    }
+    caps = named;
   }
   const accountId = await idOf(call, login);
   const view = await setRateCaps(
