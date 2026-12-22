@@ -22581,6 +22581,13 @@ describe("the record of who was given access", () => {
     expect(await name(A.orgAgent, Date.now() + 1000)).toBe("octo-two");
     const entries = await log(t());
     // A page of the log says who it can name, and who was deleted: never neither (githost#435).
+    // The directory still has it here, as a copy of it may for a moment: its name stays gone all the same.
+    await env.directory
+      .prepare(
+        "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'octo-bot', 'octo-bot')",
+      )
+      .bind(A.orgAgent, A.person)
+      .run();
     const listed = async (): Promise<readonly Audit.Listed[]> => {
       const page = (await ok(t(), "GET", "/audit", as("person"))) as Audit.Page;
       return page.entries.filter(
