@@ -131,6 +131,74 @@ async function placesOf(
   );
 }
 
+/**
+ * `pending`, a reader's own drafts on pull `number`, with each line draft written on an earlier commit placed
+ * at `head`, the commit their page draws: one question to the engine however many there are, and none when
+ * they're all on it. Nothing is stored. Where the engine can't say, or the head has moved on, they stay
+ * unplaced, which hides a line that may still be right and never shows a wrong one.
+ */
+async function placeDrafts(
+  context: Repo.Context,
+  number: number,
+  head: Repo.Oid,
+  pending: Pulls.PendingReviewVal,
+): Promise<Pulls.PendingReviewVal> {
+  const { sql } = context;
+  const pull = PullsSql.selectRow(sql, number);
+  if (pull?.headOid !== head) return pending;
+  const bases = new Map<Repo.Oid, Repo.Oid | null>();
+  const baseAt = (commit: Repo.Oid): Repo.Oid | null => {
+    const known = bases.get(commit);
+    if (known !== undefined) return known;
+    const base = PullsSql.selectBaseAt(sql, number, commit);
+    bases.set(commit, base);
+    return base;
+  };
+  const moved = pending.comments.flatMap((c): PullsSql.LineOrigin[] => {
+    if (c.line === null || c.at !== null || c.inReplyTo !== undefined)
+      return [];
+    const old = c.side === "LEFT" || c.startSide === "LEFT";
+    return [
+      {
+        commentId: c.commentId,
+        path: c.path,
+        side: c.side ?? "RIGHT",
+        startSide: c.startSide ?? null,
+        line: c.line,
+        startLine: c.startLine ?? null,
+        commitOid: c.commitOid,
+        baseOid: old ? baseAt(c.commitOid) : null,
+        appliedOid: null,
+        body: null,
+        // It has only ever been where it was written.
+        lastLine: null,
+        lastStartLine: null,
+        lastCommitOid: c.commitOid,
+        lastBaseOid: null,
+      },
+    ];
+  });
+  let places: ReadonlyMap<number, Place>;
+  try {
+    places = await placesOf(context, number, pull.baseOid, head, moved);
+  } catch (error) {
+    console.error(
+      "pulls: where a reader's drafts on " +
+        String(number) +
+        " are couldn't be read:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return pending;
+  }
+  return {
+    ...pending,
+    comments: pending.comments.map((c) => ({
+      ...c,
+      at: c.at ?? places.get(c.commentId) ?? null,
+    })),
+  };
+}
+
 /** Pull `number`'s head or base moved, in this transaction: its line comments are placed soon. */
 function wantLines(sql: Repo.Context["sql"], number: number): void {
   if (!PullsSql.hasLineComments(sql, number)) return;
@@ -209,6 +277,7 @@ export {
   LINES_PAGE as PAGE,
   LINES_TRIES as TRIES,
   linesStep as step,
+  placeDrafts,
   placesOf as places,
   wantLines as want,
 };

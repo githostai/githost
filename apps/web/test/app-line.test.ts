@@ -13,6 +13,7 @@ void test("an app it has running is told by its port", () => {
   assert.deepEqual(appLine(held(true, vite), "s2", opens), {
     line: "It has an app running on port 5173.",
     act: "See it",
+    ask: null,
   });
   assert.equal(
     appLine(held(true, vite, { port: 8000, program: null }), "s2", opens)?.line,
@@ -24,6 +25,7 @@ void test("one that stopped as it went to sleep says so, where it can be started
   assert.deepEqual(appLine(held(false, vite), "s2", opens), {
     line: "Its app stopped when it went to sleep.",
     act: "Start it again",
+    ask: "Please start your app on port 5173 (node vite) again. It stopped when you went to sleep.",
   });
   assert.equal(
     appLine(held(false, vite), "s2", { computer: "studio", opens: false }),
@@ -37,6 +39,7 @@ void test("on a person's own computer, its address there", () => {
     {
       line: "It has an app running on studio. In a browser there, open localhost:5173.",
       act: null,
+      ask: null,
     },
   );
 });

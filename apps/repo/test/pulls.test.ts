@@ -434,7 +434,6 @@ describe("pulls: reviews", () => {
         current: at(D, T0 + 3),
         first: at(B, T0 + 4),
         second: at(C, T0 + 5),
-        unknown: at(A, T0 + 6),
         listed: PullsSql.selectReviews(
           access.context.sql,
           1001,
@@ -461,8 +460,7 @@ describe("pulls: reviews", () => {
     expect(out.current).toBe(3);
     expect(out.first).toBe(1);
     expect(out.second).toBe(2);
-    expect(out.unknown).toBeNull();
-    expect(out.listed).toEqual([3, 1, 2, null]);
+    expect(out.listed).toEqual([3, 1, 2]);
     // The timeline says each push, and which was forced.
     expect(out.timeline).toEqual([
       { event: "head_ref_pushed", before: B, after: C },

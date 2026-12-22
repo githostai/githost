@@ -10392,18 +10392,26 @@ impl Runner {
     /// with the same folders) is taken back when it can be resumed here: its folder exists and its
     /// conversation is still on disk. Otherwise the next report says it ended, and why: nothing
     /// here could resume it (githost ends a session only when told).
-    pub fn adopt(&self) {
-        let known = match self.api.view() {
+    ///
+    /// Answers how long githost took to say them, and Claude Code to list what it has, in milliseconds: on a new
+    /// machine, the first run of Claude Code there (githost#856).
+    pub fn adopt(&self) -> (u64, u64) {
+        let from = Instant::now();
+        let view = self.api.view();
+        let asked = from.elapsed().as_millis() as u64;
+        let known = match view {
             Ok(k) => k,
             Err(e) => {
                 record(
                     &self.home,
                     json!({ "warning": format!("reading githost's sessions: {e}") }),
                 );
-                return;
+                return (asked, 0);
             }
         };
+        let from = Instant::now();
         let rows = self.claude.list(&self.base_env()).unwrap_or_default();
+        let listed = from.elapsed().as_millis() as u64;
         for k in known {
             if (k.state != "running" && k.state != "asleep")
                 || self
@@ -10504,6 +10512,7 @@ impl Runner {
                 st.sessions.insert(k.session.clone(), s);
             });
         }
+        (asked, listed)
     }
 
     /// At start, the sessions githostd had running whose process is gone: the machine stopped under
@@ -10737,6 +10746,7 @@ impl Runner {
     }
 
     pub fn run(self: &Arc<Self>) -> Res<()> {
+        let from = Instant::now();
         let reach = Reach::of(std::env::var("GITHOSTD_CHANNEL").ok().as_deref())?;
         std::fs::create_dir_all(self.root()).map_err(|e| e.to_string())?;
         self.bind_helper()?;
@@ -10761,12 +10771,15 @@ impl Runner {
                 r.open_codespace();
             });
         }
-        self.adopt();
+        let (asked, listed) = self.adopt();
         self.note_cut_off();
         self.note_stood();
         record(
             &self.home,
-            json!({ "started": self.cfg.host(), "capacity": self.cfg.capacity, "sessions": self.sessions().len() }),
+            json!({
+                "started": self.cfg.host(), "capacity": self.cfg.capacity, "sessions": self.sessions().len(),
+                "ms": from.elapsed().as_millis() as u64, "asked_ms": asked, "listed_ms": listed,
+            }),
         );
         let root = self.root().real().unwrap_or_else(|_| self.root());
         if !crate::trust::trusted(&crate::trust::state_file(), &root) {

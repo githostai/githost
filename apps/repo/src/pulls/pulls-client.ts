@@ -219,14 +219,20 @@ async function submitReview(
   ).json<Sends.Answered<Pulls.ReviewVal>>();
 }
 
-/** `GET /pulls/:n/reviews/pending`: the caller's own. */
+/** `GET /pulls/:n/reviews/pending`: the caller's own; with `placedAt`, the head their page draws, each draft where its lines are there. */
 async function pendingReview(
   access: CollabAccess,
   repoId: number,
   number: number,
+  placedAt: string | null = null,
 ): Promise<Pulls.PendingReviewVal> {
   return (
-    await callRepo(access, repoId, "GET", pullPath(number) + "/reviews/pending")
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      pullPath(number) + "/reviews/pending" + query({ placed_at: placedAt }),
+    )
   ).json<Pulls.PendingReviewVal>();
 }
 

@@ -27,7 +27,7 @@ interface Props {
   reach: string;
 }
 const { view, reach } = Astro.props;
-const { ask, over, key: saved, here, list, agent, typed, until, problems, elsewhere, looksElsewhere, directed, declining } = view;
+const { ask, over, key: saved, here, list, agent, typed, until, problems, elsewhere, looksElsewhere, directed, working, declining } = view;
 const focus = firstProblem(problems);
 const hostList = (hosts: readonly string[]) => hosts.join(", ");
 const off = saved === null ? [] : beyond(ask.place.hosts, saved.hosts);
@@ -37,7 +37,7 @@ const afterAllText = saved !== null ? "Open the key" : "Save a key after all";
 const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
 ---
 <p class="key-meta key-up"><a href={list}>Keys</a></p>
-<PageHeader title={`${ask.agent === undefined ? agent : `The agent ${agent}`} ${over === null ? "asks" : "asked"} for ${ask.name}`}>
+<PageHeader title={`${ask.agent === undefined ? agent : `The agent ${agent}`} ${over === null ? "asks" : "asked"} for ${ask.name}`} whole={ask.agent}>
   <Fragment slot="description">Asked <Time at={ask.askedAt} />{ask.agent !== undefined && <> by <a href={accountPath(ask.agent, "Bot")}>{ask.agent}</a></>}{ask.in?.kind === "repository" && <>, working in <a href={repoPath(ask.in.name)}>{ask.in.name}</a></>}{ask.in?.kind === "hidden" && ", working in a repository you can't open"}.{over === null ? ` Nothing is sent until you answer. ${agent} hears either way, and carries on.` : <>{" "}{over.by === undefined && !over.byViewer ? "Over" : "Answered"} <Time at={over.at} />.</>}</Fragment>
 </PageHeader>
 <div class="stack-lg">
@@ -55,6 +55,12 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
     <section class="set-sec" aria-labelledby="why-h">
       <h2 id="why-h">Why {agent} asks</h2>
       <blockquote class="ask-why">{ask.why}</blockquote>
+    </section>
+  )}
+  {working !== null && (
+    <section class="set-sec" aria-labelledby="on-h">
+      <h2 id="on-h">What {agent} is working on</h2>
+      <p class="ask-on">{working.issue === null ? working.text : <><a href={working.issue.href}>{working.text}</a> <span class="muted">{working.issue.name}</span></>}</p>
     </section>
   )}
   {over === null && declining && (
@@ -103,6 +109,7 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
 
 <style>
   .ask-why { margin: 0; padding: var(--pad-row); border-left: 3px solid var(--border-default); color: var(--fg-default); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ask-on { margin: 0; overflow-wrap: anywhere; }
   .ask-h { margin: 0; font-size: var(--text-md); }
   .ask-off { font-weight: var(--fw-medium); }
   .ask-sure { display: grid; gap: var(--space-inline); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }

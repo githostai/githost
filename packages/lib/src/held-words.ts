@@ -1,6 +1,7 @@
 // Why an agent's start waits, or can't go where it was sent, in the words every page and every chat says it with. Each
 // speaks to the person whose agent it is; a chat's tool adds what Claude should do about it.
 
+import { type CodespaceShut, isCodespaceShut } from "./codespace-shut.ts";
 import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
 
 /** Why a start waits for a computer: it's offline, runs as many as it may, or no agent can start there now. */
@@ -42,6 +43,8 @@ export type Held =
       readonly stopped?: boolean | undefined;
       /** It's asleep, and a limit for the month on its person's cloud machines keeps it so: said before the rest. */
       readonly limited?: boolean | undefined;
+      /** It's shut to them, and why: said before anything they'd do there. */
+      readonly shut?: CodespaceShut | undefined;
     };
 
 /** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
@@ -120,6 +123,16 @@ export function heldWords(h: Held): HeldWords {
           head: `Waiting for room on ${n}`,
           line: `Waiting for room on ${n}${h.back === true ? ", where its conversation is" : ""}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when another agent there finishes or goes to sleep.`,
         };
+  if (h.shut === "access-ended")
+    return {
+      head: `Waiting for ${n}`,
+      line: `Waiting for ${n}, which can't open: your access to its repository ended. It starts by itself if you're given access again before ${n} is deleted.`,
+    };
+  if (h.shut === "locked")
+    return {
+      head: `Waiting for you to put ${n} back`,
+      line: `Waiting for you to put ${n} back as it was. ${n} has been shut since you were signed out everywhere, or since the token that made it was revoked.`,
+    };
   if (h.limited === true)
     return {
       head: `Waiting for ${n}`,
@@ -161,10 +174,19 @@ export function heldWords(h: Held): HeldWords {
 
 /**
  * Whether what holds a start is nobody's to do anything about: room, which comes as another agent finishes, or a
- * codespace's setup, which ends by itself. No list says "waiting for you" of one.
+ * codespace's setup, which ends by itself, or its person's access to its repository, which is its owners' to give. No
+ * list says "waiting for you" of one.
  */
 export const asksNobody = (reason: string | null): boolean =>
+  saysToAll(reason) || reason === "access-ended";
+
+/** Whether anybody who hears that a start is held is told this reason too: it says nothing of its person. */
+export const saysToAll = (reason: string | null): boolean =>
   reason === "full" || reason === "setup";
+
+/** What of a codespace's own page a held start is moved from: its terminal, or, while it's shut, what the page itself says. */
+export const heldView = (reason: string | null): string =>
+  isCodespaceShut(reason) ? "" : "?view=terminal";
 
 /**
  * A start held on the agent's person: their codespace not ready for it, or their computer off or unable to start it. To that person
@@ -182,6 +204,7 @@ export function heldOnWords(h: {
     | "offline"
     | "stopped"
     | "full"
+    | CodespaceShut
     | CannotStart;
   readonly name: string | null;
   readonly person: string | null;
@@ -221,6 +244,7 @@ export function heldOnWords(h: {
         full: h.reason === "full",
         stopped: h.reason === "stopped",
         limited: h.reason === "limit",
+        shut: isCodespaceShut(h.reason) ? h.reason : undefined,
       });
 }
 
