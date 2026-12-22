@@ -18,7 +18,7 @@ import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
-import { cutTo, MAX_DETAIL, type Place } from "./ending.ts";
+import { cutTo, isPlace, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -86,6 +86,8 @@ interface SessionRestOn {
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
   readonly asks?: true | undefined;
+  /** When whom it asked wrote back since (session-ops takeAnswers): it waits for them no more. */
+  readonly answeredAt?: number | undefined;
 }
 
 /**
@@ -294,7 +296,7 @@ interface SessionView {
   readonly overflowed: SessionOverflow | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
-  /** Where it runs: githost's own container or a person's computer; null where it isn't known. */
+  /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
 }
 
@@ -408,6 +410,11 @@ interface SessionStartBody {
   readonly fresh: boolean;
   /** Resume the last stopped session's conversation, if it can. */
   readonly resume: boolean;
+  /**
+   * False: asleep on a computer that went offline or that its person stopped, it doesn't wait for it, and starts now
+   * wherever else it may (githost#237). Left out, it waits first, unless `runner` names somewhere.
+   */
+  readonly wait?: boolean | undefined;
   /**
    * In githost's own container: its size from this start on (lib's agent-size.ts). Left out, it keeps
    * the size it has, the smallest for a new one. Refused for a start on a computer.
@@ -752,6 +759,8 @@ interface SessionWakeCheckBody {
   readonly count?: number | undefined;
   /** The newest its owner, or someone in its chain, addressed to it: what starts it again once canceled. */
   readonly asked?: Inbound.WakeAsked | undefined;
+  /** What each of those who wrote to it wrote last, of what waits: whom it asked may be among them. */
+  readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
   /** When the newest of what waits happened; absent: judged as new. */
   readonly newest?: number | undefined;
   readonly at: number;
@@ -813,6 +822,8 @@ interface SessionHeardBody {
   readonly at: number;
   /** Nothing has listened for a while, as of `at`; absent: something took its deliveries then. */
   readonly gone?: true | undefined;
+  /** It was woken for what waits as often as its Inbox tries, and nothing had listened by `at`. */
+  readonly gaveUp?: true | undefined;
 }
 
 /**
@@ -1080,6 +1091,14 @@ interface SessionChanges {
 type ChangesTaken =
   | { readonly at: number }
   | { readonly refused: TranscriptRefusal };
+
+/**
+ * PUT /transcripts/:session/pictures/:sha256's answer. `not-a-picture`: its first bytes are none of the
+ * kinds githost shows. A refusal is for good, and the conversation goes without it.
+ */
+type PictureTaken =
+  | { readonly kept: true }
+  | { readonly refused: TranscriptRefusal | "not-a-picture" };
 
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
@@ -1465,8 +1484,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
           }
         : null,
     metered: row.metered === 1,
-    place:
-      row.place === "codespace" || row.place === "computer" ? row.place : null,
+    place: isPlace(row.place) ? row.place : null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
   };
 }
@@ -1854,6 +1872,7 @@ export type {
   TranscriptRefusal,
   TranscriptCheck,
   TranscriptAppended,
+  PictureTaken,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,

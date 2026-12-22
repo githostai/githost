@@ -807,7 +807,13 @@ export class AccountDomain {
       );
     }
     if (request.method === "GET" && path === "/web-sessions")
-      return json(JSON.stringify(BROWSERS));
+      return json(
+        JSON.stringify(
+          new URL(request.url).searchParams.has("by")
+            ? { ...BROWSERS, opened: OPENED_BY }
+            : BROWSERS,
+        ),
+      );
     if (request.method === "DELETE" && path.startsWith("/web-sessions/"))
       return path.endsWith("/laptop")
         ? new Response(null, { status: 204 })
@@ -868,7 +874,26 @@ const BROWSERS = {
       openedBy: null,
     },
   ],
-  opened: [
+  opened: {
+    by: null,
+    tokens: [
+      {
+        id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c",
+        name: "deploy <script>",
+        browsers: 200,
+        more: true,
+        lastUsedAt: 1_781_000_000_000,
+        current: false,
+      },
+    ],
+    next: null,
+  },
+};
+
+/** One of ada's tokens, and a browser it opened. */
+const OPENED_BY = {
+  by: { id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c", name: "deploy <script>" },
+  browsers: [
     {
       id: "script",
       current: false,
@@ -879,7 +904,10 @@ const BROWSERS = {
       expiresAt: 1_900_000_000_000,
       provider: null,
       link: false,
-      openedBy: { id: "t1", name: "deploy <script>" },
+      openedBy: {
+        id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c",
+        name: "deploy <script>",
+      },
     },
   ],
   next: null,
@@ -1960,7 +1988,7 @@ async function sessionRoutes(
     record(await request.clone().json()).runner !== "r1"
   )
     return new Response(
-      JSON.stringify({ id: "s9", state: "starting", place: "codespace" }),
+      JSON.stringify({ id: "s9", state: "starting", place: "githost" }),
       { status: 202, headers: { "content-type": "application/json" } },
     );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);

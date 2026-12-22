@@ -11,7 +11,9 @@
 //
 // A test can also read files rather than import them, as one that holds an image's COPY lines to what its entry
 // points import does. A test file that names a path in the repository, as a string,
-// bears on that file and on everything it imports, wherever the test is in the import graph.
+// bears on that file and on everything it imports, wherever the test is in the import graph. One that names a
+// folder beside itself, as `new URL("../src/", import.meta.url)`, reads what's in it, and bears on all of that:
+// a check of every stylesheet or every page is near to none of them by imports.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
@@ -201,6 +203,26 @@ export function named(file: string, tests: readonly string[]): string[] {
 const NAMED_PATH =
   /["'`]((?:apps|packages|config|scripts|tests|brand|plugins|crates)\/[\w./@[\]-]+\.[a-zA-Z]+)["'`]/g;
 
+/** A folder beside a test, which it reads: the URL ends in a slash. */
+const NAMED_FOLDER =
+  /new URL\(\s*["'](\.[^"']*\/)["']\s*,\s*import\.meta\.url/g;
+
+/** The tests that read a folder any of `files` is in. */
+function readingFolders(
+  root: string,
+  tests: readonly string[],
+  files: readonly string[],
+): string[] {
+  return tests.filter((test) =>
+    [...readFileSync(join(root, test), "utf8").matchAll(NAMED_FOLDER)].some(
+      ([, folder = ""]) => {
+        const at = join(dirname(test), folder);
+        return files.some((f) => f.startsWith(at));
+      },
+    ),
+  );
+}
+
 /**
  * Each test file that names paths in the repository, with those files and all that they import. Only tests that
  * name a file run for it this way, so a test that names a shared entry runs for everything under that entry.
@@ -254,6 +276,7 @@ export function bearing(
   }
   for (const [test, reach] of readersOf(root, tests, by))
     if (files.some((f) => reach.has(f))) run.add(test);
+  for (const test of readingFolders(root, tests, files)) run.add(test);
   return { run: [...run].sort(), shared };
 }
 

@@ -2623,11 +2623,13 @@ export function leftText(name: string, where?: string): string {
 export function heldWhere(held: unknown, now: number): string | undefined {
   if (!isObj(held)) return undefined;
   const where =
-    held.place === "codespace"
-      ? "a session in a codespace"
-      : held.place === "computer"
-        ? "another window on a computer"
-        : "another session";
+    held.place === "githost"
+      ? "a session in githost's own container"
+      : held.place === "codespace"
+        ? "a session in a codespace"
+        : held.place === "computer"
+          ? "another window on a computer"
+          : "another session";
   if (typeof held.state !== "string") return where;
   if (typeof held.since !== "number") return `${where} (${held.state})`;
   const said = ago(held.since, now);
@@ -2745,8 +2747,10 @@ export class Courier {
   private leftUnheard = false;
   /** When the takes began to fail, with none working since. */
   private failingSince: number | undefined;
-  /** Nothing has been taken for DEAF_MS, and it's been said. */
-  private deaf = false;
+  /** The line the person sees, once nothing has been taken for DEAF_MS. */
+  private deaf: string | undefined;
+  /** Why the session couldn't be read, the last time it couldn't. */
+  private unreadFor: unknown;
   /** Said to the model beside its next prompt, once: that messages can't reach it, or do again. */
   private hearing: string | undefined;
   /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
@@ -2787,7 +2791,8 @@ export class Courier {
         return;
       // Nothing is taken until githost has said whose session this is: a failed read could be a
       // person's. Thrown, so the loop backs off as for any failure.
-      if (this.session === undefined) throw new Unread();
+      if (this.session === undefined)
+        throw new Unread(undefined, { cause: this.unreadFor });
       const missed = !this.rechecked && !(await this.recheck());
       const answer = await this.port.take(WAIT_S, this.live);
       this.failures = 0;
@@ -2805,26 +2810,28 @@ export class Courier {
     } catch (err) {
       // githost isn't reachable, or the session hasn't connected it yet: back
       // off, doubling to a minute, and try again.
+      const cutOff = notConnected(err instanceof Unread ? err.cause : err);
       this.failures++;
       this.skip = Math.min(MAX_BACKOFF_TICKS, 2 ** this.failures);
       if (this.failures === 3)
         this.warn(
           "unreachable",
           "githost can't be reached, so messages and goals for this session wait until it can" +
-            (err instanceof Unread || notConnected(err)
+            (err instanceof Unread || cutOff
               ? ""
               : `; tried again at most a minute apart (${String(err)})`),
         );
       this.failingSince ??= this.now();
+      // Said again where the reason changes: only one of them is the person's to put right.
+      const line = cutOff ? CUT_OFF_LINE : DEAF_LINE;
       if (
-        !this.deaf &&
+        this.deaf !== line &&
         this.failures >= 3 &&
         this.now() - this.failingSince >= DEAF_MS
       ) {
-        this.deaf = true;
-        const cutOff = notConnected(err);
+        this.deaf = line;
         this.hearing = cutOff ? CUT_OFF_TEXT : DEAF_TEXT;
-        this.onDeaf?.(cutOff ? CUT_OFF_LINE : DEAF_LINE);
+        this.onDeaf?.(line);
       }
     } finally {
       this.busy = false;
@@ -2834,8 +2841,8 @@ export class Courier {
   /** A take worked: what was said of it not working is taken back, or said to be over. */
   private hears(): void {
     this.failingSince = undefined;
-    if (!this.deaf) return;
-    this.deaf = false;
+    if (this.deaf === undefined) return;
+    this.deaf = undefined;
     this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
     this.onDeaf?.(undefined);
     this.port.log("messages reach this session again");
@@ -2883,7 +2890,7 @@ export class Courier {
       const here = new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH)));
       acked = this.acked.filter((a) => !here.has(a.line));
     } catch (err) {
-      this.rechecked = err instanceof Refused || lacksTool(err);
+      this.rechecked = err instanceof Refused;
       return this.rechecked;
     }
     if (acked.length > 0) {
@@ -2939,10 +2946,9 @@ export class Courier {
         );
       else this.session = s;
     } catch (err) {
-      // Signed in as a person, the connection has none of the plugin's tools.
-      if (/unknown tool/i.test(String(err))) return this.person();
       // Not reachable now: deliveries still go, with the session as last read
       // (each delivery reads it again).
+      this.unreadFor = err;
       if (err instanceof Refused)
         this.warn("session", `can't read the session: ${err.message}`);
     }
@@ -3618,20 +3624,13 @@ const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
 
 /**
- * Whether githost itself said it doesn't have the tool. Claude Code seldom lets it: it refuses a tool
- * the server didn't list before githost hears, as `$.mcp.call: no connected MCP tool "<tool>" on a
- * server named "githost"` (seen with 2.1.354, githost#758). That isn't matched here, as it may also be
- * what it says while githost isn't connected yet. So a call that may be missing has to be harmless
- * however it fails, as `recheck` is.
- */
-export const lacksTool = (err: unknown): boolean =>
-  /unknown tool/i.test(String(err));
-
-/**
  * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude
  * Code hands a plugin both alike, an outage, a rate limit and a cut connection included, with only the
  * text to go by: it leaves out an error's structured content. githost's own no ends in a line of JSON
- * that says what and why (apps/mcp toolResult), or is that this connection has no such tool.
+ * that says what and why (apps/mcp toolResult). Nothing else is read from an error, and never its words:
+ * Claude Code refuses a tool the server didn't list in words of its own, before githost hears, and may
+ * say the same while githost isn't connected yet (githost#287, githost#758). So a call to a tool that may be
+ * missing has to be harmless however it fails, as `recheck` is, and whose session it is comes from `session`.
  */
 export function errorOf(
   tool: string,
@@ -3646,8 +3645,7 @@ export function errorOf(
     } catch {
       no = undefined;
     }
-  if (!isObj(no) || typeof no.error !== "string")
-    return /unknown tool/i.test(text) ? new Refused(said) : new Error(said);
+  if (!isObj(no) || typeof no.error !== "string") return new Error(said);
   const status = typeof no.status === "number" ? no.status : undefined;
   if (status !== undefined && (status === 429 || status >= 500))
     return new Error(said);

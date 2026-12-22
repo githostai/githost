@@ -1095,14 +1095,39 @@ function setJobLog(
 
 /**
  * Job `jobId`, carried over by a re-run from job `from`, shows `from`'s stored log: the same key
- * (log_of, the job that stored it), size and times. A log `from` never stored stays none.
+ * (log_of, the job that stored it), size and times. A log `from` never stored stays none. Where `from`
+ * deployed goes with it.
  */
-function carryJobLog(sql: SqlStorage, jobId: number, from: number): void {
+function carryJob(sql: SqlStorage, jobId: number, from: number): void {
   sql.exec(
-    "UPDATE ci_checks SET (log_bytes, log_at, log_gone_at, log_of) = " +
-      "(SELECT log_bytes, log_at, log_gone_at, coalesce(log_of, check_id) FROM ci_checks WHERE check_id = ?) " +
+    "UPDATE ci_checks SET (log_bytes, log_at, log_gone_at, log_of, environment, environment_url, deployment_id) = " +
+      "(SELECT log_bytes, log_at, log_gone_at, coalesce(log_of, check_id), environment, environment_url, deployment_id FROM ci_checks WHERE check_id = ?) " +
       "WHERE check_id = ? AND kind = 'job'",
     from,
+    jobId,
+  );
+}
+
+/** Job `jobId` deploys to `environment`, which deployment `deploymentId` records, if one does. */
+function setEnvironment(
+  sql: SqlStorage,
+  jobId: number,
+  environment: string,
+  deploymentId: number | null,
+): void {
+  sql.exec(
+    "UPDATE ci_checks SET environment = ?, deployment_id = ? WHERE check_id = ? AND kind = 'job'",
+    environment,
+    deploymentId,
+    jobId,
+  );
+}
+
+/** Where job `jobId` deployed to. */
+function setEnvironmentUrl(sql: SqlStorage, jobId: number, url: string): void {
+  sql.exec(
+    "UPDATE ci_checks SET environment_url = ? WHERE check_id = ? AND kind = 'job'",
+    url,
     jobId,
   );
 }
@@ -1220,12 +1245,14 @@ export {
   selectPeople,
   setApproved,
   setApprovers,
+  setEnvironment,
+  setEnvironmentUrl,
   selectApprovers,
   selectWaiting,
   selectRecent,
   RUN_WINDOW,
   setJobLog,
-  carryJobLog,
+  carryJob,
   MAX_JOBS_PAGE,
   registerWorkflow,
   selectWorkflow,

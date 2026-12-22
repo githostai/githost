@@ -18,8 +18,10 @@ interface Props {
   c: OwnCodespace;
   /** Whether to say why it couldn't start; false where that's said once for several. */
   why?: boolean | undefined;
+  /** Its person just let the agents they stopped there go on: said where it said they wait. */
+  wentOn?: boolean | undefined;
 }
-const { c, why = true } = Astro.props;
+const { c, why = true, wentOn = false } = Astro.props;
 const DAY = 24 * 3_600_000;
 /** Where agents were stopped too, that's what holds them, and letting them work there again is the way on. */
 const waits = heldLine(c.held, c.standingBy ? undefined : "agents here");
@@ -51,6 +53,7 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
   </div>
 )}
 {ended === null && c.locked === null && waits !== undefined && <p class="cs-note">{waits}.</p>}
+{wentOn && <p class="cs-note">The agents you stopped here go on now.</p>}
 {c.locked !== null && <p class="cs-note">It's stopped, because the token that made it{c.locked.token === "" ? "" : <>, <strong>{c.locked.token}</strong>,</>} was revoked <Time at={c.locked.at} />. It stays as it was until you start it from its page.</p>}
 {why === true && c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}

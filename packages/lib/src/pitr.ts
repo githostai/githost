@@ -3,14 +3,15 @@
 // 30 days of every SQLite-backed object's history. Recovery is two calls on the object:
 // - `POST /pitr {at} | {bookmark}` → 200 {bookmark, undo}: the next session starts at that moment
 //   (a time in ms, or a bookmark such as an earlier recovery's `undo`); nothing changes yet. A
-//   moment the storage refuses (local development keeps no history; Cloudflare, nothing past 30
+//   moment asked for while the audit log's last entries are still being sent answers 503; one the
+//   storage refuses (local development keeps no history; Cloudflare, nothing past 30
 //   days) answers 422 with its reason;
 // - `POST /pitr/restart`: the object ends this session, so the next request opens the recovered
 //   one. The call itself always fails, as the session it ran in is gone.
 // Both run before the Domain reads its own state, so an object whose state is what went wrong can
 // still be recovered.
-import type { DurableObjectState } from "@cloudflare/workers-types";
-import { HttpError } from "./http-error.ts";
+import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
+import { HttpError, errorText } from "./http-error.ts";
 
 /** Where to recover to: a time (ms since the epoch) or a bookmark. */
 type PitrTarget = { readonly at: number } | { readonly bookmark: string };
@@ -27,6 +28,13 @@ interface PitrAnswer {
  * before that can't be gone back past: nothing from before it can be recovered to.
  */
 const NAMEABLE_MS = 30 * 86_400_000 - 60_000;
+
+/**
+ * How long a recovery waits for the audit log's copies to reach their Tenant, from when the oldest was
+ * written. Going back takes those still here with it. Past this, sending them is part of what's wrong
+ * with the object, and it can still be recovered.
+ */
+const COPIES_WAIT_MS = 5 * 60_000;
 
 /** The longest bookmark taken (Cloudflare's are well under). */
 const MAX_BOOKMARK = 1_000;
@@ -64,13 +72,37 @@ interface PitrBarrier {
 }
 
 /**
+ * When the oldest entry of the object's audit log still on its way to its Tenant was written
+ * (audit-sql.ts waitingSince); undefined when none is.
+ */
+type WaitingSince = (sql: SqlStorage) => number | undefined;
+
+/** Whether an entry is on its way, and not stuck. No, where the storage can't say. */
+function isSending(ctx: DurableObjectState, waiting: WaitingSince): boolean {
+  try {
+    const since = waiting(ctx.storage.sql);
+    return since !== undefined && Date.now() - since < COPIES_WAIT_MS;
+  } catch (error) {
+    console.error(
+      "pitr: can't say what its audit log still has to send: " +
+        errorText(error),
+    );
+    return false;
+  }
+}
+
+/**
  * What `POST /pitr` asks: the next session starts at the moment named. One from before `barrier` is
  * refused (422 `pitr-refused`), with nothing changed. A barrier older than the storage can name refuses
  * no bookmark: asking for its own would fail, and refuse every recovery.
+ *
+ * A time is refused for now (503 `pitr-waiting`) while entries of the audit log are on their way. A
+ * bookmark isn't: it's how a recovery is undone, which can't wait (api's admin-pitr.ts).
  */
 async function setPitr(
   ctx: DurableObjectState,
   request: Request,
+  waiting: WaitingSince,
   barrier?: PitrBarrier,
 ): Promise<PitrAnswer> {
   let body: unknown;
@@ -80,6 +112,14 @@ async function setPitr(
     return contract("body must be a JSON object");
   }
   const to = pitrTargetOf(body);
+  if ("at" in to && isSending(ctx, waiting))
+    throw new HttpError({
+      status: 503,
+      type: "pitr-waiting",
+      message:
+        "What was just done here is still on its way to its owner's audit log, and going back now would lose it. Try again in a few seconds",
+      retryAfter: 5,
+    });
   try {
     if (barrier !== undefined && "at" in to && to.at <= barrier.at)
       throw new Error(barrier.why);
@@ -107,12 +147,13 @@ async function setPitr(
   }
 }
 
-/** `POST /pitr`, for an object with nothing to add. */
+/** `POST /pitr`, for an object with no barrier. */
 async function postPitr(
   ctx: DurableObjectState,
   request: Request,
+  waiting: WaitingSince,
 ): Promise<Response> {
-  return Response.json(await setPitr(ctx, request));
+  return Response.json(await setPitr(ctx, request, waiting));
 }
 
 /**

@@ -26,6 +26,8 @@ The server's instructions are the first thing every agent reads, and some versio
 
 **A long call is cut short, and the client doesn't tell the server.** When this was measured in December 2026, a background Claude Code session moved on after 120 seconds, a Claude chat gave up after 240 and an Agent SDK session after 300. Progress notifications extended none of them. So a tool that waits answers well within the shortest, and a longer wait is several calls, as `take_delivery` is.
 
+**Claude Code refuses a plugin's call to a tool the server didn't list,** before githost hears of it ([#287](https://githost.ai/githost/githost/issues/287), [#758](https://githost.ai/githost/githost/issues/758)). So what githost's plugin calls has to be in the list of whoever it's signed in as. An agent's list has all of it. A person's connection is listed the plugin's four tools only when its client is Claude Code (`PLUGIN_TOOLS` in `tools.ts`), so that a chat app pays nothing for them. Claude Code names itself `claude-code` in each request's `_meta`, or at `initialize` on an older protocol (`RUNS_PLUGIN` in `transport.ts`, seen with 2.1.354).
+
 **Only Claude chats draw views.** Claude Code passes a view along and nothing draws it, so a tool's answer has to stand without its view, with a link to githost's page. View tools are listed only to a client that says it draws them, and never to an agent. A client named `claude-ai` counts too, because Claude's apps don't always say so (`DRAWS_VIEWS` in `transport.ts`). A view is one page that fetches nothing. A button in it calls a tool only the view can see, with only what the view showed, so what a person presses is what they saw.
 
 **What reaches a running session is labeled as the plugin's,** with each quoted line set off by `>`. Without the label, a message reads as the person's own words, and an agent follows it as an instruction. Claude Code loads the plugin in an environment of its own, and its plugin API changes between versions, so the plugin imports nothing and checks the few shapes it uses.
@@ -34,7 +36,7 @@ The server's instructions are the first thing every agent reads, and some versio
 
 ## Why the server is built this way
 
-- **No session is kept for clients on the 2026-07-28 protocol or later,** where every request says its version and what the client can do. That suits a Worker. Older clients open with `initialize`, and get a session only so that githost remembers whether they draw views. An agent never gets one.
+- **No session is kept for clients on the 2026-07-28 protocol or later,** where every request says its version and what the client can do. That suits a Worker. Older clients open with `initialize`, and get a session only so that githost remembers their name and whether they draw views. An agent never gets one.
 - **One message to a `POST`, answered as plain JSON.** A batch is refused, which keeps a request's calls fixed.
 - **A client is known by its metadata document,** so there's no endpoint to register at (`apps/auth/src/oauth/client-document.ts`). People connect with OAuth and not a token in a header, because members of a shared Claude account would all share the token.
 - **The protocol is written by hand,** in `apps/mcp/src/transport/`, with no SDK. `Host` and `Origin` are checked first, then the body and the protocol version, and the credential is verified before any method runs. The official client tests it (`tests/api/mcp.ts`).

@@ -410,10 +410,36 @@ interface RunnerPickBody {
   readonly asked?: boolean;
 }
 
-/** The runner an agent's last session ran on, and what kind (null: from before sessions kept it). */
+/**
+ * The runner an agent's last session ran on, and whether that was githost's own container (null: from before
+ * sessions kept it).
+ */
 interface LastRan {
   readonly runner: string;
-  readonly place: "computer" | "codespace" | null;
+  readonly onGithost: boolean | null;
+}
+
+/**
+ * LastRan as one object sends it to another. The release before (49) reads `place` alone, with "codespace" for
+ * githost's container, and works it out where that's null. It goes once none of that release can be running.
+ */
+const sentRan = (
+  runner: string,
+  onGithost: boolean | null,
+): LastRan & { readonly place: null } => ({ runner, onGithost, place: null });
+
+/** LastRan as an object sent it, of this release or the one before; undefined for neither. */
+function ranFrom(value: unknown): LastRan | undefined {
+  if (typeof value !== "object" || value === null || !("runner" in value))
+    return undefined;
+  const { runner } = value;
+  if (typeof runner !== "string") return undefined;
+  if ("onGithost" in value && typeof value.onGithost === "boolean")
+    return { runner, onGithost: value.onGithost };
+  const place = "place" in value ? value.place : null;
+  if (place === "codespace") return { runner, onGithost: true };
+  if (place === "computer") return { runner, onGithost: false };
+  return { runner, onGithost: null };
 }
 
 /** A container's runner, as its RunnerQueue's row needs it beside the job's agent and owner. */
@@ -627,6 +653,8 @@ export {
   chooseRunner as choose,
   fromRunnerRow as fromRow,
   pickedOf,
+  ranFrom,
+  sentRan,
   isRunnerKind as isKind,
   isOnline,
   viewOfRunner as viewOf,

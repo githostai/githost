@@ -260,6 +260,8 @@ pub struct Following {
     pub record: Option<PathBuf>,
     /// What's going on now, as the session's plugin says (`follow::NOW`).
     pub now: PathBuf,
+    /// The question Claude Code has open in it, as githost hears it (`runner::Asking`).
+    pub asking: Option<serde_json::Value>,
 }
 
 /// An agent's session at work here, as a terminal shows it.
@@ -353,6 +355,7 @@ impl Door {
                 rows: 24,
                 greeting: None,
                 first: Some(Box::new(move || Some(line))),
+                ssh: None,
             })?;
         }
         Ok(people.len())
@@ -385,6 +388,12 @@ impl Door {
             searches: find::Searches::default(),
             names: find::Names::default(),
         }))
+    }
+
+    /// Answer shells opened over ssh (ssh_shell.rs), at a socket in `home`.
+    #[cfg(unix)]
+    pub fn serve_ssh_shells(&self, home: &Path) -> std::io::Result<()> {
+        crate::ssh_shell::serve(&self.terminals, home)
     }
 
     /// When the machine last showed any sign of use: an act, something printed in a terminal, a read by a
@@ -2217,10 +2226,14 @@ fn tunnel(
     let Some(key) = h.header("sec-websocket-key").filter(|_| upgrade) else {
         return w.write_all(&plain(426, "the tunnel is a WebSocket"));
     };
-    let env = match door.env(None) {
+    let mut env = match door.env(None) {
         Ok(env) => env,
         Err(e) => return w.write_all(&plain(503, &e)),
     };
+    // Whose shell one opened over it is (ssh_shell.rs).
+    if let Some(by) = h.header("x-githost-by") {
+        env.push((crate::ssh_shell::BY_ENV.into(), by.into()));
+    }
     let protocol = h
         .header("sec-websocket-protocol")
         .is_some_and(|p| p.split(',').any(|p| p.trim() == crate::tunnel::SUBPROTOCOL));
@@ -2378,21 +2391,32 @@ impl Pty {
         }
     }
 
-    /// Wait for the shell to end, leaving it to `reap`, so its process id stays its own until then.
-    pub fn wait(&self) {
+    /// The process group in front.
+    pub fn front(&self) -> Option<u32> {
+        use std::os::fd::AsRawFd;
+        // SAFETY: the descriptor is the pty's.
+        let front = unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) };
+        u32::try_from(front).ok().filter(|p| *p > 0)
+    }
+
+    /// Wait for the shell to end, leaving it to `reap`, so its process id stays its own until then: how it
+    /// ended, as a shell says it (`$?`).
+    pub fn wait(&self) -> i32 {
         loop {
             // SAFETY: waiting for our own child, into a siginfo of our own.
-            let r = unsafe {
+            let (r, code) = unsafe {
                 let mut info: libc::siginfo_t = std::mem::zeroed();
-                libc::waitid(
+                let r = libc::waitid(
                     libc::P_PID,
                     self.pid as libc::id_t,
                     &mut info,
                     libc::WEXITED | libc::WNOWAIT,
-                )
+                );
+                let by_signal = info.si_code != libc::CLD_EXITED;
+                (r, info.si_status() + if by_signal { 128 } else { 0 })
             };
             if r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-                return;
+                return code;
             }
         }
     }
@@ -2412,7 +2436,7 @@ impl Pty {
 
 /// The login shell to run.
 #[cfg(unix)]
-fn login_shell(env: &[(String, String)]) -> String {
+pub(crate) fn login_shell(env: &[(String, String)]) -> String {
     env.iter()
         .find(|(k, _)| k == "SHELL")
         .map(|(_, v)| v.clone())
@@ -2522,6 +2546,7 @@ fn shell(
             rows: rows.clamp(1, 1000),
             greeting: mine.then(|| machine.greeting()).flatten(),
             first: mine.then(|| Box::new(move || machine.first()) as _),
+            ssh: None,
         }
     });
     let terminal = match opened {

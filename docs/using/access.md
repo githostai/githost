@@ -256,11 +256,14 @@ the list.
 If you left githost open somewhere, choose **Sign out** beside that browser. It ends within a minute, and
 nothing else does: your tokens, apps, agents and codespaces go on.
 
-If you don't recognize one, someone else may be signed in as you. Signing it out leaves whatever it made
-working, a token for example, so follow the steps in [If a token leaks](#if-a-token-leaks) instead.
+If you don't recognize one, someone else may be signed in as you. Signing out that browser leaves whatever
+it made working, a token for example. So on the same page, unlink any account that isn't yours, then choose
+**Sign out everywhere**. Your agents and keys keep working, so check the rest in
+[If a token leaks](#if-a-token-leaks).
 
-Browsers opened with your full-access tokens have a list of their own below, each with the token's name.
-Signing one out leaves its token working, which can open another, so revoke a token you don't trust.
+A full-access token can open browsers signed in as you. Below your own, each token that has some open is
+listed with how many, and they're a click inside. Signing one out leaves its token working, which can
+open another, so revoke a token you don't trust: that signs all of them out.
 
 ## If a token leaks
 
