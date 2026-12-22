@@ -5,6 +5,8 @@ import { BY_KIND } from "../src/components/states.ts";
 import {
   changesItself,
   codespaceStanding,
+  offeredAt,
+  whileLimited,
   whyAsSentence,
 } from "../src/lib/codespace-words.ts";
 
@@ -37,6 +39,33 @@ void test("one that agents may start on says so, asleep too, and asks for a sign
     );
     assert.notEqual(BY_KIND.codespace[standing]?.word, undefined);
   }
+});
+
+void test("at a limit for the month nothing asks for what a codespace can't do (githost#163)", () => {
+  const at = (
+    limit: "minutes" | "cost",
+    state: "Available" | "Shutdown",
+    standing: "sign_in" | "standing_by" | "working",
+  ) => whileLimited([{ state, standing }], limit)[0]?.standing;
+  for (const limit of ["minutes", "cost"] as const) {
+    assert.equal(at(limit, "Shutdown", "sign_in"), "asleep");
+    assert.equal(at(limit, "Shutdown", "standing_by"), "asleep");
+    assert.equal(at(limit, "Available", "working"), "working");
+    // Letting agents into one asleep starts nothing, and holds for when it can.
+    assert.deepEqual(offeredAt(limit, "Shutdown"), {
+      start: false,
+      agents: true,
+    });
+  }
+  // At the plan's minutes one that's up stays up while it's used; at a limit on cost it's about to sleep.
+  assert.equal(at("minutes", "Available", "sign_in"), "sign_in");
+  assert.equal(at("cost", "Available", "sign_in"), "awake");
+  assert.equal(offeredAt("minutes", "Available").agents, true);
+  assert.equal(offeredAt("cost", "Available").agents, false);
+  assert.deepEqual(offeredAt(undefined, "Shutdown"), {
+    start: true,
+    agents: true,
+  });
 });
 
 void test("one between the two, or that failed, says only that", () => {

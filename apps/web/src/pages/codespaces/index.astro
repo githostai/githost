@@ -32,7 +32,7 @@ import { BY_KIND } from "../../components/states";
 import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, putBack, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
 import { ownMachineLimit } from "../../lib/account/machine-limit";
-import { changesItself, whileLimited } from "../../lib/codespace-words";
+import { changesItself, offeredAt, whileLimited } from "../../lib/codespace-words";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { NOBODY_HELD, whoWentOn } from "../../lib/held-agents";
@@ -87,8 +87,8 @@ if (Astro.request.method === "POST") {
 }
 const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
 const [read, limit] = await Promise.all([ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) }), ownMachineLimit(services)]);
-/** At a limit one asleep waits for nothing its person can do there, so none asks to be signed in to. */
-const page = limit === undefined ? read : { ...read, rows: whileLimited(read.rows) };
+/** At a limit one that can't start, or is about to sleep, waits for nothing its person can do there. */
+const page = limit === undefined ? read : { ...read, rows: whileLimited(read.rows, limit.kind) };
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
 const q = Astro.url.searchParams;
@@ -140,7 +140,7 @@ const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" :
 const waiting = limit === undefined ? page.waiting.count : 0;
 /** How many stand by when none waits and none is at work, where this page has them all: what's next is an agent. */
 const whole = page.next === null && at.after === null;
-const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page.rows.filter((c) => c.standing === "standing_by").length : 0;
+const idle = limit?.kind !== "cost" && whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page.rows.filter((c) => c.standing === "standing_by").length : 0;
 ---
 <Layout title="Your codespaces">
   <div data-live-page data-live={moving ? "" : undefined}>
@@ -191,7 +191,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
             {selecting && (
               <form method="post" action={here} id="cs-many" class="cs-many" data-cs-many>
                 <label class="cs-all" hidden><input type="checkbox" data-cs-all /> All on this page</label>
-                <Button type="submit" size="sm" name="action" value="start">Start</Button>
+                {limit === undefined && <Button type="submit" size="sm" name="action" value="start">Start</Button>}
                 <Button type="submit" size="sm" name="action" value="stand-by">Let agents work there</Button>
                 <button class="btn btn-sm" formmethod="get" name="ask" value="stop">Put to sleep…</button>
                 <button class="btn btn-sm btn-outline-danger" formmethod="get" name="ask" value="delete">Delete…</button>
@@ -206,15 +206,15 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                       <CodespaceFactsLine c={c} wentOn={wentOn(c)} />
                     </div>
                     {!selecting && <div class="cs-acts" data-live-part={`acts:${c.name}`}>
-                      {c.accessEnded === null && c.locked === null && c.state === "Failed" && (
+                      {c.accessEnded === null && c.locked === null && c.state === "Failed" && offeredAt(limit?.kind, c.state).start && (
                         <form method="post" action={here} data-live-key="again">
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
                           <Button type="submit" size="sm" name="action" value="start" aria-label={`Start again: ${c.displayName}`}>Start again</Button>
                         </form>
                       )}
-                      <LetGo c={c} size="sm" />
-                      {c.accessEnded === null && c.locked === null && !c.standingBy && c.state !== "Failed" && c.held.count === 0 && (
+                      {(c.state === "Available" ? offeredAt(limit?.kind, c.state).agents : offeredAt(limit?.kind, c.state).start) && <LetGo c={c} size="sm" />}
+                      {c.accessEnded === null && c.locked === null && !c.standingBy && c.state !== "Failed" && c.held.count === 0 && offeredAt(limit?.kind, c.state).agents && (
                         <form method="post" action={here} data-live-key="stand-by">
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
@@ -224,7 +224,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                       {c.accessEnded === null && (c.locked !== null || c.state !== "Failed") && <Button href={ownCodespacePath(c.name)} size="sm" data-live-key="open" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
                       <Menu label={`More for ${c.displayName}`} icon="kebab-horizontal" align="end" summaryClass="icon-btn">
                         <ul class="menu-list">
-                          {c.accessEnded === null && c.locked === null && c.state === "Shutdown" && !goes(c) && (
+                          {c.accessEnded === null && c.locked === null && c.state === "Shutdown" && !goes(c) && offeredAt(limit?.kind, c.state).start && (
                             <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value="start"><Icon name="play" />Start</button></form></li>
                           )}
                           {([["stop-agents", c.locked === null && c.standingBy, "skip", "Stop agents here"], ["stop", c.state === "Available", "moon", "Put to sleep"]] as const).map(([act, there, icon, words]) => there && (

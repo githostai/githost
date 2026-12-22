@@ -9894,6 +9894,16 @@ void describe("server rendering", () => {
       assert.match(rowOf(terminals, "wren"), /data-standing="asleep"/);
       assert.match(terminals, /1 codespace is waiting for you to sign in/);
       assert.doesNotMatch(terminals, />\s*Wake/);
+      // Nothing that would start one is offered. One that's up stays up while it's used, so its agents may go on.
+      const starts =
+        /value="start"(?![^>]*Let )[^>]*>|>\s*Start(?: again|, and [^<]*)?\s*</;
+      assert.doesNotMatch(list, starts);
+      assert.match(list, />\s*Let scout go on\s*</);
+      assert.match(terminals, />\s*Let scout go on\s*</);
+      assert.doesNotMatch(
+        await (await ask("/codespaces?select=1")).text(),
+        starts,
+      );
       // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
       // says it failed, or is waking.
       const waits = await (await ask("/agents/ada/builder-1")).text();
@@ -9925,6 +9935,33 @@ void describe("server rendering", () => {
       assert.equal(start.headers.get("location"), "/codespaces?limit=1");
     } finally {
       await limited.dispose();
+    }
+    // At a limit on cost what's up sleeps within minutes, so nothing asks for a sign-in or lets an agent in there.
+    const cost = await startWorkers({
+      workers: [
+        { dir: app, text: { SERVICE_KEYS: makeKeys().service.web ?? "" } },
+        mockAuth(SIGN_IN, true, false, "cost"),
+        mockRepo(),
+      ],
+      port: 0,
+      persist: join(state, "cost"),
+      onLog: () => undefined,
+    });
+    try {
+      const at = (await cost.ready).origin;
+      await seedDirectory(cost);
+      for (const path of ["/codespaces", "/codespaces/terminals"]) {
+        const page = await (
+          await fetch(at + path, {
+            headers: { cookie: `githost_session=${SESSION}` },
+          })
+        ).text();
+        assert.match(page, /need while it(?:'|&#39;)s asleep\./, path);
+        assert.doesNotMatch(page, /[Ww]aiting for you to sign in/, path);
+        assert.doesNotMatch(page, />\s*(?:Let scout go on|Wake)/, path);
+      }
+    } finally {
+      await cost.dispose();
     }
     // With none reached, nothing is said of one.
     const free = await fetch(`${base}/codespaces`, {

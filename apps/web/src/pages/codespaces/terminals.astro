@@ -79,8 +79,8 @@ if (Astro.request.method === "POST") {
 const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
 const [read, limit] = await Promise.all([ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) }), ownMachineLimit(services)]);
 const limited = limit !== undefined;
-/** At a limit one asleep waits for nothing its person can do here, so none asks to be signed in to, or woken. */
-const page = limited ? { ...read, rows: whileLimited(read.rows) } : read;
+/** At a limit one that can't start, or is about to sleep, waits for nothing its person can do here. */
+const page = limit === undefined ? read : { ...read, rows: whileLimited(read.rows, limit.kind) };
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
 /** The one whose stopped agents a press here just let go on. Its queue takes a few seconds to hear, and the message above is out of sight on a phone, so its row answers the press. */
@@ -137,7 +137,7 @@ quiet.sort((a, b) => Number(b.rows.some(waits)) - Number(a.rows.some(waits)));
 /** What a group says once, above its rows. */
 const headOf = (q: Quiet): string => {
   const n = q.rows.length;
-  if (q.ready) return `${n === 1 ? "One is" : `${String(n)} are`} signed in, and agents can work there.`;
+  if (q.ready) return `${n === 1 ? "One is" : `${String(n)} are`} signed in${limit?.kind === "cost" ? " to Claude" : ", and agents can work there"}.`;
   if (q.failed) return `${n === 1 ? "One" : String(n)} couldn't start. ${q.why ?? ""}`.trim();
   if (q.signIn) return `${n === 1 ? "One is" : `${String(n)} are`} asleep before you've signed in. Wake ${n === 1 ? "it, and its link opens" : "them, and their links open"} here.`;
   if (limited) return `${n === 1 ? "One is" : `${String(n)} are`} asleep.`;
@@ -199,7 +199,7 @@ const moving = settling || shown.some(changesItself);
                 <li class="sheet padded tt-tile" id={c.name}>
                   <div class="tt-head">
                     <CodespaceAbout c={c} wentOn={wentOn(c)} />
-                    <CodespaceActs c={c} here={here} limited={limited} />
+                    <CodespaceActs c={c} here={here} limit={limit?.kind} />
                   </div>
                   <div class="tt-term">
                     <CodespaceTerminal client:only="react" url={machineUrl({ codespace: c.name }, "shell")} place={c.displayName} />
@@ -223,7 +223,7 @@ const moving = settling || shown.some(changesItself);
                 {q.rows.map((c) => (
                   <li class="tt-q-row" id={c.name}>
                     <CodespaceAbout c={c} said wentOn={wentOn(c)} />
-                    <CodespaceActs c={c} here={here} limited={limited} />
+                    <CodespaceActs c={c} here={here} limit={limit?.kind} />
                   </li>
                 ))}
               </ul>
