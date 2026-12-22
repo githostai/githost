@@ -2768,9 +2768,11 @@ export class Courier {
         return;
       }
       if (lost.length > 0) {
-        await this.port.recheck(lost);
+        const answer = await this.port.recheck(lost);
+        const again =
+          isObj(answer) && typeof answer.again === "number" ? answer.again : 0;
         this.port.log(
-          `githost: this conversation went back to before ${lost.length} of what it was given: given again`,
+          `githost: this conversation went back to before ${lost.length} of what it was given; subjects given again: ${again}`,
         );
       }
     }

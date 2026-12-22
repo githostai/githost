@@ -265,7 +265,10 @@ void describe("the plugin, as its session starts", () => {
     await c.tick();
     await c.tick();
     assert.deepEqual(stub.lost, [[ring(2), ring(1)]]);
-    assert.match(logs.join("\n"), /went back to before 2 of what it was given/);
+    assert.match(
+      logs.join("\n"),
+      /went back to before 2 of what it was given; subjects given again: 2/,
+    );
   });
 
   void test("says nothing on an ordinary wake", async () => {
