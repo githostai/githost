@@ -396,6 +396,21 @@ const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "wake",
     method: "POST",
+    path: "/left",
+    accepts: [service(["auth"], "asleep")],
+    subrequests: 0,
+    summary:
+      "Another of the agent's sessions went on from this one, which is refused from then on (from auth's session queue, githost#742). Without its conversation (`next.since`), what this one acknowledged from then on is ready again; with it (`next.to`), the other one answers for it.",
+    // Each line is an item, as an end's are.
+    rows: {
+      read: 20,
+      written: 10,
+      each: { read: 11, written: 6, most: RECHECKED },
+    },
+  },
+  {
+    aspect: "wake",
+    method: "POST",
     path: "/lost",
     accepts: [service(["repo"], "wake-lost")],
     subrequests: 0,

@@ -398,6 +398,15 @@ async function inboxAsleep(
   await callInbox(access, ref, "POST", "/asleep", body);
 }
 
+/** `POST /left` (auth `asleep`): another session went on from this one (githost#742). */
+async function inboxLeft(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.LeftBody,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/left", body);
+}
+
 /** `POST /waits` (auth `waits`): why a message to the agent would wait now (githost#200). */
 async function inboxWaits(
   access: Inbox.DomainAccess,
@@ -782,6 +791,7 @@ export {
   getInboxMute as getMute,
   getInboxThread as thread,
   inboxAsleep as asleep,
+  inboxLeft as left,
   inboxWaits as waits,
   inboxLetIn as letIn,
   inboxWakeLost as wakeLost,

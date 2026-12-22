@@ -54,6 +54,19 @@ interface SessionAsleepMessage {
 }
 
 /**
+ * Tell the agent's Inbox that another session went on from this one at `at` (githost#742). `since`: that
+ * one knows nothing of what this one took in from then on, so it's given again. `to`: that one has this
+ * one's conversation, and is asked about what this one took in. `attempt`: failures before it.
+ */
+interface SessionLeftMessage {
+  readonly type: "session/left";
+  readonly session: string;
+  readonly at: number;
+  readonly next: { readonly since: number } | { readonly to: string };
+  readonly attempt?: number | undefined;
+}
+
+/**
  * Tell the agent's Inbox why a message to it would wait now, as of `at` (githost#200): a key of the
  * causes table, or null when what's sent is taken up. `attempt`: failures before it.
  */
@@ -152,6 +165,7 @@ type SessionMessage =
   | SessionToldMessage
   | SessionLineMessage
   | SessionAsleepMessage
+  | SessionLeftMessage
   | SessionWaitsMessage
   | SessionStopMessage
   | SessionWaitedMessage
@@ -213,6 +227,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/asleep": {
     kind: "must-not-be-lost",
     why: "Queued with a session's move to asleep or to its end, or with the end of a stop that held it asleep: only this tells the agent's Inbox that the take its plugin held is dead, so the Inbox judges what waits and asks for a wake. Lost, a message handed to that take waits for good and nothing wakes the agent (githost#279). The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
+    cost: 1,
+    // The message itself, or its successor queued.
+    rows: { read: 5, written: 5 },
+  },
+  "session/left": {
+    kind: "must-not-be-lost",
+    why: "Queued with a start that goes on from another session (githost#742): only this tells the agent's Inbox what that one took in and this one can't know of. Lost, what the agent was asked on a computer that went offline is never said to it again. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
     cost: 1,
     // The message itself, or its successor queued.
     rows: { read: 5, written: 5 },
@@ -292,6 +313,8 @@ async function receiveSessionMessage(
       );
     case "session/asleep":
       return await SessionOps.tellAsleep(access.context, message);
+    case "session/left":
+      return await SessionOps.tellLeft(access.context, message);
     case "session/waits":
       return await SessionOps.tellWaits(access.context, message);
     case "session/stop":

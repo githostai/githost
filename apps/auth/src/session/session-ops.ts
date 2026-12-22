@@ -2138,6 +2138,22 @@ async function startAs(
     // Its size, or whose login it runs on, may have changed with no transition.
     tellMachine(context, now);
     TranscriptOps.begin(context, ref.id, keepDays);
+    // What the session before it took in is asked about, or given again where this one can't know of it.
+    const from = movedOff ?? resumes;
+    if (from !== undefined)
+      QueueSql.enqueue(
+        sql,
+        {
+          type: "session/left",
+          session: from.id,
+          at: now,
+          next:
+            movedOff === undefined
+              ? { to: ref.id }
+              : { since: unknownSince(context, movedOff) },
+        },
+        { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+      );
     // Its guide read and its job queued from its own queue, so this answers now.
     SessionSql.upsertPrepare(sql, ref, {
       session: ref.id,
@@ -8156,6 +8172,72 @@ async function tellAsleep(
   });
 }
 
+/** session/left: tell the agent's Inbox another session went on from this one (githost#742). */
+async function tellLeft(
+  context: Account.Context,
+  message: {
+    readonly type: "session/left";
+    readonly session: string;
+    readonly at: number;
+    readonly next: { readonly since: number } | { readonly to: string };
+    readonly attempt?: number | undefined;
+  },
+): Promise<void> {
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const attempt = message.attempt ?? 0;
+  let done: boolean;
+  try {
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "asleep",
+      aud: ["repo"],
+      acting: { for: agent.accountId },
+      rid: crypto.randomUUID(),
+    });
+    await InboxClient.left(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: agent.accountId },
+      { sessionId: message.session, at: message.at, next: message.next },
+    );
+    done = true;
+  } catch (error) {
+    done = isFinalRefusal(error);
+    console.error(
+      done ? "session/left: refused" : "session/left: failed",
+      error,
+    );
+  }
+  if (done) return;
+  const now = Date.now();
+  context.storage.transactionSync(() => {
+    QueueSql.enqueue(
+      context.sql,
+      { ...message, attempt: attempt + 1 },
+      {
+        priority: Queue.PRIORITY_FOREGROUND,
+        scheduled: now + Session.listedRetryMs(attempt),
+      },
+    );
+  });
+}
+
+/** How far a computer's clock may be from githost's, and how long an acknowledgment may take to come. */
+const LEFT_ROOM_MS = 2 * 60_000;
+
+/**
+ * From when on what a session took in is unknown to the one that starts without its conversation
+ * (githost#742): what githost's copy of its transcript ends before, which the new one can read. With no
+ * copy, only what its last turn was at work on: since that turn began, or ended.
+ */
+function unknownSince(context: Account.Context, left: Session.Val): number {
+  const at =
+    TranscriptOps.lastSaidAt(context, left.id) ??
+    left.doing?.activitySince ??
+    left.startedAt;
+  return at - LEFT_ROOM_MS;
+}
+
 /** session/waits: tell the agent's Inbox why a message to it would wait now (githost#200). */
 async function tellWaits(
   context: Account.Context,
@@ -8600,6 +8682,7 @@ export {
   tellRetire,
   tellLine,
   tellAsleep,
+  tellLeft,
   tellWaits,
   retellStanding,
   tellStop,

@@ -1,6 +1,10 @@
 // Where an agent runs: who chooses, what a start does with the choice, and that an agent started by an
 // agent runs only where its starter may.
-import { env, runInDurableObject } from "cloudflare:test";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
@@ -680,6 +684,7 @@ describe("with nobody having chosen, the page and the start agree", () => {
     );
     expect(status, JSON.stringify(body)).toBe(202);
     const lost = String(field(body, "id"));
+    const SAID_AT = Date.UTC(2026, 11, 21, 12);
     // Gone past the grace: its queue and its owner's list say so, and the session sleeps saying why.
     await computer(false, 2);
     await runInDurableObject(stubOf("person"), (_i, state) => {
@@ -693,6 +698,13 @@ describe("with nobody having chosen, the page and the start agree", () => {
       state.storage.sql.exec(
         "UPDATE Session SET state = 'asleep', wakeRefused = 'machine-lost: laptop went offline' WHERE id = ?",
         lost,
+      );
+      // What githost has of its conversation ends here.
+      state.storage.sql.exec(
+        "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, lastSaidAt) VALUES (?, ?, 10, 0, 1, ?)",
+        ACCOUNTS.agent,
+        lost,
+        SAID_AT,
       );
     });
     const woke = await call(
@@ -721,6 +733,15 @@ describe("with nobody having chosen, the page and the start agree", () => {
         message: "Read the logs.",
       },
     });
+    await runDurableObjectAlarm(stubOf("agent"));
+    // Its Inbox gives it again what it took in after that, with room for the computer's clock (githost#742).
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.agent)))
+        .filter((x) => x.path === "/left")
+        .map((x) => x.body),
+    ).toMatchObject([
+      { sessionId: lost, next: { since: SAID_AT - 2 * 60_000 } },
+    ]);
     const told = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
       .filter((x) => x.path === "/deliver")
       .map((x) => String(field(field(x.body, "subject"), "title")));

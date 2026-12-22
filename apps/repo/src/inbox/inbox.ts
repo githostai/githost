@@ -526,6 +526,17 @@ interface AsleepBody {
   readonly ended?: true | undefined;
 }
 
+/** `POST /left` (auth): another session went on from this one at `at` (githost#742). */
+interface LeftBody {
+  readonly sessionId: string;
+  readonly at: number;
+  /**
+   * `since`: the other one knows nothing of what this one acknowledged from then on, so it's given again.
+   * `to`: the other one has this one's conversation, and answers for its acknowledgments.
+   */
+  readonly next: { readonly since: number } | { readonly to: string };
+}
+
 /** `POST /waits` (auth): why a message to the agent would wait now, as of `at` (githost#200). */
 interface WaitsBody {
   /** A key of the causes table (@githost/lib/causes), or null while what's sent is taken up. */
@@ -1017,6 +1028,7 @@ export type {
   AgainAnswer,
   TakeAnswer,
   AsleepBody,
+  LeftBody,
   WaitsBody,
   WatchCopy,
   WatchOnceCopy,
