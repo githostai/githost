@@ -372,6 +372,7 @@ describe("open_values: each open item's column in each field", () => {
           unasked: [],
           teams: [],
           cap: null,
+          membersOnly: null,
         }),
     };
     return ProjectsOps.grid(

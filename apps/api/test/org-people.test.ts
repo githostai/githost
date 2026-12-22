@@ -306,13 +306,13 @@ describe("an organization a site administrator makes and reads (/api/admin/orgs,
       200,
       { slug: "core", role: "write" },
     ]);
-    const grant = w.sent.at(-1);
-    if (grant === undefined) throw new Error("no call");
-    expect([grant.path, grant.body]).toEqual([
+    const given = w.sent.at(-1);
+    if (given === undefined) throw new Error("no call");
+    expect([given.path, given.body]).toEqual([
       "/reach/teams/7/grants/501",
       { role: "write", refs: null, paths: null },
     ]);
-    expect(await claimAt(grant, "repo")).toEqual(AS_ADMIN);
+    expect(await claimAt(given, "repo")).toEqual(AS_ADMIN);
     for (const [path, body, status] of [
       ["/teams/core/members/mona", { role: "owner" }, 400],
       ["/teams/core/members/acceptance-agents", {}, 422],

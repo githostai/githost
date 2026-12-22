@@ -58,17 +58,13 @@ export async function budgetActions({
     by: string,
     name: string,
     budget?: number,
-    permissions: Readonly<Record<string, string>> = {},
   ): Promise<{ readonly login: string; readonly id: number }> => {
     const login = String(
       field(
         await rest("POST", "/api/v3/user/agents", by, {
           name,
-          grant: {
-            permissions: { contents: "write", issues: "write", ...permissions },
-            repositories: [repo],
-            ...(budget === undefined ? {} : { budget_usd: budget }),
-          },
+          repositories: [repo],
+          ...(budget === undefined ? {} : { budget_usd: budget }),
         }),
         "login",
       ),

@@ -50,7 +50,7 @@ import {
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
   getViewer: 2,
-  getUser: 5,
+  getUser: 4,
   userRepos: 2,
   accountRepos: 2,
   updateViewer: 2,

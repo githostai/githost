@@ -98,7 +98,8 @@ export default async function walk(w: Walk): Promise<void> {
   const ferry = (
     await api<{ token: string }>("POST", "/orgs/harbor/agents", {
       name: "ferry",
-      grant: { permissions: { contents: "write" }, repositories: [REPO] },
+      repositories: [REPO],
+      role: "write",
     })
   ).token;
 

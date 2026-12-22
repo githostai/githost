@@ -141,7 +141,7 @@ Who used the most comes from an index by amount, as last charged. What runs now 
 
 An agent's own page reads that agent's object, in one call (`GET /page`), so it's exact. A list can't: it would be a call for each agent. So the owner's `TenantDomain` keeps one row per agent, `agent_listing`, and every list reads that.
 
-- **The row is a copy, and only as good as the last thing it was told.** The agent tells it through its event stream (`account/run`, `account/spend`, `account/grant`, `account/chain` and the rest, applied by `ingest-ops.ts`). If a row looks wrong, look at what was told before you look at the query.
+- **The row is a copy, and only as good as the last thing it was told.** The agent tells it through its event stream (`account/run`, `account/spend`, `account/standing`, `account/chain` and the rest, applied by `ingest-ops.ts`). If a row looks wrong, look at what was told before you look at the query.
 - **Don't put a row's spend beside the agent's own as if they were one number.** The row can be minutes behind, and so can Home's total, which is added up by quarter hours because the reader's midnight isn't known when spend arrives.
 - **Each order is one range of one index,** so a page reads about as many rows as it shows, with ten agents or ten thousand. `listing.test.ts` counts them, and a new order without its index fails there. SQLite uses a partial index only when the query repeats its condition as a literal, never as a bound parameter.
 - **A name can belong to two agents,** one revoked and one made since. A name means the one that isn't revoked, then the newest.

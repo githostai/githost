@@ -43,16 +43,14 @@ export default async function walk(w: Walk): Promise<void> {
   await api("POST", `/repos/${REPO}/issues/${n}/comments`, {
     body: "Bolted down this morning, and checked with a 40 kg pull.",
   });
-  // Someone who may only read: an agent granted issues and contents to read, signed in with its own token.
+  // Someone who may only read: an agent with read, signed in with its own token.
   const reader = await api<{ login: string; token: string }>(
     "POST",
     "/orgs/harbor/agents",
     {
       name: "tide-reader",
-      grant: {
-        permissions: { issues: "read", contents: "read" },
-        repositories: [REPO],
-      },
+      repositories: [REPO],
+      role: "read",
     },
   );
   const signin = await fetch(`${base}/signin`, {
