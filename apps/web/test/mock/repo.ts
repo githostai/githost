@@ -4853,6 +4853,20 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    // acceptance/tidy's (auth.ts TIDY), read by an owner of its organization: it said nothing.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 60)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
+      });
     const codespaces = codespacesAccess(method, url, body);
     if (codespaces !== undefined) return codespaces;
     // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,
@@ -5927,10 +5941,7 @@ const TENANTS: Record<
     if (
       method === "GET" &&
       url.pathname === "/timeline" &&
-      // And acceptance/tidy's (TIDY).
-      [String(2 ** 40 + 40), String(2 ** 40 + 41)].includes(
-        url.searchParams.get("accountId") ?? "",
-      )
+      url.searchParams.get("accountId") === String(2 ** 40 + 40)
     )
       return json({
         latest: null,

@@ -91,6 +91,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         chosen: { model: null, effort: null },
         yourLogin: false,
         begun: true,
+        afresh: false,
         held: null,
         lost: null,
       } satisfies Session.List,

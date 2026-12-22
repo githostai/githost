@@ -43,7 +43,7 @@ interface Env {
 /** ada/old-scribe, retired (test/mock/repo-worker.ts has its directory row). */
 const OLD_SCRIBE = 2 ** 40 + 40;
 /** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
-const TIDY = 2 ** 40 + 41;
+const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
 /** ada/tern, which nobody has started (its directory row is there too). */
 const TERN = 2 ** 40 + 42;
