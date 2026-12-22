@@ -59,6 +59,9 @@ if (Astro.request.method === "POST") {
     if (action === "read" && id !== "") {
       await Inbox.markRead(s, id);
       done = `Marked “${title}” read.`;
+    } else if (action === "unread" && id !== "") {
+      await Inbox.markUnread(s, id);
+      done = `Marked “${title}” unread.`;
     } else if (action === "done" && id !== "") {
       // A folded line's threads, a few at a time (NoticeRow's DONE_AT_ONCE): a fixed number of calls.
       const ids = id.split(",").slice(0, 6);

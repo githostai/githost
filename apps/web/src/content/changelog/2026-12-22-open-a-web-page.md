@@ -2,7 +2,7 @@
 title: "Open a web page your agent made"
 date: "2026-12-22"
 order: 1
-added: "2026-12-22T10:25:43Z"
+added: "2026-12-22T11:06:08Z"
 docs:
   label: "Open a web page"
   href: "/docs/using/repositories#open-a-web-page"
