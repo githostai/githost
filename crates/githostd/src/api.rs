@@ -71,6 +71,13 @@ pub struct MovedFrom {
     pub saves: Option<String>,
 }
 
+/// Who an agent that was taken over answers to now, by login, and since when (an ISO time).
+#[derive(Deserialize, Clone, Debug)]
+pub struct TakenOver {
+    pub by: String,
+    pub at: String,
+}
+
 #[derive(Deserialize, Clone, Debug)]
 pub struct Job {
     pub id: String,
@@ -106,6 +113,9 @@ pub struct Job {
     /// For `start`: the session it was stopped in, when that ran on another machine (githost#742).
     #[serde(default)]
     pub stopped_on: Option<MovedFrom>,
+    /// For `start` and `fresh`: somebody took the agent over since its last conversation began (githost#835).
+    #[serde(default)]
+    pub taken_over: Option<TakenOver>,
     /// Who asked, for the record and the ended-work commit.
     #[serde(default)]
     pub by: Option<String>,
