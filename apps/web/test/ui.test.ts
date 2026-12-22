@@ -8800,6 +8800,23 @@ void describe("server rendering", () => {
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
   });
 
+  void test("putting a codespace to sleep says what sets the agents there going again (program#474)", async () => {
+    const ask = async (q: string) =>
+      (
+        await fetch(`${base}/codespaces?${q}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    // harbor has two agents at work, docs has none.
+    assert.match(
+      await ask("ask=stop&name=harbor-2222222222222222"),
+      /They go on from where they were when you start harbor again, or ask them for something\. Nothing else wakes them\./,
+    );
+    const docs = await ask("ask=stop&name=docs-7777777777777777");
+    assert.match(docs, /Put docs to sleep\?/);
+    assert.doesNotMatch(docs, /wakes (?:it|them)\./);
+  });
+
   void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {
     const get = (path: string, session?: string) =>
       fetch(base + path, {
