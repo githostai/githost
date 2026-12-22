@@ -34,6 +34,7 @@ import {
   valueFromASTUntyped,
 } from "graphql";
 import { parseNodeId, parseProjectNodeId } from "@githost/github-shapes/ids";
+import { MAX_REACTED, MAX_REACTORS } from "@githost/repo/issues";
 import { MAX_STATUS } from "@githost/repo/pulls";
 import { loginsIn, reposNamed } from "@githost/rest/search";
 import { linksNamed } from "@githost/rest/search-linked";
@@ -406,26 +407,28 @@ function planOf(
       for (const x of Object.values(v)) scanIds(x);
   };
 
-  /** Whether a field asks, anywhere below it, for a rollup's checks themselves and not their counts. */
-  const asksContexts = (f: FieldNode): boolean => {
-    const below = (set: SelectionSetNode | undefined): readonly FieldNode[] =>
-      (set?.selections ?? []).flatMap((s) =>
-        s.kind === Kind.FIELD
-          ? [s]
-          : below(
-              s.kind === Kind.INLINE_FRAGMENT
-                ? s.selectionSet
-                : fragments.get(s.name.value)?.selectionSet,
-            ),
-      );
-    return below(f.selectionSet).some((c) =>
-      c.name.value === "contexts"
-        ? below(c.selectionSet).some((n) =>
-            ["nodes", "edges"].includes(n.name.value),
-          )
-        : asksContexts(c),
+  /** A selection's fields, those its fragments bring among them. */
+  const below = (set: SelectionSetNode | undefined): readonly FieldNode[] =>
+    (set?.selections ?? []).flatMap((s) =>
+      s.kind === Kind.FIELD
+        ? [s]
+        : below(
+            s.kind === Kind.INLINE_FRAGMENT
+              ? s.selectionSet
+              : fragments.get(s.name.value)?.selectionSet,
+          ),
     );
-  };
+  /** Whether a connection is asked its items, and not its count alone. */
+  const asksItems = (f: FieldNode): boolean =>
+    below(f.selectionSet).some((n) =>
+      ["nodes", "edges"].includes(n.name.value),
+    );
+
+  /** Whether a field asks, anywhere below it, for a rollup's checks themselves and not their counts. */
+  const asksContexts = (f: FieldNode): boolean =>
+    below(f.selectionSet).some((c) =>
+      c.name.value === "contexts" ? asksItems(c) : asksContexts(c),
+    );
 
   const walk = (
     set: SelectionSetNode,
@@ -575,6 +578,60 @@ function planOf(
         const links = sourceOf("linksElsewhere");
         routeCost += links.cost;
         sources.push(links.name);
+      }
+      // Who reacted, and whether the reader did: one read for all the objects here (`reactors`).
+      // A review takes no reactions, so it has none to read.
+      if (name === "reactionGroups" && owner !== "PullRequestReview") {
+        const groups = below(f.selectionSet);
+        const people = groups.filter(
+          (g) =>
+            (g.name.value === "users" || g.name.value === "reactors") &&
+            below(g.selectionSet).some(
+              (n) => !["totalCount", "__typename"].includes(n.name.value),
+            ),
+        );
+        const reads =
+          people.length > 0 ||
+          groups.some((g) => g.name.value === "viewerHasReacted");
+        if (reads) chargeOnce(sourceOf("reactors"), argsKey);
+        const most = Math.max(
+          0,
+          ...people.map((g) => {
+            const first = args(g)["first"];
+            return typeof first === "number" ? first : 0;
+          }),
+        );
+        if (
+          people.some((g) => {
+            const p = args(g);
+            return (
+              typeof p["last"] === "number" ||
+              isCursor(p["after"]) ||
+              isCursor(p["before"])
+            );
+          })
+        )
+          errors.push(
+            err(
+              "UNPROCESSABLE",
+              "A reaction's people are the first to leave it, at most 100: ask with `first` alone. REST's list of reactions pages through them all.",
+              f,
+              fieldPath,
+            ),
+          );
+        if (reads && (w.mult > MAX_REACTED || w.mult * most > MAX_REACTORS))
+          errors.push(
+            err(
+              "RESOURCE_LIMITS_EXCEEDED",
+              "`reactionGroups` names at most " +
+                String(MAX_REACTORS) +
+                " people a reaction over at most " +
+                String(MAX_REACTED) +
+                " objects: ask for fewer.",
+              f,
+              fieldPath,
+            ),
+          );
       }
       const after = CALLS_AFTER.get(key);
       if (after !== undefined && (call === undefined || free) && cursor)

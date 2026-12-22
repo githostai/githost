@@ -5,7 +5,6 @@
 //
 // Its machine is started for a job, as an agent's is, and also because its person wants it up
 // (`wanted_at`), with nothing to run.
-import { HttpError } from "@githost/lib/http-error";
 import type { OpenedClaims } from "@githost/lib/claims";
 import * as BootActor from "../boot/boot-actor.ts";
 import * as BootSql from "../boot/boot-sql.ts";
@@ -74,12 +73,7 @@ async function start(context: Ctx.Context): Promise<void> {
   if (StandingBy.isLocked(context)) return;
   const { ownerId, runnerId } = context.entity;
   const refused = await context.ports.admitMinutes(ownerId, runnerId);
-  if (refused !== null)
-    throw new HttpError({
-      status: 403,
-      type: "over-limit",
-      message: refused.why,
-    });
+  if (refused !== null) throw refused;
   const now = Date.now();
   context.storage.transactionSync(() => {
     CodespaceSql.setCrashes(context.sql, 0);

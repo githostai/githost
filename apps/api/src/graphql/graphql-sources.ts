@@ -85,6 +85,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S("commentsLast", 2, "Repo GET /issues/:n/comments?last=, names"),
   S("contentEdits", 2, "Repo GET /issues/versions, names"),
+  S(
+    "reactors",
+    2,
+    "Repo GET /issues/reactors (who reacted to an issue, or to a page of comments, and which are the caller's), names",
+  ),
   S("reviewsPage", 2, "Repo GET /pulls/:n/reviews, names"),
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
