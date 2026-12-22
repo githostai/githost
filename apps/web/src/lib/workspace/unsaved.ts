@@ -7,6 +7,7 @@ import type { SharedFile } from "./shared-file.ts";
 const PREFIX = "githost:workspace:";
 const TEXT = `${PREFIX}text:`;
 const OPEN = `${PREFIX}open:`;
+const TERMINAL = `${PREFIX}terminal:`;
 
 export interface Unsaved {
   /** Who typed it. */
@@ -153,3 +154,47 @@ export function keptOpen(
     Array.isArray(l) ? l.filter((p) => typeof p === "string") : [];
   return { paths: texts(d.paths), on: d.on, mine: texts(d.mine) };
 }
+
+/** The terminal in front on a machine, and whether it filled the page, so a reload comes back to it. */
+export interface InFront {
+  readonly id: string;
+  readonly full: boolean;
+}
+
+export function keepTerminal(
+  store: Store,
+  agent: string,
+  login: string,
+  it: InFront,
+): void {
+  if (over) return;
+  try {
+    store.setItem(TERMINAL + agent, JSON.stringify({ login, ...it }));
+  } catch {
+    // No room: a reload shows the terminals as arriving does.
+  }
+}
+
+export const dropTerminal = (store: Store, agent: string): void =>
+  store.removeItem(TERMINAL + agent);
+
+export function keptTerminal(
+  store: Store,
+  agent: string,
+  login: string,
+): InFront | undefined {
+  const s = store.getItem(TERMINAL + agent);
+  if (s === null || loginOf(s) !== login) return undefined;
+  const d = JSON.parse(s) as Partial<InFront>;
+  return typeof d.id === "string"
+    ? { id: d.id, full: d.full === true }
+    : undefined;
+}
+
+/** Whether this page was read again, by its reader or by itself, rather than come to. */
+export const reloaded = (): boolean =>
+  performance
+    .getEntriesByType("navigation")
+    .some(
+      (e) => e instanceof PerformanceNavigationTiming && e.type === "reload",
+    );

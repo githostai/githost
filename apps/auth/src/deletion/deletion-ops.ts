@@ -279,7 +279,7 @@ function queueStep(context: Account.Context, scheduled: number): void {
 /**
  * deletion/agents: one step of the walk the last act started, up to DELETION_PAGE agents (1 each), in id
  * order. A pause's stops each that has a session open. A delete's stops and revokes each of the organization's agents, and keeps which it revoked; a
- * restore's un-revokes those, and no other. The page is asked together, and the walk goes on past one
+ * restore's un-revokes those, and one that never answered the delete but says the delete revoked it, and no other. The page is asked together, and the walk goes on past one
  * that doesn't answer, so it holds up nobody after it: once through, the walk comes back to each every
  * STEP_RETRY_MS until all have answered, and then ends. A newer act's walk replaces this one, and
  * leaves its cursor alone. Never throws.
@@ -339,7 +339,14 @@ async function step(context: Account.Context): Promise<void> {
             { org: entity.login },
           );
         } else {
-          await DeletionClient.agentRestored(agents, { accountId });
+          await DeletionClient.agentRestored(
+            agents,
+            { accountId },
+            // A restore's page is of those the delete heard it revoked; one it comes back to may not be.
+            {
+              sure: last !== undefined || DeletionSql.isRevoked(sql, accountId),
+            },
+          );
           DeletionSql.deleteRevoked(sql, accountId);
         }
         return true;
@@ -349,9 +356,17 @@ async function step(context: Account.Context): Promise<void> {
       }
     }),
   );
-  // A newer act's walk replaced this one as it waited: its own step goes through them all.
-  if (DeletionSql.selectWalk(sql, orgId)?.at !== walk.at) return;
   const askAt = Date.now() + STEP_RETRY_MS;
+  // A newer act's walk replaced this one as it waited, and goes through them all itself. But a restore
+  // goes only through those known to be revoked, so it's told of the ones that didn't answer the delete.
+  const newest = DeletionSql.selectWalk(sql, orgId);
+  if (newest?.at !== walk.at) {
+    if (newest?.kind === "restore" && walk.kind === "stop")
+      ids.forEach((id, i) => {
+        if (answers[i] !== true) DeletionSql.putMissed(sql, id, askAt);
+      });
+    return;
+  }
   ids.forEach((id, i) => {
     if (answers[i] === true) DeletionSql.deleteMissed(sql, id);
     else DeletionSql.putMissed(sql, id, askAt);

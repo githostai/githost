@@ -50,6 +50,15 @@ async function fakeStripe(request: Request): Promise<Response | undefined> {
       url: "https://billing.stripe.test/" + (form.get("customer") ?? ""),
     });
   }
+  // A customer's, of those a test set: Stripe leaves out the canceled.
+  if (request.method === "GET" && url.pathname === "/v1/subscriptions") {
+    const of = (url.searchParams.get("customer") ?? "").replace("cus_", "_");
+    return Response.json({
+      data: [...statuses]
+        .filter(([id, status]) => id.endsWith(of) && status !== "canceled")
+        .map(([id, status]) => ({ id, status })),
+    });
+  }
   const sub = /^\/v1\/subscriptions\/sub_([a-z_]+)_(\d+)$/.exec(url.pathname);
   if (request.method === "GET" && sub !== null) {
     const [, named, accountId] = sub;
