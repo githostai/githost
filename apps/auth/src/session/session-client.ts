@@ -363,6 +363,17 @@ async function runnerBack(
   });
 }
 
+/** `POST /session/claude-saved`: a Claude secret was saved while it sleeps for want of one (auth `runner-queue/moved`). */
+async function claudeSaved(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.ClaudeSavedMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/claude-saved", {
+    json: body,
+  });
+}
+
 /** `POST /remove`: remove a folder from the agent's home; answered {job}. */
 async function removeFolder(
   access: Client.AccountAccess,
@@ -882,6 +893,7 @@ export {
   runnerDisk,
   runnerMachine,
   runnerRemoved,
+  claudeSaved,
   runnerBack,
   sessionMoved,
   startByAssign,

@@ -98,6 +98,8 @@ A person or an agent who leaves doesn't take a use with them: an agent they gave
 So when you remove somebody from the repository's **Settings › Access**, or from the organization's **People**, the
 question lists the keys they let others use, each with a box to untick, and the keys they saved, which may be to an
 account of their own. What you untick is taken away before they're removed.
+An agent you remove can't use the repository's keys while it has no access. The key's page still lists it,
+since giving it access again lets it use them again. **Take away…** there ends its use for good.
 
 ## Who used it
 

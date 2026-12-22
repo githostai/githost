@@ -130,6 +130,10 @@ export function excerpt(body: string, max = 200): string {
     .replace(/```(\w*)[^\n]*\n?[\s\S]*?(```|$)/g, (_m, lang: string) =>
       lang === "suggestion" ? " (suggested change) " : " (code) ",
     )
+    // A table's cells mean little without their columns, and an excerpt may end inside one.
+    .replace(/(?:^[ \t]*\|[^\n]*(?:\n|$))+/gm, (rows) =>
+      rows.endsWith("…") ? " (table)…" : " (table) ",
+    )
     .replace(IMAGE, (_m, shows: string) =>
       shows.trim() === "" ? "(image)" : `(image: ${shows.trim()})`,
     )

@@ -51,6 +51,35 @@ void describe("a start in their codespaces", () => {
     assert.deepEqual(order, ["f", "e", "d", "c", "b", "a"]);
   });
 
+  void it("that its person doesn't make goes to one they haven't stopped, full or asleep, and to a stopped one before one it can't run in", () => {
+    const all = [
+      codespace("a", asleep),
+      codespace("b", { ...asleep, capacity: 1 }),
+      codespace("c", full),
+      codespace("d", signedOut),
+    ];
+    const held = new Set(["a"]);
+    const goes = (among: readonly InCodespaces.Candidate[]) =>
+      InCodespaces.forAgent(among, null, false, held);
+    assert.deepEqual(goes(all), {
+      state: "ready",
+      wakes: true,
+      at: at("b"),
+      back: false,
+      left: null,
+    });
+    const [a, , c, d] = all;
+    assert.ok(a !== undefined && c !== undefined && d !== undefined);
+    assert.equal(goes([a, c, d]).state, "full");
+    assert.deepEqual(goes([a, d]), {
+      state: "ready",
+      wakes: true,
+      at: at("a"),
+      back: false,
+      left: null,
+    });
+  });
+
   void it("spreads agents: the one with the most room", () => {
     assert.deepEqual(
       InCodespaces.standing([

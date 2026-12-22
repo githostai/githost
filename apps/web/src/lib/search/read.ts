@@ -290,6 +290,14 @@ export async function searchIssues(
     limit: SEARCH_LISTED,
   });
   const rows = found.rows;
+  // The read can stop before it has looked at everything, and so offer a next page with nothing on it.
+  // A first page's whole count says when every match is already here.
+  const everything =
+    found.total !== undefined &&
+    !found.total.capped &&
+    found.omitted === 0 &&
+    !found.incomplete &&
+    rows.length >= found.total.count;
   const iso = (ms: number) => new Date(ms).toISOString();
   return {
     unknown: [],
@@ -331,7 +339,7 @@ export async function searchIssues(
         };
       }),
     },
-    next: found.next,
+    next: everything ? null : found.next,
   };
 }
 

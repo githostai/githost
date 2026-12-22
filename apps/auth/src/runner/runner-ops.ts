@@ -1508,10 +1508,13 @@ function pickCodespace(
     return { picked: false, why: "no-codespace", name: null };
   const codespaces = codespacesOf(context);
   const conversation = body.resumes ?? null;
+  const asked = own && body.asked === true;
   const to = InCodespaces.forAgent(
     codespaces,
     conversation,
-    own && body.asked === true,
+    asked,
+    // One its person stopped holds what they don't start themselves, so it goes to another where there is one.
+    asked ? undefined : CodespaceSql.selectStopped(context.sql),
   );
   if (to.state === "none")
     return { picked: false, why: "no-codespace", name: null };
