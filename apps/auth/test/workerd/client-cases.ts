@@ -590,6 +590,10 @@ const SERVICE_CASES: Readonly<Record<keyof typeof ServiceF, Case>> = {
     f: ServiceF.version,
     call: (sent) => CALLS["GET /service/version"](ServiceF.version, sent),
   },
+  stuck: {
+    f: ServiceF.stuck,
+    call: (sent) => CALLS["GET /service/stuck"](ServiceF.stuck, sent),
+  },
   versionReading: {
     f: ServiceF.versionReading,
     call: (sent) =>

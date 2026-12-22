@@ -1,0 +1,161 @@
+// What's stuck, for whoever runs the instance (githost/githost#854): the steps that must not be lost and have
+// failed for half an hour or more, as the objects they wait in last told the directory (its stuck.ts). It's on a
+// page for site administrators, as one line on their Home, and in their notifications: once when something is
+// stuck, again when something worse is, and once when it's over.
+//
+// Theirs alone: a step's name and an object's number may tell of work its reader may not know of. What everyone
+// is told says only what may be wrong, never where.
+import type { DurableObjectNamespace } from "@cloudflare/workers-types";
+import { query, type Reads } from "@githost/directory/d1";
+import { siteAdminsBetween } from "@githost/directory/read";
+import { stuckMeansQuery, stuckQuery } from "@githost/directory/stuck";
+import {
+  STUCK_SAYS,
+  STUCK_TOLD,
+  worstStuck,
+  type StuckTold,
+} from "@githost/lib/stuck-words";
+import * as InboxClient from "@githost/repo/inbox";
+import * as AccountOps from "../account/account-ops.ts";
+import { STUCK_TOLD_PAGE } from "../routes.ts";
+import type * as Service from "../service/service.ts";
+import { signService } from "../sign.ts";
+import * as SignInD1 from "../signin/signin-d1.ts";
+import {
+  requireSiteAdmin,
+  type SignInAccess,
+} from "../signin/signin-service.ts";
+
+/** Where an administrator sees each step. */
+const PAGE = "/settings/instance/stuck";
+
+/** The settings row that says what the administrators were last told. */
+const TOLD = "stuckTold";
+
+/** What they were last told: `means`, or that it's over (null); and the last login told, null once all were. */
+interface Told {
+  readonly means: StuckTold | null;
+  readonly at: number;
+  readonly after: string | null;
+}
+
+interface Bindings {
+  readonly signin: Reads;
+  readonly directory: Reads;
+  readonly InboxDomain: DurableObjectNamespace;
+  readonly SERVICE_KEYS: string;
+}
+
+/** The worst that what's stuck at `now` may mean; null while nothing is. One subrequest. */
+async function worst(directory: Reads, now: number): Promise<StuckTold | null> {
+  const rows = await query(directory, stuckMeansQuery(now));
+  return worstStuck(rows.map((row) => row.means));
+}
+
+/** GET /service/stuck: administrators (1), then the directory's list (1). */
+async function getStuck(access: SignInAccess): Promise<Response> {
+  await requireSiteAdmin(access);
+  const steps = await query(access.directory, stuckQuery(Date.now()));
+  return AccountOps.json({ steps } satisfies Service.Stuck);
+}
+
+/** What was last told, from its stored row; undefined before the first, or where it can't be read. */
+function toldFrom(
+  rows: readonly { readonly key: string; readonly value: string }[],
+): Told | undefined {
+  const row = rows.find((r) => r.key === TOLD);
+  if (row === undefined) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(row.value);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+  const said: unknown = Reflect.get(value, "means");
+  const at: unknown = Reflect.get(value, "at");
+  const after: unknown = Reflect.get(value, "after");
+  const means = STUCK_TOLD.find((one) => one === said) ?? null;
+  return typeof at === "number" && (after === null || typeof after === "string")
+    ? { means, at, after }
+    : undefined;
+}
+
+/** What to tell now, given what was told last; undefined: nothing. One begun is told to everybody first. */
+function toTell(
+  told: Told | undefined,
+  now: StuckTold | null,
+  at: number,
+): (Told & { readonly after: string }) | undefined {
+  if (told !== undefined && told.after !== null)
+    return { ...told, after: told.after };
+  const was = told?.means ?? null;
+  if (now === null)
+    return was === null ? undefined : { means: null, at, after: "" };
+  const worse =
+    was === null || STUCK_TOLD.indexOf(now) < STUCK_TOLD.indexOf(was);
+  return worse ? { means: now, at, after: "" } : undefined;
+}
+
+/**
+ * One run of the cron: a page of the administrators told, when there's something to tell. At most STUCK_COST
+ * subrequests, and two when there's nothing. How many were told.
+ */
+async function tellStuck(env: Bindings, now: number): Promise<number> {
+  const means = await worst(env.directory, now);
+  const rows = await query(env.signin, SignInD1.settingsQuery());
+  const told = toTell(toldFrom(rows), means, now);
+  if (told === undefined) return 0;
+  const admins = await siteAdminsBetween(
+    env.directory,
+    told.after,
+    null,
+    STUCK_TOLD_PAGE,
+  );
+  for (const { id } of admins)
+    await InboxClient.deliver(
+      {
+        InboxDomain: env.InboxDomain,
+        token: await signService({
+          keys: env.SERVICE_KEYS,
+          purpose: "deliver",
+          aud: ["repo"],
+          acting: { for: id },
+          rid: crypto.randomUUID(),
+        }),
+      },
+      { accountId: id },
+      {
+        event: "stuck:" + String(told.at),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "stuck",
+          title:
+            told.means === null
+              ? "What was stuck in githost isn't any more."
+              : STUCK_SAYS[told.means] + " githost keeps trying.",
+          url: PAGE,
+        },
+        reason: "account",
+        involved: null,
+        actor: null,
+        retiredMentionId: null,
+        watch: null,
+        state: null,
+        look: false,
+        admin: false,
+        at: told.at,
+      },
+    );
+  const last = admins.length < STUCK_TOLD_PAGE ? undefined : admins.at(-1);
+  await SignInD1.write(SignInD1.writer(env.signin), [
+    SignInD1.upsertSettingQuery(TOLD, {
+      ...told,
+      after: last?.login ?? null,
+    } satisfies Told),
+  ]);
+  return admins.length;
+}
+
+export { getStuck, tellStuck, worst };

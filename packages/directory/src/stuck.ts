@@ -85,6 +85,14 @@ export interface StuckRow {
 /** At most this many are read: past it, what's wrong is one thing in many objects. */
 export const STUCK_MAX = 200;
 
+/** What the steps stuck at `now` may mean, each once. */
+export function stuckMeansQuery(now: number): Query<{ means: string }[]> {
+  return {
+    sql: "SELECT DISTINCT means FROM stuck_steps WHERE until_at > ?",
+    params: [now],
+  };
+}
+
 /** What's stuck at `now`, the longest first, at most STUCK_MAX. */
 export function stuckQuery(now: number): Query<StuckRow[]> {
   return {

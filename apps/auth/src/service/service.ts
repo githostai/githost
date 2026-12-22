@@ -7,6 +7,8 @@
 //   through auth's client with service claims naming the issuer, the purpose and the principal.
 //
 // This file holds the typed routes' wire types and the error codes the public ones redirect with.
+import type { StuckRow } from "@githost/directory/stuck";
+import type { StuckTold } from "@githost/lib/stuck-words";
 import type * as PlanConfig from "@githost/lib/plan-config";
 
 /** The sign-in providers auth may be configured with. */
@@ -228,6 +230,14 @@ interface ServiceInstanceVersion {
   readonly heardAt: number | null;
   /** Newest first. */
   readonly newer: readonly ServiceNewerRelease[];
+  /** The worst that a step that's stuck in it may mean to people; null while none is. */
+  readonly stuck: StuckTold | null;
+}
+
+/** GET /stuck: the steps that must not be lost and have failed for half an hour or more (githost#854). */
+interface ServiceStuck {
+  /** The longest first, at most STUCK_MAX. */
+  readonly steps: readonly StuckRow[];
 }
 
 /** PUT /version. */
@@ -347,6 +357,7 @@ export type {
   ServiceInstanceName as InstanceName,
   ServiceInstanceVersion as InstanceVersion,
   ServiceInstanceVersionChange as InstanceVersionChange,
+  ServiceStuck as Stuck,
   ServiceNewerRelease as NewerRelease,
   ServiceIdentity as Identity,
   ServiceIdentityStanding as IdentityStanding,

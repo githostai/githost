@@ -156,9 +156,29 @@ const version = {
     reading: true,
     heardAt: null,
     newer: [],
+    stuck: null,
   },
   match: ["reading", "newer"],
 } satisfies Fixture<null, Service.InstanceVersion>;
+
+const stuck = {
+  name: "an administrator reads which steps are stuck",
+  method: "GET",
+  route: "/service/stuck",
+  path: "/service/stuck",
+  account: null,
+  caller: {
+    kind: "service",
+    iss: "web",
+    purpose: "admin",
+    for: null,
+    on: "admin",
+  },
+  body: null,
+  status: 200,
+  answer: { steps: [] },
+  match: ["steps"],
+} satisfies Fixture<null, Service.Stuck>;
 
 const versionReading = {
   name: "an administrator stops the daily read of the list of releases",
@@ -509,6 +529,7 @@ const SERVICE_FIXTURES = {
   policyKeepingVerified,
   instance,
   version,
+  stuck,
   versionReading,
   invite,
   uninvite,

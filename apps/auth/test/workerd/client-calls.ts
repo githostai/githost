@@ -1598,6 +1598,8 @@ const CALLS = {
     const access = service(f, sent);
     return ServiceClient.getVersion(access);
   },
+  "GET /service/stuck": (f: AnyFixture, sent: Sent[]) =>
+    ServiceClient.getStuck(service(f, sent)),
   "PUT /service/version": (
     f: Fixture<Service.InstanceVersionChange, unknown>,
     sent: Sent[],
