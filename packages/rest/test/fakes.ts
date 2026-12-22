@@ -1834,7 +1834,7 @@ function collabHandler(
             ],
             next: "1797235200000.4002",
           }
-        : { forks: [], next: null };
+        : { forks: [], every: false, next: null };
     // Releases, as repo's fixtures answer them: v1.0.0 (id 1) is the only one; 99 is none.
     const v1 = RELEASES_FIXTURES.theOwnerPublishesARelease.answer;
     if (method === "GET" && url.pathname === "/releases")
