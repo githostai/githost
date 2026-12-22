@@ -775,13 +775,13 @@ function askedOf(input: string): string {
 function SubagentStep({ r, live }: { r: Tool; live: boolean }) {
   const [open, setOpen] = useState(false);
   const said = useSubagent(r.id, open);
+  const onlyStarted = r.result?.startsWith(ONLY_STARTED) === true;
   return (
     <PlainStep
-      r={
-        r.result?.startsWith(ONLY_STARTED) === true ? { ...r, result: null } : r
-      }
+      r={onlyStarted ? { ...r, result: null } : r}
       asked={askedOf(r.input)}
-      live={live}
+      // Nothing here says whether one only started has answered since: opened, what it did does.
+      live={live && !onlyStarted}
       onOpen={setOpen}
       whole={typeof said === "object" && "rows" in said}
     >

@@ -309,7 +309,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
   command that brings it to your own computer, with Copy. **Ask scout to show you…**, there too, puts "Show me the
   app." in the message box, or on a phone "Show me the app, as it looks on a phone." Send it, and a picture comes back
-  in the conversation, above what the agent says of it. Press it to see it whole, over the page. If your own computer's
+  in the conversation, above what the agent says of it. Press it to see it whole, over the page, and on a phone
+  **Full size** makes a wide one large enough to read. If your own computer's
   `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
   The agent's own page says it has an app running too, with **See it**, or **Start it again** once it has stopped.
