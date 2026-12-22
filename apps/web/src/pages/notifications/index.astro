@@ -24,7 +24,7 @@ import { myOrgs } from "../../lib/account/orgs";
 import { isUnanswered } from "../../lib/unanswered";
 import CouldntRead from "../../components/CouldntRead.astro";
 import { asksWhenArchived, readyOrder, readyTier, threadKind } from "../../lib/ready-list";
-import { READY_WORDS } from "../../lib/ready";
+import { READY_WORDS, stillReady } from "../../lib/ready";
 import { notificationsPath, ownerObvious, repoPath } from "../../lib/format";
 import { flash, loadFound } from "../../lib/page";
 
@@ -148,7 +148,9 @@ const shown = [...listed.items, ...readyRead.items.filter((t) => !onPage.has(t.i
 const tierOf = (t: Inbox.Thread): number => readyTier(threadKind(t), true);
 const sinceOf = (t: Inbox.Thread): number => (t.updated_at === null ? 0 : Date.parse(t.updated_at));
 const isMessage = (t: Inbox.Thread): boolean => t.repository === null && t.subject.type === "Message";
-const asks = shown.filter((t) => !aside(t) && (t.tier === "ready_for_you" || isNotice(t)) && !isMessage(t));
+/** Asked of the reader, and still waiting on them or not yet read (lib/ready.ts stillReady). */
+const asksYou = (t: Inbox.Thread): boolean => isNotice(t) || (t.tier === "ready_for_you" && stillReady(t));
+const asks = shown.filter((t) => !aside(t) && asksYou(t) && !isMessage(t));
 /**
  * What waits in a repository since archived asks nothing (asksWhenArchived): it's information, with no
  * button. One more read, of the asks' repositories; where it fails, they stay ready.
@@ -156,7 +158,7 @@ const asks = shown.filter((t) => !aside(t) && (t.tier === "ready_for_you" || isN
 const archivedRepos = await Inbox.archivedAmong(s, asks.flatMap((t) => (t.repository === null ? [] : [t.repository.id]))).catch((): ReadonlySet<number> => new Set());
 const over = new Set(asks.filter((t) => t.repository !== null && archivedRepos.has(t.repository.id) && !asksWhenArchived(t.subject)).map((t) => t.id));
 const ready = asks.filter((t) => !over.has(t.id));
-const info = shown.filter((t) => (over.has(t.id) || aside(t) || (t.tier !== "ready_for_you" && !isNotice(t))) && !isMessage(t));
+const info = shown.filter((t) => (over.has(t.id) || aside(t) || !asksYou(t)) && !isMessage(t));
 /**
  * Messages, one line per sender: a team of agents sends enough that a line each would bury
  * everything below them on a phone. An agent's report is information; what it asks of a person belongs on its issue, where
