@@ -235,6 +235,29 @@ export async function namesOf(
   return { repos, accounts, retired, ownerDeleted };
 }
 
+/**
+ * namesOf for the answer to a write that's already saved. When the directory doesn't answer, whoever
+ * it would have named reads as somebody it doesn't have, and the answer still says the write was
+ * made: an error here would have the caller make it again (githost#858).
+ */
+export async function namesAfter(
+  deps: Pick<Deps, "directory">,
+  repoIds: readonly number[],
+  accountIds: readonly number[],
+): Promise<Names> {
+  try {
+    return await namesOf(deps, repoIds, accountIds);
+  } catch (error) {
+    console.error("names: saved, but its people couldn't be named:", error);
+    return {
+      repos: new Map(),
+      accounts: new Map(),
+      retired: new Set(),
+      ownerDeleted: new Set(),
+    };
+  }
+}
+
 /** The directory account a login names (an old login follows its rename), or 404. 1 call. */
 export async function accountNamed(
   deps: Deps,

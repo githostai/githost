@@ -1152,11 +1152,14 @@ class InboxDomain extends DurableObject<Env> {
     id: string | null = null,
     written?: number,
   ): Promise<Inbox.MessageAnswer> {
+    const as =
+      id ??
+      (await ThreadsOps.sentAs(sender, context.entity.accountId, body.sentId));
     return context.entity.retiredAt === null
-      ? ThreadsOps.message(context, sender, body, how, meantFor, id, written)
+      ? ThreadsOps.message(context, sender, body, how, meantFor, as, written)
       : HeirOps.forwardMessage(context, sender, body, {
           meantFor,
-          id,
+          id: as,
           written,
         });
   }

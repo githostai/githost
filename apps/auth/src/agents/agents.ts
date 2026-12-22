@@ -344,21 +344,24 @@ interface TreeCreatorBody {
   readonly creatorId: number;
 }
 
-/** PUT /creator's answer: the agent's new creator, the chain it now heads, and its working tokens. */
+/** PUT /creator's answer: the agent's new creator, the chain it now heads, and its tokens that ended with it. */
 interface TreeAdopted {
   readonly accountId: number;
   readonly creatorId: number;
   readonly chain: readonly number[];
-  /** They go on working whoever adopts it, so whoever does is told who may hold one. Newest first. */
-  readonly tokens: readonly TreeWorkingToken[];
+  /**
+   * Its personal tokens that ended as another person took it over: all but those that person made. Newest first; none
+   * asked again, or where the same person was at the top already.
+   */
+  readonly endedTokens: readonly TreeEndedToken[];
 }
 
-/** A personal token of an agent's that works now. */
-interface TreeWorkingToken {
+/** A personal token of an agent's that a takeover ended. */
+interface TreeEndedToken {
   readonly name: string;
   /** Who made it; null: nobody named. */
   readonly madeBy: number | null;
-  readonly expiresAt: number | null;
+  readonly lastUsedAt: number | null;
 }
 
 /**
@@ -631,7 +634,7 @@ export type {
   TreeCreatorBody as CreatorBody,
   TreeAdopted as Adopted,
   AgentsMadeMessage as MadeMessage,
-  TreeWorkingToken as WorkingToken,
+  TreeEndedToken as EndedToken,
   TreeChildBody as ChildBody,
   TreeMoveKind as MoveKind,
   TreeRechainMove as RechainMove,

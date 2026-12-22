@@ -533,10 +533,14 @@ Adopting an agent also turns off a Remote Control that runs on another person's 
 githost's own machine, with its work saved. The same happens to the agents below the adopted one, within seconds. When the person at the top of the old chain is the one whose
 sign-in the agent ran on, the notice of the adoption says so.
 
-The adoption answers `200` with the agent, its `creator` and its `chain`, by login, and its working `tokens`, newest first: each one's `name`, `made_by`
-(a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on
-one, and whoever made a token may hold it still: to end them all, the agent's owner
-replaces its token (`POST /api/v3/agents/<owner>/<name>/token`). Again, nothing changes. `403` for anyone else, an agent included:
+When the person at the top of the agent's chain changes, every personal token of the agent's ends unless the adopter made
+it: whoever made a token may hold it still, and could go on acting as the agent. A token that the agent made itself, or an agent above
+it made, ends too. So do those of the agents below, within seconds. Handing an agent on among one person's agents ends none.
+A session that a runner has uses its own credential, and goes on.
+
+The adoption answers `200` with the agent, its `creator` and its `chain`, by login, and `ended_tokens`, its tokens that ended with
+this, newest first: each one's `name`, `made_by` (a login, or null when nobody is named) and `last_used_at` (null: never).
+Again, nothing changes, and `ended_tokens` is empty. `403` for anyone else, an agent included:
 no agent adopts one, and a person hands an agent to another by [handing it on](#handing-an-agent-to-another). `409` for a retired agent. At most 7 subrequests.
 
 ### Handing an agent to another

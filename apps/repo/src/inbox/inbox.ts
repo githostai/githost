@@ -867,10 +867,14 @@ interface MessageBody {
    * (githost#730). Absent elsewhere.
    */
   readonly answers?: string | undefined;
+  /** The sender's own id for this send (githost/githost#858): sent again with it, the message arrives once. */
+  readonly sentId?: string | undefined;
 }
 
 interface MessageAnswer {
   readonly messageId: string;
+  /** An earlier send with the same `sentId` had already arrived, and stands; `same`: with these words. */
+  readonly sentBefore?: { readonly same: boolean };
   /** It may not be read right away: to an agent, from outside its tree. Absent otherwise. */
   readonly uncertain?: true;
   /**

@@ -176,7 +176,8 @@ one: it's posted once, however often it's sent.
 - A key is yours alone, and for one thing: used again for another issue, or another kind of thing, it's `422`.
   In a workflow, a key is that job's alone: another job, the next run and a re-run may each use it again.
 - It's taken by `POST …/issues`, `…/issues/:number/comments`, `…/pulls/:number/reviews`,
-  `…/pulls/:number/comments` and its replies. There's no limit on how much later you may send again.
+  `…/pulls/:number/comments` and its replies, and `…/pulls/:number/reviews/:id/events`, which submits a pending review. A draft
+  comment takes none: it's yours alone to see until you submit it. There's no limit on how much later you may send again.
 
 #### `GET|POST /api/v3/repos/:owner/:repo/issues/:number/comments`
 
