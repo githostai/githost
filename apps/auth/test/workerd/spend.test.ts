@@ -2290,23 +2290,28 @@ describe("a team spending one budget", () => {
   it("takes only auth's own word for an agent below, and only for that agent", async () => {
     await world();
     await funded(10e6);
+    const at = Date.now();
     const asked = async (as: string, agentId: number): Promise<number> =>
       (
         await call(ACCOUNTS.agent, as, "POST", "/budget/below/spend", {
           agentId,
           chain: [ACCOUNTS.agent, ACCOUNTS.person],
           letGo: false,
-          entries: [
+          runs: [
             {
-              ...Ledger.moneyEntry({
-                id: "call:once",
-                kind: "open",
-                at: Date.now(),
-                microUsd: -1e6,
-                agentId,
-              }),
-              kind: "spend",
+              id: "once",
+              budgetId: ACCOUNTS.agent,
+              letGo: false,
+              at,
+              lastAt: at,
+              session: null,
+              goal: null,
+              rule: null,
               model: "claude-opus-5-5",
+              microUsd: 1e6,
+              uncached: 0,
+              cached: 0,
+              output: 0,
             },
           ],
         })
