@@ -4693,6 +4693,104 @@ describe("threads: settling, counts and reads", () => {
     expect((await threadsOf(name, "stranger")).threads).toHaveLength(2);
   });
 
+  it("keeps one line about an agent: unread again for each new thing wrong, and read once it's over (githost#821)", async () => {
+    const name = await fresh("stranger");
+    const says = (event: string, title: string, over: boolean) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "agent:9",
+          title,
+          url: "/agents/stranger/agent-9",
+        },
+        reason: "account",
+        actor: { accountId: 2 ** 40 + 9, kind: "Bot", ownerId: null },
+        ...(over ? { settled: true } : {}),
+      });
+    const lines = async (): Promise<unknown[]> =>
+      (await threadsOf(name, "stranger", "?all=true")).threads.map((t) => [
+        t.subject.title,
+        t.unread,
+      ]);
+    await says("ended:9:1", "agent-9 couldn't fetch its repository", false);
+    // Read, and then something else goes wrong: news again.
+    const [first] = (await threadsOf(name, "stranger")).threads;
+    await ok(
+      name,
+      "POST",
+      "/threads/" + String(first?.threadId) + "/read",
+      as("stranger"),
+    );
+    expect(await unread(name, "stranger")).toBe(0);
+    await says("ended:9:2", "agent-9 ran out of disk space", false);
+    expect(await lines()).toEqual([["agent-9 ran out of disk space", true]]);
+    await says("over:9:2", "agent-9 was started again", true);
+    expect(await lines()).toEqual([["agent-9 was started again", false]]);
+    await says("ended:9:3", "agent-9 stopped without being asked", false);
+    expect(await lines()).toEqual([
+      ["agent-9 stopped without being asked", true],
+    ]);
+  });
+
+  it("takes an account notice that's no news as read already (githost#821)", async () => {
+    const name = await fresh("stranger");
+    const retired = (event: string, quiet: boolean) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          title: event + " was retired",
+          url: "/agents/stranger/one",
+        },
+        reason: "state_change",
+        actor: null,
+        ...(quiet ? { quiet: true } : {}),
+      });
+    await retired("one", true);
+    await retired("two", false);
+    // Again: what was told changes nothing.
+    await retired("one", true);
+    expect(await unread(name, "stranger")).toBe(1);
+    // One line for several agents too, until one of them is news.
+    const waits = (agent: number, quiet: boolean) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event: "waiting:" + String(agent) }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "limit:1",
+          title: "agent-" + String(agent) + " is waiting",
+          url: "/agents",
+          many: { title: "{n} are waiting", url: "/agents" },
+        },
+        reason: "state_change",
+        actor: { accountId: 2 ** 40 + agent, kind: "Bot", ownerId: null },
+        ...(quiet ? { quiet: true } : {}),
+      });
+    await waits(1, true);
+    await waits(2, true);
+    expect(await unread(name, "stranger")).toBe(1);
+    await waits(3, false);
+    expect(await unread(name, "stranger")).toBe(2);
+    expect(
+      new Map(
+        (await threadsOf(name, "stranger", "?all=true")).threads.map((t) => [
+          t.subject.title,
+          t.unread,
+        ]),
+      ),
+    ).toEqual(
+      new Map([
+        ["one was retired", false],
+        ["two was retired", true],
+        ["3 are waiting", true],
+      ]),
+    );
+  });
+
   it("settles a folded line when its cause is over, and makes none where there wasn't one (githost#229)", async () => {
     const name = await fresh("stranger");
     const lost = (agent: number) =>
@@ -4730,8 +4828,35 @@ describe("threads: settling, counts and reads", () => {
     await lost(2 ** 40 + 1);
     await lost(2 ** 40 + 2);
     expect(await unread(name, "stranger")).toBe(1);
+    const wentOn = (agent: number) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event: "over:" + String(agent) }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:r1:1000",
+          title: "agent-" + String(agent % 2 ** 40) + " was started again",
+          url: "/agents",
+        },
+        reason: "account",
+        actor: { accountId: agent, kind: "Bot", ownerId: null },
+        settled: true,
+      });
+    // One of them went on without the computer: the line counts who's left, and still asks.
+    await lost(2 ** 40 + 3);
+    await wentOn(2 ** 40 + 3);
+    await wentOn(2 ** 40 + 3);
+    expect(await unread(name, "stranger")).toBe(1);
+    const counts = async (): Promise<string> =>
+      (await threadsOf(name, "stranger", "?all=true")).threads[0]?.subject
+        .title ?? "";
+    expect(await counts()).toContain("2 ");
     await back("runner-lost:r1:1000", "back:r1:2000");
     expect(await unread(name, "stranger")).toBe(0);
+    // Settled whole already: one of them going on later changes nothing it says.
+    const settledAs = await counts();
+    await wentOn(2 ** 40 + 1);
+    expect(await counts()).toBe(settledAs);
     // Read, so no longer gone wrong, and saying what's so now.
     expect(
       (await threadsOf(name, "stranger", "?all=true")).threads,

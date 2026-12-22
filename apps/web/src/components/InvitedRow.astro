@@ -36,10 +36,12 @@ interface Props {
   join?: boolean;
   /** A line under the facts: what holds the invitee once it accepts, say. */
   note?: string | undefined;
+  /** What to do about it, after the note. */
+  noteLink?: { readonly words: string; readonly href: string } | undefined;
   /** Move focus to the Confirm on load (default). /-/ui turns it off, so a specimen doesn't take the page's focus. */
   focus?: boolean;
 }
-const { login, kind, role, owner = false, inviter, created, expires, cancelHref, confirming = false, action, id, join = false, note, focus = true } = Astro.props;
+const { login, kind, role, owner = false, inviter, created, expires, cancelHref, confirming = false, action, id, join = false, note, noteLink, focus = true } = Astro.props;
 const who = login ?? "someone";
 // The Tenant lists an invitation until it's swept; past its date it can't be accepted, so say so.
 const at = expires ?? null;
@@ -61,7 +63,7 @@ const expired = at !== null && at <= Date.now();
           <div><dt>Invited</dt><dd><Time at={created} />{inviter && <> by {inviter}</>}</dd></div>
           {at !== null && <div><dt>{expired ? "Expired" : "Expires"}</dt><dd><Time at={at} format="long" /></dd></div>}
         </dl>
-        {note !== undefined && <p class="set-row-d">{note}</p>}
+        {note !== undefined && <p class="set-row-d">{note}{noteLink !== undefined && <> <a href={noteLink.href}>{noteLink.words}</a></>}</p>}
       </div>
     </div>
     {!confirming && (

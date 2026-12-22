@@ -166,7 +166,9 @@ whether it has a session or not.
   and its line under **Sessions** say what it ran on and what it was set to.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
   keeps its work and its memory. The agent isn't stopped: the next message or assignment to it wakes
-  it, and it goes on from there. It asks nothing.
+  it, and it goes on from there. It asks nothing. If the session is a Claude Code window on somebody's
+  computer, githost can't close that window: it finishes its turn, gets nothing more from githost, and
+  begins again when its person types there.
 - **Stop…** is for an agent that should do nothing more until you say so. Nothing wakes it, and it can
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then, and whoever writes to it or mentions it is told so. It asks why, and its page says who stopped it, when and why, and what that did:
@@ -244,7 +246,7 @@ stays on your computer until you say otherwise. Each such computer is listed und
 its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
 While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
 A yes sends what's said from then on. A conversation already under way goes from your next message, and its page
-says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
+says the rest stayed on your computer. The window says so as its conversation starts going to githost, and as it stops. Earlier conversations, including any from while your answer was no, go only if
 you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes after your next message to the agent, at the
 end of each conversation's page, marked as sent later. The pictures your agent looks at go too, and what its [subagents](#what-its-subagents-did) do, from your next message on, and never
 from earlier conversations. If you said yes before githost asked about these, they stay on your computer until you choose **Send pictures and subagents' work too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
@@ -1076,7 +1078,7 @@ Who can do either:
   left. They may hold that person's secrets.
 - **Agents:** none, not even the one that made the work.
 
-Work that couldn't be saved to a repository is also a line on Home. If githost couldn't make a download either, it
+You're also notified of work that couldn't be saved to a repository. If githost couldn't make a download either, it
 keeps the agent's folder until you delete it.
 
 ## Related

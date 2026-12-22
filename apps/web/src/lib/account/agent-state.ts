@@ -61,10 +61,14 @@ export interface AgentState {
   readonly unbegun?: true;
 }
 
-/** `mine`: the viewer may answer it. `permission`: it asks whether it may do something. `asleep`: nobody answered in time. */
+/**
+ * `mine`: the viewer may answer it. `permission`: it asks whether it may do something. `signIn`: it's no question,
+ * and nobody is signed in to Claude on its computer. `asleep`: nobody answered in time.
+ */
 export interface OpenQuestion {
   readonly mine: boolean;
   readonly permission: boolean;
+  readonly signIn: boolean;
   readonly asleep: boolean;
 }
 
@@ -79,7 +83,12 @@ export function questionOf(
   const mine = s.asking.for !== null;
   const asleep = s.state === "asleep";
   return (s.state === "running" || asleep) && (mine || !asleep)
-    ? { mine, permission: s.asking.for === "permission prompt", asleep }
+    ? {
+        mine,
+        permission: s.asking.for === "permission prompt",
+        signIn: s.asking.for === "sign-in",
+        asleep,
+      }
     : null;
 }
 
@@ -87,6 +96,8 @@ export function questionOf(
 export function questionWords(q: OpenQuestion, person: string | null): string {
   if (!q.mine)
     return `It waits until ${person ?? "its person"} answers a question in its session.`;
+  if (q.signIn)
+    return "Nobody is signed in to Claude on its computer. Sign in there, then write to it and it goes on.";
   const what = q.permission ? "for your permission" : "you a question";
   return q.asleep
     ? `It asked ${what}, nobody answered, and it went to sleep. Write to it and it goes on.`
@@ -264,6 +275,8 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export function notHeard(st: AgentState): string {
   if (st.unbegun === true)
     return "Not read yet. It reads this once it's started.";
+  if (st.question?.signIn === true)
+    return "It can't answer this until you sign in to Claude on its computer.";
   if (st.question !== undefined && !st.question.asleep)
     return `Not read yet. It reads this once ${st.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (st.unheard !== undefined)

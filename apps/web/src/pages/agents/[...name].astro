@@ -211,7 +211,7 @@ if (Astro.request.method === "POST") {
     const subagents = choice === "githost" && field("subagents") === "1";
     const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice, earlier, pictures, subagents);
     if (m === null) return backTo({ failed: `Only the person whose computer it is chooses where ${short}'s transcripts from it go.` });
-    return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name}, now follow what you choose for that computer.` : choice === "githost" ? `What ${short} says on ${m.name} from now on goes to githost${earlier ? ", with its earlier conversations still there" : ""}, whatever you choose for that computer.` : `${short}'s transcripts from ${m.name}, now stay on that computer, whatever you choose for it. What was sent already stays on githost until it's deleted.` });
+    return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name} now follow what you choose for that computer.` : choice === "githost" ? `What ${short} says on ${m.name} from now on goes to githost${earlier ? ", with its earlier conversations still there" : ""}, whatever you choose for that computer.` : `${short}'s transcripts from ${m.name} now stay on that computer, whatever you choose for it. What was sent already stays on githost until it's deleted.` });
   }
   // Where it works, one repository more (components/agents/MayDo.astro, githost#665): it writes there, and the agents
   // below it stay as they are.

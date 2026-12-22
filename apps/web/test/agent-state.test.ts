@@ -520,6 +520,12 @@ void test("a question open in its session is waited on, never work (githost#760)
     /asking for your permission/,
   );
   assert.match(notHeard(mine), /once you've answered it/);
+  // Nobody signed in to Claude on its computer: no question to answer, but it waits for its person all the same.
+  const out = on("running", "sign-in");
+  assert.equal(out.label, "Waiting for you");
+  assert.ok(out.question !== undefined);
+  assert.match(questionWords(out.question, "ada"), /Sign in there, then write/);
+  assert.match(notHeard(out), /until you sign in to Claude on its computer/);
   // Told no kind, the viewer isn't who may answer.
   const theirs = on("running", null);
   assert.equal(theirs.label, "Waiting for an answer");
