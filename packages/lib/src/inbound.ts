@@ -169,6 +169,14 @@ interface InboundGoneMessage {
   readonly at: number;
 }
 
+/** It was woken for what waits as many times as the Inbox tries, and nothing has listened since. */
+interface InboundGaveUpMessage {
+  readonly kind: "gave-up";
+  readonly agentId: number;
+  /** The Inbox's clock when it gave up. */
+  readonly at: number;
+}
+
 /** Lines only people and agents outside asked for wait: the Inbox lets them in if a budget covers it. */
 interface InboundCoverMessage {
   readonly kind: "cover";
@@ -180,6 +188,7 @@ type InboundWakeQueueMessage =
   | InboundWakeMessage
   | InboundTookMessage
   | InboundGoneMessage
+  | InboundGaveUpMessage
   | InboundCoverMessage;
 
 /** A session's states, as the runner reports them. */
@@ -442,7 +451,7 @@ interface InboundClaudeSavedMessage {
 
 /**
  * A start waits on its runner's person (program#474; RunnerQueue's held/): in their codespace, while
- * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
+ * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on a computer of theirs or their organization's while it's offline. Or it no longer does (`ask` null). The agent's
  * Account records it as an ask of that person (session's setMachineAsk), so every list says what the
  * start needs from them. Told again only when it changes.
  */
@@ -455,7 +464,7 @@ interface InboundRunnerHeldMessage {
 
 /** What a held start asks of its runner's person: session.ts's MachineAsk, as the queue tells it. */
 interface InboundRunnerHeldAsk {
-  /** The person, by account id. */
+  /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
   readonly reason: "runner" | "sign-in" | "offline" | "stopped";
@@ -620,7 +629,12 @@ const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
 /** Is `v` a message auth's `githost-wake` consumer accepts? Fields it doesn't name are let by. */
 function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
-  if (v["kind"] === "took" || v["kind"] === "gone" || v["kind"] === "cover")
+  if (
+    v["kind"] === "took" ||
+    v["kind"] === "gone" ||
+    v["kind"] === "gave-up" ||
+    v["kind"] === "cover"
+  )
     return true;
   return (
     v["kind"] === "wake" &&

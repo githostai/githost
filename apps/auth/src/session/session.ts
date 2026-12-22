@@ -638,13 +638,16 @@ interface SessionById extends SessionDetail {
   } | null;
 }
 
-/** A starting session held on its person, as a list of its sessions says it (session-ops' heldOf). */
+/**
+ * A starting session held on its person, or on its organization's computer, as a list of its sessions says
+ * it (session-ops' heldOf).
+ */
 interface SessionListHeld {
-  /** The person, by account id. */
+  /** The person, or the organization whose computer it is, by account id. */
   readonly person: number;
   readonly on: "codespace" | "computer";
   readonly reason: MachineAskReason;
-  /** Which codespace or computer: to that person alone, null to anyone else. */
+  /** Which codespace or computer: a person's to them alone, null to anyone else; an organization's to all. */
   readonly machine: {
     readonly name: string;
     readonly displayName: string;
@@ -822,6 +825,8 @@ interface SessionHeardBody {
   readonly at: number;
   /** Nothing has listened for a while, as of `at`; absent: something took its deliveries then. */
   readonly gone?: true | undefined;
+  /** It was woken for what waits as often as its Inbox tries, and nothing had listened by `at`. */
+  readonly gaveUp?: true | undefined;
 }
 
 /**
@@ -1595,7 +1600,7 @@ const MAX_MACHINE_NAME = 200;
  * or asleep, since a session that can't run can't ask anything itself.
  */
 interface SessionMachineAsk {
-  /** The person, by account id. */
+  /** The person, or the organization whose computer it is, by account id. */
   readonly account: number;
   readonly on: "codespace" | "computer";
   readonly reason: MachineAskReason;

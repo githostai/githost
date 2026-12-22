@@ -213,7 +213,13 @@ const CALLS = {
     return CredentialClient.endSession(access, ref);
   },
   "GET /web-sessions": (f: AnyFixture, sent: Sent[]) =>
-    CredentialClient.listWebSessions(account(f, sent), refOf(f), null, null),
+    CredentialClient.listWebSessions(
+      account(f, sent),
+      refOf(f),
+      null,
+      null,
+      null,
+    ),
   "DELETE /web-sessions/:id": (f: AnyFixture, sent: Sent[]) =>
     CredentialClient.endWebSession(account(f, sent), refOf(f), "none"),
   "GET /apps/:appId": (f: AnyFixture, sent: Sent[]) => {

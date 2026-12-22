@@ -68,6 +68,24 @@ void test("waiting for a place among its owner's agents, it says so, and that it
   assert.equal(out.state, "exhausted");
 });
 
+void test("past its account's limit for the month it waits, and nothing says it broke (githost#739)", () => {
+  const until = 1_800_000_000_000;
+  for (const cause of ["machine-minutes", "machine-limit"] as const) {
+    const s = asleep({
+      cause,
+      why: "its account's cloud machines reached their limit for the month",
+      until,
+      next: "wait",
+      detail: null,
+    });
+    assert.deepEqual(
+      [s.state, s.label, s.limited, s.until],
+      ["asleep", "Waiting", true, until],
+    );
+    assert.match(notHeard(s), /when it carries on/);
+  }
+});
+
 void test("asleep with nothing against it is done for now", () => {
   const s = asleep(null);
   assert.equal(s.state, "done");
