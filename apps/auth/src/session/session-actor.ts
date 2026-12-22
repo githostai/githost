@@ -124,6 +124,16 @@ interface SessionUnheardMessage {
 }
 
 /**
+ * Look at the agent's Remote Control link: the down one that began at `since`, once it has lasted, or,
+ * null, whether the one its person was told of is over (SessionOps.tellLink). `attempt`: failures before it.
+ */
+interface SessionLinkMessage {
+  readonly type: "session/link";
+  readonly since: number | null;
+  readonly attempt?: number | undefined;
+}
+
+/**
  * Look at a session that nothing took for while it was still coming up, once it's had COMING_UP_MS
  * (SessionOps.lookUnheard). `wake`: when what waits for it was said to, or null for a turn its plugin
  * never reported.
@@ -147,6 +157,7 @@ type SessionMessage =
   | SessionRestingMessage
   | SessionPrepareMessage
   | SessionUnheardMessage
+  | SessionLinkMessage
   | SessionComingUpMessage
   | SessionListedMessage
   | SessionToldMessage
@@ -171,6 +182,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     kind: "must-not-be-lost",
     why: "An agent that runs but takes none of its messages looks at work on every page, and only this tells anyone otherwise: lost, it can sit so for good. Scheduled for a while after the mark, so a session that was only slow to listen says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the mark's own time, so a repeat lands once.",
     cost: 2,
+    rows: { read: 6, written: 4 },
+  },
+  "session/link": {
+    kind: "must-not-be-lost",
+    why: "A person who works with an agent in the Claude app can't see that its link is down until they try it, and only this tells them. Lost, they aren't told; or, once told, the line stays when the link is back. Scheduled for a while after the link went down, so one that comes back by itself says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the link's own time, so a repeat lands once.",
+    cost: 1,
+    // The open session, the agent's state and stop read; the told mark, or a successor, written.
     rows: { read: 6, written: 4 },
   },
   "session/coming-up": {
@@ -276,6 +294,8 @@ async function receiveSessionMessage(
       return await SessionOps.tellPrepare(access.context, message);
     case "session/unheard":
       return await SessionOps.tellUnheard(access.context, message);
+    case "session/link":
+      return await SessionOps.tellLink(access.context, message);
     case "session/coming-up":
       SessionOps.lookUnheard(access.context, message, Date.now());
       return;
@@ -320,6 +340,7 @@ export type {
   SessionWaitsMessage as WaitsMessage,
   SessionStopMessage as StopMessage,
   SessionUnheardMessage as UnheardMessage,
+  SessionLinkMessage as LinkMessage,
   SessionComingUpMessage as ComingUpMessage,
   SessionWaitedMessage as WaitedMessage,
   SessionCutMessage as CutMessage,

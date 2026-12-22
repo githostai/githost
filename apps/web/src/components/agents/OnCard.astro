@@ -25,6 +25,7 @@ import IdentityMark from "../IdentityMark.astro";
 import StateLabel from "../StateLabel.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
+import Via from "../Via.astro";
 import WithLinks from "../statuses/WithLinks.astro";
 import type { RefsNow } from "../../lib/status-refs";
 
@@ -125,7 +126,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
       {lines.map((n) => (
         <li class="on-note">
           <IdentityMark name={n.from} kind={n.from.includes("/") ? "Bot" : "User"} size={20} />
-          <p><strong>{n.from === viewer ? "You" : n.from}</strong>{n.via !== null && <> <span class="on-via" title={`named by ${n.from}'s token`}>via {n.via}</span></>}, <Time at={n.at} />{n.on !== null && <>, on <a href={n.on.href}>{n.on.name}</a></>}{n.words !== "" && <>: {n.words}</>} {n === pending ? (
+          <p><strong>{n.from === viewer ? "You" : n.from}</strong>{n.via !== null && <> <Via name={n.via} of={n.from === viewer ? undefined : n.from} /></>}, <Time at={n.at} />{n.on !== null && <>, on <a href={n.on.href}>{n.on.name}</a></>}{n.words !== "" && <>: {n.words}</>} {n === pending ? (
             stopped ? <span class="on-heard">It reads this when it's started again.</span>
             : unfunded ? <span class="on-heard">It reads this once it's funded.</span>
             : waits ? <span class="on-heard">It reads this once its Claude usage is back.</span>
@@ -210,5 +211,4 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   .on-failed form { margin: 0; }
   .on-why { margin: 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-default); }
   /* The program a person wrote through (githost#112): a quiet note after them. */
-  .on-via { color: var(--fg-muted); }
 </style>

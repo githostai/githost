@@ -51,6 +51,7 @@ import * as SessionClient from "../../src/session/session-client.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
+import type { RemoteControlCause } from "@githost/lib/remote-control";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { mintTunnelToken } from "../../src/session/tunnel-token.ts";
 import type * as Stop from "../../src/stop/stop.ts";
@@ -1036,7 +1037,6 @@ describe("starting", () => {
       id: text(refused.body, "id"),
       state: "ended",
       endedWhy: matching(/^failed: /),
-      failed: having({ why: "start" }),
     });
     await nextEnqueue({ refuse: "wrong-owner" });
     expect((await start()).status).toBe(202);
@@ -4146,7 +4146,7 @@ describe("a turn githost refused for want of a Claude secret", () => {
     expect(await newest()).toMatchObject({
       state: "asleep",
       wakeRefused: why,
-      failed: { why: "turn" },
+      stopCause: "no-key",
     });
     const heard = (
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
@@ -5031,6 +5031,176 @@ describe("whether a session's Remote Control link is live", () => {
     await move(moveOf(id, 5, "asleep", { remoteControlLink: down }));
     expect(await read()).toBeNull();
   });
+
+  describe("told to the person whose Claude login it runs on (githost#280)", () => {
+    const drop = (since: number, cause: RemoteControlCause = "disconnected") =>
+      ({ live: false, since, cause }) as const;
+    const said = async (): Promise<unknown[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .map((s) => s.body)
+        .filter((b) => JSON.stringify(b).includes("remote-control:"));
+    const waiting = async (): Promise<
+      { since: number | null; scheduled: number }[]
+    > =>
+      await inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ payload: string; scheduled: number }>(
+            "SELECT payload, scheduled FROM actor_queue WHERE type = 'session/link' ORDER BY scheduled",
+          )
+          .toArray()
+          .map((r) => ({
+            since: (JSON.parse(r.payload) as { since: number | null }).since,
+            scheduled: r.scheduled,
+          })),
+      );
+    const underRemoteControl = async (): Promise<string> => {
+      await world();
+      const id = await started();
+      await inAccount(AGENT, (c) => {
+        SessionSql.setRemoteControl(c.sql, AGENT, {
+          by: ACCOUNTS.person,
+          at: 1,
+        });
+      });
+      return id;
+    };
+    const look = async (since: number | null): Promise<void> => {
+      await inAccount(AGENT, (c) => SessionOps.tellLink(c, { since }));
+    };
+
+    it("hears once it has stayed down, and the line is done when it's back", async () => {
+      const id = await underRemoteControl();
+      const before = Date.now();
+      await move(moveOf(id, 1, "running", { remoteControlLink: drop(2_000) }));
+      const [first] = await waiting();
+      expect(first?.since).toBe(2_000);
+      expect(first?.scheduled).toBeGreaterThanOrEqual(
+        before + Session.LINK_TOLD_MS,
+      );
+      await look(2_000);
+      await look(2_000);
+      const line = {
+        event: "link-down:" + String(AGENT) + ":2000",
+        reason: "account",
+        settled: false,
+        subject: {
+          type: "AccountNotice",
+          id: "remote-control:" + String(AGENT),
+          title:
+            "mona/scout's Remote Control link is down: the Claude app can't reach it",
+          url: "/agents/mona/scout?tab=sessions&confirm=renew#renew",
+        },
+      };
+      // Looked at twice, it's the same event, which its Inbox takes once.
+      expect(await said()).toMatchObject([line, line]);
+      await move(
+        moveOf(id, 2, "running", {
+          remoteControlLink: { live: true, since: 3_000 },
+        }),
+      );
+      expect((await waiting()).some((w) => w.since === null)).toBe(true);
+      await look(null);
+      await look(null);
+      expect((await said()).slice(2)).toMatchObject([
+        {
+          event: "link-over:" + String(AGENT) + ":2000",
+          settled: true,
+          subject: {
+            id: "remote-control:" + String(AGENT),
+            title: "mona/scout's Remote Control link is back",
+          },
+        },
+      ]);
+    });
+
+    it("hears nothing of one that came back, or of an earlier drop", async () => {
+      const id = await underRemoteControl();
+      await move(moveOf(id, 1, "running", { remoteControlLink: drop(2_000) }));
+      await move(
+        moveOf(id, 2, "running", {
+          remoteControlLink: { live: true, since: 3_000 },
+        }),
+      );
+      await look(2_000);
+      expect((await waiting()).some((w) => w.since === null)).toBe(false);
+      await move(moveOf(id, 3, "running", { remoteControlLink: drop(4_000) }));
+      await look(2_000);
+      expect(await said()).toEqual([]);
+    });
+
+    it("is news once, however often its session sleeps, until its end", async () => {
+      const id = await underRemoteControl();
+      await move(moveOf(id, 1, "running", { remoteControlLink: drop(2_000) }));
+      await look(2_000);
+      await move(moveOf(id, 2, "asleep"));
+      await inAccount(AGENT, (c) => {
+        SessionOps.tellMoved(c, Date.now());
+      });
+      expect((await waiting()).some((w) => w.since === null)).toBe(false);
+      await look(null);
+      await move(moveOf(id, 3, "running", { remoteControlLink: drop(9_000) }));
+      await look(9_000);
+      expect(await said()).toHaveLength(1);
+      await move(moveOf(id, 4, "ended"));
+      await inAccount(AGENT, (c) => {
+        SessionOps.tellMoved(c, Date.now());
+      });
+      expect((await waiting()).some((w) => w.since === null)).toBe(true);
+      await look(null);
+      expect((await said()).slice(1)).toMatchObject([
+        { settled: true, subject: { title: "mona/scout isn't running now" } },
+      ]);
+    });
+
+    it("hears again when there's something else to do, and isn't offered a restart that wouldn't help", async () => {
+      const id = await underRemoteControl();
+      const down = "mona/scout's Remote Control link is down";
+      const cant = ", so the Claude app can't reach it: ";
+      const drops = [
+        [2_000, "disconnected"],
+        [3_000, "signed-out"],
+        [4_000, "no-login"],
+        [5_000, "org-policy"],
+      ] as const;
+      for (const [i, [since, cause]] of drops.entries()) {
+        await move(
+          moveOf(id, i + 1, "running", {
+            remoteControlLink: drop(since, cause),
+          }),
+        );
+        await look(since);
+      }
+      expect(await said()).toMatchObject([
+        { subject: { title: down + ": the Claude app can't reach it" } },
+        { subject: { title: down + cant + "Claude Code there is signed out" } },
+        {
+          subject: {
+            title:
+              down +
+              cant +
+              "the Claude organization it's signed in to doesn't allow it",
+            url: "/agents/mona/scout?tab=sessions",
+          },
+        },
+      ]);
+    });
+
+    it("is over once its person turns Remote Control off", async () => {
+      const id = await underRemoteControl();
+      await move(moveOf(id, 1, "running", { remoteControlLink: drop(2_000) }));
+      await look(2_000);
+      await inAccount(AGENT, (c) => {
+        SessionSql.setRemoteControl(c.sql, AGENT, undefined);
+      });
+      await look(null);
+      expect((await said()).slice(1)).toMatchObject([
+        {
+          settled: true,
+          subject: { title: "mona/scout's Remote Control is off" },
+        },
+      ]);
+    });
+  });
 });
 
 describe("a session's run, for its supervisors", () => {
@@ -5059,7 +5229,9 @@ describe("a session's run, for its supervisors", () => {
     await move(moveOf(id, 6, "asleep", failed));
     // While it lasts, its session says so: the cause, never the turn's own text.
     expect(await newest()).toMatchObject({
-      failed: { why: "turn", detail: "Claude's API refused the turn (400)" },
+      wakeRefused:
+        "failed: its last turn failed: Claude's API refused the turn (400)",
+      stopCause: "turn-refused",
     });
     await move(moveOf(id, 7, "running"));
     // Woken, it's refused: running, then asleep with why. While it's refused, nothing more is said.
@@ -5079,7 +5251,10 @@ describe("a session's run, for its supervisors", () => {
     // Woken, a turn goes through and it sleeps plainly: back at work.
     await move(moveOf(id, 11, "running"));
     await move(moveOf(id, 12, "asleep"));
-    expect(await newest()).toMatchObject({ failed: null });
+    expect(await newest()).toMatchObject({
+      wakeRefused: null,
+      stopCause: null,
+    });
     await move(moveOf(id, 13, "ended", { why: "stopped", cause: "stopped" }));
     expect(
       (await toldRuns()).map(({ state, cause }) => [state, cause]),
@@ -5175,7 +5350,10 @@ describe("a session's run, for its supervisors", () => {
     expect(await turnAt(id, "t1b", 2)).toBe(200);
     // A turn since it woke, answered: back at work, while it's still running.
     expect(await turnAt(id, "t2", Date.now() + 1_000)).toBe(200);
-    expect(await newest()).toMatchObject({ failed: null });
+    expect(await newest()).toMatchObject({
+      wakeRefused: null,
+      stopCause: null,
+    });
     // Said once: the next turn, and the plain sleep after it, say nothing more.
     expect(await turnAt(id, "t3", Date.now() + 2_000)).toBe(200);
     await move(moveOf(id, 4, "asleep"));
@@ -5344,7 +5522,7 @@ describe("a session's run, for its supervisors", () => {
     );
     expect((await toldRuns()).at(-1)).toEqual({
       state: "none",
-      cause: "start-failed",
+      cause: "no-machine",
       last: id,
     });
     expect(await toMaker()).toEqual([
@@ -5405,7 +5583,7 @@ describe("a session's run, for its supervisors", () => {
     );
     expect((await toldRuns()).at(-1)).toMatchObject({
       state: "asleep",
-      cause: "wake-refused",
+      cause: "disk-full",
     });
     // Its computer gone past the grace with it running: the line is the computer's, naming it, one
     // with every other agent it stopped (githost#229). The maker owns this computer, so the line
@@ -5437,6 +5615,54 @@ describe("a session's run, for its supervisors", () => {
         uncounted: "studio went offline: some of your agents stopped with it",
       },
     });
+  });
+});
+
+describe("a session that kept no cause (session-stop-cause/0002)", () => {
+  it("takes the one its words say, and one that has a cause or nothing against it keeps what it had", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: its last turn failed: Its budget is spent.",
+      }),
+    );
+    const again = async (
+      set: string,
+    ): Promise<{ stopCause: string | null } | undefined> => {
+      await runInDurableObject(stubOf("agent"), (instance, state) => {
+        const { sql } = state.storage;
+        sql.exec("UPDATE Session SET " + set);
+        sql.exec(
+          "DELETE FROM _migrations WHERE aspect = 'session-stop-cause' AND version = 2",
+        );
+        sql.exec("DELETE FROM _schema");
+        if (instance instanceof AccountDomain) instance.schema.forget();
+      });
+      await newest();
+      return runInDurableObject(stubOf("agent"), (_i, state) =>
+        state.storage.sql
+          .exec<{ stopCause: string | null }>("SELECT stopCause FROM Session")
+          .one(),
+      );
+    };
+    expect(await again("stopCause = NULL")).toEqual({ stopCause: "budget" });
+    expect(await again("stopCause = 'limit'")).toEqual({ stopCause: "limit" });
+    // Its runner's general cause, where the words say which.
+    expect(
+      await again(
+        "stopCause = 'wake-refused', wakeRefused = 'failed: There''s no Claude credential for this agent'",
+      ),
+    ).toEqual({ stopCause: "no-key" });
+    expect(await again("stopCause = NULL, wakeRefused = NULL")).toEqual({
+      stopCause: null,
+    });
+    expect(
+      await again(
+        "state = 'ended', endedAt = 1, endedWhy = 'failed: git clone: no answer in 900s'",
+      ),
+    ).toEqual({ stopCause: "fetch-failed" });
   });
 });
 
@@ -5568,6 +5794,22 @@ describe("what a move writes (#373)", () => {
     expect([toldAsleep, toldRunning]).toEqual([
       { read: 18, written: 5 },
       { read: 18, written: 3 },
+    ]);
+    // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
+    // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
+    await told();
+    await delivered();
+    const failed = await rowsOf(
+      moveOf(id, 6, "asleep", { why: "failed: its last turn failed: no" }),
+    );
+    await told();
+    await delivered();
+    const ended = await rowsOf(
+      moveOf(id, 7, "ended", { why: "ended on the runner" }),
+    );
+    expect([failed, ended].map((m) => [m.read, m.written])).toEqual([
+      [9, 5],
+      [12, 7],
     ]);
   });
 
@@ -6255,7 +6497,7 @@ describe("an agent whose session was canceled", () => {
     ).toMatchObject({ cause: "disk-full", detail: "the runner's own words" });
   });
 
-  it("ends a session whose move names a cause its table doesn't have, read as none (#209)", async () => {
+  it("ends a session whose move names a cause its table doesn't have, going by its words (#209)", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
@@ -6265,7 +6507,10 @@ describe("an agent whose session was canceled", () => {
         cause: "not-a-cause",
       }),
     );
-    expect(await newest()).toMatchObject({ state: "ended", stopCause: null });
+    expect(await newest()).toMatchObject({
+      state: "ended",
+      stopCause: "disk-full",
+    });
   });
 
   it("stays canceled for what came before, what nobody addressed to it, a stranger, and an agent beside it", async () => {

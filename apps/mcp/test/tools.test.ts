@@ -169,6 +169,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     ack_delivery: { id: "0123456789ab" },
     take_delivery: {},
     waiting_delivery: {},
+    recheck_deliveries: {},
     send: { to: ["hubot", "mona/scout"], text: "the build is green" },
     receipts: { messages: [{ to: "mona/scout", id: "m-1" }] },
     whoami: {},
@@ -503,7 +504,6 @@ const WHO: Account.WhoAmI = {
     modelFrom: null,
     effortFrom: null,
     ran: null,
-    failed: null,
     goalSetAt: Date.UTC(2026, 11, 3),
     goalSetBy: 101,
     goalVersion: 0,
@@ -571,7 +571,6 @@ const SCOUT_SESSION: Session.View = {
   modelFrom: null,
   effortFrom: null,
   ran: null,
-  failed: null,
   goalSetAt: Date.UTC(2026, 11, 3),
   goalSetBy: 101,
   goalVersion: 1,
@@ -2989,7 +2988,8 @@ describe("the issue tools", () => {
         source: {
           repoId,
           number,
-          title: "From " + String(repoId),
+          // One in another repository says only which it is.
+          title: repoId === 501 ? "From 501" : null,
           isPull: false,
           author: null,
           state: null,
@@ -3004,7 +3004,13 @@ describe("the issue tools", () => {
     const w = fakeWorld({
       repo: (s) => {
         if (s.path !== "/issues/7/page") return repoAnswer(s);
-        const items = [xref(1, 501, 3), xref(2, 502, 4), xref(3, 999, 5)];
+        const items = [
+          xref(1, 501, 3),
+          xref(2, 502, 4),
+          xref(3, 999, 5),
+          // In a repository past those one read asks.
+          xref(4, 503, 6),
+        ];
         return {
           status: 200,
           body: {
@@ -3021,25 +3027,21 @@ describe("the issue tools", () => {
         };
       },
       reads: (s) =>
-        s.path === "/reads/readable"
+        s.path === "/reads/named"
           ? {
               status: 200,
               body: {
-                ...ALL_READ,
                 found: [
                   {
-                    // An id is answered by the repository's name.
-                    asked: "hubot/kiosk",
-                    repo: {
-                      ...KIOSK,
-                      repoId: 502,
-                      ownerId: 102,
-                      ownerLogin: "hubot",
-                      role: "read",
-                    },
+                    ref: 0,
+                    repo: "hubot/kiosk",
+                    title: "From 502",
+                    isPull: false,
+                    state: "open",
                   },
                 ],
-              } satisfies Reads.ReadableAnswer,
+                unread: [{ ref: 2, repo: "hubot/till" }],
+              } satisfies Reads.NamedAnswer,
             }
           : answerFor(s),
     });
@@ -3047,9 +3049,18 @@ describe("the issue tools", () => {
       repo: "mona/kiosk",
       number: 7,
     });
-    const sent = w.repoCalls().filter((c) => c.path === "/reads/readable");
-    // One read, for the other repositories only.
-    expect(sent.map((c) => at(c.body, "ids"))).toEqual([[502, 999]]);
+    const sent = w.repoCalls().filter((c) => c.path.startsWith("/reads/"));
+    // One read, for the mentions from other repositories only.
+    expect(sent.map((c) => [c.path, at(c.body, "refs")])).toEqual([
+      [
+        "/reads/named",
+        [
+          { repoId: 502, number: 4 },
+          { repoId: 999, number: 5 },
+          { repoId: 503, number: 6 },
+        ],
+      ],
+    ]);
     expect(
       (
         at(
@@ -3075,7 +3086,8 @@ describe("the issue tools", () => {
         title: "From 502",
         pull_request: false,
       },
-      "in a repository you can't read",
+      "in a repository you can't read, or deleted",
+      { repo: "hubot/till", number: 6, title: null, pull_request: false },
     ]);
   });
 
@@ -5236,7 +5248,9 @@ describe("the supervisor tools", () => {
     expect(await said({})).toMatch(
       /^scout is asleep, and wakes when someone writes to it\./,
     );
-    expect(await said({ wakeRefused: "Its budget is spent." })).toMatch(
+    expect(
+      await said({ wakeRefused: "Its budget is spent.", stopCause: "budget" }),
+    ).toMatch(
       /^scout is asleep, and writing to it won't wake it: its budget is spent\./,
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
