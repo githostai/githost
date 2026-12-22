@@ -6626,6 +6626,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/runner/sessions/:id/transcript": 3,
       "PUT /api/runner/sessions/:id/transcript/pictures/:sha256": 3,
       "PUT /api/runner/sessions/:id/transcript/subagents/:call": 3,
+      "PUT /api/runner/sessions/:id/apps": 3,
       "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [

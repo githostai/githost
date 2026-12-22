@@ -227,7 +227,8 @@ running without reaching its machine. githostd looks as the session comes up, wh
 list from before it slept, and then once a minute between turns, and sends the list when it isn't what githost was last told. It
 goes whether or not the transcript is kept: a port and a server's name are none of what was said. A script is named only when it's
 a server anybody knows (`KNOWN_SERVERS`), since a file's own name can say what somebody's project is. githost keeps one list for
-each agent (auth's `session-apps`), and only somebody who may open its machine reads it.
+each agent (auth's `session-apps`), and only somebody who may open its machine reads it. On Windows it says nothing, since which
+programs are a session's isn't known there.
 
 ## An agent's machine is a codespace
 

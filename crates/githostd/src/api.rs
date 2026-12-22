@@ -714,6 +714,7 @@ impl Client {
         )
     }
 
+    #[cfg(unix)]
     /// What a session has listening here, in place of what githost had. `Err` as `changes` says it.
     pub fn apps(&self, session: &str, report: &serde_json::Value) -> Result<(), (bool, String)> {
         self.replace(

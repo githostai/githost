@@ -60,7 +60,9 @@ pub struct LeftUp {
     pub since: i64,
 }
 
-/// What githost was told a session has listening.
+/// What githost was told a session has listening. Not on Windows, where which programs are a session's isn't known, so
+/// nothing is said.
+#[cfg(unix)]
 #[derive(Default, Clone)]
 struct AppsTold {
     /// When it was last looked at, in seconds.
@@ -69,16 +71,19 @@ struct AppsTold {
     has: Option<serde_json::Value>,
 }
 
+#[cfg(unix)]
 /// How long between two looks at what a session has listening while nothing else changes, in seconds: a look asks
 /// every process.
 const APPS_LOOK_SECS: i64 = 60;
 
+#[cfg(unix)]
 /// Whether to look: as a session comes up, whatever it has, since githost may hold what it had before; then
 /// between its turns, when an app is there to be looked at.
 fn apps_due(told: Option<&AppsTold>, in_turn: bool, now: i64) -> bool {
     told.is_none_or(|t| now - t.at >= APPS_LOOK_SECS && (!in_turn || t.has.is_none()))
 }
 
+#[cfg(unix)]
 /// What githost has once a list was sent. Where the answer was lost it may hold that list or the one before, so
 /// neither counts as told, and the next look sends whatever it finds. One refused for good isn't sent again.
 fn apps_heard(
@@ -1078,6 +1083,7 @@ pub struct Runner {
     /// Per session: when what it left listening was last looked at (`app_left_up`).
     apps_looked: Mutex<HashMap<String, i64>>,
     /// Per running session: what githost was told it has listening (`tell_apps`).
+    #[cfg(unix)]
     apps_told: Mutex<HashMap<String, AppsTold>>,
     /// Per session: since when it has stayed up only for an app its agent left listening, until its next turn.
     up_since: Mutex<HashMap<String, i64>>,
@@ -2572,6 +2578,7 @@ impl Runner {
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
             apps_looked: Mutex::default(),
+            #[cfg(unix)]
             apps_told: Mutex::default(),
             up_since: Mutex::default(),
             stayed_up: Mutex::default(),
@@ -5643,6 +5650,7 @@ impl Runner {
         up
     }
 
+    #[cfg(unix)]
     /// Tell githost what a running session has listening, where that's not what it was last told, beside the tick. Sent
     /// where its conversation isn't kept too: a port and a server's name are none of what was said, and only who may
     /// open the machine, where they could look, reads them.
@@ -5660,15 +5668,12 @@ impl Runner {
         }
         let (me, s) = (self.clone(), s.clone());
         std::thread::spawn(move || {
-            #[cfg(unix)]
             let there = crate::ports::of_session(&s.nonce, &s.workdir);
-            // Which are a session's isn't known on Windows.
-            #[cfg(windows)]
-            let there = vec![];
             me.say_apps(&s, crate::ports::told(&there));
         });
     }
 
+    #[cfg(unix)]
     fn say_apps(&self, s: &Session, report: serde_json::Value) {
         let before = self
             .apps_told
@@ -5708,6 +5713,7 @@ impl Runner {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&s.session);
+        #[cfg(unix)]
         self.apps_told
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -8163,6 +8169,7 @@ impl Runner {
         // Before its conversation is closed. What was kept on a branch of its own is still listed: `kept` says where.
         self.say_unpushed(&s);
         self.looked.lock().unwrap().remove(session);
+        #[cfg(unix)]
         self.apps_told
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -8643,6 +8650,7 @@ impl Runner {
                 self.upload_transcript_at_turn_end(&s, in_turn);
                 self.send_subagents(&s, false);
                 self.look_at_unpushed(&s, in_turn);
+                #[cfg(unix)]
                 self.tell_apps(&s, in_turn);
                 let _ = self.token_for(&s.session);
                 // Asked after it was counted as missed (below): it was only slow.
@@ -12653,6 +12661,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_a_session_has_listening_is_looked_at_as_it_comes_up_and_between_its_turns() {
         let told = |at, has: Option<serde_json::Value>| AppsTold { at, has };
