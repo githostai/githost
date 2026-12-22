@@ -50,8 +50,8 @@ const actOf = (t: Trouble) =>
  * making one loud would rank them and the opening line doesn't.
  */
 const alone = troubles.length + failing.length === 1;
-/** Nothing to put right: it goes on by itself, though its page may say how to have it sooner. */
-const quiet = (t: Trouble) => t.act === null || t.incident.by_itself;
+/** Nothing to put right, as far as anybody knows: it goes on by itself, or just hasn't been heard from. */
+const quiet = (t: Trouble) => t.act === null || t.kind !== "wrong";
 const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
 ---
 <section class:list={["tr", alone && "tr-alone"]} aria-labelledby="wrong-h">

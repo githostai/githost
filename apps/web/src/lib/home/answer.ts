@@ -36,6 +36,8 @@ export interface Incident {
 /** A part of the page that failed to read. */
 export type Failed = null;
 
+const KINDS = ["wrong", "unheard", "waits"] as const;
+
 /** One thing that went wrong: one cause, however many agents it stopped. */
 export interface Trouble {
   readonly incident: Incident;
@@ -43,8 +45,8 @@ export interface Trouble {
   readonly title: string;
   /** Why, or what happens next by itself; null where the title says it all. */
   readonly detail: string | null;
-  /** It's a lead that hasn't been heard from: its line says so. */
-  readonly unheard: boolean;
+  /** Theirs to put right, then not heard from, so nobody knows, then going on by itself: the entries' order. */
+  readonly kind: (typeof KINDS)[number];
   /** The one agent it happened to, by login, where the incident is about one; else null. */
   readonly agent: string | null;
   /** What a person can do about it: the words, and whom or what it's done to. */
@@ -120,7 +122,11 @@ function troubleOf(
     n === 1
       ? "Save a new one. If it was working, it goes on by itself; if it couldn't start, start it again."
       : "Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.";
-  const base = { incident: i, unheard: false, agent: one };
+  const base = {
+    incident: i,
+    kind: i.by_itself ? ("waits" as const) : ("wrong" as const),
+    agent: one,
+  };
   const many: Trouble["act"] = { kind: "agents" };
   switch (i.cause) {
     case "budget":
@@ -353,7 +359,7 @@ export function troublesOf(
   const groupFor = (a: Needs["agents"][number]) =>
     needs.groups.find((g) => g.need === a.need && g.why === causeOf(a.why));
   const troubles = needs.groups.flatMap((g): Trouble[] => {
-    if (g.need !== "stuck" && g.need !== "waits") return [];
+    if (g.need === "asks") return [];
     // Those that wait for a lead are on its line, and so is a lead that others wait for.
     const named = needs.agents.filter(
       (a) =>
@@ -369,6 +375,20 @@ export function troublesOf(
         : g.agents_count;
     if (n === 0) return [];
     const one = n === 1 && named.length === 1 ? named[0] : undefined;
+    if (g.need === "unheard") {
+      const agent = one?.agent.login ?? null;
+      const who = agent === null ? agents(n) : shortOf(agent);
+      return [
+        {
+          incident: incidentOf(g, n, agent, viewer),
+          kind: "unheard",
+          title: `${who} ${n === 1 ? "hasn't" : "haven't"} been heard from`,
+          detail: `Nothing has come from ${n === 1 ? "its computer" : "their computers"}, so ${n === 1 ? "it" : "they"} may not be at work.`,
+          agent,
+          act: { kind: "agents" },
+        },
+      ];
+    }
     return [
       troubleOf(
         incidentOf(g, n, one?.agent.login ?? null, viewer),
@@ -416,15 +436,13 @@ export function troublesOf(
       detail: own?.detail ?? null,
       agent: u.lead,
       act: own === null ? { kind: "agents" } : own.act,
-      unheard: ill?.need === "unheard",
+      kind: own?.kind ?? "wrong",
     };
   });
   return [...leads, ...troubles].toSorted((a, b) =>
-    a.incident.by_itself === b.incident.by_itself
+    a.kind === b.kind
       ? b.incident.agents_count - a.incident.agents_count
-      : a.incident.by_itself
-        ? 1
-        : -1,
+      : KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind),
   );
 }
 
@@ -551,28 +569,22 @@ export function answerOf(i: {
         ? `${names[0] ?? ""} is waiting for you.`
         : `${String(names.length)} ${i.waiting?.yours === true ? "of your agents" : "agents"} are waiting for you.`;
   const goesOn = troubles
-    .filter((t) => t.incident.by_itself)
+    .filter((t) => t.kind === "waits")
     .map(
       (t) =>
         `${t.title}. ${t.incident.agents_count === 1 ? "It goes on by itself." : "They go on by themselves."}`,
     )
     .join(" ");
-  // A lead that isn't heard from has its line, if others wait for it.
-  const leads = troubles.filter((t) => t.unheard).map((t) => t.agent);
-  const silent = needs.agents.filter(
-    (a) => a.need === "unheard" && !leads.includes(a.agent.login),
-  );
-  const quiet = needs.unheard_count - leads.length;
-  const [first] = silent;
-  const unheard =
-    quiet === 0
-      ? ""
-      : quiet === 1 && first?.agent.login != null
-        ? `${shortOf(first.agent.login)} hasn't been heard from, so it may not be at work.`
-        : `${agents(quiet)} ${quiet === 1 ? "hasn't" : "haven't"} been heard from, so ${quiet === 1 ? "it" : "they"} may not be at work.`;
-  const news = [waits, goesOn, unheard].filter((x) => x !== "");
+  const unheard = troubles
+    .filter((t) => t.kind === "unheard")
+    .map(
+      (t) =>
+        `${t.title}, so ${t.incident.agents_count === 1 ? "it" : "they"} may not be at work.`,
+    )
+    .join(" ");
+  const news = [waits, unheard, goesOn].filter((x) => x !== "");
   const failing = i.failing ?? [];
-  const stuck = troubles.filter((t) => !t.incident.by_itself);
+  const stuck = troubles.filter((t) => t.kind === "wrong");
   if (stuck.length > 0 || failing.length > 0) {
     // A failing branch first: it holds up everyone's work in that repository, as GitHub's red ✗ does.
     // One clause for them all, so what stopped agents still has its place in the line.
@@ -593,7 +605,8 @@ export function answerOf(i: {
       : `${clauses(named.map((t, k) => (k === 0 ? t : low(elide(t, named.slice(0, k))))))}.`;
     return {
       lead: costly === null ? lead : `${lead} Spend is ${costly}.`,
-      rest: news.join(" "),
+      // Those that wait for a limit, or aren't heard from, have entries under this: said here too, it's a paragraph.
+      rest: waits,
       bad: true,
     };
   }

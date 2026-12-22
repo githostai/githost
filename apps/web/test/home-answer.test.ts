@@ -243,9 +243,10 @@ void test("what goes on by itself is news with its end, asks nothing, and comes 
   const news =
     "4 agents wait until your Claude limit lifts at 5:00 AM. They go on by themselves.";
   assert.equal(say(needs([limit]), null), `${news}|`);
+  // With something to put right, its entry says it and the heading doesn't: what needs somebody stays short.
   assert.equal(
     say(needs([limit, group("budget", 2)]), null, waiting(["scout"])),
-    `2 agents are out of budget.|scout is waiting for you. ${news}`,
+    "2 agents are out of budget.|scout is waiting for you.",
   );
   // Whose limit it is isn't always the reader's to know; past its time, it's theirs to look at.
   assert.match(
@@ -297,6 +298,22 @@ void test("none is said to be stuck only when all of them were counted and heard
       null,
     ),
     "tide hasn't been heard from, so it may not be at work.|",
+  );
+  assert.deepEqual(
+    troublesOf(
+      needs([
+        group("limit", 9, { need: "waits", until: SINCE }),
+        group(null, 3, silent),
+        group("budget", 1),
+      ]),
+      "mara",
+      when,
+    ).map((t) => t.title),
+    [
+      "An agent is out of budget",
+      "3 agents haven't been heard from",
+      "9 agents wait until their Claude limit lifts at 5:00 AM",
+    ],
   );
   assert.equal(
     say(needs([group(null, 3, silent)]), null, waiting([])),
