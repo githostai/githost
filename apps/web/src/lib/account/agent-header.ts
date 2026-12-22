@@ -8,6 +8,7 @@ import type * as Session from "@githost/auth/session";
 import type { AgentSession, Budget, Runner } from "../sessions";
 import {
   didntStartWords,
+  asksNobody,
   heldOnWords,
   heldWords,
   neverTaken,
@@ -42,6 +43,11 @@ export interface HeaderFacts extends Pick<
   readonly goal: object | null;
   /** It has never had a session here, one since let go included; false where that isn't the viewer's to know. */
   readonly neverRan: boolean;
+  /**
+   * Nothing shows it was ever at work, here or anywhere else (auth's `begun`): the first message from someone who
+   * may start it does. False where that isn't the viewer's to know.
+   */
+  readonly unbegun: boolean;
   readonly halt: Pick<AgentHalt, "at" | "by"> | null;
   /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
   readonly unavailable: boolean;
@@ -83,6 +89,11 @@ export interface AgentHead {
   readonly owner: string;
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
+  /**
+   * What they write starts it if it has never been at work: they may start it, and not only as an administrator,
+   * whose message starts nothing (githost#813).
+   */
+  readonly startsByWriting: boolean;
   /** Fund… is offered: they add money to it, or, an agent, give it some of the budget they spend from. */
   readonly canFund: boolean;
   /** What they fund it with comes out of the budget they spend from (auth's `may.give`). */
@@ -259,7 +270,9 @@ export function headerOf(
               session: null,
               next: "none",
             }
-          : own),
+          : a.unbegun && !gone
+            ? { ...own, unbegun: true as const }
+            : own),
     viewer: viewer.login,
     creator: a.creator,
     person: a.chain.at(-1) ?? a.creator,
@@ -278,6 +291,7 @@ export function headerOf(
     labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
+    startsByWriting: acts && may.start && !may.startAsAdmin,
     canFund: acts && (may.fund || may.give),
     fundsFromOwn: acts && !may.fund && may.give,
     halted: halt !== null,
@@ -351,6 +365,8 @@ export function waitsFor(
     AgentHead,
     | "halted"
     | "unavailable"
+    | "budget"
+    | "startsByWriting"
     | "short"
     | "state"
     | "stateKnown"
@@ -359,12 +375,20 @@ export function waitsFor(
   >,
 ): string | null {
   if (h.halted) return `${h.short} reads it when it's started again.`;
+  if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
+  // Said before they send: a start spends its budget (githost#813). Its first start may have failed, and this tries again.
+  if (h.state.unbegun === true) {
+    if (!h.startsByWriting)
+      return `${h.short} hasn't started yet. It reads this once it's started.`;
+    return h.budget?.exhausted === true
+      ? `${h.short} hasn't started yet, and its budget is spent. It reads this once it's funded and started.`
+      : `${h.short} hasn't started yet. Sending this starts it.`;
+  }
   // A start held for a machine: on no step yet, and it reads what's sent as it starts.
   if (h.held !== null)
     return h.held.didnt
       ? `${h.short} reads this when it's started again.`
       : `${h.short} reads this once it starts.`;
-  if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
   // Out of budget and out of Claude usage look alike; only one of them waits for money (githost#470).
   if (h.state.state === "exhausted")
     return h.state.next === "wait"
@@ -523,7 +547,7 @@ export function heldOf(
  * not ready for it, or their computer off where the page has no runners to read. To that person, settings-pages'
  * words, with what to do; auth names the machine to them alone. To anyone else above it, only that it waits on
  * them: the machine and why are theirs. An organization's computer auth names to them all, and it's nobody's in
- * particular (githost#763). One that's full waits for room, which is nobody's to give.
+ * particular (githost#763). One that's full waits for room, which is nobody's to give, as a setup's end is.
  */
 export function askedOf(
   live: AgentSession | undefined,
@@ -545,11 +569,11 @@ export function askedOf(
   const name = machine.displayName;
   return {
     words,
-    // Room is nobody's to give.
-    yours: mine && held.reason !== "full",
+    // Room is nobody's to give, and a setup ends by itself.
+    yours: mine && !asksNobody(held.reason),
     didnt: false,
     ...(held.reason === "limit" ? { limited: true } : {}),
-    ...(held.on === "codespace" && held.reason !== "full"
+    ...(held.on === "codespace" && !asksNobody(held.reason)
       ? {
           place: {
             name,

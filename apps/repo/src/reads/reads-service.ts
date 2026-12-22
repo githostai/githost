@@ -50,6 +50,7 @@ import * as RankClient from "../rank/rank-client.ts";
 import type { FactStores } from "../fact-stores.ts";
 import * as ReadsClient from "./reads-client.ts";
 import * as Merge from "./reads-merge.ts";
+import * as Position from "./reads-position.ts";
 import * as Wikis from "./reads-wikis.ts";
 import type * as Reads from "./reads.ts";
 import {
@@ -376,6 +377,8 @@ async function mergedPage<T, R>(
     readonly narrow: Reviews.Narrow | null;
     /** Search only: its qualifiers. */
     readonly search?: Directory.SearchNarrow | undefined;
+    /** Search only: the account `search.owner` names, whose Tenant alone is read. */
+    readonly ownerId?: number | undefined;
   },
   kind: Kind<T, R>,
 ): Promise<{
@@ -398,7 +401,7 @@ async function mergedPage<T, R>(
   const { ids, omitted, sigs } = await sourcesOf(
     env,
     reader,
-    q.narrow?.ownerId,
+    q.narrow?.ownerId ?? q.ownerId,
   );
   const sources: Reads.SourceRef[] = ids
     .filter((id) => before.get(id) !== Merge.END)
@@ -660,8 +663,9 @@ async function sourcesOf(
   env: Env,
   reader: Reader,
   /**
-   * user: or org: an owner whose own Tenant is among the reader's: its repositories are there and
-   * nowhere else, so only it is read. (An agent's are in its maker's Tenant, which isn't its own.)
+   * user: or org: the owner's repositories are all in its own Tenant, which answers anyone with what
+   * they read there, so it alone is read, whether or not the reader's home knows it (0 calls). An
+   * agent owns none.
    */
   owner?: number,
 ): Promise<{
@@ -673,6 +677,12 @@ async function sourcesOf(
     { readonly sig: string | null; readonly epoch: number }
   >;
 }> {
+  if (owner !== undefined)
+    return {
+      ids: DirectoryRead.isAgentId(owner) ? [] : [owner],
+      omitted: 0,
+      sigs: new Map(),
+    };
   const held = await TenantClient.viewSources(
     {
       TenantDomain: env.TenantDomain,
@@ -688,12 +698,6 @@ async function sourcesOf(
   // is left out, and the answer says how many.
   const others =
     held.total - (held.sources.some((s) => s.sourceId === reader.home) ? 1 : 0);
-  if (owner !== undefined && all.includes(owner))
-    return {
-      ids: [owner],
-      omitted: 0,
-      sigs: new Map(held.sources.map((s) => [s.sourceId, s])),
-    };
   return {
     ids: all.slice(0, MAX_SOURCES),
     omitted: Math.max(0, 1 + others - MAX_SOURCES),
@@ -860,6 +864,49 @@ async function follow(
       };
     await scheduler.wait(step);
   }
+}
+
+/** The events `q` asks for, with the merge's own cursors and numbers: reads-position.ts makes them the reader's. */
+async function eventsAnswer(
+  env: Env,
+  directory: DirectoryRead.Reads,
+  ports: ReadsPorts,
+  reader: Reader | null,
+  q: Reads.EventsQuery,
+): Promise<Reads.EventsAnswer> {
+  const { after, repoId } = q;
+  if (repoId !== null)
+    return after === null
+      ? repoEventsPage(env, directory, reader, { ...q, repoId })
+      : repoTailRead(env, directory, reader, { ...q, after, repoId });
+  if (reader === null) return notFound();
+  if (after !== null)
+    return tailRead(env, ports, reader, { ...q, after, repoId });
+  const page = await mergedPage(
+    env,
+    ports,
+    reader,
+    {
+      kind: "events",
+      cursor: q.cursor,
+      limit: q.limit,
+      filter: null,
+      state: null,
+      q: null,
+      reviewKind: null,
+      repoId: null,
+      actorId: q.actorId,
+      narrow: null,
+    },
+    EVENTS_KIND,
+  );
+  return {
+    events: page.items,
+    cursor: page.cursor,
+    tail: page.tail,
+    ...omittedOf(page.omitted),
+    ...page.withheld,
+  };
 }
 
 // ---- the assignee picker ----
@@ -1624,7 +1671,8 @@ async function ownWikis(
   narrow: WikiText.Narrow,
 ): Promise<{
   readonly found: readonly WikiText.Found[];
-  readonly failed: boolean;
+  /** Whether an owner didn't answer, or its search stopped before the last of what the reader may read. */
+  readonly incomplete: boolean;
   readonly said: Pick<Reads.WikisAnswer, "withheld" | "omitted">;
 }> {
   const { ids, omitted, sigs } = await sourcesOf(env, reader);
@@ -1651,7 +1699,9 @@ async function ownWikis(
   );
   return {
     found: pages.flatMap((p) => p.page?.wikis ?? []),
-    failed: pages.some((p) => p.page === null),
+    incomplete: pages.some(
+      (p) => p.page === null || p.page.incomplete === true,
+    ),
     said: { ...withheldOf(pages.map((p) => p.page)), ...omittedOf(omitted) },
   };
 }
@@ -1718,7 +1768,7 @@ async function searchWikis(
   const end = page * perPage;
   const incomplete =
     answers.length < stores.length ||
-    own?.failed === true ||
+    own?.incomplete === true ||
     open.unread.ids.length > 0;
   return {
     pages: pages.slice(end - perPage, end),
@@ -1939,13 +1989,29 @@ async function routeReadsService(
             sort === "updated" ? "updated" : "best",
           ),
         );
+      const cursor = url.searchParams.get("cursor");
+      const owner =
+        narrow.owner === undefined
+          ? undefined
+          : await DirectoryRead.accountByLogin(directory, narrow.owner);
+      // An owner nobody has: nothing, not everything the reader reads.
+      if (narrow.owner !== undefined && owner === undefined) {
+        const none: Reads.SearchAnswer = {
+          repos: [],
+          cursor: null,
+          ...(narrow.count === true && cursor === null
+            ? { total: { count: 0, capped: false } }
+            : {}),
+        };
+        return json(none);
+      }
       const page = await mergedPage(
         env,
         ports,
         reader,
         {
           kind: "search",
-          cursor: url.searchParams.get("cursor"),
+          cursor,
           limit: limitOf(url),
           filter: null,
           state: null,
@@ -1954,7 +2020,10 @@ async function routeReadsService(
           repoId: null,
           actorId: null,
           narrow: null,
-          search: narrow,
+          // As it's called now, though it was asked for by an old login.
+          search:
+            owner === undefined ? narrow : { ...narrow, owner: owner.login },
+          ownerId: owner?.id,
         },
         searchKind(q),
       );
@@ -1992,76 +2061,37 @@ async function routeReadsService(
       );
     }
     case "events": {
-      const after = url.searchParams.get("after");
       const inRepo = optionalId(url, "repoId");
       // One repository's: read where it lives, for whoever reads it (a stranger too).
-      if (inRepo !== null && after !== null && after !== "")
-        return json(
-          await repoTailRead(
-            env,
-            directory,
-            readerOrStranger(opened, FRONTS, "reads"),
-            {
-              after,
-              limit: limitOf(url),
-              wait: waitOf(url),
-              repoId: inRepo,
-              actorId: optionalId(url, "actorId"),
-            },
-          ),
+      const reader =
+        inRepo === null
+          ? readerOf(opened, FRONTS, "reads")
+          : readerOrStranger(opened, FRONTS, "reads");
+      const position = (name: string): Promise<string | null> => {
+        const v = url.searchParams.get(name);
+        return Position.open(
+          env.DATA_KEYS,
+          reader?.id ?? null,
+          v === "" ? null : v,
         );
-      if (inRepo !== null)
-        return json(
-          await repoEventsPage(
-            env,
-            directory,
-            readerOrStranger(opened, FRONTS, "reads"),
-            {
-              cursor: url.searchParams.get("cursor"),
-              limit: limitOf(url),
-              repoId: inRepo,
-              actorId: optionalId(url, "actorId"),
-            },
-          ),
-        );
-      const reader = readerOf(opened, FRONTS, "reads");
-      if (after !== null && after !== "")
-        return json(
-          await tailRead(env, ports, reader, {
-            after,
-            limit: limitOf(url),
-            wait: waitOf(url),
-            repoId: null,
-            actorId: optionalId(url, "actorId"),
-          }),
-        );
-      const page = await mergedPage(
-        env,
-        ports,
-        reader,
-        {
-          kind: "events",
-          cursor: url.searchParams.get("cursor"),
-          // A merged page reads deeper than others: Home's way back to its marker (EVENTS_PAGE_DEEP).
-          limit: limitOf(url, Feed.EVENTS_PAGE_DEEP),
-          filter: null,
-          state: null,
-          q: null,
-          reviewKind: null,
-          repoId: null,
-          actorId: optionalId(url, "actorId"),
-          narrow: null,
-        },
-        EVENTS_KIND,
-      );
-      const answer: Reads.EventsAnswer = {
-        events: page.items,
-        cursor: page.cursor,
-        tail: page.tail,
-        ...omittedOf(page.omitted),
-        ...page.withheld,
       };
-      return json(answer);
+      const after = await position("after");
+      const actorId = optionalId(url, "actorId");
+      const answer = await eventsAnswer(env, directory, ports, reader, {
+        after,
+        cursor: after === null ? await position("cursor") : null,
+        // A merged page reads deeper than others: Home's way back to its marker (EVENTS_PAGE_DEEP).
+        limit:
+          after === null && inRepo === null
+            ? limitOf(url, Feed.EVENTS_PAGE_DEEP)
+            : limitOf(url),
+        wait: after === null ? 0 : waitOf(url),
+        repoId: inRepo,
+        actorId,
+      });
+      return json(
+        await Position.given(env.DATA_KEYS, reader?.id ?? null, answer),
+      );
     }
     default:
       return notFound();

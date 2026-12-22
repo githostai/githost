@@ -94,7 +94,9 @@ people it answers to, or you saved a key of that name, and you may give it. It a
 you answer. If you give it, the agent hears once it can use the key, and wakes to carry on if it was asleep. It hears if you
 decline, too.
 **Answer…** lets you paste the key and choose where it goes: the place the agent asked for is only
-its suggestion. Or decline.
+its suggestion. For a service githost knows, that service's own address is filled in. For any other, the page shows
+the address the agent asked for, and you type the one the key is for. The requests it asked for are filled in for you
+to read and cut down. Or decline.
 
 ## Workflows
 

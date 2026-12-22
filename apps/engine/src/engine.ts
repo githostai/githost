@@ -891,6 +891,11 @@ export interface CodeActions {
       oid: string;
       hl?: boolean;
       /**
+       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
+       */
+      hlWait?: number | undefined;
+      /**
        * Lines that differ only in whitespace aren't changes (GitHub's `?w=1`); the lines shown are
        * still the real ones. A file whose only change was whitespace is listed with `omitted:
        * "whitespace"`.
@@ -912,6 +917,8 @@ export interface CodeActions {
       totalFiles: number;
       /** The change list stopped at 3,000: `totalFiles` is at least this many. */
       totalFilesCapped?: boolean | undefined;
+      /** With `hl`: some of it is still being worked out, and a later read has it. */
+      hlLate?: true | undefined;
     };
   };
   /**
@@ -930,6 +937,11 @@ export interface CodeActions {
       stats?: boolean;
       hl?: boolean;
       /**
+       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
+       */
+      hlWait?: number | undefined;
+      /**
        * Lines that differ only in whitespace aren't changes (GitHub's `?w=1`); the lines shown are
        * still the real ones. A file whose only change was whitespace is listed with `omitted:
        * "whitespace"`.
@@ -939,6 +951,8 @@ export interface CodeActions {
     answer: {
       mergeBase: string | null;
       files: CodeDiffFile[];
+      /** With `hl`: some of it is still being worked out, and a later read has it. */
+      hlLate?: true | undefined;
       totalFiles: number;
       additions?: number;
       deletions?: number;
@@ -961,6 +975,11 @@ export interface CodeActions {
       perPage?: number;
       files?: boolean;
       hl?: boolean;
+      /**
+       * How long to wait for highlighting not done yet, in ms: at most 5,000, and 0 not at all. Absent,
+       * a second. A page asks with 0, then once more with a wait when the answer is `hlLate`.
+       */
+      hlWait?: number | undefined;
       /** One changed file alone, under a one-file budget (a page's "Load diff"). */
       path?: string | undefined;
       /**
@@ -985,6 +1004,8 @@ export interface CodeActions {
       perPage: number;
       commits: CodeListedCommit[];
       files: CodeDiffFile[] | null;
+      /** With `hl`: some of it is still being worked out, and a later read has it. */
+      hlLate?: true | undefined;
       filesTruncated: boolean;
       totalFiles: number | null;
       /** With files: the change list stopped at 3,000, so `totalFiles` is at least this many. */

@@ -10,15 +10,16 @@ Read this before you change what an agent is, how it's told something, what it m
 
 Three words come up throughout. An owner's **Tenant** is the object that holds its members, access and lists of agents. An agent's **home** is its owner's Tenant. A **seal** is the signed claim one part of githost hands another, saying who is asking and for whom.
 
-| Part                       | Where it lives                                                         |
-| -------------------------- | ---------------------------------------------------------------------- |
-| Account, chain, retirement | `apps/auth/src/agents`, `tree`, `stop`                                 |
-| Goal                       | `apps/auth/src/goal`; the rule at a turn's end is in `plugins/githost` |
-| Budget and spend           | `apps/auth/src/budget`, `usage`                                        |
-| Sessions, and why they end | `apps/auth/src/session`, `packages/lib/src/causes.ts`                  |
-| Lists of agents            | `apps/repo/src/tenant/listing`                                         |
-| Messages, and waking       | `apps/repo/src/inbox`; the plugin's `Courier`                          |
-| The monthly machine limit  | `apps/repo/src/tenant/machine-time`                                    |
+| Part                                 | Where it lives                                                         |
+| ------------------------------------ | ---------------------------------------------------------------------- |
+| Account, chain, retirement           | `apps/auth/src/agents`, `tree`, `stop`                                 |
+| Goal                                 | `apps/auth/src/goal`; the rule at a turn's end is in `plugins/githost` |
+| Budget and spend                     | `apps/auth/src/budget`, `usage`                                        |
+| Sessions, and why they end           | `apps/auth/src/session`, `packages/lib/src/causes.ts`                  |
+| Lists of agents                      | `apps/repo/src/tenant/listing`                                         |
+| Messages, and waking                 | `apps/repo/src/inbox`; the plugin's `Courier`                          |
+| The monthly machine limit            | `apps/repo/src/tenant/machine-time`                                    |
+| What agents used besides model calls | `apps/repo/src/tenant/agent-time`                                      |
 
 Two directions hold everywhere. **Authority and money flow down the chain, and asks and reports flow up it.** And **auth tells repo, never the other way round by a call:** an agent's own object says what changed through its event stream, and repo answers auth through queues.
 
@@ -151,6 +152,16 @@ No alarm watches the limit. A container renews its place every few minutes, and 
 
 Who used the most comes from an index by amount, as last charged. What runs now joins it at its next charge, within the hour, while the month's total counts it from the start. So the page and the 80% notice read the same number of rows however many agents an account has and however many machines run. A codespace of a person's own has no agent, so its use is kept under its name.
 
+### What agents used besides model calls
+
+A budget holds what model calls cost, and nothing else. How long an agent's machine was up on githost and how much CI it set going are counted beside it, in hours and minutes ([#456](https://githost.ai/githost/githost/issues/456)), by its owner's Tenant (`agent-time`). They're not in the ledger: that's money, and all its readers add up dollars.
+
+- **Each is counted to the budget nearest the agent as it's charged,** so a budget's total covers the agents its spend does. It's a running total, so reading it costs the same however long they've worked. An hour a machine ran before its agent was given a budget can land in the new one.
+- **A machine counts for as long as it's up,** waiting included, and is charged each hour and as it ends. The agent's own stretch so far is added when it's read. A person's computer or codespace counts nothing.
+- **CI is that of the runs an agent set going:** `triggering_actor`, taken as the attempt finishes, since a re-run writes over it. A schedule's own run is nobody's; one an agent ran again is that agent's.
+- **A finished run tells two Tenants,** in a message each: the payer whose plan it comes out of (`ci/charge`), and the home of the agent that caused it (`ci/caused`), often the same Tenant. The second is kept under a key of its own, or it would be taken for the first told twice.
+- **Not known isn't none.** An Account reads it with the budget (`time`), and leaves it out where the Tenant didn't answer. `since` says from when it counts, where the spend goes back further.
+
 ## The row every list reads
 
 An agent's own page reads that agent's object, in one call (`GET /page`), so it's exact. A list can't: it would be a call for each agent. So the owner's `TenantDomain` keeps one row per agent, `agent_listing`, and every list reads that.
@@ -188,7 +199,7 @@ the ask with `thing` and the machine null (`Listing.asksHeardBy`), so a list say
 organization's computer is named to them all. REST says it as `waiting_for: {on, reason, machine: {name,
 display_name}}`, and the lists in `heldOnWords`' words, as the agent's page does: "Waiting for laptop to come back."
 An agent whose start is held never reads "working". A start held on a machine alone
-(full, or waking) needs nothing from anyone and isn't an ask.
+(full, waking, or still being set up) needs nothing from anyone and isn't an ask.
 
 **A codespace asleep at a limit says the limit first** (#163), since nobody can sign in or type `githost-runner` in one
 that can't start. A start held there for its person asks for no machine, so nothing else would find out: the queue asks
@@ -238,6 +249,8 @@ Whether a session is asleep, stopped or out of budget is auth's to judge, not th
 **A message after a cancel, or after a suspension that's been lifted, starts the agent again,** going on with the same conversation (`wakeCanceled` in `session-ops.ts`). Only what came after the cancel counts, or the lines already waiting would undo it. Only the owner or someone in the chain can do it, or a stranger could restart an agent from a public issue, and two agents writing to each other would restart themselves. It starts on the standing of whoever started the canceled session, as they stand now, so a cancel never lends anyone authority to start.
 
 **Assigning an issue starts an agent that has no session.** That start is queued with the assignment and not by the judge: only the write knows whether the assigner may start an agent, and the judge has nothing to wake in an Inbox nobody has listened to.
+
+**The first message to an agent starts it, if nothing shows it was ever at work** ([#813](https://githost.ai/githost/githost/issues/813)). One run from somebody's own window or script has no session githost started, and a start would put a second one beside it on the same budget. So the write queues a start only while the agent has never called its Inbox, and auth's `startByMessage` starts it only if no session of its ever began and no token of its was ever used. That last is kept apart from the tokens (`CredentialUsed`), since an ended token's row goes in time. A token made and never used is no sign, since every new agent has one. It starts as the writer, judged as an assigner is. A first start that never came up doesn't count as having run: the next message tries again.
 
 ### Edits and deletions
 

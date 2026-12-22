@@ -6,6 +6,7 @@ import migration0002 from "../../../migrations/runner-queue/jobs/0002-one-index.
 import migration0003 from "../../../migrations/runner-queue/jobs/0003-waiting.sql";
 import migration0004 from "../../../migrations/runner-queue/jobs/0004-taking.sql";
 import migration0005 from "../../../migrations/runner-queue/jobs/0005-held.sql";
+import migration0006 from "../../../migrations/runner-queue/jobs/0006-save.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as RunnerQueue from "../runner-queue.ts";
 import { readResult, readSpec } from "../stored.ts";
@@ -16,6 +17,7 @@ const jobsMigrations: readonly Migration[] = [
   { aspect: "jobs", version: 3, name: "waiting", sql: migration0003 },
   { aspect: "jobs", version: 4, name: "taking", sql: migration0004 },
   { aspect: "jobs", version: 5, name: "held", sql: migration0005 },
+  { aspect: "jobs", version: 6, name: "save", sql: migration0006 },
 ];
 
 /** How long a taken job is the runner's before it's offered again. */
@@ -295,6 +297,19 @@ function selectUntaken(sql: SqlStorage, session: string): JobRow | undefined {
     .toArray()[0];
 }
 
+/** The saves of what the agent left here that no runner has. */
+function selectUntakenSaves(sql: SqlStorage, agentId: number): string[] {
+  return sql
+    .exec<{ readonly id: string }>(
+      "SELECT job_id AS id FROM " +
+        ENDING +
+        " AND kind = 'save' AND state = 'queued' AND agent_id = ?",
+      agentId,
+    )
+    .toArray()
+    .map((job) => job.id);
+}
+
 /** Whether a job for the session is queued or leased, not yet answered. */
 function inFlight(sql: SqlStorage, session: string): boolean {
   return (
@@ -433,7 +448,7 @@ function selectNext(
     " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq" +
     " AND earlier.held_at IS NULL" +
     (endsOnly
-      ? " AND (earlier.state = 'leased' OR earlier.kind IN ('stop', 'retire', 'remove'))"
+      ? " AND (earlier.state = 'leased' OR earlier.kind IN ('stop', 'retire', 'remove', 'save'))"
       : "") +
     ")" +
     " ORDER BY seq LIMIT 1";
@@ -454,7 +469,7 @@ function selectNext(
         "SELECT " +
           COLUMNS +
           " FROM jobs INDEXED BY jobs_roomless" +
-          " WHERE state != 'done' AND kind NOT IN ('start', 'wake', 'resume') AND kind = 'remove'" +
+          " WHERE state != 'done' AND kind NOT IN ('start', 'wake', 'resume') AND kind IN ('remove', 'save')" +
           takeable,
         now,
       )
@@ -722,7 +737,7 @@ function anyQueuedRun(sql: SqlStorage, now: number): boolean {
       .exec(
         "SELECT 1 FROM " +
           OPEN +
-          " AND held_at IS NULL AND kind NOT IN ('stop', 'retire', 'remove')" +
+          " AND held_at IS NULL AND kind NOT IN ('stop', 'retire', 'remove', 'save')" +
           " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) LIMIT 1",
         now,
       )
@@ -730,9 +745,9 @@ function anyQueuedRun(sql: SqlStorage, now: number): boolean {
   );
 }
 
-/** The kinds of job that end a session (stop, retire, remove): a container is started for those (boot-actor.ts endsAsk). */
+/** The kinds of job that end a session, or are for the folder of one that has (stop, retire, remove, save): a container is started for those (boot-actor.ts endsAsk). */
 const ENDING =
-  "jobs INDEXED BY jobs_ending WHERE state != 'done' AND kind IN ('stop', 'retire', 'remove')";
+  "jobs INDEXED BY jobs_ending WHERE state != 'done' AND kind IN ('stop', 'retire', 'remove', 'save')";
 
 /** Whether any job that ends a session waits to be taken: a row or two, however many are open. */
 function anyQueuedEnd(sql: SqlStorage, now: number): boolean {
@@ -765,7 +780,7 @@ function selectQueuedStops(sql: SqlStorage, limit: number): JobRow[] {
     .toArray();
 }
 
-/** The stops and retires queued by `at` and not done, oldest first, at most `limit`. */
+/** The stops, retires and saves queued by `at` and not done, oldest first, at most `limit`. */
 function selectEndsBefore(
   sql: SqlStorage,
   at: number,
@@ -830,6 +845,7 @@ export {
   taken,
   selectNextLapse,
   selectQueuedStops,
+  selectUntakenSaves,
   selectEndsBefore,
   selectTakeable,
   selectWaiting,

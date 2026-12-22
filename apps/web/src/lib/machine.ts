@@ -50,8 +50,8 @@
 //   the push fails. In an agent's machine nothing is pushed (`agents-machine`): it would go out as the agent.
 // - PUT `clear?retired=<owner/name>&looked=<ms>`, in the viewer's own codespace: deletes the folder that retired agent
 //   left there, as it was when githost-runner looked at it (`looked`, its report's). `{bytes}` freed. Nothing goes on
-//   409 `changed` (something in it has changed since: ask again with what's there now), `not-retired` or `busy`, or
-//   404 `no-folder`. On a person's own computer it's 404: they delete those themselves.
+//   409 `changed` (something in it has changed since: ask again with what's there now) or `busy` (its agent is still
+//   at work there), or 404 `no-folder`. On a person's own computer it's 404: they delete those themselves.
 // - `auto=1` on `file` or `ls`: the page asks by itself, on news, so nobody counts as being there.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
 // reached, or will be this month as it's going: the machine stops ten minutes after. One from a computer of the
@@ -68,7 +68,12 @@ import { tunnelAccountOf } from "@githost/auth/tunnel-token";
 import { isOwnName } from "@githost/rest/own-codespaces";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
-import type { MachinePort, MachinePorts, StoppedApp } from "./machine-view";
+import type {
+  MachinePort,
+  MachinePorts,
+  StoppedApp,
+  StoppedCommand,
+} from "./machine-view";
 import { appOrigin, appsApart } from "@githost/lib/app-address";
 import type { DirectoryAgent } from "@githost/directory/read";
 import { codespaceName } from "@githost/rest/codespaces";
@@ -223,6 +228,7 @@ async function withAddresses(
     readonly ports: readonly Omit<MachinePort, "address">[];
     // A githostd from before it said so (a codespace not started since the deploy, a computer not updated).
     readonly stopped?: readonly StoppedApp[];
+    readonly commands?: readonly StoppedCommand[];
     readonly computer?: string;
   };
   const answer: MachinePorts = {
@@ -233,6 +239,7 @@ async function withAddresses(
       address: address(p.port),
     })),
     stopped: door.stopped ?? [],
+    commands: door.commands ?? [],
     codespace,
     computer: door.computer ?? null,
   };
@@ -300,12 +307,7 @@ export async function codespaceCall(
 export type ClearedFolder =
   | { readonly bytes: number }
   | {
-      readonly kept:
-        | "changed"
-        | "not-retired"
-        | "busy"
-        | "no-folder"
-        | "failed";
+      readonly kept: "changed" | "busy" | "no-folder" | "failed";
     };
 
 /**
@@ -342,10 +344,7 @@ export async function clearFolder(
   const type = of("type");
   return {
     kept:
-      type === "changed" ||
-      type === "not-retired" ||
-      type === "busy" ||
-      type === "no-folder"
+      type === "changed" || type === "busy" || type === "no-folder"
         ? type
         : "failed",
   };

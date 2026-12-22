@@ -54,12 +54,13 @@ function removedId(access: Tenant.ContextAccess): number | undefined {
     : undefined;
 }
 
-/** S(api, codespaces-start): the agent whose start api asks for. */
-function startingId(access: Tenant.ContextAccess): number {
+/** S(api, codespaces-start) or S(auth, repo-stands): the agent the claim is for. */
+function claimedAgentId(access: Tenant.ContextAccess): number {
   const o = access.opened;
   if (
     o?.claims.kind === "service" &&
-    o.claims.purpose === "codespaces-start" &&
+    (o.claims.purpose === "codespaces-start" ||
+      o.claims.purpose === "repo-stands") &&
     o.claims.acting.kind === "for"
   )
     return o.claims.acting.id;
@@ -668,7 +669,7 @@ export {
   notFound,
   principalOf,
   removedId,
-  startingId,
+  claimedAgentId,
   readerOf,
   requireFullCredential,
   requireInside,

@@ -200,6 +200,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   private readonly disk: SavedDisk | undefined;
   /** The machine tools being read out (makeTools). */
   private making: Promise<void> | undefined;
+  /** Whether this object, which a deploy starts afresh, has seen to it that they're read out. */
+  private sawToTools = false;
   /**
    * When the life's next check is due; null for none. Undefined in an object that started since it was
    * set: the alarm it finds may be that one, so it checks.
@@ -597,7 +599,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /**
    * githost's own programs as this deploy's machine image has them, for a disk that may hold older ones
    * (machine-tools.ts). Undefined until they've been read out: that's asked for in the background, and the
-   * codespace runs what it has this time, as it would have before the deploy. A wake never waits for it.
+   * codespace runs what it has this time, as it would have before the deploy. A wake never waits for it. So any
+   * machine that's running asks too, at its first check after a deploy (`alarm`), before most wakes.
    */
   private async currentTools(
     container: ContainerOf,
@@ -752,6 +755,11 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   override async alarm(): Promise<void> {
+    const { container } = this;
+    if (container?.running === true && !this.sawToTools) {
+      this.sawToTools = true;
+      this.ctx.waitUntil(this.currentTools(container));
+    }
     try {
       await this.turn();
     } finally {

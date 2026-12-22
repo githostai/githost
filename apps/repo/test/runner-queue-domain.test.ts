@@ -5385,6 +5385,37 @@ describe("a person's own codespace", () => {
     }
   });
 
+  it("tells a start in a codespace that's still being set up so, and clears it when that's over (githost#763)", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await report({ setup: { state: "cloning" } });
+    await enqueue("a-1", 901);
+    await later(0);
+    await later(0);
+    expect(f.helds).toMatchObject([
+      { agentId: 901, ask: { on: "codespace", reason: "setup" } },
+    ]);
+    // Its repository is there, and its commands run: still the same wait, told once.
+    await report({ setup: { state: "running", step: "postCreateCommand" } });
+    await later(0);
+    expect(f.helds).toHaveLength(1);
+    // Signed out meanwhile, that's what its person has to do first.
+    await report({ claude_signed_in: false });
+    await later(0);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "sign-in" } });
+    await report({ claude_signed_in: true });
+    await later(0);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "setup" } });
+    // One that failed is over too: agents start then.
+    await report({ setup: { state: "failed", why: "exit 1", log: "/log" } });
+    await later(0);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
+    expect(await takeOne()).toMatchObject({ session: "a-1" });
+  });
+
   it("holds a start for its person where it's up, whatever the limit", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });
@@ -6280,7 +6311,7 @@ describe("a person's own codespace", () => {
       spec: { ...job(id, agentId).spec, kind: "wake" },
     });
     const end = (
-      kind: "stop" | "retire",
+      kind: "stop" | "retire" | "save",
       id: string,
       agentId: number,
     ): RunnerQueue.EnqueueBody => ({
@@ -6390,6 +6421,63 @@ describe("a person's own codespace", () => {
         kind: "retire",
         session: "a-1",
       });
+    });
+
+    /** Down, with agent 901's session there ended, and what it left asked for (githost#780). */
+    const leftThere = async (): Promise<Fakes> => {
+      const f = await running();
+      await enter("down", A.person, A.person);
+      await gone();
+      await later(0);
+      await ask(end("stop", "a-1", 901));
+      await later(0);
+      expect(ends(f, "a-1")).toHaveLength(1);
+      const boots = f.boots.length;
+      await ask(end("save", "a-1", 901));
+      await later(JobsOps.STOP_BOUND_MS + 60_000);
+      // Nothing brings it up for that, and nothing gives up on it.
+      expect(f.boots).toHaveLength(boots);
+      expect(ends(f, "a-1")).toHaveLength(1);
+      return f;
+    };
+
+    it("saves what an agent left once its person starts it, and keeps the folder", async () => {
+      const f = await leftThere();
+      await putOk({ start: true });
+      await later(0);
+      const job = await takeOne();
+      expect(job).toMatchObject({ kind: "save", session: "a-1" });
+      const id = String(Reflect.get(Object(job), "id"));
+      await ok(CS, "POST", `/jobs/${id}/ack`, seal, {
+        ok: true,
+        work: "saved",
+        kept: [{ repo: "w", ref: "ended/a/1" }],
+      });
+      await later(0);
+      // Said of the session, which stays as it ended: nobody retired it.
+      expect(ends(f, "a-1").at(-1)).toMatchObject({
+        why: null,
+        work: "saved",
+        kept: [{ repo: "w", ref: "ended/a/1", result: null }],
+      });
+      expect(ends(f, "a-1").at(-1)).not.toHaveProperty("cause");
+      expect(f.forgets).toEqual([]);
+    });
+
+    it("has nothing to save once the agent starts there again", async () => {
+      await leftThere();
+      await ask(job("a-2", 901));
+      await putOk({ start: true });
+      await later(0);
+      // Its start waits for its person to let it go on, and nothing else is there to take.
+      expect(await takeOne()).toBeNull();
+    });
+
+    it("says what an agent left went with it, when it's deleted first", async () => {
+      const f = await leftThere();
+      await ok(CS, "POST", "/revoke", person);
+      await later(0);
+      expect(ends(f, "a-1").at(-1)).toMatchObject({ work: "gone" });
     });
 
     it("gives a retire that waited its whole bound from when its machine is up, and no longer", async () => {
