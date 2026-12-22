@@ -80,7 +80,7 @@ void test("what stopped several agents is said of them all", () => {
   );
   assert.equal(
     causeOfMany("no-key"),
-    "there's no Claude secret for them to use",
+    "there's no Claude secret for them to use: give them one",
   );
   assert.equal(
     causeOfMany("unanswered"),

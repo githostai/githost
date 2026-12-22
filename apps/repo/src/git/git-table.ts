@@ -88,9 +88,9 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     path: "/git/receive/start",
     whileStopped: true,
     accepts: [service(["git"], "push")],
-    subrequests: 2,
+    subrequests: 5,
     summary:
-      "A push's start (ReceiveStart → ReceiveStarted): write and each ref authorized (the Tenant's role once), the bytes reserved, the receive opened (and a page of expired ones swept), and the push granted.",
+      "A push's start (ReceiveStart → ReceiveStarted): write and each ref authorized (the Tenant's role once; for someone a pull request lets push to a fork's one branch, its parent asked 1 and its author's access ≤2), the bytes reserved, the receive opened (and a page of expired ones swept), and the push granted.",
     // The grant names every pack listed, read once since the last write to the list.
     rows: { read: 10 + LISTED_MOST, written: 9 },
   },

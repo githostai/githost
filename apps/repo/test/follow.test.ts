@@ -137,6 +137,31 @@ describe("followPack", () => {
     expect(opens).toEqual([0]);
   });
 
+  it("relays a pack whose build says more than a request may have timers waiting", async () => {
+    const f = await stored(34);
+    const said = Array.from({ length: 10_500 }, (_, i) => ({
+      progress: { counted: 1, written: i + 1 },
+    }));
+    const out = await read(
+      followPack({
+        bucket: env.packs,
+        repo: f.repo,
+        prefix: `flights/${f.repo}/${f.plan.hash}`,
+        plan: f.plan,
+        // The real wait for the engine's next line, not a stand-in: it's what is counted.
+        open: async () =>
+          events([
+            { stored: 0 },
+            ...said,
+            { stored: 1 },
+            { stored: 2 },
+            { done: true, total: 34, trailer: f.trailer, parts: f.parts },
+          ]),
+      }),
+    );
+    expect(out).toEqual(f.pack);
+  });
+
   it("relays a slow client's pack for as long as it takes: FOLLOW_CAP_MS bounds only the build", async () => {
     const f = await stored(34);
     // The client takes 25 minutes over each chunk; the build was done before the first.
