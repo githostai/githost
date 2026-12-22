@@ -315,9 +315,17 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
     ]);
     await settled();
     expect(await rows()).toEqual([]);
-    expect((await lines("person")).at(-1)).toContain(
-      "mona/scout's unsaved work is gone",
-    );
+    const said = (await lines("person")).map((l): unknown => JSON.parse(l));
+    // One thread, githost's own: a retired agent's is kept off its people's lists.
+    const about = { id: "unsaved:" + String(ACCOUNTS.agent) };
+    expect(said).toMatchObject([
+      { actor: null, settled: false, subject: about },
+      {
+        actor: null,
+        settled: true,
+        subject: { ...about, title: "mona/scout's unsaved work is gone" },
+      },
+    ]);
     // Its time comes later, and there's nothing to do.
     await dropDue("site");
     expect(await asked()).toHaveLength(3);
