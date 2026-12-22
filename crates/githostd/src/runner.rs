@@ -9878,7 +9878,7 @@ fn to_show(kept: bool, chrome: bool) -> String {
     }
     p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
           its link on githost opens it running, on a phone too. Link it on its branch, not at a commit. It \
-          can load nothing from elsewhere; `localStorage` works.";
+          can load nothing from elsewhere; `localStorage` works, kept in each reader's own browser.";
     p
 }
 
