@@ -424,6 +424,47 @@ describe("in an agent's machine", () => {
     await isShut(ssh, ShellRelay.CREDENTIAL_ENDED);
     await isShut(terminal, ShellRelay.NOT_YOURS);
   });
+
+  it("closes a terminal and a tunnel at once as their person is no longer above the agent", async () => {
+    await world();
+    const terminal = hold(
+      await page(
+        "agent",
+        "/machine/shell",
+        "stranger",
+        await rawToken("stranger", "session", "stranger"),
+      ),
+    );
+    const mine = hold(
+      await page(
+        "agent",
+        "/machine/shell",
+        "person",
+        await rawToken("person", "session", "person"),
+      ),
+    );
+    const ssh = hold(
+      await tunnel(
+        "agent",
+        "/codespace?internal=1",
+        "/codespace/relay",
+        "stranger",
+      ),
+    );
+    await isOpen(terminal);
+    await isOpen(ssh);
+    const adopted = await call(
+      "agent",
+      "PUT",
+      "/creator",
+      await principalSeal("person", "full"),
+      { creatorId: ACCOUNTS.person },
+    );
+    expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
+    await isShut(terminal, ShellRelay.NOT_YOURS);
+    await isShut(ssh, ShellRelay.NOT_YOURS);
+    await isOpen(mine);
+  });
 });
 
 describe("with its person's Account gone", () => {
@@ -473,7 +514,7 @@ describe("the relay itself", () => {
         ask,
         every: MINUTE,
         lasts,
-        askedWith: null,
+        here: null,
         ended: () => undefined,
         protocol: undefined,
       }),

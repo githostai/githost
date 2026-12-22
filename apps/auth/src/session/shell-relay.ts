@@ -3,9 +3,9 @@
 // there: ending a token, signing out of a browser or losing the machine closes what it opened.
 //
 // Both are asked again while it's open, on a clock and never on its traffic, so a terminal nobody types in
-// ends as one in use does. Where the answer is all in this object's own rows (a codespace of one's own), it's
-// asked too after every request and queued message the object handles (askAll), so what ends it closes it
-// there and then.
+// ends as one in use does. What this object's own rows can answer (all of it for a codespace of one's own; for an
+// agent's machine, whether its person is still above the agent) is asked too after every request and queued
+// message the object handles (askAll), so what ends it closes it there and then.
 
 import { HttpError } from "@githost/lib/http-error";
 
@@ -48,8 +48,11 @@ interface ShellRelay {
   readonly every: number;
   /** The longest it stays open, ms; null for as long as `ask` lets it. */
   readonly lasts: number | null;
-  /** The storage whose askAll asks it as well, where `ask` answers from its rows; null for one that can't. */
-  readonly askedWith: object | null;
+  /** What `storage`'s own rows say of it, asked by its askAll; null where they say nothing. */
+  readonly here: {
+    readonly storage: object;
+    readonly ask: () => Answer;
+  } | null;
   /** Called once, when either end closes. */
   readonly ended: () => void;
   /** The subprotocol the 101 says. */
@@ -89,7 +92,7 @@ function relayShell(door: WebSocket, how: ShellRelay): Response {
     if (!open) return;
     open = false;
     clearInterval(timer);
-    if (how.askedWith !== null) relays.get(how.askedWith)?.delete(check);
+    if (how.here !== null) relays.get(how.here.storage)?.delete(checkHere);
     if (how.protocol === "tunnel-relay-client")
       console.log(
         "machine/tunnel: closed by",
@@ -142,6 +145,16 @@ function relayShell(door: WebSocket, how: ShellRelay): Response {
       unheard(error);
     }
   };
+  const checkHere = (): void => {
+    if (!open || how.here === null) return;
+    try {
+      const answer = how.here.ask();
+      if (answer !== null) end(answer.code, answer.reason, "githost");
+    } catch (error) {
+      // Asked again after the next request, and by the clock.
+      console.error("machine shell: asking its own rows", error);
+    }
+  };
   const timer = setInterval(check, how.every);
   server.addEventListener("message", (event) => {
     try {
@@ -163,11 +176,11 @@ function relayShell(door: WebSocket, how: ShellRelay): Response {
   door.addEventListener("error", () =>
     end(1011, "the machine went away", "machine"),
   );
-  if (how.askedWith !== null) {
-    const here = relays.get(how.askedWith) ?? new Set();
-    relays.set(how.askedWith, here.add(check));
+  if (how.here !== null) {
+    const listed = relays.get(how.here.storage) ?? new Set();
+    relays.set(how.here.storage, listed.add(checkHere));
     // What let it in was read before its machine answered: asked once more now that it's listed.
-    check();
+    checkHere();
   }
   return new Response(null, {
     status: 101,

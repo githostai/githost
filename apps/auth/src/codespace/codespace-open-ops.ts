@@ -165,15 +165,16 @@ async function carry(
   );
   if (answer.status !== 101 || answer.webSocket === null) return answer;
   if (tokenId === null) throw ShellRelay.unasked(answer.webSocket);
+  const ask = (): ShellRelay.Answer => {
+    if (!OpenedWithOps.stands(context, tokenId, Date.now()))
+      return ShellRelay.CREDENTIAL_ENDED;
+    return stillOpens(context, id) ? null : ShellRelay.NOT_YOURS;
+  };
   return ShellRelay.relay(answer.webSocket, {
-    ask: () => {
-      if (!OpenedWithOps.stands(context, tokenId, Date.now()))
-        return ShellRelay.CREDENTIAL_ENDED;
-      return stillOpens(context, id) ? null : ShellRelay.NOT_YOURS;
-    },
+    ask,
     every: ASK_EVERY_MS,
     lasts: null,
-    askedWith: context.storage,
+    here: { storage: context.storage, ask },
     ended: () => undefined,
     protocol: answer.headers.get("sec-websocket-protocol") ?? protocol,
   });

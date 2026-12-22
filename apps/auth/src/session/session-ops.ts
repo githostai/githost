@@ -5498,6 +5498,19 @@ async function requireMachineOpenerFor(
 }
 
 /**
+ * As much of the machine rule as this object's own rows say, for `personId` whom it let in: still its owner or in its
+ * chain, and not on somebody else's Claude login. Whether they're still in its organization is asked elsewhere.
+ */
+function mayStillOpen(context: Account.Context, personId: number): boolean {
+  const { entity, sql } = context;
+  if (entity.type !== "Bot") return false;
+  if (personId !== entity.ownerId && !chainOf(context).includes(personId))
+    return false;
+  const loginOf = SessionSql.selectRemoteControlBy(sql, entity.accountId);
+  return loginOf === undefined || loginOf === personId;
+}
+
+/**
  * On someone's Claude login, whose file a shell there can read (githost#111): only the person who turned
  * Remote Control on, whose login it runs on, opens the machine. 403 for anyone else, with their name.
  */
@@ -6005,7 +6018,11 @@ async function carryMachine(
     },
     every: ASK_EVERY_MS,
     lasts: OPEN_MOST_MS,
-    askedWith: null,
+    // An adoption, a move up its tree or Remote Control turned on is written here, so it closes at once.
+    here: {
+      storage: context.storage,
+      ask: () => (mayStillOpen(context, by) ? null : ShellRelay.NOT_YOURS),
+    },
     ended: () => {
       // Hearing of what goes on there is no visit, so its end isn't one's either.
       if (!hears(op)) record("closed", Date.now());
