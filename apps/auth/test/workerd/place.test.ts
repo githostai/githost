@@ -1049,15 +1049,9 @@ describe("a start", () => {
       await world();
       await choose(on("computer-or-githost"));
       await keep(true);
-      const first = await start();
-      expect(first.body).toMatchObject({ runner: "r1" });
-      await runInDurableObject(stubOf("agent"), (_i, state) => {
-        state.storage.sql.exec(
-          "UPDATE Session SET state = 'ended', since = ? WHERE id = ?",
-          Date.now(),
-          String(field(first.body, "id")),
-        );
-      });
+      // r1's queue keeps what it said across tests: it can take one again.
+      await computer(true, 4);
+      await ranOn("r1", "computer");
       await computer(true, 4, cannot);
       expect((await start()).body).toMatchObject({
         runner: "r1",
@@ -1101,7 +1095,7 @@ describe("a start", () => {
         name: "small",
         kind: "local",
         capacity: 1,
-        hash: null,
+        hash: "h2",
         agentId: null,
         createdBy: ACCOUNTS.person,
         createdAt: Date.now(),

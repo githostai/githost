@@ -934,6 +934,7 @@ describe("pick", () => {
             runner: id,
             claudeSignedIn: true,
             conditions: [],
+            cannotStart: null,
             capacity: 2,
             taken,
             at: when,
