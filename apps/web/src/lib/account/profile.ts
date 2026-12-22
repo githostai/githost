@@ -85,6 +85,7 @@ import { needsYou, spokeOfListed } from "./spoke";
 import { workingIn } from "./stopped-together";
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import type { Spoke } from "./spoke-words";
+import { leftWorkOf, type LeftWork } from "./left-work";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
@@ -457,6 +458,8 @@ export interface AgentRetired {
   readonly returned: number | null;
   /** Who it went back to: its creator, when that's an agent; null when a person made it, and it simply isn't spent. */
   readonly to: string | null;
+  /** What became of what it hadn't pushed, for whoever reads its sessions; null while its last one ends, or with none. */
+  readonly work: LeftWork | null;
 }
 
 /** How long what an agent is for may be (auth's Account.MAX_BIO). */
@@ -784,6 +787,8 @@ export interface AgentHalt {
   } | null;
   /** Where its runner pushed what its session hadn't, when that session ended at the stop. */
   readonly saved: readonly { readonly repo: string; readonly ref: string }[];
+  /** What became of all it hadn't pushed, from the same session; null until it ended. */
+  readonly work: LeftWork | null;
   /** The agents it started whose sessions still run, by login (HALT_NAMED at most). */
   readonly working: readonly string[];
   /** The session that ended at the stop, which Start it again resumes, with its goal. */
@@ -1247,6 +1252,8 @@ async function profileOf(
             d.endedWhy?.startsWith("stopped") === true &&
             (d.endedAt ?? 0) >= halted.at,
         );
+  // A retired agent's newest session, once it has ended.
+  const lastEnded = sessions[0]?.state === "ended" ? sessions[0] : undefined;
   const keptRefs = (ended?.kept ?? []).flatMap((k) =>
     k.result === null && k.ref !== null ? [{ repo: k.repo, ref: k.ref }] : [],
   );
@@ -1417,6 +1424,7 @@ async function profileOf(
               tree.creatorId === null || !loginOf(tree.creatorId).includes("/")
                 ? null
                 : loginOf(tree.creatorId),
+            work: lastEnded === undefined ? null : leftWorkOf(lastEnded),
           },
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(goalView?.rest ?? null, loginOf, (id) => {
@@ -1458,6 +1466,7 @@ async function profileOf(
                       })),
                   },
             saved: keptRefs.filter((k) => reads(k.repo)),
+            work: ended === undefined ? null : leftWorkOf(ended),
             working: made
               .filter(
                 (m) => !["none", "stopping", "ended"].includes(m.run.state),

@@ -204,9 +204,10 @@ export const offWords = (off: string, stopped = false) => ({
     : `It goes on once githost-runner runs on ${off} again`,
 });
 
-/** What an agent that starts away from `computer`, which is off, takes with it, and what stays there (githost#237). */
-export const goesAlong = (computer: string): string =>
-  `There it begins a new conversation, knowing what it was asked to do. Work it hadn't pushed from its repositories is saved only if ${computer} is back within a day, and its other files stay on ${computer}.`;
+/** What an agent that starts away from `computer`, which is off, takes with it, and what stays there (githost#237).
+ * `when`: how it gets there, as its page's own press says it. */
+export const goesAlong = (computer: string, when: string): string =>
+  `${when} it begins a new conversation, knowing what it was asked to do. Work it hadn't pushed from its repositories is saved only if ${computer} is back within a day, and its other files stay on ${computer}.`;
 
 /**
  * How fast an agent answers when it's reached (githost#145; these numbers are
