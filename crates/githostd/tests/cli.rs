@@ -289,11 +289,26 @@ fn a_credential_in_the_environment_isnt_a_computers() {
     std::fs::write(home.join("runner-token"), "ghn_its-own").unwrap(); // secrets-ok
     // Made as it joined, and no agent has worked in it.
     std::fs::create_dir(home.join("agents")).unwrap();
+    // githost-runner is still stopping as `leave` is run: it says so, and goes on once that's done.
+    let stopping = githostd::util::lock_home(&home).unwrap().unwrap();
+    let let_go = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        drop(stopping);
+    });
     let left = p
         .command(&["leave", "--without-saving"])
         .env("GITHOSTD_TOKEN", "ghn_anothers") // secrets-ok
         .output()
         .unwrap();
+    let_go.join().unwrap();
+    let waited = String::from_utf8_lossy(&left.stderr).into_owned();
+    assert_eq!(
+        waited
+            .matches("Waiting for githost-runner to stop.")
+            .count(),
+        1,
+        "{waited}"
+    );
     let left = String::from_utf8_lossy(&left.stdout).into_owned();
     assert!(left.contains("No agent left anything here."), "{left}");
     assert!(!left.contains("agents' folders are"), "{left}");

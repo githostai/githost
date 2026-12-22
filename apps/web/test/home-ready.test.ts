@@ -104,7 +104,7 @@ void test("each ask says who asked, when that's known and it wasn't the reader",
 
 void test("a mention whose words are shown isn't said to be theirs twice", () => {
   const g = group("mention", ["pull/4"]);
-  const said = (quote: string | null) =>
+  const said = (quote: string | null, asks = false) =>
     readyOf(
       {
         groups: [
@@ -113,6 +113,7 @@ void test("a mention whose words are shown isn't said to be theirs twice", () =>
             asks: g.asks.map((a) => ({
               ...a,
               by: "mara",
+              asks,
               mention: quote === null ? null : { author: "mara", quote },
             })),
           },
@@ -123,6 +124,9 @@ void test("a mention whose words are shown isn't said to be theirs twice", () =>
     ).lines[0]?.words;
   assert.equal(said("@ada look"), "mentions you");
   assert.equal(said(null), "mara mentions you");
+  // One who said they can't go on without an answer says so.
+  assert.equal(said("@ada look", true), "needs your answer");
+  assert.equal(said(null, true), "mara needs your answer");
 });
 
 void test("more is said wherever more waits, and never how many", () => {
