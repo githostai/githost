@@ -409,6 +409,11 @@ interface SessionStartBody {
   /** Resume the last stopped session's conversation, if it can. */
   readonly resume: boolean;
   /**
+   * False: asleep on a computer that has just gone offline, it doesn't wait for it, and starts now wherever else
+   * it may (githost#237). Left out, it waits first, unless `runner` names somewhere.
+   */
+  readonly wait?: boolean | undefined;
+  /**
    * In githost's own container: its size from this start on (lib's agent-size.ts). Left out, it keeps
    * the size it has, the smallest for a new one. Refused for a start on a computer.
    */

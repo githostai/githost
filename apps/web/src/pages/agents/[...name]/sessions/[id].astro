@@ -23,6 +23,7 @@ import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib
 import { asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { placesOf } from "../../../../lib/account/profile";
+import LostComputer from "../../../../components/agents/LostComputer.astro";
 import NotPushed from "../../../../components/agents/NotPushed.astro";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import WokenFrom from "../../../../components/agents/WokenFrom.astro";
@@ -216,8 +217,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       {(asleep || s.queued || latest !== undefined) && (
         <p class="ss-latest ink-links">
           {waitingFor !== null && <span><WaitingWhy {...waitingFor} /></span>}
-          {asleep && !s.queued && (offThere
-            ? <span>{offWords(off ?? "").goesOn}.</span>
+          {asleep && !s.queued && (inHeader && head.state.lost !== undefined
+            ? <span><LostComputer {...head.state.lost} /></span>
+            : offThere
+            ? <span>{offWords(off ?? "", s.asleepWhy !== null && read.runners.some((r) => r.id === s.runner && r.owner === me?.name)).goesOn}.</span>
             : s.asleepWhy === null && closedThere(s)
             ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
             : s.asleepWhy === null

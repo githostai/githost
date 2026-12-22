@@ -211,7 +211,7 @@ function parseRole(value: unknown): SessionRoleAsk | null {
 function parseStartBody(body: unknown): Session.StartBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
   const { runner, goal, message, role, fresh, resume, size, image } = body;
-  const remoteControl = body.remoteControl;
+  const { remoteControl, wait } = body;
   const { model, effort } = parseModelBody(body);
   const repos = Session.parseRepos(body.repos);
   if (typeof repos === "string") throw invalid(repos);
@@ -221,6 +221,8 @@ function parseStartBody(body: unknown): Session.StartBody {
     );
   if (typeof fresh !== "boolean") throw invalid("fresh: true or false");
   if (typeof resume !== "boolean") throw invalid("resume: true or false");
+  if (wait !== undefined && wait !== null && typeof wait !== "boolean")
+    throw invalid("wait: true, false, or left out");
   if (size !== undefined && size !== null && !isAgentSize(size))
     throw invalid("size: one of " + agentSizesSaid() + ", or left out");
   if (image !== undefined && image !== null && !isAgentImage(image))
@@ -239,6 +241,7 @@ function parseStartBody(body: unknown): Session.StartBody {
     repos,
     fresh,
     resume,
+    ...(typeof wait === "boolean" ? { wait } : {}),
     ...(size === undefined || size === null ? {} : { size }),
     ...(image === undefined || image === null ? {} : { image }),
     ...(typeof remoteControl === "boolean" ? { remoteControl } : {}),
@@ -1930,7 +1933,7 @@ async function startAs(
     ) {
       // Named nowhere else, it waits for its computer first, as anything else that wakes it does. Something new
       // to do can't be held with it, so that's refused, saying how to have it now.
-      if (body.runner === null && now < movesAt(live)) {
+      if (body.runner === null && body.wait !== false && now < movesAt(live)) {
         if (body.goal !== null || body.message !== null) throw waitsFirst(live);
         moveLater(context, live);
         return { ...(await wakeHeld(access, live, by, was)), waits: "offline" };
@@ -3499,7 +3502,7 @@ function waitsFirst(lost: Session.Val): HttpError {
     type: "waits-for-computer",
     message:
       `It's asleep on ${computer}, which has only just gone offline, and waits up to 15 minutes for it before it ` +
-      "starts anywhere else. To start it now, name where in `runner`",
+      "starts anywhere else. To start it now, name where in `runner`, or send `wait` false",
   });
 }
 

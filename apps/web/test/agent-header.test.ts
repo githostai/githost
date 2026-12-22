@@ -40,6 +40,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   retired: null,
   resting: null,
   machineHeld: null,
+  lost: null,
   sessions: null,
   ...over,
 });
@@ -376,4 +377,35 @@ void test("a start held on its person's codespace says what to do to them, and o
     [],
   );
   assert.equal(head.held?.yours, true);
+});
+
+void test("its computer offline, it waits: never waking or failed, and an open page reads itself again as it moves", () => {
+  const s: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    endedAt: null,
+    endedWhy: null,
+    since: 5,
+    wokenAt: 6,
+    wokenBy: "ada",
+  };
+  const sessions: HeaderFacts["sessions"] = {
+    sessions: [s],
+    compact: { state: "asleep", since: 5, session: s.id },
+    live: s,
+    budget: null,
+    yourLogin: false,
+  };
+  const head = headerOf(
+    facts({ lost: { computer: "studio", since: 5, movesAt: 900 }, sessions }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 9, sentAt: 7 },
+    [],
+  );
+  assert.equal(head.state.state, "waiting");
+  assert.equal(head.until, 900);
+  assert.equal(
+    waitsFor(head),
+    "scout reads this when studio is back, or when it starts somewhere else.",
+  );
 });

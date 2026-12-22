@@ -15,7 +15,7 @@
 import { gist } from "../../lib/feedrows";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
-import type { AgentState } from "../../lib/account/agent-state";
+import { atRest, type AgentState } from "../../lib/account/agent-state";
 import type { HeldShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
@@ -207,7 +207,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {name !== null && <p class="ah-login mono"><Login name={login} /></p>}
       <p class="ah-line">
         {stateKnown && <span class="ah-state">
-          {heldHere !== null ? <StateLabel id="ah-state" kind="session" state={heldHere.didnt ? "failed" : heldHere.yours ? "asking" : "none"} label={heldHere.didnt ? "Didn't start" : heldHere.yours ? "Waiting for you" : "Waiting"} size="sm" /> : waitsOnGoal ? <a href="#goal" class="ah-state-link"><StateLabel id="ah-state" kind="session" state="asking" label="Waiting for you" size="sm" /></a> : reviewBadge ? <a href="#open-h" class="ah-state-link"><StateLabel id="ah-state" kind="session" state="asking" label="Waiting for you" size="sm" /></a> : state.session !== null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" /></a> : <StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" />}
+          {heldHere !== null ? <StateLabel id="ah-state" kind="session" state={heldHere.didnt ? "failed" : heldHere.yours ? "asking" : "waiting"} label={heldHere.didnt ? "Didn't start" : heldHere.yours ? "Waiting for you" : "Waiting"} size="sm" /> : waitsOnGoal ? <a href="#goal" class="ah-state-link"><StateLabel id="ah-state" kind="session" state="asking" label="Waiting for you" size="sm" /></a> : reviewBadge ? <a href="#open-h" class="ah-state-link"><StateLabel id="ah-state" kind="session" state="asking" label="Waiting for you" size="sm" /></a> : state.session !== null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" /></a> : <StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" />}
           {working !== null && <span>on {working.href !== null ? <a href={working.href}>{working.words}</a> : <q>{working.words}</q>}</span>}
           {waitsOnGoal && goalWaits.at !== null && <span><Time at={goalWaits.at} format="lasting" /></span>}
           {!waitsOnGoal && !reviewBadge && state.at !== null && <slot name="since"><span>{state.by !== null && !sameHand && <>by {who(state.by)} · </>}<Time at={state.at} format={state.live ? "lasting" : "relative"} /></span></slot>}
@@ -225,7 +225,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
-      {wrote !== null && (state.state === "asking" || state.state === "done") && (
+      {wrote !== null && (state.state === "asking" || atRest(state)) && (
         <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
       )}
       {state.state === "asking" && noRole.length > 0 && (
@@ -275,7 +275,10 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {steer && !halted && asleep && !answers && (
         <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="wake">
           <input type="hidden" name="session" value={live.id} />
-          <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>
+          {/* Its computer offline, there's nothing there to wake: the press starts it somewhere else. */}
+          {state.lost !== undefined
+            ? <Button type="submit" name="action" value="move" icon="play">Move it now</Button>
+            : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
         </form>
       )}
           {mayRestore && <Button data-live-key="restore" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}

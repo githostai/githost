@@ -1783,6 +1783,27 @@ describe("starting", () => {
     expect(named.body).toMatchObject({ runner: "r3" });
   });
 
+  it("a start that doesn't wait moves it at once wherever it may go, and says so where that's nowhere (githost#470)", async () => {
+    await world();
+    const lost = await lostOnLaptop(60_000);
+    await laptopGone(false);
+    const bare = { goal: null, message: null, role: undefined, wait: false };
+    const nowhere = await start(bare);
+    expect(nowhere.status).toBe(409);
+    expect(nowhere.body).toMatchObject({ type: "waits-for-computer" });
+    expect(await newest()).toMatchObject({ id: lost, state: "asleep" });
+    await laptopGone(true);
+    const moved = await start(bare);
+    expect(moved.status, JSON.stringify(moved.body)).toBe(202);
+    expect(moved.body).toMatchObject({ runner: "r3", overflowed: "offline" });
+    expect(await newest()).toMatchObject({
+      guide: { role: "lead", program: "mona/program" },
+      goal: { repo: "mona/site", number: 7 },
+    });
+    expect(await lostSaid()).toBeNull();
+    expect((await start({ ...bare, wait: "no" })).status).toBe(422);
+  });
+
   it("an agent asleep on a computer that's gone starts on another when started, and its old session stops there once it's back (githost#237)", async () => {
     await world();
     const lost = await lostOnLaptop();
