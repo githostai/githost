@@ -1865,7 +1865,12 @@ const makeCrewmate = async (
   budget: number,
   leads: boolean,
 ): Promise<void> => {
-  const made = await call("POST", "/api/v3/user/agents", tok(by), {
+  // mara's own is made in the organization, as TEAM's are.
+  const [path, token] =
+    by === P
+      ? [`/api/v3/orgs/${ORG}/agents`, maraToken]
+      : ["/api/v3/user/agents", tok(by)];
+  const made = await call("POST", path, token, {
     name,
     grant: {
       permissions: {
@@ -2195,11 +2200,14 @@ function coming(): void {
   const issue = (key: string): number => issueNumbers.get(key) ?? 1;
   const three: readonly {
     readonly name: string;
+    readonly by: string;
     readonly m: number;
     readonly act: (t: string) => Promise<void>;
   }[] = [
     {
+      // mara's own, so what it asks her is on Home too, which shows the agents she leads (githost/githost#666).
       name: "ledger-check",
+      by: P,
       m: 70,
       act: (t) =>
         mcp(t, "comment", {
@@ -2211,6 +2219,7 @@ function coming(): void {
     },
     {
       name: "notes-sweep",
+      by: "lead",
       m: 55,
       act: (t) =>
         mcp(t, "send", {
@@ -2220,6 +2229,7 @@ function coming(): void {
     },
     {
       name: "schema-follow",
+      by: "lead",
       m: 40,
       act: (t) =>
         mcp(t, "comment", {
@@ -2236,11 +2246,9 @@ function coming(): void {
     "notes-sweep":
       "Read this week's release notes against what merged: every change is in them.",
   });
-  three.forEach(({ name, m, act }, i) => {
-    at(1086 - i * 2, `make ${name}`, () =>
-      makeCrewmate(name, "lead", 6, false),
-    );
-    const member = mate(name, "lead", "running");
+  three.forEach(({ name, by, m, act }, i) => {
+    at(1086 - i * 2, `make ${name}`, () => makeCrewmate(name, by, 6, false));
+    const member = mate(name, by, "running");
     crewLive.push(member);
     at(1040 - i * 2, `start ${name}`, () => start(member));
     // Agents here usually say what they're on before they write. schema-follow asks without a word

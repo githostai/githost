@@ -34,20 +34,21 @@ const next = asked === null ? "/" : safeNext(asked);
 const back = next === "/" ? "/codespaces" : next;
 const backTo = next === "/" ? undefined : (backNameOf(next, new Set(TOP_LEVEL)) ?? "where you were");
 const named = Astro.url.searchParams.get("agent");
-// Whose access ended has nobody at work there, and nothing is asked of it. One's own files open whether or not the
+// Whose access ended, or that's locked, has nobody at work there, and nothing is asked of it. One's own files open whether or not the
 // list of agents could be read, and the open page asks for it again; an agent's place can't do without it.
-const agents = codespace.accessEndedAt !== null ? [] : await agentsThere(services, codespace).catch((err: unknown) => {
+const shut = codespace.accessEndedAt !== null || codespace.locked !== null;
+const agents = shut ? [] : await agentsThere(services, codespace).catch((err: unknown) => {
   if (named === null && err instanceof HttpError) return [];
   throw err;
 });
 const agent = named === null ? undefined : agents.find((a) => a.login.toLowerCase() === named.toLowerCase());
 // A link is kept for longer than an agent stays: then it says so, with the way to the agent and to one's own files.
-const away = agent === undefined && named !== null && /^[\w.-]+\/[\w.-]+$/.test(named) && codespace.accessEndedAt === null ? named : undefined;
+const away = agent === undefined && named !== null && /^[\w.-]+\/[\w.-]+$/.test(named) && !shut ? named : undefined;
 const awayName = away?.split("/").at(-1) ?? "";
 const home = `/codespaces/${encodeURIComponent(codespace.name)}`;
 const mark = agent === undefined ? critter(codespace.name, false, 64, critterId()) : critter(agent.login, false, 64, critterId());
 // Not running: its files show from its repository while it starts, so opening it is never an empty page.
-const standIn = codespace.accessEndedAt === null ? await standInOf(services, codespace) : undefined;
+const standIn = shut ? undefined : await standInOf(services, codespace);
 ---
 <Layout title={away !== undefined ? `${awayName} isn't in ${short}` : agent === undefined ? `Codespace ${short}` : `${agent.name} in ${short}`} section={null} bare>
   {away !== undefined ? (
@@ -58,7 +59,7 @@ const standIn = codespace.accessEndedAt === null ? await standInOf(services, cod
       <div class="mc-acts"><a class="btn btn-primary" href={home}>Your files in {short}</a><a class="btn" href={agentPath(away)}>{awayName}'s page</a></div>
     </section>
   ) : agent === undefined ? (
-    <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} imageMissing={codespace.imageMissing ?? undefined} agents={agents} />
+    <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} agents={agents} />
   ) : (
     <Machine client:load whose={{ codespace: codespace.name, as: agent.session }} login={me.name} short={agent.name} codespaceName={short} agents={agents} back={home} backTo={short} mark={mark} />
   )}

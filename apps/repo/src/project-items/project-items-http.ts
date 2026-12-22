@@ -346,6 +346,7 @@ async function routeProjectItems(
               access.context.entity.repoId,
               issue,
             ),
+            readAt: Date.now(),
           };
         }),
       );
@@ -422,6 +423,7 @@ async function routeProjectItems(
                   access.context.entity.repoId,
                   issue,
                 ),
+                readAt: Date.now(),
               },
             ];
           });
