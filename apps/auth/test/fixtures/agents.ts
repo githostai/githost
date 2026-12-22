@@ -365,9 +365,9 @@ const adopt = {
     accountId: ACCOUNTS.agent,
     creatorId: ACCOUNTS.person,
     chain: [ACCOUNTS.person],
-    tokens: [],
+    endedTokens: [],
   },
-  match: ["accountId", "creatorId", "chain", "tokens"],
+  match: ["accountId", "creatorId", "chain", "endedTokens"],
 } satisfies Fixture<Agents.CreatorBody, Agents.Adopted>;
 
 const mayStartOff = {

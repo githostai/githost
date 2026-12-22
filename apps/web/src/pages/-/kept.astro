@@ -15,8 +15,8 @@ Astro.response.status = kept.status;
 const prose = kept.fields.filter((f) => f.as === "prose" && f.value !== "");
 const typed = typedAgain(kept.fields);
 const sends = kept.sendAs !== null;
-const { stopped, posted } = kept;
-const h1 = stopped ? "Not posted" : posted !== undefined ? "Already posted" : "Not saved";
+const { stopped, posted, draft } = kept;
+const h1 = stopped ? (draft ? "Not added" : "Not posted") : posted !== undefined ? (draft ? "Already in your review" : "Already posted") : "Not saved";
 const sendId = kept.fields.find((f) => f.name === SEND_ID)?.value;
 /** Sending it again is refused again until somebody else changes something, so copying comes first. */
 const stands = !kept.signedOut && saysNotAllowed(kept.why);
@@ -34,8 +34,8 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
     {kept.signedOut && <p hidden data-kept-here={new URL(kept.back, Astro.url).pathname}>What you wrote is below. <a href={signIn}>Sign in</a> with the same account, and you'll be back at the form with it filled in.</p>}
     {kept.signedOut && sends ? <p data-kept-there>What you wrote is below. <a href="/signin" target="_blank">Sign in in a new tab</a> with the same account, then come back here and send it.</p>
       : sends && stands ? <p>What you wrote is below, to copy. Sending it again works only once you're allowed to.</p>
-      : posted !== undefined ? <p>Your new words are below. They can replace the ones that were posted, or be posted beside them.</p>
-      : stopped ? <p>What you wrote is below, to change and post after all, or to copy.</p>
+      : posted !== undefined ? <p>Your new words are below. They can replace the ones that were {draft ? "added, or be added" : "posted, or be posted"} beside them.</p>
+      : stopped ? <p>What you wrote is below, to change and {draft ? "add" : "post"} after all, or to copy.</p>
       : sends ? <p>What you wrote is below, to change and send again, or to copy.</p>
       : <p data-kept-there>What you wrote is below. Copy it, then {kept.signedOut ? <a href={signIn} target="_blank">sign in in a new tab</a> : <a href={kept.back} target="_blank">open the page in a new tab</a>} to use it there.{kept.secret && " The secret you typed isn't kept, so you'll need to type that again."}</p>}
     <form method="post" action={kept.action} class="stack">
@@ -47,8 +47,8 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
         : f.as === "line" ? <div class="field"><label for={`kept-${i}`}>{f.label ?? "What you wrote"}</label><input id={`kept-${i}`} type={f.type ?? "text"} step={f.type === "number" ? "any" : undefined} name={f.name} value={f.value} autocomplete="off" readonly={!sends} /></div>
         : <div class="field"><label for={`kept-${i}`}>{f.label ?? (prose.length > 1 ? `What you wrote (${f.name})` : "What you wrote")}</label><textarea id={`kept-${i}`} name={f.name} rows={rowsFor(f.value)} readonly={!sends} set:text={inArea(f.value)} /></div>)}
       <div class="btn-group">
-        {posted !== undefined && <Button type="submit" variant="primary" formaction={SENT_PAGE} name={SENT_DO} value="update">Replace what was posted</Button>}
-        {sends && <Button type="submit" variant={stands || posted !== undefined ? "default" : "primary"}>{posted !== undefined ? "Post as well" : stopped ? "Post it" : "Send again"}</Button>}
+        {posted !== undefined && <Button type="submit" variant="primary" formaction={SENT_PAGE} name={SENT_DO} value="update">Replace what was {draft ? "added" : "posted"}</Button>}
+        {sends && <Button type="submit" variant={stands || posted !== undefined ? "default" : "primary"}>{posted !== undefined ? (draft ? "Add as well" : "Post as well") : stopped ? (draft ? "Add it" : "Post it") : "Send again"}</Button>}
         {!kept.signedOut && <Button href={kept.back}>{stopped || posted !== undefined ? "Back" : "Back without saving"}</Button>}
       </div>
     </form>

@@ -110,7 +110,7 @@ function once<T>(
     )
       return refuse(
         422,
-        "validation",
+        "used",
         "That id was already used here for something else. Give each send its own.",
       );
     const made = m.read(before);

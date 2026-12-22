@@ -20,6 +20,8 @@ void test("a comment, a review and a new issue are sent once; a form with no id,
   assert.deepEqual(sendingOf(sent({}), AT), {
     id: ID,
     to: AT,
+    on: AT,
+    draft: false,
     tries: 0,
     stopping: false,
   });
@@ -32,23 +34,38 @@ void test("a comment, a review and a new issue are sent once; a form with no id,
   assert.match(newSendId(), /^[0-9a-f-]{36}$/);
 });
 
-void test("what the Repo takes no id for isn't: a pending review, a close or a request with no words", () => {
+void test("a close or a request with no words posts nothing, so it isn't one", () => {
   for (const more of [
-    { action: "line-comment", mode: "review" },
-    { action: "review", event: "APPROVE", pending: "7" },
     { action: "close", body: " " },
     { action: "reopen", body: "" },
     { action: "review", event: "ASK", body: "" },
   ])
     assert.equal(sendingOf(sent(more), AT), null, JSON.stringify(more));
   assert.notEqual(sendingOf(sent({ action: "close" }), AT), null);
-  assert.notEqual(
-    sendingOf(
-      sent({ action: "line-comment", mode: "single", pending: "7" }),
-      AT,
-    ),
-    null,
+});
+
+void test("a comment into your own review is a draft; one posted on its own, or the review itself, isn't", () => {
+  const draft = (more: Record<string, string>) =>
+    sendingOf(sent(more), AT)?.draft;
+  assert.equal(draft({ action: "line-comment", mode: "review" }), true);
+  assert.equal(
+    draft({ action: "line-comment", mode: "single", pending: "7" }),
+    false,
   );
+  assert.equal(
+    draft({ action: "review", event: "APPROVE", pending: "7", body: "" }),
+    false,
+  );
+});
+
+void test("a form elsewhere says what it posts on, by a path of this site's", () => {
+  const panel = "/orgs/harbor/projects/3/items/8";
+  const on = (sentOn: string) =>
+    sendingOf(sent({ op: "comment", sent_on: sentOn }), panel);
+  assert.equal(on(AT)?.on, AT);
+  assert.equal(on(AT)?.to, panel);
+  for (const bad of ["//evil.example/x", "https://evil.example", ""])
+    assert.equal(on(bad)?.on, panel, bad);
 });
 
 void test("stopping one names the page it was sent from, and only one of this site's", () => {
@@ -57,7 +74,14 @@ void test("stopping one names the page it was sent from, and only one of this si
       sent({ sent_do: "stop", sent_to: to, sent_tries: "3" }),
       "/-/sent",
     );
-  assert.deepEqual(stop(AT), { id: ID, to: AT, tries: 3, stopping: true });
+  assert.deepEqual(stop(AT), {
+    id: ID,
+    to: AT,
+    on: AT,
+    draft: false,
+    tries: 3,
+    stopping: true,
+  });
   for (const to of ["//evil.example/x", "https://evil.example", "/\\evil", ""])
     assert.equal(stop(to), null, to);
   assert.equal(
@@ -91,6 +115,10 @@ void test("what was posted is linked where it is", () => {
   );
   assert.equal(
     at("/harbor/host/pull/4/files?w=1", "line-comment:7"),
+    "/harbor/host/pull/4#discussion_r7",
+  );
+  assert.equal(
+    at("/harbor/host/pull/4/files", "draft:7"),
     "/harbor/host/pull/4#discussion_r7",
   );
   assert.equal(
