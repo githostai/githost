@@ -51,6 +51,12 @@ const SHUT_AS = Number(process.env.GITHOST_WALK_SHUT_AS ?? "");
  * network was away: the agent must hear it whether it slept meanwhile or not.
  */
 const SAY_AFTER = process.env.GITHOST_WALK_SAY === "after";
+/**
+ * GITHOST_WALK_GOAL=1: the agent has a goal, and the way is shut in the middle of its turn, so the turn ends
+ * short of the goal while githost can't be asked about it (githost#777). Once the way is open, is it asked to
+ * go on, once, with nobody sending it anything?
+ */
+const WITH_GOAL = process.env.GITHOST_WALK_GOAL === "1";
 /** How long, once the way is open, it's given to come back by itself before its person restarts it. */
 const BY_ITSELF_SECS = 30;
 
@@ -303,11 +309,8 @@ async function walkOpened(login: string): Promise<void> {
   check("and githost never said it wasn't getting through", !marked);
 }
 
-/** The way is shut while the agent is up and idle, then opens: whether it hears what was sent meanwhile. */
-async function walkCut(login: string): Promise<void> {
-  const ran = await watch(login, UP_SECS, () => printed() > 0);
-  check("it reaches githost and runs what it was asked", ran !== null);
-  await sleep(10_000);
+/** Shuts the way, as SHUT_AS says. */
+async function shut(): Promise<void> {
   if (SHUT_AS > 0) turnedAway = SHUT_AS;
   else {
     const closed = new Promise<void>((ok) => relay.close(() => ok()));
@@ -317,6 +320,51 @@ async function walkCut(login: string): Promise<void> {
   console.log(
     `${clock()}  the way to mcp is shut (${SHUT_AS > 0 ? `answers ${String(SHUT_AS)}` : "refused"}) for ${String(SHUT_FOR)} s`,
   );
+}
+async function open(): Promise<void> {
+  if (SHUT_AS > 0) {
+    turnedAway = undefined;
+    console.log(`${clock()}  turned away meanwhile: ${String(refused)} calls`);
+  } else
+    await new Promise<void>((ok) => relay.listen(relayPort, "127.0.0.1", ok));
+  console.log(`${clock()}  the way to mcp is open`);
+}
+
+/** The way shuts in the middle of its turn: whether it's asked, once, to go on toward its goal. */
+async function walkGoal(login: string): Promise<void> {
+  const nudges = (): number =>
+    standIn.answers.filter((a) =>
+      a.said.includes("you stopped with your goal not yet called done"),
+    ).length;
+  const began = await watch(login, UP_SECS, () =>
+    standIn.answers.some((a) => "command" in a),
+  );
+  check("it reaches githost and begins what it was asked", began !== null);
+  await shut();
+  const from = Date.now();
+  const ended = await watch(login, 60, () => printed() > 0);
+  check("its turn ends while the way is shut", ended !== null);
+  await watch(login, SHUT_FOR - (Date.now() - from) / 1000, () => false);
+  check("nobody asked it to go on while shut", nudges() === 0);
+  await open();
+  const asked = await watch(login, HEARS_SECS, () => nudges() > 0);
+  check(
+    `it's asked to go on toward its goal (after ${String(asked?.toFixed(1) ?? "more than " + String(HEARS_SECS))} s)`,
+    asked !== null,
+  );
+  await watch(login, 120, () => false);
+  check(
+    `and only once (${String(nudges())} in the two minutes after)`,
+    nudges() === 1,
+  );
+}
+
+/** The way is shut while the agent is up and idle, then opens: whether it hears what was sent meanwhile. */
+async function walkCut(login: string): Promise<void> {
+  const ran = await watch(login, UP_SECS, () => printed() > 0);
+  check("it reaches githost and runs what it was asked", ran !== null);
+  await sleep(10_000);
+  await shut();
   const before = printed();
   await watch(login, SHUT_FOR / 2, () => false);
   const say = async (): Promise<void> => {
@@ -328,12 +376,7 @@ async function walkCut(login: string): Promise<void> {
   if (!SAY_AFTER) await say();
   await watch(login, SHUT_FOR / 2, () => false);
   check("nothing it was sent got through while shut", printed() === before);
-  if (SHUT_AS > 0) {
-    turnedAway = undefined;
-    console.log(`${clock()}  turned away meanwhile: ${String(refused)} calls`);
-  } else
-    await new Promise<void>((ok) => relay.listen(relayPort, "127.0.0.1", ok));
-  console.log(`${clock()}  the way to mcp is open`);
+  await open();
   if (SAY_AFTER) {
     await watch(login, 100, () => false);
     await say();
@@ -465,9 +508,12 @@ try {
   );
   await rest("POST", `/users/${encodeURIComponent(login)}/sessions`, {
     message: "RUN sleep 20",
+    ...(WITH_GOAL ? { goal: { text: "Label every shelf" } } : {}),
   });
   await (SHUT_FOR > 0
-    ? walkCut(login)
+    ? WITH_GOAL
+      ? walkGoal(login)
+      : walkCut(login)
     : OPEN_AFTER > 0
       ? walkOpened(login)
       : walkMarked(login));

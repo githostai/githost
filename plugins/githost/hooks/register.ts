@@ -2202,6 +2202,10 @@ export class GoalCheck {
   private toolless = 0;
   /** Its last turn ended while githost couldn't be asked about its goal, and hasn't been since (githost#777). */
   private unasked = false;
+  /** It's being asked now. */
+  private asking = false;
+  /** Told when that changes, for a runner to know as the session sleeps. */
+  onUnasked: ((unasked: boolean) => void) | undefined;
   /** What waits on the agent that this session has been told of here, each by its page and when it was asked. */
   private readonly named = new Set<string>();
   private readonly ask: (args: Obj) => Promise<unknown>;
@@ -2242,10 +2246,10 @@ export class GoalCheck {
       end = parseTurnEnd(
         await this.ask(nudged ? { nudged: { used_tool: usedTool } } : {}),
       );
-      this.unasked = false;
+      this.owes(false);
     } catch (err) {
       // githost's own no is an answer. Anything else is asked again once it can be (heard).
-      this.unasked = !(err instanceof Refused);
+      this.owes(!(err instanceof Refused));
       return undefined;
     }
     if (end === undefined) return undefined;
@@ -2299,6 +2303,18 @@ export class GoalCheck {
     }).catch(() => undefined);
   }
 
+  /** `unasked`, said where it's new. */
+  private owes(unasked: boolean): void {
+    if (this.unasked === unasked) return;
+    this.unasked = unasked;
+    this.onUnasked?.(unasked);
+  }
+
+  /** A session before this one slept with its goal still to be asked about: this one asks (heard). */
+  leftUnasked(): void {
+    this.unasked = true;
+  }
+
   /**
    * githost answers: where the last turn ended while it didn't, the goal is looked at now, or the agent
    * would stay stopped short of it (githost#777). With a turn under way, that turn's end asks.
@@ -2306,12 +2322,15 @@ export class GoalCheck {
   async heard(
     submit: (text: string) => Promise<string | undefined>,
   ): Promise<void> {
-    if (!this.unasked || this.running) return;
-    this.unasked = false;
+    if (!this.unasked || this.running || this.asking) return;
+    this.asking = true;
     try {
       await this.look(submit);
+      this.owes(false);
     } catch (err) {
-      this.unasked = !(err instanceof Refused);
+      this.owes(!(err instanceof Refused));
+    } finally {
+      this.asking = false;
     }
   }
 
@@ -2688,9 +2707,24 @@ const notConnected = (err: unknown): boolean =>
  * connected at all, a slow machine may still be getting there, so that waits as long as the line does.
  */
 export const CUT_OFF_MS = 60_000;
-/** What a runner reads in the file it named (`GITHOST_CUT_OFF`): when this began, or null once it's over. */
+/** What a runner reads in the file it named (`GITHOST_CUT_OFF`). */
 export interface CutOffNote {
+  /** When Claude Code gave up on githost's server, or null while it hasn't. */
   readonly since: number | null;
+  /**
+   * The last turn ended while githost couldn't be asked about its goal, and it hasn't been since: a session
+   * that sleeps so is woken once, and asks then (githost#777).
+   */
+  readonly goal_unasked: boolean;
+}
+/** Whether the note a session before this one left (`text`) says its goal is still to be asked about. */
+export function leftUnasked(text: string): boolean {
+  try {
+    const v: unknown = JSON.parse(text);
+    return isObj(v) && v.goal_unasked === true;
+  } catch {
+    return false;
+  }
 }
 /** The same for the model, once, beside its next prompt: silence would read as nobody having written. */
 export const DEAF_TEXT =
@@ -2789,7 +2823,7 @@ export class Courier {
   /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
   onDeaf: ((line: string | undefined) => void) | undefined;
   /** Tells a runner Claude Code has lost githost's server, as only a new process connects again (githost#775). */
-  onCutOff: ((note: CutOffNote) => void) | undefined;
+  onCutOff: ((since: number | null) => void) | undefined;
   /** A take has worked since this copy started, so Claude Code was connected. */
   private took = false;
   /** The runner's been told, and not yet that it's over. */
@@ -2868,7 +2902,7 @@ export class Courier {
         this.now() - this.failingSince >= (this.took ? CUT_OFF_MS : DEAF_MS)
       ) {
         this.saidCutOff = true;
-        this.onCutOff?.({ since: this.now() });
+        this.onCutOff?.(this.now());
       }
       // Said again where the reason changes: only one of them is the person's to put right.
       const line = cutOff ? CUT_OFF_LINE : DEAF_LINE;
@@ -2890,7 +2924,7 @@ export class Courier {
   private hears(): void {
     this.failingSince = undefined;
     // At the first too: a copy of this plugin before a reload may have said it was cut off.
-    if (!this.took || this.saidCutOff) this.onCutOff?.({ since: null });
+    if (!this.took || this.saidCutOff) this.onCutOff?.(null);
     this.took = true;
     this.saidCutOff = false;
     if (this.deaf === undefined) return;
@@ -7170,9 +7204,18 @@ export function register(on: On): void {
         );
       // Where a runner reads that only a new process will reach githost again.
       const cutOff = (await $.env.get("GITHOST_CUT_OFF")) ?? "";
+      let unasked = false;
+      let sayUnasked: ((unasked: boolean) => void) | undefined;
       if (cutOff !== "") {
+        unasked = await $.fs.read(cutOff, { as: "bytes" }).then(
+          (read) => leftUnasked(new TextDecoder().decode(bytesOf(read))),
+          () => false,
+        );
         const { say } = newestIn<CutOffNote>($, cutOff);
-        c.onCutOff = (note) => void say(note);
+        let note: CutOffNote = { since: null, goal_unasked: unasked };
+        c.onCutOff = (since) => void say((note = { ...note, since }));
+        sayUnasked = (goal_unasked) =>
+          void say((note = { ...note, goal_unasked }));
       }
       // Where a runner on a person's machine reads whether it may send what's said.
       const rules = (await $.env.get("GITHOST_DATA_RULES")) ?? "";
@@ -7260,6 +7303,8 @@ export function register(on: On): void {
         (args) => callWithin($, ANSWER_MS, TURN_REST, args),
       );
       const check = goalCheck;
+      check.onUnasked = sayUnasked;
+      if (unasked) check.leftUnasked();
       c.lookAgain = () =>
         check.look(async (text) => (await submitOwn($, text)).drop);
       c.onHeard = () =>

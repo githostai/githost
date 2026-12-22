@@ -8,6 +8,7 @@ import {
   continueOrRest,
   GoalCheck,
   Refused,
+  leftUnasked,
   type Hook,
   type Host,
   nextFire,
@@ -352,6 +353,33 @@ void describe("continue or rest", () => {
     assert.equal(calls.length, asks);
     assert.equal(prompts.length, 1);
     assert.equal(rested.at(-1)?.as, "idle");
+  });
+
+  void test("a session that slept before it could ask: its runner hears, and the next one asks (githost#777)", async () => {
+    const { check, githost } = setUp();
+    const said: boolean[] = [];
+    check.onUnasked = (unasked) => void said.push(unasked);
+    const prompts: string[] = [];
+    const submit = async (text: string) => void prompts.push(text);
+    githost(async () => {
+      throw new Error("no answer in 10 seconds");
+    });
+    await check.stopping({ background: false }, false);
+    await check.stopping({ background: false }, false);
+    assert.deepEqual(said, [true]);
+    const note = JSON.stringify({ since: null, goal_unasked: true });
+    assert.equal(leftUnasked(note), true);
+    assert.equal(leftUnasked('{"since":1}'), false);
+    assert.equal(leftUnasked(""), false);
+    // The woken session, a new process with what the note says.
+    const woken = setUp();
+    const then: boolean[] = [];
+    woken.check.onUnasked = (unasked) => void then.push(unasked);
+    woken.check.leftUnasked();
+    woken.githost(async () => answer());
+    await woken.check.heard(submit);
+    assert.equal(prompts.length, 1);
+    assert.deepEqual(then, [false]);
   });
 
   void test("a turn's end githost did answer, if only to refuse, isn't asked about again (githost#777)", async () => {

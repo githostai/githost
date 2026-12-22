@@ -220,6 +220,15 @@ function waitWords(cause: string, on?: string): string | undefined {
   }
 }
 
+/**
+ * What a session's turn ended without, where nothing else cut it off: its plugin asks githost whether an agent
+ * short of its goal should go on, and couldn't (githost#777). Said by a runner's queue as how its turn was cut
+ * off. auth wakes only an agent still working on a goal for it, and githostd says nothing of it to the agent,
+ * whose plugin asks again (crates/githostd/src/runner.rs GOAL_UNASKED).
+ */
+const GOAL_UNASKED =
+  "githost couldn't be asked about its goal as its last turn ended";
+
 export type {
   AuditedCause,
   Cause,
@@ -228,4 +237,4 @@ export type {
   CauseRow,
   HeldOnPerson,
 };
-export { CAUSES, causeOfWire, causeRow, isCause, waitWords };
+export { CAUSES, GOAL_UNASKED, causeOfWire, causeRow, isCause, waitWords };

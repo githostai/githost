@@ -1560,7 +1560,7 @@ void describe("delivery, against githost's wire", () => {
         () => now,
       );
       const told: (number | null)[] = [];
-      c.onCutOff = ({ since }) => void told.push(since);
+      c.onCutOff = (since) => void told.push(since);
       return { c, told };
     };
     const pass = async (c: Courier, secs: number): Promise<void> => {

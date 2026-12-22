@@ -614,6 +614,7 @@ function parseState(body: Json): StateBody {
           body.state === "asleep" &&
           (body.cut === "machine-stopped" ||
             body.cut === "harness-failed" ||
+            body.cut === "goal-unasked" ||
             body.cut === "credential")
             ? body.cut
             : undefined,

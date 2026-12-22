@@ -579,6 +579,8 @@ interface AckAnswer {
 type CutCause =
   | "machine-stopped"
   | "harness-failed"
+  /** Its turn ended while its plugin couldn't ask githost about its goal: woken, the plugin asks (githost#777). */
+  | "goal-unasked"
   /** Claude refused its turn for want of a sign-in. Only in a codespace, whose person signs in there again. */
   | "credential";
 

@@ -15,6 +15,7 @@
 // person stopping it isn't its work stopping it, however often they do, so that's no part of a row.
 //
 // The caller's transaction. Synchronous, with no subrequest.
+import { GOAL_UNASKED } from "@githost/lib/causes";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -115,9 +116,9 @@ function stopped(
       "asleep",
       now,
       cuts < MAX_CUTS
-        ? { cut: how, cause }
+        ? { cut: how, cause: cause === "goal-unasked" ? undefined : cause }
         : {
-            cause,
+            cause: cause === "goal-unasked" ? undefined : cause,
             why: `failed: stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`,
           },
     ),
@@ -137,6 +138,7 @@ const CUT_HOW: Readonly<Record<RunnerQueue.CutCause, string>> = {
   "machine-stopped": MACHINE_STOPPED,
   "harness-failed": CRASHED,
   credential: SIGNED_OUT,
+  "goal-unasked": GOAL_UNASKED,
 };
 
 /** One running session of a container cut off: asleep, saying how for its Account to wake it, unless it's been cut MAX_CUTS in a row. */

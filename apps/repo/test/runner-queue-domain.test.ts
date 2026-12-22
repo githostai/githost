@@ -7,6 +7,7 @@
 // The ports are fakes, so each send and each Tenant read is visible. The world is built through the
 // routes, except the fixtures' running session and queued wake, which only a runner's answers and a
 // generated id could make: those two rows are written directly.
+import { GOAL_UNASKED } from "@githost/lib/causes";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
@@ -1937,6 +1938,43 @@ describe("a turn its computer stopped under", () => {
         CRASHED,
     });
     expect(f.sent.at(-1)).not.toHaveProperty("cut");
+  });
+
+  it("says a goal nobody could ask about as how its turn was cut off, and gives up on the third in a row (githost#777)", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    const unasked = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        cut: "goal-unasked",
+      });
+      await drain();
+    };
+    const woken = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+    };
+    for (const _ of [1, 2]) {
+      await unasked();
+      expect(f.sent.at(-1)).toMatchObject({
+        state: "asleep",
+        why: null,
+        cut: GOAL_UNASKED,
+      });
+      await woken();
+    }
+    await unasked();
+    expect(f.sent.at(-1)).toMatchObject({ state: "asleep" });
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+    await woken();
+    // It went to sleep by itself, its goal asked about: the row is over.
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await woken();
+    await unasked();
+    expect(f.sent.at(-1)).toMatchObject({ cut: GOAL_UNASKED });
   });
 
   it("starts the row again at a crash after a turn that ended, which an idle session never sleeps for", async () => {
