@@ -17,6 +17,7 @@ import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type * as Events from "../src/events/events.ts";
+import * as EventsSql from "../src/events/events-sql.ts";
 import * as RecordEvent from "../src/events/record.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -910,6 +911,26 @@ describe("replication: delivery", () => {
     expect(new Set(seqs).size).toBe(6);
     expect(out.behind).toBe(0);
     expect(out.left).toEqual([]);
+    expect(out.drained).toBe(true);
+  });
+
+  it("sends what a recovery left behind and what came after it in two steps, one call a step (githost#855)", async () => {
+    const out = await withRepo(async (access, sent) => {
+      const { context } = access;
+      RecordEvent.event(context, created, T0, byOf(context.sql));
+      const last = EventsSql.lastSeq(context.sql);
+      RecordEvent.event(context, created, T0 + 1, byOf(context.sql));
+      // As a recovery leaves them: the streams start over under a higher epoch.
+      context.sql.exec("UPDATE repo_events SET epoch = 7 WHERE seq > ?", last);
+      const first = await ReplicationOps.fanout(context);
+      const calls = sent.length;
+      await flush(access);
+      return { first, calls, sent, drained: ReplicationOps.drained(context) };
+    });
+    expect(out.calls).toBe(1);
+    expect(out.first).toBe("more");
+    expect(out.sent.map((s) => s.body.stream.epoch)).toEqual([0, 7]);
+    expect(sentToTenant(out.sent)).toHaveLength(6);
     expect(out.drained).toBe(true);
   });
 

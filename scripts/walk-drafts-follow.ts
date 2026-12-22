@@ -67,7 +67,7 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const reading = (n: number): string => `Reading ${String(n)} at the gauge.`;
   const written = Array.from({ length: 12 }, (_, i) => reading(i + 1));
-  await put(written, "south");
+  const began = await put(written, "south");
   const { number } = await send<{ number: number }>(
     "POST",
     `/repos/${REPO}/pulls`,
@@ -109,14 +109,43 @@ export default async function walk(w: Walk): Promise<void> {
   await draft(3, "Which gauge is this?", "Start a review");
   await draft(8, "At low water?", "Add review comment");
   await looks("began");
+  const moved = page.locator(".rf-moved[data-keep-moved]");
+  check("nothing has changed since it began", !(await moved.isVisible()));
 
   // Halfway through: a line goes in above both, and the first one's line is rewritten.
-  await put(
+  const pushed = await put(
     [
       "The south gauge.",
       ...written.map((l, i) => (i === 2 ? "Reading 3, at noon." : l)),
     ],
     "south",
+  );
+  await page.goto(files);
+  // Said on both pages by the page itself: nothing was typed in the form for the browser to have kept.
+  const since = `?pull=${String(number)}&onto=main&head=${pushed}&base=${began}`;
+  for (const at of [`${base}/${REPO}/pull/${String(number)}`, files]) {
+    await page.goto(at);
+    const href = (await moved.locator("a").getAttribute("href")) ?? "";
+    const words = await moved.innerText();
+    check(
+      `the review says it's of a newer commit than it began on, at ${new URL(at).pathname}`,
+      (await moved.isVisible()) &&
+        words.includes(pushed.slice(0, 8)) &&
+        href.endsWith(`/compare${since}`),
+      { words, href },
+    );
+  }
+  const told = await page.locator(".rf-after").innerText();
+  check(
+    "mara, reviewing mara's own pull request, reads that the others are told",
+    told === "Everyone else subscribed to this pull request is notified.",
+    told,
+  );
+  await moved.locator("a").click();
+  await page.waitForURL(/compare/);
+  check(
+    "See what's new shows the push alone",
+    (await page.locator("main").innerText()).includes("Reading 3, at noon."),
   );
   await page.goto(files);
   const eighth = await under("At low water?");

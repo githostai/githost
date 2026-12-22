@@ -5,6 +5,7 @@ import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import {
   folderLines,
   leftThere,
+  looseThere,
   mayLoseWork,
   workLeftBy,
 } from "../src/lib/folder-words.ts";
@@ -210,5 +211,31 @@ void describe("what's only in an ended agent's folder", () => {
     assert.deepEqual(folderLines({ ...there, retired: false }, "computer"), [
       "scout still has a session there, so githost hasn't looked.",
     ]);
+  });
+});
+
+void describe("the question before a whole codespace is deleted", () => {
+  void it("names files in no repository by whose folder they're in, and only those found", () => {
+    const at = (agent: string, loose: AgentFolder["loose"]) => ({
+      ...FOLDER,
+      agent,
+      loose,
+    });
+    assert.deepEqual(looseThere(null), []);
+    assert.deepEqual(
+      looseThere({
+        folders: [
+          at("ada/scout", { files: 1, named: ["plan.md"], whole: true }),
+          at("ada/wren", { files: 5, named: ["a", "b", "c"], whole: false }),
+          at("ada/idle", null),
+          FOLDER,
+        ],
+        more: 0,
+      }),
+      [
+        "In scout's folder, 1 file: plan.md.",
+        "In wren's folder, at least 5 files: a, b, c and 2 more.",
+      ],
+    );
   });
 });

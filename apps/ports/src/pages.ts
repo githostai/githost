@@ -1,5 +1,7 @@
 // The few pages githost itself shows at an app's address, where the app has none to show. They ask for
 // nothing, since nobody should ever type anything into a page at an address an app can also serve.
+//
+// Unasked calls: none. The timer is the page's own, in a browser, and each time it asks is a request.
 import { VERIFY_PERIOD_S } from "@githost/lib/shed";
 
 const STYLE = `

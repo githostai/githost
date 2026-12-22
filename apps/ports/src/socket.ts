@@ -2,6 +2,9 @@
 // may no longer open the machine. While anything passes, their grant is asked for again every
 // minute; a connection nothing passes on shows nobody anything. After a quiet spell longer than that, what
 // comes first waits for the answer, so nothing passes for somebody who may no longer look.
+//
+// Unasked calls: the grant again each minute while something passes, at most MAX_CHECKS times, which the route
+// declares.
 import type {
   CloseEvent,
   MessageEvent,

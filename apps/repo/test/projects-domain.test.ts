@@ -8798,6 +8798,50 @@ describe("its items follow their issues", () => {
     expect(again.status).toBe(422);
   });
 
+  it("opens one issue for a draft whose convert stopped partway and was tried again", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Convert again");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const { item: draft } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+        title: "Once",
+        body: "",
+      }),
+    );
+    const convert = () =>
+      call<Projects.FramedItem>(
+        P,
+        owner,
+        "POST",
+        "/items/" + String(draft.itemId) + "/convert",
+        { repoId: repo.id, owner: "p4801", repo: repo.name },
+      );
+    const inRepo = (sql: string) =>
+      runInDurableObject(R, (_o, state: DurableObjectState) => {
+        state.storage.sql.exec(sql);
+      });
+    // The issue opens, and its repository can't record that it's in the Project.
+    const stop = () =>
+      inRepo(
+        "CREATE TRIGGER stopped BEFORE INSERT ON project_items BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+      );
+    await stop();
+    expect((await convert()).status).toBe(500);
+    const numbers = () =>
+      runInDurableObject(R, (_o, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ number: number }>("SELECT number FROM issues ORDER BY number")
+          .toArray()
+          .map((r) => r.number),
+      );
+    expect(await numbers()).toEqual([1]);
+    await inRepo("DROP TRIGGER stopped");
+    const { item } = await ok(convert());
+    expect(await numbers()).toEqual([1]);
+    expect(Projects.contentFacts(item.content)?.number).toBe(1);
+  });
+
   it("takes the membership routes only from a Project", async () => {
     const repo = await makeRepo(OWNER);
     expect(

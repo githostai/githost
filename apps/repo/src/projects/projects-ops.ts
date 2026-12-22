@@ -63,6 +63,8 @@ interface ProjectPorts {
       readonly title: string;
       readonly body: string;
       readonly assignees: readonly number[];
+      /** Sent again with the same one, it's the issue opened then (sends/sends.ts). */
+      readonly sentId?: string | undefined;
     },
   ) => Promise<{ readonly number: number }>;
   /**
@@ -3163,7 +3165,8 @@ async function addDraft(
  * convertProjectV2DraftIssueItemToIssue: a writer's. The draft's title, body and assignees open an
  * issue in the repository, as the caller (its Repo decides whether they may), which then records
  * the membership; the item keeps its id, place and values, and is that issue from then on. 422 for
- * an item that isn't a draft. Subrequests: the Tenant (1), the issue opened (1), its membership (1), the
+ * an item that isn't a draft. Subrequests: the Tenant (1), the issue opened (1, and 1 more where the one
+ * an earlier try opened has been deleted), its membership (1), the
  * directory's logins (1).
  */
 async function convertDraft(
@@ -3175,15 +3178,42 @@ async function convertDraft(
   const item = ProjectsSql.selectItem(ctx.sql, itemId) ?? notFound();
   if (item.content.type !== "DraftIssue")
     return invalid("Only a draft converts to an issue");
-  const draft = item.content.draft;
-  const opened = await ctx.ports.open(to.repoId, {
-    title: draft.title,
-    body: draft.body,
-    assignees: draft.assignees.map((a) => a.id),
-  });
+  const opened = await openDraft(ctx, itemId, to.repoId, item.content.draft);
   return whileAdding(ctx, to.repoId, [opened.number], () =>
     convertTo(ctx, itemId, to, opened.number),
   );
+}
+
+/**
+ * The draft's issue, opened once: tried again after a convert that stopped partway, or whose answer was
+ * lost, it's the issue the first one opened. A draft changed since opens one with its new words, and one
+ * whose issue has been deleted since opens another.
+ */
+async function openDraft(
+  ctx: ProjectContext,
+  itemId: number,
+  repoId: number,
+  draft: Projects.DraftFacts,
+): Promise<{ readonly number: number }> {
+  const issue = {
+    title: draft.title,
+    body: draft.body,
+    assignees: draft.assignees.map((a) => a.id),
+  };
+  const words = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(issue)),
+  );
+  const said = [...new Uint8Array(words)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  const sentId = `project/${String(projectOf(ctx).id)}/item/${String(itemId)}/${said}`;
+  try {
+    return await ctx.ports.open(repoId, { ...issue, sentId });
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status !== 410) throw e;
+    return ctx.ports.open(repoId, issue);
+  }
 }
 
 /** convertDraft's second half: the draft's item becomes issue `number`, just opened. */
