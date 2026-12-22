@@ -7,6 +7,8 @@ import type {
 } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
+import * as ForksSql from "../src/forks/forks-sql.ts";
+import type * as Pulls from "../src/pulls/pulls.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as PullsSuggest from "../src/pulls/pulls-suggest.ts";
@@ -19,6 +21,7 @@ import type * as Repo from "../src/repo/repo.ts";
 import { actOf } from "./fixtures/acts.ts";
 import { OWNER, T0, acting, withCollab } from "./fixtures/collab-world.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import { unusedForks } from "./fixtures/forks-port.ts";
 
 const ZERO = "0".repeat(40);
 const A = "a".repeat(40);
@@ -167,6 +170,15 @@ function started(access: Repo.ContextAccess): void {
   );
 }
 
+/** Suggestions applied to a head in this repository. */
+async function applyHere(
+  ...asked: Parameters<typeof PullsSuggest.applySuggestions>
+): Promise<Pulls.Applied> {
+  const out = await PullsSuggest.applySuggestions(...asked);
+  if ("elsewhere" in out) throw new Error("the head is here");
+  return out;
+}
+
 async function refused(p: Promise<unknown>): Promise<number> {
   try {
     await p;
@@ -178,6 +190,82 @@ async function refused(p: Promise<unknown>): Promise<number> {
 }
 
 describe("pulls: applying suggestions", () => {
+  it("answers the commit to ask a fork for when the head is there, made only on the head it read", async () => {
+    const text = "one\ntwo\n";
+    const fake: Fake = {
+      files: new Map([["a.ts", { text, oid: await blobOid(text) }]]),
+      calls: [],
+    };
+    const B = "b".repeat(40);
+    const lent: number[] = [];
+    const out = await withCollab(async (plain) => {
+      const faked = withFake(plain, fake);
+      const access: Repo.ContextAccess = {
+        ...faked,
+        context: {
+          ...faked.context,
+          ports: {
+            ...faked.context.ports,
+            forks: {
+              ...unusedForks,
+              lend: async (headRepoId) => {
+                lent.push(headRepoId);
+                return { keys: ["r2002/head.pack"] };
+              },
+            },
+          },
+        },
+      };
+      ForksSql.setNetwork(access.context.sql, 77);
+      started(access);
+      const admin = acting(OWNER, "admin");
+      const n = PullsOps.openPull(
+        access,
+        admin,
+        {
+          create: {
+            title: "From a fork",
+            head: { ref: "wrap", oid: B, repoId: 2002 },
+            base: { ref: "main", oid: A, repoId: access.context.entity.repoId },
+          },
+          mentions: [],
+        },
+        T0 + 20,
+      ).issue.number;
+      const { commentId } = PullsOps.commentOnLine(
+        access,
+        admin,
+        n,
+        { path: "a.ts", line: 2, body: "```suggestion\nTWO\n```" },
+        T0 + 30,
+      );
+      const answer = await PullsSuggest.applySuggestions(access, owner(), n, {
+        ids: [commentId],
+      });
+      return {
+        answer,
+        commentId,
+        head: PullsSql.selectRow(access.context.sql, n)?.headOid,
+      };
+    });
+    expect(out.answer).toEqual({
+      elsewhere: {
+        repoId: 2002,
+        commit: {
+          branch: "wrap",
+          expect: B,
+          message: "Apply suggestion from code review",
+          edits: [{ path: "a.ts", content: "one\nTWO\n" }],
+        },
+      },
+      applied: [out.commentId],
+      revision: 2,
+    });
+    expect(out.head).toBe(B);
+    expect(lent).toEqual([2002]);
+    expect(fake.calls).toEqual(["blobs"]);
+  });
+
   it("splices a suggestion's lines, last first, keeping the final newline, and refuses overlaps", () => {
     const text = "one\ntwo\nthree\nfour\n";
     expect(
@@ -343,7 +431,7 @@ describe("pulls: applying suggestions", () => {
         PullsSuggest.applySuggestions(access, owner(), n, { ids: [999_999] }),
       );
       fake.calls.length = 0;
-      const applied = await PullsSuggest.applySuggestions(access, owner(), n, {
+      const applied = await applyHere(access, owner(), n, {
         ids: [good],
       });
       const sql = access.context.sql;
@@ -412,7 +500,7 @@ describe("pulls: applying suggestions", () => {
           .map((r) => r.name)
           .join(",");
       const refsBefore = branches();
-      const applied = await PullsSuggest.applySuggestions(access, owner(), n, {
+      const applied = await applyHere(access, owner(), n, {
         ids: [good],
       });
       return {

@@ -1,0 +1,39 @@
+---
+/**
+ * What leads a repository's Overview: its README, folded; or where it has none, its files, with how
+ * to add one for whoever may.
+ *
+ * @example <FrontLead name={name} branch={repo.defaultBranch} can={canWrite} front={front} />
+ */
+import Button from "../Button.astro";
+import FileList from "../FileList.astro";
+import RepoReadme from "./RepoReadme.astro";
+import { newestOf } from "../../lib/code-home";
+import { addFilePath, refName } from "../../lib/format";
+import type { Front } from "../../lib/repo/front";
+
+interface Props {
+  /** owner/name. */
+  name: string;
+  /** The default branch, whose README it is. */
+  branch: string;
+  /** Whether the reader may write here. */
+  can: boolean;
+  front: Front;
+}
+const { name, branch, can, front } = Astro.props;
+const title = name.slice(name.indexOf("/") + 1);
+---
+{front.readme !== null ? <RepoReadme name={name} ref="" readme={front.readme} fold /> : (
+  <>
+    {front.tree !== null && front.tree.entries.length > 0 && <FileList repo={name} ref={branch} at="" entries={front.tree.entries} latest={newestOf(front.commits)} commits={front.commits} />}
+    <div class="no-readme">
+      <p class="muted">{can ? `No README yet. A README.md at the top says what ${title} is, and shows here.` : `${title} has no README yet.`}</p>
+      {can && <Button size="sm" href={addFilePath(name, refName(branch), "", "README.md")}>Add a README</Button>}
+    </div>
+  </>
+)}
+<style>
+  .no-readme { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); }
+  .no-readme p { margin: 0; flex: 1 1 18rem; }
+</style>

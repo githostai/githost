@@ -80,7 +80,7 @@ export const BOUNDS = {
   editPull: 5,
   requestReviewers: 6,
   mergePull: 2,
-  updateBranch: 2,
+  updateBranch: 3,
   createReview: 3,
   listReviews: 5,
   listReviewComments: 3,
@@ -725,7 +725,8 @@ export async function mergePull(
 /**
  * `PUT /repos/:owner/:repo/pulls/:number/update-branch {expected_head_sha?, update_method?}`: the
  * base's latest commits merged into the head branch, GitHub's 202 `{message, url}`. `update_method`
- * (`merge` or `rebase`) is ours; GitHub takes it only in GraphQL. It's done when this answers. 2 calls.
+ * (`merge` or `rebase`) is ours; GitHub takes it only in GraphQL. It's done when this answers. 2 calls, and
+ * 1 more to the fork a head is in.
  */
 export async function updateBranch(
   deps: Deps,
