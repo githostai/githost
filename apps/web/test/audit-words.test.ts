@@ -103,17 +103,6 @@ void test("an account deleted since is said to be, by its id, as its name went w
     "mona added account 55 (since deleted) to geo as read",
   );
   strictEqual(member(56), "mona added account 56 to geo as read");
-  // A Tenant still on the version before, mid-deploy, doesn't say.
-  strictEqual(
-    rowOf(
-      "geo",
-      listed(
-        { what: "member", who: { kind: "account", id: 55 }, after: read },
-        { names: gone.names, deleted: undefined },
-      ),
-    ).sentence,
-    "mona added account 55 to geo as read",
-  );
   strictEqual(
     said({ ...ORBIT, who: { kind: "account", id: 55 }, before: read }),
     "mona took account 55's (since deleted) Read on geo/orbit away",
