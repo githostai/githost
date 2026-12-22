@@ -85,8 +85,9 @@ Users mute from a notification ("Mute") and unmute at Settings › Notifications
 ## Looking at it already
 
 Opening an issue or pull request marks its notification read, as on GitHub. For five minutes
-after, a push about that subject isn't sent to any of your devices: the page is showing it. The
-Inbox thread still updates. (The page's own read of its conversation tells your Inbox, in one call.)
+after, a push about that subject waits: the page is showing it. If you've read it by then, it isn't
+sent. The Inbox thread still updates. A page opened in a background tab counts once you turn to it, and
+what happens after the page was drawn stays unread.
 
 ## Quiet hours
 

@@ -2,6 +2,7 @@
 // writes them; slots' settle calls `queue` and `count`, mutes calls `dropKey` and `dropRepo`.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0002 from "../../../migrations/push/0002-tables.sql";
+import migration0003 from "../../../migrations/push/0003-viewing-by-subject.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type { Push, PushAddress } from "../inbox-context.ts";
 import type { MarkSpec } from "../inbox-marks.ts";
@@ -9,6 +10,12 @@ import type * as Inbox from "../inbox.ts";
 
 const pushMigrations: readonly Migration[] = [
   { aspect: "push", version: 2, name: "tables", sql: migration0002 },
+  {
+    aspect: "push",
+    version: 3,
+    name: "viewing by subject",
+    sql: migration0003,
+  },
 ];
 
 /** push/drain's mark. */
@@ -250,8 +257,8 @@ function rewritePushes(sql: SqlStorage, p: Push): void {
 }
 
 /**
- * The drain's own guards: muted since queued (by any path), its owner looking at the thread, read
- * or done since it settled, or past its expiry. None of them is sent.
+ * The drain's own guards: muted since queued (by any path), read or done since it settled, or past its
+ * expiry. None of them is sent.
  */
 function dropStale(sql: SqlStorage, now: number): void {
   sql
@@ -259,10 +266,19 @@ function dropStale(sql: SqlStorage, now: number): void {
       "DELETE FROM push_queue WHERE expires_at <= ? OR EXISTS (SELECT 1 FROM mutes m WHERE " +
         "(m.until IS NULL OR m.until > ?) AND ((m.kind = 'repo' AND m.target = CAST(push_queue.repo_id AS TEXT)) " +
         "OR (m.kind IN ('thread', 'subject') AND m.target = push_queue.key))) " +
-        "OR thread_id IN (SELECT thread_id FROM viewing WHERE until > ?) " +
         "OR EXISTS (SELECT 1 FROM threads t WHERE t.thread_id = push_queue.thread_id AND (t.unread = 0 OR t.done = 1)) " +
         "RETURNING key",
       now,
+      now,
+    )
+    .toArray();
+}
+
+/** A push about what its owner is looking at waits until they've looked away: read by then, it isn't sent. */
+function holdViewed(sql: SqlStorage, now: number): void {
+  sql
+    .exec(
+      "UPDATE push_queue SET due = v.until FROM viewing v WHERE v.key = push_queue.key AND v.until > ? AND push_queue.due <= ? RETURNING push_queue.key",
       now,
       now,
     )
@@ -399,28 +415,21 @@ function nextPushDue(sql: SqlStorage): number | null {
 
 // ---- presence ----
 
-/** The principal looks at a thread until `until`; rows past their end go. */
+/** The account looks at a subject until `until`; rows past their end go. */
 function markViewing(
   sql: SqlStorage,
-  threadId: number,
+  key: string,
   until: number,
   now: number,
 ): void {
-  sql
-    .exec("DELETE FROM viewing WHERE until <= ? RETURNING thread_id", now)
-    .toArray();
+  sql.exec("DELETE FROM viewing WHERE until <= ? RETURNING key", now).toArray();
   sql
     .exec(
-      "INSERT INTO viewing (thread_id, until) VALUES (?, ?) ON CONFLICT (thread_id) DO UPDATE SET until = excluded.until RETURNING thread_id",
-      threadId,
+      "INSERT INTO viewing (key, until) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET until = excluded.until RETURNING key",
+      key,
       until,
     )
     .toArray();
-}
-
-/** The principal looks at nothing now. */
-function clearViewing(sql: SqlStorage): void {
-  sql.exec("DELETE FROM viewing RETURNING thread_id").toArray();
 }
 
 // ---- stats ----
@@ -514,7 +523,6 @@ export type { Counter, QueuedRow, StoredDevice };
 export { STATS_HOURS };
 export {
   DRAIN_MARK,
-  clearViewing,
   countDevices,
   countStats as count,
   deleteDevice,
@@ -522,6 +530,7 @@ export {
   dropKey,
   dropRepo,
   dropStale,
+  holdViewed,
   duePushes,
   holdDevice,
   listDevices,

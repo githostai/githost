@@ -1329,15 +1329,22 @@ class InboxDomain extends DurableObject<Env> {
           now,
         );
         return noContent();
-      case "POST /subjects/read":
-        ThreadsOps.readKeys(
-          context,
-          ThreadsOps.subjectKeysOf(await readObject(request)).filter((k) =>
-            keyInScope(access.scope, k),
-          ),
-          now,
+      case "POST /subjects/read": {
+        const { keys, asOf, viewingUntil } = ThreadsOps.subjectsReadOf(
+          await readObject(request),
         );
-        return noContent();
+        const held = keys.filter((k) => keyInScope(access.scope, k));
+        context.storage.transactionSync(() => {
+          ThreadsOps.readKeys(context, held, now, asOf);
+          if (viewingUntil !== undefined)
+            PushOps.viewing(context, held, viewingUntil, now);
+        });
+        const answer: Inbox.CountAnswer = {
+          unread: ThreadsSql.countUnread(sql, access.scope),
+          ...withheldBy(access.scope),
+        };
+        return json(answer);
+      }
       case "POST /messages": {
         if (principal === undefined) return notFound();
         const body = ThreadsOps.messageOf(await readObject(request));
@@ -1673,22 +1680,6 @@ class InboxDomain extends DurableObject<Env> {
             now,
           ),
         );
-      case "POST /viewing": {
-        const body = PushOps.viewingOf(await readObject(request));
-        context.storage.transactionSync(() => {
-          PushOps.viewing(context, body, now);
-          // Looking at it is reading it.
-          if (
-            body.threadId !== null &&
-            body.until > now &&
-            ThreadsSql.get(context.sql, body.threadId, scope) !== undefined
-          ) {
-            const read = ThreadsSql.read(context.sql, body.threadId, now);
-            if (read !== undefined) SlotsOps.readSubjects(context, [read], now);
-          }
-        });
-        return noContent();
-      }
       case "GET /stats": {
         const raw = new URL(request.url).searchParams.get("hours");
         const hours = raw === null ? PushSql.STATS_HOURS : Number(raw);

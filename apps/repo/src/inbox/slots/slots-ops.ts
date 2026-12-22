@@ -1342,6 +1342,34 @@ function heldUntil(r: SlotsSql.DueRow, t: number): number | null {
     : null;
 }
 
+/**
+ * A thread whose repository the account can't read now leaves the list and the count. Access can come
+ * back (a team put right, a repository opened again), and what it said may never have been read. So a
+ * line addressed to them that's unread is held as one they can't read yet is (heldUntil), and told anew
+ * once they can. What's asked of them until it's answered keeps its place in what's ready, which asks who
+ * may read it itself. The rest is dropped. In a transaction.
+ */
+function setAside(context: Ctx.Context, threadId: number, t: number): void {
+  const { sql } = context;
+  const thread = ThreadsSql.selectById(sql, threadId);
+  if (thread === undefined || thread.done !== 0) return;
+  const { key } = thread;
+  ThreadsSql.done(sql, threadId);
+  AsksSql.forget(sql, key);
+  const row = SlotsSql.select(sql, key);
+  if (row === undefined) return;
+  const { reason } = row;
+  if (
+    thread.unread === 1 &&
+    isReason(reason) &&
+    addressed(reason) &&
+    hasRoom(sql, key)
+  ) {
+    SlotsSql.holdAgain(sql, key, t + RETRY_MS, t);
+    settleAt(sql, t + RETRY_MS);
+  } else if (row.ask === null) SlotsSql.drop(sql, key);
+}
+
 /** Whether one more line may be held. */
 function hasRoom(sql: Ctx.Context["sql"], key: string): boolean {
   const held = SlotsSql.countHeld(sql, key);
@@ -1775,9 +1803,7 @@ async function clear(
       const found =
         own === undefined || !repos.includes(own) ? "read" : access.get(own);
       if (found === "unreadable") {
-        SlotsSql.drop(sql, row.key);
-        AsksSql.forget(sql, row.key);
-        ThreadsSql.done(sql, row.threadId);
+        setAside(context, row.threadId, t);
         changed = true;
       } else if (found === "unchecked")
         SlotsSql.wait(sql, row.key, t + RETRY_MS);
@@ -2458,6 +2484,7 @@ export {
   offer,
   pending,
   readSubjects,
+  setAside,
   rewriteSlot as rewrite,
   settle,
   settlePolicy,
