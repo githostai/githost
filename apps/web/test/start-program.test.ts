@@ -20,6 +20,17 @@ void test("a name comes from what they want, and there's none where nothing make
     "old-street-names-lisbon",
   );
   strictEqual(nameFrom("Um guia de pássaros"), "um-guia-de-passaros");
+  // What somebody typed in a real chat: it was id-little-page-tells.
+  strictEqual(
+    nameFrom(
+      "I'd like a little web page that tells me what to cook tonight from what\u2019s in my fridge. Can you get that made?",
+    ),
+    "cook-tonight-fridge",
+  );
+  strictEqual(
+    nameFrom("We don't know our children's shoes"),
+    "know-childrens-shoes",
+  );
   strictEqual(nameFrom("I want an app."), "");
   strictEqual(nameFrom("私の庭の記録"), "");
   strictEqual(nameFrom(""), "");

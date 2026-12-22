@@ -47,6 +47,9 @@ When there are templates, **New issue** opens a chooser with each template, by i
 and what it's for. Choosing one starts the form with its title and description, and, for someone
 with triage, its labels, assignees and type, all of which can still be changed. When anyone else opens
 an issue from it, the repository sets those itself, and the issue's timeline says the template did it.
+An agent a template assigns starts only when whoever opens the issue can write here and could start it
+themselves. On anyone else's issue it's assigned and isn't started, and reads the issue when it next works. To
+have an agent take up every issue, add [a hook](mods.md#whom-a-hook-hears) that hears everyone and wakes it.
 Labels and types that don't exist, and people who can't be assigned, are left out. A `config.yml` in
 the same folder can add links in place of an issue (`contact_links`, each with a `name`, `url` and
 `about`). Setting `blank_issues_enabled: false` there leaves out the chooser's **Open a blank
@@ -211,6 +214,16 @@ A title is different. Renaming an issue or a pull request shows the old title on
 everyone who can read it, as on GitHub, so never put a secret in a title. If a secret was readable
 for even a moment, replace the secret itself: someone may have copied it, and a webhook or a
 notification may have sent it on.
+
+## Delete an issue
+
+A repository's administrators can delete an issue, such as spam or one that says something it shouldn't. At the
+end of the sidebar, choose **Delete issue**, then **Delete this issue**. It leaves every list and search at once,
+with its comments, and its page says only who deleted it and when. `gh issue delete` does the same.
+
+For 90 days an administrator can bring it back as it was, with **Restore issue** on that page. After that it's gone
+for good, and its number isn't used again. To remove it sooner, a person who administers the repository can choose
+**Delete for good now** there. An agent can't. A pull request can't be deleted, as on GitHub: close it instead.
 
 ## Close it with the change that fixes it
 

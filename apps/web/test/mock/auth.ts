@@ -95,6 +95,7 @@ function ownCodespaces(
       signedIn: true,
       everSignedIn: true,
       agents: 0,
+      working: null,
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
@@ -150,6 +151,7 @@ function ownCodespaces(
           git: clean,
           standingBy: true,
           agents: 2,
+          working: 1,
           // Opened again since she stopped it, with one still waiting for her.
           held: { count: 1, names: ["ada/scout"] },
         }),
@@ -382,7 +384,10 @@ export class AccountDomain {
       if (url.pathname === "/codespaces/use")
         return json(
           JSON.stringify(
-            USE[url.searchParams.get("repo") ?? ""] ?? { may: true },
+            USE[url.searchParams.get("repo") ?? ""] ?? {
+              may: true,
+              setupUnasked: true,
+            },
           ),
         );
       if (url.pathname === "/machines/limit")
@@ -646,6 +651,9 @@ export class AccountDomain {
         }),
       );
     }
+    // builder-1's: its owner's limit, ada's.
+    if (path === "/machines/limit" && this.name === `a${2 ** 40 + 1}`)
+      return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
     // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
     if (
       request.method === "GET" &&
@@ -801,6 +809,18 @@ export class AccountDomain {
         JSON.stringify({ ...JSON.parse(this.env.ACCOUNT), ...change }),
       );
     }
+    if (request.method === "GET" && path === "/web-sessions")
+      return json(
+        JSON.stringify(
+          new URL(request.url).searchParams.has("by")
+            ? { ...BROWSERS, opened: OPENED_BY }
+            : BROWSERS,
+        ),
+      );
+    if (request.method === "DELETE" && path.startsWith("/web-sessions/"))
+      return path.endsWith("/laptop")
+        ? new Response(null, { status: 204 })
+        : refused(404, "not-signed-in", "That browser isn't signed in");
     if (request.method === "POST" && path === "/sessions")
       return request.headers.get("authorization") === `Bearer ${this.env.TOKEN}`
         ? json(this.env.OPENED)
@@ -814,6 +834,87 @@ export class AccountDomain {
     return new Response("not in the mock", { status: 404 });
   }
 }
+
+/** The browsers ada is signed in on: her phone, a laptop, one from before githost kept which, and a token's. */
+const BROWSERS = {
+  signedIn: [
+    {
+      id: "before",
+      current: false,
+      agent: null,
+      near: null,
+      signedInAt: 1_780_000_000_000,
+      lastUsedAt: 1_780_000_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: null,
+      link: false,
+      openedBy: null,
+    },
+    {
+      id: "laptop",
+      current: false,
+      agent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      near: "Lisbon, PT",
+      signedInAt: 1_781_000_000_000,
+      lastUsedAt: 1_781_100_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: "github",
+      link: true,
+      openedBy: null,
+    },
+    {
+      id: "phone",
+      current: true,
+      agent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+      near: "Portland, US",
+      signedInAt: 1_780_500_000_000,
+      lastUsedAt: 1_780_500_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: "github",
+      link: false,
+      openedBy: null,
+    },
+  ],
+  opened: {
+    by: null,
+    tokens: [
+      {
+        id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c",
+        name: "deploy <script>",
+        browsers: 200,
+        more: true,
+        lastUsedAt: 1_781_000_000_000,
+        current: false,
+      },
+    ],
+    next: null,
+  },
+};
+
+/** One of ada's tokens, and a browser it opened. */
+const OPENED_BY = {
+  by: { id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c", name: "deploy <script>" },
+  browsers: [
+    {
+      id: "script",
+      current: false,
+      agent: "curl/8.7.1",
+      near: null,
+      signedInAt: 1_781_000_000_000,
+      lastUsedAt: 1_781_000_000_000,
+      expiresAt: 1_900_000_000_000,
+      provider: null,
+      link: false,
+      openedBy: {
+        id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c",
+        name: "deploy <script>",
+      },
+    },
+  ],
+  next: null,
+};
 
 /**
  * Plans and billing, as auth's plan routes answer them: ada (a101) on Free with no subscription,
@@ -1000,15 +1101,19 @@ async function runnerRoutes(
       }),
     );
   // A start in each state its page has before the lead is there, by its id's one digit repeated: 1 nothing made
-  // yet, 2 its repository made, 3 stopped on a protected branch, 4 stopped on the lead's name.
-  const start = /^\/proposals\/([1-4])\1{31}$/.exec(path);
+  // yet, 2 its repository made, 3 stopped on its files, 4 stopped on the lead's name. Its files in a pull request
+  // (mock/repo.ts has them): 5 waiting and can't be merged yet, 6 merged a moment ago, 7 closed, 8 theirs to merge.
+  const start = /^\/proposals\/([1-8])\1{31}$/.exec(path);
   if (method === "GET" && start !== null) {
     const which = Number(start[1]);
-    const had = which === 3;
+    const had = which === 3 || which > 4;
+    const pull = { 5: 3, 6: 1, 7: 3, 8: 7 }[which];
     const why =
       which === 3
-        ? "The files couldn't be added to ada/field-guide, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, then go on from here."
-        : "There's an agent named ada/lead already. Give this one another name.";
+        ? "The files couldn't be added to ada/field-guide: You can't write to roles/ there."
+        : which === 7
+          ? "ada/field-guide#3 was closed by hubot without being merged, so nothing was started."
+          : "There's an agent named ada/lead already. Give this one another name.";
     return json(
       JSON.stringify({
         id: path.split("/")[2],
@@ -1044,13 +1149,36 @@ async function runnerRoutes(
           place: { place: "githost", runner: null },
         },
         pressedAt: Date.now(),
-        made: which === 2 || which === 4 ? { repoId: 8, commit: "none" } : {},
-        stopped: which < 3 ? null : { at: which === 3 ? "files" : "lead", why },
+        made:
+          pull !== undefined
+            ? { repoId: 7, byPull: true, pull }
+            : which === 2 || which === 4
+              ? { repoId: 8, commit: "none" }
+              : {},
+        stopped:
+          which === 3 || which === 4 || which === 7
+            ? {
+                at: which === 3 ? "files" : which === 4 ? "lead" : "closed",
+                why,
+              }
+            : null,
         doneAt: null,
-        state: which < 3 ? "starting" : "stopped",
+        state:
+          which === 3 || which === 4 || which === 7 ? "stopped" : "starting",
       }),
     );
   }
+  // Given up, but the first: its steps are going.
+  if (method === "DELETE" && /^\/proposals\/[0-9a-f]{32}$/.test(path))
+    return path.endsWith("1")
+      ? json(
+          JSON.stringify({
+            type: "proposal-pressed",
+            message: "This one is being started now, so it can't be given up",
+          }),
+          409,
+        )
+      : json("{}");
   // A start pressed: kept, with its steps still to run.
   if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
     const sent: unknown = await request.json();
@@ -1134,7 +1262,6 @@ async function runnerRoutes(
                   standingBy: true,
                   state: "Available",
                   signedIn: true,
-                  sandboxRefused: null,
                 },
               ]
             : [],
@@ -1864,7 +1991,7 @@ async function sessionRoutes(
     record(await request.clone().json()).runner !== "r1"
   )
     return new Response(
-      JSON.stringify({ id: "s9", state: "starting", place: "codespace" }),
+      JSON.stringify({ id: "s9", state: "starting", place: "githost" }),
       { status: 202, headers: { "content-type": "application/json" } },
     );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);

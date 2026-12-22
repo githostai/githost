@@ -182,7 +182,14 @@ export default async function walk(w: Walk): Promise<void> {
   check("her notification names the template", assigned.test(unread), unread);
   await looks("reader-notified");
   await row.first().getByRole("button", { name: "Mark as read" }).click();
-  await page.waitForLoadState();
-  const after = (await row.count()) > 0 ? await heard() : "gone";
-  check("and still does once read", assigned.test(after), after);
+  // Read, it leaves Unread, and All keeps it.
+  await row.first().waitFor({ state: "detached" });
+  await page.goto(`${base}/notifications?view=all`);
+  const after = await heard();
+  check(
+    "and still does once read",
+    /A light is out template/.test(after),
+    after,
+  );
+  await shot("reader-read-1440-light", true);
 }

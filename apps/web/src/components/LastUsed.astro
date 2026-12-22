@@ -1,0 +1,17 @@
+---
+/**
+ * When a browser was last used. auth writes it at most once an hour, so a time within the hour would read
+ * as staler than it may be.
+ *
+ * @example <LastUsed at={b.lastUsedAt} current={b.current} />
+ */
+import Time from "./Time.astro";
+interface Props {
+  at: number;
+  /** The browser asking is it. */
+  current: boolean;
+}
+const { at, current } = Astro.props;
+const HOUR = 3_600_000;
+---
+{current ? "Now" : Date.now() - at < HOUR ? "In the last hour" : <Time at={at} />}

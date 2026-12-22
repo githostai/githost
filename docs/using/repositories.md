@@ -191,9 +191,9 @@ with its newest deployment's state, commit, who made it, when, and a link to whe
 **All deployments** lists everything that went out, newest first, and an environment's name lists its
 own. Anyone who can read the repository can see them.
 
-Whatever deploys, a script or a workflow, records each deployment and how it went through the
-[Deployments API](../api/deployments.md), which is GitHub's.
-[Report a deployment](ci.md#report-a-deployment) has an example for a workflow.
+A workflow job records its deployment by naming its `environment`:
+[Report a deployment](ci.md#report-a-deployment) shows how. Anything else that deploys records each deployment
+and how it went through the [Deployments API](../api/deployments.md), which is GitHub's.
 
 ## Settings
 
@@ -215,8 +215,8 @@ then the new owner: your own account, or an organization you own. The page says 
 before you confirm, and you type its name to confirm. Its code, issues, pull requests, releases,
 wiki and workflow history go with it, and its old address leads to the new one. What the last
 owner set up stays behind: its collaborators, teams and agents lose access, its webhooks, Actions
-secrets and variables and saved keys are deleted, and its branch rules no longer let anyone skip
-them by name. At the new owner it's reached by whoever that owner lets in, including any agent
+secrets and variables and saved keys are deleted, its workflows are no longer shared with its owner's
+other repositories, and its branch rules no longer let anyone skip them by name. At the new owner it's reached by whoever that owner lets in, including any agent
 it gave all of its repositories, from the moment it moves. A move waits until no workflow run is
 unfinished, and it takes your own sign-in or a full-access token, never a fine-grained token. To
 move it back, transfer it again.

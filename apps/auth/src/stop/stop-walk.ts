@@ -2,6 +2,7 @@
 // agent it began at, or the person whose agents they all are, is its top, and keeps the list
 // (stop-walk-ops.ts).
 import type * as Audit from "@githost/lib/audit";
+import type { Place } from "../session/ending.ts";
 import type * as Stop from "./stop.ts";
 
 /** Which way the walk is going: stopping them, or starting them again. */
@@ -21,7 +22,7 @@ interface Stands {
   /** Where its session is ending, and since when; null unless it's stopping. */
   readonly ending: {
     readonly since: number;
-    readonly place: "codespace" | "computer";
+    readonly place: Place;
   } | null;
   /** It was working when the stop reached it, and carries on once started again. */
   readonly working: boolean;

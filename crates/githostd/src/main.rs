@@ -304,18 +304,31 @@ fn leave(home: &std::path::Path, without_saving: bool) {
 
     // What githostd put on the computer, but the agents' folders.
     let state = githostd::trust::state_file();
-    match githostd::trust::forget(&state, &root, ours) {
-        Ok(githostd::trust::Outcome::Trusted { .. }) if ours => say!(
+    match githostd::trust::forget_for_good(
+        &state,
+        &root,
+        ours,
+        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(30),
+    ) {
+        Ok(githostd::trust::Forgotten::Gone) if ours => say!(
             "Claude Code no longer trusts {} or keeps anything about the folders in it (in {})",
             root.display(),
             state.display()
         ),
-        Ok(githostd::trust::Outcome::Trusted { .. }) => say!(
+        Ok(githostd::trust::Forgotten::Gone) => say!(
             "Claude Code no longer trusts {} or the folders in it (in {})",
             root.display(),
             state.display()
         ),
-        Ok(githostd::trust::Outcome::Already) => {}
+        Ok(githostd::trust::Forgotten::PutBack) => warn!(
+            "githost-runner: Claude Code still trusts {}: another Claude Code open here keeps putting that \
+             back. To take it out, close every Claude Code, then delete the folder's entry, and any for \
+             folders in it, from `projects` in {}",
+            root.display(),
+            state.display()
+        ),
+        Ok(githostd::trust::Forgotten::Nothing) => {}
         Err(e) => warn!(
             "githost-runner: couldn't take {} out of Claude Code's settings: {e}",
             root.display()
@@ -624,7 +637,7 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             };
             if !githostd::helper::answers(&s, std::time::Duration::from_secs(10)) {
                 // What the agent reads, and tells its person: no prefix to say who's speaking.
-                eprintln!(
+                warn!(
                     "githost-runner has stopped on this computer, so this session can't do anything until \
                      someone runs `githost-runner` there again. End your turn here."
                 );
@@ -633,6 +646,12 @@ fn internal(cmd: &str, mut args: Vec<String>) {
         }
         #[cfg(unix)]
         "held" => githostd::standing_by::say_held(&config::home(None, true)),
+        #[cfg(unix)]
+        "ssh-shell" => {
+            if githostd::ssh_shell::show(&config::home(home, true)).is_err() {
+                std::process::exit(1);
+            }
+        }
         #[cfg(unix)]
         "first-shell" => {
             let (Some(home), Some(shell)) = (home, shell) else {

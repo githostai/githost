@@ -405,6 +405,25 @@ export default async function walk(w: Walk): Promise<void> {
     seen.slice(0, 600),
   );
   await shots("access-brought");
+  // Taken off by the administrator, it stays off: the page says so, and ines can't bring it back.
+  await page.goto(
+    `${base}/harbor/echo/settings/access?confirm=remove&login=${encodeURIComponent("ines/scribe")}`,
+  );
+  await Promise.all([
+    page.waitForEvent("load"),
+    page.locator("#remove button[type=submit]").click(),
+  ]);
+  const off = await page.locator("main").innerText();
+  check(
+    "the page says it's off, and stays off",
+    off.includes(
+      "ines/scribe can't work here anymore. It stays off until an administrator gives it a role here again.",
+    ),
+    off.slice(0, 500),
+  );
+  await shots("access-brought-removed");
+  const back = await set("ines/scribe", "echo", "write", ines.token);
+  check("ines can't bring it back", back.status === 403, back);
   // An administrator adding another owner's agent with nothing here invites it, and its person accepts.
   await page.goto(
     `${base}/harbor/charlie/settings/access?add=1&login=${encodeURIComponent("ines/scribe")}`,

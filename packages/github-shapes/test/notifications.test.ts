@@ -244,6 +244,21 @@ void describe("threads", () => {
       url: ORIGIN + "/api/v3/repos/octo/cat/releases/tags/app/v2",
       html_url: ORIGIN + "/octo/cat/releases/tag/app/v2",
     });
+    // An invitation opens the page that asks, never GitHub's address for answering it.
+    const org = ORIGIN + "/api/v3/user/memberships/orgs/acme";
+    assert.deepEqual(
+      subjectLinks(ORIGIN, null, "OrganizationInvitation", org),
+      { url: org, html_url: ORIGIN + "/orgs/acme/invitation" },
+    );
+    const repo = ORIGIN + "/api/v3/user/repository_invitations/9";
+    assert.deepEqual(links("RepositoryInvitation", repo), {
+      url: repo,
+      html_url: ORIGIN + "/octo/cat/invitations",
+    });
+    assert.deepEqual(subjectLinks(ORIGIN, null, "RepositoryInvitation", repo), {
+      url: repo,
+      html_url: ORIGIN + "/notifications",
+    });
     // An overlap has a page and no API resource.
     assert.deepEqual(links("Commit", "/repos/42/overlaps?ref=feature"), {
       url: null,
@@ -425,7 +440,6 @@ void describe("the summary", () => {
           {
             kind: "unblocked" as const,
             number: 718,
-            title: "Blocker",
             how: "closed" as const,
           },
         ],
@@ -433,11 +447,11 @@ void describe("the summary", () => {
     };
     assert.equal(
       changeWords(facts, undefined, 1),
-      "Nothing blocks this now: #718 “Blocker” closed from ana",
+      "Nothing blocks this now: #718 closed from ana",
     );
     assert.equal(
       changeWords(facts),
-      "Nothing blocks this now: #718 “Blocker” closed, mentioned in #718 “Blocker” from ana",
+      "Nothing blocks this now: #718 closed, mentioned in #718 “Blocker” from ana",
     );
   });
   void it("names where a reference was written by its number and title, and the other repository by name", () => {

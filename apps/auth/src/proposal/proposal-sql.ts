@@ -261,6 +261,30 @@ function record(
   );
 }
 
+/** Kept longer, while it waits for somebody else. */
+function keep(
+  sql: SqlStorage,
+  accountId: number,
+  id: string,
+  now: number,
+): void {
+  sql.exec(
+    "UPDATE Proposal SET expiresAt = ? WHERE accountId = ? AND id = ?",
+    now + Proposal.KEPT_PRESSED,
+    accountId,
+    id,
+  );
+}
+
+/** Given up: the start is forgotten, and what it made stays. */
+function remove(sql: SqlStorage, accountId: number, id: string): void {
+  sql.exec(
+    "DELETE FROM Proposal WHERE accountId = ? AND id = ?",
+    accountId,
+    id,
+  );
+}
+
 /** Stopped partway. `answered`: the step was refused, so it made nothing; else what it asked for may be there. */
 function stop(
   sql: SqlStorage,
@@ -291,5 +315,7 @@ export {
   press,
   setTrying,
   record,
+  keep,
+  remove,
   stop,
 };

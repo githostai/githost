@@ -276,7 +276,7 @@ describe("REST v3 suspended", () => {
         {
           login: "mona/scout",
           state: "suspending",
-          ending: { since: "2023-11-14T22:13:20Z", place: "codespace" },
+          ending: { since: "2023-11-14T22:13:20Z", place: "githost" },
           was_working: true,
         },
         { login: null, state: "waiting", failed: "It didn't answer" },

@@ -10,6 +10,8 @@ import migration0013 from "../../migrations/credential/0013-token-changed.sql";
 import migration0014 from "../../migrations/credential/0014-token-replaced.sql";
 import migration0015 from "../../migrations/credential/0015-ending-givers.sql";
 import migration0016 from "../../migrations/credential/0016-made-with-token.sql";
+import migration0017 from "../../migrations/credential/0017-web-session.sql";
+import migration0018 from "../../migrations/credential/0018-token-browsers.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -53,6 +55,18 @@ const credentialMigrations: readonly Migration[] = [
     version: 16,
     name: "made-with-token",
     sql: migration0016,
+  },
+  {
+    aspect: "credential",
+    version: 17,
+    name: "web-session",
+    sql: migration0017,
+  },
+  {
+    aspect: "credential",
+    version: 18,
+    name: "token-browsers",
+    sql: migration0018,
   },
 ];
 
@@ -157,6 +171,25 @@ function insertToken(
     )
     .one();
   return Credential.fromRow(row);
+}
+
+/** What a new web session keeps of its sign-in, on its row. */
+function noteSignIn(
+  sql: SqlStorage,
+  ref: Credential.Ref,
+  { from, method }: Credential.SignedInAs,
+): void {
+  sql.exec(
+    "UPDATE Token SET signInAgent = ?, signInPlace = ?, signInProvider = ?, signInIdentity = ?, signInLink = ? " +
+      "WHERE accountId = ? AND tokenId = ?",
+    from.agent,
+    from.near,
+    method?.provider ?? null,
+    method?.identity ?? null,
+    method?.link === true ? 1 : 0,
+    ref.accountId,
+    ref.tokenId,
+  );
 }
 
 /** Record a use of the web session `ref` at `now`, and move its end to `expiresAt`. */
@@ -366,19 +399,21 @@ function revokeTokensMadeBy(
 }
 
 /**
- * `below`: the token ?2 of the account ?1, revoked at ?3, and every one that came from it. How it walks is
- * revokeTokensMadeWith's note.
+ * `below`: the token or connection ?2 of the account ?1, revoked at ?3, and every token and connection that came
+ * from it, by id. How it walks is revokeTokensMadeWith's note; a connection is walked as a token is.
  */
 const MADE_WITH_BELOW =
-  "WITH RECURSIVE below(tokenId) AS (SELECT ?2 UNION " +
-  "SELECT t.tokenId FROM below CROSS JOIN Token t INDEXED BY TokenMadeWithId ON t.accountId = ?1 AND t.madeWithId = below.tokenId " +
-  "WHERE t.kind = 'p' AND (t.revokedAt = ?3 OR t.revokedAt IS NULL)) ";
+  "WITH RECURSIVE below(id) AS (SELECT ?2 UNION " +
+  "SELECT t.tokenId FROM below CROSS JOIN Token t INDEXED BY TokenMadeWithId ON t.accountId = ?1 AND t.madeWithId = below.id " +
+  "WHERE t.kind = 'p' AND (t.revokedAt = ?3 OR t.revokedAt IS NULL) UNION " +
+  "SELECT g.id FROM below CROSS JOIN ConnectorGrant g INDEXED BY ConnectorGrantMadeWithId ON g.madeWithId = below.id " +
+  "WHERE g.revokedAt = ?3 OR g.revokedAt IS NULL) ";
 
 /** revokeTokensMadeWith's statement: the account, the root, when it was revoked, now, and the page. */
 const REVOKE_MADE_WITH =
   MADE_WITH_BELOW +
   "UPDATE Token SET revokedAt = ?3 WHERE accountId = ?1 AND tokenId IN (" +
-  "SELECT b.tokenId FROM below b CROSS JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.tokenId " +
+  "SELECT b.id FROM below b CROSS JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.id " +
   "WHERE x.revokedAt IS NULL AND (x.expiresAt IS NULL OR x.expiresAt > ?4) LIMIT ?5) RETURNING tokenId";
 
 /**
@@ -415,7 +450,7 @@ function revokeTokensMadeWith(
 }
 
 /**
- * `root`, revoked at `at`, and every token that came from it, those that ran out included, since what they made may
+ * `root`, revoked at `at`, and every token and connection that came from it, those that ran out included, since what they made may
  * still be there: revokeTokensMadeWith's walk, whole.
  */
 function selectBelow(
@@ -425,14 +460,14 @@ function selectBelow(
   at: number,
 ): readonly string[] {
   return sql
-    .exec<{ tokenId: string }>(
-      MADE_WITH_BELOW + "SELECT tokenId FROM below",
+    .exec<{ id: string }>(
+      MADE_WITH_BELOW + "SELECT id FROM below",
       accountId,
       root,
       at,
     )
     .toArray()
-    .map((r) => r.tokenId);
+    .map((r) => r.id);
 }
 
 /**
@@ -584,20 +619,11 @@ function deleteTokenRunner(
   );
 }
 
-/**
- * Whether this account's token has ended by `now`: revoked, or past its expiry. Ended tokens are kept 90
- * days, so one that isn't here ended long ago.
- */
-function isEnded(sql: SqlStorage, ref: Credential.Ref, now: number): boolean {
-  const token = selectToken(sql, ref);
-  return token === undefined || !Credential.isLive(token, now);
-}
-
 /** The most of a token's line kept with what it made. */
 const LINE_MAX = 100;
 
 /**
- * A token's line at this account: itself, what made it (madeWithId), and so on up, at most LINE_MAX. By
+ * A token's or a connection's line at this account: itself, what made it (madeWithId), and so on up, at most LINE_MAX. By
  * primary key, a row a step.
  */
 function selectLine(sql: SqlStorage, ref: Credential.Ref): readonly string[] {
@@ -605,7 +631,9 @@ function selectLine(sql: SqlStorage, ref: Credential.Ref): readonly string[] {
     .exec<{ id: string }>(
       "WITH RECURSIVE up(id, n) AS (SELECT ?2, 1 UNION ALL " +
         "SELECT t.madeWithId, up.n + 1 FROM up CROSS JOIN Token t ON t.accountId = ?1 AND t.tokenId = up.id " +
-        "WHERE t.madeWithId IS NOT NULL AND up.n < ?3) SELECT id FROM up ORDER BY n",
+        "WHERE t.madeWithId IS NOT NULL AND up.n < ?3 UNION ALL " +
+        "SELECT g.madeWithId, up.n + 1 FROM up CROSS JOIN ConnectorGrant g ON g.id = up.id " +
+        "WHERE g.madeWithId IS NOT NULL AND up.n < ?3) SELECT id FROM up ORDER BY n",
       ref.accountId,
       ref.tokenId,
       LINE_MAX,
@@ -640,6 +668,148 @@ function deleteSessionsOpenedBy(sql: SqlStorage, ref: Credential.Ref): number {
       ref.tokenId,
     )
     .toArray().length;
+}
+
+/** A web session as its person's list reads it, with the token that opened it by name. */
+type WebSessionRow = {
+  readonly tokenId: string;
+  readonly hash: string;
+  readonly createdAt: number;
+  readonly lastUsedAt: number | null;
+  readonly expiresAt: number;
+  readonly openedBy: string | null;
+  readonly openerName: string | null;
+  readonly signInAgent: string | null;
+  readonly signInPlace: string | null;
+  readonly signInProvider: string | null;
+  readonly signInLink: number;
+};
+
+const WEB_SESSION_COLUMNS =
+  "s.tokenId, s.hash, s.createdAt, s.lastUsedAt, s.expiresAt, s.openedBy, o.name AS openerName, " +
+  "s.signInAgent, s.signInPlace, s.signInProvider, s.signInLink";
+
+/** The account's live web sessions its person signed in to, the newest `limit`. */
+function selectSignedIn(
+  sql: SqlStorage,
+  accountId: number,
+  now: number,
+  limit: number,
+): readonly WebSessionRow[] {
+  return sql
+    .exec<WebSessionRow>(
+      "SELECT " +
+        WEB_SESSION_COLUMNS +
+        " FROM Token AS s INDEXED BY TokenSignedIn LEFT JOIN Token AS o ON o.accountId = s.accountId AND o.tokenId = s.openedBy " +
+        "WHERE s.accountId = ? AND s.kind = 's' AND s.openedBy IS NULL AND s.expiresAt > ? " +
+        "ORDER BY s.createdAt DESC, s.tokenId DESC LIMIT ?",
+      accountId,
+      now,
+      limit,
+    )
+    .toArray();
+}
+
+/** Where a page of the sessions tokens opened starts after: the last one's time and id. */
+interface WebSessionKey {
+  readonly createdAt: number;
+  readonly tokenId: string;
+}
+
+/** A page of the live web sessions one of the account's tokens opened, newest first. */
+function pageOpenedBy(
+  sql: SqlStorage,
+  opener: Credential.Ref,
+  after: WebSessionKey | null,
+  now: number,
+  limit: number,
+): readonly WebSessionRow[] {
+  return sql
+    .exec<WebSessionRow>(
+      "SELECT " +
+        WEB_SESSION_COLUMNS +
+        " FROM Token AS s INDEXED BY TokenOpenedBy LEFT JOIN Token AS o ON o.accountId = s.accountId AND o.tokenId = s.openedBy " +
+        "WHERE s.accountId = ? AND s.openedBy = ? AND s.kind = 's' AND (s.createdAt, s.tokenId) < (?, ?) AND s.expiresAt > ? " +
+        "ORDER BY s.createdAt DESC, s.tokenId DESC LIMIT ?",
+      opener.accountId,
+      opener.tokenId,
+      after?.createdAt ?? Number.MAX_SAFE_INTEGER,
+      after?.tokenId ?? "",
+      now,
+      limit,
+    )
+    .toArray();
+}
+
+/** The next of the account's tokens, by id, with a live web session it opened; undefined after the last. */
+function nextOpener(
+  sql: SqlStorage,
+  accountId: number,
+  after: string,
+  now: number,
+): string | undefined {
+  return sql
+    .exec<{ openedBy: string }>(
+      "SELECT openedBy FROM Token INDEXED BY TokenOpenedBy " +
+        "WHERE accountId = ? AND openedBy > ? AND kind = 's' AND expiresAt > ? ORDER BY openedBy LIMIT 1",
+      accountId,
+      after,
+      now,
+    )
+    .toArray()[0]?.openedBy;
+}
+
+/** A token's name, or "" where it's gone. */
+function selectTokenName(sql: SqlStorage, ref: Credential.Ref): string {
+  return (
+    sql
+      .exec<{ name: string }>(
+        "SELECT name FROM Token WHERE accountId = ? AND tokenId = ?",
+        ref.accountId,
+        ref.tokenId,
+      )
+      .toArray()[0]?.name ?? ""
+  );
+}
+
+/** How many live web sessions a token opened, the newest `most` counted, their last use, and whether `asking` (a hash) is one. */
+function countOpenedBy(
+  sql: SqlStorage,
+  opener: Credential.Ref,
+  asking: string | null,
+  now: number,
+  most: number,
+): {
+  readonly n: number;
+  readonly lastUsedAt: number;
+  readonly current: 0 | 1;
+} {
+  return sql
+    .exec<{ n: number; lastUsedAt: number; current: 0 | 1 }>(
+      "SELECT count(*) AS n, coalesce(max(used), 0) AS lastUsedAt, coalesce(max(hash = ?), 0) AS current FROM (" +
+        "SELECT hash, coalesce(lastUsedAt, createdAt) AS used FROM Token INDEXED BY TokenOpenedBy " +
+        "WHERE accountId = ? AND openedBy = ? AND kind = 's' AND expiresAt > ? ORDER BY createdAt DESC, tokenId DESC LIMIT ?)",
+      asking ?? "",
+      opener.accountId,
+      opener.tokenId,
+      now,
+      most,
+    )
+    .one();
+}
+
+/** Delete one web session by its id: what it was, or undefined where the account has no such session. */
+function deleteSessionById(
+  sql: SqlStorage,
+  ref: Credential.Ref,
+): { readonly openedBy: string | null } | undefined {
+  return sql
+    .exec<{ openedBy: string | null }>(
+      "DELETE FROM Token WHERE accountId = ? AND tokenId = ? AND kind = 's' RETURNING openedBy",
+      ref.accountId,
+      ref.tokenId,
+    )
+    .toArray()[0];
 }
 
 /** Delete the account's web sessions that expired before `now` (as new ones are made). */
@@ -940,7 +1110,12 @@ function deleteSessionTokenByHash(
   );
 }
 
-export type { TokenPage as Page, CredentialRetentionVal as RetentionVal };
+export type {
+  TokenPage as Page,
+  CredentialRetentionVal as RetentionVal,
+  WebSessionRow,
+  WebSessionKey,
+};
 export {
   credentialMigrations as migrations,
   selectTokenByHash as selectByHash,
@@ -968,8 +1143,14 @@ export {
   deleteTokenRunner,
   pageTokenAgents,
   selectLine,
-  isEnded,
   deleteTokenSession as deleteSession,
+  noteSignIn,
+  selectSignedIn,
+  pageOpenedBy,
+  nextOpener,
+  selectTokenName,
+  countOpenedBy,
+  deleteSessionById,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,
   deleteExpiredTokenSessions as deleteExpiredSessions,

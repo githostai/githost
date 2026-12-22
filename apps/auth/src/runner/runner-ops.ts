@@ -108,13 +108,10 @@ function parsePickBody(body: unknown): Runner.PickBody {
 /** Where the agent last ran, in a pick's body. */
 function parseRan(ran: unknown): Runner.LastRan | null {
   if (ran === undefined || ran === null) return null;
-  if (!AccountOps.isRecord(ran)) throw invalid("ran: an object or null");
-  const { runner, place } = ran;
-  if (typeof runner !== "string" || runner.length > MAX_RUNNER_ID)
-    throw invalid("ran.runner: a runner's id");
-  if (place !== null && place !== "computer" && place !== "codespace")
-    throw invalid("ran.place: computer, codespace or null");
-  return { runner, place };
+  const last = Runner.ranFrom(ran);
+  if (last === undefined || last.runner.length > MAX_RUNNER_ID)
+    throw invalid("ran: {runner, onGithost}, or null");
+  return last;
 }
 
 /** Who a role asks for at an organization: its owners, or any member. */
@@ -288,7 +285,7 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
   );
   return RunnerSql.selectCodespaceLoads(sql, entity.accountId)
     .toSorted((a, b) => a.runner.name.localeCompare(b.runner.name))
-    .flatMap(({ runner, live }) => {
+    .flatMap(({ runner, live, placed }) => {
       const c = records.get(runner.id);
       // One that doesn't open, even for its person: nothing starts there.
       return c === undefined || Codespace.shutBy(c) !== undefined
@@ -300,10 +297,10 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
               displayName: c.displayName,
               capacity: runner.capacity,
               live,
+              placed,
               standingBy: c.standingBy,
               state: c.state,
               signedIn: c.signedIn,
-              sandboxRefused: c.sandboxRefused,
             },
           ];
     });
@@ -1156,7 +1153,7 @@ function pickContainer(
       createdBy: body.by,
       createdAt: now,
     });
-  return Runner.pickedOf({ runner, live: 0 }, now, {
+  return Runner.pickedOf({ runner, live: 0, placed: 0 }, now, {
     runnerId: runner.id,
     ownerType: type,
     name: runner.name,
@@ -1611,8 +1608,7 @@ function ranOn(
   ran: Runner.LastRan | null,
 ): Place.Ran | null {
   if (ran === null) return null;
-  if (ran.place !== null)
-    return ran.place === "codespace" ? "githost" : "computer";
+  if (ran.onGithost !== null) return ran.onGithost ? "githost" : "computer";
   const { accountId } = context.entity;
   return RunnerSql.selectByAgent(context.sql, accountId, agentId)?.id ===
     ran.runner

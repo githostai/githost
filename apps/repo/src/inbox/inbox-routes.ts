@@ -79,9 +79,9 @@ const INBOX_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/deliver",
     accepts: [service(["repo", "auth"], "deliver")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "A notification arriving (the notify-deliver consumer, invitations, messages; auth's account notices). Idempotent by event; sets marks, and settling runs on the queue. A retired agent's goes on to who stands in for it: the directory and their Inbox.",
+      "A notification arriving (the notify-deliver consumer, invitations, messages; auth's account notices). Idempotent by event; sets marks, and settling runs on the queue. A retired agent's goes on to who stands in for it: the directory and their Inbox; what became of an issue, to the Inbox of the agent above it.",
     // A subject new to the Inbox: its slot and its two indexes (4), its event remembered as seen (2),
     // and the settle that will tell it queued (4); its mention waiting to be heard (1), retention
     // armed (1), and two old seen events forgotten. Measured with the api suite: 17 read, 13 written.
@@ -102,9 +102,9 @@ const INBOX_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/forwarded/deliveries",
     accepts: [service(["repo"], "forward")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "From a retired agent's Inbox: what was addressed to it, for its nearest active ancestor. Idempotent by event. Retired itself since, this one passes it on.",
+      "From a retired agent's Inbox: what was addressed to it, for its nearest active ancestor. Idempotent by event. Retired itself since, this one passes it on, as POST /deliver does.",
     // Its items are the deliveries it carries, each as /deliver costs.
     rows: {
       read: 10,
@@ -140,7 +140,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "forward")],
     subrequests: 0,
     summary:
-      "At a person's own Inbox, from an agent's that answers to them: they wrote to the agent, so what it had sent them and their session was handed is read, and with `shownAt` (they wrote on its page, drawn then), what it had sent by then. A message they weren't shown stays unread. The newest unread lines with no repository are looked through, a fixed number.",
+      "At a person's own Inbox, from an agent's that answers to them: they wrote to the agent, so what it had sent them and their session was handed is read, and with `shownAt` (they wrote on its page, drawn then), what it had sent by then, and with `answers` (they wrote under one message, on its row), that one. A message they weren't shown stays unread. The newest unread lines with no repository are looked through, a fixed number.",
     // A look's fill of lines read, each with its slot: measured, 345 read and 98 written.
     rows: { read: 420, written: 118 },
   },
@@ -149,9 +149,9 @@ const INBOX_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/replication/deliver",
     accepts: [service(["repo"], "replication")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "A Repo's notifications for this principal, in increasing seq order from its log's fan-out: applied in one transaction and acked, a resend acked again. A retired agent's goes on to who stands in for it, before the ack: the directory and their Inbox.",
+      "A Repo's notifications for this principal, in increasing seq order from its log's fan-out: applied in one transaction and acked, a resend acked again. A retired agent's goes on to who stands in for it, before the ack, as POST /deliver says.",
     // Measured at 14 and 25 for one event, 33 and 38 for two. The design's event is 8 and 6. Each
     // event remembered as seen forgets two older than a week (threads-sql.ts seenAdd): 2 more read.
     rows: {

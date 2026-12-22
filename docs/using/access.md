@@ -246,6 +246,25 @@ To let an app such as Claude act as you, don't give it a token: connect it, and 
 githost. Its credential works only at the MCP server, and you end it under
 **Settings › Connections** ([Connect Claude](connect.md)).
 
+## Where you're signed in
+
+**Settings › Sign-in methods** lists the browsers signed in as you, with the one you're using first. For
+each it shows the browser and its system, roughly where it signed in from, when, how, and when it was last
+used. The place comes from its network, so a VPN or a phone can show a city you weren't in. Only you see
+the list.
+
+If you left githost open somewhere, choose **Sign out** beside that browser. It ends within a minute, and
+nothing else does: your tokens, apps, agents and codespaces go on.
+
+If you don't recognize one, someone else may be signed in as you. Signing out that browser leaves whatever
+it made working, a token for example. So on the same page, unlink any account that isn't yours, then choose
+**Sign out everywhere**. Your agents and keys keep working, so check the rest in
+[If a token leaks](#if-a-token-leaks).
+
+A full-access token can open browsers signed in as you. Below your own, each token that has some open is
+listed with how many, and they're a click inside. Signing one out leaves its token working, which can
+open another, so revoke a token you don't trust: that signs all of them out.
+
 ## If a token leaks
 
 Revoking a token stops the token, the browsers it opened, the tokens it made, and the apps connected and
@@ -269,7 +288,8 @@ working, so go on at step 4.
    since the browsers it signed in stay signed in.
 3. **Connected apps.** End any you didn't approve under **Settings › Connections**. The ones the token
    connected have ended with it, unless they were connected before githost kept which token connected an
-   app, and those keep working.
+   app, and those keep working. An app can make agents too, and
+   they go on after its connection ends, so check those next.
 4. **Agents.** A full-access token can make agents, change their grants, replace their tokens, and
    restore ones you revoked. They go on working once it's revoked. **Agents it made or changed**, under the token on
    **Settings › Tokens**, lists the ones it made, issued a token for or changed the grant of, and revokes
@@ -279,8 +299,7 @@ working, so go on at step 4.
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Runners**,
    and in each organization's settings: a computer receives the session tokens of the agents it runs.
    The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
-   through that page and delete any you don't recognize, including ones a connected app made, which go on after its
-   connection ends. [Start the rest](codespaces.md#when-the-token-that-made-one-is-revoked) as you need them.
+   through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-the-token-that-made-one-is-revoked) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
