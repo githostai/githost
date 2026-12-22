@@ -53,7 +53,7 @@ const data = await load(Astro, () => Promise.all([
     if (e instanceof ApiError && e.status === 404) return "missing" as const;
     throw e;
   }),
-  code.history(name, { ref: ref || undefined, path, limit: web ? CHANGES_READ : 1 }).catch(() => null),
+  code.history(name, { ref: ref || undefined, path, limit: web ? CHANGES_READ : 1, whose: web }).catch(() => null),
   markdown && !plain ? code.readme(name, { ref: ref || undefined, path }).catch(() => null) : Promise.resolve(null),
   // The viewer's watches in this repository, its own list (one call, signed in only). Failing, Watch
   // shows as not watching: it's an extra, not the file.

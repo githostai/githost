@@ -17,6 +17,7 @@ import Icon from "../Icon.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
+import { folderLines, mayLoseWork, moreFolders } from "../../lib/folder-words";
 import { sessionPath, whoDid, plural } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
@@ -53,6 +54,9 @@ const registrant = r.createdBy ?? "Whoever added it";
 const live = r.sessions.filter((s) => s.state !== "ended").toSorted((a, b) => (b.since ?? 0) - (a.since ?? 0));
 /** Biggest first: what to clear when the disk fills. */
 const folders = r.folders.toSorted((a, b) => b.bytes - a.bytes);
+/** What's in them, which only whoever added the computer is told (githost#778). Retired agents' first: nothing will use those again. */
+const looked = r.looked?.folders.toSorted((a, b) => Number(b.retired) - Number(a.retired) || b.bytes - a.bytes) ?? [];
+const past = moreFolders(r.looked?.more ?? 0);
 const working = [...new Set(live.map((s) => s.agent).filter((a) => a !== ""))];
 const affected = onIt(live.length, working);
 const one = live.length === 1;
@@ -237,7 +241,22 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   </section>
   )}
 
-  {r.folders.length > 0 && (
+  {looked.length > 0 ? (
+    <section class="set-sec" aria-labelledby="rv-fold-h">
+      <div class="set-head"><h2 id="rv-fold-h">Folders</h2>{past === null && <p class="set-count">{bytesWords(looked.reduce((n, f) => n + f.bytes, 0))} in all</p>}</div>
+      <div class="set-sheet">
+        <p class="set-row set-row-d">githost deletes none of these. {looked.some((f) => f.retired) ? "Nothing uses a retired agent's folder again, so once you've kept what you want from it, you can delete it on the computer." : "When an agent is retired, its folder is yours to delete on the computer."}</p>
+        <ul class="set-rows" aria-labelledby="rv-fold-h">
+          {looked.map((f) => (
+            <FolderRow agent={f.agent} bytes={f.bytes} at={f.last_used_at} retired={f.retired} only={folderLines(f, "computer")} warn={mayLoseWork(f)}>
+              {f.path !== null && <code class="rv-path">{f.path}</code>}
+            </FolderRow>
+          ))}
+        </ul>
+        {past !== null && <p class="set-row set-row-d">{past}</p>}
+      </div>
+    </section>
+  ) : folders.length > 0 && (
     <section class="set-sec" aria-labelledby="rv-fold-h">
       <div class="set-head"><h2 id="rv-fold-h">Folders</h2><p class="set-count">{bytesWords(r.folders.reduce((n, f) => n + f.bytes, 0))} in all</p></div>
       <div class="set-sheet">
@@ -331,6 +350,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   @media (max-width: 33.99rem) {
     .rv-row { padding: var(--pad-row); }
   }
+  .rv-path { font-size: var(--text-meta); overflow-wrap: anywhere; }
   .rv-kind { font-weight: var(--fw-medium); min-width: 4.5rem; }
   .rv-words { margin: 0; padding: var(--pad-row); padding-top: 0; }
   .rv-failed { color: var(--fg-danger); }
