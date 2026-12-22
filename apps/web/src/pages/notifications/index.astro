@@ -158,12 +158,14 @@ const isMessage = (t: Inbox.Thread): boolean => t.repository === null && t.subje
 /** Asked of the reader, and still waiting on them or not yet read (lib/ready.ts stillReady). */
 const asksYou = (t: Inbox.Thread): boolean => (isNotice(t) || t.tier === "ready_for_you") && stillReady(t);
 const asks = shown.filter((t) => !aside(t) && asksYou(t) && !isMessage(t));
+/** What was asked of them, read since or not: each says so when its repository is archived. */
+const everAsked = shown.filter((t) => t.tier === "ready_for_you" && !aside(t) && !isMessage(t));
 /**
  * What waits in a repository since archived asks nothing (asksWhenArchived): it's information, with no
- * button. One more read, of the asks' repositories; where it fails, they stay ready.
+ * button. One more read, of the repositories of what was asked; where it fails, they stay ready.
  */
-const archivedRepos = await Inbox.archivedAmong(s, asks.flatMap((t) => (t.repository === null ? [] : [t.repository.id]))).catch((): ReadonlySet<number> => new Set());
-const over = new Set(asks.filter((t) => t.repository !== null && archivedRepos.has(t.repository.id) && !asksWhenArchived(t.subject)).map((t) => t.id));
+const archivedRepos = await Inbox.archivedAmong(s, everAsked.flatMap((t) => (t.repository === null ? [] : [t.repository.id]))).catch((): ReadonlySet<number> => new Set());
+const over = new Set(everAsked.filter((t) => t.repository !== null && archivedRepos.has(t.repository.id) && !asksWhenArchived(t.subject)).map((t) => t.id));
 const ready = asks.filter((t) => !over.has(t.id));
 const info = shown.filter((t) => (over.has(t.id) || aside(t) || !asksYou(t)) && !isMessage(t));
 /**
