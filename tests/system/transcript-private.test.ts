@@ -59,12 +59,12 @@ function field(v: unknown, ...keys: readonly string[]): unknown {
   return at;
 }
 
-/** When it was all said: one time, so that a transcript made twice, for its hash and to be sent, is the same. */
-const SAID_AT = new Date().toISOString();
-
-/** A transcript as Claude Code writes one, the marker in each part. */
+/**
+ * A transcript as Claude Code writes one, the marker in each part, all said now: made once for each piece sent, as
+ * its hash is of these very words.
+ */
 function transcriptText(): string {
-  const at = SAID_AT;
+  const at = new Date().toISOString();
   return (
     [
       {
@@ -379,28 +379,30 @@ void describe("an agent's transcript, read from outside its chain", () => {
         "token",
       ),
     );
+    const said = transcriptText();
     const put = await fetch(
       `${base}/api/runner/sessions/${session}/transcript?offset=0`,
       {
         method: "PUT",
         headers: {
           Authorization: "Bearer " + runnerToken,
-          ...stated(transcriptText()),
+          ...stated(said),
         },
-        body: transcriptText(),
+        body: said,
       },
     );
     strictEqual(put.status, 200, await put.text());
     // What a subagent of its did, under a call named as the sweep below fills a parameter it doesn't know.
+    const saidBelow = transcriptText();
     const did1 = await fetch(
       `${base}/api/runner/sessions/${session}/transcript/subagents/1?state=finished`,
       {
         method: "PUT",
         headers: {
           Authorization: "Bearer " + runnerToken,
-          ...stated(transcriptText()),
+          ...stated(saidBelow),
         },
-        body: transcriptText(),
+        body: saidBelow,
       },
     );
     strictEqual(did1.status, 200, await did1.text());
@@ -640,15 +642,16 @@ void describe("an agent's transcript, read from outside its chain", () => {
         ok(i < 100, "no job queued for the session");
         await new Promise((r) => setTimeout(r, 200));
       }
+      const said = transcriptText();
       const put = await fetch(
         `${base}/api/runner/sessions/${of}/transcript?offset=0`,
         {
           method: "PUT",
           headers: {
             Authorization: "Bearer " + String(asRunner.token),
-            ...stated(transcriptText()),
+            ...stated(said),
           },
-          body: transcriptText(),
+          body: said,
         },
       );
       strictEqual(put.status, 200, await put.text());
