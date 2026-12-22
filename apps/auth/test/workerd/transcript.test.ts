@@ -336,6 +336,7 @@ describe("reading", () => {
       text: LINE1,
       next: LINE1.length,
       final: true,
+      pluginOld: false,
     });
     const second = await read(LINE1.length);
     expect(second.body).toEqual({
@@ -343,6 +344,7 @@ describe("reading", () => {
       text: LINE2,
       next: null,
       final: true,
+      pluginOld: false,
     });
     // From within a part: the rest of it.
     expect((await read(5)).body).toMatchObject({
@@ -354,6 +356,7 @@ describe("reading", () => {
       text: "",
       next: null,
       final: true,
+      pluginOld: false,
     });
     expect((await read(0, "agent")).status).toBe(200);
     // Refused as a session that isn't there is: the same status and body.
