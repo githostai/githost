@@ -467,6 +467,7 @@ impl Door {
         (theirs, Some(c.name))
     }
 
+    #[cfg(unix)]
     pub(crate) fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
         let mut env = self.machine.env(session)?;
         env.retain(|(k, _)| k != KEY_ENV);
@@ -794,7 +795,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             })
         }
         ("PUT", "/file") => {
-            let kept = kept_of(door, &h);
+            let kept = kept_of(door, &h, &folder);
             let over = kept.as_ref().and_then(|_| text_of(&folder, rel));
             let r = write_file(&folder, rel, &h, &mut r);
             if matches!(r, Ok(Saved::Kept(_))) {
@@ -828,11 +829,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         }
         ("PUT", "/commit") => commit(door, &folder, rel, &h, &mut r, &mut w),
         ("GET" | "PUT", "/draft") => {
-            let Some(kept) = kept_of(door, &h) else {
-                return w.write_all(&plain(
-                    404,
-                    "unsaved words are kept for somebody named, in the machine's own folder",
-                ));
+            let Some(kept) = kept_of(door, &h, &folder) else {
+                return w.write_all(&plain(404, "unsaved words are kept for somebody named"));
             };
             w.write_all(&match draft(&kept, rel, &h, &mut r) {
                 Ok(v) => json_answer(&v),
@@ -1193,13 +1191,15 @@ fn changed(folder: &Path, rel: &str, now: Option<&str>, why: &str) -> Vec<u8> {
     }
 }
 
-/// What's kept for the person this call is by. Only for the machine's own folder: one path in an agent's session's
-/// folder is another file, and its words would be taken for this one's.
-fn kept_of(door: &Door, h: &Head) -> Option<crate::unsaved::Kept> {
+/// What's kept for the person this call is by. An agent's session's folder has its own, apart from the machine's:
+/// one path in each is another file. It's by the folder and not by the session, since the folder is the agent's and
+/// stays while its sessions come and go, and words left in it are there when its person comes back.
+fn kept_of(door: &Door, h: &Head, folder: &Path) -> Option<crate::unsaved::Kept> {
+    let mut root = door.machine.keeps()?;
     if whose(h).is_some() {
-        return None;
+        root = root.join("agents").join(crate::unsaved::name(folder));
     }
-    crate::unsaved::Kept::of(&door.machine.keeps()?, h.header("x-githost-by")?)
+    crate::unsaved::Kept::of(&root, h.header("x-githost-by")?)
 }
 
 /// The whole of a file a page could edit.
@@ -3138,8 +3138,10 @@ mod tests {
 
     struct Keeping(PathBuf);
     impl Machine for Keeping {
-        fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
-            Ok(self.0.join("work"))
+        fn folder(&self, session: Option<&str>) -> Result<PathBuf, String> {
+            Ok(self
+                .0
+                .join(if session.is_some() { "agent" } else { "work" }))
         }
         fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
             Ok(Vec::new())
@@ -3222,6 +3224,30 @@ mod tests {
         let (_, v) = call("GET", "/draft?path=a.txt&saved=1", "7", "", "");
         assert_eq!(v["text"], "mine");
         assert_eq!(std::fs::read_dir(d.join("work")).unwrap().count(), 1);
+
+        // Beside an agent, in its folder: the same path there is another file, so its words are apart, and they're
+        // there still when the agent has gone on in another session.
+        std::fs::create_dir(d.join("agent")).unwrap();
+        std::fs::write(d.join("agent/a.txt"), "one").unwrap();
+        let theirs = "/draft?path=a.txt&tab=t1&as=s1";
+        assert_eq!(call("PUT", theirs, "7", "", &words).0, 200);
+        assert_eq!(
+            call("GET", "/draft", "7", "", "").1["drafts"],
+            serde_json::json!([])
+        );
+        let (_, v) = call("GET", "/draft?path=a.txt&tab=t1&as=s2", "7", "", "");
+        assert_eq!(v["text"], "one\r\nmine");
+        assert_eq!(
+            call("GET", "/draft?as=s1", "8", "", "").1["drafts"],
+            serde_json::json!([])
+        );
+        assert_eq!(
+            call("PUT", "/file?path=a.txt&tab=t1&as=s2", "7", &seen, "b").0,
+            200
+        );
+        assert_eq!(call("GET", theirs, "7", "", "").0, 404, "saved");
+        let (_, v) = call("GET", "/draft?path=a.txt&saved=1", "7", "", "");
+        assert_eq!(v["text"], "mine");
     }
 
     #[test]
@@ -3500,15 +3526,27 @@ mod tests {
         }
 
         /// Read until `done`, or fail after ten seconds.
+        /// What it was sent, for a test that fails to say.
+        fn shown(&self) -> String {
+            String::from_utf8_lossy(&self.seen).into_owned()
+        }
         fn until(&mut self, what: &str, done: impl Fn(&Win) -> bool) {
             let deadline = Instant::now() + Duration::from_secs(10);
             while !done(self) {
                 let left = deadline.saturating_duration_since(Instant::now());
-                let shown = String::from_utf8_lossy(&self.seen).to_string();
-                assert!(!left.is_zero(), "{what}: {:?} {shown:?}", self.told);
+                assert!(
+                    !left.is_zero(),
+                    "{what}: {:?} {:?}",
+                    self.told,
+                    self.shown()
+                );
                 self.s.set_read_timeout(Some(left)).unwrap();
                 let Some((op, p)) = server_frame(&mut self.r) else {
-                    panic!("{what}: the socket ended: {:?} {shown:?}", self.told);
+                    panic!(
+                        "{what}: the socket ended: {:?} {:?}",
+                        self.told,
+                        self.shown()
+                    );
                 };
                 match op {
                     1 => self.told.push(serde_json::from_slice(&p).unwrap()),
@@ -3821,9 +3859,9 @@ mod tests {
         slow.id();
         slow.acks = false;
         let mut quick = Win::open(port, "7", "");
-        slow.types("seq 1 400000; echo all-\"\"done\r");
+        slow.types("seq -f %070g 1 13000; echo all-\"\"done\r");
         quick.shows("all-done");
-        // It was sent its share, and no more waits for it anywhere.
+        // It was sent its share, of about 0.9 MB, and no more waits for it anywhere.
         slow.s
             .set_read_timeout(Some(Duration::from_millis(500)))
             .unwrap();

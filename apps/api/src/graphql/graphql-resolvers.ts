@@ -655,12 +655,12 @@ interface RepoFacts {
   readonly updatedAt: string | null;
   readonly pushedAt: string | null;
   readonly permission: Repo.Permission | null;
-  readonly settings: Repo.Settings | null;
   /** The repository it's a fork of; null when it isn't one, or isn't known here. */
   readonly parentId: number | null;
-  /** Whether it's archived, and whether its wiki is on; null: not known here, as its topics. */
+  /** Whether it's archived, and whether its wiki and issues are on; null: not known here, as its topics. */
   readonly archived: boolean | null;
   readonly hasWiki: boolean | null;
+  readonly hasIssues: boolean | null;
   /** Its topics; null: not known here (a fork named to a private base). */
   readonly topics: readonly string[] | null;
   /** Its own view, where it was read by name or id; null on a list, which carries less. */
@@ -683,10 +683,10 @@ function factsOf(r: GraphqlRepo): RepoFacts {
     updatedAt: iso(v.updatedAt),
     pushedAt: iso(v.pushedAt),
     permission: r.view.permission,
-    settings: v.settings,
     parentId: v.parentId,
     archived: v.settings.archived,
     hasWiki: v.settings.hasWiki,
+    hasIssues: v.settings.hasIssues,
     topics: v.topics,
     view: r.view,
   };
@@ -705,10 +705,10 @@ function entryFactsOf(e: Directory.OwnedEntry, owner: Account): RepoFacts {
     updatedAt: iso(e.updatedAt),
     pushedAt: iso(e.pushedAt),
     permission: e.role,
-    settings: null,
     parentId: e.parentId,
     archived: e.archived,
     hasWiki: e.hasWiki,
+    hasIssues: e.hasIssues,
     topics: e.topics,
     view: null,
   };
@@ -728,10 +728,10 @@ function otherFactsOf(o: GraphqlOtherRepo): RepoFacts {
     updatedAt: iso(e.updatedAt),
     pushedAt: iso(e.pushedAt),
     permission: e.role,
-    settings: null,
     parentId: e.parentId,
     archived: e.archived,
     hasWiki: e.hasWiki,
+    hasIssues: e.hasIssues,
     topics: e.topics,
     view: null,
   };
@@ -938,7 +938,9 @@ class RepositoryNode {
     return this.f.archived ?? this.view("isArchived").repo.settings.archived;
   }
   hasIssuesEnabled(): boolean {
-    return this.f.settings?.hasIssues !== false;
+    return (
+      this.f.hasIssues ?? this.view("hasIssuesEnabled").repo.settings.hasIssues
+    );
   }
   hasWikiEnabled(): boolean {
     return this.f.hasWiki ?? this.view("hasWikiEnabled").repo.settings.hasWiki;
@@ -2423,10 +2425,10 @@ class PullRequestNode extends Conversation {
       updatedAt: null,
       pushedAt: null,
       permission: null,
-      settings: null,
       parentId: null,
       archived: null,
       hasWiki: null,
+      hasIssues: null,
       topics: null,
       view: null,
     });
@@ -3801,7 +3803,7 @@ const unsupportedIssueFields = (i: {
   if ((i.projectIds ?? []).length > 0)
     throw new GqlFail(
       "UNPROCESSABLE",
-      "projectIds are not supported: githost has no projects",
+      "projectIds name GitHub's classic projects: add it to a Project with addProjectV2ItemById",
     );
 };
 
@@ -4160,10 +4162,10 @@ const rootValue = {
         updatedAt: m.updated_at,
         pushedAt: m.pushed_at,
         permission: m.role_name,
-        settings: null,
         parentId: null,
         archived: m.archived,
         hasWiki: m.has_wiki,
+        hasIssues: m.has_issues,
         topics: m.topics,
         view: null,
       }),
@@ -4684,23 +4686,17 @@ const rootValue = {
   ) {
     const s = pullOf(ctx, i.pullRequestId);
     // gh sends any reviewer with a slash as a team (`org/team`), and an agent's login is
-    // `owner/name`: a slug that names an agent is that agent; one that doesn't is a team, which
-    // isn't served here. One directory batch either way.
+    // `owner/name`: a slug that names an agent is that agent, and any other a team of the
+    // repository's organization. One directory batch for the logins.
     const slugs = i.teamSlugs ?? [];
     const logins = [...(i.userLogins ?? []), ...(i.botLogins ?? [])];
     const found =
       logins.length + slugs.length === 0
         ? undefined
         : await ctx.data.accounts([...logins, ...slugs]);
-    const team = slugs.find((t) => found?.get(t.toLowerCase()) === undefined);
-    if (team !== undefined)
-      throw new GqlFail(
-        "UNPROCESSABLE",
-        "teamSlugs name agents (owner/name) here; '" +
-          team +
-          "' names none, and teams aren't served (request one with POST /repos/{owner}/{repo}/pulls/{n}/requested_reviewers)",
-      );
-    const ids = [...logins, ...slugs].map((l) => {
+    const isAgent = (slug: string): boolean =>
+      slug.includes("/") && found?.get(slug.toLowerCase()) !== undefined;
+    const ids = [...logins, ...slugs.filter(isAgent)].map((l) => {
       const id = found?.get(l.toLowerCase());
       if (id === undefined)
         throw new GqlFail(
@@ -4710,7 +4706,13 @@ const rootValue = {
       return id;
     });
     const j = await ctx.data
-      .requestReviews(s.scope, s.number, [...new Set(ids)], i.union === true)
+      .requestReviews(
+        s.scope,
+        s.number,
+        [...new Set(ids)],
+        slugs.filter((t) => !isAgent(t)),
+        i.union === true,
+      )
       .catch(mutationFail("request the reviews"));
     return {
       clientMutationId: mutationId(i),

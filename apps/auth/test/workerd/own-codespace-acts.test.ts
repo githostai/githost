@@ -781,6 +781,43 @@ describe("starting and stopping", () => {
     expect(await lastPut(c.id)).toMatchObject({ start: true });
   });
 
+  it("only comes up when started, unless that lets what its Stop held go on, and says whom that holds (program#474)", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const names = [c.name];
+    await send("POST", "/codespaces/start", { names });
+    await settle();
+    expect(await lastPut(c.id)).toMatchObject({ start: true });
+    expect(await lastPut(c.id)).not.toHaveProperty("letGo");
+    for (const [first, then] of [
+      [true, false],
+      [false, true],
+    ]) {
+      await send("POST", "/codespaces/start", { names, letGo: first });
+      await send("POST", "/codespaces/start", { names, letGo: then });
+      await settle();
+      expect(await lastPut(c.id)).toMatchObject({ start: true, letGo: true });
+    }
+    const says = (count: number, names: string[], at: number): Promise<void> =>
+      moveOne(env, {
+        kind: "runner/codespace-held",
+        ownerId: ACCOUNTS.person,
+        runner: c.id,
+        held: { count, names },
+        at,
+      });
+    await says(1, ["ann/scout"], 20);
+    // An older word that comes later changes nothing.
+    await says(0, [], 10);
+    expect((await read(c.id))?.held).toEqual({
+      count: 1,
+      names: ["ann/scout"],
+    });
+    await says(0, [], 30);
+    expect((await read(c.id))?.held).toBeNull();
+  });
+
   it("doesn't come up once its person's access to its repository has ended, as it doesn't open", async () => {
     await world();
     const c = await makeOne();
@@ -1374,6 +1411,40 @@ describe("what its machine says of it", () => {
     expect((await read(c.id))?.unpushed).toBeNull();
     // One deleted since is nobody's to keep, and isn't an error.
     await machineSays("r-none", { state: "Shutdown" });
+  });
+
+  it("keeps each time it stopped by itself until its person puts it away", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    expect((await read(c.id))?.crashes).toEqual([]);
+    const now = Date.now();
+    const crashes = [
+      { at: now - 9000, savedAt: now - 9900 },
+      { at: now - 5000, savedAt: null },
+    ];
+    for (const crash of crashes)
+      await machineSays(c.id, { state: "Failed", at: crash.at, crash });
+    // Told twice, and late: kept once. Up again, and then an ordinary stop, both leave them.
+    await machineSays(c.id, { state: "Failed", at: 5, crash: crashes[0] });
+    await machineSays(c.id, { state: "Available", at: now });
+    await machineSays(c.id, { state: "Shutdown", at: now + 1 });
+    expect((await read(c.id))?.crashes).toEqual(crashes);
+    // Away with the one they were shown, not with one since.
+    const seen = await send("PATCH", "/codespaces/" + c.name, {
+      crashesSeen: now - 9000,
+    });
+    expect(seen.body).toMatchObject({ crashes: [crashes[1]] });
+    // The newest five, however many there were.
+    for (let i = 1; i <= 7; i++)
+      await machineSays(c.id, {
+        state: "Failed",
+        at: now + i,
+        crash: { at: now + i, savedAt: now },
+      });
+    expect((await read(c.id))?.crashes.map((x) => x.at - now)).toEqual([
+      3, 4, 5, 6, 7,
+    ]);
   });
 });
 

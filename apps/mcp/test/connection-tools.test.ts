@@ -215,7 +215,7 @@ describe("what a person's connection says of stopping, in their words", () => {
         others: [{ kind: "codespace", name: "cove" }],
       },
     });
-    expect(signIn).toContain("Waiting for you to sign in to Claude in harbor.");
+    expect(signIn).toContain("Nobody is signed in to Claude in harbor,");
     expect(signIn).toContain("their codespace cove");
     // They may have chosen their codespaces and nowhere else.
     expect(signIn).not.toContain("githost's own container");

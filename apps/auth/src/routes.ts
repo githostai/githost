@@ -265,7 +265,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "issue")],
     subrequests: 3,
     summary:
-      "Make a fine-grained token, shown once. A person's: themselves or an administrator, signed in, on a full-access token or in an app they connected (403 for a fine-grained token). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) as themselves, or auth's own issue (an agent's first token, the one full token made here). For an agent, the token it's given on is recorded at its person's Account (1). An organization holds none (422).",
+      "Make a fine-grained token, shown once. A person's: only themselves, signed in, on a full-access token or in an app they connected (403 for a fine-grained token, and for anyone else). An agent's: itself, its person owner, an owner of its organization (1), or auth's own issue (an agent's first token, the one full token made here). For an agent, the token it's given on is recorded at its person's Account (1). An organization holds none (422).",
     // The writes are the token and its indexes (17, two of them what made it: madeWithId's index finds what its revoke
     // ends), its audit entry and, for one that expires, the wake at its end: 27 W with all of them, over the system
     // suite. It also reads each live token once, to hold the account to its cap: 14 R.
@@ -387,7 +387,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "Change a live personal token (githost#548): its name, an earlier end, and a person's token's permissions and repositories. Asked as making one is (the account itself, its person owner, an owner of its organization (1) or an administrator (1), on a full credential; a person's by them, signed in or on a full-access token), or by the token itself, which may narrow, rename itself or end sooner and never widen (403). A later end is rotate's (422). An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
+      "Change a live personal token (githost#548): its name, an earlier end, and a person's token's permissions and repositories. Asked as making one is (the account itself, its person owner, an owner of its organization (1) on a full credential; a person's by them, signed in or on a full-access token), or by the token itself, which may narrow, rename itself or end sooner and never widen (403). A later end is rotate's (422). An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
   },
   {
     aspect: "credential",
@@ -399,7 +399,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 4,
     summary:
-      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1; a person's fine-grained one, only by them, signed in or on a full-access token, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: the token it's given on is recorded at its person's Account (1), its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
+      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner or an owner of its organization, 1; a person's fine-grained one, only by them, signed in or on a full-access token, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: the token it's given on is recorded at its person's Account (1), its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
   },
   {
     aspect: "ratelimit",
@@ -647,7 +647,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 56 read and 43 written past the floor.
     rows: { read: 80, written: 56 },
     summary:
-      "Restore a revoked agent, that agent only, with a new token shown once: its person owner, an owner of its organization (1) or a site administrator (1), as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its grant version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
+      "Restore a revoked agent, that agent only: its person owner or an owner of its organization (1), with a new token shown once, or a site administrator (1), with none; as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its grant version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
   },
   {
     aspect: "tree",
@@ -1274,7 +1274,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 25, written: 12 },
     summary:
-      "Change one's display name, size, idle minutes or how long it's kept asleep, whichever are given; size and idle time from its next start. 409 `deletes-now` when it has been asleep longer than the new time, unless `evenIfDue`. 404 to anyone but the person.",
+      "Change one's display name, size, idle minutes or how long it's kept asleep, whichever are given; size and idle time from its next start. `crashesSeen`: put away the times it stopped by itself, up to that one's `at`. 409 `deletes-now` when it has been asleep longer than the new time, unless `evenIfDue`. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1284,7 +1284,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1304,7 +1304,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 200, written: 120 },
     summary:
-      "{names, on}, to 20: whether the person's agents may work in each, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
+      "{names, on, letGo?}, to 20: whether the person's agents may work in each, and with `letGo` that its agents' work that its person's Stop held goes on, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1950,7 +1950,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
     rows: { read: 10, written: 0 },
     summary:
-      "The agent as a comment box sees it, for a front on a viewer's seal: owner, creator and chain by id, its live session's state and goal, whether its budget is spent, manage (the viewer is its person or in its chain), and sees (they may read its sessions, as GET /session/list judges it: 2). The budgets above it are 6. The front judges the repository. 404 retired, revoked or no viewer.",
+      "The agent as a comment box sees it, for a front on a viewer's seal: owner, creator and chain by id, its live session's state and goal, whether someone stopped it, what its start or wake waits on its person for (to who may read its sessions), whether its budget is spent, manage (the viewer is its person or in its chain), and sees (they may read its sessions, as GET /session/list judges it: 2). The budgets above it are 6. The front judges the repository. 404 retired, revoked or no viewer.",
   },
   {
     aspect: "session",

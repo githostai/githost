@@ -17,6 +17,7 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as WatchesOnceArm from "../watches/watches-once-arm.ts";
+import * as WebhooksEvents from "../webhooks/webhooks-events.ts";
 import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
 import * as EventsSql from "./events-sql.ts";
 import type * as Events from "./events.ts";
@@ -111,6 +112,29 @@ function recordEvent(
       event.mentions.filter(isAgentId),
       seq,
     );
+  // An agent handed an issue, a pull request or a review of one hasn't read that yet either (githost#756),
+  // unless it took it itself.
+  const review = event.type === "pulls.review_requested";
+  if (
+    review ||
+    event.type === "issues.assigned" ||
+    event.type === "pulls.assigned"
+  ) {
+    const { assignee, reviewer } = event.payload;
+    const to = review ? reviewer : assignee;
+    if (
+      typeof to === "number" &&
+      isAgentId(to) &&
+      to !== event.actor?.accountId
+    )
+      IssuesSql.upsertHanded(
+        context.sql,
+        review ? "review" : "assigned",
+        event.subject.id,
+        to,
+        seq,
+      );
+  }
   if (repo === undefined) return seq;
   // The Tenant's copy and each recipient's notification: the fan-out reads them from the log.
   ReplicationOps.recorded(context);
@@ -136,7 +160,7 @@ function recordEvent(
   WatchesOnceArm.eventRecorded(
     context.sql,
     event,
-    WebhooksOps.githubEvents(event),
+    WebhooksEvents.githubEvents(event),
   );
   return seq;
 }

@@ -577,9 +577,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/users/:agent/reach",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "?repo=owner/name: what a comment box shows about an agent, for the viewer on that repository (rest/reach-ops.ts). The repository and the agent by name (one directory batch), the agent's Account GET /session/reach with S(api, reach) (1), its owner's and creator's names with the repository's Tenant (one batch), the Tenant's GET /reach/mentioned (1), and an issue goal's title (1). Someone outside (neither its tree nor a writer where it works) gets one fixed answer. 401 anonymous; 404 a repository the viewer can't read, and the same for an agent that neither works there nor is one whose sessions they read, as for a name that's nobody's; 422 no repo.",
+      "?repo=owner/name: what a comment box shows about an agent, for the viewer on that repository (rest/reach-ops.ts). The repository and the agent by name (one directory batch), the agent's Account GET /session/reach with S(api, reach) (1), its owner's and creator's names with the repository's Tenant (one batch), the Tenant's GET /reach/mentioned (1), an issue goal's title (1), and with ?issue=n whether the agent has read its assignment to it, or with &review=1 the request for its review (1). Someone outside (neither its tree nor a writer where it works) gets one fixed answer. 401 anonymous; 404 a repository the viewer can't read, and the same for an agent that neither works there nor is one whose sessions they read, as for a name that's nobody's; 422 no repo.",
   },
   {
     aspect: "rest",
@@ -652,6 +652,33 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "GitHub's machine types (the agent sizes) for a repository the caller reads: the directory and the Repo (2). rest repoMachines.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/codespaces/devcontainers",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "?ref= (the default branch): the devcontainer.json files a codespace opened there can be set up by, GitHub's {total_count, devcontainers: [{path, name?, display_name}]}, for whoever reads the code: two code reads, the folder and the files' text (2). rest repoDevcontainers.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repositories/:id/codespaces/machines",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The same machine types by the repository's id, as gh codespace create asks: its name (1), then as by name (2). rest repoMachines.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repositories/:id/codespaces/devcontainers",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The same files by the repository's id, as gh codespace create asks: its name (1), then as by name (2). rest repoDevcontainers.",
   },
   {
     aspect: "rest",
@@ -1027,6 +1054,103 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "The organization's list, for its owners (anyone else 404): 204, unblocked: blocks block (≤2: one directory batch, the Tenant's DELETE /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/hooks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The organization's webhooks, which hear every repository it owns (its owners, on a credential for every repository; changing one, pinging it or redelivering takes an owner in person, never an agent): the organization (1), its Tenant's GET /webhooks (1) (rest listHooks).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/hooks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name?: web, config: {url, content_type?, secret?, insecure_ssl?}, events?, active?}: a webhook, pinged when active: rest createHook (≤2). 201 with Location; 422 for a URL that isn't public http(s), a secret past 1,000 characters, events past 100, or past 20 hooks.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/hooks/:hook_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One webhook, its secret masked: rest getHook (≤2). 404 for an id that isn't a positive integer.",
+  },
+  {
+    aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/orgs/:org/hooks/:hook_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{config?, events?, add_events?, remove_events?, active?}: absent fields kept, checked as on create: rest updateHook (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/hooks/:hook_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary: "Delete a webhook and its deliveries: rest deleteHook (≤2). 204.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/config",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary: "A webhook's config, its secret masked: rest getHookConfig (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/config",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{url?, content_type?, secret?, insecure_ssl?}: rest updateHookConfig (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/pings",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Ping a webhook: rest pingHook (≤2), one queue send in the Tenant. 204.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/deliveries",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "A webhook's deliveries newest first, Link's next on the id (per_page ≤ 100): rest listDeliveries (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/deliveries/:delivery_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One delivery with its request and response: rest getDelivery (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/hooks/:hook_id/deliveries/:delivery_id/attempts",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Redeliver under its guid: rest redeliver (≤2). 202; 422 when its body was cut and its event has gone.",
   },
   {
     aspect: "rest",

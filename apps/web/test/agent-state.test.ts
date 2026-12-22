@@ -60,6 +60,7 @@ void test("waiting for a place among its owner's agents, it says so, and that it
       exhausted: true,
       exhaustedAt: 4,
       unpriced: [],
+      low: null,
     },
     gone: null,
   });

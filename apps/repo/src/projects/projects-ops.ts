@@ -1899,12 +1899,66 @@ function roomForItem(sql: SqlStorage): void {
     invalid(`a Project holds at most ${String(Projects.MAX_ITEMS)} items`);
 }
 
+interface Adding {
+  readonly repoId: number;
+  readonly numbers: ReadonlySet<number>;
+  readonly done: Promise<unknown>;
+}
+
+/** The adds under way in each Project, by the SqlStorage its Domain holds for its life. */
+const addingBy = new WeakMap<SqlStorage, Set<Adding>>();
+
+/**
+ * `add`, which has its Repo record the membership and then writes the item. The Repo can tell a change
+ * in between, and would forget the membership if it heard there's no such item: contentChanged waits
+ * for the add instead (githost#753). An add that fails, or is lost with the object, leaves no item.
+ */
+async function whileAdding<T>(
+  ctx: ProjectContext,
+  repoId: number,
+  numbers: readonly number[],
+  add: () => Promise<T>,
+): Promise<T> {
+  const under = addingBy.get(ctx.sql) ?? new Set<Adding>();
+  addingBy.set(ctx.sql, under);
+  const running = add();
+  const entry: Adding = {
+    repoId,
+    numbers: new Set(numbers),
+    done: running.catch(() => undefined),
+  };
+  under.add(entry);
+  try {
+    return await running;
+  } finally {
+    under.delete(entry);
+  }
+}
+
+/** Resolves once no add of the issue that's under way now is, whether it made the item or not. */
+const addsDone = (
+  ctx: ProjectContext,
+  repoId: number,
+  number: number,
+): Promise<unknown> =>
+  Promise.all(
+    [...(addingBy.get(ctx.sql) ?? [])]
+      .filter((a) => a.repoId === repoId && a.numbers.has(number))
+      .map((a) => a.done),
+  );
+
 /**
  * addProjectV2ItemById: an issue or pull request the caller reads, its facts read once from its Repo,
  * which records the membership in the same call. Already an item here, it's that item, as GitHub
  * answers.
  */
-async function addItem(
+const addItem = (
+  ctx: ProjectContext,
+  add: Projects.ItemAdd,
+): Promise<WithItem> =>
+  whileAdding(ctx, add.repoId, [add.number], () => addOne(ctx, add));
+
+async function addOne(
   ctx: ProjectContext,
   add: Projects.ItemAdd,
 ): Promise<WithItem> {
@@ -1958,7 +2012,13 @@ async function addItem(
  * Tenant (1), the Repo once (1), the directory's logins (1), its counts (1), and the Repo again when one
  * was an item by then (1).
  */
-async function addItems(
+const addItems = (
+  ctx: ProjectContext,
+  add: Projects.ItemsAdd,
+): Promise<Projects.FramedItemsAdded> =>
+  whileAdding(ctx, add.repoId, add.numbers, () => addBatch(ctx, add));
+
+async function addBatch(
   ctx: ProjectContext,
   add: Projects.ItemsAdd,
 ): Promise<Projects.FramedItemsAdded> {
@@ -2104,6 +2164,8 @@ async function contentChanged(
   };
   const { repoId } = told;
   const { number } = told.issue;
+  // Being added now: its Repo has the membership already, and the item is on its way.
+  if (find() === undefined) await addsDone(ctx, repoId, number);
   const before = find();
   // Another issue under a deleted one's number, joined by an add that then failed: it's no item here, and
   // the old one's item isn't its own. Its Repo forgets it, and it can be added again.
@@ -2913,7 +2975,7 @@ async function convertDraft(
   itemId: number,
   to: Projects.ItemConvert,
 ): Promise<WithItem> {
-  const { project } = await allowed(ctx, "write");
+  await allowed(ctx, "write");
   const item = ProjectsSql.selectItem(ctx.sql, itemId) ?? notFound();
   if (item.content.type !== "DraftIssue")
     return invalid("Only a draft converts to an issue");
@@ -2923,11 +2985,22 @@ async function convertDraft(
     body: draft.body,
     assignees: draft.assignees.map((a) => a.id),
   });
-  const { issue, extras, readAt } = await ctx.ports.join(
-    to.repoId,
-    opened.number,
-    { projectId: project.id, itemId },
+  return whileAdding(ctx, to.repoId, [opened.number], () =>
+    convertTo(ctx, itemId, to, opened.number),
   );
+}
+
+/** convertDraft's second half: the draft's item becomes issue `number`, just opened. */
+async function convertTo(
+  ctx: ProjectContext,
+  itemId: number,
+  to: Projects.ItemConvert,
+  number: number,
+): Promise<WithItem> {
+  const { issue, extras, readAt } = await ctx.ports.join(to.repoId, number, {
+    projectId: projectOf(ctx).id,
+    itemId,
+  });
   const facts = await factsOf(
     ctx,
     { repoId: to.repoId, owner: to.owner, repo: to.repo, number: issue.number },

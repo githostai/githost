@@ -1,7 +1,8 @@
 ---
 /**
  * What can be done with one codespace on the page of terminals, as it stands: wake it, let agents work
- * there, or open it full screen. The same beside its terminal and in a group folded to lines, and brought up
+ * there, let those its person's Stop cut off go on, or open it full screen. Waking is for seeing its terminal,
+ * so they go on waiting then; the press that sets them going again names them (program#474, 1570). The same beside its terminal and in a group folded to lines, and brought up
  * to date with it (lib/live-page.ts); one act is never turned into another under a finger.
  *
  * @example <CodespaceActs c={codespace} here={terminalsPath()} />
@@ -9,6 +10,7 @@
 import Button from "../Button.astro";
 import type { OwnCodespace } from "../../lib/account/codespaces";
 import { ownCodespacePath } from "../../lib/format";
+import { letAgentsWords, letGoWords } from "../../lib/held-agents";
 
 interface Props {
   c: OwnCodespace;
@@ -19,9 +21,13 @@ const { c, here } = Astro.props;
 const down = c.state === "Shutdown" || c.state === "Failed";
 const act = down
   ? { value: "start", word: c.state === "Failed" ? "Start again" : "Wake", label: `${c.state === "Failed" ? "Start again" : "Wake"} ${c.displayName}` }
-  : c.state === "Available" && !c.standingBy
-    ? { value: "stand-by", word: "Let agents work here", label: `Let agents work in ${c.displayName}` }
-    : null;
+  : c.state !== "Available"
+    ? null
+    : !c.standingBy
+      ? { value: c.held.count > 0 ? "stand-by-let-go" : "stand-by", word: letAgentsWords(c.held), label: `${letAgentsWords(c.held)}: ${c.displayName}` }
+      : c.held.count > 0
+        ? { value: "let-go", word: letGoWords(c.held), label: `${letGoWords(c.held)}: ${c.displayName}` }
+        : null;
 ---
 <div class="cx" data-live-part={`acts:${c.name}`}>
   {act !== null && (

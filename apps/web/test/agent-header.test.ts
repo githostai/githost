@@ -8,6 +8,8 @@ import {
   headerOf,
   askedOf,
   heldOf,
+  restoreGives,
+  tokenMaker,
   waitsFor,
   type HeaderRunner,
   type HeaderFacts,
@@ -216,6 +218,15 @@ void test("its box says when it reads what's written: working, done for now, and
     at("running", { unheard: 5 }),
     "scout isn't getting messages now, so it waits.",
   );
+  // Out of budget waits for money; out of Claude usage doesn't (githost#470).
+  assert.equal(
+    at("exhausted", { next: "fund" }),
+    "scout reads it once it's funded.",
+  );
+  assert.equal(
+    at("exhausted", { next: "wait", why: "Out of Claude usage" }),
+    "scout reads it once its Claude usage is back.",
+  );
   // Claude Code isn't open on its machine: the page says so, and nothing brings it back.
   assert.equal(at("done", { why: "Claude Code isn't open" }), null);
   assert.equal(waitsFor({ ...head, stateKnown: false }), null);
@@ -316,7 +327,7 @@ void test("a start held on its person's codespace says what to do to them, and o
     endedAt: null,
     endedWhy: null,
   };
-  const held = (reason: "sign-in" | "runner") => ({
+  const held = (reason: "sign-in" | "runner" | "stopped") => ({
     person: 1,
     on: "codespace" as const,
     reason,
@@ -339,6 +350,11 @@ void test("a start held on its person's codespace says what to do to them, and o
   assert.equal(
     askedOf(starting, held("runner"), 1, "ada")?.words.head,
     "Waiting for you to run githost-runner in studio",
+  );
+  assert.equal(
+    askedOf({ ...starting, state: "asleep" }, held("stopped"), 1, "ada")?.words
+      .head,
+    "Waiting for you to let it go on in studio",
   );
   // Someone else above it, whom auth tells whom it waits on and not where: that, never the machine or why.
   const theirs = askedOf(
@@ -371,4 +387,25 @@ void test("a start held on its person's codespace says what to do to them, and o
     [],
   );
   assert.equal(head.held?.yours, true);
+});
+
+void test("a restore says who gets its token, and who can make one when whoever restores it doesn't", () => {
+  const its = { org: null, person: "ada", personRevoked: false, viewer: "ada" };
+  assert.equal(restoreGives(its), "It gets a new token, shown once.");
+  const admin = { ...its, viewer: "ines" };
+  assert.equal(
+    restoreGives(admin),
+    "It comes back without a token. ada can make it one.",
+  );
+  assert.equal(
+    restoreGives({ ...admin, personRevoked: true }),
+    "It comes back without a token. Nobody can make it one while ada's account is revoked.",
+  );
+  // An organization's has its owners, whatever became of the person who made it.
+  const orgs = { ...admin, org: "acceptance", personRevoked: true };
+  assert.equal(tokenMaker(orgs), "An owner of acceptance can make it one.");
+  assert.match(
+    restoreGives(orgs),
+    /^It gets a new token, shown once, if you own acceptance\. /,
+  );
 });

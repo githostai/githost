@@ -24,14 +24,16 @@ function parseLateCharge(body: unknown): Rate.LateCharge {
       type: "invalid",
       message: "Expected an object",
     });
-  const { tokenId, resource, cost } = body;
+  const { tokenId, signedIn, resource, cost } = body;
   if (tokenId !== null && typeof tokenId !== "string")
     throw new HttpError({ status: 422, type: "invalid", message: "tokenId" });
+  if (typeof signedIn !== "boolean")
+    throw new HttpError({ status: 422, type: "invalid", message: "signedIn" });
   if (!isResource(resource))
     throw new HttpError({ status: 422, type: "invalid", message: "resource" });
   if (typeof cost !== "number" || !Number.isSafeInteger(cost) || cost < 0)
     throw new HttpError({ status: 422, type: "invalid", message: "cost" });
-  return { tokenId, resource, cost };
+  return { tokenId, signedIn, resource, cost };
 }
 
 /** POST /rate/late: a front's charge for this account, once its cost is known. */
@@ -116,6 +118,8 @@ async function postCharge(
       accountId: context.entity.accountId,
       meter,
       tokenId: principal.token?.id ?? null,
+      signedIn:
+        principal.kind === "user" && principal.credential.kind === "signed-in",
       now: Date.now(),
     },
   );

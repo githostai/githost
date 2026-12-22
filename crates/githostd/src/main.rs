@@ -493,13 +493,13 @@ fn run(home: PathBuf, in_container: bool) {
         let cfg =
             config::Config::in_container(|k| std::env::var(k).ok()).unwrap_or_else(|e| die(e));
         let memory = if cfg.codespace() {
-            runner::wake_codespace(&home, &cfg).unwrap_or_else(|e| die(e));
-            None
+            runner::wake_codespace(&home, &cfg, &token)
         } else {
-            Some(runner::remember(&home, &cfg, &token).unwrap_or_else(|e| die(e)))
-        };
+            runner::remember(&home, &cfg, &token)
+        }
+        .unwrap_or_else(|e| die(e));
         browsers(&home);
-        (cfg, memory)
+        (cfg, Some(memory))
     };
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
@@ -540,7 +540,7 @@ fn run(home: PathBuf, in_container: bool) {
         // which sessions go on asking at, for the new one to bind.
         #[cfg(windows)]
         githostd::helper::close();
-        switch(&exe);
+        switch(&exe, r.installed());
     }
     // Taken off githost, it has said how to add this computer again: running it wouldn't.
     if !in_container && !r.was_removed() {
@@ -556,10 +556,12 @@ fn run(home: PathBuf, in_container: bool) {
 /// Windows can't run another program as the same process, so there this one starts it, with the same
 /// console, and waits for it, ending as it ends. Whatever runs it sees one program running throughout.
 /// A stop reaches both (the console's Ctrl-C goes to every process on it).
-fn switch(exe: &std::path::Path) -> ! {
+fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
     println!(
-        "githost-runner: another version is installed at {}; going on with it",
-        exe.display()
+        "{} Upgraded from {} to {}, and going on.",
+        githostd::util::clock(),
+        githostd::util::version(),
+        to.as_deref().unwrap_or("the version installed now"),
     );
     let mut c = std::process::Command::new(exe);
     c.args(std::env::args_os().skip(1));

@@ -54,12 +54,33 @@ interface SessionAsleepMessage {
 }
 
 /**
+ * Tell the agent's Inbox that another session went on from this one at `at` (githost#742). `since`: that
+ * one knows nothing of what this one took in from then on, so it's given again. `to`: that one has this
+ * one's conversation, and is asked about what this one took in. `attempt`: failures before it.
+ */
+interface SessionLeftMessage {
+  readonly type: "session/left";
+  readonly session: string;
+  readonly at: number;
+  readonly next: { readonly since: number } | { readonly to: string };
+  readonly attempt?: number | undefined;
+}
+
+/**
  * Tell the agent's Inbox why a message to it would wait now, as of `at` (githost#200): a key of the
  * causes table, or null when what's sent is taken up. `attempt`: failures before it.
  */
 interface SessionWaitsMessage {
   readonly type: "session/waits";
   readonly waits: string | null;
+  readonly at: number;
+  readonly attempt?: number | undefined;
+}
+
+/** Copy whether someone has stopped the agent into the directory (githost#200). `attempt`: failures before it. */
+interface SessionStopMarkMessage {
+  readonly type: "session/stop-mark";
+  readonly stopped: boolean;
   readonly at: number;
   readonly attempt?: number | undefined;
 }
@@ -169,7 +190,9 @@ type SessionMessage =
   | SessionToldMessage
   | SessionLineMessage
   | SessionAsleepMessage
+  | SessionLeftMessage
   | SessionWaitsMessage
+  | SessionStopMarkMessage
   | SessionStopMessage
   | SessionWaitedMessage
   | SessionMoveMessage
@@ -242,9 +265,23 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     // The message itself, or its successor queued.
     rows: { read: 5, written: 5 },
   },
+  "session/left": {
+    kind: "must-not-be-lost",
+    why: "Queued with a start that goes on from another session (githost#742): only this tells the agent's Inbox what that one took in and this one can't know of. Lost, what the agent was asked on a computer that went offline is never said to it again. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
+    cost: 1,
+    // The message itself, or its successor queued.
+    rows: { read: 5, written: 5 },
+  },
   "session/waits": {
     kind: "must-not-be-lost",
     why: "Queued when why a message to the agent would wait changes (recompact, githost#200): only this tells its Inbox, which says it to whoever writes to the agent. Lost, writers are told a stale reason until the next change. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox keeps the newest by `at`, so a late repeat changes nothing.",
+    cost: 1,
+    // The message itself, or its successor queued.
+    rows: { read: 5, written: 5 },
+  },
+  "session/stop-mark": {
+    kind: "must-not-be-lost",
+    why: "Queued when someone stops the agent or starts it again (recompact, githost#200): only this copies it into the directory, which a comment that mentions the agent reads to say it won't be read yet. Lost, commenters are told a stale reason until the next stop or start. The receiver never throws: a write that may pass later queues its own successor with backoff. The directory keeps the newest by `at`, so a late repeat changes nothing.",
     cost: 1,
     // The message itself, or its successor queued.
     rows: { read: 5, written: 5 },
@@ -326,8 +363,12 @@ async function receiveSessionMessage(
       );
     case "session/asleep":
       return await SessionOps.tellAsleep(access.context, message);
+    case "session/left":
+      return await SessionOps.tellLeft(access.context, message);
     case "session/waits":
       return await SessionOps.tellWaits(access.context, message);
+    case "session/stop-mark":
+      return await SessionOps.markStopped(access.context, message);
     case "session/stop":
       return await SessionOps.tellStop(access.context, message);
     case "session/waited":
@@ -354,6 +395,7 @@ export type {
   SessionLineMessage as LineMessage,
   SessionAsleepMessage as AsleepMessage,
   SessionWaitsMessage as WaitsMessage,
+  SessionStopMarkMessage as StopMarkMessage,
   SessionStopMessage as StopMessage,
   SessionUnheardMessage as UnheardMessage,
   SessionLinkMessage as LinkMessage,

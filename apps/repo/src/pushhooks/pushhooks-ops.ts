@@ -8,7 +8,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as EventsSql from "../events/events-sql.ts";
 import type * as Events from "../events/events.ts";
 import type * as Repo from "../repo/repo.ts";
-import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
+import * as WebhooksEvents from "../webhooks/webhooks-events.ts";
 import { nameOf } from "./pushhooks-about.ts";
 import type * as PushHooksEvents from "./pushhooks-events.ts";
 import * as PushHooksJudge from "./pushhooks-judge.ts";
@@ -139,7 +139,7 @@ function recorded(
   const { sql } = context;
   if (event.actor === null || event.actor.accountId <= 0) return;
   const { ref } = event.payload;
-  const happened = WebhooksOps.githubEvents(event);
+  const happened = WebhooksEvents.githubEvents(event);
   if (happened.length === 0) return;
   const reg = PushHooksSql.selectRegistration(sql);
   if (reg === null) return;

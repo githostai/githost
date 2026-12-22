@@ -236,8 +236,9 @@ export async function budgetActions({
       // Counted by cause, at its costliest run (2026-12-20): 162 R / 49 W, with what both accounts are
       // told and the Tenants' delivery always counted, as for handing some on.
       // With each side's record in the audit log (githost#732): 207 R / 66 W, 2026-12-21.
-      // 212 R / 66 W in two full runs since: each telling also looks for a line that asks a person for
-      // money, which money moving may settle (githost#730). Which reads the five are wasn't counted.
+      // 208 R alone, statement by statement (rows-actions.ts, 2026-12-21): each account also looks for a line
+      // that asks a person for money, which money moving may settle (githost#730). 212 R in two full
+      // runs on GitHub's machines, where an account slept between runs and read itself in again.
       rows: { read: 215, written: 68 },
       act: async () => {
         await rest("PUT", budgetOf(given.login), keeping, {

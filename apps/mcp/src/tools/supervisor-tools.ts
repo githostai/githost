@@ -40,6 +40,7 @@ import {
   accountsByLogins,
   agentsByLogins,
   namedByIds,
+  namedByIdsWithRepos,
   type Named,
   reposByIds,
 } from "@githost/directory/read";
@@ -70,7 +71,15 @@ import {
   type ToolContext,
   type ToolResult,
 } from "./tool.ts";
-import { namesNow } from "./names-now.ts";
+import { namesNow, type NamesNow } from "./names-now.ts";
+import { type Ask, type WaitingFor, waitingForOf } from "./waiting-for.ts";
+import {
+  PROGRESS_PURPOSES,
+  namesIn,
+  progressOf,
+  progressView,
+  progressWords,
+} from "./progress-kit.ts";
 
 /** Dollars as set or given: to the cent, or as much finer as they were ($0.097, never "$0.10"). */
 const asSet = (usd: number): string => {
@@ -658,7 +667,7 @@ const agents: Tool = {
   name: "agents",
   title: "Your reports",
   description:
-    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `waiting_for_place: true` while it's starting or being woken and waits for a place, because as many of its owner's agents are running as may at once (githost starts it when one finishes); `now`, where its newest session stands (`state`: `running`, `asleep`, or `none` once it ended; `cause`, why it isn't working, such as `limit`, `turn-refused`, `budget`, `stopped` or `machine-lost`), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
+    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `waiting_for_place: true` while it's starting or being woken and waits for a place, because as many of its owner's agents are running as may at once (githost starts it when one finishes); `waiting_for`, there when it said it can't go on without somebody's answer: `who`, `since` when, what it asked `on` (`message`, or `mention` on an issue or pull request) and the question's page (`url`, null when you can't open it), and when its start is held on your own codespace or computer (`on` `codespace` or `computer`); `now`, where its newest session stands (`state`: `running`, `asleep`, or `none` once it ended; `cause`, why it isn't working, such as `limit`, `turn-refused`, `budget`, `stopped` or `machine-lost`), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
   inputSchema: object(
     {
       org: ORG,
@@ -683,8 +692,9 @@ const agents: Tool = {
   annotations: { title: "Your reports", ...READ },
   purpose: "agents",
   otherPurposes: ["reads", "status"],
-  // The directory read for `under` or `org`, the tree, its creators' names, which goals' repositories the
-  // caller reads, and where each one's newest session stands (its owner's Tenant).
+  // The directory read for `under` or `org`, the tree, where each one's newest session stands (its owner's
+  // Tenant), the names of its creators and whom they wait for, and which repositories the caller reads of
+  // their goals' and questions'.
   bound: 5,
   write: false,
   async handler(a, ctx) {
@@ -700,16 +710,19 @@ const agents: Tool = {
         { under: tree.under, depth: depth ?? null, after, limit: AGENTS_PAGE },
       ),
     );
-    const named = await namedByIds(
-      ctx.directory,
-      page.agents.flatMap((g) => (g.creatorId === null ? [] : [g.creatorId])),
-    );
-    const reads = await goalsRead(ctx, page.agents);
     const now = await sessionsNow(
       ctx,
       tree.home,
       page.agents.map((g) => g.key.accountId),
     );
+    const asks = [...now.asks.values()];
+    const named = await namedByIds(ctx.directory, [
+      ...page.agents.flatMap((g) =>
+        g.creatorId === null ? [] : [g.creatorId],
+      ),
+      ...asks.map((x) => x.account),
+    ]);
+    const reads = await reposRead(ctx, page.agents, asks);
     return toolResult(false, {
       agents: page.agents.map((g) => ({
         login: g.key.login,
@@ -722,6 +735,15 @@ const agents: Tool = {
         ...(now.waiting.has(g.key.accountId)
           ? { waiting_for_place: true as const }
           : {}),
+        ...waitsFor(
+          waitingForOf(
+            ctx,
+            g.key.login,
+            now.asks.get(g.key.accountId) ?? null,
+            named,
+            reads.byId,
+          ),
+        ),
         // Absent, never null, where it couldn't be read: null says no session is known.
         ...nowOf(now, g.key.accountId),
         // A stop stands until it's lifted, which start_agent doesn't do: it can't start one now.
@@ -736,7 +758,7 @@ const agents: Tool = {
               },
             }),
         // A goal on a repository the caller can't read says nothing of it; words, to who answers for it.
-        on: goalShown(g.goal, reads, g.mayStart) ? g.goal : null,
+        on: goalShown(g.goal, reads.goals, g.mayStart) ? g.goal : null,
         ...(g.usage === null ? {} : { reported_usage: g.usage }),
         ...(g.budget === null ? {} : { budget: budgetView(g.budget) }),
       })),
@@ -766,10 +788,12 @@ async function sessionsNow(
   readonly now: ReadonlyMap<number, TenantClient.Status.AgentNow | null>;
   /** Those waiting for a place among their owner's agents running at once. */
   readonly waiting: ReadonlySet<number>;
+  /** Whom each that said it's asking waits for; none for the rest. */
+  readonly asks: ReadonlyMap<number, Ask>;
   readonly unread: ReadonlySet<number>;
 }> {
-  if (ids.length === 0)
-    return { now: new Map(), waiting: new Set(), unread: new Set() };
+  const none = { now: new Map(), waiting: new Set<number>(), asks: new Map() };
+  if (ids.length === 0) return { ...none, unread: new Set() };
   try {
     const answer = await ctx.call(
       "repo",
@@ -787,15 +811,25 @@ async function sessionsNow(
       waiting: new Set(
         answer.agents.flatMap((s) => (s.waitsForPlace ? [s.agentId] : [])),
       ),
+      asks: new Map(
+        answer.agents.flatMap((s) =>
+          s.asks === null ? [] : [[s.agentId, s.asks] as const],
+        ),
+      ),
       unread: new Set(ids.filter((id) => !now.has(id))),
     };
   } catch (error) {
     // The list stands without it, said as not read: refused, or the Tenant down or on the release before.
-    if (error instanceof HttpError)
-      return { now: new Map(), waiting: new Set(), unread: new Set(ids) };
+    if (error instanceof HttpError) return { ...none, unread: new Set(ids) };
     throw error;
   }
 }
+
+/** `waiting_for` for one agent that's waiting for somebody; nothing for the rest. */
+const waitsFor = (
+  w: WaitingFor | null,
+): { readonly waiting_for?: WaitingFor } =>
+  w === null ? {} : { waiting_for: w };
 
 /** `now` for one agent, or nothing where it wasn't read (`now_unread` on the page says so). */
 function nowOf(
@@ -837,17 +871,28 @@ function goalShown(
   return goal.startsWith('"') ? answersFor : reads.has(goalRepo(goal));
 }
 
-/** Which of the page's goals' repositories the caller reads, lower-cased: one read, or none. */
-async function goalsRead(
+/**
+ * Which of the page's repositories the caller reads: its goals', lower-cased as the goals name them, and
+ * those asked in, by id with their names. One read, or none; a page of each is within MAX_READABLE.
+ */
+async function reposRead(
   ctx: ToolContext,
   agents: readonly { readonly goal: string | null }[],
-): Promise<ReadonlySet<string>> {
+  asks: readonly Ask[],
+): Promise<{
+  readonly goals: ReadonlySet<string>;
+  readonly byId: ReadonlyMap<number, string>;
+}> {
   const repos = [
     ...new Set(
       agents.flatMap((g) => (g.goal === null ? [] : [goalRepo(g.goal)])),
     ),
   ].filter((r) => /^[^/]+\/[^/]+$/.test(r));
-  if (repos.length === 0) return new Set();
+  const ids = [
+    ...new Set(asks.flatMap((x) => (x.repoId === null ? [] : [x.repoId]))),
+  ];
+  if (repos.length === 0 && ids.length === 0)
+    return { goals: new Set(), byId: new Map() };
   const answer = await ctx.call(
     "repo",
     (token) =>
@@ -858,18 +903,27 @@ async function goalsRead(
             owner: r.slice(0, r.indexOf("/")),
             name: r.slice(r.indexOf("/") + 1),
           })),
+          ids,
         },
       ),
     "reads",
   );
-  return new Set(answer.found.map((f) => f.asked.toLowerCase()));
+  return {
+    goals: new Set(answer.found.map((f) => f.asked.toLowerCase())),
+    byId: new Map(
+      answer.found.map(({ repo }) => [
+        repo.repoId,
+        repo.ownerLogin + "/" + repo.name,
+      ]),
+    ),
+  };
 }
 
 const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), since when it's been waiting for your answer (`waiting_for_you_since`: null when it hasn't said it is, which isn't a promise it isn't; what it asked is in its messages and `statuses`), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
+    "How one of your reports is getting on, whole, in one call: what it last `said` it was on, its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), whom it's waiting for (`waiting_for`: `who`, you or anybody else; `since` when; what it asked `on`, `message`, or `mention` on an issue or pull request; and the question's page, `url`, null when you can't open it; null when it hasn't said it's waiting, which isn't a promise it isn't), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
   inputSchema: object(
     {
       agent: AGENT,
@@ -885,10 +939,12 @@ const agent: Tool = {
   annotations: { title: "One report", ...READ },
   purpose: "session",
   // Its grant is auth's `agents` route, as set_grant reads it.
-  otherPurposes: ["agents", "tree", "reads"],
-  // The directory read, its sessions, their people's names, its grant, its suspension (its tree),
-  // its repositories' names, its goal.
-  bound: 7,
+  otherPurposes: ["agents", "tree", ...PROGRESS_PURPOSES],
+  // The directory read, its sessions, the names of people and repositories in one, its grant, its
+  // suspension (its tree), the repositories of its grant and
+  // its question as the caller reads them, its goal, what it last said,
+  // its pull requests.
+  bound: 9,
   write: false,
   async handler(a, ctx) {
     const below = belowOf(a);
@@ -896,7 +952,7 @@ const agent: Tool = {
     if (below) return await readBelow(ctx, a);
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
-    const [list, held, suspended, on] = await Promise.all([
+    const [list, held, suspended, on, progress] = await Promise.all([
       ctx.call("auth", (token) =>
         SessionClient.listSessions(
           at(ctx, token),
@@ -909,19 +965,34 @@ const agent: Tool = {
       ctx.call("auth", (token) =>
         GoalClient.getGoal(at(ctx, token), { accountId: report.id }),
       ),
+      progressOf(ctx, report),
     ]);
-    const named = await namedByIds(ctx.directory, [
-      ...list.sessions.flatMap(sessionIds),
-      ...(list.held === null ? [] : [list.held.person]),
-    ]);
+    const within = namesIn(progress);
+    const named = await namedByIdsWithRepos(
+      ctx.directory,
+      [
+        ...list.sessions.flatMap(sessionIds),
+        ...(list.held === null ? [] : [list.held.person]),
+        ...(on.rest?.what.flatMap((w) => w.account ?? []) ?? []),
+        ...within.accounts,
+      ],
+      within.repos,
+    );
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
+    const ask = askOf(ctx, live, on.rest);
+    const granted = held?.grant?.repos ?? "all";
+    // The grant's first: one left out of a full read would look gone, and be lost when it's given back.
+    const repos = await namesNow(ctx, [
+      ...(granted === "all" ? [] : granted),
+      ...(ask === null || ask.repoId === null ? [] : [ask.repoId]),
+    ]);
     const grant =
       held === undefined || held.grant === null
         ? null
-        : await grantView(ctx, held.grant);
-    const waitingSince = askedSince(ctx, live, on.rest);
+        : grantView(held.grant, repos);
+    const waiting = waitingForOf(ctx, report.login, ask, named, repos.names);
     return toolResult(
       false,
       {
@@ -929,6 +1000,7 @@ const agent: Tool = {
         state: live?.state ?? "none",
         since: live === undefined ? null : iso(live.since),
         session: live?.id ?? null,
+        ...progressView(ctx, progress, named),
         suspended,
         goal:
           on.goal === null
@@ -942,7 +1014,7 @@ const agent: Tool = {
                 // Whether the answer is the caller's to give now.
                 may_answer: on.mayCall,
               },
-        waiting_for_you_since: waitingSince,
+        waiting_for: waiting,
         // What its starting session waits on a person for, on their machine; null when nothing holds it.
         held: heldView(list.held, named),
         // What its next session starts on; null where nobody chose.
@@ -953,14 +1025,23 @@ const agent: Tool = {
           : { grant_version: held.version, grant }),
       },
       [
-        standsWords(ctx, report.login, live, suspended, on, waitingSince),
+        standsWords(
+          ctx,
+          report.login,
+          live,
+          newest === undefined && list.prunedBefore === null,
+          suspended,
+          on,
+          waiting,
+        ),
+        ...progressWords(ctx, progress, named),
         ...(list.held === null ? [] : [heldWords(ctx, list.held, named)]),
       ].join(" "),
     );
   },
 };
 
-/** What a starting session waits on its person for, as `agent` answers it. */
+/** What a starting or asleep session waits on its person for, as `agent` answers it. */
 function heldView(
   held: Session.ListHeld | null,
   named: Named,
@@ -991,6 +1072,17 @@ function heldWords(
         : "computer"
       : held.on + " " + held.machine.displayName;
   const their = yours ? "your " + where : who + "'s " + where;
+  if (held.reason === "stopped")
+    return (
+      (yours ? "You" : who) +
+      " stopped " +
+      (held.machine === null ? "the codespace it works in" : where) +
+      ", so what it was to do there waits. Starting the codespace leaves it waiting: it goes on when " +
+      (yours ? "you let it" : who + " lets it") +
+      " from the codespaces page, or " +
+      (yours ? "write" : "writes") +
+      " to it."
+    );
   const need =
     held.reason === "sign-in"
       ? (yours ? "You haven't" : who + " hasn't") +
@@ -1035,13 +1127,15 @@ function standsWords(
   ctx: ToolContext,
   login: string,
   live: Session.List["sessions"][number] | undefined,
+  /** It has had no session at all: with a goal, nothing has begun on it (githost#583). */
+  neverStarted: boolean,
   suspended: {
     readonly by: string;
     readonly at: string;
     readonly reason: string;
   } | null,
   on: Goal.Read,
-  waitingSince: string | null,
+  waiting: WaitingFor | null,
 ): string {
   const name = agentWords(ctx, login);
   const said: string[] = [];
@@ -1058,7 +1152,9 @@ function standsWords(
   } else {
     const state =
       live === undefined
-        ? "isn't running"
+        ? neverStarted
+          ? "hasn't started yet (`start_agent` starts it)"
+          : "isn't running"
         : live.state === "running"
           ? live.usage?.activity === "working"
             ? "is working"
@@ -1080,30 +1176,39 @@ function standsWords(
             : ". It says that's done."
           : "."),
     );
-  if (waitingSince !== null)
+  if (waiting !== null)
     said.push(
-      "It's waiting for your answer, and asked " +
-        agoWords(Date.parse(waitingSince)) +
-        ".",
+      "It's waiting for " +
+        (waiting.who === null
+          ? "somebody's"
+          : waiting.who === ctx.principal.login
+            ? "your"
+            : waiting.who + "'s") +
+        " answer" +
+        (waiting.since === null
+          ? "."
+          : ", and asked " + agoWords(Date.parse(waiting.since)) + "."),
     );
   return said.join(" ");
 }
 
 /**
- * Since when it has rested on the caller's answer, by its own word (`send`'s `asks`, githost#653); null
- * when it hasn't said so. A rest is kept while a later turn runs, so one at work says nothing here.
+ * Whose answer it rests on, by its own word (`send`'s or `comment`'s `asks`, githost#653): the caller's where
+ * it asks several. Null when it hasn't said so. A rest is kept while a later turn runs, so one at work says
+ * nothing here.
  */
-function askedSince(
+function askOf(
   ctx: ToolContext,
   live: Session.List["sessions"][number] | undefined,
   rest: Session.Rest | null,
-): string | null {
+): Ask | null {
   if (rest === null || live?.usage?.activity === "working") return null;
-  return rest.what.some(
-    (w) => w.asks === true && w.account === ctx.principal.id,
-  )
-    ? iso(rest.at)
-    : null;
+  const asks = rest.what.flatMap(({ asks, account, on, repoId, thing }) =>
+    asks === true && account !== null
+      ? [{ account, at: rest.at, on, repoId, thing }]
+      : [],
+  );
+  return asks.find((x) => x.account === ctx.principal.id) ?? asks[0] ?? null;
 }
 
 /** Who suspended a report, when and the reason; null when it isn't (or the caller may not read its tree). */
@@ -1164,15 +1269,14 @@ async function grantOf(
  * can't open, is left out of `repositories` and counted in `repositories_not_found`. Undefined when some
  * couldn't be read just now: given back without them, it would take them from the agent.
  */
-async function grantView(
-  ctx: ToolContext,
+function grantView(
   grant: Agents.Grant,
-): Promise<Record<string, unknown> | undefined> {
+  { names, unread }: NamesNow,
+): Record<string, unknown> | undefined {
   let repositories: readonly string[] | "all" = "all";
   let missing = 0;
   if (grant.repos !== "all") {
-    const { names, unread } = await namesNow(ctx, grant.repos);
-    if (unread) return undefined;
+    if (grant.repos.some((id) => unread.has(id))) return undefined;
     repositories = grant.repos.flatMap((id) => names.get(id) ?? []);
     missing = grant.repos.length - repositories.length;
   }

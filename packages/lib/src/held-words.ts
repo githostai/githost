@@ -26,6 +26,8 @@ export type Held =
       readonly signedIn: boolean;
       /** It runs as many as it may; only said of one that's ready otherwise. */
       readonly full: boolean;
+      /** They stopped it, and what this agent had under way waits until they let it go on. */
+      readonly stopped?: boolean | undefined;
     };
 
 /** What a held start waits for, said once for every page: `head` for a header's state ("Waiting for studio"), `line`
@@ -68,6 +70,11 @@ export function heldWords(h: Held): HeldWords {
           head: `Waiting for room on ${n}`,
           line: `Waiting for room on ${n}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes.`,
         };
+  if (h.stopped === true)
+    return {
+      head: `Waiting for you to let it go on in ${n}`,
+      line: `${n} was put to sleep, so it waits for you there. Let it go on from Your codespaces, or write to it.`,
+    };
   if (h.waking)
     return {
       head: `Waking ${n}`,
@@ -78,10 +85,11 @@ export function heldWords(h: Held): HeldWords {
       head: `Waiting for you to run githost-runner in ${n}`,
       line: `Waiting for you to run githost-runner in ${n}. Type githost-runner in its terminal, or press Let agents work here on its page. It starts by itself then.`,
     };
+  // Nothing tells a sign-in that never was from one Claude has since refused, so the line is true of both.
   if (!h.signedIn)
     return {
       head: `Waiting for you to sign in to Claude in ${n}`,
-      line: `Waiting for you to sign in to Claude in ${n}. Type githost-runner in its terminal, which opens the sign-in. It starts by itself then.`,
+      line: `Nobody is signed in to Claude in ${n}, or that sign-in has stopped working. Sign in from its terminal, or type githost-runner there to open the sign-in. It starts by itself then.`,
     };
   if (h.full)
     return {
@@ -89,6 +97,35 @@ export function heldWords(h: Held): HeldWords {
       line: `Waiting for room in ${n}. It starts by itself when an agent there finishes.`,
     };
   return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
+}
+
+/**
+ * A start held on the agent's person: their codespace not ready for it, or their computer off. To that person
+ * `name` is the machine's, with what to do; to anyone else it's null, and only that it waits on them is said, since
+ * the machine and why are theirs.
+ */
+export function heldOnWords(h: {
+  readonly on: "codespace" | "computer";
+  readonly reason: "runner" | "sign-in" | "offline" | "stopped";
+  readonly name: string | null;
+  readonly person: string | null;
+}): HeldWords {
+  if (h.name === null)
+    return {
+      head: "Waiting",
+      line: `Waiting for ${h.person ?? "its person"} before it can start. It starts by itself then.`,
+    };
+  return h.on === "computer"
+    ? heldWords({ on: "computer", name: h.name, waits: "offline", mine: true })
+    : heldWords({
+        on: "codespace",
+        name: h.name,
+        waking: false,
+        standingBy: h.reason !== "runner",
+        signedIn: h.reason !== "sign-in",
+        full: false,
+        stopped: h.reason === "stopped",
+      });
 }
 
 /** The choice of any of a person's own codespaces, as a form and a chat name it (githost/program#474). */
@@ -126,7 +163,9 @@ export type InCodespaces = (
 export function inCodespacesWords(now: InCodespaces): string {
   if (now.state === "none") return noCodespaceWords(null);
   const n = now.at.displayName;
-  if (now.state === "not-standing-by") return noCodespaceWords(n);
+  // The form links the one to let them work in, beside this.
+  if (now.state === "not-standing-by")
+    return "Agents can't work in any of them now.";
   const waking =
     now.state === "ready" && now.wakes ? ", and wakes it first" : "";
   if (now.back) {

@@ -1529,6 +1529,99 @@ describe("the Inbox's edge", () => {
     expect(back.flat()).toHaveLength(LOST);
   });
 
+  it("gives the session that goes on from another what that one took in, and nothing twice (githost#742)", async () => {
+    const name = await fresh("agent");
+    const as_ = async (session: string) => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { ...principal("agent"), session },
+      });
+      return async (method: string, path: string, body?: unknown) => {
+        const res = await stubOf(name).fetch("https://inbox.local" + path, {
+          method,
+          headers: { Authorization: "Bearer " + seal },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        const text = await res.text();
+        return {
+          status: res.status,
+          body: text === "" ? null : (JSON.parse(text) as unknown),
+        };
+      };
+    };
+    type Call = Awaited<ReturnType<typeof as_>>;
+    type Taken = {
+      delivery: {
+        deliveryId: string;
+        threads: {
+          subject: { number?: number };
+          handedToEnded?: { endedAt: number };
+        }[];
+      } | null;
+    };
+    /** What waits, taken and acknowledged: each line's issue, and whether it went to another first. */
+    const hear = async (by: Call): Promise<string[]> => {
+      await settle(name, 2 * 60_000);
+      const d = ((await by("POST", "/deliveries/take")).body as Taken).delivery;
+      if (d === null) return [];
+      await by("POST", "/deliveries/" + d.deliveryId + "/ack");
+      return d.threads
+        .map(
+          (t) =>
+            String(t.subject.number) +
+            (t.handedToEnded === undefined ? "" : " again"),
+        )
+        .toSorted();
+    };
+    const acked = async (by: Call) =>
+      (
+        (await by("GET", "/deliveries/acknowledged")).body as {
+          lines: { line: string; at: number }[];
+        }
+      ).lines;
+    const left = (
+      sessionId: string,
+      at: number,
+      next: Inbox.LeftBody["next"],
+    ) => ok(name, "POST", "/left", auth("asleep"), { sessionId, at, next });
+
+    const [one, two, three] = [
+      await as_("s-1"),
+      await as_("s-2"),
+      await as_("s-3"),
+    ];
+    await deliver(name, delivery(1, { event: "l1" }));
+    expect(await hear(one)).toEqual(["1"]);
+    await deliver(name, delivery(2, { event: "l2" }));
+    expect(await hear(one)).toEqual(["2"]);
+    const newest = Math.max(...(await acked(one)).map((l) => l.at));
+
+    // Its computer went offline, and the next one begins without its conversation: only what githost's
+    // copy of it can't have is given again.
+    await left("s-1", newest + 1, { since: newest });
+    expect((await one("POST", "/deliveries/take")).body).toMatchObject({
+      delivery: null,
+      moved: true,
+    });
+    expect(await hear(two)).toEqual(["2 again"]);
+    // Said twice, as when its answer was lost: nothing comes back.
+    await left("s-1", newest + 1, { since: newest });
+    expect(await hear(two)).toEqual([]);
+
+    // The third goes on with the second's conversation: it's asked about what that one took in.
+    const held = await acked(two);
+    expect(held).toHaveLength(1);
+    await left("s-2", newest + 2, { to: "s-3" });
+    expect(await acked(three)).toEqual(held);
+    expect(await hear(three)).toEqual([]);
+    const lines = held.map((l) => l.line);
+    expect((await three("POST", "/deliveries/again", { lines })).body).toEqual({
+      again: 1,
+    });
+    expect(await hear(three)).toEqual(["2"]);
+  });
+
   it("keeps a session's acknowledgment of a whole delivery, and an end that puts it all back, within their rows (githost#279)", async () => {
     const name = await fresh("agent");
     for (let n = 1; n <= DELIVERY_LINES; n++)
@@ -1953,7 +2046,11 @@ describe("the Inbox's edge", () => {
       .bind(A.agent, A.person)
       .run();
     /** What's left unread, and each step's rows, with `shown` questions of the agent's and `other` lines shown. */
-    const answer = async (shown: number, other: number) => {
+    const answer = async (
+      shown: number,
+      other: number,
+      onItsPage: boolean = false,
+    ) => {
       const inbox = await fresh("person");
       const agent = await fresh("agent");
       const say = (id: string, accountId: number) =>
@@ -1989,12 +2086,20 @@ describe("the Inbox's edge", () => {
       }
       await say("unseen", A.agent);
       await settle(inbox);
+      const shownAt = onItsPage ? now() : undefined;
+      if (onItsPage) {
+        // Sent since the page was drawn: they haven't seen it.
+        fake.skew += 1_000;
+        await say("later", A.agent);
+        await settle(inbox);
+      }
       // The agent's Inbox hears whom it answers to on its own call.
       await ok(agent, "GET", "/threads", as("agent"));
       const sent = await rowsOf(stubOf(agent), () =>
         ok(agent, "POST", "/messages", as("person"), {
           text: "The first one.",
           repoId: null,
+          ...(shownAt === undefined ? {} : { shownAt }),
         }),
       );
       const heard = await ownRowsOf(stubOf(inbox), () => settle(agent));
@@ -2004,6 +2109,9 @@ describe("the Inbox's edge", () => {
     // Another agent's stays, and so does what this one said that no session was handed.
     const few = await answer(2, 1);
     expect(few.left.toSorted()).toEqual(["other0", "unseen"]);
+    // Written on the agent's own page, which showed them what it had sent by then (githost#730).
+    const there = await answer(2, 1, true);
+    expect(there.left.toSorted()).toEqual(["later", "other0"]);
     // Past what one answer looks through, it costs the same however many are left unread.
     const some = await answer(60, 0);
     const many = await answer(60, 150);
@@ -6682,6 +6790,12 @@ describe("a retired agent", () => {
       ["Done.\na2", A.stranger, A.agent],
       ["Done.\na4", other, A.agent],
     ]);
+    // It arrives as new, and says when it was written (githost#741).
+    const written = message("a1", other, A.person).at;
+    for (const t of got) {
+      expect(t.retiredMentionAt).toBe(written);
+      expect(t.updatedAt).toBeGreaterThan(written);
+    }
   });
 
   it("passes nothing on where its heir can't read", async () => {
@@ -8330,6 +8444,46 @@ describe("what an agent's line says changed", () => {
     expect(await hear(name)).toHaveLength(1);
     await settle(name);
     expect(heard()).toMatchObject([{ seq: 41 }, { seq: 42 }]);
+  });
+
+  it("tells the repository an assignment or a review request was heard, by the event that made it (githost#756)", async () => {
+    const cases: ((access: Repo.ContextAccess) => void)[] = [
+      (access) => {
+        assign(access, issue(access), [A.agent], at + 1);
+      },
+      (access) => {
+        PullsOps.requestReviewers(
+          access,
+          ada,
+          {
+            number: pull(access, ada),
+            mode: "add",
+            accounts: [A.agent],
+            teams: [],
+          },
+          at + 1,
+        );
+      },
+    ];
+    for (const handed of cases) {
+      const name = await fresh("agent");
+      fake.mentionsHeard = [];
+      const [d] = await told(handed);
+      if (d === undefined) throw new Error("a delivery");
+      await deliver(name, d);
+      await settle(name);
+      expect(fake.mentionsHeard).toEqual([]);
+      expect((await hear(name)).map(([reason]) => reason)).toEqual([d.reason]);
+      await settle(name);
+      expect(
+        fake.mentionsHeard.map((m) =>
+          m.heard.map(
+            (h) =>
+              "r" + String(m.repoId) + "." + String(isObject(h) ? h.seq : null),
+          ),
+        ),
+      ).toEqual([[d.event]]);
+    }
   });
 
   it("leaves a person's Inbox as it was: a thread folds until they read it", async () => {

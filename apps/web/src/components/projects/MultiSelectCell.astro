@@ -24,7 +24,7 @@ const label = `${f.name} of “${r.title}”`;
 <form method="post" action={action} class="pjm" data-pj-op="set" data-pj-set={`${String(r.itemId)}:${String(f.fieldId)}`} data-pj-multi={f.name}>
   <input type="hidden" name="op" value="set" />
   <input type="hidden" name="item" value={r.itemId} />
-  <input type="hidden" name="expect" value={r.itemUpdatedAt} />
+  <input type="hidden" name={`was:${String(f.fieldId)}`} value={chosen.map((o) => o.id).join(",")} />
   <input type="hidden" name={`pick:${String(f.fieldId)}`} value="" />
   <button type="button" class="pjm-b" popovertarget={id} style={`anchor-name: --${id}`} aria-label={`${label}: ${chosen.length === 0 ? "none" : chosen.map((o) => o.name).join(", ")}`}>
     {chosen.map((o) => <span class="pjm-one"><OptionDot color={o.color} />{o.name}</span>)}
@@ -50,7 +50,7 @@ const label = `${f.name} of “${r.title}”`;
       // By the table's keys it's focused already, and may have moved on: `toggle` comes a moment later.
       if (!list.contains(document.activeElement)) boxes(list)[0]?.focus();
     }
-    else if (boxes(list).some((b) => b.checked !== b.defaultChecked)) list.closest("form")?.requestSubmit();
+    else if (boxes(list).filter((b) => b.checked).map((b) => b.value).join(",") !== list.closest("form")?.querySelector<HTMLInputElement>("input[name^='was:']")?.value) list.closest("form")?.requestSubmit();
   }, true);
   document.addEventListener("keydown", (e) => {
     if (!(e.target instanceof HTMLInputElement) || !["ArrowUp", "ArrowDown", "Enter"].includes(e.key)) return;

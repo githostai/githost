@@ -17,7 +17,8 @@
 //   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
 //        workflows?: {refused: string | null}} → {stop, unknown}
-//        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        a codespace's: {sandbox_refused?, unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        and held [login, …]: the agents its person's Stop holds there, until they let them go on
 //   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
 //        as githost reads one (lib's devcontainer.ts)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
@@ -32,7 +33,7 @@
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
 //   POST /api/runner/claude/used {agent, stream, seq, call, at, usage} → what one of its calls used: its spend,
 //        counted once by its number; or {agent, over: stream}: every report of that container's is answered
-//   POST /api/runner/ended {cut?, failed?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
+//   POST /api/runner/ended {cut?, failed?, crash?: {saved_at}, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
 //   POST /api/runner/ran {ran_start, ran_from, ran_to} → {}: a running container's minutes so far
 //   POST /api/runner/limited {ends_at} → {}: a running container stops then (ms), for the month's limit
 //
@@ -78,6 +79,7 @@ import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
 import { machineSetupOf } from "@githost/lib/machine-setup";
+import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
 import { isCause, type Cause } from "@githost/lib/causes";
 import { BodyChanged } from "@githost/lib/body-changed";
@@ -719,6 +721,11 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         ? b["claude_signed_in"]
         : undefined,
     setup: machineSetupOf(b["setup"]),
+    // What was never pushed there, as it goes to sleep; null while it's up, or where it can't be read.
+    unpushed:
+      b["unpushed"] === undefined
+        ? undefined
+        : (machineUnpushedOf(b["unpushed"]) ?? null),
     sandbox_refused:
       typeof b["sandbox_refused"] === "string"
         ? b["sandbox_refused"]
@@ -1112,6 +1119,7 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
       ? {}
       : { stop_workflows: out.stop_workflows }),
     ...(out.standing_by === undefined ? {} : { standing_by: out.standing_by }),
+    ...(out.held === undefined ? {} : { held: out.held }),
   });
 }
 
@@ -1140,9 +1148,18 @@ async function ended(call: ProtocolCall, who: Verified): Promise<Response> {
       cut: str(b["cut"], 500),
       failed: b["failed"] === true,
       ...(ran === undefined ? {} : { ran }),
+      ...(b["crash"] === undefined
+        ? {}
+        : { crash: { savedAt: savedAtOf(b["crash"]) } }),
     },
   );
   return answer({});
+}
+
+/** When a crashed codespace's disk was last saved, ms; null: never. */
+function savedAtOf(crash: unknown): number | null {
+  const at: unknown = Reflect.get(Object(crash), "saved_at");
+  return typeof at === "number" ? at : null;
 }
 
 /** When a container ran, for its minutes: passed on as said, and checked where they're charged. */

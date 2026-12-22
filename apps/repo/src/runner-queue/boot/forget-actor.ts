@@ -46,10 +46,14 @@ async function receiveForgetMessage(
   _message: ForgetMessage,
 ): Promise<void> {
   const { context } = access;
-  const { ownerId, runnerId } = context.entity;
+  const { ownerId, runnerId, kind, revokedAt } = context.entity;
+  // A codespace's disk goes only once its person has deleted it.
+  if (kind === "codespace" && revokedAt === null) return;
   const user = userOf(context);
   if (user === undefined) return;
-  if (await context.ports.forget({ runnerId, ownerId, ...user })) return;
+  const deleted = kind === "codespace" ? { deleted: true as const } : {};
+  if (await context.ports.forget({ runnerId, ownerId, ...user, ...deleted }))
+    return;
   QueueSql.enqueue<ForgetMessage>(
     context.sql,
     { type: "boot/forget" },
