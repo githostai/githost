@@ -1560,7 +1560,7 @@ describe("starting", () => {
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
         .status,
-    ).toBeGreaterThanOrEqual(500);
+    ).toBeLessThan(300);
     expect(await stateOf(id)).toBe("stopping");
     const told = (await jobs()).length;
     await inAccount(AGENT, (c) =>
@@ -1572,6 +1572,43 @@ describe("starting", () => {
     expect((await jobs()).slice(told)).toMatchObject([
       { spec: { kind: "stop", session: id } },
     ]);
+  });
+
+  it("says an agent is stopped though its runner didn't get the word, which is sent again (githost#858)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await nextEnqueue({ status: 500 });
+    const stopped = await call(AGENT, await seal("person"), "PUT", "/stop", {
+      why: "",
+    });
+    expect(stopped.status, JSON.stringify(stopped.body)).toBe(200);
+    expect(stopped.body).toMatchObject({ session: { id, state: "stopping" } });
+    expect(
+      await inAccount(AGENT, (c) => QueueSql.pending(c.sql, "session/stop")),
+    ).toBe(true);
+  });
+
+  it("a goal or a cleared role is set though the wake it asks for fails, and its line wakes it (githost#858)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "asleep"));
+    for (const [path, body] of [
+      [
+        "/session/goal",
+        { goal: { repo: "mona/site", number: 8 }, message: "this next" },
+      ],
+      ["/session/role", { role: null }],
+    ] as const) {
+      await nextEnqueue({ status: 500 });
+      const set = await call(AGENT, await seal("person"), "PUT", path, body);
+      expect(set.status, path + JSON.stringify(set.body)).toBe(200);
+      expect(
+        await inAccount(AGENT, (c) => QueueSql.pending(c.sql, "session/line")),
+        path,
+      ).toBe(true);
+      await runDurableObjectAlarm(stubOf("agent"));
+    }
   });
 
   it("stops the renewed session too when its renewal is ended before its runner heard of it", async () => {
@@ -2578,12 +2615,13 @@ describe("stopping", () => {
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "stop", session: id, by: "mona" },
     });
-    // Asked again, the runner is asked again (its queue keeps one), and nothing else changes.
+    // Asked again, the runner is asked again (its queue keeps one), and nothing else changes. Where its
+    // queue doesn't answer, the stop stands and is sent again (githost#858).
     await nextEnqueue("down");
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
         .status,
-    ).toBe(503);
+    ).toBe(204);
     expect(await newest()).toMatchObject({ id, state: "stopping" });
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
@@ -2600,7 +2638,7 @@ describe("stopping", () => {
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
         .status,
-    ).toBe(409);
+    ).toBe(204);
     expect(await newest()).toMatchObject({ id, state: "stopping" });
     await move(moveOf(id, 2, "ended"));
 
@@ -6943,6 +6981,35 @@ describe("a computer that went offline with agents on it, to its person", () => 
         title: `${String(name)} is back online`,
       },
     });
+  });
+
+  it("tells its person on a second try, when the first couldn't reach them (githost#858)", async () => {
+    await world();
+    const token = await serviceSeal("auth", "runner-queue/moved", {
+      for: ACCOUNTS.person,
+    });
+    const link = async () =>
+      await call(ACCOUNTS.person, token, "POST", "/runner/link", {
+        kind: "runner/link",
+        ownerId: ACCOUNTS.person,
+        runner: "r1",
+        online: false,
+        at: 10,
+        stopped: { leftAt: 10, count: 1, agents: [AGENT] },
+      });
+    // Kept by a first try whose telling failed: the queue sends the same word again.
+    await inAccount(ACCOUNTS.person, (context) => {
+      RunnerSql.link(
+        context.sql,
+        { accountId: ACCOUNTS.person, id: "r1" },
+        { online: false, at: 10 },
+      );
+    });
+    expect((await link()).status).toBe(204);
+    const told = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((m) => JSON.stringify(m.body).includes("computer-offline:r1:10"));
+    expect(told).toHaveLength(1);
   });
 
   it("tells a person their own codespace went offline with their agent on it, where their maker's line is skipped", async () => {
