@@ -517,10 +517,14 @@ With the role, githost reads the program's `.githost/settings.json` and `.githos
 same commit, in Claude Code's own formats: settings, and `{"mcpServers": {…}}`. The session runs with
 them under githost's own:
 
-- githost's settings win: its environment, how the session signs in to Claude, its permissions and
-  sandbox. A program can't set `apiKeyHelper` or the login settings, `ANTHROPIC_*`, `GITHOST_*` or
+- githost's settings win: its environment, and how the session signs in to Claude. A program can't
+  set `apiKeyHelper` or the login settings, `ANTHROPIC_*`, `GITHOST_*` or
   `CLAUDE_CODE_OAUTH_TOKEN` in `env`, or a `permissions.defaultMode`; it may add to `permissions.allow`
-  and `deny`, and set anything else (more environment, `hooks`, `model`).
+  and `deny`, and set anything else (more environment, `hooks`, `model`, Claude Code's `sandbox`,
+  where githost adds the agent's folders and githost itself).
+  With the sandbox on, an app the agent starts listens on the sandbox's own network, so nobody can
+  open it: it isn't in the machine's list of ports. It's off unless the program or the repository
+  turns it on.
 - Its MCP servers join githost's, which a program can't replace, and their tools are allowed. A server
   needing a key names it as `${NAME}` in its `headers`: Claude Code fills it from the environment, where
   a key saved for the agent is a stand-in that githost's door replaces on the way out. Nothing in

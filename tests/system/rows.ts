@@ -277,11 +277,19 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
           plus(own.request, allowed(route.rows, 1, u.items)),
           wake,
         );
-        if (over(u, ceiling))
-          add({ ...measured, top: top(u, u, ceiling), kind: "over", ceiling });
+        const outside = ownRows(u);
+        if (over(outside, ceiling))
+          add({
+            ...measured,
+            read: outside.read,
+            written: outside.written,
+            top: top(u, outside, ceiling),
+            kind: "over",
+            ceiling,
+          });
       }
     } else if (u.kind === "alarm") {
-      const outside = alarmOwn(u);
+      const outside = ownRows(u);
       const ceiling = plus(allowed(own.alarm, 1, u.items), wake);
       if (over(outside, ceiling))
         add({
@@ -343,9 +351,9 @@ export const upkeep = (key: string): boolean =>
   key === "EngineDomain alarm" ||
   key === "EngineDomain POST /jobs";
 
-/** An alarm as its fixed cost alone (its messages are counted under their own keys). */
+/** Each use as its own rows alone (an alarm's messages, and any part, are counted under their own keys). */
 export const ownCost = (uses: readonly Use[]): Use[] =>
-  uses.map((u) => (u.kind === "alarm" ? { ...u, ...alarmOwn(u) } : u));
+  uses.map((u) => ({ ...u, ...ownRows(u) }));
 
 /** Per key: its mean rows per use. */
 function means(uses: readonly Use[]): Map<string, RowCeiling> {
@@ -597,7 +605,7 @@ export function wholeShares(
   for (const u of uses) {
     // A use priced apart takes its messages with it.
     if (apart(useKey(u))) continue;
-    add(useKey(u), 1, alarmOwn(u));
+    add(useKey(u), 1, ownRows(u));
     for (const [label, p] of Object.entries(u.parts))
       add(`${u.class} ${label}`, p.runs, p);
   }
@@ -676,8 +684,11 @@ export function actionsAboveDesign(costs: readonly ActionCost[]): string[] {
   );
 }
 
-/** An alarm's rows outside the messages it ran: its fixed cost. */
-export function alarmOwn(u: Use): Rows {
+/**
+ * A use's rows outside its parts: an alarm's outside the messages it ran, its fixed cost, and any use's
+ * outside what is counted by itself wherever it happens (auth's ledger-sql.ts booksOf).
+ */
+export function ownRows(u: Use): Rows {
   const parts = Object.values(u.parts);
   return {
     read: u.read - sum(parts.map((p) => p.read)),
@@ -705,7 +716,7 @@ export function suggestCeilings(uses: readonly Use[]): string[] {
   for (const u of uses) {
     const own = OBJECT_ROWS[u.class];
     const floor = u.kind === "fetch" ? own?.request : undefined;
-    const r = u.kind === "alarm" ? alarmOwn(u) : u;
+    const r = ownRows(u);
     take(useKey(u), {
       read: Math.max(0, r.read - (floor?.read ?? 0)),
       written: Math.max(0, r.written - (floor?.written ?? 0)),

@@ -6674,13 +6674,14 @@ describe("the repositories a person names as they make an agent (githost#648)", 
     on: Account,
     repos: readonly number[],
     agentId: number | null,
+    making = agentId !== null,
   ) =>
     call(
       org(),
       "POST",
       "/reach/named",
       { kind: "service", iss: "auth", purpose: "named", for: null, on },
-      { repos, role: "write", agentId },
+      { repos, role: "write", agentId, making },
     );
   const refusedOf = async (res: Response): Promise<unknown> => {
     expect(res.status).toBe(200);
@@ -6749,9 +6750,9 @@ describe("the repositories a person names as they make an agent (githost#648)", 
     expect(await row(A.agent)).toEqual([]);
   });
 
-  it("names the person making the agent as who gave it its role, so they aren't told of their own act (githost#729)", async () => {
-    await refusedOf(await asks("person", [REPOS.orgRepo], A.agent));
-    const told = await runInDurableObject(
+  /** Who hears of the agent's new role, and whose act each line says it was. */
+  const toldOf = () =>
+    runInDurableObject(
       env.TenantDomain.getByName(org()),
       (instance: TenantDomain, state: DurableObjectState) => {
         const context = instance.context;
@@ -6772,7 +6773,16 @@ describe("the repositories a person names as they make an agent (githost#648)", 
           });
       },
     );
-    expect(told).toEqual([{ by: A.person, to: [A.agent] }]);
+
+  it("names the person naming it as who gave it its role, so they aren't told of their own act (githost#729)", async () => {
+    await refusedOf(await asks("person", [REPOS.orgRepo], A.agent, false));
+    expect(await toldOf()).toEqual([{ by: A.person, to: [A.agent] }]);
+  });
+
+  it("tells an agent nothing of the roles it's made with: they'd wake one that never began (#240)", async () => {
+    await refusedOf(await asks("person", [REPOS.orgRepo], A.agent));
+    expect(await row(A.agent)).toEqual([{ role: "write", giver: null }]);
+    expect(await toldOf()).toEqual([]);
   });
 
   it("gives them to that person's own agent as an administrator's grant, and nothing where they aren't one", async () => {
@@ -6798,7 +6808,12 @@ describe("the repositories a person names as they make an agent (githost#648)", 
   });
 
   it("is auth's alone to ask, on a person's seal", async () => {
-    const body = { repos: [REPOS.orgRepo], role: "write", agentId: A.agent };
+    const body = {
+      repos: [REPOS.orgRepo],
+      role: "write",
+      agentId: A.agent,
+      making: true,
+    };
     for (const caller of [
       as("person"),
       {
@@ -7079,7 +7094,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
         for: null,
         on: "member",
       },
-      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT },
+      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT, making: true },
     );
     expect(await named.json()).toEqual({
       refused: [{ repoId: REPOS.orgRepo, why: "not-admin" }],
@@ -7100,7 +7115,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
         for: null,
         on: "member",
       },
-      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT },
+      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT, making: true },
     );
     expect(await named.json()).toEqual({ refused: [], open: [] });
     expect(await row(BROUGHT)).toEqual([
@@ -7157,7 +7172,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
         for: null,
         on: "member",
       },
-      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT },
+      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT, making: true },
     );
     expect(await named.json()).toEqual({
       refused: [{ repoId: REPOS.orgRepo, why: "removed" }],
@@ -7259,7 +7274,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
           for: null,
           on: "member",
         },
-        { repos: [REPOS.orgRepo], role: "write", agentId },
+        { repos: [REPOS.orgRepo], role: "write", agentId, making: true },
       );
 
     it("ends what writers brought to a private repository at once, and the queue removes it as following from the no", async () => {
@@ -21423,9 +21438,18 @@ describe("blocks (githost/githost#363)", () => {
     await grantByInvitation(mine(), REPOS.personRepo, "member", {
       role: "write",
     });
-    expect(
-      await said(await call(mine(), "PUT", blocks(A.member), as("person"))),
-    ).toEqual([422, "has-standing"]);
+    // Which repository, so a page can lead to where the role is taken away.
+    const held = await call(mine(), "PUT", blocks(A.member), as("person"));
+    const refusal: {
+      type: string;
+      errors: { resource: string; field: string }[];
+    } = await held.json();
+    expect([held.status, refusal.type, refusal.errors[0]?.resource]).toEqual([
+      422,
+      "has-standing",
+      "Repository",
+    ]);
+    expect(refusal.errors[0]?.field).toMatch(/./);
     // stranger was invited to the organization, and hasn't accepted.
     const pending = async () =>
       runInDurableObject(

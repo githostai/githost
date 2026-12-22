@@ -36,6 +36,7 @@ import {
   stubOf,
   tokenSeal,
 } from "./replay.ts";
+import { revoke, sealFor } from "./as-person.ts";
 
 const REPO = 31;
 const OID = "a".repeat(40);
@@ -391,6 +392,25 @@ describe("making codespaces", () => {
     ])
       expect([401, 403, 404]).toContain((await use(seal)).status);
     expect((await send("GET", "/codespaces/use", undefined)).status).toBe(422);
+  });
+
+  it("keeps the token it was made with, and makes none on one that has ended", async () => {
+    await world();
+    const seal = await sealFor(await rawToken("person", "personal", "person"));
+    const maker = () =>
+      sql((s) =>
+        s
+          .exec<{ madeWith: string; madeWithId: string | null }>(
+            "SELECT madeWith, madeWithId FROM Codespace",
+          )
+          .toArray(),
+      );
+    expect((await send("POST", "/codespaces", PLAIN, seal)).status).toBe(201);
+    const token = { madeWith: "token", madeWithId: "t-personal" };
+    expect(await maker()).toEqual([token]);
+    await revoke("t-personal");
+    expect((await send("POST", "/codespaces", PLAIN, seal)).status).toBe(401);
+    expect(await maker()).toEqual([token]);
   });
 
   it("makes none past the month's machine time, or past how many a person keeps", async () => {
