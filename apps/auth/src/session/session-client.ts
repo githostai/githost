@@ -713,6 +713,41 @@ async function getChanges(
   return response.json<Session.Changes>();
 }
 
+/** `PUT /transcripts/:session/pictures/:sha256`: a picture its agent looked at, its bytes the body (its runner). */
+async function putPicture(
+  access: Client.AccountStreamAccess,
+  ref: Account.Ref,
+  session: string,
+  sha256: string,
+  bytes: Uint8Array,
+): Promise<Session.PictureTaken> {
+  const response = await Client.callAccountBytes(
+    access,
+    ref,
+    "PUT",
+    "/transcripts/" + segment(session) + "/pictures/" + segment(sha256),
+    bytes,
+  );
+  return response.json<Session.PictureTaken>();
+}
+
+/**
+ * `GET /transcripts/:session/pictures/:sha256`: the picture's bytes as a stream, with its type and length
+ * in the headers, for whoever may read the transcript.
+ */
+async function getPicture(
+  access: Client.AccountStreamAccess,
+  ref: Account.Ref,
+  session: string,
+  sha256: string,
+): Promise<WorkersResponse> {
+  return await Client.callAccountStream(
+    access,
+    ref,
+    "/transcripts/" + segment(session) + "/pictures/" + segment(sha256),
+  );
+}
+
 /**
  * `POST /transcripts/:session` with the part as text (the plugin's, whole JSON lines): the agent
  * itself, for its own session on a machine. `start` counts bytes, as the text's UTF-8 does.
@@ -890,6 +925,8 @@ export {
   machine,
   wakeMachine,
   getWholeTranscript,
+  getPicture,
+  putPicture,
   getSessionById,
   startSession,
   startByProgram,

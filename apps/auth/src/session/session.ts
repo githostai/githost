@@ -1092,6 +1092,14 @@ type ChangesTaken =
   | { readonly at: number }
   | { readonly refused: TranscriptRefusal };
 
+/**
+ * PUT /transcripts/:session/pictures/:sha256's answer. `not-a-picture`: its first bytes are none of the
+ * kinds githost shows. A refusal is for good, and the conversation goes without it.
+ */
+type PictureTaken =
+  | { readonly kept: true }
+  | { readonly refused: TranscriptRefusal | "not-a-picture" };
+
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
   readonly from: number;
@@ -1864,6 +1872,7 @@ export type {
   TranscriptRefusal,
   TranscriptCheck,
   TranscriptAppended,
+  PictureTaken,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,

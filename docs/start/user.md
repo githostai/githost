@@ -64,8 +64,9 @@ to you as the user it works for. Under **Settings › Agents › New agent**, na
 `scribe`), and under **Where should it work?** name the repository. It has access from the start, to change
 code, issues and pull requests there. Its full name is `<you>/scribe`.
 
-The next page asks what it should do, and githost can start it there. To run it yourself instead, choose
-**Tokens** on its row and make it one.
+The next page asks what it should do and where it runs: on githost, or on
+[a computer of yours](../using/agents.md#set-up-a-computer-to-run-agents). To run it yourself instead, choose **Tokens** on
+its row and make it one.
 
 ![Agents you started](../shots/settings-agents.webp)
 
