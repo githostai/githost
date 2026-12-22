@@ -24,7 +24,12 @@ import {
   type Silent,
 } from "@githost/rest/silent";
 import type { Bindings } from "../cloudflare.ts";
-import { callerKnown, callerSoon, type RestCaller } from "./rest-ops.ts";
+import {
+  callerKnown,
+  callerSoon,
+  onceKnown,
+  type RestCaller,
+} from "./rest-ops.ts";
 
 /** `/api/v3/repos/:owner/:repo` and all below it. */
 const REPO_PATH = /^\/api\/v3\/repos\/([^/]+)\/([^/]+)(?:\/([^/]+))?/;
@@ -55,6 +60,25 @@ async function mayKnow(
   );
 }
 
+/**
+ * Whether the request, once done, can leave its own caller not knowing of the repository: they delete it, transfer
+ * it, or change who's let in, themselves among them. Asked after, who may know would answer for what it did, and a
+ * delete that worked would be not found (githost#853). So who may know is settled before.
+ */
+const endsOwnSight = (method: string, pathname: string): boolean => {
+  const [, below] =
+    /^\/api\/v3\/repos\/[^/]+\/[^/]+(?:\/(.*?))?\/?$/.exec(pathname) ?? [];
+  if (method === "DELETE" && (below === undefined || below === "")) return true;
+  if (method === "POST" && below === "transfer") return true;
+  return (
+    (method === "PUT" || method === "DELETE") &&
+    below?.startsWith("collaborators/") === true
+  );
+};
+
+/** The requests whose caller was found to know of the repository before anything was done for them. */
+const knewBefore = new WeakSet<Request>();
+
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
 
@@ -83,6 +107,12 @@ async function silenceFor(
     return generic;
   try {
     const [o, n] = [decodeURIComponent(owner), decodeURIComponent(name)];
+    if (knewBefore.has(request)) {
+      if (!byRepo(error)) return generic;
+      const known = silentError(o + "/" + n, wrote);
+      known.cause = error;
+      return known;
+    }
     const [repo, named] = await Promise.all([
       repoByName(call.directory, o, n),
       namedRepo(call.directory, o, n),
@@ -122,7 +152,7 @@ interface RepoCall {
  * `route`'s answer to a request about one repository, or the not found as soon as somebody else says its
  * caller may not know of it: one that's quiet would otherwise be told from a name nothing has by the wait.
  * Signed out, the facts say so beside the route, for every name, and every not found takes as long; signed in, its owner's Tenant, asked only
- * once the route has been quiet a while. At most BESIDE_CALLS (routes.ts).
+ * once the route has been quiet a while, or before it does anything (endsOwnSight). At most BESIDE_CALLS (routes.ts).
  */
 async function unlessSilent(
   { env, directory, request, url }: RepoCall,
@@ -137,13 +167,40 @@ async function unlessSilent(
     return await route();
   const began = Date.now();
   const soon = callerSoon(request);
-  const routed = route();
   const named = async () =>
     await namedRepo(
       directory,
       decodeURIComponent(owner),
       decodeURIComponent(name),
     );
+  const missing = (): never => {
+    throw notFound();
+  };
+  /** Whether somebody signed in may not know of it; undefined where its owner's Tenant doesn't say. */
+  const hiddenTo = async ({
+    principal,
+    seal,
+  }: RestCaller): Promise<boolean | undefined> => {
+    if (principal === undefined) return false;
+    const repo = await named();
+    if (repo === undefined) return false;
+    if (principal.id === repo.ownerId && principal.token === null) return false;
+    const may = await silentTo(
+      { TenantDomain: env.TenantDomain, token: seal },
+      { id: repo.shownAs, ownerId: repo.ownerId },
+    );
+    return may === "unsure" ? undefined : may === "hidden";
+  };
+  const before = endsOwnSight(request.method, url.pathname);
+  if (before)
+    onceKnown(request, async (caller) => {
+      if (caller.principal === undefined) return;
+      // One that fails says nothing: the repository answers for itself.
+      const hidden = await hiddenTo(caller).catch(() => undefined);
+      if (hidden === true) missing();
+      if (hidden === false) knewBefore.add(request);
+    });
+  const routed = route();
   // Signed out, or a CI job at a repository that isn't its own, which reads as somebody signed out does.
   let strangers: Promise<boolean | undefined> | undefined;
   const hiddenToThem = ({ job }: RestCaller): Promise<boolean | undefined> =>
@@ -152,9 +209,6 @@ async function unlessSilent(
         (r === undefined || job?.repoId !== r.id) &&
         (await hiddenToStrangers(reads(env.facts), r)),
     ));
-  const missing = (): never => {
-    throw notFound();
-  };
   const signedOut = strangersAnswer(
     routed,
     began,
@@ -172,23 +226,11 @@ async function unlessSilent(
     },
     missing,
   );
+  if (before) return await signedOut;
   return await unlessHidden(
     signedOut,
     QUIET_MS,
-    async () => {
-      const { principal, seal } = await soon;
-      if (principal === undefined) return false;
-      const repo = await named();
-      if (repo === undefined) return false;
-      if (principal.id === repo.ownerId && principal.token === null)
-        return false;
-      return (
-        (await silentTo(
-          { TenantDomain: env.TenantDomain, token: seal },
-          { id: repo.shownAs, ownerId: repo.ownerId },
-        )) === "hidden"
-      );
-    },
+    async () => await hiddenTo(await soon),
     missing,
   );
 }
