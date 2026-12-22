@@ -112,6 +112,17 @@ function recordEvent(
       event.mentions.filter(isAgentId),
       seq,
     );
+  // An agent given an issue or a pull request hasn't read that yet either (githost#756), unless it
+  // took it itself. A numbered one alone: an issue file's assignees come with a push.
+  if (event.type === "issues.assigned" || event.type === "pulls.assigned") {
+    const { assignee } = event.payload;
+    if (
+      typeof assignee === "number" &&
+      isAgentId(assignee) &&
+      assignee !== event.actor?.accountId
+    )
+      IssuesSql.upsertAssigned(context.sql, event.subject.id, assignee, seq);
+  }
   if (repo === undefined) return seq;
   // The Tenant's copy and each recipient's notification: the fan-out reads them from the log.
   ReplicationOps.recorded(context);

@@ -55,6 +55,49 @@ root or in `docs/`, which starts every new issue's description.
 A link can also fill the form, as on GitHub: `issues/new?template=bug.md`, or `title`, `body`,
 `labels` and `assignees` (comma-separated).
 
+#### Issue forms
+
+A `.yml` file in the same folder is a form: questions to answer in place of an empty description. It
+has a `name`, a `description` and a `body`, which is its list of fields, and can give a `title`,
+`labels`, `assignees` and a `type` as a Markdown template does:
+
+```yaml
+name: Broken light
+description: A buoy or a pier lamp that doesn't show
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: For a boat adrift, **call the harbor master** instead.
+  - type: input
+    id: where
+    attributes:
+      label: Which light?
+      placeholder: Pier 4
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: What does it do?
+      options: [Nothing, Flickers, Wrong color]
+  - type: textarea
+    attributes:
+      label: What did you see?
+```
+
+| `type`       | What it asks for                                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `input`      | A line of text. `min_length` under `validations` sets the fewest characters.                                                      |
+| `textarea`   | Markdown, with images. With `render: shell`, or another language, the answer is written as a block of code.                       |
+| `dropdown`   | One of its `options`, or several with `multiple: true`. `default` is the one chosen to begin with, counted from 0.                |
+| `checkboxes` | Boxes to tick, each with a `label`, and `required: true` for one that has to be.                                                  |
+| `upload`     | A box for Markdown and images. Other files can't be attached, so `accept` has no effect.                                          |
+| `markdown`   | Nothing: its `value` is shown in the form and left out of the issue.                                                              |
+
+The issue is opened with each question as a heading and its answer under it, as GitHub writes it, and
+can be edited like any other. `required: true` under a field's `validations` holds in every repository,
+private ones too. A link can answer a field by its `id`: `issues/new?template=light.yml&where=Pier+4`.
+
 From the API, GitHub's request works:
 
 ```sh

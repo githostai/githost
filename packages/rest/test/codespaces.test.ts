@@ -10,8 +10,10 @@ import {
   codespaceName,
   getOwnCodespace,
   listOwnCodespaces,
+  repoDevcontainers,
   stateOf,
 } from "../src/codespaces.ts";
+import { ownCreateOf } from "../src/own-codespaces.ts";
 import {
   ACME,
   AGENT,
@@ -208,4 +210,132 @@ void describe("one codespace", () => {
       ["standard-1", "standard-2", "standard-3", "standard-4"],
     );
   });
+});
+
+void describe("repoDevcontainers", () => {
+  /** mona's deps, the repository's code read as holding `files` at `main`; null: no commits. */
+  const holding = (files: Readonly<Record<string, string>> | null) => {
+    const asked: string[] = [];
+    const missing = {
+      ok: false,
+      status: 404,
+      value: { error: "unknown ref" },
+    };
+    const answer = (
+      action: string,
+      p: { ref?: string; commit?: string; paths?: string[] },
+    ): unknown => {
+      asked.push(action);
+      if (files === null || !["HEAD", "main"].includes(p.ref ?? p.commit ?? ""))
+        return missing;
+      if (action === "blobs")
+        return {
+          ok: true,
+          value: {
+            files: (p.paths ?? []).map((path) =>
+              path in files
+                ? { path, oid: "e".repeat(40), text: files[path] }
+                : { path, oid: null },
+            ),
+          },
+        };
+      const under = Object.keys(files).filter((f) =>
+        f.startsWith(".devcontainer/"),
+      );
+      return under.length === 0
+        ? missing
+        : {
+            ok: true,
+            value: { entries: under.map((path) => ({ path, type: "blob" })) },
+          };
+    };
+    const { deps } = world(mona);
+    return {
+      asked,
+      deps: {
+        ...deps,
+        code: () =>
+          Promise.resolve({
+            claim: "claims-code",
+            RepoService: {
+              fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+                const r = new Request(input, init);
+                const body: { params: Parameters<typeof answer>[1] } =
+                  await r.json();
+                return Response.json(
+                  answer(new URL(r.url).pathname.slice(6), body.params),
+                );
+              },
+            },
+          }),
+      },
+    };
+  };
+
+  void it("lists those a codespace there can be set up by, the first looked for first", async () => {
+    const { deps, asked } = holding({
+      ".devcontainer/web/devcontainer.json": '{"name": "Web"}',
+      ".devcontainer/api/devcontainer.json": "{ broken",
+      ".devcontainer/api/Dockerfile": "FROM x",
+      ".devcontainer/devcontainer.json": '// ours\n{"name": "Main",}',
+      "README.md": "hi",
+    });
+    assert.deepEqual(await repoDevcontainers(deps, "mona", "kiosk", "main"), {
+      total_count: 3,
+      devcontainers: [
+        {
+          path: ".devcontainer/devcontainer.json",
+          name: "Main",
+          display_name: "Main",
+        },
+        {
+          path: ".devcontainer/api/devcontainer.json",
+          display_name: ".devcontainer/api/devcontainer.json",
+        },
+        {
+          path: ".devcontainer/web/devcontainer.json",
+          name: "Web",
+          display_name: "Web",
+        },
+      ],
+    });
+    assert.equal(asked.length, BOUNDS.repoDevcontainers);
+  });
+
+  void it("lists none where there's none, nor in an empty repository, and is 404 for a ref that isn't there", async () => {
+    const none = { total_count: 0, devcontainers: [] };
+    const { deps } = holding({ "README.md": "hi" });
+    assert.deepEqual(
+      await repoDevcontainers(deps, "mona", "kiosk", null),
+      none,
+    );
+    assert.deepEqual(
+      await repoDevcontainers(holding(null).deps, "mona", "kiosk", null),
+      none,
+    );
+    await assert.rejects(
+      repoDevcontainers(deps, "mona", "kiosk", "nope"),
+      (e) => status(e) === 404,
+    );
+  });
+});
+
+void it("reads what gh leaves empty in a create as not said", () => {
+  assert.deepEqual(
+    ownCreateOf({
+      repository_id: 1,
+      ref: "",
+      location: "",
+      machine: "standard-1",
+      display_name: "",
+    }),
+    {
+      ref: null,
+      machine: "standard-1",
+      devcontainerPath: null,
+      displayName: null,
+      idleMinutes: null,
+      retentionMinutes: null,
+    },
+  );
 });

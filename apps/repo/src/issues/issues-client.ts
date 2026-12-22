@@ -255,6 +255,24 @@ async function lockIssue(
   else await callRepo(access, repoId, "DELETE", issuePath(number) + "/lock");
 }
 
+/** `GET /issues/:n/assigned/:id`: whether that agent has read its newest assignment to it; null where none was kept. */
+async function getAssigned(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+  agentId: number,
+): Promise<Issues.MentionHeard | null> {
+  const { assigned } = await (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      issuePath(number) + "/assigned/" + String(agentId),
+    )
+  ).json<{ readonly assigned: Issues.MentionHeard | null }>();
+  return assigned;
+}
+
 /** `PUT /issues/:n/subscription`: the caller subscribes (`manual`) or unsubscribes itself. */
 async function subscribeIssue(
   access: CollabAccess,
@@ -1260,6 +1278,7 @@ export {
   issueTexts as texts,
   openIssue as open,
   getIssue as get,
+  getAssigned,
   readIssuePage as page,
   editIssue as edit,
   promoteItem as promote,
