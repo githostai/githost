@@ -37,6 +37,7 @@ import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as PullsCommits from "./pulls-commits.ts";
 import * as PullsFiles from "./pulls-files.ts";
+import * as PullsLines from "./pulls-lines.ts";
 import * as PullsApplied from "./pulls-applied.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -805,6 +806,7 @@ function changeBase(
     now,
   );
   PullsSql.update(access.context.sql, { number: row.number, base });
+  PullsLines.want(access.context.sql, row.number);
   PullsFiles.want(access.context.sql, row.number);
   dismissApprovals(access, row, now);
   happened(access, acting, row.number, data, "pulls.base_changed", now);
@@ -1010,17 +1012,12 @@ interface HeadMove {
    * proposal's alone: a branch's push of any is refused.
    */
   readonly pastPaths: boolean;
-  /**
-   * Files whose comments go stale now. A push passes none: it can't read the engine in its
-   * transaction, so pulls/outdate reads the pushed paths after it (PullsActor).
-   */
-  readonly changedPaths: readonly string[];
   /** The base's protection keeps approvals across pushes (dismiss_stale_reviews off). */
   readonly keepApprovals: boolean;
 }
 
 /**
- * A new revision: the head moves, comments on changed files are outdated, stale approvals are
+ * A new revision: the head moves, its comments are looked at again soon, stale approvals are
  * dismissed (each kept as a version, actor null), and the decision starts over.
  */
 function moveHead(
@@ -1052,7 +1049,7 @@ function moveHead(
       revision,
       decision: "none",
     });
-    PullsSql.outdateComments(sql, move.number, move.changedPaths);
+    PullsLines.want(sql, move.number);
     PullsFiles.want(sql, move.number);
     if (!move.keepApprovals)
       for (const stale of PullsSql.selectStaleApprovals(
@@ -1591,9 +1588,8 @@ function writeComments(
 ): void {
   const { sql } = access.context;
   const head = PullsSql.selectRow(sql, number)?.headOid;
-  /** For each, whether it's on a whole file that may have left the pull request already. */
-  const unsure = comments.map((c, i) => {
-    let gone = false;
+  for (const [i, c] of comments.entries()) {
+    let under: PullsSql.ReviewCommentRow | null = null;
     let inReplyTo = c.inReplyTo ?? null;
     let at = c;
     if (inReplyTo !== null) {
@@ -1622,7 +1618,7 @@ function writeComments(
               : "RIGHT",
         diffHunk: parent.diffHunk,
       };
-      gone = parent.line === null;
+      under = parent;
     }
     const commentId = ids[i] ?? PullsSql.nextId(sql, "review-comment");
     const mentions = newlyTold(tell, c.mentions ?? []);
@@ -1644,6 +1640,7 @@ function writeComments(
       commitOid,
       diffHunk: at.diffHunk ?? "",
       inReplyTo,
+      under,
       at: now,
       reach: IssuesReach.storedReach(heard.reach),
     });
@@ -1664,11 +1661,13 @@ function writeComments(
       mentions,
       teamMentions,
     );
-    return at.line === null && (gone || commitOid !== head);
-  });
-  // Written as current: a draft submitted after a push, or a reply to one outdated, is looked at now,
-  // since no push may follow to do it.
-  if (unsure.includes(true)) PullsFiles.want(sql, number);
+  }
+  // Written against an earlier head, as a draft submitted after a push is: looked at now, since no push
+  // may follow to do it. A reply is where its thread is.
+  const roots = comments.filter((c) => c.inReplyTo === undefined);
+  if (commitOid === head) return;
+  if (roots.some((c) => c.line === null)) PullsFiles.want(sql, number);
+  if (roots.some((c) => c.line !== null)) PullsLines.want(sql, number);
 }
 
 /** The submitted review's bookkeeping: its row, the pull's review decision, the reviewer's request settled. */

@@ -1,8 +1,7 @@
 // A push to a pull's head branch, through the one door for ref writes (RefsOps.apply): the open
 // pulls it heads get a new revision in the push's transaction (approvals dismissed where the base's
-// rule says so), and one pulls/outdate message then reads the pushed paths and outdates the review
-// comments written before the push on them: one engine read for a fast-forward, two for a rewrite,
-// none for a created branch, and every earlier comment when the read keeps failing.
+// rule says so), and a pulls/lines message for each then asks the engine once where its line comments
+// are now: those on changed lines are outdated, and the rest follow their lines.
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as Acts from "../src/acts/acts.ts";
 import { actOf } from "./fixtures/acts.ts";
@@ -20,6 +19,7 @@ import * as Rules from "./fixtures/rules.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as PullsActor from "../src/pulls/pulls-actor.ts";
 import * as PullsFiles from "../src/pulls/pulls-files.ts";
+import * as PullsLines from "../src/pulls/pulls-lines.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
@@ -84,6 +84,7 @@ function comment(
   at: number,
   /** null: on the whole file. */
   line: number | null = 3,
+  more: Partial<PullsSql.ReviewCommentInsert> = {},
 ): number {
   const commentId = nextComment++;
   PullsSql.insertReviewComment(access.context.sql, {
@@ -102,8 +103,10 @@ function comment(
     commitOid: commit,
     diffHunk: "@@ -1,3 +1,3 @@",
     inReplyTo: null,
+    under: null,
     at,
     reach: null,
+    ...more,
   });
   return commentId;
 }
@@ -140,14 +143,57 @@ function move(
   });
 }
 
-/** The queued pulls/outdate messages' payloads, in order. */
-function outdates(access: Repo.ContextAccess): PullsActor.OutdateMessage[] {
+/** The queued pulls/lines messages, in order, taken off the queue. */
+function lines(access: Repo.ContextAccess): PullsLines.Message[] {
   return access.context.sql
     .exec<{ payload: string }>(
-      "SELECT payload FROM actor_queue WHERE type = 'pulls/outdate' ORDER BY messageId",
+      "DELETE FROM actor_queue WHERE type = 'pulls/lines' RETURNING payload",
     )
     .toArray()
-    .map((r) => JSON.parse(r.payload) as PullsActor.OutdateMessage);
+    .map((r) => JSON.parse(r.payload) as PullsLines.Message);
+}
+
+type LinesAsk = CodeActions["lines"]["params"];
+
+/** An engine answering `lines` from `at`, recording each question; `at` throws for one that fails. */
+function linesEngine(
+  at: (
+    c: LinesAsk["comments"][number],
+    head: string,
+  ) => CodeActions["lines"]["answer"][number],
+  asked: LinesAsk[] = [],
+): Engine.Port {
+  return {
+    ...noEngine,
+    code<T>(
+      _granted: Granted,
+      action: CodeAction,
+      params: Engine.Params,
+    ): Promise<Engine.Answer<T>> {
+      if (action !== "lines")
+        return Promise.reject(new Error("unexpected engine call: " + action));
+      const ask = params as unknown as LinesAsk;
+      asked.push(ask);
+      try {
+        const value = ask.comments.map((c) => at(c, ask.head));
+        // This fake answers lines only: the caller's T is its answer.
+        return Promise.resolve({ ok: true, value } as Engine.Answer<T>);
+      } catch {
+        return Promise.resolve({ ok: false, status: 503, message: "down" });
+      }
+    },
+  };
+}
+
+const down = linesEngine(() => {
+  throw new Error("down");
+});
+
+/** Where comment `id` is: its line, its first when it has a range, and the commit they're right for. */
+function placed(access: Repo.ContextAccess, id: number) {
+  const { sql, entity } = access.context;
+  const c = PullsSql.selectReviewComment(sql, entity.repoId, id);
+  return [c?.line, c?.startLine, c?.commitOid];
 }
 
 interface PathsCall {
@@ -208,32 +254,52 @@ async function receive(
 }
 
 describe("a push to a pull's head", () => {
-  it("moves the pull in the push's transaction, and outdates only earlier comments on pushed paths", async () => {
+  it("moves the pull in the push's transaction, then outdates only the comments on lines it changed, in one question", async () => {
     const out = await withCollab(async (access) => {
       const n = world(access);
-      const onA = comment(access, n, "a.txt", H1, T0 + 1);
-      const onB = comment(access, n, "b.txt", H1, T0 + 1);
+      const changed = comment(access, n, "a.txt", H1, T0 + 1, 3);
+      const below = comment(access, n, "a.txt", H1, T0 + 1, 9, {
+        startLine: 7,
+        startSide: "RIGHT",
+      });
+      const parent = PullsSql.selectReviewCommentRow(access.context.sql, below);
+      const reply = comment(access, n, "a.txt", H1, T0 + 2, 9, {
+        inReplyTo: below,
+        under: parent ?? null,
+      });
+      const other = comment(access, n, "b.txt", H1, T0 + 1, 4);
+      const onFile = comment(access, n, "a.txt", H1, T0 + 1, null);
       move(access, H1, H2, false, T0 + 10);
       const row = PullsSql.selectRow(access.context.sql, n);
-      const queued = outdates(access);
-      // Written against the new head before the outdate ran: it stays.
-      const late = comment(access, n, "a.txt", H2, T0 + 20);
-      const calls: PathsCall[] = [];
-      const [first] = queued;
-      if (first !== undefined)
-        await receive(
-          access,
-          first,
-          pathsEngine(new Map([[H1 + ".." + H2, ["a.txt"]]]), calls),
-        );
+      const queued = lines(access);
+      const asked: LinesAsk[] = [];
+      // Line 3 became three lines.
+      const engine = linesEngine(
+        (c) =>
+          c.path !== "a.txt"
+            ? { start: c.start, line: c.line }
+            : c.line === 3
+              ? null
+              : {
+                  start: c.start === null ? null : c.start + 2,
+                  line: c.line + 2,
+                },
+        asked,
+      );
+      for (const m of queued) await receive(access, m, engine);
       return {
         n,
         head: row?.headOid,
         revision: row?.revision,
         queued,
-        calls,
-        current: current(access, [onA, onB, late]),
-        expected: [onB, late],
+        asked: asked.map((a) => [a.base, a.head, a.comments.length]),
+        at: [changed, below, reply, other].map((id) => placed(access, id)),
+        original: PullsSql.selectReviewComment(
+          access.context.sql,
+          access.context.entity.repoId,
+          below,
+        )?.originalLine,
+        onFile: current(access, [onFile]).length,
         events: eventTypes(access),
       };
     });
@@ -241,71 +307,133 @@ describe("a push to a pull's head", () => {
     expect(out.revision).toBe(2);
     expect(out.events).toContain("pulls.synchronized");
     expect(out.queued).toEqual([
-      {
-        type: "pulls/outdate",
-        numbers: [out.n],
-        before: H1,
-        after: H2,
-        forced: false,
-        at: T0 + 10,
-        tries: 0,
-      },
+      { type: "pulls/lines", number: out.n, before: null, tries: 0 },
     ]);
-    expect(out.calls).toEqual([{ ours: H1, theirs: H2 }]);
-    expect(out.current).toEqual(out.expected);
+    expect(out.asked).toEqual([[A, H2, 4]]);
+    expect(out.at).toEqual([
+      [null, null, H1],
+      [11, 9, H2],
+      [11, 9, H2],
+      [4, null, H2],
+    ]);
+    expect(out.original).toBe(9);
+    expect(out.onFile).toBe(1);
   });
 
-  it("a rewrite reads both sides; a created branch outdates every earlier comment; a delete moves nothing", async () => {
+  it("asks from where each was written, so an outdated one comes back with its lines, and an old step writes nothing", async () => {
+    const out = await withCollab(async (access) => {
+      const { sql } = access.context;
+      const n = world(access);
+      const right = comment(access, n, "a.txt", H1, T0 + 1, 3);
+      const left = comment(access, n, "a.txt", H1, T0 + 1, 5, { side: "LEFT" });
+      // From the old side to the new: each end is asked for by itself.
+      const across = comment(access, n, "a.txt", H1, T0 + 1, 8, {
+        startLine: 6,
+        startSide: "LEFT",
+      });
+      const applied = comment(access, n, "a.txt", H1, T0 + 1, 12, {
+        body: "```suggestion\nfoo\nbar\n```",
+      });
+      PullsSql.setApplied(sql, [applied], H2);
+      const asked: LinesAsk[] = [];
+      move(access, H1, H2, false, T0 + 10);
+      // The head moves again while the engine is asked about this one: nothing is written.
+      const [first] = lines(access);
+      let moved = false;
+      if (first === undefined) throw new Error("no step");
+      await receive(
+        access,
+        first,
+        linesEngine(() => {
+          if (!moved) move(access, H2, H3, false, T0 + 20);
+          moved = true;
+          return null;
+        }, asked),
+      );
+      const raced = placed(access, right);
+      for (const m of lines(access))
+        await receive(
+          access,
+          m,
+          linesEngine(() => null, asked),
+        );
+      const gone = [right, left, across].map((id) => placed(access, id));
+      // The branch is put back.
+      move(access, H3, H1, true, T0 + 30);
+      for (const m of lines(access))
+        await receive(
+          access,
+          m,
+          linesEngine((c) => ({ start: c.start, line: c.line }), asked),
+        );
+      const back = [right, left, across].map((id) => placed(access, id));
+      // Deleted: the pull keeps its head and nothing is queued.
+      move(access, H1, ZERO_OID, false, T0 + 40);
+      return { raced, gone, back, asked, deleted: lines(access).length };
+    });
+    const at = { commit: H1, path: "a.txt", applied: null };
+    const every = [
+      {
+        ...at,
+        side: "RIGHT",
+        start: null,
+        line: 12,
+        applied: { oid: H2, text: "foo\nbar" },
+      },
+      { ...at, base: A, side: "RIGHT", start: null, line: 8 },
+      { ...at, base: A, side: "LEFT", start: null, line: 6 },
+      { ...at, base: A, side: "LEFT", start: null, line: 5 },
+      { ...at, side: "RIGHT", start: null, line: 3 },
+    ];
+    expect(out.asked).toEqual([
+      { base: A, head: H2, comments: every },
+      { base: A, head: H3, comments: every },
+      { base: A, head: H1, comments: every },
+    ]);
+    expect(out.raced).toEqual([3, null, H1]);
+    expect(out.gone).toEqual([
+      [null, null, H1],
+      [null, null, H1],
+      [null, null, H1],
+    ]);
+    expect(out.back).toEqual([
+      [3, null, H1],
+      [5, null, H1],
+      [8, 6, H1],
+    ]);
+    expect(out.deleted).toBe(0);
+  });
+
+  it("looks at a page of comments a step, newest first, one question each", async () => {
     const out = await withCollab(async (access) => {
       const n = world(access);
-      const onB = comment(access, n, "b.txt", H1, T0 + 1);
-      const onC = comment(access, n, "c.txt", H1, T0 + 1);
-      const onD = comment(access, n, "d.txt", H1, T0 + 1);
-      // A rewrite: H3 changes c.txt since its base with H1, and drops H1's change to b.txt.
-      move(access, H1, H3, true, T0 + 10);
-      const calls: PathsCall[] = [];
-      const changed = new Map([
-        [H1 + ".." + H3, ["c.txt"]],
-        [H3 + ".." + H1, ["b.txt"]],
-      ]);
-      for (const m of outdates(access))
-        await receive(access, m, pathsEngine(changed, calls));
-      const afterRewrite = current(access, [onB, onC, onD]);
-      access.context.sql.exec("DELETE FROM actor_queue");
-      // Deleted: the pull keeps its head and nothing is queued.
-      move(access, H3, ZERO_OID, false, T0 + 20);
-      const afterDelete = {
-        head: PullsSql.selectRow(access.context.sql, n)?.headOid,
-        queued: outdates(access).length,
-      };
-      // Created again at H2: there's no before to diff, so every earlier comment is outdated.
-      move(access, ZERO_OID, H2, false, T0 + 30);
-      const created = outdates(access);
-      const createdCalls: PathsCall[] = [];
-      for (const m of created)
-        await receive(access, m, pathsEngine(new Map(), createdCalls));
+      const ids = Array.from({ length: PullsLines.PAGE + 1 }, (_, i) =>
+        comment(access, n, `${String(i % 7)}.txt`, H1, T0 + 1),
+      );
+      move(access, H1, H2, false, T0 + 10);
+      const asked: LinesAsk[] = [];
+      const steps: PullsLines.Message[] = [];
+      for (let m = lines(access)[0]; m !== undefined; m = lines(access)[0]) {
+        steps.push(m);
+        await receive(
+          access,
+          m,
+          linesEngine((c) => ({ start: null, line: c.line + 1 }), asked),
+        );
+      }
       return {
-        calls,
-        afterRewrite,
-        expectedRewrite: [onD],
-        afterDelete,
-        createdHead: PullsSql.selectRow(access.context.sql, n)?.headOid,
-        createdCalls,
-        afterCreate: current(access, [onD]),
+        before: steps.map((m) => m.before),
+        second: ids[1],
+        asked: asked.map((a) => a.comments.length),
+        moved: ids.filter((id) => placed(access, id)[0] === 4).length,
       };
     });
-    expect(out.calls).toEqual([
-      { ours: H1, theirs: H3 },
-      { ours: H3, theirs: H1 },
-    ]);
-    expect(out.afterRewrite).toEqual(out.expectedRewrite);
-    expect(out.afterDelete).toEqual({ head: H3, queued: 0 });
-    expect(out.createdHead).toBe(H2);
-    expect(out.createdCalls).toEqual([]);
-    expect(out.afterCreate).toEqual([]);
+    expect(out.before).toEqual([null, out.second]);
+    expect(out.asked).toEqual([PullsLines.PAGE, 1]);
+    expect(out.moved).toBe(PullsLines.PAGE + 1);
   });
 
-  it("dismisses approvals where the base's rule dismisses stale ones, and a failing read retries then outdates all", async () => {
+  it("dismisses approvals where the base's rule dismisses stale ones, and a failing read retries then outdates what it couldn't place", async () => {
     const out = await withCollab(async (access) => {
       const { sql } = access.context;
       const n = world(access);
@@ -347,26 +475,21 @@ describe("a push to a pull's head", () => {
           "SELECT state FROM reviews WHERE review_id = 900",
         )
         .one().state;
-      // Each failed read queues the next try 30 s on; the last outdates every earlier comment.
-      const calls: PathsCall[] = [];
+      // Each failed read queues the next try 30 s on; the last outdates what isn't known to be right.
       const tries: number[] = [];
-      for (let i = 0; i < PullsActor.OUTDATE_TRIES; i++) {
-        const [m] = outdates(access);
-        if (m === undefined) break;
-        tries.push(m.tries);
-        sql.exec("DELETE FROM actor_queue WHERE type = 'pulls/outdate'");
-        await receive(access, m, pathsEngine(new Map(), calls, true));
-      }
+      for (let i = 0; i <= PullsLines.TRIES; i++)
+        for (const m of lines(access)) {
+          tries.push(m.tries);
+          await receive(access, m, down);
+        }
       return {
         state,
         tries,
-        left: outdates(access).length,
         current: current(access, [onA]),
       };
     });
     expect(out.state).toBe("DISMISSED");
     expect(out.tries).toEqual([0, 1, 2, 3, 4]);
-    expect(out.left).toBe(0);
     expect(out.current).toEqual([]);
   });
 
@@ -640,13 +763,23 @@ describe("a comment on a whole file, when the pull's head or base moves", () => 
       };
       const before = [read(onFile), read(onLine)];
       move(access, H1, H2, false, T0 + 10);
-      for (const m of [...outdates(access), ...files(access)])
-        await receive(access, m, engine);
+      for (const m of files(access)) await receive(access, m, engine);
+      for (const m of lines(access))
+        await receive(
+          access,
+          m,
+          linesEngine(() => null),
+        );
       const changed = [read(onFile), read(onLine)];
       sql.exec("DELETE FROM actor_queue");
       move(access, H2, H3, false, T0 + 20);
-      for (const m of [...outdates(access), ...files(access)])
-        await receive(access, m, engine);
+      for (const m of files(access)) await receive(access, m, engine);
+      for (const m of lines(access))
+        await receive(
+          access,
+          m,
+          linesEngine(() => null),
+        );
       const gone = read(onFile);
       // Nothing current is left on a file, so the next push asks nothing about files.
       move(access, H3, H1, true, T0 + 30);
@@ -691,18 +824,17 @@ describe("a comment on a whole file, when the pull's head or base moves", () => 
         entity.repoId,
         id,
       )?.outdated;
-      // A reply there is written as current too, and looked at.
-      PullsOps.commentOnLine(
+      // A reply is where its thread is: outdated from the start.
+      const reply = PullsOps.commentOnLine(
         access,
         person,
         n,
         { path: "", line: 1, body: "Moved.", inReplyTo: id },
         T0 + 30,
       );
-      return { pushed, asked: asked.length, outdated, reply: files(access) };
+      return { pushed, asked: asked.length, outdated, reply: reply.outdated };
     });
-    expect(out).toMatchObject({ pushed: 0, asked: 1, outdated: true });
-    expect(out.reply).toHaveLength(1);
+    expect(out).toEqual({ pushed: 0, asked: 1, outdated: true, reply: true });
   });
 
   it("is looked at when the base changes; a step the head has moved past writes nothing, and a failing read gives up without outdating", async () => {

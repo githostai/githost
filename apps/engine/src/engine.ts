@@ -469,6 +469,7 @@ export type CodeAction =
   | "overlap-paths"
   | "base-moved"
   | "hunks"
+  | "lines"
   | "suggest"
   | "dirs"
   | "tree-delta"
@@ -1300,6 +1301,30 @@ export interface CodeActions {
       comments: { path: string; line: number; side?: "LEFT" | "RIGHT" }[];
     };
     answer: ({ diffHunk: string; position: number } | null)[];
+  };
+  /**
+   * Where the lines each comment was written on are in the diff merge-base(base, head)..head, at most 300:
+   * `commit`, `start` and `line` say where it was written, and a LEFT line is on the text at
+   * merge-base(comment.base ?? base, commit). null when a line in the range changed or one was added
+   * inside it, the path or the commit is gone, or the diff doesn't show the line. null too for a
+   * suggestion that's in already (`applied`): its commit is in base..head, or the head reads as `text`,
+   * which holds the range and more.
+   */
+  lines: {
+    params: {
+      base: string;
+      head: string;
+      comments: {
+        commit: string;
+        base?: string;
+        path: string;
+        side: "LEFT" | "RIGHT";
+        start: number | null;
+        line: number;
+        applied?: { oid: string; text: string } | null;
+      }[];
+    };
+    answer: ({ start: number | null; line: number } | null)[];
   };
   /**
    * The entries of each directory in `dirs` ("" is the root) at `commit`, as git's tree rows

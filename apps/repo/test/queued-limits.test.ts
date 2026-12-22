@@ -15,6 +15,7 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as ProjectItemsOps from "../src/project-items/project-items-ops.ts";
 import * as PullsActor from "../src/pulls/pulls-actor.ts";
+import * as PullsLines from "../src/pulls/pulls-lines.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as ReleasesActor from "../src/releases/releases-actor.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -296,6 +297,77 @@ it("pulls/commits: a full page of a pull's commits, its merge not in the log, or
       );
     });
     holds("pulls/commits", cost, PullsActor.policies["pulls/commits"], n);
+  }
+});
+
+it("pulls/lines: a full page of comments, all moved, all outdated or none found, one of a long thread, on the old side and applied", async () => {
+  const page = PullsLines.PAGE;
+  for (const [n, how] of [
+    [1, "moved"],
+    [page, "moved"],
+    [page, "outdated"],
+    [page, "down"],
+  ] as const) {
+    const cost = await withCollab(async (access) => {
+      const { sql } = access.context;
+      const [number] = openIssues(access, 1);
+      if (number === undefined) throw new Error("no issue");
+      sql.exec(
+        "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, act) VALUES (?, 'w', ?, 1001, 'main', ?, 1)",
+        number,
+        "c".repeat(40),
+        "b".repeat(40),
+      );
+      sql.exec(
+        numbers(1, 20) +
+          "INSERT INTO pull_revisions (number, revision, head_oid, base_oid, act, at) SELECT ?1, i, ?2, ?3, 1, 1 FROM n",
+        number,
+        A,
+        "b".repeat(40),
+      );
+      // Comment 1 is the thread's first; the rest answer it.
+      sql.exec(
+        numbers(1, n) +
+          "INSERT INTO review_comments (comment_id, number, author_id, author_relation, body, path, side, commit_oid, " +
+          "original_commit_oid, line, original_line, created_at, root_id, in_reply_to, applied_oid) " +
+          "SELECT i, ?1, 1, 'owner', 'x', 'a', 'LEFT', ?2, ?2, 3, 3, 1, 1, iif(i = 1, NULL, 1), ?2 FROM n",
+        number,
+        A,
+      );
+      return await costOf(access, (context) =>
+        PullsActor.receive(
+          {
+            context: {
+              ...context,
+              ports: {
+                ...context.ports,
+                engine: {
+                  ...noEngine,
+                  code: () =>
+                    Promise.resolve(
+                      how === "down"
+                        ? { ok: false, status: 503, message: "down" }
+                        : {
+                            ok: true,
+                            value: Array.from({ length: n }, () =>
+                              how === "moved" ? { start: null, line: 4 } : null,
+                            ),
+                          },
+                    ) as never,
+                },
+              },
+            },
+          },
+          {
+            type: "pulls/lines",
+            number,
+            before: null,
+            tries: PullsLines.TRIES - 1,
+          },
+        ),
+      );
+    });
+    holds("pulls/lines", cost, PullsActor.policies["pulls/lines"], n);
   }
 });
 
