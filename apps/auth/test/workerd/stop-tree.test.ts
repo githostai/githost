@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as StopOps from "../../src/stop/stop-ops.ts";
@@ -1018,6 +1019,50 @@ describe("stopping an agent with everyone under it", () => {
       });
     },
   );
+
+  it("taken over while it sleeps, and started with another place named or chosen, says to stop its session first; a message still brings it back (#835)", async () => {
+    const { id, session, move, wake, open, take } = await heldByAnother();
+    await move(2, "asleep");
+    await take();
+    await within(ACCOUNTS.org, (c) => {
+      RunnerSql.insert(c.sql, {
+        accountId: ACCOUNTS.org,
+        id: "r3",
+        name: "desk",
+        kind: "local",
+        capacity: 4,
+        hash: "hash-r3",
+        agentId: null,
+        createdBy: ACCOUNTS.stranger,
+      });
+      RunnerSql.touch(c.sql, { accountId: ACCOUNTS.org, id: "r3" }, Date.now());
+    });
+    const start = (runner: string | null) =>
+      as("stranger", id, "POST", "/session", {
+        runner,
+        goal: null,
+        message: null,
+        fresh: false,
+        resume: true,
+      });
+    const named = await start("r3");
+    expect(named.status, JSON.stringify(named.body)).toBe(409);
+    expect(JSON.stringify(named.body)).toContain("stop its session first");
+    await within(ACCOUNTS.org, (c) => {
+      PlaceSql.set(
+        c.sql,
+        id,
+        { place: "computer", runner: "r3" },
+        { id: ACCOUNTS.stranger, at: Date.now() },
+      );
+    });
+    const chosen = await start(null);
+    expect(chosen.status, JSON.stringify(chosen.body)).toBe(409);
+    expect(JSON.stringify(chosen.body)).toContain("stop its session first");
+    expect(await open()).toMatchObject({ id: session, state: "asleep" });
+    await wake(ACCOUNTS.stranger, true);
+    expect(await open()).toMatchObject({ renews: session, runner: "r1" });
+  });
 
   it("taken over after a cancel, starts as whoever it answers to now, though whoever started it is still there (#835)", async () => {
     const { id, move, wake, open, take } = await heldByAnother();

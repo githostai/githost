@@ -2238,6 +2238,7 @@ async function startAs(
       goneAsleep(live) === undefined &&
       (live.place !== "codespace" || startsHere(live, body.runner))
     ) {
+      if (!startsHere(live, body.runner)) throw startsWhereItIs(agent.login);
       if (asksAnother(live, body)) throw goesOnAsItWas(agent.login);
       // Its place may have been chosen again since, as the Start form does before it starts it: never passed over
       // (1 call). While what's chosen still allows where it is, it goes on there, and waits for a computer that's off.
@@ -2305,6 +2306,10 @@ async function startAs(
       (was.first === undefined ? resumes?.runner : renewed?.runner) ?? null,
     asked: was.asked,
     leaves: inCodespace !== undefined,
+    // Begun afresh for whoever pressed Start: a place chosen for it isn't passed over either. A wake that begins it
+    // afresh has no choice of theirs to go by, and goes on where it is.
+    stays:
+      was.asleep === true && onBehalf === undefined && body.runner === null,
   });
   if (renewed !== undefined && runner !== renewed.runner) {
     // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
@@ -2316,6 +2321,7 @@ async function startAs(
           agent.login +
           " was started already, by a message to it, and hasn't come up yet. To run it somewhere else, cancel that start, then start it there",
       });
+    if (was.asleep === true) throw startsWhereItIs(agent.login);
     throw new HttpError({
       status: 422,
       type: "wrong-runner",
@@ -3967,7 +3973,7 @@ const startsHere = (live: Session.Val, runner: string | null): boolean =>
   (runner === Runner.CONTAINER_RUNNER && live.place === "githost") ||
   (runner === Runner.CODESPACES_RUNNER && live.place === "codespace");
 
-/** Whether a start asks for something a sleeping session's wake can't change: where it runs, or what it runs as. */
+/** Whether a start asks for something a sleeping session's wake can't change about what it runs as. */
 function asksAnother(live: Session.Val, body: Session.StartBody): boolean {
   const { role } = body;
   const sameRole =
@@ -3976,7 +3982,6 @@ function asksAnother(live: Session.Val, body: Session.StartBody): boolean {
       ? live.guide === null
       : live.guide?.role === role.role && live.guide.program === role.program);
   return (
-    !startsHere(live, body.runner) ||
     !sameRole ||
     typeof body.model === "string" ||
     typeof body.effort === "string" ||
@@ -3999,7 +4004,17 @@ const goesOnAsItWas = (login: string): HttpError =>
     type: "busy",
     message:
       login +
-      " is asleep, and a start goes on with its conversation as it was. To change its model, its role or where it runs, stop its session first, then start it",
+      " is asleep, and a start goes on with its conversation as it was. To change what it runs as, stop its session first, then start it",
+  });
+
+/** Asleep in one place, and started with another named, or chosen for it since. */
+const startsWhereItIs = (login: string): HttpError =>
+  new HttpError({
+    status: 409,
+    type: "busy",
+    message:
+      login +
+      " is asleep, and starts again where it is. To run it somewhere else, stop its session first, then start it there",
   });
 
 /**
@@ -4374,7 +4389,7 @@ async function pickRunner(
   );
   if (!picked.picked) {
     if (picked.why === "live")
-      throw ask.stays === true ? goesOnAsItWas(agent.login) : busy();
+      throw ask.stays === true ? startsWhereItIs(agent.login) : busy();
     throw PickRefused.refused(picked, agent.login, by.login, runner);
   }
   const { id, container, stoppedIn } = picked;
