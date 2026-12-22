@@ -2177,6 +2177,14 @@ async function startAs(
       (live.place !== "codespace" || startsHere(live, body.runner))
     ) {
       if (asksAnother(live, body)) throw goesOnAsItWas(agent.login);
+      // Its place may have been chosen again since, as the Start form does before it starts it: never passed over (1 call).
+      const goes = await pickRunner(access, agent, by, {
+        runner: null,
+        renews: false,
+        resumes: live.runner,
+        asked: was.asked,
+      });
+      if (goes.id !== live.runner) throw goesOnAsItWas(agent.login);
       return await goOn(access, live, by, body, was, now);
     }
     if (

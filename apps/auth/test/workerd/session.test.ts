@@ -5270,6 +5270,31 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     expect(await newest()).toMatchObject({ model: "claude-haiku-5-5" });
   });
 
+  it("isn't woken where it is once another place is chosen for it, as the Start form chooses it", async () => {
+    const id = await stoppedOn("turn-refused");
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("kept", { kept: true });
+        await state.storage.put("down", false);
+      },
+    );
+    await inAccount(ACCOUNTS.person, (c) => {
+      PlaceSql.set(
+        c.sql,
+        AGENT,
+        { place: "githost", runner: null },
+        { id: ACCOUNTS.person, at: Date.now() },
+      );
+    });
+    const queued = (await jobs()).length;
+    const again = await start(AGAIN);
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    expect(JSON.stringify(again.body)).toContain("stop its session first");
+    expect(await newest()).toMatchObject({ id, wokenBy: null });
+    expect((await jobs()).length).toBe(queued);
+  });
+
   it("in a codespace its person stopped since, leaves it for the computer the start names", async () => {
     const id = await stoppedOn("turn-refused");
     await runInDurableObject(stubOf("person"), (_i, state) => {
