@@ -25,10 +25,12 @@ function justDone(): boolean {
 /**
  * What was begun about one commit is now about another, since the page was opened again: said beside its button
  * (`data-keep-moved`), with a link to what came between (`data-keep-since`, an address that ends where the older goes).
+ * Where the page says it already, of comments begun earlier, its own link stands.
  */
 function sayMoved(form: HTMLFormElement | null, on: string): void {
   for (const line of form?.querySelectorAll<HTMLElement>("[data-keep-moved]") ??
     []) {
+    if (line.hidden === false) continue;
     for (const a of line.querySelectorAll<HTMLAnchorElement>(
       "a[data-keep-since]",
     ))

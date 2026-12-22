@@ -12,6 +12,7 @@ import {
   json,
   pageQueryOf,
   pageResponse,
+  sentIdOf,
   tellingLeftOut,
 } from "./rest-http.ts";
 import { READ_METER, depsOf, type RestCall } from "./rest-ops.ts";
@@ -37,6 +38,7 @@ async function postEvent(
     n,
     reviewId,
     body,
+    sentIdOf(call.request),
   );
   // Whom its summary and its drafts name, told together now.
   return tellingLeftOut(json(review), owner + "/" + name, said);

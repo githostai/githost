@@ -238,6 +238,10 @@ function startRechain(sql: SqlStorage): void {
     .toArray();
 }
 
+/** Whether this agent made any that answer to it still. */
+const hasChildren = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT childId FROM TreeChild LIMIT 1").toArray().length > 0;
+
 /**
  * A page of children told the chain of generation `gen`: the cursor at `after`, done when no child
  * is past it. A newer chain meanwhile (gen moved) keeps its own cursor.
@@ -646,6 +650,7 @@ export {
   pageMoves,
   selectMove,
   startRechain,
+  hasChildren,
   startCascade,
   startRetire,
 };

@@ -2477,9 +2477,21 @@ const projectMutations = {
     const repositoryId = given(i.repositoryId);
     if (repositoryId !== undefined) {
       const r = repositoryOf(repositoryId);
-      await failing(
-        ProjectsClient.linkRepo(ctx.projects.access, made.id, r.repoId, true),
-      );
+      try {
+        await failing(
+          ProjectsClient.linkRepo(ctx.projects.access, made.id, r.repoId, true),
+        );
+      } catch (error) {
+        // The Project is there: told only that this failed, the caller would make a second one.
+        const why = error instanceof GqlFail ? error : undefined;
+        console.error("createProjectV2: made, but not linked:", error);
+        throw new GqlFail(
+          why?.type ?? "INTERNAL",
+          `Made Project #${String(made.number)}, but it isn't linked to the repository` +
+            (why === undefined ? "." : `: ${why.message}`) +
+            " Link it with linkProjectV2ToRepository; creating it again makes a second one.",
+        );
+      }
     }
     return {
       clientMutationId: mutationId(i),

@@ -14,6 +14,8 @@ import {
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as LeftSql from "../../src/left/left-sql.ts";
+import * as MachineSql from "../../src/machine/machine-sql.ts";
+import * as Machine from "../../src/machine/machine.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as TreeSql from "../../src/tree/tree-sql.ts";
@@ -358,8 +360,10 @@ describe("revoking and restoring an agent", () => {
       accountId: id,
       creatorId: ACCOUNTS.person,
       chain: [ACCOUNTS.person],
-      // Still working, and whose: the stranger was shown it when they made the agent.
-      tokens: [{ name: "first", madeBy: ACCOUNTS.stranger, expiresAt: null }],
+      // The stranger was shown it when they made the agent, so it works no more.
+      endedTokens: [
+        { name: "first", madeBy: ACCOUNTS.stranger, lastUsedAt: null },
+      ],
     });
     const children = async (who: "person" | "stranger") =>
       runInDurableObject(stubOf(who), (_i, state) =>
@@ -555,7 +559,7 @@ describe("revoking and restoring an agent", () => {
         subject: {
           type: "AccountNotice",
           title:
-            "mona adopted octo-org/deployer: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read. octo-org/deployer was at work on a computer, so githost stopped octo-org/deployer there. octo-org/deployer's folder is still on that computer",
+            "mona adopted octo-org/deployer: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read. octo-org/deployer was at work on a computer, so githost stopped octo-org/deployer there. octo-org/deployer's folder is still on that computer. This token of octo-org/deployer's has ended: first",
           url: "/agents/octo-org/deployer",
         },
       }),
@@ -2136,7 +2140,7 @@ describe("an agent at work on somebody's computer, as another person takes it ov
     expect(await open(id)).toEqual(["stopping", ACCOUNTS.person]);
     expect(await noticed(id)).toEqual([
       expect.stringMatching(
-        /octo-org\/deployer was at work on theirs laptop, which mona can't start agents on, so githost stopped octo-org\/deployer there\. octo-org\/deployer's folder is still on that computer$/,
+        /octo-org\/deployer was at work on theirs laptop, which mona can't start agents on, so githost stopped octo-org\/deployer there\. octo-org\/deployer's folder is still on that computer\. This token of octo-org\/deployer's has ended: first$/,
       ),
     ]);
   });
@@ -2219,6 +2223,25 @@ describe("an agent at work on somebody's computer, as another person takes it ov
       );
     });
     await adopt(id, "person");
+    const stops = async (): Promise<readonly string[]> =>
+      await runInDurableObject(agentStub(id), (_i, s) =>
+        s.storage.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'session/stop'",
+          )
+          .toArray()
+          .map((r) => String(field(JSON.parse(r.payload), "session"))),
+      );
+    // Both hear, though the renewal never reached the computer: only its beginning would have ended the old one.
+    expect((await stops()).toSorted((a, b) => a.localeCompare(b))).toEqual([
+      "s-1",
+      "s-2",
+    ]);
+    await runInDurableObject(agentStub(id), (_i, s) => {
+      s.storage.sql
+        .exec("DELETE FROM actor_queue WHERE type = 'session/stop'")
+        .toArray();
+    });
     const moved = async (
       session: string,
       state: Inbound.SessionState,
@@ -2253,17 +2276,14 @@ describe("an agent at work on somebody's computer, as another person takes it ov
       "failed: its runner took it and never answered",
     );
     await moved("s-1", "running", Inbound.NOT_RENEWED);
-    const [state, stops] = await runInDurableObject(agentStub(id), (_i, s) => [
-      SessionSql.select(s.storage.sql, { accountId: id, id: "s-1" })?.state,
-      s.storage.sql
-        .exec<{ payload: string }>(
-          "SELECT payload FROM actor_queue WHERE type = 'session/stop'",
-        )
-        .toArray()
-        .map((r) => r.payload),
-    ]);
-    expect(state).toBe("stopping");
-    expect(stops).toContainEqual(expect.stringContaining('"s-1"'));
+    expect(
+      await runInDurableObject(
+        agentStub(id),
+        (_i, s) =>
+          SessionSql.select(s.storage.sql, { accountId: id, id: "s-1" })?.state,
+      ),
+    ).toBe("stopping");
+    expect(await stops()).toContain("s-1");
   });
 
   it("asleep there, is left asleep: its next start is the new person's", async () => {
@@ -2297,5 +2317,257 @@ describe("an agent at work on somebody's computer, as another person takes it ov
       expect(moved.status).toBeLessThan(300);
       expect((await open(id))[0]).toBe(state);
     }
+  });
+});
+
+describe("an agent's tokens, as another person takes it over", () => {
+  const world = async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    for (const account of ["org", "stranger"] as const)
+      expect((await construct(account)).status).toBe(201);
+    await setMembers("org", ["person", "stranger"], []);
+  };
+  const make = async (name: string): Promise<number> => {
+    const made = await call(stubOf("org"), "stranger", "POST", "/agents", {
+      name,
+      displayName: null,
+      budget: null,
+      given: null,
+    });
+    const id = field(made.body, "agent", "accountId");
+    if (typeof id !== "number") throw new Error("no agent");
+    return id;
+  };
+  /** Tokens beside its first, the stranger's: by whom, null for nobody named. */
+  const give = async (
+    id: number,
+    tokens: Readonly<Record<string, number | null>>,
+  ) => {
+    await runInDurableObject(agentStub(id), (_i, state) => {
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        for (const [name, madeBy] of Object.entries(tokens))
+          state.storage.sql
+            .exec(
+              "INSERT INTO Token (accountId, tokenId, kind, name, hash, full, permissions, repositories, refs, paths, expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy) " +
+                "SELECT accountId, ?1, kind, ?1, ?2, full, permissions, repositories, refs, paths, ?3, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, ?4 FROM Token WHERE name = 'first' RETURNING tokenId",
+              name,
+              crypto.randomUUID(),
+              name === "ends" ? Date.now() + 86_400_000 : null,
+              madeBy,
+            )
+            .toArray();
+      });
+    });
+  };
+  const live = async (id: number): Promise<string[]> =>
+    await runInDurableObject(agentStub(id), (_i, state) =>
+      state.storage.sql
+        .exec<{ name: string }>(
+          "SELECT name FROM Token WHERE kind = 'p' AND revokedAt IS NULL ORDER BY name",
+        )
+        .toArray()
+        .map((r) => r.name),
+    );
+  const adopt = async (id: number, as: "person" | "stranger") => {
+    const adopted = await call(agentStub(id), as, "PUT", "/creator", {
+      creatorId: ACCOUNTS[as],
+    });
+    expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
+    const ended = field(adopted.body, "endedTokens");
+    if (!Array.isArray(ended)) throw new Error("no ended tokens");
+    return ended
+      .map((t) => String(field(t, "name")))
+      .toSorted((a, b) => a.localeCompare(b));
+  };
+  /** `child` answers to `to`, itself headed by `person`: what its maker's own saga tells it. */
+  const rechain = async (
+    child: number,
+    from: number,
+    to: number,
+    chain: readonly number[],
+  ) => {
+    const moved = await agentStub(child).fetch("https://auth/tree/rechain", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " + (await serviceSeal("auth", "tree", { for: from })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ to, chain }),
+    });
+    expect(moved.status, await moved.text()).toBeLessThan(300);
+  };
+  const under = async (child: number, lead: number) => {
+    await runInDurableObject(agentStub(child), (_i, state) => {
+      state.storage.sql
+        .exec(
+          "UPDATE AgentTree SET creatorId = ?, chain = ? WHERE accountId = ? RETURNING accountId",
+          lead,
+          JSON.stringify([lead, ACCOUNTS.stranger]),
+          child,
+        )
+        .toArray();
+    });
+    await runInDurableObject(agentStub(lead), (_i, state) => {
+      state.storage.sql
+        .exec(
+          "INSERT INTO TreeChild (childId, addedAt) VALUES (?, 0) RETURNING childId",
+          child,
+        )
+        .toArray();
+    });
+  };
+
+  it("end, but those the new person made: one the agent made itself, and one nobody is named for, end too", async () => {
+    await world();
+    const id = await make("deployer");
+    await give(id, {
+      mine: ACCOUNTS.person,
+      rotated: id,
+      unnamed: null,
+      ends: ACCOUNTS.stranger,
+    });
+    // The same person again: none does.
+    expect(await adopt(id, "stranger")).toEqual([]);
+    expect(await live(id)).toHaveLength(5);
+    expect(await adopt(id, "person")).toEqual([
+      "ends",
+      "first",
+      "rotated",
+      "unnamed",
+    ]);
+    expect(await live(id)).toEqual(["mine"]);
+    // Asked again, nothing changes.
+    expect(await adopt(id, "person")).toEqual([]);
+  });
+
+  it("end for the agents below it too, on tokens their lead made, and whoever it answered to hears once", async () => {
+    await world();
+    const lead = await make("lead");
+    const helper = await make("helper");
+    await under(helper, lead);
+    await give(helper, { given: lead, mine: ACCOUNTS.person });
+    await adopt(lead, "person");
+    await settle(lead, 16);
+    expect(await live(helper)).toEqual(["mine"]);
+    const titles = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger))
+    )
+      .map((s) => s.body)
+      .filter((b) => field(b, "subject", "type") === "AccountNotice")
+      .map((b) => field(b, "subject", "title"));
+    expect(titles).toEqual([
+      expect.stringMatching(
+        /This token of octo-org\/lead's has ended: first\. Any token of the agents below octo-org\/lead that mona didn't make ends too$/,
+      ),
+    ]);
+  });
+
+  it("go on where the same person is at the top, as when the agent above it retires", async () => {
+    await world();
+    const lead = await make("lead");
+    const helper = await make("helper");
+    await under(helper, lead);
+    await give(helper, { given: lead });
+    await rechain(helper, lead, ACCOUNTS.stranger, [ACCOUNTS.stranger]);
+    expect(await live(helper)).toEqual(["first", "given"]);
+  });
+
+  it("ends its session in a Claude Code window of somebody else's, and lets it start again with no token", async () => {
+    await world();
+    const id = await make("deployer");
+    await runInDurableObject(agentStub(id), (_i, state) => {
+      const { sql } = state.storage;
+      const now = Date.now();
+      const ref = { accountId: id, id: "s-1" };
+      SessionSql.insert(
+        sql,
+        {
+          ...ref,
+          runner: Machine.runnerOf("m-1"),
+          runnerOwnerId: ACCOUNTS.org,
+          startedBy: ACCOUNTS.stranger,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          metered: false,
+          place: "computer",
+        },
+        now,
+      );
+      MachineSql.upsertSessionMachine(
+        sql,
+        id,
+        {
+          session: "s-1",
+          machineId: "m-1",
+          name: "their desk",
+          transcripts: "unasked",
+          askedId: ACCOUNTS.stranger,
+        },
+        false,
+      );
+      SessionSql.move(sql, ref, "running", now, {});
+      // Its window went quiet: it may still take what comes.
+      SessionSql.move(sql, ref, "asleep", now + 1, {});
+    });
+    await adopt(id, "person");
+    expect(await live(id)).toEqual([]);
+    const told = await runInDurableObject(agentStub(id), (_i, state) =>
+      state.storage.sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'session/asleep'",
+        )
+        .toArray()
+        .map((r): unknown => JSON.parse(r.payload)),
+    );
+    expect(told).toEqual([
+      expect.objectContaining({ session: "s-1", ended: true }),
+    ]);
+    await settle(id, 16);
+    expect(
+      await runInDurableObject(
+        agentStub(id),
+        (_i, state) =>
+          SessionSql.select(state.storage.sql, { accountId: id, id: "s-1" })
+            ?.state,
+      ),
+    ).toBe("ended");
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger)))
+        .map((s) => field(s.body, "subject", "title"))
+        .filter((title) => typeof title === "string"),
+    ).toContainEqual(
+      expect.stringContaining(
+        "octo-org/deployer's session in Claude Code on their desk has ended. The folder octo-org/deployer worked in is still on that computer. This token",
+      ),
+    );
+    // A start needs none: a session a runner has gets its own credential.
+    await runInDurableObject(stubOf("org"), (_i, state) => {
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        RunnerSql.insert(state.storage.sql, {
+          accountId: ACCOUNTS.org,
+          id: "desk",
+          name: "desk",
+          kind: "local",
+          capacity: 4,
+          hash: crypto.randomUUID(),
+          agentId: null,
+          createdBy: ACCOUNTS.person,
+          createdAt: Date.now(),
+          revokedAt: null,
+          revokedBy: null,
+        });
+      });
+    });
+    const started = await call(agentStub(id), "person", "POST", "/session", {
+      runner: "desk",
+      goal: null,
+      message: null,
+      fresh: false,
+      resume: false,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
   });
 });

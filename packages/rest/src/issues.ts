@@ -31,7 +31,14 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
 import type { Deps } from "./deps.ts";
 import { count, flag, invalid, oneOf, text, texts, type Body } from "./body.ts";
-import { namesOf, notFound, repoAndMentions, writeNames } from "./names.ts";
+import {
+  type Names,
+  namesAfter,
+  namesOf,
+  notFound,
+  repoAndMentions,
+  writeNames,
+} from "./names.ts";
 import {
   cursorOf,
   idKeyOf,
@@ -138,7 +145,19 @@ async function shaping(
   repo: DirectoryRepo,
   accountIds: readonly number[],
 ): Promise<Shaping> {
-  const names = await namesOf(deps, [], accountIds);
+  return shapingWith(deps, repo, await namesOf(deps, [], accountIds));
+}
+
+/** The same for a write that's already saved, which a failed read of names never fails (namesAfter). */
+async function shapingAfter(
+  deps: Deps,
+  repo: DirectoryRepo,
+  accountIds: readonly number[],
+): Promise<Shaping> {
+  return shapingWith(deps, repo, await namesAfter(deps, [], accountIds));
+}
+
+function shapingWith(deps: Deps, repo: DirectoryRepo, names: Names): Shaping {
   return {
     origin: deps.origin,
     repo: { id: repo.id, owner: repo.owner, name: repo.name },
@@ -236,7 +255,7 @@ export async function createIssue(
     sentId,
   });
   return {
-    ...issueShape(await shaping(deps, repo, issueIds(issue)), issue),
+    ...issueShape(await shapingAfter(deps, repo, issueIds(issue)), issue),
     ...sentBefore(issue),
   };
 }
@@ -292,7 +311,7 @@ export async function editIssue(
     milestone: milestoneOf(b),
     type: typeOf(b),
   });
-  return issueShape(await shaping(deps, repo, issueIds(issue)), issue);
+  return issueShape(await shapingAfter(deps, repo, issueIds(issue)), issue);
 }
 
 /**
@@ -318,7 +337,7 @@ export async function createComment(
   return {
     ...commentFor(
       deps,
-      await shaping(deps, repo, [
+      await shapingAfter(deps, repo, [
         ...commentIds(comment),
         ...viewerIds(deps, [comment]),
       ]),
@@ -439,7 +458,7 @@ export async function createMilestone(
     dueOn,
     state: oneOf(b, "state", STATES),
   });
-  return milestoneShape(await shaping(deps, repo, actorIds(m.creator)), m);
+  return milestoneShape(await shapingAfter(deps, repo, actorIds(m.creator)), m);
 }
 
 // ---- The rest of GitHub's issue surface ----
@@ -619,7 +638,7 @@ export async function editComment(
   });
   return commentFor(
     deps,
-    await shaping(deps, repo, [...commentIds(c), ...viewerIds(deps, [c])]),
+    await shapingAfter(deps, repo, [...commentIds(c), ...viewerIds(deps, [c])]),
     c,
   );
 }
@@ -818,7 +837,7 @@ export async function assignIssue(
     }),
     mode,
   );
-  return issueShape(await shaping(deps, repo, issueIds(issue)), issue);
+  return issueShape(await shapingAfter(deps, repo, issueIds(issue)), issue);
 }
 
 // ---- sub-issues ----
@@ -863,7 +882,7 @@ function subKeyIn(
 
 /** The issue a write answers (the parent, as GitHub's sub-issue writes answer it), shaped. */
 async function shapedIssue(deps: Deps, repo: DirectoryRepo, issue: Issues.Val) {
-  return issueShape(await shaping(deps, repo, issueIds(issue)), issue);
+  return issueShape(await shapingAfter(deps, repo, issueIds(issue)), issue);
 }
 
 /** One refusal for an issue elsewhere that isn't there, can't be read, or has another owner. */
@@ -1806,7 +1825,7 @@ export async function editMilestone(
     dueOn,
     state: oneOf(b, "state", STATES),
   });
-  return milestoneShape(await shaping(deps, repo, actorIds(m.creator)), m);
+  return milestoneShape(await shapingAfter(deps, repo, actorIds(m.creator)), m);
 }
 
 /** `DELETE /repos/:owner/:repo/milestones/:number`. 2 calls. */
