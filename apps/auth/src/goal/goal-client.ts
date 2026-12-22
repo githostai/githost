@@ -22,11 +22,11 @@ async function setGoal(
   access: Client.AccountAccess,
   ref: Account.Ref,
   body: Goal.SetBody | { readonly goal: Unchecked | null },
-): Promise<Goal.View> {
+): Promise<Goal.SetView> {
   const response = await Client.callAccount(access, ref, "PUT", "/goal", {
     json: body,
   });
-  return response.json<Goal.View>();
+  return response.json<Goal.SetView>();
 }
 
 /** `GET /goal/history`: who set, claimed and called its goals, newest first. */
