@@ -208,7 +208,7 @@ interface SearchTotal {
 const MAX_SEARCH_COUNT = 1000;
 
 interface SearchAnswer {
-  readonly repos: readonly RepoEntry[];
+  readonly repos: readonly OwnedEntry[];
   readonly cursor: string | null;
   /** The matches, when the narrowing asked to count and this was a first page. */
   readonly total?: SearchTotal | undefined;
