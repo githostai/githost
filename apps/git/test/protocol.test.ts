@@ -213,6 +213,42 @@ describe("fetch", () => {
     ]);
   });
 
+  it("says a history is whole after v2's acknowledgments, before the packfile", async () => {
+    const cut = "1".repeat(40);
+    const out = await all(
+      renderFetch(
+        new Framed(
+          answer(
+            [
+              {
+                stream: {
+                  acks: [cut],
+                  ready: true,
+                  shallowInfo: { shallow: [], unshallow: [cut] },
+                },
+              },
+              { pack: true },
+              "the raw pack",
+            ],
+            raw,
+          ),
+        ),
+        { v2: true, caps: ["ofs-delta"], done: false, max: 65515 },
+      ),
+    );
+    const lines = [
+      pkt("acknowledgments\n"),
+      pkt(`ACK ${cut}\n`),
+      pkt("ready\n"),
+      enc.encode("0001"),
+      pkt("shallow-info\n"),
+      pkt(`unshallow ${cut}\n`),
+      enc.encode("0001"),
+      pkt("packfile\n"),
+    ].map((l) => dec.decode(l));
+    expect(dec.decode(out).startsWith(lines.join(""))).toBe(true);
+  });
+
   it("writes the engine's lines verbatim, progress on band 2, the pack on the band it names", async () => {
     const out = await all(
       renderFetch(new Framed(answer(fetchEngine.response, raw)), {
