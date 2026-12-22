@@ -72,6 +72,46 @@ function searchNarrowOf(params: URLSearchParams): Directory.SearchNarrow {
   };
 }
 
+const AFFILIATIONS: readonly Directory.Affiliation[] = [
+  "owner",
+  "organization_member",
+  "collaborator",
+];
+
+/** A merged repository list's narrowing as query parameters (null leaves one out). */
+function reposParams(n: Directory.ReposNarrow): {
+  readonly privacy: string | null;
+  readonly affiliations: string | null;
+} {
+  return {
+    privacy: n.privacy ?? null,
+    affiliations: n.affiliations?.join(",") ?? null,
+  };
+}
+
+/** The same as one string of query parameters (empty for none). */
+function reposText(n: Directory.ReposNarrow): string {
+  const out = new URLSearchParams();
+  for (const [k, v] of Object.entries(reposParams(n)))
+    if (v !== null) out.set(k, v);
+  return out.toString();
+}
+
+/** The narrowing `params` hold; 400 contract for a value that isn't one. */
+function reposNarrowOf(params: URLSearchParams): Directory.ReposNarrow {
+  const privacy = params.get("privacy");
+  if (!(privacy === null || privacy === "public" || privacy === "private"))
+    return contract("privacy must be public or private");
+  const named = params.get("affiliations")?.split(",");
+  const affiliations = AFFILIATIONS.filter((a) => named?.includes(a) === true);
+  if (named !== undefined && affiliations.length !== new Set(named).size)
+    return contract("affiliations must be of " + AFFILIATIONS.join(", "));
+  return {
+    ...(privacy === null ? {} : { privacy }),
+    ...(named === undefined ? {} : { affiliations }),
+  };
+}
+
 function rangeOf(v: string | null): Directory.SearchRange | undefined {
   if (v === null) return undefined;
   const m = /^(\d{0,16})\.\.(\d{0,16})$/.exec(v);
@@ -141,6 +181,9 @@ const contract = (message: string): never => {
 };
 
 export {
+  reposParams,
+  reposText,
+  reposNarrowOf,
   isTopic,
   SEARCH_NARROW_KEYS,
   searchParams,

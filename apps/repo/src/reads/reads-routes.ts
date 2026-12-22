@@ -13,7 +13,7 @@ const READS_ROUTES: readonly Route[] = [
     accepts: [service(FRONTS, "reads")],
     subrequests: 4,
     summary:
-      "The reader's repositories, merged (?cursor=&limit=): tenant lookup, home, one sources child, and a refreshed signature written home after a miss.",
+      "The reader's repositories, merged (?sort=&direction=&privacy=&affiliations=&cursor=&limit=): tenant lookup, home, one sources child, and a refreshed signature written home after a miss.",
   },
   {
     aspect: "reads",
