@@ -148,7 +148,7 @@ async function makeAccount(
           ? "Nobody signs in as a stand-in. Make it a token: POST /api/v3/admin/users/" +
             made.login +
             "/authorizations"
-          : "A person makes their own tokens once signed in. Give them a one-time sign-in link, from a session you signed in to: POST /api/admin/signin/links " +
+          : "A person makes their own tokens once signed in. Give them a one-time sign-in link, signed in or on your full-access token: POST /api/admin/signin/links " +
             JSON.stringify({ login: made.login }),
       },
       201,

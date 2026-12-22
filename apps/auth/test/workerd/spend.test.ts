@@ -13,10 +13,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, inject, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
-import {
-  AccountDomain,
-  alarmSubrequests,
-} from "../../src/account/account-domain.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Transcript from "../../src/transcript/transcript.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import * as BudgetOps from "../../src/budget/budget-ops.ts";
@@ -30,7 +27,11 @@ import * as Ledger from "../../src/budget/ledger.ts";
 import * as LedgerSql from "../../src/budget/ledger-sql.ts";
 import type { Env } from "../../src/cloudflare.ts";
 import type { Caller } from "../../src/route-guard.ts";
-import { ACCOUNT_ROUTES, maxSubrequests } from "../../src/routes.ts";
+import {
+  ACCOUNT_ROUTES,
+  ALARM_BUDGETS,
+  maxSubrequests,
+} from "../../src/routes.ts";
 import * as AccountActor from "../../src/account/account-actor.ts";
 import { maxCost } from "@githost/lib/queue-ops";
 import type * as Session from "../../src/session/session.ts";
@@ -2026,14 +2027,16 @@ describe("a budget running low", () => {
 
 describe("an Account's alarm", () => {
   it("has enough calls for its costliest message, which would otherwise never run", () => {
-    expect(maxCost(AccountActor.policies, FOUND_RETRIES)).toBeLessThanOrEqual(
-      alarmSubrequests(),
+    expect(maxCost(AccountActor.policies, FOUND_RETRIES)).toBe(
+      ALARM_BUDGETS.AccountDomain,
     );
-    // Fixed, and well within Cloudflare's limit: the routes' most, or a whole transcript's step and
-    // its message's found() retry.
-    expect(alarmSubrequests()).toBe(
-      Math.max(maxSubrequests(), Transcript.WHOLE_COST + FOUND_RETRIES),
+    expect(ALARM_BUDGETS.AccountDomain).toBe(
+      Transcript.WHOLE_COST + FOUND_RETRIES,
     );
+  });
+
+  it("may make no more calls than the Worker's own number, which its limit in production is set from", () => {
+    expect(ALARM_BUDGETS.AccountDomain).toBeLessThanOrEqual(maxSubrequests());
   });
 });
 
