@@ -72,6 +72,12 @@ interface AccountValFields {
    * the account is made and never changed after. False for everyone else.
    */
   readonly standIn: boolean;
+  /**
+   * The time zone a person's browser was last in as they opened a page (an IANA name): what starts for them on
+   * githost's machines keeps its time by it (githost#864). Null until a page says, for everyone but a
+   * person, once they're retired, and to anybody else who reads the account.
+   */
+  readonly zone: string | null;
 }
 
 /** The whole account: what the account itself, its person owner and an administrator see. */
@@ -272,6 +278,7 @@ type AccountRow = {
   readonly retiredAt: number | null;
   readonly placeholder: number;
   readonly standIn: number;
+  readonly zone: string | null;
 };
 
 function fromAccountRow(row: AccountRow): AccountVal {
@@ -286,6 +293,7 @@ function fromAccountRow(row: AccountRow): AccountVal {
     retiredAt: row.retiredAt,
     placeholder: row.placeholder !== 0,
     standIn: row.standIn !== 0,
+    zone: row.zone,
   };
   // The table's CHECK ties ownerId to Bot; a row that breaks it is a bug, not a kind.
   if (row.type === "Bot" && row.ownerId !== null)

@@ -123,6 +123,7 @@ async function agent(
       asksMachineName: null,
       answered: null,
       answeredAt: null,
+      waits: true,
       goal: null,
       stopped: null,
     },

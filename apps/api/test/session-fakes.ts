@@ -102,6 +102,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         yourLogin: false,
         begun: true,
         afresh: false,
+        timer: null,
         held: null,
         lost: null,
       } satisfies Session.List,

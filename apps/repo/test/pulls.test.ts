@@ -12,6 +12,7 @@ import type {
 import { AGENT_IDS } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
+import { OLDEST_FIRST } from "../src/issues/comment-order.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesListSql from "../src/issues/issues-list-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -1131,7 +1132,8 @@ describe("pulls: reviews", () => {
         access.context.sql,
         1001,
         n,
-        0,
+        OLDEST_FIRST,
+        null,
         10,
       ).items.length;
       const submitted = PullsOps.submitPending(
@@ -1146,7 +1148,8 @@ describe("pulls: reviews", () => {
         access.context.sql,
         1001,
         n,
-        0,
+        OLDEST_FIRST,
+        null,
         10,
       ).items;
       return { pending, others, otherSees, comments, submitted, lines };
@@ -1223,7 +1226,8 @@ describe("pulls: a pending review's draft comments", () => {
         access.context.sql,
         1001,
         n,
-        0,
+        OLDEST_FIRST,
+        null,
         10,
       ).items.map((c) => [c.commentId, c.body]);
       const after = PullsOps.draft(access, owner, first);
@@ -1325,7 +1329,8 @@ describe("pulls: a pending review's draft comments", () => {
         access.context.sql,
         1001,
         n,
-        0,
+        OLDEST_FIRST,
+        null,
         10,
       ).items.map((c) => [c.commentId, c.path, c.body]);
       return { ids, stranger, missing, mentioning, left, lines };
@@ -1673,9 +1678,13 @@ describe("pulls: threads and merging", () => {
           (c) => c.body,
         ),
         threadElsewhere: PullsOps.thread(access, null, m, firstComment),
-        repo: PullsSql.selectRepoReviewComments(sql, 1001, 0, 10).items.map(
-          (c) => [c.pull, c.body],
-        ),
+        repo: PullsSql.selectRepoReviewComments(
+          sql,
+          1001,
+          OLDEST_FIRST,
+          null,
+          10,
+        ).items.map((c) => [c.pull, c.body]),
         one: PullsSql.selectReviewComment(sql, 1001, loose.commentId)?.body,
         n,
         m,

@@ -201,7 +201,11 @@ function parseWhat(what: unknown): Session.RestOn[] {
       !id(account) ||
       !id(repoId) ||
       (thing !== null &&
-        (typeof thing !== "string" || !/^[a-z]{1,16}\/\w{1,64}$/.test(thing)))
+        (typeof thing !== "string" ||
+          // A key's ask is an account's or a repository's: key/a5.3, key/r12.3 (repo's waiting.ts).
+          !/^(?:[a-z]{1,16}\/\w{1,64}|key\/[ar]\d{1,16}\.\d{1,16})$/.test(
+            thing,
+          )))
     )
       throw invalid("what: {on, account, repoId, thing}");
     return { on, account, repoId, thing, ...(asks === true ? { asks } : {}) };
@@ -870,7 +874,7 @@ const verdictSaid = (verdict: Goal.Verdict): string =>
 
 // ---- What a supervisor hears
 
-/** Queue a message about the goal. Call it in the transaction of the act it tells. */
+/** Queue a message about the goal, or the agent's to itself (timer-ops.ts). Call it in the transaction of the act it tells. */
 function enqueueMessage(
   context: Account.Context,
   message: Omit<GoalActor.GoalMessage, "type" | "id" | "attempt">,
@@ -893,6 +897,13 @@ async function tellMessage(
 ): Promise<void> {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
+  // Its own timer's words, said before somebody took it over: they're from a conversation that isn't theirs to read
+  // (githost#835). The Inbox lets go of those it has as it hears who the agent answers to.
+  if (
+    message.from === message.to &&
+    SessionOps.beforeItsPerson(context, message.at)
+  )
+    return;
   const byAgent = isAgentId(message.from);
   try {
     const token = await signService({
@@ -1004,6 +1015,7 @@ function tryAgain(
 }
 
 export {
+  enqueueMessage,
   lookAgain,
   call,
   claim,

@@ -93,6 +93,8 @@ import * as ShellRelay from "../session/shell-relay.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
+import * as TimerDomain from "../timer/timer-domain.ts";
+import * as TimerSql from "../timer/timer-sql.ts";
 import * as StopDomain from "../stop/stop-domain.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
@@ -135,6 +137,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...StopSql.migrations,
   ...RepoStandsSql.migrations,
   ...GoalSql.migrations,
+  ...TimerSql.migrations,
   ...TranscriptSql.migrations,
   ...MachineSql.migrations,
   ...TreeSql.migrations,
@@ -390,6 +393,9 @@ class AccountDomain extends DurableObject<Env> {
         return await this.getAccount(access);
       case "PATCH /":
         return await this.patchAccount(access, request);
+      case "PUT /zone":
+        AccountOps.setZone(access, await AccountOps.readJson(request));
+        return new Response(null, { status: 204 });
       case "DELETE /":
         return await RemovalDomain.deleteAccount(access);
       case "POST /removed":
@@ -824,6 +830,8 @@ class AccountDomain extends DurableObject<Env> {
         return await StopDomain.postTold(access, request);
       case "DELETE /stop":
         return await SessionDomain.deleteStop(access);
+      case "PUT /timers":
+        return await TimerDomain.putTimers(access, request);
       case "GET /goal":
         return await GoalDomain.getGoal(access);
       case "PUT /goal":
@@ -1090,13 +1098,12 @@ class AccountDomain extends DurableObject<Env> {
         );
         return new Response(null, { status: 204 });
       case "PUT /site-admin":
-        return AccountOps.json(
-          await AccountOps.putSiteAdmin(
-            access,
-            AccountOps.parseSiteAdminBody(await AccountOps.readJson(request)),
-            Date.now(),
-          ),
+        await AccountOps.putSiteAdmin(
+          access,
+          AccountOps.parseSiteAdminBody(await AccountOps.readJson(request)),
+          Date.now(),
         );
+        return AccountOps.json(AccountOps.wholeView(access));
       case "GET /plan/usage":
         return AccountOps.json(await PlanOps.usageView(access));
       case "GET /machines/limit":
@@ -1348,7 +1355,9 @@ class AccountDomain extends DurableObject<Env> {
     );
     if (context === undefined) throw notFound();
     return AccountOps.json(
-      full ? context.entity : AccountOps.publicView(context.entity),
+      full
+        ? AccountOps.wholeView(access)
+        : AccountOps.publicView(context.entity),
     );
   }
 

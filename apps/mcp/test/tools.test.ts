@@ -204,6 +204,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     status_since: {},
     turn_end: {},
     turn_rest: { version: 1, as: "idle" },
+    keep_timers: { process: "p1", timers: [] },
     watches: {},
     watch: { repo: "mona/kiosk", id: "agents", paths: ["**/AGENTS.md"] },
     unwatch: { repo: "mona/kiosk", id: "agents" },
@@ -494,6 +495,7 @@ const WHO: Account.WhoAmI = {
     retiredAt: null,
     placeholder: false,
     standIn: false,
+    zone: null,
   },
   session: {
     id: "0123456789abcdef0123",
@@ -699,6 +701,11 @@ function accountAnswer(s: Sent): Answer {
       },
     };
   if (s.path === "/goal/rest") return { status: 204, body: null };
+  if (s.path === "/timers")
+    return {
+      status: 200,
+      body: { moved: false, restore: [], refused: [], wakes: true },
+    };
   if (s.path === "/whoami") return { status: 200, body: WHO };
   if (s.path === "/" && s.method === "PATCH")
     return { status: 200, body: s.body };
@@ -754,6 +761,7 @@ function accountAnswer(s: Sent): Answer {
         yourLogin: false,
         begun: true,
         afresh: false,
+        timer: null,
         held: null,
         lost: null,
       } satisfies Session.List,
@@ -1920,6 +1928,7 @@ function callerOf(t: (typeof ALL_TOOLS)[number]) {
     t.name === "status_since" ||
     t.name === "turn_end" ||
     t.name === "turn_rest" ||
+    t.name === "keep_timers" ||
     t.name === "goal_done"
     ? "agent"
     : "person";
@@ -5864,6 +5873,7 @@ describe("the supervisor tools", () => {
                 yourLogin: false,
                 begun: true,
                 afresh: false,
+                timer: null,
                 held: null,
                 lost: null,
               } satisfies Session.List,
@@ -5944,6 +5954,7 @@ describe("the supervisor tools", () => {
                   yourLogin: false,
                   begun: true,
                   afresh: false,
+                  timer: null,
                   held: null,
                   lost: null,
                 } satisfies Session.List,
@@ -6021,6 +6032,7 @@ describe("the supervisor tools", () => {
                   yourLogin: false,
                   begun: true,
                   afresh: false,
+                  timer: null,
                   held,
                   lost: null,
                 } satisfies Session.List,
@@ -8165,6 +8177,72 @@ describe("turn_end and turn_rest", () => {
         bad,
       );
       expect(at(refused.body, "result", "isError")).toBe(true);
+    }
+  });
+});
+
+describe("keep_timers", () => {
+  const timer = {
+    id: "ab12",
+    words: "Check the tide tables.",
+    cron: "53 * * * *",
+    every: "Every hour",
+    repeats: true,
+  };
+
+  it("carries the agent's timers to its Account, their times in ms, and back what to set again", async () => {
+    const dueAt = Date.parse("2026-12-22T21:55:00Z");
+    const w = fakeWorld({
+      account: () => ({
+        status: 200,
+        body: {
+          moved: false,
+          restore: [{ ...timer, dueAt }],
+          refused: [],
+          wakes: true,
+        },
+      }),
+    });
+    const args = {
+      process: "p1",
+      timers: [{ ...timer, due_at: "2026-12-22T21:55:00Z" }],
+      gone: ["cd34"],
+    };
+    const r = await callTool(w, w.accounts.agent.token, "keep_timers", args);
+    expect(at(r.body, "result", "structuredContent")).toEqual({
+      moved: false,
+      restore: [
+        {
+          id: timer.id,
+          words: timer.words,
+          cron: timer.cron,
+          repeats: true,
+          due_at: "2026-12-22T21:55:00.000Z",
+        },
+      ],
+      refused: [],
+      wakes: true,
+    });
+    expect(w.repoCalls().map((s) => [s.to, s.method, s.path, s.body])).toEqual([
+      [
+        "account",
+        "PUT",
+        "/timers",
+        {
+          process: "p1",
+          session: null,
+          live: null,
+          timers: [{ ...timer, dueAt }],
+          gone: ["cd34"],
+        },
+      ],
+    ]);
+    for (const bad of [
+      { process: "p1", timers: [{ ...timer, due_at: "soon" }] },
+      { process: "p1", timers: [timer] },
+    ]) {
+      const no = await callTool(w, w.accounts.agent.token, "keep_timers", bad);
+      expect(at(no.body, "result", "isError")).toBe(true);
     }
   });
 });
