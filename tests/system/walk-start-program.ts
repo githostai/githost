@@ -627,8 +627,11 @@ try {
     ok(claimed.status < 300, JSON.stringify(claimed));
     await stands(/says it's done/);
     const asks = await page(started);
-    ok(asks.html.includes("Open what it made"), "what it made opens first");
-    ok(asks.html.includes("It also points to"), "the rest is linked");
+    ok(
+      asks.html.includes("Open what your lead made"),
+      "what it made opens first",
+    );
+    ok(asks.html.includes("Your lead also points to"), "the rest is linked");
     ok(
       !asks.html.includes("Tell your lead"),
       "Done and Not yet are all it asks",
@@ -663,7 +666,10 @@ try {
     await stands(/Finished/);
     const finished = (await page(started)).html;
     ok(finished.includes("You said it"), "who said so");
-    ok(finished.includes("Open what it made"), "what it made still opens");
+    ok(
+      finished.includes("Open what your lead made"),
+      "what it made still opens",
+    );
     ok(
       /What('|&#39;)s next/.test(finished),
       "one more thing is said right there",

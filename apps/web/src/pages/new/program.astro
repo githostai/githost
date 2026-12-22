@@ -41,7 +41,7 @@ const canStart = !nowhere;
 const needsKey = d.where === ON_GITHOST && (state?.state === "none" || state?.state === "not-chosen");
 // Said only while githost is where it would run, or may be.
 const keyAside = d.where !== "" && !usesGithost(d.where);
-const KEY_FIRST = "It can start once there's a Claude API key for it, above.";
+const KEY_FIRST = "Your lead can start once there's a Claude API key for it, above.";
 const n = dollars(d.amount);
 const upTo = Number.isFinite(n) && n > 0 ? amountWords(n) : null;
 const chosen = p.choices.find((c) => c.value === d.where);
@@ -53,7 +53,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
 ---
 <Layout title="Start a program">
   <PageHeader title="Start a program">
-    <Fragment slot="description">Say what you want made. An agent takes the lead on it, and starts others when the work needs them.</Fragment>
+    <Fragment slot="description">Say what you want made. One agent takes the lead, and starts other agents when the work needs them.</Fragment>
   </PageHeader>
   <form method="post" action={action} class="sp" data-start-program data-awaits>
     <input type="hidden" name="id" value={p.id} />
@@ -63,14 +63,14 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
     <button type="submit" name="action" value="look" formnovalidate class="sp-look" tabindex="-1" aria-hidden="true" data-sp-look>Look again</button>
 
     {why("form") !== undefined && (
-      <Flash variant="danger" title={partway ? "It stopped partway." : "Not started."} focus>
-        {why("form")} {p.changed && <a href={startProgramPath(p.id)}>Open it again</a>}
+      <Flash variant="danger" title={partway ? "The start stopped partway." : "Not started."} focus>
+        {why("form")} {p.changed && <a href={startProgramPath(p.id)}>Open the form again</a>}
       </Flash>
     )}
     {p.unfinished && (partway || p.refused === null) && (
       <Flash variant={p.refused === null ? "attention" : "quiet"} title={p.refused !== null ? undefined : partway ? "This start stopped partway." : "This didn't start."}>
         {partway
-          ? <>Made so far: {[settled.repository && repoShown, settled.words && "its files", settled.lead && leadShown].filter(Boolean).join(", ")}. Press Start and it goes on from there, and makes nothing twice.</>
+          ? <>Made so far: {[settled.repository && repoShown, settled.words && "its files", settled.lead && leadShown].filter(Boolean).join(", ")}. Press Start to go on from there. Nothing is made twice.</>
           : <>Nothing was made yet. Press Start to try again.</>}
       </Flash>
     )}
@@ -140,7 +140,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
               <label for="sp-have">Repository</label>
               <input id="sp-have" name="have" type="text" class="mono" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder={`${me.name}/name`} value={d.have} data-sp-have {...wrong("have", "sp-have", "sp-have-hint")} />
               {why("have") !== undefined && <span class="sp-why" id="sp-have-why">{why("have")}</span>}
-              <span class="hint" id="sp-have-hint">Yours, or an organization's you own. Nothing already in it is changed.</span>
+              <span class="hint" id="sp-have-hint">Yours, or an organization's you own. Nothing already in the repository is changed.</span>
               <noscript><Button type="submit" name="action" value="look" size="sm">Show what it would add</Button></noscript>
             </div>
             {p.owners.length > 1 && <noscript><Button type="submit" name="action" value="look" size="sm">Use this owner</Button></noscript>}
@@ -151,7 +151,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
 
     <section class="set-sheet sp-sheet" aria-labelledby="sp-lead-h">
       <div class="set-body">
-        <h2 id="sp-lead-h">Its lead</h2>
+        <h2 id="sp-lead-h">Your lead</h2>
         {settled.lead ? (
           <><input type="hidden" name="lead" value={d.lead} /><input type="hidden" name="amount" value={d.amount} data-sp-amount /><p class="sp-plain"><strong>{leadShown}</strong> is made already, with {upTo} to spend.</p></>
         ) : (
@@ -165,18 +165,18 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
               <label for="sp-amount">Budget</label>
               <div class="sp-amount"><span aria-hidden="true">$</span><input id="sp-amount" name="amount" type="text" inputmode="decimal" class="mono" autocomplete="off" required value={d.amount} data-sp-amount {...wrong("amount", "sp-amount", "sp-amount-hint")} /></div>
               {why("amount") !== undefined && <span class="sp-why" id="sp-amount-why">{why("amount")}</span>}
-              <span class="hint" id="sp-amount-hint">For it and every agent it starts. You can add more later.</span>
+              <span class="hint" id="sp-amount-hint">For your lead and every agent it starts. You can add more later.</span>
             </div>
           </div>
         )}
         {why("where") !== undefined && <p class="sp-why" role="status" tabindex="-1" data-focus-on-load>{why("where")}</p>}
         {(p.choices.length > 1 || (p.choices[0]?.link ?? null) !== null) && <WhereFields choices={p.choices} chosen={d.where === "" ? null : d.where} />}
-        {p.choices.length === 1 && p.choices[0]!.link === null && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `It runs on githost once ${whose} Claude API key is added, which pays for it.` : <>It runs {p.choices[0]!.label.replace(/^[OI]n /, (on) => on.toLowerCase())}. <span class="sp-quiet">{p.choices[0]!.value === ON_GITHOST && state?.state === "kept" ? "No computer to keep on." : p.choices[0]!.detail}</span></>}</p></>}
+        {p.choices.length === 1 && p.choices[0]!.link === null && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `Your lead runs on githost once ${whose} Claude API key is added, which pays for the work.` : <>Your lead runs {p.choices[0]!.label.replace(/^[OI]n /, (on) => on.toLowerCase())}. <span class="sp-quiet">{p.choices[0]!.value === ON_GITHOST && state?.state === "kept" ? "No computer to keep on." : p.choices[0]!.detail}</span></>}</p></>}
 
         {(state?.state === "none" || state?.state === "not-chosen") && (
           <div class="sp-set" data-sp-key data-first={KEY_FIRST} hidden={keyAside}>
             {state.state !== "not-chosen" ? (
-              <p class="sp-plain"><strong>To run on githost, it needs a Claude API key.</strong> It's kept as {whose} secret, and no agent is ever shown it. Anthropic bills {owner.org ? owner.login : "you"} for what it uses.</p>
+              <p class="sp-plain"><strong>To run on githost, your lead needs a Claude API key.</strong> The key is kept as {whose} secret, and no agent is ever shown it. Anthropic bills {owner.org ? owner.login : "you"} for what it uses.</p>
             ) : (
               <p class="sp-plain"><strong><code>{state.secret}</code> isn't for new agents.</strong> Choose “All agents” on that secret, and this one can use it.</p>
             )}
@@ -184,14 +184,14 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
               <a class:list={["btn", needsKey && "btn-primary"]} data-sp-key-go href={state.state !== "not-chosen" ? claudeKeyPath(owner) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
               <a href={computers} target="_blank" rel="noopener">Or run it on your own computer, with your Claude plan</a>
             </div>
-            <p class="hint">It opens beside this page, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
+            <p class="hint">The page for that opens beside this one, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
           </div>
         )}
         {nowhere && state === null && (
           <div class="sp-set">
-            <p class="sp-plain"><strong>There's nowhere for it to run yet.</strong> Connect a computer that has Claude Code signed in, and it runs there.</p>
+            <p class="sp-plain"><strong>There's nowhere for your lead to run yet.</strong> Connect a computer that has Claude Code signed in, and your lead runs there.</p>
             <div class="sp-acts"><a class="btn" href={computers} target="_blank" rel="noopener">Connect a computer</a></div>
-            <p class="hint">It opens beside this page, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
+            <p class="hint">The page for that opens beside this one, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
           </div>
         )}
       </div>
@@ -206,13 +206,13 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
           <li><span class="sp-mark"><Icon name="file" /></span><span>
             {p.files.length === 0
               ? <>No files: <strong>{repoShown}</strong> has all of them already.</>
-              : <>{p.files.length === 1 ? "One file" : `${p.files.length} files`} in <strong data-sp-repo>{repoShown}</strong>: {p.files.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)}.{p.files.includes(AGENTS_FILE) && <> <code>{AGENTS_FILE}</code> holds your words, and the others say how its agents work.</>}</>}
+              : <>{p.files.length === 1 ? "One file" : `${p.files.length} files`} in <strong data-sp-repo>{repoShown}</strong>: {p.files.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)}.{p.files.includes(AGENTS_FILE) && <> <code>{AGENTS_FILE}</code> holds your words, and the others say how your agents work.</>}</>}
             {p.there.length > 0 && <> {p.there.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)} {p.there.length === 1 ? "is" : "are"} there already and {p.there.length === 1 ? "stays as it is" : "stay as they are"}.</>}
           </span></li>
-          <li><span class="sp-mark"><Icon name="issue-opened" /></span><span>An issue with your words. It's the lead's goal, and where you answer it.</span></li>
-          <li><span class="sp-mark"><Icon name="cpu" /></span><span><strong data-sp-lead-name>{leadShown}</strong>, an agent. It can change any file in <strong data-sp-repo>{repoShown}</strong>, workflow files and hooks included, and work on its issues and pull requests. It's given no other repository. It may start other agents, which can do no more than it can.</span></li>
+          <li><span class="sp-mark"><Icon name="issue-opened" /></span><span>An issue with your words: your lead's goal, and where you answer your lead.</span></li>
+          <li><span class="sp-mark"><Icon name="cpu" /></span><span><strong data-sp-lead-name>{leadShown}</strong>, your lead. This agent can change any file in <strong data-sp-repo>{repoShown}</strong>, workflow files and hooks included, and work on the issues and pull requests there. Your lead is given no other repository, and may start other agents, which can do no more than your lead can.</span></li>
         </ul>
-        <p class="sp-plain"><strong>Then your lead begins.</strong> It first tells you what it understood and what it's doing first, on the page you land on. If it got something wrong, say so there. You don't have to stay.</p>
+        <p class="sp-plain"><strong>Then your lead begins.</strong> On the page you land on, your lead first tells you what it understood and what it's doing first. If your lead got something wrong, say so there. You don't have to stay.</p>
         <p class="sp-public" data-sp-public hidden={!isPublic}><span class="sp-mark"><Icon name="globe" /></span> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
       </div>
       <div class="set-foot sp-foot">
