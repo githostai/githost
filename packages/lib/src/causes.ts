@@ -112,7 +112,7 @@ const CAUSE_TABLE = {
   /** Its provider refused its last turn for good. */
   "turn-refused": waits,
   /** It was started or woken, and again by its runner, and never began on what it was told: started again, it's told it again. */
-  unanswered: { ...waits, needsNews: true },
+  unanswered: { ...waits, messageWakes: true, needsNews: true },
   /** Every command it ran failed, since Claude Code's sandbox can't run on its computer: started again once that's put right. */
   "sandbox-failed": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
