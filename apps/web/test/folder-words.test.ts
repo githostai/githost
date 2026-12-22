@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AgentFolder } from "@githost/lib/agent-folders";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
-import { folderLines } from "../src/lib/folder-words.ts";
+import { folderLines, mayLoseWork } from "../src/lib/folder-words.ts";
 
 const FOLDER: AgentFolder = {
   agent: "ada/scout",
@@ -74,6 +74,18 @@ void describe("what's only in an ended agent's folder", () => {
       "Never pushed: acme/tide: 1 commit and 2 changed files.",
       there,
     ]);
+  });
+
+  void it("warns of a retired agent's folder where work was found or nobody could look", () => {
+    const one = { files: 1, named: ["a.md"], whole: true };
+    assert.equal(mayLoseWork(FOLDER), false);
+    assert.equal(mayLoseWork({ ...FOLDER, loose: one }), true);
+    assert.equal(
+      mayLoseWork({ ...FOLDER, loose: { ...one, files: 0, whole: false } }),
+      true,
+    );
+    assert.equal(mayLoseWork({ ...FOLDER, unpushed: null }), true);
+    assert.equal(mayLoseWork({ ...FOLDER, loose: one, retired: false }), false);
   });
 
   void it("says when nobody has looked, and when githost will", () => {

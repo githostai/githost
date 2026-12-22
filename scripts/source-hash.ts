@@ -28,6 +28,8 @@ export function sourceHash(name: string): string {
     ...(crate === "runner" ? ["crates/workflow"] : []),
     // Commits made in Rust, which the engine links (its build.rs).
     ...(crate === "engine" ? ["crates/commit"] : []),
+    // The HTTP server both link, with githost's one change (their build.rs).
+    "vendor/tiny_http",
   ];
   const files: string[] = [];
   const walk = (rel: string): void => {
