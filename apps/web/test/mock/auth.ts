@@ -157,7 +157,7 @@ function ownCodespaces(
   });
   const folders = {
     folders: [
-      left("ada/drafter", {
+      left("ada/old-scribe", {
         loose: {
           files: 4,
           named: ["notes.md", "plan.md", "totals.csv"],
@@ -376,7 +376,7 @@ async function codespacePress(
 ): Promise<Response | undefined> {
   if (!path.startsWith("/codespaces") || path === "/codespaces/claim")
     return undefined;
-  // A retired agent's folder deleted: indexer's goes, and something in drafter's changed since she looked.
+  // A retired agent's folder deleted: indexer's goes, and something in old-scribe's changed since she looked.
   if (/^\/codespaces\/[^/]+\/machine\/clear$/.test(path))
     return new URL(request.url).searchParams.get("retired") === "ada/indexer"
       ? json(JSON.stringify({ bytes: 1_800_000_000 }))

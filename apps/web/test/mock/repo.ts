@@ -1887,7 +1887,8 @@ async function notesRepo(request: Request): Promise<Response> {
     defaultBranch: "main",
     state: "live",
     generation: 0,
-    parentId: null,
+    // Forked from atlas, whose #3 let grace push here (its /log).
+    parentId: 7,
     settings: {},
     version: "1",
     createdAt: now - 72 * H,
@@ -1927,6 +1928,29 @@ async function notesRepo(request: Request): Promise<Response> {
       next: null,
     });
   }
+  if (request.method === "POST" && url.pathname === "/commits")
+    return json(
+      { commit: oid(0x6b), tree: oid(0x6c), old: oid(0xa1), blobs: {} },
+      201,
+    );
+  if (url.pathname === "/log")
+    return json({
+      items: [
+        {
+          ...update(
+            1,
+            "refs/heads/topic",
+            oid(0xa2),
+            oid(0xa1),
+            102,
+            "push",
+            now - H,
+          ),
+          through: { repoId: 7, number: 3 },
+        },
+      ],
+      next: null,
+    });
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
   if (url.pathname === "/issues/finished") return json({ items: [] });
@@ -2524,7 +2548,19 @@ function atlasLog() {
       "merge",
       t - 30 * H,
     ),
-    update(s + 2, "refs/tags/v0.1", zero, oid(0x9f), ADA, "push", t - 48 * H),
+    // As in a fork: a pull request in the repository it came from let this push in.
+    {
+      ...update(
+        s + 2,
+        "refs/tags/v0.1",
+        zero,
+        oid(0x9f),
+        ADA,
+        "push",
+        t - 48 * H,
+      ),
+      through: { repoId: 42, number: 12 },
+    },
     update(
       s + 1,
       "refs/heads/main",
@@ -3267,6 +3303,21 @@ export class RepoDomain {
         Array.isArray(b.comments)
           ? b.comments.filter((x): x is number => typeof x === "number")
           : [];
+      // A fork's branch is the fork's to move: what to ask it for (ada's notes stands in for the fork).
+      if (forkPulls.some((p) => url.pathname.startsWith(`/pulls/${p.number}/`)))
+        return json({
+          elsewhere: {
+            repoId: 10,
+            commit: {
+              branch: "fix-typo",
+              expect: oid(0xa1),
+              message: "Apply suggestion from code review",
+              edits: [],
+            },
+          },
+          applied: asked,
+          revision: 2,
+        });
       return json({ sha: oid(0x5a), applied: asked, revision: 2 }, 201);
     }
     // A pull's page read: its window's review (ada's comment), one thread with a line comment by
@@ -3288,7 +3339,9 @@ export class RepoDomain {
         reviewId: null,
         author: { accountId: BUILDER, ownerId: ADA },
         authorRelation: "MEMBER",
-        body: "Quotes inside quotes are doubled, as RFC 4180 says.",
+        body: forkPulls.some((f) => f.number === p.number)
+          ? "Say which RFC.\n\n```suggestion\n  // Doubled, as RFC 4180 says.\n```"
+          : "Quotes inside quotes are doubled, as RFC 4180 says.",
         path: "src/parse.ts",
         line: 2,
         side: "RIGHT",
@@ -5147,6 +5200,14 @@ const TENANTS: Record<
             refs: null,
             paths: null,
             saving: true,
+          },
+          // old-bot, revoked: it keeps its row, to have it again if it's restored.
+          {
+            accountId: 1_099_511_627_779,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            refs: null,
+            paths: null,
           },
           {
             accountId: SCOUT,
