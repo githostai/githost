@@ -689,7 +689,7 @@ The line comments submitted with that review, or the drafts in your own pending 
 #### `GET|POST /api/v3/repos/:owner/:repo/pulls/:number/comments`, `POST …/comments/:id/replies`
 
 Review comments on lines: `{"body", "path", "line", "side"?: "LEFT"|"RIGHT", "start_line"?,
-"start_side"?, "commit_id"?, "subject_type"?: "line"|"file", "in_reply_to"?}` → `201
+"start_side"?, "commit_id"?, "in_reply_to"?}` → `201
 comment`: `{"id", "pull_request_review_id", "path", "line", "side", "start_line",
 "start_side", "original_line", "original_start_line", "commit_id", "original_commit_id",
 "in_reply_to_id"?, "user", "body", "subject_type", "diff_hunk", "created_at", "updated_at",
@@ -698,8 +698,8 @@ current one). A reply takes its thread's anchor; replying to a reply joins the t
 comment. `diff_hunk` is GitHub's: the pull request's diff (from the merge base of the base
 branch's tip at the current revision) from the `@@` header of the hunk holding the line through
 that line, computed when the comment is made; replies share their thread's. A line the diff doesn't
-have is a 422, as on GitHub. `""` for file comments, and for one made while the diff couldn't be
-read.
+have is a 422, as on GitHub. `""` for one made while the diff couldn't be read. `subject_type` is
+always `"line"`; `line` is `null` once a later push has changed it.
 Each review comment also carries `"thread_id"` (its thread's first comment) and
 `"thread_resolved"` (githost). A comment or reply carries `reach` when it asked an agent to look now (see "Reaching an agent from a comment").
 
