@@ -322,7 +322,7 @@ try {
   check(
     "the agent says what it waits on its person for",
     field(told, "structuredContent", "held", "reason") !== undefined &&
-      /hasn't started: you haven't signed in to Claude in your codespace/.test(
+      /hasn't started: nobody is signed in to Claude in your codespace/.test(
         JSON.stringify(field(told, "content")),
       ),
     [field(told, "structuredContent", "held"), field(told, "content")],
