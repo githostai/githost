@@ -9,6 +9,7 @@ import type {
 } from "@cloudflare/workers-types";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "@githost/lib/claims";
+import { frame } from "../src/packs/packs-client.ts";
 import type { RefsRequest, RefsResult, Refused } from "../src/packs/packs.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -385,7 +386,7 @@ describe("RepoService's git, of a repository that says nothing", () => {
     const body =
       path === "refs"
         ? JSON.stringify(refsRequest(name, "upload-pack"))
-        : JSON.stringify(
+        : frame(
             push
               ? {
                   repo,
@@ -394,7 +395,11 @@ describe("RepoService's git, of a repository that says nothing", () => {
                   ],
                   declared: null,
                   options: {
- atomic: false, pushOptions: [], quiet: false, agent: null },
+                    atomic: false,
+                    pushOptions: [],
+                    quiet: false,
+                    agent: null,
+                  },
                 }
               : {
                   repo,
@@ -409,7 +414,8 @@ describe("RepoService's git, of a repository that says nothing", () => {
                   done: true,
                   caps: [],
                 },
-          ) + "\n";
+            new ReadableStream<Uint8Array>({ start: (c) => c.close() }),
+          ).body;
     const res = handleRepoService(
       new Request("https://repo/git/" + path, {
         method: "POST",
