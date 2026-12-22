@@ -415,7 +415,6 @@ describe("pulls: reviews", () => {
             base: A,
             forced,
             pastPaths: false,
-            changedPaths: [],
             keepApprovals: false,
             act: agent.act,
           },
@@ -553,7 +552,6 @@ describe("pulls: reviews", () => {
           base: A,
           forced: false,
           pastPaths: false,
-          changedPaths: [],
           keepApprovals: false,
           act: agent.act,
         },
@@ -1791,7 +1789,7 @@ describe("pulls: threads and merging", () => {
     expect(out).toEqual({ reader: 403, writer: "And another thing" });
   });
 
-  it("resolves a thread, outdates its line on a push, and closes the issue part on merge", async () => {
+  it("resolves a thread, whose reply is where it is, and closes the issue part on merge", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
       const n = open(access).number;
@@ -1822,7 +1820,6 @@ describe("pulls: threads and merging", () => {
           base: A,
           forced: true,
           pastPaths: false,
-          changedPaths: ["a.ts"],
           keepApprovals: false,
           act: agent.act,
         },
@@ -1892,7 +1889,7 @@ describe("pulls: threads and merging", () => {
     expect(out.refused).toBe(403);
     expect(out.thread?.comments.length).toBe(2);
     expect(out.thread?.resolved?.by.accountId).toBe(AGENT);
-    expect(out.thread?.outdated).toBe(true);
+    expect(out.thread?.comments.map((c) => c.originalLine)).toEqual([1, 1]);
     expect(out.merged?.merged?.method).toBe("squash");
     expect(out.merged?.issue.state).toBe("closed");
     expect(out.merged?.issue.mergedAt).toBe(T0 + 5);

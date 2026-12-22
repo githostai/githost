@@ -47,7 +47,11 @@ interface Fake {
   readonly calls: string[];
   /** Run during a blobs read: a push landing while an apply reads its files. */
   onBlobs?: (() => void) | undefined;
+  /** Where a line is at the head asked about; unset, every one is outdated. */
+  lines?: ((c: LinesAsk) => CodeActions["lines"]["answer"][number]) | undefined;
 }
+
+type LinesAsk = CodeActions["lines"]["params"]["comments"][number];
 
 function rowsOf(fake: Fake, dir: string): Rows | null {
   const prefix = dir === "" ? "" : dir + "/";
@@ -81,6 +85,13 @@ function engineOf(fake: Fake): Engine.Port {
         const value: CodeActions["dirs"]["answer"] = {
           dirs: Object.fromEntries(dirs.map((d) => [d, rowsOf(fake, d)])),
         };
+        return Promise.resolve({ ok: true, value } as Engine.Answer<T>);
+      }
+      if (action === "lines") {
+        const asked = (params as CodeActions["lines"]["params"]).comments;
+        const value: CodeActions["lines"]["answer"] = asked.map(
+          (c) => fake.lines?.(c) ?? null,
+        );
         return Promise.resolve({ ok: true, value } as Engine.Answer<T>);
       }
       if (action === "blobs") {
@@ -280,16 +291,19 @@ describe("pulls: applying suggestions", () => {
   it("says a suggestion went in already, and as which commit, before or after its comment is outdated", async () => {
     const B = "b".repeat(40);
     const C = "c".repeat(40);
-    const out = await withCollab(async (access) => {
+    const out = await withCollab(async (plain) => {
+      const access = withFake(plain, { files: new Map(), calls: [] });
       const { sql, entity } = access.context;
+      started(access);
+      sql.exec("INSERT INTO refs (name, oid) VALUES ('refs/heads/wrap', ?)", B);
       const admin = acting(OWNER, "admin");
       const n = PullsOps.openPull(
         access,
         admin,
         {
           create: {
-            title: "From a fork",
-            head: { ref: "wrap", oid: B, repoId: 2002 },
+            title: "Wrap",
+            head: { ref: "wrap", oid: B, repoId: entity.repoId },
             base: { ref: "main", oid: A, repoId: entity.repoId },
           },
           mentions: [],
@@ -641,6 +655,87 @@ describe("pulls: applying suggestions", () => {
     expect(out.pullHead).toBe(out.applied.sha);
     expect(out.calls).toEqual(["blobs", "dirs", "put"]);
   });
+  it("takes suggestions on one file one after another, each on its own lines, before the queue has looked at the last (githost#849)", async () => {
+    const a = "one\ntwo\nthree\n";
+    const fake: Fake = {
+      files: new Map([["a.ts", { text: a, oid: await blobOid(a) }]]),
+      calls: [],
+    };
+    const B = "b".repeat(40);
+    const out = await withCollab(async (plain) => {
+      const access = withFake(plain, fake);
+      const { sql, entity } = access.context;
+      started(access);
+      const admin = acting(OWNER, "admin");
+      const push = (old: string, next: string, at: number) => {
+        access.context.storage.transactionSync(() =>
+          RefsOps.apply(
+            access,
+            [{ name: "refs/heads/wrap", old, new: next }],
+            { act: actOf(OWNER), reason: "push", session: null },
+            at,
+            true,
+          ),
+        );
+      };
+      push(ZERO, B, T0 + 10);
+      const n = PullsOps.openPull(
+        access,
+        admin,
+        {
+          create: {
+            title: "Wrap",
+            head: { ref: "wrap", oid: B, repoId: entity.repoId },
+            base: { ref: "main", oid: A, repoId: entity.repoId },
+          },
+          mentions: [],
+        },
+        T0 + 20,
+      ).issue.number;
+      const say = (line: number, lines: string) =>
+        PullsOps.commentOnLine(
+          access,
+          admin,
+          n,
+          {
+            path: "a.ts",
+            line,
+            body: "```suggestion\n" + lines + "\n```",
+          },
+          T0 + 30,
+        ).commentId;
+      const adds = say(1, "one\none and a half");
+      const third = say(3, "THREE");
+      const first = await applyHere(access, owner(), n, { ids: [adds] });
+      const now = "one\none and a half\ntwo\nthree\n";
+      fake.files.set("a.ts", { text: now, oid: await blobOid(now) });
+      // As the engine answers: what was applied is null while its commit is in, and the rest moved down.
+      fake.lines = (c) =>
+        c.applied === null || c.applied === undefined
+          ? { start: null, line: c.line + 1 }
+          : null;
+      // Something else is pushed, so the head is no longer the commit that applied it.
+      const other = "d".repeat(40);
+      push(first.sha, other, T0 + 50);
+      const again = await refused(
+        PullsSuggest.applySuggestions(access, owner(), n, { ids: [adds] }),
+      );
+      fake.calls.length = 0;
+      const second = await applyHere(access, owner(), n, { ids: [third] });
+      return {
+        again,
+        calls: [...fake.calls],
+        second,
+        third,
+        head: PullsSql.selectRow(sql, n)?.headOid,
+      };
+    });
+    expect(out.again).toBe(409);
+    expect(out.calls).toEqual(["lines", "blobs", "dirs", "put"]);
+    expect(out.second.applied).toEqual([out.third]);
+    expect(out.head).toBe(out.second.sha);
+  });
+
   it("commits a proposal's suggestion as its next revision, writing no branch (main's refs/for apply)", async () => {
     const a = "one\ntwo\nthree\n";
     const fake: Fake = {
