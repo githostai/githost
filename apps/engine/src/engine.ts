@@ -1950,6 +1950,21 @@ export interface AdoptRequest extends Granted, Sizing {
   key: string;
   /** Most bytes the new pack may have; a larger one isn't stored (`tooLarge`). Absent: no limit. */
   maxBytes?: number | undefined;
+  /**
+   * Take each head's files and none of its history (a repository started from a template): one new
+   * commit for each, with no parent. `have` and `ancestor` then say nothing.
+   */
+  fresh?: FreshCommit | undefined;
+}
+
+/** Who makes an adopt's new commits, when (seconds since the epoch), and what they say. */
+export interface FreshCommit {
+  readonly name: string;
+  readonly email: string;
+  readonly time: number;
+  readonly message: string;
+  /** Files and folders (`.github/workflows/`) no head may have: with one, nothing is stored (`held`). */
+  readonly without?: readonly string[] | undefined;
 }
 /**
  * `objects: 0`: nothing stored: nothing new; with `tooLarge`, more than `maxBytes`; with
@@ -1961,6 +1976,10 @@ export interface AdoptResult extends Forgotten {
   bytes: number;
   duplicates: number;
   commits: string[];
+  /** With the request's `fresh`: the commit made of each head, in the heads' order. */
+  fresh: string[];
+  /** With `fresh.without`: the one of those paths a head has; else null. */
+  held: string | null;
   fastForward: boolean;
   tooLarge: boolean;
   headMissing: boolean;

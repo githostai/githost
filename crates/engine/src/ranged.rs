@@ -1833,14 +1833,15 @@ mod tests {
         let (url, log, stored) = gateway(HashMap::from([("f/old.pack".to_owned(), file(&pack)), ("f/old.idx".to_owned(), file(&pack.with_extension("idx")))]));
         let earlier = line(&src, &["rev-parse", &format!("{tip}~7")], b"");
         let mut colds = 0;
-        let mut adopt = |key: &str, max: Option<u64>| {
+        let mut adopt = |key: &str, max: Option<u64>, without: &[&str]| {
             colds += 1;
             let cfg = Cfg { data: root.join(format!("data-{colds}")), ..crate::upload_tests::cfg(&url) };
-            let fresh = serde_json::json!({"name": "Ada", "email": "ada@example.com", "time": 1_700_000_000, "message": "Initial commit"});
+            let fresh = serde_json::json!({"name": "Ada", "email": "ada@example.com", "time": 1_700_000_000, "message": "Initial commit", "without": without});
             let body = serde_json::json!({"source": "f", "from": ["f/old.pack"], "packs": [], "head": [tip, earlier], "have": [], "key": key, "maxBytes": max, "fresh": fresh});
             crate::forks::adopt(&cfg, "r", body.to_string().as_bytes()).unwrap()
         };
-        let v = adopt("r/new.pack", None);
+        // Paths its maker may not write, none of them there.
+        let v = adopt("r/new.pack", None, &["noise", "noise.bin/x", "docs/growing.txt"]);
         let made: Vec<String> = v["fresh"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_owned()).collect();
         assert_eq!(made.len(), 2, "{v}");
         // A repository with only that pack holds all of it, as git reads it.
@@ -1865,9 +1866,13 @@ mod tests {
         let gets = lock(&log).clone();
         assert!(!gets.iter().any(|l| l.starts_with("GET") && l.contains(".pack whole")), "{gets:?}");
         // Past the limit, nothing is stored and no commit is named.
-        let v = adopt("r/large.pack", Some(v["bytes"].as_u64().unwrap() - 1));
+        let v = adopt("r/large.pack", Some(v["bytes"].as_u64().unwrap() - 1), &[]);
         assert_eq!((v["tooLarge"].as_bool(), v["fresh"].as_array().map(Vec::len)), (Some(true), Some(0)), "{v}");
         assert!(!lock(&stored).keys().any(|k| k.starts_with("r/large.")));
+        // One that is there: nothing is stored, and it's named.
+        let v = adopt("r/held.pack", None, &["docs/", "noise.bin"]);
+        assert_eq!((v["held"].as_str(), v["objects"].as_u64()), (Some("noise.bin"), Some(0)), "{v}");
+        assert!(!lock(&stored).keys().any(|k| k.starts_with("r/held.")));
         std::fs::remove_dir_all(&root).ok();
     }
 

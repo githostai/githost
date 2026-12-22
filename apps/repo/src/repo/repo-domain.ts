@@ -51,6 +51,8 @@ import * as WikiOps from "../wiki/wiki-ops.ts";
 import * as WikiIndexSql from "../wiki/wiki-index-sql.ts";
 import * as ObjectPurgeSql from "../object-purge/object-purge-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
+import { routeTemplates } from "../templates/templates-http.ts";
+import * as TemplatesSql from "../templates/templates-sql.ts";
 import { routeExport } from "../export/export-http.ts";
 import { isBackup } from "../export/export.ts";
 import * as ExportSql from "../export/export-sql.ts";
@@ -173,6 +175,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...OverlapsSql.migrations,
   ...DefaultChecksSql.migrations,
   ...ForksSql.migrations,
+  ...TemplatesSql.migrations,
   ...ImportsSql.migrations,
   ...ExportSql.migrations,
   ...SearchSql.migrations,
@@ -246,6 +249,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   subscribers: routeSubscriptions,
   overlaps: routeOverlaps,
   forks: routeForks,
+  template: routeTemplates,
   wiki: routeWiki,
   imports: routeImports,
   webhooks: routeWebhooks,
@@ -808,8 +812,16 @@ class RepoDomain extends DurableObject<Env> {
       requireService(opened, CONSTRUCT);
       this.schema.build();
       const body = await readJson(routing.request);
-      const { def, reservationId, fork, act, makers, cause, restorer } =
-        Messages.parseConstruct(body);
+      const {
+        def,
+        reservationId,
+        fork,
+        template,
+        act,
+        makers,
+        cause,
+        restorer,
+      } = Messages.parseConstruct(body);
       const sql = this.ctx.storage.sql;
       const made = RepoOps.constructRepo(
         { storage: packsAware(this.ctx.storage, sql), sql },
@@ -820,6 +832,7 @@ class RepoDomain extends DurableObject<Env> {
         makers,
         cause,
         restorer,
+        template === null ? null : { init: template, act },
       );
       const context = this.initContext(directory);
       // The owner's Tenant learns the repository now (1), not on the alarm: until it does, it

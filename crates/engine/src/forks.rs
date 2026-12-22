@@ -16,7 +16,9 @@
 //!   asking again with the same packs answers the same.
 //!   With `fresh: {name, email, time, message}` (a repository started from a template), each head's
 //!   files are taken without its history: the pack holds, for each head, a new commit with no
-//!   parent and the head's tree, and `fresh` answers those commits in the heads' order.
+//!   parent and the head's tree, and `fresh` answers those commits in the heads' order. With its
+//!   `without` (paths its maker may not write), a head that has one stores nothing, and `held`
+//!   names it.
 //!
 //! An adopt may run on each push to a fork with an open pull, so on a cold cache it reads both
 //! repositories' packs as a receive does, by range (ranged.rs), never whole. It walks them as one:
@@ -95,6 +97,9 @@ struct Fresh {
     email: String,
     time: i64,
     message: String,
+    /// Files and folders (`.github/workflows/`) none of the heads may have.
+    #[serde(default)]
+    without: Vec<String>,
 }
 
 /// The packs, and the commits made here that no pack holds yet.
@@ -104,6 +109,29 @@ struct Made<'a, 'b> {
 }
 
 impl Made<'_, '_> {
+    /// The first of `paths` that one of `heads` has.
+    fn held(&self, heads: &[gix::ObjectId], paths: &[String]) -> Res<Option<String>> {
+        let mut buf = Vec::new();
+        for h in heads {
+            let root = self.store.find_commit(h, &mut buf)?.tree();
+            for path in paths {
+                let mut at = Some(root);
+                for name in path.split('/').filter(|n| !n.is_empty()) {
+                    let Some(tree) = at else { break };
+                    // Under a file there's nothing, so the path isn't there.
+                    at = match self.store.try_header(&tree)? {
+                        Some(o) if o.kind == Kind::Tree => self.store.find_tree(&tree, &mut buf)?.entries.iter().find(|e| e.filename == name.as_bytes()).map(|e| e.oid.to_owned()),
+                        _ => None,
+                    };
+                }
+                if at.is_some() {
+                    return Ok(Some(path.clone()));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// For each of `heads`, a commit with its tree and no parent → their ids, in the same order.
     fn add(&mut self, heads: &[gix::ObjectId], fresh: &Fresh) -> Res<Vec<gix::ObjectId>> {
         let clean = |s: &str| !s.contains(['<', '>', '\n', '\0']);
@@ -216,7 +244,7 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     }
     // A fork's branch may be at a commit only its base's packs hold.
     let missing = wants.iter().any(|w| !store.holds(w));
-    let nothing = |fast_forward: bool, too_large: bool| json!({"key": r.key, "objects": 0, "bytes": 0, "duplicates": 0, "commits": [], "fresh": [], "fastForward": fast_forward, "tooLarge": too_large, "headMissing": missing});
+    let nothing = |fast_forward: bool, too_large: bool| json!({"key": r.key, "objects": 0, "bytes": 0, "duplicates": 0, "commits": [], "fresh": [], "held": null, "fastForward": fast_forward, "tooLarge": too_large, "headMissing": missing});
     if missing {
         return Ok(nothing(false, false));
     }
@@ -236,7 +264,14 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     }
     let mut made = Made { store: &store, commits: HashMap::new() };
     let fresh = match &r.fresh {
-        Some(f) => made.add(&wants, f)?,
+        Some(f) => {
+            if let Some(path) = made.held(&wants, &f.without)? {
+                let mut none = nothing(true, false);
+                none["held"] = json!(path);
+                return Ok(none);
+            }
+            made.add(&wants, f)?
+        }
         None => Vec::new(),
     };
     let mut commits = fresh.clone();
@@ -286,7 +321,7 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
             commits.push(e.oid.to_string());
         }
     }
-    Ok(json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes, "duplicates": duplicates, "commits": commits, "fresh": fresh.iter().map(ToString::to_string).collect::<Vec<_>>(), "fastForward": true, "tooLarge": false, "headMissing": false}))
+    Ok(json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes, "duplicates": duplicates, "commits": commits, "fresh": fresh.iter().map(ToString::to_string).collect::<Vec<_>>(), "held": null, "fastForward": true, "tooLarge": false, "headMissing": false}))
 }
 
 /// Whether `a` is reachable from `b` (both commits in `db`): a walk over parents, in the engine.

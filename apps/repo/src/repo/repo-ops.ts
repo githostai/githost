@@ -21,6 +21,8 @@ import * as CiSql from "../ci/ci-sql.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
+import * as TemplatesOps from "../templates/templates-ops.ts";
+import type * as Templates from "../templates/templates.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as SwapHold from "../packs/swap-hold.ts";
@@ -85,6 +87,12 @@ interface ForkPart {
   readonly act: Acts.Def;
 }
 
+/** The template's part of construction, and who makes the repository. */
+interface TemplatePart {
+  readonly init: Templates.Init;
+  readonly act: Acts.Def;
+}
+
 /**
  * Whether `name` may name a repository: what construction and an edit check, and create before its
  * claim. `.wiki` is a wiki's (wiki/wiki.ts), as on GitHub: a repository is never named so itself.
@@ -110,6 +118,7 @@ function constructRepo(
   makers: readonly number[] = [],
   cause: Audit.Cause | null = null,
   restorer: number | null = null,
+  template: TemplatePart | null = null,
 ): Repo.Val {
   if (
     def.wikiOf === undefined || def.wikiOf === null
@@ -172,6 +181,8 @@ function constructRepo(
       ForksOps.initFork(context.sql, fork.init, fork.act, now);
       CiDefaultOps.forked(context.sql, now);
     }
+    if (template !== null)
+      TemplatesOps.init(context.sql, template.init, template.act, now);
     if (reservationId !== null)
       PacksActor.enqueueSettleOf(context.sql, reservationId, 1);
     return made;
@@ -189,6 +200,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
   const usage =
     answer.role === "admin" ? await usageOf(access, entity.tenantId) : null;
   const viewer = Can.subjectOf(access).accountId;
+  const starting = TemplatesOps.startingOf(sql, answer.role);
   return {
     repo: entity,
     permission: answer.role,
@@ -209,6 +221,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     ...(answer.visitor === true ? { visitor: true } : {}),
     usage,
     ...sourceOf(sql, entity.parentId),
+    ...(starting === undefined ? {} : { starting }),
   };
 }
 

@@ -71,6 +71,7 @@ const DEFAULT_SETTINGS: Repo.Settings = {
   deleteBranchOnMerge: false,
   publicStatuses: false,
   secretScanningPushProtection: true,
+  isTemplate: false,
 };
 
 /** The stored topics: an array of names, or none where the column holds anything else. */

@@ -4,6 +4,8 @@ import * as WebhooksPort from "../webhooks/webhooks-port.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import type * as Forks from "../forks/forks.ts";
 import type * as ForksPort from "../forks/forks-port.ts";
+import type * as TemplatesPort from "../templates/templates-port.ts";
+import type * as Templates from "../templates/templates.ts";
 import * as NetworkClient from "../network/network-client.ts";
 import type { Env } from "../cloudflare.ts";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
@@ -818,6 +820,31 @@ function planPort(env: Env): PlanPort.Port {
   };
 }
 
+/** A template's loan to a repository started from it (templates-port.ts). */
+function templatesPort(env: Env): TemplatesPort.Port {
+  return {
+    async lend(source, loan) {
+      const token = await mintRepoSeal(env.SERVICE_KEYS, {
+        sub: { kind: "service", purpose: "fork", anonymous: true },
+        rid: crypto.randomUUID(),
+      });
+      const res = await env.RepoDomain.getByName(storageKey(source)).fetch(
+        "https://repo/template/lend",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(loan),
+        },
+      );
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      return await res.json<Templates.Lent>();
+    },
+  };
+}
+
 /** The forks aspect's calls (forks-port.ts): a parent's refs page and the network's ledger. */
 /** A lender's 403 that says its reader can't read it (forks/lend's "unreadable"), body read. */
 async function unreadable(res: Response): Promise<boolean> {
@@ -1171,6 +1198,7 @@ function portsFromEnv(env: Env, r: Reads, exports?: unknown): Repo.Ports {
     projectFacts: projectFactsPort(env),
     webhooks: WebhooksPort.portFromEnv(env, r),
     forks: forksPort(env),
+    templates: templatesPort(env),
     tenant: tenantPort(env),
     planner: planPort(env),
     jobs: jobsPort(env),
@@ -1180,4 +1208,4 @@ function portsFromEnv(env: Env, r: Reads, exports?: unknown): Repo.Ports {
   };
 }
 
-export { directoryPort, forksPort, portsFromEnv, tenantPort };
+export { directoryPort, forksPort, portsFromEnv, templatesPort, tenantPort };
