@@ -59,7 +59,9 @@ export function codespaceStanding(c: CodespaceFacts): CodespaceStanding {
       return "failed";
     case "Available":
       if (!c.standingBy) return "awake";
-      return c.signedIn === false ? "sign_in" : "standing_by";
+      if (c.signedIn === false) return "sign_in";
+      // Any there who aren't waiting for their person may be at work, so it isn't said to be only standing by.
+      return c.agents > (c.held?.count ?? 0) ? "awake" : "standing_by";
   }
 }
 

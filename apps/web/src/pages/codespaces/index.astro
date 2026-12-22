@@ -15,6 +15,7 @@ import Button from "../../components/Button.astro";
 import Confirm from "../../components/Confirm.astro";
 import CodespaceFactsLine from "../../components/codespaces/CodespaceFactsLine.astro";
 import DeleteCodespaces from "../../components/codespaces/DeleteCodespaces.astro";
+import LetGo from "../../components/codespaces/LetGo.astro";
 import MachineLimitNote from "../../components/codespaces/MachineLimitNote.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
@@ -27,7 +28,6 @@ import { actOnOwn, ownCodespaces, type CodespaceAct, type OwnCodespace } from ".
 import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
-import { letAgentsWords, letGoWords, startWords } from "../../lib/held-agents";
 import { flash } from "../../lib/page";
 import { keyAt, keyLinks } from "../../lib/paging";
 
@@ -87,13 +87,8 @@ const asking = (what: string, name: string): string => {
 const theirs = ask === "stop"
   ? `An agent at work there stops now, and its conversation is kept. It goes on from where it was when you let it, or ask it for something. Until then it waits, even if you open its codespace.`
   : "An agent at work there stops now, and its conversation is kept. It can carry on when you let agents work here again.";
-/**
- * Stopped with agents cut off there, who may work there still: the press that lets them go on is on the row and names
- * them, whether it starts the codespace or that's up already. Where agents are stopped too, "Let agents work here"
- * says it, and a plain Start leaves them waiting.
- */
+/** Stopped with agents cut off there, who may work there still: the press on the row lets them go on (LetGo), and a plain Start leaves them waiting. */
 const goes = (c: OwnCodespace): boolean => c.accessEnded === null && c.locked === null && (c.state === "Shutdown" || c.state === "Available") && c.standingBy && c.held.count > 0;
-const goesWords = (c: OwnCodespace): string => (c.state === "Available" ? letGoWords(c.held) : startWords(c.held));
 const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" : ""}`;
 const waiting = page.waiting.count;
 /** How many stand by when none waits and none is at work, where this page has them all: what's next is an agent. */
@@ -165,21 +160,12 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                           <Button type="submit" size="sm" name="action" value="start" aria-label={`Start again: ${c.displayName}`}>Start again</Button>
                         </form>
                       )}
-                      {goes(c) && (
-                        <form method="post" action={here} class="cs-goes">
+                      <LetGo c={c} size="sm" />
+                      {c.accessEnded === null && c.locked === null && !c.standingBy && c.state !== "Failed" && c.held.count === 0 && (
+                        <form method="post" action={here}>
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
-                          <input type="hidden" name="letGo" value="1" />
-                          {c.state === "Available" && <input type="hidden" name="up" value="1" />}
-                          <Button type="submit" size="sm" name="action" value="start" aria-label={`${goesWords(c)}: ${c.displayName}`}>{goesWords(c)}</Button>
-                        </form>
-                      )}
-                      {c.accessEnded === null && c.locked === null && !c.standingBy && c.state !== "Failed" && (
-                        <form method="post" action={here} class:list={[c.held.count > 0 && "cs-goes"]}>
-                          <input type="hidden" name="name" value={c.name} />
-                          <input type="hidden" name="said" value={c.displayName} />
-                          {c.held.count > 0 && <input type="hidden" name="letGo" value="1" />}
-                          <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`${letAgentsWords(c.held)}, in ${c.displayName}`}>{letAgentsWords(c.held)}</Button>
+                          <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`Let agents work here, in ${c.displayName}`}>Let agents work here</Button>
                         </form>
                       )}
                       {c.accessEnded === null && (c.locked !== null || c.state !== "Failed") && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
@@ -229,6 +215,6 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   @media (max-width: 40rem) {
     .cs-row { flex-direction: column; align-items: stretch; }
     .cs-acts { flex-wrap: wrap; }
-    .cs-goes { flex-basis: 100%; }
+    .cs-acts > .cs-goes { flex-basis: 100%; }
   }
 </style>
