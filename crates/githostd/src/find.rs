@@ -245,7 +245,7 @@ impl Names {
             return None;
         }
         let body: Arc<str> = names(root, q, ignored, MAX_NAMES).to_string().into();
-        let tag = format!("\"{}\"", hex(&Sha256::digest(body.as_bytes())[..16]));
+        let tag = format!("\"{}\"", tag_of(body.as_bytes()));
         *last = Some(Listed {
             q: q.to_string(),
             ignored,
@@ -293,6 +293,11 @@ fn left(s: &TcpStream) -> bool {
     }
     let gone = matches!(s.peek(&mut [0]), Ok(0));
     s.set_nonblocking(false).is_err() || gone
+}
+
+/// What tells one list from another.
+pub(crate) fn tag_of(b: &[u8]) -> String {
+    hex(&Sha256::digest(b)[..16])
 }
 
 fn hex(b: &[u8]) -> String {

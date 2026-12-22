@@ -1,7 +1,9 @@
 //! What a page has open, told when it changes (program#489): `GET /watch` on the machine door, one socket a page.
 //!
 //! The page sends `{"files": [...], "folders": [...]}`, everything it has open, whole each time that changes. A file
-//! is its path, or `{"path", "etag"}` with the `ETag` the page holds. Each is answered at once unless the page
+//! is its path, or `{"path", "etag"}` with the `ETag` the page holds, and a folder `{"path", "names"}` with what
+//! `/ls` said of the listing it holds, so one read while a file was passing through is put right though no look here
+//! ever saw that file. Each is answered at once unless the page
 //! already holds what's there, so a page that names its files again after a lost connection hears only what it missed.
 //! Then, as things change:
 //! - `{"file": path, "etag": "\"<sha-256>\"", "seq", "at"}`: what the file holds now, `etag` null when it's gone,
@@ -87,9 +89,21 @@ struct File {
 
 #[derive(Default)]
 struct Folder {
-    told: bool,
+    /// The names the page has, as `names_tag` says them: what it said, or was last told of. None before either.
+    told: Option<String>,
     read: Option<Option<Look>>,
-    names: Vec<(String, bool)>,
+}
+
+/// What tells one listing's names from another's: what each is called, and whether it's a folder.
+pub fn names_tag(mut names: Vec<(String, bool)>) -> String {
+    names.sort();
+    let mut all = String::new();
+    for (name, folder) in names {
+        // No name holds a NUL.
+        all.push_str(&name);
+        all.push_str(if folder { "/\0" } else { "\0" });
+    }
+    crate::find::tag_of(all.as_bytes())
 }
 
 /// What one page has open, and what it was last told of each.
@@ -129,8 +143,17 @@ impl Open {
             self.files.insert(path.to_string(), file);
         }
         let mut before = std::mem::take(&mut self.folders);
-        for path in folders.iter().take(MAX_NAMED).filter_map(|f| f.as_str()) {
-            let folder = before.remove(path).unwrap_or_default();
+        for f in folders.iter().take(MAX_NAMED) {
+            let Some(path) = f.as_str().or_else(|| f["path"].as_str()) else {
+                continue;
+            };
+            let mut folder = before.remove(path).unwrap_or_default();
+            if let Some(names) = f["names"].as_str()
+                && folder.told.as_deref() != Some(names)
+            {
+                folder.told = Some(names.to_string());
+                folder.read = None;
+            }
             self.folders.insert(path.to_string(), folder);
         }
         true
@@ -212,7 +235,7 @@ impl File {
 }
 
 impl Folder {
-    /// Whether what's in it changed: its names, and which are folders. The first look always says so.
+    /// Whether its names, or which are folders, aren't what the page has. The first look says so unless it said.
     fn look(&mut self, root: &Path, path: &str, now: SystemTime) -> bool {
         let at = inside(root, path).ok();
         let look = at
@@ -222,7 +245,7 @@ impl Folder {
         if self.read.as_ref() == Some(&look) {
             return false;
         }
-        let mut names: Vec<(String, bool)> = at
+        let names: Vec<(String, bool)> = at
             .and_then(|p| std::fs::read_dir(p).ok())
             .into_iter()
             .flatten()
@@ -233,11 +256,10 @@ impl Folder {
             })
             .filter(|(name, _)| !name.starts_with(PASSING))
             .collect();
-        names.sort();
+        let now_is = names_tag(names);
         self.read = (!look.as_ref().is_some_and(|l| l.recent(now))).then_some(look);
-        let news = !self.told || names != self.names;
-        self.told = true;
-        self.names = names;
+        let news = self.told.as_ref() != Some(&now_is);
+        self.told = Some(now_is);
         news
     }
 }
@@ -337,6 +359,26 @@ mod tests {
         assert_eq!(looks(&mut o, &d)[0]["folder"], "");
         std::fs::remove_file(d.join("b")).unwrap();
         assert_eq!(looks(&mut o, &d).len(), 1);
+    }
+
+    #[test]
+    fn a_listing_read_while_a_file_passed_through_is_put_right() {
+        let d = root("passed");
+        std::fs::write(d.join("a"), "one").unwrap();
+        let tag =
+            |names: &[&str]| names_tag(names.iter().map(|n| (n.to_string(), false)).collect());
+        let named = |o: &mut Open, names: &str| {
+            let list = serde_json::json!({ "folders": [{ "path": "", "names": names }] });
+            assert!(o.named(list.to_string().as_bytes()));
+        };
+        let mut o = Open::default();
+        named(&mut o, &tag(&["a"]));
+        assert!(looks(&mut o, &d).is_empty(), "the page has it already");
+        // Listed while `a.tmp` was there, which came and went between two looks.
+        named(&mut o, &tag(&["a", "a.tmp"]));
+        assert_eq!(looks(&mut o, &d).len(), 1);
+        named(&mut o, &tag(&["a"]));
+        assert!(looks(&mut o, &d).is_empty(), "told once");
     }
 
     #[test]
