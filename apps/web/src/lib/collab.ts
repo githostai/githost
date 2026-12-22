@@ -706,15 +706,20 @@ export const authorMove = (
   base: string,
   conflict: boolean,
   why?: AgentWaits["why"],
+  takers?: readonly string[],
 ): string =>
-  cantDo(author, why, authorTodo(base, conflict)) ??
+  cantDo(author, why, authorTodo(base, conflict), takers) ??
   (conflict
     ? `${author} needs to update the branch with ${base}`
     : `${author} is addressing review comments`);
 
 /** A draft, to anyone but its author: `author` as the sentence names them. */
-export const draftMove = (author: string, why?: AgentWaits["why"]): string =>
-  cantDo(author, why, DRAFT_TODO) ?? `${author} is still working on it`;
+export const draftMove = (
+  author: string,
+  why?: AgentWaits["why"],
+  takers?: readonly string[],
+): string =>
+  cantDo(author, why, DRAFT_TODO, takers) ?? `${author} is still working on it`;
 
 /**
  * The branch a pull request comes from, or undefined when it has none: one opened by a push to

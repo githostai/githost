@@ -54,3 +54,29 @@ void test("a review waits only on those who can give it, and says so when nobody
     "gull is stopped. Started again, gull can review this",
   );
 });
+
+void test("assigned to somebody else, a gone agent's work is theirs, by name", () => {
+  const says = (takers: string[], why: "retired" | "stopped" = "retired") =>
+    cantDo("gull", why, "finish this draft", takers);
+  assert.equal(
+    says([]),
+    "gull was retired, so somebody else has to finish this draft",
+  );
+  assert.equal(
+    says(["scout"]),
+    "gull was retired, so scout has to finish this draft",
+  );
+  assert.equal(
+    says(["you"]),
+    "gull was retired, so you have to finish this draft",
+  );
+  assert.equal(
+    says(["scout", "you"]),
+    "gull was retired, so scout and you have to finish this draft",
+  );
+  // Stopped, it's still its own.
+  assert.equal(
+    says(["scout"], "stopped"),
+    "gull is stopped. Started again, gull can finish this draft",
+  );
+});

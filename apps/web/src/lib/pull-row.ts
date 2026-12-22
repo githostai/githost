@@ -42,6 +42,8 @@ export interface WaitInput {
   me: string | undefined;
   /** The viewer may review in its repository. */
   canReview: boolean;
+  /** Whom it's assigned to that can act, but for its author, as a sentence names them: theirs, where its author is gone. */
+  takers?: readonly string[];
   /** Their review was asked for and isn't given, whoever spoke last; where the list doesn't say, absent. */
   asked?: boolean;
 }
@@ -62,10 +64,13 @@ export function draftWait(
   me: string | undefined,
   shown: string = author,
   why?: AgentWaits["why"],
+  takers?: readonly string[],
 ): Wait {
   const mine = me === author;
   return {
-    text: mine ? "Your draft: mark it ready for review" : draftMove(shown, why),
+    text: mine
+      ? "Your draft: mark it ready for review"
+      : draftMove(shown, why, takers),
     tone: isGone(why) ? "bad" : "author",
     icon: isGone(why) ? "alert" : "git-pull-request-draft",
     mine,
@@ -91,11 +96,11 @@ export function waitOf(p: WaitInput): Wait | null {
       check: null,
     };
   // A draft waits on its author marking it ready, whatever else it waits on.
-  if (p.draft === true) return draftWait(p.author, p.me, shown, why);
+  if (p.draft === true) return draftWait(p.author, p.me, shown, why, p.takers);
   // Conflicts with the base are the author's move first, whatever the reviews say.
   if (p.conflict)
     return {
-      text: authorMove(shown, p.base, true, why),
+      text: authorMove(shown, p.base, true, why, p.takers),
       tone: "bad",
       icon: "x-circle",
       mine: false,
@@ -123,7 +128,7 @@ export function waitOf(p: WaitInput): Wait | null {
         check: null,
       };
     return {
-      text: authorMove(shown, p.base, false, why),
+      text: authorMove(shown, p.base, false, why, p.takers),
       tone: isGone(why) ? "bad" : "author",
       icon: isGone(why) ? "alert" : "pencil",
       mine: false,

@@ -315,6 +315,12 @@ export default async function walk(w: Walk): Promise<void> {
     given.assignees.some((a) => a.login === scout.login),
     given.assignees,
   );
+  await says(
+    "taken",
+    at(draft),
+    ["gull was retired, so scout has to finish this draft"],
+    ["Assign somebody…"],
+  );
   await says("reviewed", at(reviewed), [COMMENTS], ["is addressing"]);
   await says("stopped", at(stopped), [STOPPED], ["still working on it"]);
   await says(
@@ -349,7 +355,7 @@ export default async function walk(w: Walk): Promise<void> {
     "Your review is requested. scout is addressing review comments.",
   ]);
   await says("list", `/${REPO}/pulls`, [
-    DRAFT,
+    "gull was retired, so scout has to finish this draft",
     COMMENTS,
     STOPPED,
     REVIEW,
