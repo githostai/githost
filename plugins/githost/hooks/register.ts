@@ -4679,8 +4679,8 @@ const SHIP = "transcript/";
 /** How far its transcript has gone (Sent), by the same id: whoever sends it writes it. */
 const SENT = "transcript-sent/";
 /**
- * By agent: a mark of the yes its transcripts have, as last heard by any session on this machine. Each
- * yes heard after a no has its own; none while the last heard is a no.
+ * By agent: which yes its transcripts have (Heard's), as last heard by any session on this machine; none
+ * while the last heard is a no.
  */
 const YES = "transcript-yes/";
 /** A transcript here: Claude Code's conversation, and whose run it was (the same one can be two agents'). */
@@ -4690,6 +4690,8 @@ export const shipId = (nativeId: string, who: string): string =>
 const MACHINE = "machine";
 /** How long a transcript waits here for the person's answer before the plugin stops trying it. */
 const SHIP_DAYS = 30;
+/** How often one sending asks again as the person's answer changes under it. */
+const CHANGES = 3;
 /** Another live session may still be sending one touched this recently: left to it. */
 const BUSY_MS = 120_000;
 
@@ -4732,7 +4734,8 @@ export interface Own {
  * A yes sends what's said from then on (githost/githost#479): what the file held when this plugin
  * first heard it, at a session's start or as a prompt starts a turn, stays here, unless the person also chose to
  * send what came before. That span is a skip: githost's copy has KEPT_BEFORE in its place, so its
- * page says the rest stayed here. A no heard later, then another yes, skips again. Once they choose
+ * page says the rest stayed here. Another yes than the one it's sent under skips again: there was a no
+ * between them, heard here or not (githost/githost#657). Once they choose
  * to send earlier conversations too, the skips go after all, in a Late block at the end of githost's
  * copy, which is only ever added to, even once it's closed.
  */
@@ -4743,8 +4746,11 @@ export interface Sent {
   local: number;
   /** Bytes githost holds: the scrubbed text of `local`'s lines, and a KEPT_BEFORE for each skip. */
   remote: number;
-  /** The last answer heard was a yes: false until one is, and again after a no. */
-  yes: boolean;
+  /**
+   * The yes it's sent under, as githost marks it (Heard's): undefined until one is taken, and again
+   * after a no. Each piece names it, and githost takes none under a yes that no longer stands.
+   */
+  yes: string | undefined;
   /**
    * Spans of the file kept here, [from, to) at line ends, in order. The last may start at `local`
    * with its KEPT_BEFORE not sent yet: the next thing to go.
@@ -4792,7 +4798,7 @@ export interface Start {
   at: number;
   /** The conversations /clear began it from, in this process. */
   from?: string[];
-  /** The mark of each agent's yes that stood then, by agent (YES). */
+  /** Which yes each agent's person had given then, by agent, as last heard here (YES). */
   stood?: Readonly<Record<string, string>>;
 }
 
@@ -4982,10 +4988,10 @@ const typeOf = (line: unknown): string =>
 
 /**
  * What `append_transcript` answered. Asked with no text and going ahead, `earlier` says whether what
- * was said before the person's yes may go too.
+ * was said before the person's yes may go too, and `yes` which yes it is.
  */
 type Appended =
-  | { bytes: number; final: boolean; earlier: boolean }
+  | { bytes: number; final: boolean; earlier: boolean; yes: string | undefined }
   | { have: number }
   | { refused: string };
 
@@ -4994,6 +5000,11 @@ export interface Heard {
   transcripts: "githost" | "machine" | "unasked";
   /** With `githost`: what was said before the yes goes too. */
   earlier: boolean;
+  /**
+   * With `githost`: which yes it is. githost gives each a mark of its own, so another mark says there was
+   * a no in between, though nothing here heard it (githost/githost#657).
+   */
+  yes: string | undefined;
 }
 
 function parseAppended(x: unknown): Appended | undefined {
@@ -5003,6 +5014,7 @@ function parseAppended(x: unknown): Appended | undefined {
       bytes: x.bytes,
       final: x.final === true,
       earlier: x.earlier === true,
+      yes: str(x, "yes"),
     };
   if (typeof x.have === "number") return { have: x.have };
   if (typeof x.refused === "string") return { refused: x.refused };
@@ -5248,6 +5260,8 @@ export interface Dock {
     offset: number,
     text: string,
     last: boolean,
+    /** The yes it's sent under (Sent's): undefined only to ask, with no text. */
+    yes: string | undefined,
   ): Promise<Appended | undefined>;
   size(path: string): Promise<number>;
   read(path: string, offset: number, length: number): Promise<Uint8Array>;
@@ -5406,11 +5420,7 @@ export class Shipper {
           session: own.session,
           local: v.local,
           remote: typeof v.remote === "number" ? v.remote : 0,
-          // Kept before a yes was: one under way had heard it.
-          yes:
-            typeof v.yes === "boolean"
-              ? v.yes
-              : typeof v.remote === "number" && v.remote > 0,
+          yes: str(v, "yes"),
           skips: Array.isArray(v.skips)
             ? v.skips.flatMap((k: unknown) =>
                 Array.isArray(k) &&
@@ -5432,7 +5442,7 @@ export class Shipper {
           session: own.session,
           local: 0,
           remote: 0,
-          yes: false,
+          yes: undefined,
           skips: [],
           marks: [],
           late: [],
@@ -5461,9 +5471,9 @@ export class Shipper {
    * What its file already held past what was vouched for then holds it for good.
    *
    * Begun `again` after its start (githost couldn't be reached then, or the agent came back to this
-   * window), its file has more than `start` says, maybe said under a no. So a first yes isn't taken
-   * here, but at the next prompt (hear). Where it never had a run and the yes that stood as
-   * it started is still the one, as far as this machine has heard, it goes from its start.
+   * window), its file has more than `start` says, maybe said under a no. So a yes it isn't already sent
+   * under isn't taken here, but at the next prompt (hear). Where it never had a run and the yes that
+   * stood as it started is still the one, it goes from its start.
    */
   async begun(
     start: Start,
@@ -5473,10 +5483,10 @@ export class Shipper {
   ): Promise<string> {
     const { nativeId, path, size, at } = start;
     const id = shipId(nativeId, run.who);
-    const mark = await this.dock.store.get(YES + run.who);
-    const stood = typeof mark === "string" && start.stood?.[run.who] === mark;
+    const stood =
+      answer.yes !== undefined && start.stood?.[run.who] === answer.yes;
     this.hearEarlier(run.who, answer);
-    await this.keepAnswer(run.who, answer.transcripts === "githost");
+    await this.keepAnswer(run.who, answer.yes);
     this.native = nativeId;
     this.own = id;
     this.mine = undefined;
@@ -5515,7 +5525,7 @@ export class Shipper {
             ...sent,
             local: 0,
             remote: 0,
-            yes: false,
+            yes: undefined,
             skips: [],
             marks: [],
             late: [],
@@ -5534,10 +5544,16 @@ export class Shipper {
     return id;
   }
 
-  private async keepAnswer(who: string, yes: boolean): Promise<void> {
-    const had = typeof (await this.dock.store.get(YES + who)) === "string";
-    if (yes && !had) await this.dock.store.set(YES + who, crypto.randomUUID());
-    else if (!yes && had) await this.dock.store.delete(YES + who);
+  /** Which yes `who`'s person has given, for every session here: undefined for a no. */
+  private async keepAnswer(
+    who: string,
+    yes: string | undefined,
+  ): Promise<void> {
+    const had: unknown = await this.dock.store.get(YES + who);
+    if (yes === undefined) {
+      if (had !== undefined && had !== null)
+        await this.dock.store.delete(YES + who);
+    } else if (had !== yes) await this.dock.store.set(YES + who, yes);
   }
 
   /** Whether `who`'s person now sends earlier conversations too: true, as news. */
@@ -5550,8 +5566,8 @@ export class Shipper {
   }
 
   /**
-   * What hearing the person's answer changes: a no, that the next yes skips again; a first yes,
-   * that what the file held at `at` stays here, unless they chose to send what came before. Once
+   * What hearing the person's answer changes: a no, that the next yes skips again; a yes it isn't sent
+   * under already, that what the file held at `at` stays here, unless they chose to send what came before. Once
    * they do, a skip not begun yet goes as it is.
    */
   private async heard(
@@ -5560,24 +5576,26 @@ export class Shipper {
     answer: Heard,
     at: number,
   ): Promise<Partial<Sent>> {
-    if (answer.transcripts !== "githost") return s.yes ? { yes: false } : {};
+    const { yes } = answer;
+    if (answer.transcripts !== "githost" || yes === undefined)
+      return s.yes === undefined ? {} : { yes: undefined };
     if (answer.earlier) {
       const unsaid = s.skips.length > behind(s);
       return {
-        ...(s.yes ? {} : { yes: true }),
+        ...(s.yes === yes ? {} : { yes }),
         ...(unsaid ? { skips: s.skips.slice(0, behind(s)) } : {}),
       };
     }
-    if (s.yes) return {};
+    if (s.yes === yes) return {};
     const to = await this.lineEnd(path, Math.max(at, s.local));
-    if (to <= s.local) return { yes: true };
+    if (to <= s.local) return { yes };
     // A skip not yet said, from where this one starts: the same span, now longer.
     const last = s.skips.at(-1);
     const skips: [number, number][] =
       last !== undefined && last[0] === s.local
         ? [...s.skips.slice(0, -1), [s.local, to]]
         : [...s.skips, [s.local, to]];
-    return { yes: true, skips };
+    return { yes, skips };
   }
 
   /** Where the whole lines among the file's first `size` bytes end: 0 for none. */
@@ -5765,6 +5783,9 @@ export class Shipper {
    *   in: the rest of that turn may answer what was said under the no.
    * - **A no given since is kept,** so what's said under it stays, though they say yes again before the
    *   turn ends.
+   * - **Another yes than the one it's sent under** says there was a no this never heard. Everything the
+   *   file held as this prompt was sent stays, and the prompt goes if githost answers by `until`; later
+   *   than that, or in a running turn, the next prompt takes it.
    * Waited for only while no yes has been heard, and until `until` at most: past that the prompt goes
    * on, a yes is too late to take it in, and the next prompt asks again. The file's size is read once
    * `settled`, when the turn before has had time to write its last lines, which come a moment after it
@@ -5780,36 +5801,60 @@ export class Shipper {
     const over = until.then(() => {
       late = true;
     });
+    let written = false;
+    void settled.then(() => {
+      written = true;
+    });
+    const settledNow = (): boolean => written;
     // Read afresh after each await: `until` may have come meanwhile.
     const tooLate = (): boolean => late;
     const own = await this.kept(id);
     if (own === undefined || own.rules === "held") return;
     const { yes, done } = await this.sent(id, own);
-    if (done || (!yes && !starts)) return;
+    if (done || (yes === undefined && !starts)) return;
+    // The prompt doesn't wait for githost where there's been a yes, so what the file holds is read first.
+    const before =
+      yes !== undefined && starts && settledNow()
+        ? await this.dock.size(own.path).catch(() => undefined)
+        : undefined;
     const asked = this.running.then(async () => {
-      if (!yes && tooLate()) return;
+      if (yes === undefined && tooLate()) return;
       const s = await this.sent(id, own);
-      const r = await this.dock.append(own.session, s.remote, "", false);
+      const r = await this.dock.append(own.session, s.remote, "", false, s.yes);
       if (r === undefined) return;
+      const no = async (): Promise<void> => {
+        if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
+      };
       if ("refused" in r) {
         if (r.refused !== "not-chosen") return;
-        await this.keepAnswer(own.who, false);
-        if (s.yes) await this.keepSent(id, s, { yes: false });
+        await this.keepAnswer(own.who, undefined);
+        await no();
         return;
       }
       if (!("bytes" in r)) return;
-      await this.keepAnswer(own.who, true);
-      if (s.yes) return;
-      await Promise.race([settled, over]);
-      if (tooLate()) return;
-      const size = await this.dock.size(own.path);
-      // Read once the prompt had gone on, the size may take in some of it, or of what answers it.
-      if (tooLate()) return;
-      const answer: Heard = { transcripts: "githost", earlier: r.earlier };
+      await this.keepAnswer(own.who, r.yes);
+      if (s.yes === r.yes) return;
+      let size = before;
+      if (yes === undefined) {
+        await Promise.race([settled, over]);
+        if (tooLate()) return;
+        size = await this.dock.size(own.path);
+      }
+      // Read once the prompt had gone on, the size may take in some of it, or of what answers it. And a
+      // yes heard that late may have come after the prompt.
+      if (size === undefined || tooLate()) {
+        await no();
+        return;
+      }
+      const answer: Heard = {
+        transcripts: "githost",
+        earlier: r.earlier,
+        yes: r.yes,
+      };
       await this.keepSent(id, s, await this.heard(own.path, s, answer, size));
     });
     this.running = asked.catch(() => undefined);
-    if (!yes) await Promise.race([this.running, over]);
+    if (yes === undefined) await Promise.race([this.running, over]);
   }
 
   /** Send what's new of one session's transcript, after whatever is already being sent. */
@@ -5892,6 +5937,7 @@ export class Shipper {
     // once a loop, as a no is: unticked while a Late block goes, it goes on until the loop ends.
     let welcome = false;
     let earlier = false;
+    let changed = 0;
     for (;;) {
       // Before each piece: this session's rules as they are now, or what the session it belongs to
       // says now. Only what it vouched for goes, whatever the file has grown to since.
@@ -5920,7 +5966,7 @@ export class Shipper {
       // A span kept here starts where it's got to: githost's copy says so in its place.
       const skip = s.skips.find(([from]) => from === s.local);
       if (!welcome)
-        r = await this.dock.append(own.session, s.remote, "", false);
+        r = await this.dock.append(own.session, s.remote, "", false, s.yes);
       else if ((earlier && owed) || underWay(s)) {
         late = true;
         const step = await this.lateStep(id, own, s, size, earlier);
@@ -5928,7 +5974,13 @@ export class Shipper {
         r = step;
       } else if (s.done) return;
       else if (skip !== undefined) {
-        r = await this.dock.append(own.session, s.remote, KEPT_BEFORE, false);
+        r = await this.dock.append(
+          own.session,
+          s.remote,
+          KEPT_BEFORE,
+          false,
+          s.yes,
+        );
         if (r !== undefined && "bytes" in r) {
           const marks = s.marks.slice(0, s.skips.indexOf(skip));
           await this.keepSent(id, s, {
@@ -5946,10 +5998,19 @@ export class Shipper {
         if (piece === undefined) {
           // All of it is up. An ended session's last piece closes it.
           if ((await this.kept(id))?.ended !== true) return;
-          const end = await this.dock.append(own.session, s.remote, "", true);
+          const end = await this.dock.append(
+            own.session,
+            s.remote,
+            "",
+            true,
+            s.yes,
+          );
           if (end === undefined) return;
           if ("have" in end) await this.realign(id, s, end.have);
-          else if ("bytes" in end || end.refused !== "not-chosen")
+          else if (
+            "bytes" in end ||
+            (end.refused !== "not-chosen" && end.refused !== "changed")
+          )
             await this.keepSent(id, s, { done: true });
           return;
         }
@@ -5959,25 +6020,41 @@ export class Shipper {
           continue;
         }
         read = piece.read;
-        r = await this.dock.append(own.session, s.remote, piece.text, false);
+        r = await this.dock.append(
+          own.session,
+          s.remote,
+          piece.text,
+          false,
+          s.yes,
+        );
       }
       if (r === undefined) return;
       if ("bytes" in r) {
         if (!welcome) {
-          await this.keepAnswer(own.who, true);
-          // A first yes isn't taken here while the conversation may go on: a prompt typed over a running
-          // turn, under the no, may be written only once that's over, and would then go. The next
+          await this.keepAnswer(own.who, r.yes);
+          // A yes it isn't sent under isn't taken here while the conversation may go on: a prompt typed over
+          // a running turn, under the no, may be written only once that's over, and would then go. The next
           // prompt that starts a turn takes it (hear). An ended one's file has all it will.
-          if (!s.yes && !r.earlier && !own.ended) return;
+          if (
+            r.yes === undefined ||
+            (s.yes !== r.yes && !r.earlier && !own.ended)
+          ) {
+            if (s.yes !== undefined)
+              await this.keepSent(id, s, { yes: undefined });
+            return;
+          }
           welcome = true;
           earlier = r.earlier;
-          const answer: Heard = { transcripts: "githost", earlier };
+          const answer: Heard = {
+            transcripts: "githost",
+            earlier,
+            yes: r.yes,
+          };
           // Newly so: what the agent's other conversations here kept goes too, after this one.
           if (this.hearEarlier(own.who, answer))
             void this.catchUp(id, own.who).catch((e: unknown) => {
               this.dock.log("githost: transcript: " + String(e));
             });
-          // A yes: where it was first heard, the file so far may stay here.
           // The file as it is once the yes is heard: what was written before then stays.
           const now = await this.dock.size(own.path).catch(() => size);
           const change = await this.heard(own.path, s, answer, now);
@@ -5998,11 +6075,18 @@ export class Shipper {
         welcome = false;
         continue;
       }
+      if (r.refused === "changed") {
+        // They've answered again since the yes it was sent under: asked which stands before more goes. A
+        // githost that says so of each it names is left until the next turn's end.
+        if (++changed > CHANGES) return;
+        welcome = false;
+        continue;
+      }
       if (r.refused === "not-chosen") {
         // A no, or not asked yet: a later yes sends from where it's heard.
         this.earlier.delete(own.who);
-        await this.keepAnswer(own.who, false);
-        if (s.yes) await this.keepSent(id, s, { yes: false });
+        await this.keepAnswer(own.who, undefined);
+        if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
         this.once(
           "not-chosen",
           "githost: transcript kept on this machine until you choose on githost (Ready for you)",
@@ -6040,6 +6124,7 @@ export class Shipper {
         s.remote,
         lateFrom(markOf(s, s.resent)),
         false,
+        s.yes,
       );
       if (r !== undefined && "bytes" in r) {
         // Where one stopped short left off, or the next skip's start.
@@ -6066,7 +6151,13 @@ export class Shipper {
     const skip =
       earlier && block.skip < behind(s) ? s.skips[block.skip] : undefined;
     if (skip === undefined) {
-      const r = await this.dock.append(own.session, s.remote, LATE_TO, false);
+      const r = await this.dock.append(
+        own.session,
+        s.remote,
+        LATE_TO,
+        false,
+        s.yes,
+      );
       if (r !== undefined && "bytes" in r) {
         await this.keepSent(id, s, {
           remote: r.bytes,
@@ -6099,6 +6190,7 @@ export class Shipper {
         s.remote,
         lateNext(markOf(s, following)),
         false,
+        s.yes,
       );
       if (r !== undefined && "bytes" in r) {
         await this.keepSent(id, s, {
@@ -6114,7 +6206,13 @@ export class Shipper {
       await this.keepSent(id, s, { late: [...before, { ...block, at }] });
       return "on";
     }
-    const r = await this.dock.append(own.session, s.remote, piece.text, false);
+    const r = await this.dock.append(
+      own.session,
+      s.remote,
+      piece.text,
+      false,
+      s.yes,
+    );
     if (r !== undefined && "bytes" in r)
       await this.keepSent(id, s, {
         remote: r.bytes,
@@ -6334,13 +6432,14 @@ export const logged = (text: string): string => text.replace(/^githost: /, "");
  */
 export function dock($: Host): Dock {
   return {
-    append: async (s, offset, text, last) =>
+    append: async (s, offset, text, last, yes) =>
       parseAppended(
         await callWithin($, ANSWER_MS, APPEND, {
           session: s,
           offset,
           text,
           ...(last ? { last: true } : {}),
+          ...(yes === undefined ? {} : { yes }),
         }),
       ),
     size: async (path) => (await $.fs.stat(path)).size,
@@ -6401,6 +6500,7 @@ function parseBegun(x: unknown): Begun | undefined {
           ? x.transcripts
           : "unasked",
       earlier: x.earlier === true,
+      yes: str(x, "yes"),
     },
   };
 }

@@ -10,6 +10,7 @@ import migration0006 from "../../migrations/transcript/0006-changes.sql";
 import migration0007 from "../../migrations/transcript/0007-last-byte.sql";
 import migration0008 from "../../migrations/transcript/0008-gone-with.sql";
 import migration0009 from "../../migrations/transcript/0009-last-said.sql";
+import migration0010 from "../../migrations/transcript/0010-whole-given.sql";
 import * as Transcript from "./transcript.ts";
 
 /** The transcript aspect's migrations, spread into the Domain's list. Append only. */
@@ -20,6 +21,12 @@ const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 7, name: "last-byte", sql: migration0007 },
   { aspect: "transcript", version: 8, name: "gone-with", sql: migration0008 },
   { aspect: "transcript", version: 9, name: "last-said", sql: migration0009 },
+  {
+    aspect: "transcript",
+    version: 10,
+    name: "whole-given",
+    sql: migration0010,
+  },
 ];
 
 const COLUMNS =
@@ -387,7 +394,7 @@ function selectTail(
 // ---- The whole transcript (program#390)
 
 const WHOLE_COLUMNS =
-  "accountId, session, keptFrom, upTo, objectKey, uploadId, done, etags, askedAt, readyAt, failed";
+  "accountId, session, keptFrom, upTo, objectKey, uploadId, done, etags, askedAt, readyAt, givenAt, failed";
 
 function selectWhole(
   sql: SqlStorage,
@@ -488,6 +495,16 @@ function stepWhole(
         w.objectKey,
       )
       .toArray().length > 0
+  );
+}
+
+/** It's given to its first reader. */
+function giveWhole(sql: SqlStorage, ref: Transcript.Ref, now: number): void {
+  sql.exec(
+    "UPDATE TranscriptWhole SET givenAt = ? WHERE accountId = ? AND session = ?",
+    now,
+    ref.accountId,
+    ref.session,
   );
 }
 
@@ -895,6 +912,7 @@ export {
   markDeleted,
   dropWhole,
   failWhole,
+  giveWhole,
   markWhole,
   selectPartsIn,
   selectWhole,

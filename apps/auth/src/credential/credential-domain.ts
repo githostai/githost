@@ -189,8 +189,8 @@ async function getTokens(access: Account.ContextAccess): Promise<Response> {
 }
 
 /**
- * POST /tokens: a personal token, for the account itself, its person owner or an administrator; or
- * one auth issues (a new agent's first token), under `S(auth, issue)`.
+ * POST /tokens: a personal token, for whoever makes this account's (AccountOps.requireTokenMaker); one auth
+ * issues (a new agent's first token), under `S(auth, issue)`; or a stand-in's full-access one, for a site administrator.
  */
 async function postTokens(
   access: Account.ContextAccess,
@@ -209,6 +209,18 @@ async function postTokens(
         access,
         "A personal token is made by its person.",
       );
+    if (await AccountOps.givesStandIn(access)) {
+      const at = Date.now();
+      const asked = CredentialOps.parseTokenBody(
+        "User",
+        await AccountOps.readJson(request),
+        at,
+      );
+      return AccountOps.json(
+        await CredentialOps.createStandInToken(access, asked, at),
+        201,
+      );
+    }
     await AccountOps.requireTokenMaker(access);
   }
   const now = Date.now();
@@ -770,6 +782,8 @@ async function postTokenRotate(
     AccountOps.requirePerson(access, "A personal token is made by its person.");
   else AccountOps.requireFullCredential(access);
   await AccountOps.requireTokenMaker(access);
+  // One renewed by the stand-in would outlast what its administrator gave it.
+  if (access.context.entity.standIn) throw CredentialOps.onlyAnAdministrator();
   const now = Date.now();
   const { expires } = CredentialOps.parseRotateBody(
     request.headers.get("content-length") === "0" || request.body === null
