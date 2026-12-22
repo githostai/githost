@@ -240,7 +240,10 @@ async function settled(path: string): Promise<Page> {
   for (;;) {
     const p = await page(path);
     strictEqual(p.status, 200, path);
-    if (p.html.includes("Tell your lead") || p.html.includes("It stopped ")) {
+    if (
+      p.html.includes("Tell your lead") ||
+      p.html.includes("The start stopped ")
+    ) {
       say(
         `  settled in ${String(Date.now() - from)} ms, ${String(p.spent)} subrequests: ${said(p.html)}`,
       );
@@ -820,7 +823,7 @@ try {
   ok(one !== undefined && two !== undefined);
   await shoot("9-setting-up", one);
   const ends = [await settled(one), await settled(two)];
-  const lost = ends.findIndex((p) => p.html.includes("It stopped "));
+  const lost = ends.findIndex((p) => p.html.includes("The start stopped "));
   strictEqual(
     ends.filter((p) => p.html.includes("Tell your lead")).length,
     1,
