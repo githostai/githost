@@ -66,6 +66,13 @@ function portsOf(v: unknown): MachinePorts {
   };
 }
 
+/** Asking an agent for a picture of an app it runs, by putting the question in the box that writes to it. */
+export interface ShowApp {
+  /** The agent, as the page says it. */
+  readonly short: string;
+  readonly ask: () => void;
+}
+
 const keyOf = (a: StoppedApp): string => `${a.agent} ${String(a.port)}`;
 
 /** An app that stopped: why, and the press that asks its agent for it. Pressed once, it says so until the app is back. */
@@ -143,10 +150,12 @@ function Again({
 export function Running({
   whose,
   held,
+  showApp,
 }: {
   whose: Whose;
   /** The agents here, by login, that wait since their person stopped them. */
   held: readonly string[];
+  showApp: ShowApp | undefined;
 }): ReactNode {
   const [seen, setSeen] = useState<MachinePorts>({
     ports: [],
@@ -285,7 +294,23 @@ export function Running({
       )}
       {forwarding !== undefined && seen.computer === null && (
         <div className="ws-fwd">
+          {/* First, as on a phone it's the way that works: nobody runs gh there. */}
+          {showApp !== undefined && (
+            <button
+              type="button"
+              className="btn btn-sm ws-show"
+              onClick={() => {
+                setOpen(undefined);
+                showApp.ask();
+              }}
+            >
+              Ask {showApp.short} to show you…
+            </button>
+          )}
           <p>
+            {showApp !== undefined && (
+              <b className="ws-on-computer">On a computer: </b>
+            )}
             To see it in your browser, forward it to your own computer with{" "}
             <code>gh</code>, then open{" "}
             <span className="mono">localhost:{String(forwarding.port)}</span>.

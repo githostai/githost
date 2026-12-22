@@ -224,10 +224,11 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   "told/agent-role": {
     kind: "must-not-be-lost",
     why: "Queued in the transaction that changed an agent's own role: the only way the agent, and its person where somebody else changed it, hear of it (githost#674). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
-    cost: 2,
-    // The owner, the repository, the agent, who did it and the agent's tree, each by its key, and the queue's own.
-    // Worked out from the code, not measured.
-    rows: { read: 12, written: 2 },
+    // The makers of another owner's agent; the names this Tenant doesn't keep, in one; the agent; its person.
+    cost: 4,
+    // The owner, the repository, the agent, who did it and the agent's tree, each by its key, those named twice
+    // (which names to ask for, then the line), and the queue's own. Worked out from the code, not measured.
+    rows: { read: 20, written: 2 },
   },
   "told/agent-member": {
     kind: "must-not-be-lost",
@@ -240,11 +241,12 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   "told/below": {
     kind: "must-not-be-lost",
     why: "Queued in the act of one page of a withdrawal's cascade: the only way the agents below whose roles it took or lowered hear why (githost#686). A failed call throws with nothing more queued, and the drain tries it again; the Inbox keeps one line per event.",
-    cost: ReachAgentToldOps.BELOW_EACH,
+    // One call each, and one for the names this Tenant doesn't keep, whoever they're for.
+    cost: ReachAgentToldOps.BELOW_EACH + 1,
     // For each of BELOW_EACH agents, told/agent-role's reads (the owner, the repository, the agent, who did
-    // it, the one above and the agent's tree, each by its key); the queue's own, and the rest queued as one
-    // row. Worked out from the code, not measured.
-    rows: { read: 14 * ReachAgentToldOps.BELOW_EACH + 2, written: 4 },
+    // it, the one above and the agent's tree, each by its key, those named twice); the queue's own, and the rest
+    // queued as one row. Worked out from the code, not measured.
+    rows: { read: 24 * ReachAgentToldOps.BELOW_EACH + 2, written: 4 },
   },
   "told/brought-limits": {
     kind: "must-not-be-lost",

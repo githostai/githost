@@ -683,6 +683,12 @@ function apply(
           now,
           fullRef(pre.baseRef),
         );
+        // The new commits name the pull too; its own are read after (pulls-commits.ts).
+        PullsSql.insertCommits(
+          sql,
+          number,
+          made.rewritten.map(([, now]) => now),
+        );
       } else if (made.method !== "fast-forward")
         ProvenanceSql.recordCommits(
           sql,

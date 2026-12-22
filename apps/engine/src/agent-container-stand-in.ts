@@ -143,9 +143,10 @@ class AgentContainerStandIn {
     return Promise.resolve();
   }
 
-  interceptOutboundHttps(host: string, fetcher: Fetcher): Promise<void> {
+  async interceptOutboundHttps(host: string, fetcher: Fetcher): Promise<void> {
     this.#out.set("https://" + host, fetcher);
-    return Promise.resolve();
+    // Before a start, the start says them all.
+    if (this.#running) await this.#call("POST", "/intercept", { host });
   }
 
   /** The container's port, through the host: WebSockets too, as getTcpPort's Fetcher carries them. */
