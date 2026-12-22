@@ -398,6 +398,37 @@ describe("an agent's goal", () => {
     ).toMatchObject({ told: [{ reason: "goal" }], woken: true });
   });
 
+  it("says where the rest is of words too long to be told whole (#831)", async () => {
+    await start(null);
+    const message = () =>
+      inAgent((c) => SessionSql.selectLive(c.sql, AGENT)?.message);
+    const login = await inAgent((c) => c.entity.login);
+    const read = "GET /api/v3/users/" + encodeURIComponent(login) + "/goal";
+    const heard = () => sentTo(env.InboxDomain, "i" + String(AGENT));
+    const body = "Every red is yours. ".repeat(600);
+    await set({ ...WORDS, body });
+    const told = await message();
+    expect(told).toHaveLength(10_000);
+    expect(told).toContain(
+      "10000 of 12000 characters in: `goal.body` in " + read,
+    );
+    // The agent reads there what was cut.
+    expect(await call("agent", "GET", "/goal")).toMatchObject({
+      body: { goal: { body } },
+    });
+    const reason =
+      "It holds." + "\nKeep the harbor's table as it is.".repeat(20);
+    const from = (await heard()).length;
+    expect((await judge("done", "person", { reason })).status).toBe(201);
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(JSON.stringify((await heard()).slice(from))).toContain(
+      "called done: It holds. (cut here: `last_call` in " + read,
+    );
+    expect(await call("agent", "GET", "/goal")).toMatchObject({
+      body: { lastCall: { reason } },
+    });
+  });
+
   describe("called not yet, its agent hears that and why (#828)", () => {
     const endLive = () =>
       inAgent((c) => {
@@ -657,10 +688,10 @@ describe("an agent's goal", () => {
     await rest({});
     expect(await heard()).toBe(1);
     // Waiting on work of its own says it was: the next stop with nothing pending is a new one.
-    for (const on of ["review", "check", "merge", "watch"]) {
+    for (const on of ["review", "check", "merge", "watch", "agent"]) {
       await rest({ as: "waiting", on: ["message", on] });
       expect(await goalState(), on).toBe("working");
-      if (on !== "watch")
+      if (on !== "agent")
         await inAgent((c) =>
           GoalSql.setState(c.sql, AGENT, "idle", Date.now()),
         );

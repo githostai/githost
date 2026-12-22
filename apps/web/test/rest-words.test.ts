@@ -142,6 +142,22 @@ void test("what it watches: a run to finish, an issue to close", () => {
   );
 });
 
+void test("the agent still at work on a goal it set, by name where the page has one", () => {
+  const on = (account: number) =>
+    said(
+      restWords(
+        rest({
+          on: ["agent"],
+          what: [{ on: "agent", account, repoId: null, thing: null }],
+        }),
+        who,
+        repo,
+      ),
+    );
+  assert.equal(on(7), "for harbor/hooks-lead to finish its goal");
+  assert.equal(on(8), "for an agent to finish its work");
+});
+
 void test("on a page: whom it names join the page's names, links go to each, and what's in a repository waits", () => {
   const r = rest({
     on: ["review", "message"],
