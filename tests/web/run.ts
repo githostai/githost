@@ -5010,7 +5010,7 @@ jobs:
         cutOff.location?.startsWith("/una?") === true &&
           (
             new URL(cutOff.location, BASE).searchParams.get("done") ?? ""
-          ).includes("signed out everywhere"),
+          ).includes("una is signed out of every browser"),
         `signing una out at /una: ${cutOff.status} ${cutOff.location}`,
       );
       const audited: [path: string, html: string][] = [
@@ -11255,6 +11255,76 @@ jobs:
       expect(
         bad.status === 200 && bad.html.includes("letters, digits"),
         `bad name: ${bad.status}`,
+      );
+    },
+  );
+
+  await check(
+    "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "kit", private: true, auto_init: true },
+      });
+      await api("PATCH", "/api/v3/repos/ada/kit", {
+        auth,
+        body: { is_template: true },
+      });
+      const chosen = "/new?template_owner=ada&template_name=kit";
+      const form = await b.get(chosen);
+      expect(
+        form.status === 200 &&
+          form.html.includes('name="template" value="ada/kit"'),
+        `${chosen}: ${form.status}`,
+      );
+      const v = await audit(chosen, form.html);
+      expect(v.length === 0, `${chosen}: ${v.join("\n    ")}`);
+      // A name nobody has: the form says so, and offers the viewer's own templates.
+      const none = await b.get("/new?template_owner=ada&template_name=no-kit");
+      expect(
+        none.html.includes("no template ada/no-kit") &&
+          none.html.includes('<option value="ada/kit"'),
+        "an unknown template isn't said, or ada/kit isn't offered",
+      );
+      const typed = { owner: "ada", name: "from-kit", template: "ada/kit" };
+      // A private template's files in a public repository: asked about before it's made.
+      const paused = await b.post("/new", { ...typed, visibility: "public" });
+      expect(
+        paused.status === 200 && paused.html.includes("Not created yet."),
+        `a public copy of a private template: ${paused.status}`,
+      );
+      const made = await b.post("/new", { ...typed, visibility: "private" });
+      expect(
+        made.status === 303 && made.location === "/ada/from-kit",
+        `from a template: ${made.status} ${made.location ?? ""}`,
+      );
+      const asks = "/-/read/starting?repo=ada%2Ffrom-kit";
+      let state: unknown = "copying";
+      for (let i = 0; i < 60 && state === "copying"; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 500));
+        const r = await b.get(asks);
+        expect(r.status === 200, `${asks}: ${r.status}`);
+        state = (JSON.parse(r.html) as { state: unknown }).state;
+      }
+      expect(state === null, `the template's files: ${JSON.stringify(state)}`);
+      expect(
+        (await b.get("/ada/from-kit")).html.includes("README.md"),
+        "the template's README isn't there",
+      );
+      // Once they've arrived, there's nothing to try again or give up on: either press leads back.
+      for (const what of ["again", "empty"]) {
+        const r = await b.post("/ada/from-kit/starting", { do: what });
+        expect(
+          r.status === 303 &&
+            (r.location ?? "").startsWith("/ada/from-kit") &&
+            !(r.location ?? "").startsWith("/ada/from-kit/starting"),
+          `starting, ${what}: ${r.status} ${r.location ?? ""}`,
+        );
+      }
+      expect(
+        (await b.get("/ada/from-kit")).html.includes("README.md"),
+        "starting empty took files that had arrived",
       );
     },
   );
@@ -17752,6 +17822,10 @@ jobs:
         [adaRuns],
       );
       await asked(`/-/read/transcript?${sid}&from=0`, 404, [adaRuns]);
+      // A picture one looked at: the agent, then its Account, which has no such session.
+      await asked(`/-/read/picture?${sid}&picture=${"0".repeat(64)}`, 404, [
+        adaRuns,
+      ]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.

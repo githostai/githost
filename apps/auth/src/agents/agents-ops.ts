@@ -1580,7 +1580,7 @@ async function makeOwned(
           ),
     );
   // For its creator, who the token is recorded as made by (it ends if they leave its org).
-  const giver = CredentialOps.giverOf(access);
+  const presented = AccountOps.principalOf(access)?.credential;
   const token = firstToken
     ? await CredentialClient.issueToken(
         {
@@ -1596,8 +1596,8 @@ async function makeOwned(
         agentRef,
         {
           ...FIRST_TOKEN,
-          madeWith: giver.madeWith,
-          madeWithId: giver.madeWithId,
+          madeWith: presented?.kind ?? null,
+          madeWithId: CredentialOps.madeWithIdOf(presented),
           origin,
           expires:
             tokenEnd === null
