@@ -142,8 +142,11 @@ async function planFetch(
       // about every object, so it weighs the repository's count; a fetch with haves walks and sends
       // only what's past them, so it weighs the base alone (eng-load, 2026-12-16: the walk and the
       // count scale with the fetch; the repository shows only as mmapped, reclaimable pages). The
-      // engine's own gate is the bound when this is wrong.
-      ...(head.haves.length === 0 ? { objects: objectsOf(packs) } : {}),
+      // engine's own gate is the bound when this is wrong. So does a clone of the last few commits
+      // (`--depth 1`): it sends about what its tree holds, however long the history is (#797).
+      ...(head.haves.length === 0 && !isShallow(head)
+        ? { objects: objectsOf(packs) }
+        : {}),
     };
     const network = ForksSql.selectNetwork(sql);
     return {
@@ -387,6 +390,14 @@ async function grantFor(
  * live keys sit under (a fork's borrowed packs live under their ancestor's), then the repository's
  * own, in that order and once each, so the digest is stable.
  */
+/** The deepest a clone may ask to go and still be weighed as one of a few commits. */
+const SHALLOW_DEPTH = 100;
+
+/** Whether a clone asks for the last few commits only. */
+function isShallow(head: FetchHead): boolean {
+  return head.deepen !== null && head.deepen <= SHALLOW_DEPTH;
+}
+
 /** Why a clone isn't complete, each reason that applies, so its log line says which. */
 function incomplete(head: FetchHead, byId: boolean, forked: boolean): string {
   const why = [
