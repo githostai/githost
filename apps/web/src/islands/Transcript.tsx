@@ -975,8 +975,8 @@ function Note({ r }: { r: Extract<Row, { kind: "note" }> }) {
 
 /** What a moment is to them, where the link to it says. */
 const MOMENT_WORDS: ReadonlyMap<string | null, string> = new Map([
-  ["status", "It said its status about here"],
-  ["message", "It read the message about here"],
+  ["status", "About here it said its status"],
+  ["message", "About here it read the message"],
   ["left", "You left off here"],
 ]);
 

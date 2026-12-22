@@ -226,7 +226,8 @@ const PULLS_ROUTES: readonly Route[] = [
     summary:
       "Apply review comments' suggestion blocks ({comments: [ids, ≤50], commit_message?}) as one commit on the head branch by the caller (contents:write on it), the suggesters co-authors. 201 {sha, applied, revision}; 409 the head moved or a file changed since an older comment; 422 an outdated, old-side (or starting there) or suggestion-less comment, overlapping lines, a commit_message over 10,000 characters. An empty block deletes the lines; a CRLF file keeps CRLF. The pull follows its head as on a push. For a head in a fork, whoever may read the pull is answered 201 {elsewhere: {repoId, commit}, applied, revision}: the commit to ask the fork for (POST /commits) as the same caller, and nothing changes here (the head's loan 1). can() 1, the engine's blobs ≤4, the directory 1, then commitFiles' reserve 1, login ≤1 and one try's ≤5 (a head that moved meanwhile refuses a second).",
     // Rows: measured at most 324 R / 66 W past the floor (rows, system and api suites, 2026-12-20: api-2 324/66), and a quarter more.
-    rows: { read: 420, written: 85 },
+    // And each of up to 50 comments marked with the commit.
+    rows: { read: 420 + 50 * 4, written: 85 + 50 },
   },
   {
     aspect: "pulls",

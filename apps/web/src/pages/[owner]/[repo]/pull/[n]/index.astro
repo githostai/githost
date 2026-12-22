@@ -420,7 +420,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
           <Comment id="issue-body" user={pull.user} block={blockFrom(me, repo, pull.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} session={pull.session} at={pull.created_at} verb="opened this" body={pull.body} html={pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${pull.number}/body`, here) } : undefined} />
-          <ol class="conv-list" data-more-list="timeline">
+          <ol class="conv-list" data-more-list="timeline" data-live-adds="timeline">
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) =>

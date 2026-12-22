@@ -3530,7 +3530,7 @@ void describe("server rendering", () => {
     assert.ok(line !== undefined, String(theirs.status));
     assert.match(
       line,
-      /^ ?class="rp-who"[^>]*> Not a githost page From pull request #9, not part of atlas\. Pushed by your agent builder-1\. The commit names “Builder One”\. /,
+      /^ ?class="rp-who"[^>]*> Not a githost page From pull request #9, not part of atlas\. Put here by your agent builder-1\. The commit names “Builder One”\. /,
     );
     // Opened by itself, or framed by another site, it's the file's page.
     for (const other of [
@@ -5435,6 +5435,20 @@ void describe("server rendering", () => {
     const cookie = `githost_session=${SESSION}`;
     const page = await (await fetch(files, { headers: { cookie } })).text();
     assert.match(page, /name="action" value="apply"/);
+    // One that went in says as which commit, in place of a button.
+    const went = await (
+      await fetch(`${base}/acceptance/atlas/pull/77/files`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(
+      went,
+      /Applied as <a [^>]*href="\/acceptance\/atlas\/commit\/(?:6b){20}\?pull=77"/,
+    );
+    assert.doesNotMatch(
+      went,
+      /name="action" value="apply"|can(?:&#39;|')t be applied/,
+    );
     const applied = await fetch(files, {
       method: "POST",
       body: new URLSearchParams({ action: "apply", comment: "71" }),
@@ -7693,7 +7707,7 @@ void describe("server rendering", () => {
       ).text();
     assert.match(
       await opened("status"),
-      /Just before\.[^]*<li id="tx-here"[^>]*><span>It said its status about here, Dec 17[^<]*<[^]*Just after\./,
+      /Just before\.[^]*<li id="tx-here"[^>]*><span>About here it said its status, Dec 17[^<]*<[^]*Just after\./,
     );
     assert.match(await opened("constructor"), /id="tx-here"[^>]*><span>Dec 17/);
     assert.match(
@@ -11496,7 +11510,9 @@ void describe("in a browser", () => {
       // Whose it is stays in sight, and on a phone nothing else of the file's page does.
       assert.match(
         (await page.locator(".rp-who").innerText()).replace(/\s+/g, " "),
-        /^From your agent builder-1 atlas ?· Saved in this browser$/,
+        width > 767
+          ? /^From your agent builder-1 atlas ?· Saved in this browser, not on githost$/
+          : /^From your agent builder-1 Saved in this browser, not on githost$/,
       );
       assert.equal(
         await page.locator("[data-file-bar]").isVisible(),
