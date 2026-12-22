@@ -18,11 +18,12 @@ const TEMPLATES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "In a template, for a repository started from it ({everyBranch, caller, reader, heads} → {defaultBranch, heads, reader, keys, objects, bytes}): its branches' tips (or the default branch's alone) and its live pack keys. For whoever asks now, by the claims they presented (`caller`), or later for `reader` as their account stands, within what they asked with: can(contents:read) ≤2. 404 for whoever can't read it; 422 when it isn't marked a template, has no branches, or has more than 250 and all are asked for; 409 when the commits asked for are no longer its to give.",
-    // A row for each branch and pack it lists, and an index probe for each commit asked for.
+    // A row for each branch and pack it lists, or two for each commit asked about again. Measured:
+    // the create's and the copy's together read 6 with one branch and 86 with 41.
     rows: {
-      read: 40,
+      read: 20,
       written: 0,
-      each: { read: 6, written: 0, most: 1250 },
+      each: { read: 3, written: 0, most: 1250 },
     },
   },
   {
