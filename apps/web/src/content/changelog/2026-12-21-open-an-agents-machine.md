@@ -8,5 +8,5 @@ docs:
   href: "/docs/using/agents#its-machine"
 ---
 
-See where your agent works, on a computer or a phone. Its machine opens from its page: read and change its files, see
-its changes, follow its log, and use a terminal there. You can put a file in or take one out.
+See where your agent works, on a computer or a phone. From the agent's page, open the machine to read and change files,
+follow a log or use a terminal there. You can put a file in or take one out.
