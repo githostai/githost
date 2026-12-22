@@ -8423,11 +8423,10 @@ void describe("server rendering", () => {
     assert.match(made, /is made\. Your lead is next\./);
     assert.match(made, /href="\/ada\/valley-birds"/);
     assert.match(made, /Your lead will be ada\/lead\./);
-    // Stopped before anything was made: it says that once, which files, and where the branch is set.
+    // Stopped before anything was made: it says that once, and which files.
     const files = await read(3);
     assert.match(files, /It stopped before anything was made\./);
     assert.match(files, /<code[^>]*>roles\/worker\.md<\/code>/);
-    assert.match(files, /href="\/ada\/field-guide\/settings\/branches"/);
     assert.doesNotMatch(files, /name="name"/);
     // A taken name is changed here, and one that can't be a name says why and keeps what was typed.
     const lead = await read(4);
@@ -8441,6 +8440,45 @@ void describe("server rendering", () => {
     assert.match(says, /<input[^>]*name="name"[^>]*value="two words"/);
     const on = await send(4, "bird-lead");
     assert.deepEqual([on.status, on.headers.get("location")], [303, at(4)]);
+    // Its files wait in a pull request (program#493): what it waits for, what the merge still needs, and nothing pressed.
+    const waits = await read(5);
+    assert.match(
+      waits,
+      /Your program starts when <a[^>]*href="\/ada\/field-guide\/pull\/3"[^>]*>#3<\/a> is merged/,
+    );
+    assert.match(waits, /Before it can be merged/);
+    assert.match(waits, /Conflicts with main\.<\/strong> Rebase onto main\./);
+    assert.doesNotMatch(waits, /value="start"/);
+    assert.match(waits, /data-live=""|data-live[ >]/);
+    // Theirs to merge: it says so.
+    assert.match(await read(8), /you can merge it/);
+    // Merged: the lead is next, with nothing to do.
+    const merged = await read(6);
+    assert.match(merged, />#1<\/a> is merged/);
+    assert.doesNotMatch(merged, /give-up/);
+    // Closed: who closed it, reopening it, and going on from there.
+    const closed = await read(7);
+    assert.match(closed, /It hasn(?:'|&#39;)t started\.<[^]*closed by hubot/);
+    assert.doesNotMatch(closed, /has its files/);
+    assert.match(closed, /reopen <a[^>]*href="\/ada\/field-guide\/pull\/3"/);
+    assert.match(closed, /value="start"/);
+    // Giving it up is asked for first, and one whose steps are going has nothing to give up.
+    assert.match(closed, /\?confirm=give-up/);
+    assert.doesNotMatch(await read(2), /give-up/);
+    const sure = await (
+      await fetch(`${base}${at(5)}?confirm=give-up`, { headers: { cookie } })
+    ).text();
+    assert.match(sure, /Give up this program\?/);
+    const given = await fetch(base + at(5), {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie, origin: base },
+      body: new URLSearchParams({ action: "give-up" }),
+    });
+    assert.deepEqual(
+      [given.status, given.headers.get("location")],
+      [303, "/new/program"],
+    );
   });
 
   void test("Watching lists the viewer's Inbox watches by repository, and unwatches one in its repository", async () => {
