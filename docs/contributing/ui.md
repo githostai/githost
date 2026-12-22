@@ -447,7 +447,9 @@ JavaScript, or a diagram that doesn't parse, the code stays.
 see:
 
 - **Contrast:** 4.5:1 for text, 3:1 for controls, focus and the current tab, in both themes. The tokens hold it, so use them.
-- **Nothing rests on color alone.** A state is a word and an icon, and a link in running text is underlined.
+- **Nothing rests on color alone.** A state is a word and an icon, and a link in running text is underlined. What
+  changed within an edited line of a diff has a stronger shade and an edge around it (`Hl.astro`), never a line under it, which
+  hides an underscore and reads as a link.
 - **Forms work without JavaScript.** Every act is a `<form method="post">`. Scripts only add to it.
 - **Never remove the focus outline.**
 - **Every control is at least 24 by 24,** or has room around it. A link that stands alone in a row (a title, a name in
