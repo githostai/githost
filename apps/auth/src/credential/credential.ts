@@ -80,10 +80,11 @@ const KIND_OF_LETTER: Readonly<Record<string, TokenKind>> = {
   m: "m",
 };
 /**
- * `github_pat_` is a fine-grained personal token's start, as on GitHub, whose tools read what a token is from it and
- * look for a classic token's scopes in one that starts `ghp_` (githost#789). Read before any is made with it, since
- * a deploy leaves the release before running for some minutes.
+ * A fine-grained personal token's start, as on GitHub, whose tools read what a token is from it and look for a
+ * classic token's scopes in one that starts `ghp_` (githost#789). One made before still starts `ghp_`, so what a
+ * token may do is always its row's to say.
  */
+const FINE_PREFIX = "github_pat_";
 const TOKEN_FORMAT =
   /^(?:gh([pourcanwbm])_|github_pat_)([A-Za-z0-9_-]{43})\.([1-9][0-9]{0,5})\.([1-9][0-9]{0,15})$/;
 
@@ -286,15 +287,16 @@ async function hashToken(token: string): Promise<string> {
   ).join("");
 }
 
-/** A new token's text for account `accountId`. */
-function mintToken(kind: TokenKind, accountId: number): string {
+/** A new token's text for account `accountId`; a personal one that isn't `full` starts as a fine-grained one. */
+function mintToken(kind: TokenKind, accountId: number, full = true): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const secret = btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");
   if (secret.length !== SECRET_LENGTH) throw new Error("token: secret length");
-  return PREFIX_OF_KIND[kind] + secret + "." + TOKEN_VERSION + "." + accountId;
+  const prefix = kind === "p" && !full ? FINE_PREFIX : PREFIX_OF_KIND[kind];
+  return prefix + secret + "." + TOKEN_VERSION + "." + accountId;
 }
 
 /** What `token` names, or undefined when it isn't one of this format's. */
@@ -511,12 +513,22 @@ interface CredentialSignInMethod {
   readonly provider: Service.Provider;
   readonly identity: string;
   readonly link: boolean;
+  /** What the way to sign in was added from, by id, where that's in this account (signin-d1.ts made_with); empty for nothing. */
+  readonly line: readonly string[];
+}
+
+/** Whether a way to sign in may be used: it, and what the person's others were added from. */
+interface CredentialMethodAsked {
+  readonly method: CredentialSignInMethod;
+  /** Something it was added from leaked at another account: an administrator's, whose link they followed. */
+  readonly leaked: boolean;
+  /** Each other way in they could use: empty where nothing was used to add it. One added from another account's isn't here. */
+  readonly others: readonly (readonly string[])[];
 }
 
 /** POST /sessions/oidc's body: the browser, and the way in that let it. */
-interface CredentialOidcBody {
+interface CredentialOidcBody extends CredentialMethodAsked {
   readonly from: CredentialSignInFrom;
-  readonly method: CredentialSignInMethod;
 }
 
 /** What a web session keeps of its sign-in; `method` null where a token opened it, or it isn't known. */
@@ -684,11 +696,18 @@ interface CredentialApp {
 }
 
 /**
- * GET /tokens/:tokenId/line: the token, what made it, and so on up to one made signed in, for what's kept
+ * GET /line and POST /session/line: the token, what made it, and so on up to one made signed in, for what's kept
  * outside this account to name what made it for good.
  */
 interface CredentialTokenLine {
   readonly tokens: readonly string[];
+  /** The browsers it was made in, and what else is above it that only a leak follows (lineage-ops.ts). */
+  readonly from: readonly string[];
+}
+
+/** POST /leaked/asked: which of `ids` leaked at this account. */
+interface CredentialLeakedAsked {
+  readonly ids: readonly string[];
 }
 
 /** POST /tokens/link-stands, at the administrator who made a sign-in link: when, and the line of the token it was made with. */
@@ -696,6 +715,7 @@ interface CredentialLinkMadeBody {
   readonly madeAt: number;
   /** Empty where they were signed in themselves. */
   readonly tokens: readonly string[];
+  readonly from: readonly string[];
 }
 
 /** Its answer: whether the link still works. */
@@ -942,6 +962,8 @@ export type {
   CredentialSessionOpened as SessionOpened,
   CredentialSignInFrom as SignInFrom,
   CredentialSignInMethod as SignInMethod,
+  CredentialMethodAsked as MethodAsked,
+  CredentialLeakedAsked as LeakedAsked,
   CredentialOidcBody as OidcBody,
   CredentialSignedInAs as SignedInAs,
   CredentialWebSession as WebSession,

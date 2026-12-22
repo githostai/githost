@@ -990,6 +990,16 @@ interface UsageTurnTokens {
   readonly cacheCreation1h: number;
 }
 
+/** What one call to Claude used, with what else sets its price: only the engine, which reads each answer, knows it. */
+interface UsageCallTokens extends UsageTurnTokens {
+  /** Answered in fast mode. */
+  readonly fast: boolean;
+  /** Run in the US alone. */
+  readonly us: boolean;
+  /** Web searches Claude made for it. */
+  readonly searches: number;
+}
+
 /** One turn as the plugin reports it. */
 interface UsageTurn {
   /** The plugin's id for the turn: a retry reuses it. */
@@ -1986,6 +1996,7 @@ export type {
   UsageTokens as Tokens,
   UsageModelTokens as ModelTokens,
   UsageWaits as Waits,
+  UsageCallTokens as CallTokens,
   UsageTurnTokens as TurnTokens,
   UsageDay as Day,
   UsageDays as Days,

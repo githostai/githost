@@ -1840,7 +1840,7 @@ export async function run(t: Helpers): Promise<void> {
       eq(none.structuredContent.requested_reviewers, [], "withdrawn");
 
       // One review with a line comment; the author can't approve their own.
-      type Review = { id: number; state: string };
+      type Review = { id: number; state: string; commit_id: string };
       const { out: r1 } = await tool<Review>(w2, "review_pull_request", {
         repo: pr,
         number: n,
@@ -1849,6 +1849,8 @@ export async function run(t: Helpers): Promise<void> {
         comments: [{ path: "src/a.txt", line: 2, body: "Two what?" }],
       });
       expect(r1.isError !== true, `review ${r1.content[0]?.text}`);
+      // An approval names the commit that was read.
+      const read = { commit_id: r1.structuredContent.commit_id };
       // The tool answers the review's id and state; who wrote it is on the route's review.
       const reviewsList = await ok<{ id: number; user: { login: string } }[]>(
         "GET",
@@ -1874,7 +1876,7 @@ export async function run(t: Helpers): Promise<void> {
       await refused(
         w,
         "review_pull_request",
-        { number: n, event: "APPROVE" },
+        { number: n, event: "APPROVE", ...read },
         422,
         "the author can't approve their own",
       );
@@ -1883,6 +1885,7 @@ export async function run(t: Helpers): Promise<void> {
         repo: pr,
         number: n,
         event: "APPROVE",
+        ...read,
       });
       eq(
         readers.structuredContent.state,
@@ -1923,6 +1926,7 @@ export async function run(t: Helpers): Promise<void> {
         number: n,
         review: p1.structuredContent.id,
         event: "APPROVE",
+        ...read,
       });
       eq(
         [p2.structuredContent.id, p2.structuredContent.state],

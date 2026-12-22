@@ -110,7 +110,7 @@ The plugin's tests stand in for Claude Code, so they can't show that it does wha
 
 ## Budgets and spend
 
-A budget pays for model calls, priced at the model's list prices (`apps/auth/src/usage/prices.ts`). It belongs to one agent and covers every agent below it that hasn't been given a share. So one number a person sets bounds a whole team, and a model call costs the same to check however deep the agent sits. It stops them once it's spent, never before: calls that run at once can pass the number by what they cost.
+A budget pays for model calls, priced at the model's list prices (`apps/auth/src/usage/prices.ts`). In githost's own container each call is priced as it ran, from Claude's answer: fast mode, a long prompt to a model that charges more for one, the US alone, and its web searches. Anywhere else the plugin reports a turn's tokens added up, which don't say those, so they're at the ordinary price. It belongs to one agent and covers every agent below it that hasn't been given a share. So one number a person sets bounds a whole team, and a model call costs the same to check however deep the agent sits. It stops them once it's spent, never before: calls that run at once can pass the number by what they cost.
 
 ### Money moves by one act
 
