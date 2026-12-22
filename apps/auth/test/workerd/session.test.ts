@@ -6844,7 +6844,7 @@ describe("a session that kept no cause (session-stop-cause/0002)", () => {
     await move(moveOf(id, 1, "running"));
     await move(
       moveOf(id, 2, "asleep", {
-        why: "failed: its last turn failed: Its budget is spent.",
+        why: "failed: its last turn failed: Its budget is spent: funding it wakes it, with its memory.",
       }),
     );
     const again = async (
