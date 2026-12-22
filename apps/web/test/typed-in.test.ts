@@ -1,12 +1,7 @@
 // What's typed in a terminal goes in while it's fresh, once and in order, or not at all (githost/program#474).
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import {
-  HOLD_MS,
-  QUIET_MS,
-  type Typed,
-  typedIn,
-} from "../src/lib/typed-in.ts";
+import { HOLD_MS, QUIET_MS, type Typed, typedIn } from "../src/lib/typed-in.ts";
 
 /**
  * A page, and a machine that takes and refuses as githostd's `Typing` does. Its clock is an hour and more off the

@@ -1090,9 +1090,10 @@ function WentOffline({
   return (
     <div className="mc-note mc-down">
       <p>
-        <b>{computer?.name ?? "Your computer"} is offline.</b> What you have
-        open stays as it is, and what you typed is kept. This page goes on by
-        itself once {name} is awake and githost-runner is running there.
+        <b>{computer?.name ?? "Your computer"} is offline.</b> Files you have
+        open stay as they are, with your edits, and so does a message you
+        haven't sent. This page goes on by itself once {name} is awake and
+        githost-runner is running there.
       </p>
       {computer !== undefined && (
         <a className="btn btn-sm" href={runnersPath(null, computer.id)}>

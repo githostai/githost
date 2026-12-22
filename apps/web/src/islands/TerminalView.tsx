@@ -227,7 +227,7 @@ export default function TerminalView({
   /** What became of anything typed that the machine hasn't said it has (lib/typed-in.ts). */
   const [typed, setTyped] = useState<Typed>("none");
   const typeAgain = useRef(() => {});
-  const type = useRef((_: string) => {});
+  const type = useRef<(text: string) => void>(() => {});
   /** Its computer was found offline, and nothing has come from it since, though the connection still looks open. */
   const [silent, setSilent] = useState(false);
   /** The address of the link under the pointer, as a browser shows a page's. */
@@ -537,7 +537,8 @@ export default function TerminalView({
   };
 
   /** Whether a key pressed now is taken. */
-  const takes = state === "open" && typed !== "unsent" && typed !== "unsure";
+  const takes =
+    state === "open" && !silent && typed !== "unsent" && typed !== "unsure";
 
   return (
     <div className="mc-shellbox" hidden={!shown}>
@@ -555,12 +556,12 @@ export default function TerminalView({
             {state === "open"
               ? "It can't be reached while the computer is offline. It goes on by itself once the computer is back."
               : state === "opening"
-              ? `Opening a terminal on ${place}…`
-              : state === "lost"
-                ? !been && reach === "up"
-                  ? "It didn't open. This tries again by itself."
-                  : LOST[reach](place)
-                : (shut ?? endedWords(why))}
+                ? `Opening a terminal on ${place}…`
+                : state === "lost"
+                  ? !been && reach === "up"
+                    ? "It didn't open. This tries again by itself."
+                    : LOST[reach](place)
+                  : (shut ?? endedWords(why))}
             {typed === "waits" &&
               state !== "open" &&
               reach !== "stopped" &&
@@ -588,7 +589,7 @@ export default function TerminalView({
               ? "What you typed didn't go in: the terminal took too long to answer."
               : "The connection dropped as you typed, so some of it may be missing. Look before you go on."}
           </p>
-          {state === "open" && (
+          {state === "open" && !silent && (
             <button
               type="button"
               className="btn btn-sm"
