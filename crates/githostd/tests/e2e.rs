@@ -2223,8 +2223,45 @@ fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
         "it went to sleep first"
     );
     assert_eq!(fake.state.0.lock().unwrap().change_pieces, 0);
+    // What its subagents did goes too: one that's done while the session runs, and the other as it's ended.
+    let conversation = std::fs::read_dir(r.home.join("claude/projects"))
+        .unwrap()
+        .flatten()
+        .flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten())
+        .map(|f| f.path())
+        .find(|p| p.extension().is_some_and(|x| x == "jsonl"))
+        .unwrap();
+    let beside = conversation.with_extension("").join("subagents");
+    std::fs::create_dir_all(&beside).unwrap();
+    for (call, kind, done) in [("toolu_a", "assistant", true), ("toolu_b", "user", false)] {
+        let line =
+            json!({ "type": kind, "message": { "content": [{ "type": "text", "text": "x" }] } });
+        std::fs::write(
+            beside.join(format!("agent-{call}.jsonl")),
+            format!("{line}\n"),
+        )
+        .unwrap();
+        let about = json!({ "toolUseId": call, "finished": done }).to_string();
+        std::fs::write(beside.join(format!("agent-{call}.meta.json")), about).unwrap();
+    }
+    let sent = |c: &(String, String, serde_json::Value), call: &str, query: &str| {
+        c.1.ends_with(&format!("/s-finn-1/transcript/subagents/{call}")) && c.2["query"] == query
+    };
+    fake.wait_call(20, |c| sent(c, "toolu_a", "state=finished"));
     fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": { "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" }, "session": "s-finn-1" }));
     assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+    let calls = fake.calls("/api/runner/sessions/s-finn-1/transcript");
+    let subagents = calls.iter().filter(|c| c.1.contains("/subagents/"));
+    assert_eq!(subagents.count(), 2, "{calls:?}");
+    // Before its conversation is closed.
+    let at = |found: &dyn Fn(&(String, String, serde_json::Value)) -> bool| {
+        calls
+            .iter()
+            .position(found)
+            .unwrap_or_else(|| panic!("{calls:?}"))
+    };
+    let closed = at(&|c| c.2["query"].as_str().is_some_and(|q| q.contains("final=1")));
+    assert!(at(&|c| sent(c, "toolu_b", "state=cut-off")) < closed);
 }
 
 /// What an agent hasn't pushed reaches githost as its turn ends, by name and not by what it says; the same again isn't
