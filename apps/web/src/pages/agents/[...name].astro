@@ -780,9 +780,9 @@ const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id ==
 const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login);
 // An app it has running, with the way to see it (program#474).
 const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live === undefined ? null : (runners.find((r) => r.id === live.runner && r.kind === "local")?.name ?? null), opens: codespace });
-// One that's running, to the machine's terminals, whose bar lists its apps: a phone shows one thing at a time, and
-// would show its files.
-const itsApps = a?.apps?.running === true ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=terminal` : itsMachine;
+// To the machine's terminals, whose bar lists its apps: a phone shows one thing at a time, and would show its files.
+// One that stopped is asked for in the message box: its machine's page would wake the machine and not the agent.
+const itsApps = appSaid !== null && appSaid.ask !== null ? `${here}?${new URLSearchParams({ draft: appSaid.ask }).toString()}#write-text` : `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=terminal`;
 const app = appSaid === null ? null : { line: appSaid.line, act: appSaid.act === null ? null : { text: appSaid.act, href: itsApps } };
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
 // that status in gray under them; the stream after it leaves out what the card shows.

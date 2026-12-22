@@ -9648,8 +9648,9 @@ describe("an agent whose session was canceled", () => {
     };
     const few = await reads(1);
     const many = await reads(150);
-    // 14 R woken and 0 canceled; the first also makes the row of state the agent has from then on.
-    expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(14);
+    // 18 R woken and 0 canceled, each a row found by an index; the first also makes the row of state the agent has
+    // from then on. 3 of them ask whether somebody else took the agent over since the session began (githost#835).
+    expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(18);
     expect([few[1], many[1]]).toEqual([0, 0]);
     // A start lets go of the sessions past those it keeps, which it finds by walking them, once.
     expect((many[2] ?? 0) - (few[2] ?? 0)).toBeLessThanOrEqual(150);
@@ -10782,6 +10783,19 @@ describe("the owner's list", () => {
     await held({ ...ask, reason: "setup" });
     expect(await lastRun()).toMatchObject({ asksThing: "setup" });
     expect((await waitsTold()).at(-1)).toBe("codespace-setup");
+    // Shut to its person as their access to its repository ended: that's told to them alone (githost#851).
+    await held({ ...ask, reason: "access-ended" });
+    expect(await lastRun()).toMatchObject({ asksThing: "access-ended" });
+    expect((await waitsTold()).at(-1)).toBe("codespace-shut");
+    expect(await heldIn("person")).toMatchObject({ reason: "access-ended" });
+    expect(await heldIn("agent")).toMatchObject({
+      reason: "locked",
+      machine: null,
+    });
+    // Locked, whoever writes to it hears the same.
+    await held({ ...ask, reason: "locked" });
+    expect(await lastRun()).toMatchObject({ asksThing: "locked" });
+    expect((await waitsTold()).at(-1)).toBe("codespace-shut");
     // Freed: nobody.
     await held(null);
     expect(await lastRun()).toMatchObject({ state: "starting", asks: null });
@@ -11517,8 +11531,91 @@ function batchOf(
 
 const workerEnv = (): Env => env;
 
+describe("a line about an agent that didn't arrive", () => {
+  const queued = (): Promise<number> =>
+    inAccount(
+      AGENT,
+      (c) =>
+        c.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'session/about'")
+          .toArray().length,
+    );
+  /** Its maker told at `at`, their Inbox answering `status`. */
+  const said = (status: number, at: number): Promise<void> =>
+    inAccount(AGENT, async (c) => {
+      if (c.entity.type !== "Bot") throw new Error("not an agent");
+      const InboxDomain = answering(c.env.InboxDomain, status);
+      await SessionOps.tellMaker(
+        { context: { ...c, env: { ...c.env, InboxDomain } }, rid: "test" },
+        c.entity,
+        "mona/scout stopped: mona/site was deleted",
+        "repo-deleted",
+        at,
+      );
+    });
+  const again = async (): Promise<void> => {
+    await inAccount(AGENT, (c) => {
+      c.sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'session/about'",
+      );
+    });
+    await runDurableObjectAlarm(stubOf("agent"));
+  };
+  const heard = async (): Promise<unknown[]> =>
+    (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((m) => m.body)
+      .filter((b) => String(field(b, "event")).startsWith("repo-deleted:"));
+
+  it("is said again, as it was said at first, once their Inbox answers", async () => {
+    await world();
+    const at = Date.now() - 1000;
+    await said(503, at);
+    expect(await heard()).toEqual([]);
+    expect(await queued()).toBe(1);
+    await again();
+    expect(await heard()).toMatchObject([
+      {
+        event: "repo-deleted:" + String(AGENT) + ":" + String(at),
+        subject: { title: "mona/scout stopped: mona/site was deleted" },
+      },
+    ]);
+    expect(await queued()).toBe(0);
+  });
+
+  it("isn't said again where it was refused for good, and is let go after an hour", async () => {
+    await world();
+    await said(404, Date.now());
+    expect(await queued()).toBe(0);
+    for (const [minutes, left] of [
+      [59, 1],
+      [61, 0],
+    ] as const) {
+      await inAccount(AGENT, async (c) => {
+        await SessionOps.tellAboutAgain(
+          {
+            ...c,
+            env: { ...c.env, InboxDomain: answering(c.env.InboxDomain, 503) },
+          },
+          {
+            to: ACCOUNTS.person,
+            title: "mona/scout stopped",
+            url: "/mona/scout",
+            kind: "repo-deleted",
+            at: Date.now() - minutes * 60_000,
+            attempt: 9,
+          },
+        );
+      });
+      expect(await queued(), String(minutes)).toBe(left);
+      await inAccount(AGENT, (c) => {
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'session/about'");
+      });
+    }
+  });
+});
+
 describe("the queue consumers", () => {
-  it("githost-wake: wakes an asleep session on its runner, hears a took, acks the unreadable", async () => {
+  it("githost-wake: wakes an asleep session on its runner, hears a took", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "asleep"));
@@ -11531,12 +11628,10 @@ describe("the queue consumers", () => {
     };
     const { batch, outcomes } = batchOf("githost-wake", [
       { body: wake, attempts: 1 },
-      { body: { kind: "wake" }, attempts: 1 },
       { body: { kind: "took", agentId: AGENT, at: Date.now() }, attempts: 1 },
     ]);
     await SessionQueue.consumeWakes(workerEnv(), batch);
     expect(outcomes).toEqual([
-      { acked: true, retried: null },
       { acked: true, retried: null },
       { acked: true, retried: null },
     ]);
@@ -11568,6 +11663,31 @@ describe("the queue consumers", () => {
       spec: { kind: "wake", session: id },
     });
     expect(await newest()).toMatchObject({ wokenBy: ACCOUNTS.stranger });
+  });
+
+  it("keeps a message it can't read for the auth that can, which a deploy brings some seconds after repo", async () => {
+    await world();
+    const id = await started();
+    const unread = {
+      ...moveOf(id, 1, "running"),
+      state: "a state yet to come",
+    };
+    for (const [attempts, delay] of [
+      [1, 2],
+      [2, 10],
+      [3, 30],
+    ] as const) {
+      const { batch, outcomes } = batchOf("githost-session-moved", [
+        { body: unread, attempts },
+        { body: { kind: "a kind yet to come", agentId: AGENT }, attempts },
+      ]);
+      await SessionQueue.consumeSessionMoves(workerEnv(), batch);
+      expect(outcomes).toEqual([
+        { acked: false, retried: delay },
+        { acked: false, retried: delay },
+      ]);
+    }
+    expect(await newest()).toMatchObject({ state: "starting" });
   });
 
   it("retries what may pass (a throttle too) after 2, 10, then 30 s; acks a refusal that will answer the same", async () => {

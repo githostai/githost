@@ -102,6 +102,9 @@ const anyHl = hunk.some((l) => hunkTokens(l) !== null);
 const replyId = `reply-${t.id}`;
 // Resolved, everything below its place folds behind the line saying so; open, it's a plain block.
 const Fold = t.resolved !== undefined ? "details" : "div";
+// The lines quoted under it have the numbers they had when it was written: a push since may have moved it.
+const wrote = t.root.original_line;
+const movedFrom = !t.file && !t.outdated && wrote !== null && wrote !== t.line ? wrote : null;
 ---
 <div class="thread" id={`thread-${t.id}`}>
   {(context || t.file) && (
@@ -110,6 +113,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
       {t.file && (context ? <Label size="sm">whole file</Label> : <span>On the whole file</span>)}
       {t.side === "LEFT" && !t.file && <Label size="sm">old side</Label>}
       {t.outdated && <Label size="sm" variant="attention">outdated</Label>}
+      {movedFrom !== null && <span class="muted">line {movedFrom} when written</span>}
     </p>
   )}
   <Fold class="thread-fold">

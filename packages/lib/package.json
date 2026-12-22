@@ -10,6 +10,7 @@
     "./plan-config": "./src/plan-config.ts",
     "./codespace-stop": "./src/codespace-stop.ts",
     "./codespace-deleted": "./src/codespace-deleted.ts",
+    "./codespace-shut": "./src/codespace-shut.ts",
     "./project-markdown": "./src/project-markdown.ts",
     "./bytes": "./src/bytes.ts",
     "./zone-days": "./src/zone-days.ts",

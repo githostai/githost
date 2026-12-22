@@ -86,6 +86,9 @@ pub struct State {
     pub no_tokens: bool,
     /// Whether githost is away to whoever asks for a session's token (a 503).
     pub tokens_away: bool,
+    /// Whether a session's token waits until its agent's secrets have been asked for, 10 seconds at most: `LATE` in
+    /// the calls where they weren't.
+    pub tokens_wait: bool,
     /// Repositories that can't take a push just now, and how many more asks each tells to wait, by
     /// the ask (`<name>.git/info/refs`, a 503 with Retry-After; `<name>.git/git-receive-pack`, a
     /// 200 whose report refuses it).
@@ -536,6 +539,7 @@ fn handle(
             .cloned()
             .unwrap_or_else(|| (200, serde_json::json!({ "secrets": {}, "left": [] })));
         g.calls.push((method, path, serde_json::Value::Null));
+        st.1.notify_all();
         drop(g);
         return json(rq, status, answer);
     }
@@ -704,6 +708,19 @@ fn handle(
                 if g.tokens_away {
                     drop(g);
                     return json(rq, 503, serde_json::json!({"error": "Try again shortly"}));
+                }
+                let secrets = format!("/agent-secrets/{sid}");
+                if g.tokens_wait {
+                    let (now, waited) = cv
+                        .wait_timeout_while(g, std::time::Duration::from_secs(10), |g| {
+                            !g.calls.iter().any(|(_, path, _)| *path == secrets)
+                        })
+                        .unwrap_or_else(PoisonError::into_inner);
+                    g = now;
+                    if waited.timed_out() {
+                        g.calls
+                            .push(("LATE".into(), secrets, serde_json::Value::Null));
+                    }
                 }
                 g.minted += 1;
                 let token = format!("tok-{sid}-{}", g.minted);

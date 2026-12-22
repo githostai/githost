@@ -903,7 +903,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     });
     const context = this.initContext();
     if (context === undefined) return notFound();
-    CodespaceOps.setLocked(context, def.locked, Date.now());
+    CodespaceOps.setLocked(context, def.locked, def.shut ?? null, Date.now());
     // Before the start, which their month's limit can refuse: what they chose stands all the same.
     const standing = CodespaceOps.press(
       context,

@@ -779,6 +779,8 @@ const HELD_WHY: Readonly<
   "sign-in": "codespace-sign-in",
   limit: "codespace-limit",
   setup: "codespace-setup",
+  locked: "codespace-shut",
+  "access-ended": "codespace-shut",
   runner: "codespace-runner",
   offline: "computer-offline",
   "claude-missing": "computer-claude-missing",
@@ -5047,9 +5049,13 @@ const onSomebodys = (open: Session.Val): boolean =>
 interface HandedOver {
   /** Whose Claude sign-in it ran on under Remote Control, off now. */
   readonly loginOf: number | undefined;
-  /** It was stopped on a computer: the computer's name, where its owner said it, and whether that was for not taking the new person. */
+  /** It was stopped on a computer: the computer's name, where it's known, and why, where it's one of these. */
   readonly stoppedOn:
-    | { readonly name: string | undefined; readonly notTheirs: boolean }
+    | {
+        readonly name: string | undefined;
+        /** `not-theirs`: its owner said it doesn't take the new person. `window`: it was in Claude Code there, with no runner. */
+        readonly why: "not-theirs" | "window" | undefined;
+      }
     | undefined;
 }
 
@@ -5063,6 +5069,9 @@ interface HandedOver {
  * At work on a computer, it runs commands there as whoever's computer it is, so it's stopped too unless `there` says
  * the new person may start agents on that same computer. Asleep there, its next wake begins it afresh as the new
  * person (renewTakenOver), which the same rule refuses.
+ *
+ * Open in Claude Code on somebody else's computer with no runner, asleep or not, it ends too: the token it's connected
+ * by has just ended (CredentialOps.endTakenOver), so its window can't say so. Its Inbox closes what it listens by.
  *
  * Call it in the transaction of the change.
  */
@@ -5084,6 +5093,11 @@ function handOver(
   if (loginOf !== undefined)
     SessionSql.setRemoteControl(sql, entity.accountId, undefined);
   const open = SessionSql.selectOpen(sql, entity.accountId);
+  const window =
+    open !== undefined && person !== to.was && Machine.onMachine(open.runner)
+      ? MachineSql.selectSessionMachine(sql, entity.accountId, open.id)
+      : undefined;
+  const windowEnds = window !== undefined && window.askedId !== person;
   // What was asked is of the runner it was on then.
   const there = to.there?.runner === open?.runner ? to.there : undefined;
   const refused =
@@ -5092,19 +5106,33 @@ function handOver(
     onSomebodys(open) &&
     !(loginOf === undefined && there?.takes === true);
   if (
-    refused ||
-    (loginOf !== undefined &&
-      open?.place === "githost" &&
-      open.state !== "asleep")
-  )
+    open !== undefined &&
+    (refused ||
+      windowEnds ||
+      (loginOf !== undefined &&
+        open.place === "githost" &&
+        open.state !== "asleep"))
+  ) {
     // By the new person, so a message starts it again as after any stop (goesOnAfter).
     stopEnded(context, { id: person, login: to.by }, now);
+  }
+  if (windowEnds) {
+    QueueSql.enqueue(
+      sql,
+      { type: "session/asleep", session: window.session, at: now, ended: true },
+      { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+    );
+    return { loginOf, stoppedOn: { name: window.name, why: "window" } };
+  }
   return {
     loginOf,
     stoppedOn: refused
       ? {
           name: there?.name,
-          notTheirs: there?.name !== undefined && !there.takes,
+          why:
+            there?.name !== undefined && !there.takes
+              ? "not-theirs"
+              : undefined,
         }
       : undefined,
   };
@@ -7053,7 +7081,8 @@ function heldOf(
   return {
     person: ask.account,
     on: ask.on,
-    reason: ask.reason,
+    // That their access ended is theirs to know.
+    reason: !theirs && ask.reason === "access-ended" ? "locked" : ask.reason,
     machine:
       theirs || shared
         ? { name: ask.runner.name, displayName: ask.runner.displayName }
@@ -8107,7 +8136,13 @@ function claudeSignInPage(
     : agentPage(agent.login) + "?tab=sessions&start=1";
 }
 
-/** One delivery to `to` about the agent: its maker, or the agent itself (1); a failure is logged. */
+/** How long a line about the agent that didn't arrive is tried again: past this it's old news. */
+const ABOUT_TRIED_MS = 3_600_000;
+
+/**
+ * One delivery to `to` about the agent: its maker, or the agent itself (1). One that fails is logged, and tried again
+ * from the agent's queue (session/about) unless it was refused for good.
+ */
 async function tellAbout(
   access: RunnerAccess,
   agent: Account.BotDef,
@@ -8121,6 +8156,48 @@ async function tellAbout(
     await deliverAbout(access, agent, to, said, kind, now, fold);
   } catch (error) {
     console.error("session: telling of the agent", kind, error);
+    if (isFinalRefusal(error)) return;
+    const line =
+      typeof said === "string"
+        ? { title: said, url: agentPage(agent.login) }
+        : said;
+    sayAgain(access.context, { ...line, to, kind, at: now, fold, attempt: 1 });
+  }
+}
+
+function sayAgain(context: Account.Context, about: Session.About): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/about", about },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: Date.now() + Session.listedRetryMs(about.attempt - 1),
+    },
+  );
+}
+
+/** The session/about message (must not be lost; never throws): the same line, with the time it was first said. */
+async function tellAboutAgain(
+  context: Account.Context,
+  about: Session.About,
+): Promise<void> {
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const { to, title, url, kind, at, fold } = about;
+  try {
+    await deliverAbout(
+      { context, rid: crypto.randomUUID() },
+      agent,
+      to,
+      { title, url },
+      kind,
+      at,
+      fold,
+    );
+  } catch (error) {
+    console.error("session/about: failed", kind, error);
+    if (!isFinalRefusal(error) && Date.now() < at + ABOUT_TRIED_MS)
+      sayAgain(context, { ...about, attempt: about.attempt + 1 });
   }
 }
 
@@ -11243,6 +11320,7 @@ export {
   tellPerson,
   wakeFromQueue,
   tellRetire,
+  tellAboutAgain,
   tellLine,
   tellAsleep,
   tellLeft,

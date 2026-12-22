@@ -2,9 +2,11 @@
 // RepoDomain, POST /packs/jobs/:job_id, under repo's own service claim (jobs.ts's PACK_JOBS). One
 // subrequest per message. Acked once the Domain answers: recorded, or refused for good (a 4xx: a job
 // it never started, a malformed report, a deleted repository), which a retry wouldn't change.
-// Anything else (the Domain unreachable, a 5xx) is retried, then dead-lettered. A report too large
+// Anything else (the Domain unreachable, a 5xx) is retried, then dead-lettered. So is a report this code can't read: in a
+// deploy the engine goes up before repo, and what it reports that's new waits for the repo that knows it. A report too large
 // for a message (engine.ts REPORT_INLINE_MAX) comes as where it's stored: read back first, and
 // deleted once delivered, so a message is at most three subrequests.
+import { UNREAD_AGAIN_S } from "@githost/lib/queue-name";
 import type { Message, MessageBatch } from "@cloudflare/workers-types";
 import { reportKey } from "@githost/engine/contract";
 import type { Env } from "../cloudflare.ts";
@@ -41,9 +43,9 @@ async function deliver(env: Env, message: Message<unknown>): Promise<void> {
     typeof jobId !== "string"
   ) {
     console.warn(
-      `githost-pack-jobs: a report without its repository or job, dropped`,
+      `githost-pack-jobs: a report this code can't read: it names no repository or job`,
     );
-    message.ack();
+    message.retry({ delaySeconds: UNREAD_AGAIN_S });
     return;
   }
   const stored: unknown =

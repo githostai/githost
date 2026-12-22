@@ -33,6 +33,7 @@ import {
 import {
   anew,
   postedAt,
+  saidBefore,
   sendingOf,
   stillUnsure,
   type Sending,
@@ -918,13 +919,14 @@ async function keepingWords(
         sendAs: writer,
         secret: false,
         signedOut: false,
-        why: "This was already posted, in the words it had before you changed them.",
+        why: saidBefore(sending.draft),
         back: sending.to,
         status: 409,
         posted: {
-          href: postedAt(sending.to, said),
+          href: postedAt(sending.on, said),
           made: `${said.kind}:${String(said.made)}`,
         },
+        draft: sending.draft,
       };
       return drawnAt("/-/kept", ctx, next, from, res);
     }
@@ -990,7 +992,7 @@ async function unsureOf(
     const silence = account
       ? ({ known: true, name: null } as const)
       : await silenceAt(
-          new URL(sending.to, ctx.url).pathname,
+          new URL(sending.on, ctx.url).pathname,
           ctx.locals.services,
         );
     if (silence.known)

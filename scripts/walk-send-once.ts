@@ -1,12 +1,13 @@
 // What people send while a repository doesn't answer (githost#787): a comment, a comment on a line, a reply, a review and a
 // new issue, each posted once when it answers again, though the page sent it more than once and the first try was
-// still on its way; one that's stopped, which never comes; words changed after they were
+// still on its way; a comment added to a pending review, that review, and a comment from a Project's panel, the same;
+// one that's stopped, which never comes; words changed after they were
 // posted; and a merge pressed twice, which merges once.
 //   GITHOST_SILENCE=<a file to write> node scripts/look.ts --walk scripts/walk-send-once.ts
 import { writeFileSync } from "node:fs";
 import type { Walk } from "./look.ts";
 
-export const minutes = 15;
+export const minutes = 25;
 
 const REPO = "harbor/host";
 
@@ -180,6 +181,116 @@ export default async function walk(w: Walk): Promise<void> {
   await unsure.waitFor({ timeout: 40_000 });
   await comes("a reply");
   check("a reply is there once", (await count(on, "It is.")) === 1);
+
+  // Into a pending review, which the first comment starts; then the review itself.
+  type Drafts = { readonly state: string };
+  const mine = async (): Promise<number> =>
+    (await api<Drafts[]>(`/pulls/${String(pull)}/reviews`)).filter(
+      (r) => r.state === "PENDING",
+    ).length;
+  const drafted = async (nth: number, words: string): Promise<void> => {
+    await page.goto(`${pullPage}/files`);
+    const href = await page
+      .locator('a[href*="?line="], a[href*="&line="]')
+      .nth(nth)
+      .getAttribute("href");
+    await page.goto(new URL(href ?? "", page.url()).href);
+    await page.locator(".line-form textarea").fill(words);
+  };
+  await drafted(1, "Say why.");
+  await lost("Start a review", "a comment that starts a review");
+  await four("draft-unsure");
+  await comes("a comment that starts a review");
+  await four("draft-added");
+  await drafted(2, "And here.");
+  await lost("Add review comment", "a comment added to a review");
+  await comes("a comment added to a review");
+  check("one review is pending", (await mine()) === 1, await mine());
+  await page.goto(pullPage);
+  const finishing = page.locator(".review-form form.rf-form").first();
+  const waits = await page
+    .locator(".review-form .rf-pending", { hasText: "pending comments" })
+    .first()
+    .innerText();
+  check("each is in it once", waits.startsWith("2 pending comments"), waits);
+  await finishing
+    .locator('input[name="event"][value="COMMENT"]')
+    .check({ force: true });
+  await finishing.locator('textarea[name="body"]').fill("Two small things.");
+  silence(repo);
+  await finishing.locator("button.rf-send").click();
+  await unsure.waitFor({ timeout: 40_000 });
+  await four("pending-review-unsure");
+  await comes("a pending review");
+  for (const words of ["Say why.", "And here."])
+    check(
+      `"${words}" is posted once`,
+      (await count(on, words)) === 1,
+      await count(on, words),
+    );
+  check(
+    "the review is there once, and none is pending",
+    (await count(`/pulls/${String(pull)}/reviews`, "Two small things.")) ===
+      1 && (await mine()) === 0,
+  );
+
+  // From a Project's panel, whose page isn't the issue's.
+  const project = async <T>(path: string, body: unknown): Promise<T> => {
+    const r = await fetch(`${base}/api/v3/orgs/harbor/projectsV2${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const said = await r.text();
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${said}`);
+    return JSON.parse(said) as T;
+  };
+  await page.goto(`${base}/orgs/harbor/projects`);
+  await page.locator("summary", { hasText: "New project" }).first().click();
+  await page.fill("#np-title", "Sent once");
+  await page
+    .locator('input[name="layout"][value="table"]')
+    .check({ force: true });
+  await page.getByRole("button", { name: "Create project" }).click();
+  await page.waitForURL(/projects\/\d+/);
+  const board = new URL(page.url()).pathname.replace(/\/views\/.*$/, "");
+  const item = await project<{ id: number }>(
+    `/${String(board.split("/").pop())}/items`,
+    { type: "Issue", owner: "harbor", repo: "host", number },
+  );
+  const panel = `${base}${board}/views/1?pane=issue&itemId=${String(item.id)}`;
+  await page.goto(panel);
+  await page.fill("#pj-pane-comment", "From the panel.");
+  await lost("Comment", "a comment from a Project's panel");
+  await four("panel-unsure");
+  await comes("a comment from a Project's panel");
+  check(
+    "it's there once, and the panel is open again",
+    (await count(`/issues/${String(number)}/comments`, "From the panel.")) ===
+      1 && page.url().includes("pane=issue"),
+    page.url(),
+  );
+  await page.fill("#pj-pane-comment", "Not from the panel.");
+  await lost("Comment", "one from the panel that's stopped");
+  silence();
+  await page.getByRole("button", { name: "Don't post it" }).click();
+  await page
+    .locator("h1", { hasText: "Not posted" })
+    .or(page.getByText("This had already been posted."))
+    .first()
+    .waitFor({ timeout: 120_000 });
+  const none = /Not posted/.test(await page.locator("h1").first().innerText());
+  check(
+    "what it says of that one is so",
+    (await count(
+      `/issues/${String(number)}/comments`,
+      "Not from the panel.",
+    )) === (none ? 0 : 1),
+    none,
+  );
 
   // A review with no words.
   const reviews = `/pulls/${String(pull)}/reviews`;
