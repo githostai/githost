@@ -269,8 +269,8 @@ working, so go on at step 4.
    since the browsers it signed in stay signed in.
 3. **Connected apps.** End any you didn't approve under **Settings › Connections**. The ones the token
    connected have ended with it, unless they were connected before githost kept which token connected an
-   app, and those keep working. Ending an app's connection also ends the tokens it made and stops the codespaces
-   it made, in the same way, but not any made before githost kept which app made them.
+   app, and those keep working. An app can make agents too, and
+   they go on after its connection ends, so check those next.
 4. **Agents.** A full-access token can make agents, change their grants, replace their tokens, and
    restore ones you revoked. They go on working once it's revoked. **Agents it made or changed**, under the token on
    **Settings › Tokens**, lists the ones it made, issued a token for or changed the grant of, and revokes
@@ -346,8 +346,8 @@ Where it looks:
   once. The agent's own, and its people's, stay working, since an agent shows its own token in its work.
   The exception is one split across two pieces of the transcript, which is revoked.
 
-A connected app's token (`ghu_` or `ghr_`) ends its whole connection, with every token it was given, the
-tokens it made and the codespaces it made: connect the app again.
+A connected app's token (`ghu_` or `ghr_`) ends its whole connection, with every token it was given:
+connect the app again.
 
 Whoever holds a revoked token hears it in their Inbox: which token (its name, never its text), where it
 was found, and when it was revoked. A private repository is named only to the person who pushed it.

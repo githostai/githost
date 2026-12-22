@@ -74,8 +74,7 @@ when you connected it and last used it, and when it ends. **End…** on a row en
 An account holds at most 100 connections at once; connecting a 101st is refused with
 `invalid_grant`, saying so, until you end one.
 The app stops acting as you from its next request, and to use it again you connect it again from
-the app. Tokens it made for you stop working too, and codespaces it made stop until you start them. Agents it
-made keep working: revoke any you don't want under **Settings › Agents**.
+the app. Agents it made keep working: revoke any you don't want under **Settings › Agents**.
 
 ## Related
 
