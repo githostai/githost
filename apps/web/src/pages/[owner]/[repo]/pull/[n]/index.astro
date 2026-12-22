@@ -44,7 +44,7 @@ import SideParticipants from "../../../../../components/collab/SideParticipants.
 import Icon from "../../../../../components/Icon.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import { checkingMerge } from "../../../../../lib/checking-merge";
-import { abilities, askedToRebase, branchProtected, checksFailing, headBranch, kindOf, ms, ownersOf, type IssueEvent, type PullReview, type RequiredCheck, type User, heardBy } from "../../../../../lib/collab";
+import { abilities, askedToRebase, branchProtected, checksFailing, headBranch, kindOf, ms, ownersOf, summaryOf, type IssueEvent, type PullReview, type RequiredCheck, type User, heardBy } from "../../../../../lib/collab";
 import { pushedSince } from "../../../../../lib/earlier-review";
 import { queueAnswerHolds, refusedByQueue } from "../../../../../lib/left-queue";
 import * as IssuesClient from "@githost/repo/issues-client";
@@ -484,7 +484,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         {me && <div class="gutter-item">
           <span class="gutter-mark"><IdentityMark name={me.name} kind={me.kind} size={32} /></span>
           <div class="stack">
-            <div data-live-part="review"><ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={pending === null ? null : { id: pending.review.id, comments: pending.comments.length }} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} earlier={mineEarlier} /></div>
+            <div data-live-part="review"><ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={summaryOf(pending, pull.head.sha)} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} earlier={mineEarlier} /></div>
             <Locked locked={pull.locked} reason={pull.active_lock_reason} gutter={false} />
             {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} can={can} here={{ kind: "pull", repo: name, number: pull.number }} gutter={false} />}
           </div>
