@@ -8,5 +8,5 @@ docs:
   href: "/docs/using/projects#start-from-one-you-have"
 ---
 
-Mark an organization's Project as a template in its Settings, and **New project** there offers it, with its views, fields
-and workflows. **Make a copy** does the same from any Project.
+Mark an organization's Project as a template in the Project's Settings, and **New project** there offers the template,
+with its views, fields and workflows. **Make a copy** does the same from any Project.
