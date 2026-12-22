@@ -394,7 +394,7 @@ function selectAuditPage(
         seq: r.seq,
         origin: r.origin,
         entry,
-        names: accountsNamed(sql, entry),
+        ...accountsNamed(sql, entry),
         teams: teamsNamed(sql, entry),
         // A Project's title isn't kept here: the Tenant reads it as now (tenant/audit-read.ts).
         projects: [],
@@ -413,16 +413,20 @@ function selectAuditPage(
 /** Copies one call carries, at most. */
 const MAX_COPIES = 100;
 
-/** The accounts `entry` names, with what each was called then. */
+/** The accounts `entry` names, with what each was called then, and those that were deleted since. */
 function accountsNamed(
   sql: SqlStorage,
   entry: Audit.Entry,
-): Audit.NamedAccount[] {
-  const ids = new Set(auditAccountIds(entry));
-  return [...ids].flatMap((id) => {
-    const name = selectAuditName(sql, "account", id, entry.at);
-    return name === null ? [] : [{ id, name }];
-  });
+): Pick<Audit.Listed, "names" | "deleted"> {
+  const names: Audit.NamedAccount[] = [];
+  const deleted: number[] = [];
+  for (const id of new Set(auditAccountIds(entry))) {
+    const kept = selectAuditNameRow(sql, "account", id, entry.at);
+    if (kept === undefined) continue;
+    if (kept.name !== null) names.push({ id, name: kept.name });
+    else if (kept.goneWhy === "account-deleted") deleted.push(id);
+  }
+  return { names, deleted };
 }
 
 /** The email of the identity `entry` is about, where one is known: a person's own entry about how they sign in. */
@@ -501,7 +505,7 @@ function selectAuditOut(sql: SqlStorage, limit: number): Audit.Copy[] {
       const entry = JSON.parse(r.entry) as Audit.Entry;
       return {
         ...r,
-        names: accountsNamed(sql, entry),
+        names: accountsNamed(sql, entry).names,
         signIn: signInNamed(sql, entry),
         reason: entry.admin
           ? (selectReason(sql, entry.act) ?? undefined)
@@ -609,24 +613,32 @@ function insertAuditCopies(
 }
 
 /** What `id` was called at `at`; its first known name for a time before that. Null: not known, or removed. */
-function selectAuditName(
+const selectAuditName = (
   sql: SqlStorage,
   kind: Audit.Named,
   id: number | string,
   at: number,
-): string | null {
-  return (
-    sql
-      .exec<{ readonly name: string | null }>(
-        "SELECT name FROM audit_names WHERE kind = ? AND id = ? ORDER BY since <= ? DESC, " +
-          "CASE WHEN since <= ? THEN -since ELSE since END, rowid DESC LIMIT 1",
-        kind,
-        String(id),
-        at,
-        at,
-      )
-      .toArray()[0]?.name ?? null
-  );
+): string | null => selectAuditNameRow(sql, kind, id, at)?.name ?? null;
+
+/** The same, with why it went where it was removed; undefined: never known here. */
+function selectAuditNameRow(
+  sql: SqlStorage,
+  kind: Audit.Named,
+  id: number | string,
+  at: number,
+):
+  | { readonly name: string | null; readonly goneWhy: string | null }
+  | undefined {
+  return sql
+    .exec<{ readonly name: string | null; readonly goneWhy: string | null }>(
+      "SELECT name, gone_why AS goneWhy FROM audit_names WHERE kind = ? AND id = ? ORDER BY since <= ? DESC, " +
+        "CASE WHEN since <= ? THEN -since ELSE since END, rowid DESC LIMIT 1",
+      kind,
+      String(id),
+      at,
+      at,
+    )
+    .toArray()[0];
 }
 
 export type {

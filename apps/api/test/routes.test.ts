@@ -376,7 +376,7 @@ const SEVERAL = {
           },
         }
       : SEVERAL.tenant(s),
-  /** One key in each place, so whose each is has to be read. */
+  /** One key in each place, so whose each is has to be read. Each last said a nearer replaced it, so accounts are told. */
   held: (s: Sent): Answer | undefined =>
     s.path.startsWith("/held")
       ? {
@@ -388,6 +388,7 @@ const SEVERAL = {
                 name: "K_" + s.name.toUpperCase(),
                 shape: { prefix: "", length: 40, alphabet: "base62" },
                 hosts: ["api.example.com"],
+                nearer: "r1.1",
               },
             ],
             more: false,
@@ -6601,7 +6602,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, a start's secrets 50, api's most; then a pull request with its body rendered", () => {
+  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, a start's secrets 52, api's most; then a pull request with its body rendered", () => {
     expect(
       Object.fromEntries(
         API_ROUTES.filter((r) => !r.path.startsWith("/api/v3/")).map((r) => [
@@ -6721,7 +6722,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
-      "POST /api/runner/secrets": 50,
+      "POST /api/runner/secrets": 52,
       "POST /api/runner/secrets/key": 6,
       "POST /api/runner/secrets/use": 22,
       "POST /api/runner/session-keys/use": 5,
@@ -6806,6 +6807,6 @@ describe("each route's subrequest bound", () => {
       GRAPHQL_SUBREQUESTS,
     );
     // An agent's start with no goal, which asks where it may write (githost#755).
-    expect(apiMaxSubrequests()).toBe(50);
+    expect(apiMaxSubrequests()).toBe(52);
   });
 });

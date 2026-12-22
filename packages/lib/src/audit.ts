@@ -477,6 +477,8 @@ interface AuditListed {
   readonly origin: string | null;
   readonly entry: AuditEntry;
   readonly names: readonly AuditNamedAccount[];
+  /** The accounts it names that were deleted, by id: their names went with them, so `names` hasn't them. */
+  readonly deleted: readonly number[];
   /** The teams it names (as `who` or `on`), by slug: as they were then where that's known, else as now. */
   readonly teams: readonly AuditNamedAccount[];
   /** The Project it's `on`, by its title as now: the Tenant reads it from the directory (none when it's gone). */
