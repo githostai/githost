@@ -1489,6 +1489,53 @@ describe("the machine page of an agent working in it", () => {
       404,
     );
   });
+
+  it("tells gh so too, for its ports and its tunnel, on a token its person was given", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await opened(c.id, ACCOUNTS.person, "person");
+    await rawToken("person", "personal", "person");
+    const token = async (purpose: TunnelPurpose): Promise<string> =>
+      (
+        await mintTunnelToken(
+          env.SERVICE_KEYS,
+          {
+            purpose,
+            accountId: ACCOUNTS.agent,
+            codespace: undefined,
+            by: ACCOUNTS.person,
+            openedWith: TOKEN,
+          },
+          Date.now(),
+        )
+      ).token;
+    const ports = await stubOf("agent").fetch("https://auth/codespace/tunnel", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization:
+          "Bearer " + (await serviceSeal("api", "tunnel", { anonymous: true })),
+      },
+      body: JSON.stringify({ token: await token("ports"), ports: true }),
+    });
+    const said = await ports.text();
+    expect(ports.status, said).toBe(409);
+    expect(JSON.parse(said)).toMatchObject({
+      type: "in-codespace",
+      message: `It works in your codespace ${c.displayName}, and opens there`,
+    });
+    const relay = await stubOf("agent").fetch("https://auth/codespace/relay", {
+      headers: {
+        Authorization:
+          "Bearer " + (await serviceSeal("web", "tunnel", { anonymous: true })),
+        "x-githost-tunnel": await token("connect"),
+      },
+    });
+    const refused = await relay.text();
+    expect(relay.status, refused).toBe(409);
+    expect(JSON.parse(refused)).toMatchObject({ type: "in-codespace" });
+  });
 });
 
 describe("what a codespace's machine makes ready", () => {

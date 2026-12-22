@@ -1403,133 +1403,8 @@ const LOGIN_LOST: &str = "the owner's Claude login was taken back (Remote Contro
 const LOGIN_GONE: &str = "the owner removed their Claude login from githost, so its session under \
                           Remote Control was put to sleep; its next wake starts in a new container";
 
-/// What a session holding the owner's Claude login keeps from its Read, Edit and WebFetch tools:
-/// the login, the configuration Claude Code and githostd act on (settings, hooks, MCP configuration,
-/// a clone's git config and hooks, githostd's own files), githostd's secrets and githost's doors.
-/// Permission rules only, which cost the session nothing: its shell isn't fenced, since the
-/// container is its sandbox (c9r, 17 Dec). Absolute paths as Claude Code takes them (`//`;
-/// one `/` is relative to the settings file), checked on githost.ai: `Read(/abs)` let the Read tool
-/// through, `Read(//abs)` refused it. Edit rules cover every tool that writes files.
-/// `doors`: the hosts githost answers in the container (the gateway, the login store's), each
-/// kept from WebFetch.
-pub fn remote_control_denies(
-    person: &Path,
-    workdir: &Path,
-    tmp: &Path,
-    githostd: &Path,
-    doors: &[&str],
-) -> Vec<String> {
-    let abs = |p: &Path| format!("/{}", crate::claude_code::rule_path(p));
-    let login = abs(&crate::claude_login::file(person));
-    let work = abs(workdir);
-    let mut rules = vec![
-        format!("Read({login})"),
-        format!("Edit({login})"),
-        format!("Edit({}/**)", abs(&person.join(".claude"))),
-        format!("Edit({})", abs(&person.join(".claude.json"))),
-        format!("Edit({})", abs(&person.join(".gitconfig"))),
-        format!("Edit({})", abs(&person.join(".bashrc"))),
-        format!("Edit({})", abs(&person.join(".profile"))),
-        format!("Edit({work}/.claude/**)"),
-        format!("Edit({work}/**/.claude/**)"),
-        format!("Edit({work}/.mcp.json)"),
-        format!("Edit({work}/**/.mcp.json)"),
-        format!("Edit({work}/.git/config)"),
-        format!("Edit({work}/.git/hooks/**)"),
-        format!("Edit({work}/**/.git/config)"),
-        format!("Edit({work}/**/.git/hooks/**)"),
-    ];
-    for own in githostd_own(githostd, &[workdir, tmp]) {
-        let own = abs(&own);
-        rules.push(format!("Edit({own})"));
-        rules.push(format!("Edit({own}/**)"));
-    }
-    for name in GITHOSTD_SECRET {
-        rules.push(format!("Read({})", abs(&githostd.join(name))));
-    }
-    for d in doors {
-        let rule = format!("WebFetch(domain:{})", host_of(d));
-        if !rules.contains(&rule) {
-            rules.push(rule);
-        }
-    }
-    rules
-}
-
-/// What githostd keeps in its own folder by name, whether or not it's there yet: its state, its
-/// token, its socket and records, the login's lease, each session's settings and its clones.
-const GITHOSTD_OWN: &[&str] = &[
-    "config.json",
-    "state.json",
-    "runner-token",
-    "githostd.sock",
-    "helper-addr",
-    SANDBOX_HELPER_FILE,
-    "records.jsonl",
-    "browsers.log",
-    LEASE_FILE,
-    "sessions",
-    "clones",
-];
-
-/// githostd's own entries in its folder, each kept from a session's tools: the names it keeps, and
-/// whatever else is there when the session starts, except the folders a session writes in (its
-/// agent's folder and its temporary one, which live in githostd's folder in a container: a deny on
-/// the whole folder made the session's sandbox read-only everywhere, githost.ai, 17 Dec). Along the
-/// way down to each of those, whatever sits beside it is kept from the session too: another
-/// agent's folder, another session's temporary one. (Remote Control runs only in a container, one
-/// agent to it, where there are none; this keeps it so anywhere.)
-fn githostd_own(githostd: &Path, writes: &[&Path]) -> Vec<PathBuf> {
-    let mut names: Vec<std::ffi::OsString> =
-        GITHOSTD_OWN.iter().map(std::ffi::OsString::from).collect();
-    for n in entries(githostd) {
-        if !names.contains(&n) {
-            names.push(n);
-        }
-    }
-    let mut own = Vec::new();
-    for n in names {
-        beside(&githostd.join(n), writes, &mut own);
-    }
-    own
-}
-
-/// `p` if no folder a session writes in is at or under it; otherwise, for a folder above one,
-/// what's beside the way down, the same way.
-fn beside(p: &Path, writes: &[&Path], own: &mut Vec<PathBuf>) {
-    if !writes.iter().any(|w| w.starts_with(p)) {
-        own.push(p.to_path_buf());
-    } else if !writes.contains(&p) {
-        for n in entries(p) {
-            beside(&p.join(n), writes, own);
-        }
-    }
-}
-
-fn entries(dir: &Path) -> Vec<std::ffi::OsString> {
-    std::fs::read_dir(dir)
-        .map(|es| es.flatten().map(|e| e.file_name()).collect())
-        .unwrap_or_default()
-}
-
-/// What githostd keeps that a session may not even read: its own credential to githost, the
-/// address of the helper that answers for it, and the login's lease.
-const GITHOSTD_SECRET: &[&str] = &[
-    "runner-token",
-    "helper-addr",
-    SANDBOX_HELPER_FILE,
-    LEASE_FILE,
-];
-
 /// Where githostd keeps the sandboxed sessions' helper address (`sandbox_helper`).
 const SANDBOX_HELPER_FILE: &str = "helper-tcp";
-
-/// The host of a URL: `http://login.internal:80/x` is `login.internal`.
-fn host_of(url: &str) -> &str {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let authority = rest.split('/').next().unwrap_or(rest);
-    authority.rsplit_once(':').map_or(authority, |(h, _)| h)
-}
 
 /// What the session's sandbox may reach: githost (git over HTTP to it, from any shell), and the
 /// runner's helper socket. Claude Code's sandbox refuses every other connection by default, and git
@@ -2598,13 +2473,14 @@ impl Runner {
         record(&self.home, json!({ "warning": last }));
     }
 
-    /// Where a session's git asks: the loopback door for a sandboxed one where there is one.
-    fn git_helper_addr(&self, sandboxed: bool) -> String {
+    /// Where a session's git asks: the loopback door where there is one, since any session's sandbox may
+    /// be on (its person's setting, its program's or its repository's).
+    fn git_helper_addr(&self) -> String {
         let tcp = self.sandbox_helper.lock().unwrap().clone();
-        if sandboxed && !tcp.is_empty() {
-            tcp
-        } else {
+        if tcp.is_empty() {
             self.helper_addr()
+        } else {
+            tcp
         }
     }
 
@@ -3024,7 +2900,7 @@ impl Runner {
         let addr = self.helper_addr();
         let sock = quote(&addr);
         let host = self.cfg.host();
-        let git_addr = self.git_helper_addr(self.cfg.persons());
+        let git_addr = self.git_helper_addr();
         // A running session keeps this command through an upgrade of githostd, so a newer one has to
         // go on answering it (as with `alive`'s). It takes the session's nonce
         // from GITHOST_SESSION, below: any account on the computer can read a command line.
@@ -3146,9 +3022,9 @@ impl Runner {
                 .map_err(|e| format!("the session's secrets file: {e}"))?;
             env.insert("CLAUDE_ENV_FILE".into(), f.display().to_string().into());
         }
-        // Whether Claude Code's sandbox is on is the person's setting, as in their own sessions. Where it
-        // is, the agent's folders, githost and githostd's helper are named so its work and its git go
-        // through, and every other host is Claude Code's to decide.
+        // Whether Claude Code's sandbox is on is the person's setting, as in their own sessions, or in an
+        // agent's own container its program's or its repository's. Where it is, the agent's folders, githost
+        // and githostd's helper are named so its work and its git go through, and every other host is Claude Code's to decide.
         let mut sandbox = json!({
             "filesystem": {
                 "allowWrite": [s.workdir.display().to_string(), tmp.display().to_string()]
@@ -3182,13 +3058,7 @@ impl Runner {
             "onFailure": "block"
         }] }] });
         if let Some(c) = &self.cfg.container {
-            // The container is the sandbox, for every session, Remote Control's included: a
-            // second wall inside it (Linux's refuses Unix sockets) cut its git off from githostd's
-            // helper, and keeping the owner's login from that session's shell isn't worth it to
-            // the owner (c9r, 17 Dec). Its permission denies below still keep the file from its
-            // Read and Edit tools.
             if !c.codespace {
-                settings["sandbox"] = json!({ "enabled": false });
                 // Everything that works on this machine or reads the web, and githost's own tools. Not
                 // Claude Code's bypass mode: that asks a person to accept a disclaimer, which isn't
                 // githost's to accept for them.
@@ -3202,14 +3072,7 @@ impl Runner {
             } else if s.agent.remote_control {
                 // Claude Code signs in with the owner's login (claude_login.rs) and talks to
                 // Anthropic itself: Remote Control refuses a token and any other base URL, and
-                // needs what "nonessential traffic" turns off. Its own tools never read the file.
-                settings["permissions"]["deny"] = json!(remote_control_denies(
-                    &self.person,
-                    &s.workdir,
-                    &tmp,
-                    &self.home,
-                    &[&c.gateway, c.login_door()],
-                ));
+                // needs what "nonessential traffic" turns off.
             } else {
                 // Claude Code asks the gateway, which puts the real one in this placeholder's
                 // place. A key in the environment would wait for someone to approve it. A helper
@@ -9065,60 +8928,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// In a container the agent's folder and its temporary one are inside githostd's: githostd's own
-    /// entries are kept from the session's tools, never those two (a deny on the whole of githostd's
-    /// folder left the first live session unable to write anywhere).
-    #[cfg(unix)]
-    #[test]
-    fn a_remote_control_session_writes_its_folders_inside_githostds() {
-        let d = std::env::temp_dir().join(format!("githostd-own-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        let home = d.join(".githostd");
-        let work = home.join("agents").join("githost").join("lead");
-        let tmp = home.join("tmp").join("s1");
-        std::fs::create_dir_all(&work).unwrap();
-        std::fs::create_dir_all(&tmp).unwrap();
-        std::fs::write(home.join("state.json"), "{}").unwrap();
-        std::fs::write(home.join("objects.waking"), "").unwrap();
-        let other = home.join("agents").join("githost").join("other");
-        std::fs::create_dir_all(&other).unwrap();
-        std::fs::create_dir_all(home.join("tmp").join("s0")).unwrap();
-        let deny = remote_control_denies(&d, &work, &tmp, &home, &[]);
-        let abs = |p: &Path| format!("/{}", crate::claude_code::rule_path(p));
-        let (h, w, t) = (abs(&home), abs(&work), abs(&tmp));
-        for rule in [
-            format!("Edit({h}/state.json)"),
-            format!("Edit({h}/runner-token)"),
-            format!("Edit({h}/objects.waking)"),
-            format!("Edit({h}/sessions/**)"),
-            format!("Edit({h}/{LEASE_FILE})"),
-            format!("Edit({})", abs(&other)),
-            format!("Edit({h}/tmp/s0/**)"),
-            format!("Read({h}/runner-token)"),
-            format!("Read({h}/helper-addr)"),
-            format!("Read({h}/{LEASE_FILE})"),
-        ] {
-            assert!(deny.contains(&rule), "{rule} in {deny:?}");
-        }
-        // No rule names githostd's folder itself, or any folder the session writes in or above it.
-        for rule in &deny {
-            let Some(path) = rule
-                .strip_prefix("Edit(")
-                .and_then(|r| r.strip_suffix(')'))
-                .map(|r| r.trim_end_matches("/**"))
-            else {
-                continue;
-            };
-            for write in [&w, &t] {
-                assert!(
-                    !write.starts_with(path) || path.starts_with(&format!("{w}/")),
-                    "{rule} covers {write}"
-                );
-            }
-        }
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
     #[test]
     fn a_sandboxed_helper_on_loopback_is_allowed_through_the_proxy_by_its_port_alone() {
         let n = sandbox_network("https://githost.ai", "tcp:127.0.0.1:7702");
@@ -9133,29 +8942,6 @@ mod tests {
             n["allowUnixSockets"],
             json!(["/srv/p/.githostd/githostd.sock"])
         );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_remote_control_session_keeps_the_login_and_the_doors_from_its_tools() {
-        let person = Path::new("/srv/person");
-        let deny = remote_control_denies(
-            person,
-            Path::new("/srv/person/agents/lead"),
-            Path::new("/srv/person/.githostd/tmp/s1"),
-            Path::new("/srv/person/.githostd"),
-            &["http://gateway.internal", "http://login.internal:80/"],
-        );
-        for rule in [
-            "Read(//srv/person/.claude/.credentials.json)",
-            "Edit(//srv/person/.claude/.credentials.json)",
-            "Read(//srv/person/.githostd/runner-token)",
-            "Edit(//srv/person/.githostd/sessions/**)",
-            "WebFetch(domain:gateway.internal)",
-            "WebFetch(domain:login.internal)",
-        ] {
-            assert!(deny.iter().any(|d| d == rule), "{rule} in {deny:?}");
-        }
     }
 
     #[test]
@@ -9747,6 +9533,56 @@ mod tests {
         assert!(r.door_env(Some("s2")).is_err() && r.door_folder(Some("s2")).is_err());
         std::fs::remove_file(&sp).unwrap();
         assert!(r.door_env(Some("s1")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_agents_own_container_denies_its_tools_nothing_and_leaves_the_sandbox_to_its_program() {
+        let d = std::env::temp_dir().join(format!("githostd-own-machine-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("work")).unwrap();
+        let cfg = Config {
+            container: Some(crate::config::Container {
+                codespace: false,
+                gateway: "http://gateway.internal".into(),
+                save_secs: 60,
+                claude_token: false,
+                login_door: "http://login.internal".into(),
+            }),
+            ..Config::default()
+        };
+        let r = Runner::new(d.join("githostd"), cfg, "t", None);
+        *r.mcp.lock().unwrap() = Some("http://127.0.0.1:9/mcp".into());
+        *r.sandbox_helper.lock().unwrap() = "tcp:127.0.0.1:7702".into();
+        for remote_control in [false, true] {
+            let s: Session = serde_json::from_value(json!({
+                "session": "s1", "agent": { "login": "o/a", "remote_control": remote_control },
+                "native": { "id": "", "session_id": "n1" }, "nonce": "n",
+                "workdir": d.join("work"), "state": "running", "started": 0, "plugin": true
+            }))
+            .unwrap();
+            let (sp, _) = r.files(&s).unwrap();
+            let v: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
+            assert!(v["permissions"].get("deny").is_none(), "{v}");
+            assert!(v["sandbox"].get("enabled").is_none(), "{v}");
+            // Where its program turns the sandbox on, its git still reaches githostd's helper.
+            assert!(
+                v["sandbox"]["network"]["allowedDomains"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("127.0.0.1:7702")),
+                "{v}"
+            );
+            assert!(
+                v["env"]["GIT_CONFIG_VALUE_1"]
+                    .as_str()
+                    .unwrap()
+                    .contains("tcp:127.0.0.1:7702"),
+                "{v}"
+            );
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

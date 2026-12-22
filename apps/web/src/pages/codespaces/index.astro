@@ -86,7 +86,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
 ---
 <Layout title="Your codespaces">
   <PageHeader title="Your codespaces">
-    {page.all.count > 0 && <Fragment slot="description">Cloud machines running Claude Code, signed in as you, where your agents work. Only you can open them.</Fragment>}
+    {page.all.count > 0 && <Fragment slot="description">Computers of yours in the cloud, with Claude Code installed, where your agents can work. Only you can open them.</Fragment>}
     {page.all.count > 0 && (
       <Fragment slot="actions">
         {page.rows.length > 1 && !selecting && <Button href={`${here}?select=1`} variant="invisible">Select</Button>}
@@ -99,7 +99,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
     {ask === "delete" && of.length > 0 && <DeleteCodespaces of={of} action={here} cancel={here} />}
     {(ask === "stop" || ask === "stop-agents") && only !== undefined && (
-      <Confirm neutral title={ask === "stop" ? `Put ${of.length === 1 ? only.displayName : `${String(of.length)} codespaces`} to sleep?` : `Stop agents in ${only.displayName}?`} action={here} value={ask} confirm={ask === "stop" ? "Put to sleep" : "Stop agents here"} cancel={here}>
+      <Confirm neutral level={2} title={ask === "stop" ? `Put ${of.length === 1 ? only.displayName : `${String(of.length)} codespaces`} to sleep?` : `Stop agents in ${only.displayName}?`} action={here} value={ask} confirm={ask === "stop" ? "Put to sleep" : "Stop agents here"} cancel={here}>
         {busy > 0 && <>{theirs} when {ask === "stop" ? "you message them, or start them again" : "you let agents work here again"}.{" "}</>}{ask === "stop" && "Every file stays as it is."}
         <Fragment slot="fields">
           {of.map((c) => <input type="hidden" name="name" value={c.name} />)}
@@ -109,7 +109,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
     )}
     {page.all.count === 0 ? (
       <Blankslate icon="terminal" title="Your agents can work while your laptop is closed" level={2}>
-        A codespace is a cloud machine running Claude Code, signed in as you with the plan you already have, where your agents work. They keep working after you close your laptop, each under its own name. Only you can open it.
+        A codespace is a computer of yours in the cloud, with Claude Code installed. Sign in to Claude there once, with the plan you already have, and your agents can work in it, each under its own name, after you close your laptop too. Only you can open it.
         <Button slot="action" variant="primary" href={newCodespacePath()}>New codespace</Button>
       </Blankslate>
     ) : (
@@ -145,14 +145,14 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                         <form method="post" action={here}>
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
-                          <Button type="submit" size="sm" name="action" value="start" aria-label={`Start ${c.displayName} again`}>Start again</Button>
+                          <Button type="submit" size="sm" name="action" value="start" aria-label={`Start again: ${c.displayName}`}>Start again</Button>
                         </form>
                       )}
                       {c.accessEnded === null && !c.standingBy && c.state !== "Failed" && (
                         <form method="post" action={here}>
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
-                          <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`Let agents work in ${c.displayName}`}>Let agents work here</Button>
+                          <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`Let agents work here, in ${c.displayName}`}>Let agents work here</Button>
                         </form>
                       )}
                       {c.accessEnded === null && c.state !== "Failed" && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}

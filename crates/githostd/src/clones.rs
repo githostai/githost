@@ -81,10 +81,8 @@ pub fn unfinished(repo: &Path) -> bool {
 
 /// What githostd's own git takes over from an agent's clone's config, which the agent wrote: a
 /// hook, an fsmonitor, a submodule, a transport that runs a command (`ext::`, ssh) or an automatic
-/// gc would otherwise run a program here, outside any sandbox. A session under Remote Control can't
-/// change an existing clone's config or hooks (Claude Code's sandbox keeps them read-only), but in
-/// one command it could put a clone of its own making in one's place. Settings given on git's
-/// command line win over every file. Credential helpers are set the same way by the callers, and
+/// gc would otherwise run a program here, outside any sandbox. Settings given on git's command line
+/// win over every file. Credential helpers are set the same way by the callers, and
 /// the transports by [`PROTOCOLS`].
 pub const UNTRUSTED: &[&str] = &[
     "-c",
