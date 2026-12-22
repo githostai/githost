@@ -577,6 +577,26 @@ describe("passing a key on", () => {
     ).toBe(422);
   });
 
+  it("isn't passed back to an agent it came through, once one is moved above it", async () => {
+    const { lead, helper, below, key } = await family();
+    await ok(pass(lead, key.name, helper));
+    await sendAll(OWNER);
+    await ok(pass(helper, key.name, below));
+    await sendAll(OWNER);
+    // The last of the three is moved above the other two.
+    const top = [below.id, OWNER];
+    await tell(below.id, OWNER, { type: "account/chain", chain: [OWNER] });
+    await tell(lead.id, OWNER, { type: "account/chain", chain: top });
+    await tell(helper.id, OWNER, {
+      type: "account/chain",
+      chain: [lead.id, ...top],
+    });
+    for (const to of [lead, helper])
+      expect(
+        await pass({ ...below, chain: [OWNER] }, key.name, to),
+      ).toMatchObject({ status: 422, body: { type: "came-from-it" } });
+  });
+
   it("goes on once the passer has retired, and not where its person said it may not", async () => {
     const { lead, helper, beside, key } = await family();
     await ok(pass(lead, key.name, helper));

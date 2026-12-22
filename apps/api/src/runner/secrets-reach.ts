@@ -43,6 +43,11 @@ type Left =
     }
   /** A saved key, past the most one start gets. */
   | { readonly name: string; readonly why: "too-many" }
+  /**
+   * Not a key but a place that may have given it one, past the most a start asks: a repository or an organization it may
+   * write in, or "" for one that isn't said.
+   */
+  | { readonly name: string; readonly why: "not-looked" }
   /** A repository's or its organization's: it has it when its goal is in `repo`. */
   | { readonly name: string; readonly why: "goal"; readonly repo: string };
 

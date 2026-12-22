@@ -974,6 +974,7 @@ describe("an agent's saved keys at its start (githost#757)", () => {
       >
     >;
     readonly several?: boolean;
+    readonly more?: boolean;
     /** In a person's own codespace, on a repository of this owner's. */
     readonly there?: number | null;
   }
@@ -1019,7 +1020,7 @@ describe("an agent's saved keys at its start (githost#757)", () => {
                 status: 200,
                 body: {
                   repoIds: g.repoIds ?? [],
-                  more: false,
+                  more: g.more ?? false,
                   accountIds: g.accountIds ?? [],
                   below: false,
                 },
@@ -1135,6 +1136,20 @@ describe("an agent's saved keys at its start (githost#757)", () => {
     expect(r.left).toEqual(
       ["K32", "K33"].map((name) => ({ name, why: "too-many" })),
     );
+  });
+
+  it("say so when a start doesn't look everywhere, and name a repository only where it may write", async () => {
+    const other = [401, 402, 403, 404, 405, 406, 407, 408];
+    const r = await start({
+      several: true,
+      repoIds: [...other, PIN],
+      accountIds: [101],
+      held: { a101: ["MINE"] },
+    });
+    expect(r.keys).toEqual({ MINE: "a101.1" });
+    expect(r.left).toEqual([{ name: "acceptance/pin", why: "not-looked" }]);
+    const far = await start({ repoIds: [...other, 409, 410], more: true });
+    expect(far.left).toEqual([{ name: "", why: "not-looked" }]);
   });
 
   it("in a person's codespace are theirs and its repository's owner's, and others' are named", async () => {

@@ -96,7 +96,7 @@ const KEYS_ROUTES: readonly Route[] = [
     // Rows: Every key and giving goes with its entry: 101,102 read and 90,619 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220) An account's has MAX_REPOS repositories a key besides, and what each agent's home is to hear: 187,195 read and 177,267 written at every cap. (account-keys.test.ts "rows at two sizes", githost#757)
     rows: { read: 235_000, written: 222_000 },
     summary:
-      "At the repository's purge, or an account's (its Codespaces secrets with its keys; an organization's Actions secrets, in `o<id>`): everything here, for good. 204; 409 audit-not-sent until every copy of the log, and each agent's home, has heard.",
+      "At the repository's purge, and there for an account's once accounts are purged, which nothing does yet (its Codespaces secrets with its keys; an organization's Actions secrets, in `o<id>`): everything here, for good. 204; 409 audit-not-sent until every copy of the log, and each agent's home, has heard.",
   },
   {
     aspect: "keys",
@@ -346,10 +346,10 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/passed/:agentId(\\d+)",
     accepts: [MANAGE],
     subrequests: 3,
-    // Rows: 18 written. (account-keys.test.ts "rows at two sizes", githost#757)
-    rows: { read: 665, written: 23 },
+    // Rows: 18 written, and the uses its own came through read, at most MAX_USERS with a step each. (account-keys.test.ts "rows at two sizes", githost#757)
+    rows: { read: 1_000, written: 23 },
     summary:
-      "The agent the claim is for lets one below it use a key it was given and may pass on, for no longer than it may: Keys.PassBody, from its home. Whether its own use stands (1), whether the other may use it (1), and that one's home (1). 204. 403 not-yours-to-pass, 422 not-below.",
+      "The agent the claim is for lets one below it use a key it was given and may pass on, for no longer than it may: Keys.PassBody, from its home. Whether its own use stands (1), whether the other may use it (1), and that one's home (1). 204. 403 not-yours-to-pass, 422 not-below, 422 came-from-it for an agent its own use came through.",
   },
   {
     aspect: "keys",
