@@ -352,6 +352,11 @@ export const teamPath = (org: string, slug?: string) =>
 export const newOrgPath = () => "/organizations/new";
 export const newRepoPath = (owner?: string) =>
   `/new${owner !== undefined && owner !== "" ? `?${new URLSearchParams({ owner })}` : ""}`;
+/** Create a repository from the template `name` (owner/name), at GitHub's address. */
+export const fromTemplatePath = (name: string) => {
+  const [template_owner = "", template_name = ""] = name.split("/");
+  return `/new?${new URLSearchParams({ template_owner, template_name })}`;
+};
 /** The organizations the signed-in account belongs to (GitHub: /settings/organizations). */
 export const yourOrgsPath = () => "/orgs";
 /** Target: `/orgs/<org>/people`. */
@@ -752,6 +757,7 @@ export const repoSettingsPath = (
     | "access"
     | "branches"
     | "actions"
+    | "environments"
     | "keys"
     | "mirror"
     | "hooks"
@@ -805,6 +811,9 @@ export const deploymentsPath = (repo: string) =>
  * An environment's deployments, newest first, as GitHub's environment html_url names the page:
  * `/<owner>/<repo>/deployments/activity_log?environments_filter=<name>`.
  */
+/** An environment's own settings, or its secrets: one that's named with slashes keeps them encoded. */
+export const environmentSettingsPath = (repo: string, name: string) =>
+  `${repoPath(repo)}/settings/environments/${encodeURIComponent(name)}`;
 export const environmentPath = (repo: string, name: string) =>
   `${deploymentsPath(repo)}/activity_log?${new URLSearchParams({ environments_filter: name })}`;
 /** "Draft a new release", its tag filled in when it's given. */

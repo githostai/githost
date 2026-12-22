@@ -2,6 +2,7 @@
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
 import { whoDid } from "../format.ts";
+import { CANNOT_START } from "@githost/lib/cannot-start";
 import { heldOnWords } from "@githost/lib/held-words";
 
 /** The issue or pull request a status is indexed by. */
@@ -113,7 +114,13 @@ export const machineOf = (x: {
     : { name: x.machine, displayName: x.machineName ?? x.machine };
 
 /** Why a start is held (auth's MachineAsk). */
-const HELD_FOR = ["runner", "sign-in", "offline", "stopped"] as const;
+const HELD_FOR = [
+  "runner",
+  "sign-in",
+  "offline",
+  "stopped",
+  ...CANNOT_START,
+] as const;
 
 /** A held start as a list says it: `at` is where the viewer goes to move it, null where it isn't theirs to. */
 export interface HeldAsk {

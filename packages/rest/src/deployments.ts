@@ -5,13 +5,19 @@
 
 import { repoByName, type DirectoryRepo } from "@githost/directory/read";
 import {
+  approvalsShape,
   deploymentShape,
   deploymentStatusShape,
   environmentShape,
+  pendingDeploymentShape,
+  refPolicyShape,
 } from "@githost/github-shapes/deployments";
 import type { Shaping } from "@githost/github-shapes/people";
 import type { Account } from "@githost/github-shapes/users";
+import { decideReviews, getReviews } from "@githost/repo/ci-client";
+import type * as Ci from "@githost/repo/ci";
 import {
+  addRef,
   createDeployment as createDeploymentAt,
   createStatus as createStatusAt,
   deleteDeployment as deleteDeploymentAt,
@@ -23,9 +29,20 @@ import {
   listEnvironments as listEnvironmentsAt,
   listStatuses as listStatusesAt,
   putEnvironment as putEnvironmentAt,
+  removeRef,
+  renameRef,
 } from "@githost/repo/deployments-client";
 import type * as Deployments from "@githost/repo/deployments";
-import { flag, invalid, oneOf, text, texts, type Body } from "./body.ts";
+import {
+  count,
+  flag,
+  invalid,
+  oneOf,
+  record,
+  text,
+  texts,
+  type Body,
+} from "./body.ts";
 import type { Deps } from "./deps.ts";
 import { namesOf, notFound, credentialed, type Names } from "./names.ts";
 import {
@@ -35,6 +52,7 @@ import {
   type Page,
   type PageQuery,
 } from "./page.ts";
+import { teamsSeen } from "./teams.ts";
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
@@ -45,10 +63,14 @@ export const BOUNDS = {
   listStatuses: 3,
   getStatus: 3,
   createStatus: 3,
-  listEnvironments: 2,
-  getEnvironment: 2,
-  putEnvironment: 2,
+  listEnvironments: 4,
+  getEnvironment: 4,
+  putEnvironment: 4,
   deleteEnvironment: 2,
+  refPolicies: 2,
+  pendingDeployments: 4,
+  reviewDeployments: 2,
+  approvals: 3,
 } as const;
 
 export type { Body } from "./body.ts";
@@ -91,12 +113,37 @@ function shapingOf(deps: Deps, d: DirectoryRepo, names: Names): Shaping {
   };
 }
 
-/** Shaping with no names to read: an environment names no one. */
-const bare = (deps: Deps, d: DirectoryRepo): Shaping => ({
-  origin: deps.origin,
-  repo: { id: d.id, owner: d.owner, name: d.name },
-  people: (id: number): Account => ({ id, login: "ghost", type: "User" }),
-});
+/**
+ * The names environments' reviewers go by: accounts from the directory (1), and teams from the
+ * organization as the caller sees them (at most 1).
+ */
+async function reviewersNamed(
+  deps: Deps,
+  d: DirectoryRepo,
+  environments: readonly Deployments.EnvironmentVal[],
+) {
+  const of = (kind: Deployments.Reviewer["kind"]): number[] =>
+    environments.flatMap((e) =>
+      e.rules.reviewers.filter((r) => r.kind === kind).map((r) => r.id),
+    );
+  const [names, teams] = await Promise.all([
+    namesOf(deps, [], of("account")),
+    teamsSeen(deps, d, of("team")),
+  ]);
+  return {
+    s: shapingOf(deps, d, names),
+    seen: { ownerId: d.ownerId, teams },
+  };
+}
+
+async function shapeEnvironment(
+  deps: Deps,
+  d: DirectoryRepo,
+  e: Deployments.EnvironmentVal,
+) {
+  const { s, seen } = await reviewersNamed(deps, d, [e]);
+  return environmentShape(s, e, seen);
+}
 
 async function shapeDeployment(
   deps: Deps,
@@ -292,7 +339,7 @@ export async function createStatus(
 
 /**
  * `GET /repos/:owner/:repo/environments`: GitHub's `{total_count, environments}`, by name, paged
- * by page and per_page. Calls: the repository (1), the Repo (1).
+ * by page and per_page. Calls: the repository (1), the Repo (1), the reviewers' names (≤ 2).
  */
 export async function listEnvironments(
   deps: Deps,
@@ -303,14 +350,14 @@ export async function listEnvironments(
   const { limit, skip } = spanOf(q);
   const d = await repoNamed(deps, owner, name);
   const page = await listEnvironmentsAt(deps.collab, d.id, { limit, skip });
-  const s = bare(deps, d);
+  const { s, seen } = await reviewersNamed(deps, d, page.items);
   return {
     total_count: page.total,
-    environments: page.items.map((e) => environmentShape(s, e)),
+    environments: page.items.map((e) => environmentShape(s, e, seen)),
   };
 }
 
-/** `GET /repos/:owner/:repo/environments/:name`. Calls: 2. */
+/** `GET /repos/:owner/:repo/environments/:name`. Calls: 4. */
 export async function getEnvironment(
   deps: Deps,
   owner: string,
@@ -318,35 +365,44 @@ export async function getEnvironment(
   environment: string,
 ) {
   const d = await repoNamed(deps, owner, name);
-  return environmentShape(
-    bare(deps, d),
+  return await shapeEnvironment(
+    deps,
+    d,
     await getEnvironmentAt(deps.collab, d.id, environment),
   );
 }
 
-/**
- * Which protection rules a PUT asks for, by field: any value but absent, null, 0, false or [] asks
- * for one, and none can be kept yet.
- */
-function rulesOf(b: Body): string[] {
-  const asks = (v: unknown): boolean =>
-    v !== undefined &&
-    v !== null &&
-    v !== 0 &&
-    v !== false &&
-    !(Array.isArray(v) && v.length === 0);
-  return [
-    "wait_timer",
-    "prevent_self_review",
-    "reviewers",
-    "deployment_branch_policy",
-  ].filter((field) => asks(b[field]));
+/** A PUT's `reviewers`: GitHub's `{type: "User" | "Team", id}`, an agent being a User here. */
+function reviewersOf(b: Body): Deployments.Reviewer[] {
+  const v = b["reviewers"];
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw invalid("reviewers must be a list");
+  return v.map((x: unknown) => {
+    const one: Body = typeof x === "object" && x !== null ? { ...x } : {};
+    const type = oneOf(one, "type", ["User", "Team"]);
+    const id = count(one, "id");
+    if (type === undefined || id === undefined)
+      throw invalid('reviewers are each {"type": "User" or "Team", "id"}');
+    return { kind: type === "Team" ? "team" : "account", id };
+  });
+}
+
+/** A PUT's `deployment_branch_policy`: GitHub's two flags, of which exactly one is true; null for any. */
+function refsOf(b: Body): Deployments.EnvironmentPut["refs"] {
+  const policy = record(b, "deployment_branch_policy");
+  if (policy === undefined) return null;
+  const isProtected = flag(policy, "protected_branches") === true;
+  if (isProtected === (flag(policy, "custom_branch_policies") === true))
+    throw invalid(
+      "deployment_branch_policy: one of protected_branches and custom_branch_policies is true, and the other false",
+    );
+  return isProtected ? "protected" : "patterns";
 }
 
 /**
  * `PUT /repos/:owner/:repo/environments/:name {wait_timer?, prevent_self_review?, reviewers?,
- * deployment_branch_policy?}`: the environment made or updated. A protection rule asked for is a 422:
- * none is enforced yet. Calls: 2.
+ * deployment_branch_policy?}`: the environment made or updated, its rules whole: one that's left out is
+ * taken off, as on GitHub. Calls: 4.
  */
 export async function putEnvironment(
   deps: Deps,
@@ -356,13 +412,195 @@ export async function putEnvironment(
   b: Body,
 ) {
   credentialed(deps);
+  const put: Deployments.EnvironmentPut = {
+    waitMinutes: count(b, "wait_timer", 0) ?? 0,
+    preventSelfReview: flag(b, "prevent_self_review") ?? false,
+    reviewers: reviewersOf(b),
+    refs: refsOf(b),
+  };
   const d = await repoNamed(deps, owner, name);
-  return environmentShape(
-    bare(deps, d),
-    await putEnvironmentAt(deps.collab, d.id, environment, {
-      rules: rulesOf(b),
-    }),
+  return await shapeEnvironment(
+    deps,
+    d,
+    await putEnvironmentAt(deps.collab, d.id, environment, put),
   );
+}
+
+// ---- the names and patterns that may deploy to an environment ----
+
+const policiesOf = (
+  e: Deployments.EnvironmentVal,
+): readonly Deployments.RefPolicy[] => {
+  const { refs } = e.rules;
+  return refs === null || refs === "protected" ? [] : refs.policies;
+};
+
+/** `GET …/environments/:name/deployment-branch-policies`: `{total_count, branch_policies}`. Calls: 2. */
+export async function listRefPolicies(
+  deps: Deps,
+  owner: string,
+  name: string,
+  environment: string,
+  q: PageQuery,
+) {
+  const { limit, skip } = spanOf(q);
+  const d = await repoNamed(deps, owner, name);
+  const all = policiesOf(
+    await getEnvironmentAt(deps.collab, d.id, environment),
+  );
+  return {
+    total_count: all.length,
+    branch_policies: all.slice(skip, skip + limit).map(refPolicyShape),
+  };
+}
+
+/** `GET …/deployment-branch-policies/:id`. Calls: 2. */
+export async function getRefPolicy(
+  deps: Deps,
+  owner: string,
+  name: string,
+  environment: string,
+  id: number,
+) {
+  const d = await repoNamed(deps, owner, name);
+  const e = await getEnvironmentAt(deps.collab, d.id, environment);
+  const found = policiesOf(e).find((p) => p.id === id);
+  if (found === undefined) throw notFound();
+  return refPolicyShape(found);
+}
+
+const policyName = (b: Body): string => {
+  const name = text(b, "name");
+  if (name === undefined || name === "") throw invalid("name is required");
+  return name;
+};
+
+/** `POST …/deployment-branch-policies {name, type?}`: 200. Calls: 2. */
+export async function addRefPolicy(
+  deps: Deps,
+  owner: string,
+  name: string,
+  environment: string,
+  b: Body,
+) {
+  credentialed(deps);
+  const policy = {
+    name: policyName(b),
+    type: oneOf(b, "type", ["branch", "tag"]) ?? "branch",
+  };
+  const d = await repoNamed(deps, owner, name);
+  const e = await addRef(deps.collab, d.id, environment, policy);
+  const made = policiesOf(e).at(-1);
+  if (made === undefined) throw notFound();
+  return refPolicyShape(made);
+}
+
+/** `PUT …/deployment-branch-policies/:id {name}`. Calls: 2. */
+export async function renameRefPolicy(
+  deps: Deps,
+  owner: string,
+  name: string,
+  environment: string,
+  id: number,
+  b: Body,
+) {
+  credentialed(deps);
+  const to = policyName(b);
+  const d = await repoNamed(deps, owner, name);
+  const e = await renameRef(deps.collab, d.id, environment, id, to);
+  const found = policiesOf(e).find((p) => p.id === id);
+  if (found === undefined) throw notFound();
+  return refPolicyShape(found);
+}
+
+/** `DELETE …/deployment-branch-policies/:id`: 204. Calls: 2. */
+export async function removeRefPolicy(
+  deps: Deps,
+  owner: string,
+  name: string,
+  environment: string,
+  id: number,
+): Promise<void> {
+  credentialed(deps);
+  const d = await repoNamed(deps, owner, name);
+  await removeRef(deps.collab, d.id, environment, id);
+}
+
+// ---- a run's jobs that wait at environments ----
+
+/**
+ * `GET /repos/:owner/:repo/actions/runs/:id/pending_deployments`: the environments that jobs of the run
+ * wait at. Calls: the repository (1), the Repo (1), the reviewers' names (≤ 2).
+ */
+export async function pendingDeployments(
+  deps: Deps,
+  owner: string,
+  name: string,
+  runId: number,
+) {
+  const d = await repoNamed(deps, owner, name);
+  const { waiting } = await getReviews(deps.collab, d.id, runId);
+  const { s, seen } = await reviewersNamed(
+    deps,
+    d,
+    waiting.map((w) => w.environment),
+  );
+  return waiting.map((w) => pendingDeploymentShape(s, w, seen));
+}
+
+/** A list of ids that must be there. */
+function idsOf(b: Body, key: string): readonly number[] {
+  const v = b[key];
+  if (!Array.isArray(v) || v.length === 0)
+    throw invalid(key + " must be a list of ids");
+  return v.map((id: unknown) => {
+    if (typeof id !== "number" || !Number.isSafeInteger(id))
+      throw invalid(key + " must be a list of ids");
+    return id;
+  });
+}
+
+/**
+ * `POST …/pending_deployments {environment_ids, state, comment}`, and ours `job_ids`, to decide only
+ * those jobs. GitHub answers the deployments; here each is made as its job goes, so there are none yet,
+ * and the answer is always []. Calls: 2.
+ */
+export async function reviewDeployments(
+  deps: Deps,
+  owner: string,
+  name: string,
+  runId: number,
+  b: Body,
+): Promise<readonly []> {
+  credentialed(deps);
+  const state = oneOf(b, "state", ["approved", "rejected"]);
+  if (state === undefined) throw invalid("state is required");
+  const decision: Ci.ReviewDecision = {
+    environments: idsOf(b, "environment_ids"),
+    jobs: b["job_ids"] === undefined ? undefined : idsOf(b, "job_ids"),
+    state,
+    note: text(b, "comment") ?? "",
+  };
+  const d = await repoNamed(deps, owner, name);
+  await decideReviews(deps.collab, d.id, runId, decision);
+  return [];
+}
+
+/** `GET …/actions/runs/:id/approvals`: each approval and rejection. Calls: 3. */
+export async function approvals(
+  deps: Deps,
+  owner: string,
+  name: string,
+  runId: number,
+) {
+  const d = await repoNamed(deps, owner, name);
+  const { decided } = await getReviews(deps.collab, d.id, runId);
+  const names = await namesOf(
+    deps,
+    [],
+    decided.flatMap((r) => (r.by === null ? [] : [r.by.accountId])),
+  );
+  return approvalsShape(shapingOf(deps, d, names), decided);
 }
 
 /** `DELETE /repos/:owner/:repo/environments/:name`: 204. Calls: 2. */

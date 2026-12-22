@@ -1346,7 +1346,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 40, written: 14 },
     summary:
-      "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, limited to its one repository, an hour. Asked first, and kept: the repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-repository`, `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
+      "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, for every repository they can reach, an hour. Asked first, and kept, for one with a repository: that repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
   },
   {
     aspect: "codespace",
