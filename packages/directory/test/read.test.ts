@@ -16,6 +16,7 @@ import {
   accountsByIds,
   accountsByLogins,
   accountsPage,
+  actsFor,
   agentsPage,
   MAX_NAMED,
   namedByIds,
@@ -426,5 +427,27 @@ void describe("writes", () => {
     d1.db.exec(`UPDATE agents SET retired_at = 1 WHERE id = ${A + 2}`);
     assert.deepEqual(await peopleAbove(r, A + 2, 2), []);
     assert.deepEqual(await peopleAbove(r, 2, 2), []);
+  });
+
+  void it("says whom an agent acts for: the person its chain starts from, whoever between is retired, and its owner", async () => {
+    const { d1, r } = fresh();
+    seed(d1);
+    const A = AGENT_IDS;
+    // acme (3) owns a lead Octo (2) made, a worker the lead made, and one nobody is known to have made.
+    d1.db.exec(
+      "INSERT INTO agents (id, owner_id, name, name_lc, maker_id, retired_at) VALUES " +
+        `(${A + 1}, 3, 'lead', 'lead', 2, 5), (${A + 2}, 3, 'worker', 'worker', ${A + 1}, NULL), ` +
+        `(${A + 3}, 3, 'alone', 'alone', NULL, NULL), (${A + 4}, 4, 'mine', 'mine', 4, NULL);`,
+    );
+    const found = await actsFor(r, [A + 2, A + 3, A + 4, A + 9, 2]);
+    assert.deepEqual(
+      [...found].sort(([a], [b]) => a - b),
+      [
+        [A + 2, { ownerId: 3, ownerType: "Organization", person: 2 }],
+        [A + 3, { ownerId: 3, ownerType: "Organization", person: undefined }],
+        [A + 4, { ownerId: 4, ownerType: "User", person: 4 }],
+      ],
+    );
+    assert.deepEqual(await actsFor(r, [2]), new Map());
   });
 });
