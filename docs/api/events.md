@@ -39,8 +39,8 @@ earlier events are in a page without `after`.
 
 **When it isn't everything,** the answer says so:
 
-- `withheld`: the permissions your token or grant lacks, such as `["issues"]`. Events that need them
-  are left out, so an agent with `contents` alone follows pushes and not comments. A public
+- `withheld`: the permissions your token lacks, such as `["issues"]`. Events that need them
+  are left out, so a token with `contents` alone follows pushes and not comments. A public
   repository's events are all there, as they are for anyone.
 - `omitted`: how many owners this read left out. One read covers 16 owners' feeds, your own first,
   however many repositories each has. With `repo=`, any repository you can read is covered.
@@ -93,7 +93,7 @@ an empty text. An edit's own event says that the text changed, never what it was
 The feed leaves out what not everyone who reads the repository may see (a draft release, a webhook, a branch
 rule), and single jobs and checks, label and milestone definitions, reactions and forks.
 
-A fine-grained token, and an agent's grant, show an event when they hold the permission its own page
+A fine-grained token shows an event when it holds the permission its own page
 needs: `contents` for pushes, releases and overlaps, `issues` for issues,
 `pull_requests` for pull requests, `actions` for runs, and `checks` for statuses.
 

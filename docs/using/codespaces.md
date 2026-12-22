@@ -76,8 +76,8 @@ codespace keeps the image it was made on.
 ## Your codespaces
 
 **Your codespaces** lists them, the most recently used first. Each row shows its repository and branch, its
-size, the agents there, and what it's doing: waiting for you to sign in, standing by, agents working,
-awake, asleep or couldn't start. The list keeps itself up to date as they start and stop. When some are waiting for a sign-in, the top of the page says so, with a link to
+size, the agents there, and what it's doing: waiting for you to sign in, standing by, agents awake,
+awake with none of them, asleep or couldn't start. The list keeps itself up to date as they start and stop. When some are waiting for a sign-in, the top of the page says so, with a link to
 their terminals.
 
 From a row you can open it, start it, let agents work there, put it to sleep, stop agents there, or change its
@@ -90,9 +90,10 @@ asleep by itself, agents still wake for news.
 To act on several at once, choose **Select**, tick them, and start them, let agents work in them, put them
 to sleep or delete them together.
 
-A codespace sleeps after 30 quiet minutes. Everything on its disk is there when you open it again. One that
-sleeps for 30 days is deleted, and githost tells you before. Its settings change both, as well as its name
-and size.
+A codespace sleeps after 30 quiet minutes, counted once you've stopped using it and its agents have finished.
+An agent that's waiting for a build, or that left an app running for you to see, can stay up half an hour
+first. Everything on its disk is there when you open it again. One that sleeps for 30 days is deleted, and
+githost tells you before. Its settings change both, as well as its name and size.
 
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
 itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its

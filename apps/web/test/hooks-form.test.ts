@@ -121,6 +121,7 @@ void test("a hook's settings fill the form as GitHub's three choices", () => {
       hasSecret: true,
     },
     lastResponse: { code: null, status: "unused", message: null },
+    lastFailedAt: null,
     createdAt: 0,
     updatedAt: 0,
   });

@@ -43,7 +43,7 @@ interface ReposQuery {
 }
 
 interface ReposAnswer {
-  readonly repos: readonly Directory.RepoEntry[];
+  readonly repos: readonly Directory.OwnedEntry[];
   readonly cursor: string | null;
   /**
    * Sources the read left out: past its 16 (the reader's home first), their items aren't here.

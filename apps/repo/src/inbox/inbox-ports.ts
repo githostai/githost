@@ -12,7 +12,7 @@ import {
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { mintRepoSeal } from "../repo/mint.ts";
-import { noGrant } from "../tenant/reach/reach-grant.ts";
+import { noStanding } from "../tenant/reach/agent-standing.ts";
 import * as RunnerQueueClient from "../runner-queue/runner-queue-client.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import type * as Tenant from "../tenant/tenant.ts";
@@ -102,17 +102,17 @@ function inboxPortsFromEnv(env: Env): Ctx.Ports {
       async ofRepos(r, repoIds) {
         return (await tenantsOf(r, [], repoIds)).repos;
       },
-      async grant(homeId, accountId) {
+      async standing(homeId, accountId) {
         const home: Tenant.Ref = { tenantId: homeId };
         try {
-          return await TenantClient.grant(
+          return await TenantClient.agentStanding(
             await tenantAccess(env, home, accountId),
             home,
             accountId,
           );
         } catch (error) {
-          // No grant at the agent's home: refused, never read as unrestricted (fail closed).
-          if (error instanceof HttpError && error.status === 404) noGrant();
+          // Not known at its home: refused, never read as leave to act (fail closed).
+          if (error instanceof HttpError && error.status === 404) noStanding();
           throw error;
         }
       },

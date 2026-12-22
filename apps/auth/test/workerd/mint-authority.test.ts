@@ -177,7 +177,7 @@ describe("a person's full-access token", () => {
 
 describe("an agent's token made with its token", () => {
   it("goes to the rotated token's place, and ends when that one is revoked", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     const token = await rawToken("agent", "personal", "agent");
     const child = made(
       await call(
@@ -214,7 +214,7 @@ describe("an agent's token made with its token", () => {
 describe("an agent's token rotated by its own line", () => {
   it("stays in the line it came from, and ends with the token that began it", async () => {
     for (const by of ["itself", "one it made"]) {
-      await makeWorld(AGENTS_FIXTURES.narrowGrant);
+      await makeWorld(AGENTS_FIXTURES.mayStartOff);
       const at = async (path: string, text: string, body: unknown) =>
         made(
           await call("POST", path, await sealFor(text, "agent"), body, "agent"),
@@ -266,7 +266,7 @@ describe("an agent's token rotated by its own line", () => {
 
 describe("a token revoked while its seal still lasts", () => {
   it("makes no token, for its own account or for an agent", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     await rawToken("agent", "fine-grained", "agent");
     const token = await rawToken("person", "personal", "person");
     const seal = await sealFor(token);
@@ -288,7 +288,7 @@ describe("a token revoked while its seal still lasts", () => {
   });
 
   it("rotates none of its account's", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     await rawToken("agent", "fine-grained", "agent");
     const token = await rawToken("agent", "personal", "agent");
     const seal = await sealFor(token, "agent");
@@ -306,7 +306,7 @@ describe("a token revoked while its seal still lasts", () => {
 describe("a token given to an agent that already existed", () => {
   it("is found from its giver's token, made or rotated, and works on once that one is revoked", async () => {
     for (const path of ["/tokens", "/tokens/t-fine-grained/rotate"]) {
-      await makeWorld(AGENTS_FIXTURES.narrowGrant);
+      await makeWorld(AGENTS_FIXTURES.mayStartOff);
       await rawToken("agent", "fine-grained", "agent");
       const token = await rawToken("person", "personal", "person");
       const seal = await sealFor(token);

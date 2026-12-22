@@ -1,5 +1,5 @@
 // The timeline aspect's ops: one list of what an agent said (its statuses), was told and told others
-// (messages, whole) and pushed, what was done to it (acts: made, its grant, goals set, stops,
+// (messages, whole) and pushed, what was done to it (acts: made, its roles, goals set, stops,
 // funds, from auth's audit log copied here), and its sessions' runs (began, asleep for a cause,
 // ended, kept from its Account's stream in timeline_run), newest first, at its home. A lead's agents read
 // together are the agents it made here (at most MAX_AGENTS), merged into one list.

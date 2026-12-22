@@ -308,6 +308,7 @@ async function standingOf(
   return {
     standing: mine.standing,
     cap: mine.cap,
+    membersOnly: mine.membersOnly,
     teams: mine.teams,
     readable: [
       ...mine.readable.filter((id) => own.includes(id)),

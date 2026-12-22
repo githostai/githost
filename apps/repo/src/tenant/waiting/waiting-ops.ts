@@ -124,8 +124,6 @@ interface Word {
 function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   const { sql, entity } = access.context;
   const p = TenantAuth.principalOf(access);
-  // An expired grant is 401 here, as everywhere the agent acts.
-  TenantAuth.reposWithin(access, p);
   if (p.kind !== "agent")
     throw new HttpError({
       status: 404,
