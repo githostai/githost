@@ -143,17 +143,17 @@ export function valueOf(
     case "SINGLE_SELECT":
       return f.options.some((o) => o.id === raw)
         ? { optionId: raw }
-        : { bad: `that isn't one of ${f.name}'s options any more` };
+        : { bad: `that isn't one of ${f.name}'s options anymore` };
     case "MULTI_SELECT": {
       const ids = raw.split(",");
       return ids.every((id) => f.options.some((o) => o.id === id))
         ? { optionIds: ids }
-        : { bad: `one of those isn't among ${f.name}'s options any more` };
+        : { bad: `one of those isn't among ${f.name}'s options anymore` };
     }
     case "ITERATION":
       return (f.iteration?.iterations ?? []).some((i) => i.id === raw)
         ? { iterationId: raw }
-        : { bad: `that isn't one of ${f.name}'s iterations any more` };
+        : { bad: `that isn't one of ${f.name}'s iterations anymore` };
     default:
       return { bad: `${f.name} comes from the issue itself` };
   }

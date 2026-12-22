@@ -438,6 +438,8 @@ export interface Pull {
   code_owners?: { file: string | null; error?: string };
   /** What stands between it and its merge under the base's protection rule, in order (open pulls only). */
   merge_blockers?: Blocker[];
+  /** Merged: its head branch, while the viewer may delete it and nothing is lost with it. */
+  done_with?: string | null;
   /** Those of `merge_blockers` the viewer may skip, when nothing else is in their way: merging now bypasses the rule. */
   merge_bypass?: Blocker[];
   merged_at: string | null;

@@ -11977,7 +11977,7 @@ jobs:
       );
       const told = await get(answered.location ?? page);
       expect(
-        text(told.html).includes("That ask isn't waiting any more."),
+        text(told.html).includes("That ask isn't waiting anymore."),
         "an answered ask: the keys page doesn't say why it's there",
       );
       await audited(page, one.html);
@@ -17543,6 +17543,77 @@ jobs:
       expect((await status()) === "disabled", "it wasn't turned off");
       await me.post(settings, { push_protection: "on" });
       expect((await status()) === "enabled", "it wasn't turned on again");
+    },
+  );
+
+  await check(
+    "what follows a change: the file's page leads to the pull request its commit went to; once merged, the pull request's page deletes its branch, once",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      const R = "/api/v3/repos/ada/after-merge";
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "after-merge", private: false, auto_init: true },
+      });
+      const main = await api<{ object: { sha: string } }>(
+        "GET",
+        `${R}/git/ref/heads/main`,
+        { auth },
+      );
+      await api("POST", `${R}/git/refs`, {
+        auth,
+        body: { ref: "refs/heads/notes", sha: main.object.sha },
+      });
+      await api("PUT", `${R}/contents/notes.md`, {
+        auth,
+        body: {
+          message: "Add notes",
+          content: Buffer.from("Notes\n").toString("base64"),
+          branch: "notes",
+        },
+      });
+      const pull = await api<{ number: number }>("POST", `${R}/pulls`, {
+        auth,
+        body: { title: "Add notes", head: "notes", base: "main" },
+      });
+      const n = String(pull.number);
+      const at = `/ada/after-merge/pull/${n}`;
+      const file = await b.get(
+        `/ada/after-merge/blob/notes/notes.md?to_pull=${n}`,
+      );
+      expect(
+        file.status === 200 && file.html.includes(`href="${at}"`),
+        `the file's page doesn't lead to its pull request: ${file.status}`,
+      );
+      expect(
+        !(await b.get(at)).html.includes('value="delete-branch"'),
+        "an open pull request offers to delete its branch",
+      );
+      await api("PUT", `${R}/pulls/${n}/merge`, { auth, body: {} });
+      const merged = await b.get(at);
+      expect(
+        merged.html.includes('value="delete-branch"'),
+        "a merged pull request doesn't offer to delete its branch",
+      );
+      const v = await audit(at, merged.html);
+      expect(v.length === 0, v.join("\n    "));
+      const gone = await b.post(at, { action: "delete-branch" });
+      expect(said(gone, "done") !== "", `delete-branch: ${gone.location}`);
+      expect(
+        (await b.get(gone.location!)).html.includes("Deleted notes. "),
+        "the page doesn't say the branch is deleted",
+      );
+      const branches = await api<{ name: string }[]>("GET", `${R}/branches`, {
+        auth,
+      });
+      expect(
+        branches.every((x) => x.name !== "notes"),
+        "the branch is still there",
+      );
+      expect(
+        !(await b.get(at)).html.includes('value="delete-branch"'),
+        "a deleted branch is offered again",
+      );
     },
   );
 
