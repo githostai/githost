@@ -12,6 +12,7 @@
 //   node tests/api/limits.ts --serve
 import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Octokit } from "@octokit/rest";
@@ -570,7 +571,8 @@ async function main() {
           200,
           {
             core: 100,
-            graphql: null,
+            // Left out, so as it was.
+            graphql: CAPS.graphql,
             pages: null,
             writes_per_minute: 1,
             writes_per_hour: null,
@@ -620,6 +622,85 @@ async function main() {
         200,
         "the API still answers",
       );
+    },
+  );
+
+  await check(
+    "what a person does signed in and what their tokens do never use up each other's limits, and a page's own asks never shut them out",
+    async () => {
+      const capped = async (name: string) => {
+        const who = await system.person(`${name}-${R}`);
+        const auth = bearer(who);
+        // Made with their token, so it's one of its writes.
+        const { full_name: repo } = await ok<{ full_name: string }>(
+          "POST",
+          v3("/user/repos"),
+          { auth, body: { name: "apart" } },
+        );
+        await system.cap(who.login, { ...CAPS, pages: 3 });
+        const cookie = `githost_session=${who.session}`;
+        return {
+          repo,
+          issue: (title: string) =>
+            openIssue(repo, { ...who, name: who.login }, title),
+          user: () => call("GET", v3("/user"), { auth }),
+          // Not with fetch, which says `cors` in Sec-Fetch-Mode whatever it's given.
+          open: (mode = "navigate") =>
+            new Promise<number | undefined>((resolve, reject) => {
+              get(
+                `${BASE}/settings/agents`,
+                { headers: { cookie, "sec-fetch-mode": mode } },
+                (r) => {
+                  r.resume();
+                  r.on("end", () => {
+                    resolve(r.statusCode);
+                  });
+                },
+              ).on("error", reject);
+            }),
+          comment: async (body: string) => {
+            const r = await fetch(`${BASE}/${repo}/issues/1`, {
+              method: "POST",
+              headers: { cookie, origin: BASE },
+              body: new URLSearchParams({ action: "comment", body }),
+              redirect: "manual",
+            });
+            return { status: r.status, text: await r.text() };
+          },
+        };
+      };
+      // Their tokens are out of writes, then of requests: signed in, they still read and comment.
+      const zoe = await capped("zoe");
+      for (let i = 1; i < CAPS.writes_per_minute; i++)
+        eq((await zoe.issue(String(i))).status, 201, `issue ${i}`);
+      eq((await zoe.issue("over")).status, 429, "their tokens' writes");
+      while ((await zoe.user()).status === 200);
+      eq((await zoe.user()).status, 403, "their tokens' requests");
+      eq(await zoe.open(), 200, "a page, signed in");
+      eq((await zoe.comment("Still here")).status, 303, "a comment, signed in");
+
+      // Signed in, they're out of pages: their open pages still keep up, and their tokens still work.
+      const kim = await capped("kim");
+      eq((await kim.issue("one")).status, 201, "an issue");
+      for (let i = 1; i <= 5; i++)
+        eq(await kim.open("same-origin"), 200, `a page's own ask ${i}`);
+      for (let i = 1; i <= 3; i++) eq(await kim.open(), 200, `page ${i}`);
+      eq(await kim.open(), 429, "past the pages they may open");
+      eq(await kim.open("cors"), 200, "an open page keeps up");
+      // Making the person took some of their writes, so how many are left isn't said.
+      eq((await kim.comment("sent")).status, 303, "a comment");
+      eq(await kim.open(), 200, "the page that answers their comment");
+      eq(await kim.open(), 429, "and no other");
+      let over = await kim.comment("again");
+      for (let i = 0; i < CAPS.writes_per_minute && over.status === 303; i++)
+        over = await kim.comment("again");
+      eq(over.status, 429, "past the comments they may send");
+      expect(
+        over.text.includes("What you just sent wasn't saved") ||
+          over.text.includes("What you just sent wasn&#39;t saved"),
+        "the page says the comment wasn't saved",
+      );
+      eq((await kim.issue("two")).status, 201, "their token still writes");
     },
   );
 

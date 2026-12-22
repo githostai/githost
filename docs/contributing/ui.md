@@ -217,6 +217,9 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
   itself, the page that says the save didn't happen sends them to sign in and back to the form, filled in. Anything else a page
   keeps in the browser says whose it is, and goes with the rest when they sign out or somebody else opens a page
   (`components/AppHeader.astro`), as words to an agent do (`lib/write-draft.ts`).
+- **People type while an answer is on its way.** When one field makes the page ask again, or a switch saves by itself, what
+  the answer brings must not write over a box someone has typed in since, nor draw it anew under them. Drop the answer,
+  hold it until they leave the box, or give the box `data-keep`. `scripts/walk-asks-again.ts` types through slowed answers.
 - **Markdown has Write and Preview.** Put a conversation's text area in `components/MarkdownBox.astro`: its preview is drawn by
   `pages/[owner]/[repo]/preview.astro` with the component a posted comment uses, and the text area stays in its form. Give it
   `original`, the lines a suggestion would replace, on a line's comment.

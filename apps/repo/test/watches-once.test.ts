@@ -15,7 +15,7 @@ import * as WatchesOnceOps from "../src/watches/watches-once-ops.ts";
 import * as WatchesOps from "../src/watches/watches-ops.ts";
 import * as WatchesActor from "../src/watches/watches-actor.ts";
 import { rowsIn } from "./rows-of.ts";
-import * as WebhooksOps from "../src/webhooks/webhooks-ops.ts";
+import * as WebhooksEvents from "../src/webhooks/webhooks-events.ts";
 import {
   AGENT,
   OTHER,
@@ -208,7 +208,7 @@ describe("a watch on one thing", () => {
         WatchesOnceArm.eventRecorded(
           sql,
           finished,
-          WebhooksOps.githubEvents(finished),
+          WebhooksEvents.githubEvents(finished),
         );
       // Nobody waits: nothing is queued.
       record();
