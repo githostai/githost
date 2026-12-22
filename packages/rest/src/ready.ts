@@ -76,25 +76,6 @@ interface Said {
   readonly names: Names | undefined;
 }
 
-/**
- * Words that mention the reader, without the @-mention of them they open with, if they do: what was asked
- * reads as a question, not an address (githost#681). Words that are only the mention are kept whole.
- */
-function withoutLeadingMention<W extends { readonly quote: string }>(
-  w: W | null,
-  reader: string | undefined,
-): W | null {
-  if (w === null || reader === undefined) return w;
-  const at = "@" + reader.toLowerCase();
-  const head = w.quote.trimStart();
-  const after = head.slice(at.length);
-  if (!head.toLowerCase().startsWith(at) || /^[\w-]/.test(after)) return w;
-  const rest = after.replace(/^[\s,:;\u2014-]+/, "");
-  return rest === ""
-    ? w
-    : { ...w, quote: rest.charAt(0).toUpperCase() + rest.slice(1) };
-}
-
 function askShape(
   origin: string,
   a: ReadyAsk,
@@ -116,24 +97,15 @@ function askShape(
     readonly author: string | null;
     readonly quote: string;
   } | null;
-  /**
-   * The newest words there that @mention the caller, read or not, and who wrote them: what was asked of
-   * them, still there after they've read it (githost#681). Null where nothing there mentions them.
-   */
-  readonly said: {
-    readonly author: string | null;
-    readonly quote: string;
-  } | null;
 } {
   const { reader, names } = said;
-  const quoted = (m: ReadyAsk["mentions"][number]) => {
+  const mentions = a.mentions.flatMap((m) => {
     const quote =
       reader === undefined ? undefined : passageFor(m.passages, reader);
     return quote === undefined
       ? []
       : [{ author: names?.accounts.get(m.by)?.login ?? null, quote }];
-  };
-  const mentions = a.mentions.flatMap(quoted);
+  });
   return {
     kind: a.kind,
     reason: a.reason,
@@ -144,10 +116,6 @@ function askShape(
     },
     ready_since: iso(a.at),
     mention: mentions[0] ?? null,
-    said: withoutLeadingMention(
-      mentions[0] ?? a.heard.flatMap(quoted)[0] ?? null,
-      reader,
-    ),
   };
 }
 
@@ -156,7 +124,6 @@ const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({
   ...a,
   subject: { type: a.subject.type, title: "", url: origin + INBOX_PAGE },
   mentions: [],
-  heard: [],
 });
 
 export type ReadyItem = ReturnType<typeof askShape>;
@@ -254,7 +221,7 @@ export async function readyThrough(
     ),
   ];
   const authors = answer.groups.flatMap((g) =>
-    g.asks.flatMap((a) => [...a.mentions, ...a.heard].map((m) => m.by)),
+    g.asks.flatMap((a) => a.mentions.map((m) => m.by)),
   );
   const [{ found, unread }, names] = await Promise.all([
     readableAmong(port, ids),
@@ -289,7 +256,7 @@ export async function readyThrough(
           asks: g.asks.map((a) =>
             askShape(
               origin,
-              invited ? { ...a, mentions: [], heard: [] } : hidden(origin, a),
+              invited ? { ...a, mentions: [] } : hidden(origin, a),
               null,
               said,
             ),
