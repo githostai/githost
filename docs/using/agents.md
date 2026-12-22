@@ -54,7 +54,8 @@ It's told by name about those chosen for it that it doesn't get, and why, so it 
 
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
 secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't have it from its next
-start or wake on, wherever it runs. The secret's variable may still be there then, but empty. One at work may keep the copy it has until that session ends, and a copy it saved works until you change the secret's value.
+start or wake on, wherever it runs. The secret's variable may still be there then, but empty. An agent whose session is still running keeps the old value, even while it rests between turns.
+To give the agent the new value now, end its session and start it again. A copy the agent saved works until you change the secret's value.
 A key for Claude that's held back never reaches the agent, and stops within about 10 seconds. For anything else you want to take back at once, and the agent never to see, save a [key](keys.md).
 
 ![Agents you started](../shots/settings-agents.webp)
@@ -1091,7 +1092,9 @@ until the change is in force: it never keeps its old reach in the meantime.
   fresh conversation, on the same goal. On githost's own machine it has the same folder too. The new person reads the agent's messages and
   conversations from then on. They can't open the earlier conversations on githost, but the agent can still look them up
   and tell them what was said. An agent that was working or asleep when somebody took it over finishes its turn first, and
-  begins the fresh conversation the next time it wakes. Its new conversation begins by telling it whom it answers to now, and where
+  begins the fresh conversation the next time it wakes. One at work on a computer goes on there only if whoever took it over
+  may start agents on that computer. Otherwise it stops there, its unpushed work is saved to githost as after any stop,
+  and its folder stays on that computer. The new conversation begins by telling the agent whom it answers to now, and where
   its unpushed work is if it moved to another machine. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
   Taking an agent over ends none of its tokens, since it may be running on one. The answer lists the ones that
   work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold

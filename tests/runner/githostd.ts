@@ -1328,31 +1328,37 @@ async function main(): Promise<void> {
     "stop: the person is told of work that couldn't be pushed, once, and it's in a bundle in the folder",
     async () => {
       const said = `${agent.login}'s session ended with work in ${readOnly.full_name} that couldn't be pushed: it's only in the agent's folder where it ran`;
-      const told = async (): Promise<number> => {
-        const list = await ok<{ subject: { title: string } }[]>(
-          "GET",
-          "/api/v3/user/notices",
-          person.token,
+      try {
+        const told = async (): Promise<number> => {
+          const list = await ok<{ subject: { title: string } }[]>(
+            "GET",
+            "/api/v3/user/notices",
+            person.token,
+          );
+          const titles = list.map((n) => n.subject.title);
+          must(
+            !titles.some((t) => t.includes("couldn't be pushed") && t !== said),
+            `told something else: ${JSON.stringify(titles)}`,
+          );
+          return titles.filter((t) => t === said).length;
+        };
+        await until("the notice", 60, async () =>
+          (await told()) > 0 ? true : undefined,
         );
-        const titles = list.map((n) => n.subject.title);
+        must((await told()) === 1, "told more than once");
+        // The bundle, and beside it what it's of (ended.rs `Beside`).
+        const held = readdirSync(join(folder, ".githost-kept")).toSorted();
+        const name = held[0]?.replace(/\.bundle$/, "") ?? "";
         must(
-          !titles.some((t) => t.includes("couldn't be pushed") && t !== said),
-          `told something else: ${JSON.stringify(titles)}`,
+          JSON.stringify(held) ===
+            JSON.stringify([`${name}.bundle`, `${name}.json`]),
+          `the folder's bundles: ${JSON.stringify(held)}`,
         );
-        return titles.filter((t) => t === said).length;
-      };
-      await until("the notice", 60, async () =>
-        (await told()) > 0 ? true : undefined,
-      );
-      must((await told()) === 1, "told more than once");
-      const bundles = readdirSync(join(folder, ".githost-kept"));
-      must(
-        bundles.length === 1 && (bundles[0] ?? "").endsWith(".bundle"),
-        `the folder's bundles: ${JSON.stringify(bundles)}`,
-      );
-      // Taken out, as its person would once they have it: a folder with work only in it outlives its agent.
-      rmSync(join(folder, "only-read"), { recursive: true });
-      writeFileSync(join(folder, ".fake-claude.json"), script([]));
+      } finally {
+        // Taken out, as its person would once they have it: a folder with work only in it outlives its agent.
+        rmSync(join(folder, "only-read"), { recursive: true });
+        writeFileSync(join(folder, ".fake-claude.json"), script([]));
+      }
     },
   );
 
@@ -1822,11 +1828,9 @@ async function main(): Promise<void> {
             )
           )
             .map((n) => n.subject.title)
-            .filter((t) => t.includes(told) && t.includes(login));
-        const notice = await until(
-          `the notice about ${name}`,
-          60,
-          async () => (await notices())[0],
+            .filter((t) => t.includes(login));
+        const notice = await until(`the notice about ${name}`, 60, async () =>
+          (await notices()).find((t) => t.includes(told)),
         ).catch(async (e: unknown) => {
           // What the person was told instead.
           const all = await ok<{ subject: { title: string } }[]>(
@@ -1861,8 +1865,12 @@ async function main(): Promise<void> {
           );
         });
         must(text.includes(words), `${name} never got its first words`);
-        const after = await notices();
-        must(after.length === 1, `${name}: told ${after.length} times`);
+        // The same line, which says now that it's over (githost#821).
+        await until(`${name}'s line, settled`, 60, async () => {
+          const after = await notices();
+          must(after.length === 1, `${name}: told ${JSON.stringify(after)}`);
+          return after[0] === `${login} is back at work` ? true : undefined;
+        });
       };
       const both = await Promise.allSettled([
         // By the page's own button, as its person presses it.

@@ -265,7 +265,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     kind: "must-not-be-lost",
     why: "A start answers once its session is recorded, and only this reads its guide and queues its runner's job: if it's lost, the session stays starting for good and the agent never runs. Queued because a program's engine may take minutes to read a guide, longer than a request should wait, and so a failed read or enqueue is tried again with backoff. The receiver never throws: a try that may pass later queues its own successor, and one refused for good, or still failing after ten minutes, ends the start as failed, so none is left starting.",
     // A role's guide read (2), then what follows it. For a start: what its maker runs on (1), its devcontainer (2) and
-    // its job (1). For a role changed as the agent sleeps, its wake, which is more.
+    // its job (1), and its stop where it ended meanwhile (1). For a role changed as the agent sleeps, its wake, which is more.
     cost: 2 + WAKE_COST,
     rows: { read: 30, written: 7 },
   },
@@ -323,7 +323,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/stop": {
     kind: "must-not-be-lost",
-    why: "Queued with the revoke or retire, or the stop of an organization's agent whose creator left: nothing else tells the runner, so if this is lost the session goes on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
+    why: "Queued with whatever ends the agent's work, for its session and any that one was renewing (askToStop): it's what makes sure the runner hears, so if this is lost the session may go on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
     // Its runner told; and past its hour, who above it should hear looked up, or its person told.
     cost: 2,
     // Most runs read the session and queue the next look. One that ends an overdue session writes its
