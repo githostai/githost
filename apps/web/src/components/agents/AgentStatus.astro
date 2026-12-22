@@ -28,6 +28,7 @@ import type { GoalActed } from "../../lib/account/goal-row";
 import GoalBeside from "./GoalBeside.astro";
 import Steer from "./Steer.astro";
 import WriteBox from "./WriteBox.astro";
+import type { Question } from "../../lib/home/ready";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import StatusLinks from "../statuses/StatusLinks.astro";
@@ -41,6 +42,8 @@ interface Props {
   /** Where a row waiting for the viewer asked them in a comment: repositories by id, as they read them. */
   askedIn?: AskedIn | undefined;
   agent: Spoke;
+  /** What it asked the viewer, by their Inbox alone: the only word of an agent with no session here (githost#157). */
+  inboxAsk?: Question | undefined;
   /** What the page's statuses point to, read once for the page (lib/status-links.ts). */
   links: RefsNow;
   /** The repository the page belongs to, `owner/name`: its own references are `#12` alone. */
@@ -69,7 +72,7 @@ interface Props {
     | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: boolean }
     | undefined;
 }
-const { agent: a, viewer, selfId = null, askedIn = NONE_ASKED, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
+const { agent: a, inboxAsk, viewer, selfId = null, askedIn = NONE_ASKED, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
@@ -124,13 +127,13 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
       <a class="sr-name" href={accountPath(a.login, "agent")} title={a.login}>{shown}</a>
       {/* One asking the reader that never said anything is dated by its ask, below, not by when it was made (githost#681). */}
       {at !== null && !(asksMe && said === null) && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={at} format="words" /></span>}
-      {(whose !== null || a.working || a.waiting || asksMe || asksOther || heldOther || a.retired || trouble?.kind === "unavailable") && (
+      {(whose !== null || a.working || a.waiting || asksMe || inboxAsk !== undefined || asksOther || heldOther || a.retired || trouble?.kind === "unavailable") && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
           {a.working && <span class="sr-on">{a.starting ? "starting" : "working"}</span>}
           {heldOther && <span>waiting to start</span>}
           {a.waiting && <span>waiting for a place</span>}
-          {asksMe && <span class="sr-asks"><StateLabel kind="session" state="asking" size="sm" /></span>}
+          {(asksMe || inboxAsk !== undefined) && <span class="sr-asks"><StateLabel kind="session" state="asking" size="sm" /></span>}
           {asksOther && <span class="sr-asks-other">waiting for an answer</span>}
           {trouble?.kind === "unavailable" && <span>not available</span>}
           {a.retired && <span>Retired</span>}
@@ -143,7 +146,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {a.withheld ? (
       <p class="sr-none">{a.elsewhere ? <>What it last said names another owner's repository. <a href={accountPath(a.login, "agent")}>Its page</a> shows it if you can read that.</> : <>You can't read what it last said.</>}</p>
     ) : said === null ? (
-      !asksMe && !heldOther && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : /* It said that much, right below. */ goals !== undefined && a.goal?.state === "says_done" ? null : <>It hasn't said anything yet.</>}</p>
+      !asksMe && inboxAsk === undefined && !heldOther && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : /* It said that much, right below. */ goals !== undefined && a.goal?.state === "says_done" ? null : <>It hasn't said anything yet.</>}</p>
     ) : (
       <div class:list={["sr-words", { "sr-past": a.retired }]}>
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
@@ -199,6 +202,12 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
       </div>
     ) : <p class="sr-chosen">Stopped <Time at={idle} format="words" />, goal not done.</p>)}
     {a.wroteBack !== null && <p class="sr-back">{a.wroteBack.id === selfId ? "You" : "Somebody"} wrote back <Time at={a.wroteBack.at} format="words" />.</p>}
+    {inboxAsk !== undefined && (
+      <div class="sr-asked">
+        <p class="ink-links">Asked you on <a href={inboxAsk.href}>{inboxAsk.title}</a>.</p>
+        <a class="sr-act" href={inboxAsk.href}>Answer there<span class="sr-only"> {shown}, on {inboxAsk.title}</span></a>
+      </div>
+    )}
     {((asksMe && !question) || heldOther) && (
       <div class="sr-asked">
         <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(askedWords)}</q></> : "."}</> : <>Asked you in a {a.asks?.on === null || a.asks?.on === "message" ? "message" : "comment"} <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
