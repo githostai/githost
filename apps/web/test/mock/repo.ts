@@ -392,6 +392,18 @@ function code(action: string, p: Record<string, unknown>): Response {
         totalFiles: pullDiff.length,
       });
     case "history":
+      // The page that runs is ada's agent's own work: pushed and written by it.
+      if (path === "tally.html")
+        return answered({
+          commits: commits.slice(0, 1).map((c) => ({
+            ...c,
+            pushedBy: { ...c.pushedBy, agent: "ada/builder-1" },
+            provenance: provenance("ada/builder-1"),
+            came: { kind: "own" },
+          })),
+          next: null,
+          scanned: 3,
+        });
       return answered({ commits: commits.slice(0, 1), next: null, scanned: 3 });
     case "commit": {
       const c = commits.find((x) => x.oid === p.oid);
