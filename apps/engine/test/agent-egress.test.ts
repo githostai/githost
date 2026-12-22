@@ -273,6 +273,10 @@ void describe("ContainerEgress", () => {
         "PUT",
         "/api/runner/sessions/s-1/transcript/pictures/" + "ab".repeat(32),
       ],
+      [
+        "PUT",
+        "/api/runner/sessions/s-1/transcript/subagents/toolu_1?state=finished",
+      ],
     ] as const) {
       const r = await call(method, path, {
         ...SENT,
@@ -429,7 +433,11 @@ void describe("ContainerEgress", () => {
   void it("counts a message it couldn't read at the most it asked for, and refuses one too big to read", async () => {
     spend = await signs(KEY);
     says = { status: 200, body: "{cut off", type: "application/json" };
-    const body = JSON.stringify({ model: "claude-opus-5-5", max_tokens: 500 });
+    const body = JSON.stringify({
+      model: "claude-opus-5-5",
+      max_tokens: 500,
+      speed: "fast",
+    });
     await call("POST", "/claude/v1/messages", { ...SENT, body });
     for (let i = 0; i < 100 && asked.length < 2; i++)
       await new Promise((ok) => setTimeout(ok, 20));
@@ -444,6 +452,9 @@ void describe("ContainerEgress", () => {
       cacheCreation: 0,
       cacheRead: 0,
       cacheCreation1h: 0,
+      fast: true,
+      us: false,
+      searches: 0,
     });
     const big = await call("POST", "/claude/v1/messages", {
       ...SENT,
@@ -543,6 +554,9 @@ void describe("ContainerEgress", () => {
       cacheCreation: 0,
       cacheRead: 70,
       cacheCreation1h: 0,
+      fast: false,
+      us: false,
+      searches: 0,
     });
   });
 
@@ -759,6 +773,39 @@ void describe("ContainerEgress", () => {
     );
     assert.equal((await call("DELETE", "/disk/manifest")).status, 204);
     assert.equal((await call("GET", "/disk/manifest")).status, 404);
+  });
+
+  void it("takes a retired agent's download in pieces, finished once however often it's asked", async () => {
+    const at = "/disk/left-1.zip/uploads";
+    const begin = async (): Promise<string> => {
+      const begun = await call("POST", at);
+      assert.equal(begun.status, 201, begun.body);
+      const { uploadId } = JSON.parse(begun.body) as { uploadId: string };
+      return `${at}/${encodeURIComponent(uploadId)}`;
+    };
+    // R2 takes a piece that isn't the last from 5 MiB.
+    const pieces = ["a".repeat(5 << 20), "the rest"];
+    const up = await begin();
+    const etags: string[] = [];
+    for (const [i, body] of pieces.entries()) {
+      const sent = await call("PUT", `${up}/${String(i + 1)}`, { body });
+      assert.equal(sent.status, 200, sent.body);
+      etags.push((JSON.parse(sent.body) as { etag: string }).etag);
+    }
+    assert.equal((await call("GET", "/disk/left-1.zip")).status, 404);
+    const bytes = pieces.join("").length;
+    const finish = { body: JSON.stringify({ etags, bytes }) };
+    for (let asked = 0; asked < 2; asked++)
+      assert.equal((await call("POST", `${up}/complete`, finish)).status, 204);
+    assert.equal((await call("GET", "/disk/left-1.zip")).body, pieces.join(""));
+    // Another's finish isn't taken for this one's.
+    assert.notEqual(
+      (await call("POST", `${up}/complete`, finish, "Other")).status,
+      204,
+    );
+    assert.equal((await call("DELETE", await begin())).status, 204);
+    // Only the downloads go so: the memory's own objects are written whole.
+    assert.equal((await call("POST", "/disk/manifest/uploads")).status, 404);
   });
 
   void it("keeps only what R2 got as the container hashed it, and answers the hash with a read", async () => {

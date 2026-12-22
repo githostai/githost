@@ -123,6 +123,8 @@ You save it with the address it may go to, and you let agents use it. An agent n
 itself. Its container holds a stand-in, and githost puts the real key in each request bound for that
 address. These routes do by name what the repository's Keys page does, so a program can do it too.
 
+A key for agents in several repositories is saved once, for a person or an organization: [Keys API](keys.md).
+
 - `GET …/keys/:name`: the key. It never shows the value.
 - `PUT …/keys/:name`: saves the key, or changes the one with that name. The body is
   `{value, where: {hosts, headers, calls}, about?}`. Each of `headers` is `{header, how}`, a header's name and how it carries the key: `bearer`, `basic` or `bare`. `calls` is required: name the calls it may go with, or
@@ -131,8 +133,9 @@ address. These routes do by name what the repository's Keys page does, so a prog
   seals a secret. The answer is 201 for a new key and 200 for a change. A value that doesn't open with that key
   is a 422 and isn't kept. To send a key to a new host or header, include the value again.
 - `DELETE …/keys/:name`: removes the key, and with it every agent's use.
-- `PUT …/keys/:name/agents/:login`, `{until?}`: lets an agent use the key, until a time (in ms) or until
-  you take it away.
+- `PUT …/keys/:name/agents/:login`, `{until?, mayPassOn?}`: lets an agent use the key, until a time (in ms) or until
+  you take it away. It may [pass it on](keys.md#passing-a-key-on-apikeysnameagentsagent) to agents below it, unless you
+  send `mayPassOn: false`.
 - `DELETE …/keys/:name/agents/:login`: takes that use away. The agent's next request with the key fails.
 - `PUT …/keys/:name/workflows`, `{until?}`: lets the repository's workflows use the key. A job of any run
   githost trusts with the repository's secrets gets a stand-in for it: a run on a commit pushed here by someone

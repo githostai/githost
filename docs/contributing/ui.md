@@ -223,7 +223,12 @@ through `lib/services/timed.ts`) and then says what isn't answering, and opens b
   then the commit's message, then the commit, in the same answer as each comes, signed out too. Its status and title have gone by then, so what fails
   is said in its place, and it goes out with `no-transform`, since compressing can hold the first part back.
 
-A form's post is never cut short, because what it asked for may have been done.
+A form's post isn't cut short, because what it asked for may have been done. The exception is **what's posted once however
+often it's sent:** a comment, a review and a new issue carry an id of their own (`<SendId />` in the form, `sendIdOf(form)` to the
+write, `sendOnce` around it), and the Repo posts one id once. When nothing answers one of those, its sender reads that nobody can
+tell yet whether it was posted, and the page sends it again by itself (`pages/-/unsure.astro`, `lib/sent.ts`). They can also stop
+it: the Repo says what the id posted, or that it posted nothing and never will (`pages/-/sent.astro`). A new form that posts something
+people would mind seeing twice should carry one too. A comment held for a pending review doesn't yet: the Repo takes no id for it.
 
 ### Saves
 

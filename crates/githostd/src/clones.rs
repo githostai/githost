@@ -111,7 +111,7 @@ pub const UNTRUSTED: &[&str] = &[
 pub const PROTOCOLS: (&str, &str) = ("GIT_ALLOW_PROTOCOL", "https:http");
 
 /// git, quietly, in `git_dir`, with `env` added. Its output, or what it said on failing.
-fn git(
+pub(crate) fn git(
     git_dir: &Path,
     args: &[&str],
     env: &[(String, String)],

@@ -12,7 +12,7 @@ import { onRepo } from "../repo/collab";
 import type { Services } from "../services/request";
 import { statusHtml } from "../status-html";
 import { markdownOf, parse, type Answer, type Row } from "../transcript";
-import type { TranscriptChunk } from "./sessions";
+import type { SubagentRead, TranscriptChunk } from "./sessions";
 
 /** A chunk of a transcript as the page and its tail show it. */
 export interface TranscriptRows {
@@ -64,6 +64,32 @@ export async function goalTitle(
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return null;
   }
+}
+
+/** What a subagent did, as the page shows it under the call that started it (githost#612). */
+export interface SubagentRows {
+  readonly rows: Row[];
+  /** Its session stopped before it finished. */
+  readonly cutOff: boolean;
+}
+
+/**
+ * What a subagent did, read into rows as the conversation it's in is. The pictures it looked at are named there
+ * and not kept, and Claude Code's note that it was interrupted is its own, said here in the page's words.
+ */
+export function subagentRows(
+  read: SubagentRead,
+  home: string | null,
+): SubagentRows {
+  const rows = parse(read.text).rows.filter(
+    (r) =>
+      r.kind !== "told" || !r.text.startsWith("[Request interrupted by user"),
+  );
+  for (const r of rows)
+    if (r.kind === "tool")
+      r.pictures = r.pictures.map((x) => ({ ...x, id: null }));
+  for (const w of markdownOf(rows)) w.set(statusHtml(w.text, { home }));
+  return { rows, cutOff: read.state === "cut-off" };
 }
 
 /**

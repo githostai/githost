@@ -7,6 +7,7 @@ import { ApiError } from "./api";
 import { titleAndBody, untouched, wasOf } from "./edit-conflict";
 import { formText } from "./form";
 import { RESTORE_WINDOW_DAYS } from "./restore";
+import { sendIdOf } from "./sent";
 import type { LockReason, ReactionContent } from "./collab";
 import { LOCK_REASONS, REACTIONS, names } from "./collab";
 
@@ -46,8 +47,8 @@ export interface IssueUpdate {
  * client (lib/repo/collab-writes.ts).
  */
 export interface IssueWrites {
-  /** A comment. Who it mentions is read from its text; who wrote it decides how each agent hears it. */
-  comment(body: string): Promise<{ id: number }>;
+  /** A comment, made once for one `sendId` (lib/sent.ts). Who it mentions is read from its text; who wrote it decides how each agent hears it. */
+  comment(body: string, sendId?: string): Promise<{ id: number }>;
   update(patch: IssueUpdate): Promise<void>;
   /** A conversation comment's new text (`was`: the text its edit began from), or null to delete it. */
   changeComment(
@@ -116,11 +117,12 @@ export interface PullWrites {
     remove: readonly string[],
   ): Promise<void>;
   /** A comment on its conversation, as issueAction's "comment" posts. */
-  comment(body: string): Promise<{ id: number }>;
+  comment(body: string, sendId?: string): Promise<{ id: number }>;
   submitReview(r: {
     event: Verdict;
     body?: string | undefined;
     head?: string | undefined;
+    sendId?: string | undefined;
   }): Promise<{ id: number }>;
   /** The viewer's pending review (`draft`), submitted with this verdict. */
   submitPending(
@@ -137,8 +139,12 @@ export interface PullWrites {
   /** An edit's `was` is the text it began from: refused if that changed since. */
   editPending(comment: string, body: string, was?: string): Promise<void>;
   deletePending(comment: string): Promise<void>;
-  lineComment(c: LineComment): Promise<{ id: number }>;
-  reply(comment: string, body: string): Promise<{ id: number }>;
+  lineComment(c: LineComment, sendId?: string): Promise<{ id: number }>;
+  reply(
+    comment: string,
+    body: string,
+    sendId?: string,
+  ): Promise<{ id: number }>;
   editLine(comment: string, body: string, was?: string): Promise<void>;
   deleteLine(comment: string): Promise<void>;
   editReview(review: string, body: string, was?: string): Promise<void>;
@@ -204,7 +210,7 @@ export async function issueAction(
   switch (action) {
     case "comment": {
       if (body === "") throw new ApiError(422, "A comment needs some text.");
-      const c = await w.comment(body);
+      const c = await w.comment(body, sendIdOf(form));
       // Posted by the merge box's "Ask … to rebase": back to where it was pressed.
       return {
         done: COMMENT_POSTED,
@@ -219,7 +225,7 @@ export async function issueAction(
         formText(form, "reason") === "not_planned"
           ? "not_planned"
           : "completed";
-      if (body !== "") await w.comment(body);
+      if (body !== "") await w.comment(body, sendIdOf(form));
       const failed = await stateAfter(body, () =>
         w.update({
           state: "closed",
@@ -248,7 +254,7 @@ export async function issueAction(
       return { done: "Unlocked the conversation." };
     }
     case "reopen": {
-      if (body !== "") await w.comment(body);
+      if (body !== "") await w.comment(body, sendIdOf(form));
       const failed = await stateAfter(body, () => w.update({ state: "open" }));
       if (failed !== null) return failed;
       return { done: "Reopened." };
@@ -447,7 +453,7 @@ export async function pullAction(
             ? `Requested a review from ${to}. Your own request is withdrawn.`
             : `Requested a review from ${to}.`;
         if (body === "") return { done, anchor: "side-reviewers" };
-        const c = await w.comment(body);
+        const c = await w.comment(body, sendIdOf(form));
         return { done, anchor: `issuecomment-${c.id}` };
       }
       if (
@@ -485,6 +491,7 @@ export async function pullAction(
         event,
         ...(body !== "" ? { body } : {}),
         head: formText(form, "head"),
+        sendId: sendIdOf(form),
       });
       return {
         done:
@@ -640,7 +647,7 @@ export async function pullAction(
           anchor: "review",
         };
       }
-      const c = await w.lineComment(one);
+      const c = await w.lineComment(one, sendIdOf(form));
       return {
         done: `Commented on ${file}:${line}.`,
         anchor: `discussion_r${c.id}`,
@@ -692,7 +699,7 @@ export async function pullAction(
     case "reply": {
       if (body === "") throw new ApiError(422, "A reply needs some text.");
       const id = formText(form, "comment");
-      const c = await w.reply(id, body);
+      const c = await w.reply(id, body, sendIdOf(form));
       return { done: "Reply posted.", anchor: `discussion_r${c.id}` };
     }
     case "resolve":

@@ -66,7 +66,7 @@ async function endJob(
   await call(access, home, "DELETE", "/jobs/" + String(jobId));
 }
 
-/** At the repository's purge: every key, for good. */
+/** At the repository's or the account's purge: every key and secret, for good. 409 `audit-not-sent`: ask again. */
 async function forget(
   access: KeysAccess,
   home: Keys.Home,
@@ -314,21 +314,110 @@ const givenTo = async (
     readonly Keys.Given[]
   >();
 
-const held = async (
+/** What the claim's agent may use now. `query`: an account's keys only. */
+async function held(
   access: KeysAccess,
   home: Keys.Home,
-): Promise<Keys.HeldAnswer> =>
-  (await call(access, home, "GET", "/held")).json<Keys.HeldAnswer>();
+  query?: Keys.HeldQuery,
+): Promise<Keys.HeldAnswer> {
+  const params = new URLSearchParams();
+  if (query !== undefined) {
+    if (query.repoId !== null) params.set("repoId", String(query.repoId));
+    if (query.homeId !== null) params.set("homeId", String(query.homeId));
+    if (query.among.length > 0) params.set("among", query.among.join(","));
+  }
+  const asked = params.toString();
+  const answer = await (
+    await call(access, home, "GET", "/held" + (asked === "" ? "" : "?" + asked))
+  ).json<Keys.HeldAnswer>();
+  // A repository's on the version before a deploy leaves none, and says nothing of it.
+  return Object.assign({ left: [] }, answer);
+}
 
+/** Let any agent that may write in `repoId`, an organization's own, use its key there. */
+const giveRepo = async (
+  access: KeysAccess,
+  home: Keys.Home,
+  ref: Keys.Ref,
+  repoId: number,
+  body: Keys.GiveRepoBody,
+): Promise<Keys.View> =>
+  (
+    await call(
+      access,
+      home,
+      "PUT",
+      keyPath(ref) + "/repositories/" + String(repoId),
+      body,
+    )
+  ).json<Keys.View>();
+
+async function takeRepo(
+  access: KeysAccess,
+  home: Keys.Home,
+  ref: Keys.Ref,
+  repoId: number,
+  body: Keys.Write,
+): Promise<void> {
+  await call(
+    access,
+    home,
+    "DELETE",
+    keyPath(ref) + "/repositories/" + String(repoId),
+    body,
+  );
+}
+
+/** The claim's agent lets one below it use a key it was given. */
+async function pass(
+  access: KeysAccess,
+  home: Keys.Home,
+  ref: Keys.Ref,
+  agentId: number,
+  body: Keys.PassBody,
+): Promise<void> {
+  await call(
+    access,
+    home,
+    "PUT",
+    keyPath(ref) + "/passed/" + String(agentId),
+    body,
+  );
+}
+
+/** And takes that back. */
+async function takeBack(
+  access: KeysAccess,
+  home: Keys.Home,
+  ref: Keys.Ref,
+  agentId: number,
+  body: Pick<Keys.PassBody, "actor">,
+): Promise<void> {
+  await call(
+    access,
+    home,
+    "DELETE",
+    keyPath(ref) + "/passed/" + String(agentId),
+    body,
+  );
+}
+
+/** Each use as its asker wrote it: the object checks the whole (KeysParse.parseUse). */
 const use = async (
   access: KeysAccess,
   home: Keys.Home,
-  body: Keys.UseBody,
+  body: Omit<Keys.UseBody, "uses"> & {
+    readonly uses: readonly { readonly key: string }[];
+  },
 ): Promise<Keys.UseAnswer> =>
   (await call(access, home, "POST", "/use", body)).json<Keys.UseAnswer>();
 
 export type { KeysAccess as Access };
 export {
+  giveRepo,
+  pass,
+  takeBack,
+  takeRepo,
   by,
   answer,
   ask,

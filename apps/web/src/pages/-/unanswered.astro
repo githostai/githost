@@ -31,38 +31,7 @@ const home = Astro.locals.me !== null && Astro.url.pathname !== dashboardPath();
 </Layout>
 <script>
   import { againIn } from "../../lib/unanswered";
-  import { refusedMs } from "../../lib/live-page";
-  if (document.querySelector("[data-unanswered]") !== null) {
-    let asked = 0;
-    let timer = 0;
-    let asking = false;
-    const ask = async (): Promise<void> => {
-      if (document.hidden || asking) return;
-      asking = true;
-      let wait = againIn(asked++);
-      try {
-        const res = await fetch(location.href, { credentials: "same-origin" });
-        // Anything but this page, or a limit, is the page they asked for, or where it leads now.
-        if (res.status !== 503 && res.status !== 429) {
-          location.reload();
-          return;
-        }
-        if (res.status === 429) wait = refusedMs(res.headers.get("retry-after"));
-        void res.body?.cancel();
-      } catch {
-        // Offline: asked again in its turn.
-      } finally {
-        asking = false;
-      }
-      next(wait);
-    };
-    const next = (ms: number): void => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => void ask(), ms);
-    };
-    next(againIn(asked++));
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) next(1_000);
-    });
-  }
+  import { askUntilOpen } from "../../lib/ask-again";
+  if (document.querySelector("[data-unanswered]") !== null)
+    askUntilOpen(location.href, againIn, () => location.reload());
 </script>

@@ -854,8 +854,9 @@ function finish(
       moved.push(after);
       if (result.ok) SessionsSql.removeFolder(sql, j.agentLogin);
       // The container was the agent's alone, and goes with it. A codespace is its person's.
-      if (context.entity.kind === "container")
-        ForgetActor.queueForget(context, result.ok, now);
+      // What couldn't be saved is there alone, until the agent's account says it may go (DELETE /left).
+      if (context.entity.kind === "container" && result.ok)
+        ForgetActor.queueForget(context, now);
       break;
     }
   }

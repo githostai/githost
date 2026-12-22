@@ -43,6 +43,9 @@ pub enum Cause {
     /// Asleep: the harness died in the middle of its turn with nobody stopping it. Its session is
     /// kept, and githost wakes it to carry on, until it's happened too often in a row.
     HarnessFailed,
+    /// Asleep: its turn was over, and a command it had left running was stopped, having had as long as one may
+    /// (`harness::COMMAND_SECS`). githost wakes it once to say so.
+    CommandStopped,
     /// Its conversation or folder is gone from this machine.
     MachineLost,
     /// Asleep: its machine stopped in the middle of its turn. Its session is kept, and githost wakes
@@ -75,6 +78,7 @@ const ALL: &[Cause] = &[
     Cause::Unanswered,
     Cause::Credential,
     Cause::HarnessFailed,
+    Cause::CommandStopped,
     Cause::MachineLost,
     Cause::MachineStopped,
     Cause::FetchFailed,
@@ -101,6 +105,7 @@ impl Cause {
             Cause::Unanswered => "unanswered",
             Cause::Credential => "credential",
             Cause::HarnessFailed => "harness-failed",
+            Cause::CommandStopped => "command-stopped",
             Cause::MachineLost => "machine-lost",
             Cause::MachineStopped => "machine-stopped",
             Cause::FetchFailed => "fetch-failed",
@@ -139,6 +144,9 @@ impl Cause {
             }
             Cause::Credential => "It has no working sign-in for the model.",
             Cause::HarnessFailed => "Its harness crashed in the middle of its turn.",
+            Cause::CommandStopped => {
+                "A command it left running was stopped, having had as long as one may."
+            }
             Cause::MachineLost => "Its conversation or folder is gone from the machine it ran on.",
             Cause::MachineStopped => {
                 "Its machine stopped in the middle of its turn; its session is kept, asleep."

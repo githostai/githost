@@ -1133,6 +1133,7 @@ dependencies = [
  "libc",
  "prost",
  "rand",
+ "rawzip",
  "regex",
  "russh",
  "serde",

@@ -81,3 +81,12 @@ void test("signing out removes every one and nothing else in the tab; one that i
   Box.clear(s);
   assert.equal(s.length, 1);
 });
+
+void test("what was just sent takes a new id when the page says its own can't post anymore", () => {
+  const s = store();
+  Box.keep(s, AT, { ...draft("ada", true), id: "one" });
+  Box.keep(s, AT + "2", { ...draft("ada"), id: "two" });
+  Box.renew(s, "ada", "three");
+  assert.equal(Box.kept(s, AT, "ada")?.id, "three");
+  assert.equal(Box.kept(s, AT + "2", "ada")?.id, "two");
+});
