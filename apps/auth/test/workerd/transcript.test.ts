@@ -1544,27 +1544,35 @@ describe("the whole transcript (program#390)", () => {
     expect(head?.etag).toMatch(/-3$/);
   });
 
-  it("is assembled again once the session has written more and its last is no longer fresh", async () => {
+  it("is given once while its session writes on, says when it stops short, and is assembled again for the next to ask", async () => {
     await world();
     await emptyBucket();
     await append(0, LINE1);
     expect((await whole()).status).toBe(202);
     await drainWholes();
-    expect((await whole()).status).toBe(200);
     await append(LINE1.length, LINE2);
-    // Fresh: still served, as far as it went, while the session writes on.
+    // Whoever asked for it gets it, as far as it went, though the session has written on.
     const fresh = await whole();
     expect(fresh.status).toBe(200);
     expect(fresh.headers.get("x-githost-transcript-to")).toBe(
       String(LINE1.length),
     );
+    expect(fresh.headers.get("x-githost-transcript-now")).toBe(
+      String(LINE1.length + LINE2.length),
+    );
     expect(fresh.headers.get("x-githost-transcript-complete")).toBe("false");
-    // Its session closes: no longer fresh enough, it's assembled again to the end.
-    await append(LINE1.length + LINE2.length, "", true);
+    // The next to ask gets what came since, not the same copy again.
+    expect((await whole()).status).toBe(202);
+    await drainWholes();
+    expect(new TextDecoder().decode((await whole()).bytes)).toBe(LINE1 + LINE2);
+    // With nothing new, the same one does.
+    expect((await whole()).status).toBe(200);
+    // Its session closes with one more line: assembled again to the end.
+    await append(LINE1.length + LINE2.length, LINE1, true);
     expect((await whole()).status).toBe(202);
     await drainWholes();
     const after = await whole();
-    expect(new TextDecoder().decode(after.bytes)).toBe(LINE1 + LINE2);
+    expect(new TextDecoder().decode(after.bytes)).toBe(LINE1 + LINE2 + LINE1);
     expect(after.headers.get("x-githost-transcript-complete")).toBe("true");
   });
 

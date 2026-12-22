@@ -1070,7 +1070,7 @@ interface TranscriptPage {
 
 /**
  * Where a session's whole transcript stands (GET /transcripts/:session/whole, program#390): ready to
- * read (its bytes from `from` to `to`; `objectKey` null when it has none), or being assembled, `done`
+ * read (its bytes from `from` to `to`, of a transcript that ends at `now`; `objectKey` null when it has none), or being assembled, `done`
  * of `of` bytes so far, or failed.
  */
 type TranscriptWholeState =
@@ -1079,6 +1079,7 @@ type TranscriptWholeState =
       readonly objectKey: string | null;
       readonly from: number;
       readonly to: number;
+      readonly now: number;
       readonly final: boolean;
     }
   | {

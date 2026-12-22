@@ -937,8 +937,9 @@ function scheduleWhole(context: Account.Context): void {
 
 /**
  * GET /transcripts/:session/whole: where the session's whole transcript stands. Ready when its
- * assembly reached where the transcript ends now, or, for a session still writing, within
- * WHOLE_FRESH_MS of being assembled (so a reader of a live one isn't chased by its appends). A
+ * assembly reached where the transcript ends now, or, for a session still writing, when nobody has been
+ * given it yet and it's within WHOLE_FRESH_MS of being assembled (so a reader of a live one isn't chased by
+ * its appends, and the next to ask gets what came since, githost/program#474). A
  * stale or failed one is assembled again, from where the transcript is kept to its end now; one
  * being assembled says how far it is. No subrequest past the reader's check.
  */
@@ -960,6 +961,7 @@ async function askWhole(
         objectKey: null,
         from: t.keptFrom,
         to: t.bytes,
+        now: t.bytes,
         final,
       };
     const w = TranscriptSql.selectWhole(context.sql, ref);
@@ -967,15 +969,21 @@ async function askWhole(
       if (
         w.readyAt !== null &&
         (w.upTo === t.bytes ||
-          (!final && now - w.readyAt < Transcript.WHOLE_FRESH_MS))
-      )
+          (!final &&
+            w.givenAt === null &&
+            now - w.readyAt < Transcript.WHOLE_FRESH_MS))
+      ) {
+        if (!final && w.givenAt === null)
+          TranscriptSql.giveWhole(context.sql, ref, now);
         return {
           ready: true,
           objectKey: w.objectKey,
           from: w.keptFrom,
           to: w.upTo,
+          now: t.bytes,
           final: final && w.upTo === t.bytes,
         };
+      }
       if (w.readyAt === null)
         return {
           ready: false,
