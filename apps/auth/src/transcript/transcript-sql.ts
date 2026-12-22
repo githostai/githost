@@ -798,7 +798,7 @@ function selectGoneDue(
     now,
     limit,
   )) {
-    const also: readonly string[] = JSON.parse(row.also);
+    const also = JSON.parse(row.also) as readonly string[];
     keys += 1 + also.length;
     // The rest is still due, so the next pass is due at once.
     if (keys > limit) break;
