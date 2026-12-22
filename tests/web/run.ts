@@ -1732,7 +1732,8 @@ jobs:
         r.html.includes("&lt;img src=x onerror=alert(1)&gt;"),
         "the comment shows as text",
       );
-      // The commit's own page draws its diff the same way: highlighted, and as text.
+      // The commit's own page draws its diff the same way, as text, and doesn't wait for colors that aren't
+      // ready: what it asks for then has them all.
       const [tip] = await api<{ sha: string }[]>(
         "GET",
         "/api/v3/repos/acceptance/atlas/commits?sha=web-hl&per_page=1",
@@ -1740,13 +1741,25 @@ jobs:
       const sha = tip?.sha;
       expect(sha !== undefined, "no web-hl tip");
       const c = await b.get(`/acceptance/atlas/commit/${sha}`);
+      const colors = await b.get(`/acceptance/atlas/commit/${sha}/colors`);
+      const inColor = (html: string): boolean =>
+        /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/.test(
+          html,
+        );
       expect(
         c.status === 200 &&
-          /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/.test(
-            c.html,
-          ) &&
-          !c.html.includes("<script>alert(1)"),
-        `the commit page's diff isn't highlighted as text: ${c.status}`,
+          !c.html.includes("<script>alert(1)") &&
+          (inColor(c.html) ||
+            c.html.includes(
+              `data-colors="/acceptance/atlas/commit/${sha}/colors"`,
+            )),
+        `the commit page's diff is neither highlighted nor says where its colors are: ${c.status}`,
+      );
+      expect(
+        colors.status === 200 &&
+          inColor(colors.html) &&
+          !colors.html.includes("<script>alert(1)"),
+        `the commit's colors aren't its diff, highlighted as text: ${colors.status}`,
       );
     },
   );
@@ -6002,7 +6015,7 @@ jobs:
         // A reader may approve or ask for changes; the form says it won't count toward merging.
         expect(
           !/value="(APPROVE|REQUEST_CHANGES|approve|reject)"/.test(pr.html) ||
-            /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(pr.html),
+            /You think it(?:'|&#39;|&#x27;)s ready as it is/.test(pr.html),
           `${path}: a reader's verdict doesn't say it won't count`,
         );
       }
@@ -6780,7 +6793,7 @@ jobs:
       const r = await c.get(`/acceptance/atlas/pull/${r2.number}`);
       expect(r.status === 200, `status ${r.status}`);
       expect(
-        /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(r.html),
+        /You think it(?:'|&#39;|&#x27;)s ready as it is/.test(r.html),
         "a reader's verdict doesn't say it won't count",
       );
       const p = await c.post(`/acceptance/atlas/pull/${r2.number}`, {
@@ -8584,6 +8597,87 @@ jobs:
         rsaved.status === 303 && afterReview.html.includes("no nits after all"),
         `the review's body edited: ${rsaved.status} ${rsaved.location}`,
       );
+    },
+  );
+  await check(
+    "a comment on a whole file, from its head on the files tab: at the top of the file, and in the conversation (githost#811)",
+    async () => {
+      const pr = `/acceptance/atlas/pull/${r2.number}`;
+      const files = `${pr}/files`;
+      expect(
+        (await b.get(files)).html.includes("line=0:FILE#f0"),
+        "no Comment in the file's head",
+      );
+      const open = await b.get(`${files}?line=0:FILE`);
+      expect(
+        open.html.includes('name="subject" value="file"') &&
+          /<textarea[^>]*data-keep="line:README\.md:FILE"[^>]*><\/textarea>/.test(
+            open.html,
+          ),
+        "no form for the whole file at ?line=0:FILE",
+      );
+      const v = await audit(files, open.html);
+      expect(v.length === 0, v.join("\n    "));
+      const r = await b.post(files, {
+        action: "line-comment",
+        subject: "file",
+        path: "README.md",
+        body: "Would this read better in docs?",
+      });
+      expect(
+        said(r, "done") === "Commented on README.md.",
+        `file comment: ${r.location}`,
+      );
+      const made = (
+        await api<
+          {
+            id: number;
+            body: string;
+            subject_type: string;
+            line: number | null;
+          }[]
+        >("GET", `/api/v3/repos/acceptance/atlas/pulls/${r2.number}/comments`)
+      ).find((c) => c.body === "Would this read better in docs?");
+      expect(
+        made !== undefined &&
+          made.subject_type === "file" &&
+          made.line === null,
+        `comment ${JSON.stringify(made)}`,
+      );
+      const on = await b.get(files);
+      expect(
+        on.html.includes("On the whole file") &&
+          on.html.includes("Would this read better in docs?"),
+        "the comment isn't on its file",
+      );
+      const conv = await b.get(pr);
+      expect(
+        conv.html.includes("commented on a file") &&
+          conv.html.includes("whole file"),
+        "the conversation doesn't say it's on a file",
+      );
+      for (const [path, p] of [
+        [files, on],
+        [pr, conv],
+      ] as const) {
+        const a = await audit(path, p.html);
+        expect(a.length === 0, `${path}: ${a.join("\n    ")}`);
+      }
+      const bad = await b.post(files, {
+        action: "line-comment",
+        subject: "file",
+        path: "not-in-this-pull.md",
+        body: "Nobody reads this.",
+      });
+      expect(
+        said(bad, "failed") !== "",
+        `a file it doesn't change: ${bad.location}`,
+      );
+      const del = await b.post(files, {
+        action: "line-delete",
+        comment: String(made.id),
+      });
+      expect(del.status === 303, `deleted: ${del.status}`);
     },
   );
   await check(
@@ -12104,6 +12198,37 @@ jobs:
         `answering without choosing: ${unchosen.status}`,
       );
       await audited(askPage, answering.html);
+      // A name githost doesn't know: the addresses it asked for are said, and the box is left for its person to type in.
+      // The requests are filled in to read, and how it's sent is open, since it isn't the usual way.
+      const unknown = await api<{ id: number }>(
+        "POST",
+        "/api/repos/ada/e2e-new/keys/asks",
+        {
+          auth: `Bearer ${asker.token}`,
+          body: {
+            name: "TIDE_TABLES_KEY",
+            where: {
+              hosts: ["api.tides.example"],
+              headers: [{ header: "x-api-key", how: "bare" }],
+              calls: [{ name: "read", method: "GET", path: "/v1/tides/**" }],
+            },
+            why: "To read the tide tables.",
+          },
+        },
+      );
+      const unknownPage = `${list}/asks/${String(unknown.id)}`;
+      const typing = await get(unknownPage);
+      expect(
+        typing.status === 200 &&
+          text(typing.html).includes("asked for api.tides.example") &&
+          text(typing.html).includes("in its words: read.") &&
+          !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
+          />GET \/v1\/tides\/\*\*</.test(typing.html) &&
+          /<details class="key-more[^>]*\bopen\b/.test(typing.html),
+        `an ask for a name githost doesn't know: ${typing.status}`,
+      );
+      await audited(unknownPage, typing.html);
+      await post(unknownPage, { action: "decline" });
       const declined = await post(askPage, { action: "decline" });
       expect(
         declined.status === 303 &&
@@ -13450,22 +13575,30 @@ jobs:
       // 600 page views a minute per client address (PageLimiter; an IPv6 /64 is one client), then
       // 429. The limiter counts in fixed one-minute windows, so 1,200 views can straddle a boundary
       // unlimited (600 and 600); 1,300 put at least 650 in one window, as long as they take under a
-      // minute. A repository that isn't there is charged as any repository's page, and is quick.
+      // minute. So they're sent fifty at a time, which also has the limiter count views that arrive
+      // together. A repository that isn't there is charged as any repository's page.
       let limited: Response | null = null;
       const began = Date.now();
       let views = 0;
       let refusal = "";
-      for (; views < 1300 && limited === null; views++) {
-        const res = await fetch(`${BASE}/nobody-here/nothing-here`, {
-          headers: {
-            "cf-connecting-ip": `2001:db8:1:2::${views.toString(16)}`,
-          },
-          redirect: "manual",
-        });
-        const body = await res.text();
-        if (res.status === 429) {
-          limited = res;
-          refusal = body;
+      while (views < 1300 && limited === null) {
+        const first = views;
+        const together = await Promise.all(
+          Array.from({ length: 50 }, async (_, i) => {
+            const res = await fetch(`${BASE}/nobody-here/nothing-here`, {
+              headers: {
+                "cf-connecting-ip": `2001:db8:1:2::${(first + i).toString(16)}`,
+              },
+              redirect: "manual",
+            });
+            return { res, body: await res.text() };
+          }),
+        );
+        views += together.length;
+        const over = together.find(({ res }) => res.status === 429);
+        if (over !== undefined) {
+          limited = over.res;
+          refusal = over.body;
         }
       }
       expect(

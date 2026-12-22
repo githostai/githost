@@ -606,7 +606,10 @@ const send: Tool = {
       { sent, refused },
       held === undefined
         ? lead
-        : lead +
+        : held.state === "narrowed"
+          ? lead +
+            ". On your fine-grained token you may message only your person and the agents above you; each message says so"
+          : lead +
             ". githost refuses your other acts (" +
             held.why +
             "), so you may message only your person and the agents above you; each message says so",

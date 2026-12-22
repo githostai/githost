@@ -3,7 +3,7 @@
 // run the githostd of the day it was made, for ever. So the engine starts it with a command of its own (START),
 // given at each start and kept nowhere on the disk, which puts the current ones in place before it runs them.
 //
-// Where they come from: the machine image this deploy starts. The first codespace to wake after a deploy has a
+// Where they come from: the machine image this deploy starts. The first machine to run after a deploy has a
 // container started from that image, with no internet and nothing of anyone's in it, and what TOOLS names
 // is read out of it once and kept in the folders bucket under the image's digest. No other container can write
 // there, as each reaches its own runner's folder alone (agent-egress.ts prefixOf), and no runner's id can be

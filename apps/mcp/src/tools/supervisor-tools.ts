@@ -1142,6 +1142,12 @@ function heldWords(
         : (held.on === "codespace" ? "in " : "on ") + where) +
       ". It starts by itself when another agent there finishes or goes to sleep."
     );
+  if (held.reason === "setup")
+    return (
+      "It's waiting for " +
+      (held.machine === null ? "the codespace it goes to" : where) +
+      " to finish setting up. It starts by itself then."
+    );
   if (held.reason === "stopped")
     return (
       (yours ? "You" : who) +
@@ -1168,7 +1174,13 @@ function heldWords(
         their +
         " yet. It starts once " +
         (yours ? "you have" : "they have") +
-        "."
+        "." +
+        (yours && held.machine !== null && held.on === "codespace"
+          ? " Its terminal is on its page: " +
+            ctx.links +
+            "/codespaces/" +
+            encodeURIComponent(held.machine.name)
+          : "")
       : held.reason === "runner"
         ? "githost-runner isn't standing by in " +
           their +
@@ -1562,8 +1574,11 @@ const startAgent: Tool = {
               started.runner,
               started.pending,
               // A codespace comes up for its person's start, rather than being waited for.
-              started.on?.kind === "codespace" && started.waits === "offline"
-                ? undefined
+              started.on?.kind === "codespace" &&
+                (started.waits ?? "offline") === "offline"
+                ? started.on.codespace?.signedIn === false
+                  ? "sign-in"
+                  : undefined
                 : started.waits,
             )
           : "Started " + report.login + " on runner " + started.runner + ".") +

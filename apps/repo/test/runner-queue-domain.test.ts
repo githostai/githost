@@ -63,6 +63,7 @@ interface Fakes {
   readonly links: Inbound.RunnerLinkMessage[];
   readonly said: Inbound.RunnerSaidMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
+  readonly keys: Inbound.RunnerKeyMessage[];
   readonly backs: Inbound.RunnerBackMessage[];
   readonly helds: Inbound.RunnerHeldMessage[];
   /** Whom its person's Stop holds in a codespace, each time that was said. */
@@ -116,6 +117,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     links: [],
     said: [],
     removed: [],
+    keys: [],
     backs: [],
     helds: [],
     machines: [],
@@ -264,9 +266,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
         if (f.failSends) throw new Error("queue unavailable");
         f.said.push(message);
       },
-      async sendRemoved(message) {
+      async sendAnswer(message) {
         if (f.failSends) throw new Error("queue unavailable");
-        f.removed.push(message);
+        if (message.kind === "runner/key") f.keys.push(message);
+        else f.removed.push(message);
       },
       async sendBacks(messages) {
         if (f.failSends) throw new Error("queue unavailable");
@@ -5382,6 +5385,37 @@ describe("a person's own codespace", () => {
     }
   });
 
+  it("tells a start in a codespace that's still being set up so, and clears it when that's over (githost#763)", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await report({ setup: { state: "cloning" } });
+    await enqueue("a-1", 901);
+    await later(0);
+    await later(0);
+    expect(f.helds).toMatchObject([
+      { agentId: 901, ask: { on: "codespace", reason: "setup" } },
+    ]);
+    // Its repository is there, and its commands run: still the same wait, told once.
+    await report({ setup: { state: "running", step: "postCreateCommand" } });
+    await later(0);
+    expect(f.helds).toHaveLength(1);
+    // Signed out meanwhile, that's what its person has to do first.
+    await report({ claude_signed_in: false });
+    await later(0);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "sign-in" } });
+    await report({ claude_signed_in: true });
+    await later(0);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "setup" } });
+    // One that failed is over too: agents start then.
+    await report({ setup: { state: "failed", why: "exit 1", log: "/log" } });
+    await later(0);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
+    expect(await takeOne()).toMatchObject({ session: "a-1" });
+  });
+
   it("holds a start for its person where it's up, whatever the limit", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });
@@ -6277,7 +6311,7 @@ describe("a person's own codespace", () => {
       spec: { ...job(id, agentId).spec, kind: "wake" },
     });
     const end = (
-      kind: "stop" | "retire",
+      kind: "stop" | "retire" | "save",
       id: string,
       agentId: number,
     ): RunnerQueue.EnqueueBody => ({
@@ -6387,6 +6421,63 @@ describe("a person's own codespace", () => {
         kind: "retire",
         session: "a-1",
       });
+    });
+
+    /** Down, with agent 901's session there ended, and what it left asked for (githost#780). */
+    const leftThere = async (): Promise<Fakes> => {
+      const f = await running();
+      await enter("down", A.person, A.person);
+      await gone();
+      await later(0);
+      await ask(end("stop", "a-1", 901));
+      await later(0);
+      expect(ends(f, "a-1")).toHaveLength(1);
+      const boots = f.boots.length;
+      await ask(end("save", "a-1", 901));
+      await later(JobsOps.STOP_BOUND_MS + 60_000);
+      // Nothing brings it up for that, and nothing gives up on it.
+      expect(f.boots).toHaveLength(boots);
+      expect(ends(f, "a-1")).toHaveLength(1);
+      return f;
+    };
+
+    it("saves what an agent left once its person starts it, and keeps the folder", async () => {
+      const f = await leftThere();
+      await putOk({ start: true });
+      await later(0);
+      const job = await takeOne();
+      expect(job).toMatchObject({ kind: "save", session: "a-1" });
+      const id = String(Reflect.get(Object(job), "id"));
+      await ok(CS, "POST", `/jobs/${id}/ack`, seal, {
+        ok: true,
+        work: "saved",
+        kept: [{ repo: "w", ref: "ended/a/1" }],
+      });
+      await later(0);
+      // Said of the session, which stays as it ended: nobody retired it.
+      expect(ends(f, "a-1").at(-1)).toMatchObject({
+        why: null,
+        work: "saved",
+        kept: [{ repo: "w", ref: "ended/a/1", result: null }],
+      });
+      expect(ends(f, "a-1").at(-1)).not.toHaveProperty("cause");
+      expect(f.forgets).toEqual([]);
+    });
+
+    it("has nothing to save once the agent starts there again", async () => {
+      await leftThere();
+      await ask(job("a-2", 901));
+      await putOk({ start: true });
+      await later(0);
+      // Its start waits for its person to let it go on, and nothing else is there to take.
+      expect(await takeOne()).toBeNull();
+    });
+
+    it("says what an agent left went with it, when it's deleted first", async () => {
+      const f = await leftThere();
+      await ok(CS, "POST", "/revoke", person);
+      await later(0);
+      expect(ends(f, "a-1").at(-1)).toMatchObject({ work: "gone" });
     });
 
     it("gives a retire that waited its whole bound from when its machine is up, and no longer", async () => {
@@ -8579,6 +8670,73 @@ describe("a container runner", () => {
     expect(await ok(CN, "GET", "/", seal)).toMatchObject({
       sessions: [{ id: "c-1", state: "running" }],
     });
+  });
+
+  it("sets a key given to its agent in the machine that's running, and tells its Account how that went", async () => {
+    const f = await fresh(CN);
+    const job = firstJob("c-1");
+    const give = (name: string, asked = true, id = "a5.7"): Promise<Response> =>
+      call(CN, "POST", "/jobs", session("session"), {
+        ...job,
+        spec: {
+          kind: "key",
+          agent: job.spec.agent,
+          session: "c-1",
+          key: { id, name, asked },
+        },
+      });
+    await ok(CN, "POST", "/jobs", session("session"), job);
+    await later(0);
+    const start = Date.now();
+    await answered();
+    expect((await give("lower")).status).toBe(400);
+    expect((await give("OTHER", true, "a5:NAME")).status).toBe(400);
+    // Two given together are two jobs.
+    for (const name of ["ONE", "TWO", "THREE"])
+      expect((await give(name, name !== "THREE")).status).toBe(201);
+    await later(0);
+    const answer = async (result: object): Promise<unknown> => {
+      const taken = await takeAs();
+      await ok(CN, "POST", "/jobs/" + idOf(taken) + "/ack", seal, result);
+      await later(0);
+      return taken;
+    };
+    expect(await answer({ ok: true, key: "set" })).toMatchObject({
+      kind: "key",
+      session: "c-1",
+      key: { id: "a5.7", name: "ONE" },
+    });
+    await answer({ ok: false, key: "name-taken" });
+    // There as its session started, or from its next start: it didn't ask, so it hears of neither.
+    await answer({ ok: true, key: "already" });
+    expect((await give("FOUR", false)).status).toBe(201);
+    await answer({ ok: false, key: "next-start" });
+    expect(f.keys.map((k) => [k.agentId, k.name, k.notSet])).toEqual([
+      [901, "ONE", null],
+      [901, "TWO", "name-taken"],
+    ]);
+    // One a githostd from before these jobs refuses, and those the machine stopped before.
+    expect((await give("OLD")).status).toBe(201);
+    await answer({ ok: false, error: "doesn't know job kind" });
+    expect((await give("TAKEN")).status).toBe(201);
+    expect((await give("WAITING")).status).toBe(201);
+    await takeAs();
+    const boots = f.boots.length;
+    await endReport(undefined, start);
+    await later(0);
+    expect(f.keys.slice(2).map((k) => [k.name, k.notSet])).toEqual([
+      ["OLD", "next-start"],
+      ["TAKEN", "next-start"],
+      ["WAITING", "next-start"],
+    ]);
+    // None starts a machine, nor is there to set one in now.
+    expect(f.boots.length).toBe(boots);
+    const down = await give("LATE");
+    expect([down.status, await down.json()]).toMatchObject([
+      409,
+      { type: "not-up" },
+    ]);
+    expect(await takeAs()).toBeNull();
   });
 
   /** The wake c-1's Account sends once it's heard the session was cut off, taken and answered. */

@@ -200,6 +200,8 @@ const HELD_ON_PERSON = {
     `is on ${on}, where Claude Code doesn't trust the agents' folder yet: it reads this once it does`,
   "computer-signing-in": (on: string) =>
     `is on ${on}, where a sign-in to Claude is under way: it reads this once that's done`,
+  "codespace-setup": (on: string) =>
+    `is in ${on}, which is still being set up: it reads this once that's done`,
   "codespace-full": (on: string) =>
     `is waiting for room in ${on}: it reads this when an agent there finishes or goes to sleep`,
   "computer-full": (on: string) =>
