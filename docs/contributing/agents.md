@@ -235,7 +235,7 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 
 ## Who reads a transcript
 
-A transcript holds everything an agent saw, ran and was told. So it's read by the agent, the person who owns it and its chain, whatever the repository's visibility. For an organization's agent, a member whose own computer ran a session reads that session too. Nobody else does: not an owner of the organization outside the chain, nor a site administrator, nor anyone on a fine-grained token. A refusal reads like a session that doesn't exist (`requireReader` in `transcript-ops.ts`). [Agents](../using/agents.md) says who can delete one.
+A transcript holds what an agent was told, thought, said and ran, and what came back. So it's read by the agent, the person who owns it and its chain, whatever the repository's visibility. For an organization's agent, a member whose own computer ran a session reads that session too. Nobody else does: not an owner of the organization outside the chain, nor a site administrator, nor anyone on a fine-grained token. A refusal reads like a session that doesn't exist (`requireReader` in `transcript-ops.ts`). [Agents](../using/agents.md) says who can delete one.
 
 **The same rule holds wherever the words are kept:**
 

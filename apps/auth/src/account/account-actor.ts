@@ -129,6 +129,7 @@ async function receiveAccountMessage(
     case "session/resting":
     case "session/prepare":
     case "session/unheard":
+    case "session/link":
     case "session/coming-up":
     case "session/listed":
     case "session/told":
@@ -138,6 +139,7 @@ async function receiveAccountMessage(
     case "session/waits":
     case "session/stop":
     case "session/waited":
+    case "session/move":
     case "session/cut":
     case "session/rested":
     case "session/retire":
