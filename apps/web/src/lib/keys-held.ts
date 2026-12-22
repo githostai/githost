@@ -173,9 +173,7 @@ export const outOfReach = (on: RunsOn | undefined): string | undefined =>
 const names = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** The agents one passed a key on to, by name while they're few: "rhea/docs and rhea/fixer", or "5 agents". */
-export function passedText(
-  to: readonly Pick<KeyPassed, "login">[],
-): string {
+export function passedText(to: readonly Pick<KeyPassed, "login">[]): string {
   const known = to.flatMap((a) => (a.login === undefined ? [] : [a.login]));
   return known.length === to.length && to.length <= 3
     ? names.format(known)
