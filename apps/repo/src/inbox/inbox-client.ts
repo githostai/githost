@@ -185,15 +185,15 @@ async function markInboxSubjectsRead(
   await callInbox(access, ref, "POST", "/subjects/read", body);
 }
 
-/** The same from a page they have open, whose bell says what's left unread. */
+/** The same from a page they have open, whose bell says what's left unread, and which can put it back. */
 async function lookedAtInboxSubjects(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   body: Inbox.SubjectsReadBody,
-): Promise<Inbox.CountAnswer> {
+): Promise<Inbox.SubjectsReadAnswer> {
   return (
     await callInbox(access, ref, "POST", "/subjects/read", body)
-  ).json<Inbox.CountAnswer>();
+  ).json<Inbox.SubjectsReadAnswer>();
 }
 
 // slots and wake

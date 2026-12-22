@@ -615,6 +615,7 @@ const readableBy =
 async function makeAgent(
   ctx: ToolContext,
   making: Making,
+  runner: string | null,
 ): Promise<MadeReport> {
   const p = ctx.principal;
   const owner = p.kind === "agent" ? p.owner : p.id;
@@ -643,6 +644,8 @@ async function makeAgent(
               effort,
               mayStart: making.mayStart,
               secrets: making.secrets,
+              // Refused before it's made where its start would have nowhere to go.
+              start: { runner },
             },
           ),
         "agents",
@@ -1345,7 +1348,7 @@ const startAgent: Tool = {
       runner: {
         type: "string",
         description:
-          "A runner's id or a computer's name, or \"githost\" for a container of githost's, to choose it yourself; or \"codespaces\" for any of a person's own codespaces and nowhere else. Said by that person from their chat, \"codespaces\" is kept for its later starts too. Two of your person's computers with the name are refused, with both ids; one that isn't theirs is refused with those you may start on.",
+          "A runner's id, or a computer's or codespace's name, or \"githost\" for a container of githost's, to choose it yourself; or \"codespaces\" for any of a person's own codespaces and nowhere else. Said by that person from their chat, \"codespaces\" is kept for its later starts too. Two with the name are refused, with both ids; one that isn't theirs is refused with those you may start on, and nothing is made.",
       },
       role: ROLE,
       program: PROGRAM,
@@ -1410,7 +1413,8 @@ const startAgent: Tool = {
     if (typeof runsOn === "string") return badArguments(runsOn);
     const making = makingOf(a, ctx);
     if (typeof making === "string") return badArguments(making);
-    const newOne = making === null ? null : await makeAgent(ctx, making);
+    const newOne =
+      making === null ? null : await makeAgent(ctx, making, runner);
     const report = newOne ?? (await reportOf(ctx, a));
     if (!isReport(report)) return report;
     const made = newOne !== null;

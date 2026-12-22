@@ -409,6 +409,22 @@ function leftSince(sql: SqlStorage, accountId: number, at: number): boolean {
   );
 }
 
+/**
+ * How many agents reach a repository by their "all of" row, counted to `most`: not one with a row of its own there,
+ * which decides alone, nor one kept out of it.
+ */
+function countReaching(sql: SqlStorage, repoId: number, most: number): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM agent_all al " +
+        "WHERE NOT EXISTS (SELECT 1 FROM access a WHERE a.repo_id = ?1 AND a.account_id = al.account_id) " +
+        "AND NOT EXISTS (SELECT 1 FROM shut_out s WHERE s.repo_id = ?1 AND s.account_id = al.account_id) LIMIT ?2)",
+      repoId,
+      most,
+    )
+    .one().n;
+}
+
 /** The person a path names alone, or null for an agent's. */
 const personAt = (path: string): number | null =>
   path.length === SEGMENT ? (idsOf(path)[0] ?? null) : null;
@@ -530,7 +546,7 @@ function selectLineage(
   return { ownerId: row.ownerId, chain: chain as number[] };
 }
 
-export { selectLineage };
+export { countReaching, selectLineage };
 
 /**
  * The Tenants an account has a place at, as its home's sources has them: a member's, a collaborator's,

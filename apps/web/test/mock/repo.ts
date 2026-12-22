@@ -392,6 +392,18 @@ function code(action: string, p: Record<string, unknown>): Response {
         totalFiles: pullDiff.length,
       });
     case "history":
+      // The page that runs is ada's agent's own work: pushed and written by it.
+      if (path === "tally.html")
+        return answered({
+          commits: commits.slice(0, 1).map((c) => ({
+            ...c,
+            pushedBy: { ...c.pushedBy, agent: "ada/builder-1" },
+            provenance: provenance("ada/builder-1"),
+            came: { kind: "own" },
+          })),
+          next: null,
+          scanned: 3,
+        });
       return answered({ commits: commits.slice(0, 1), next: null, scanned: 3 });
     case "commit": {
       const c = commits.find((x) => x.oid === p.oid);
@@ -2557,6 +2569,16 @@ export class RepoDomain {
     // A deleted repository answers only its restore and its purge: old-notes comes back, or goes
     // for good; retired's delete is still settling, and as an org's it's refused to an administrator
     // who isn't an owner.
+    if (
+      this.deleted !== null &&
+      new URL(request.url).pathname === "/forks/going"
+    )
+      return json({
+        count: 0,
+        more: false,
+        first: [],
+        visibility: this.deleted === "r11" ? "public" : "private",
+      });
     if (this.deleted !== null && new URL(request.url).pathname === "/purge")
       return request.method !== "POST"
         ? json({ type: "not-found", message: "Not Found" }, 404)
@@ -5103,6 +5125,16 @@ const TENANTS: Record<
     if (method === "GET" && url.pathname === "/audit")
       return json(auditPage(now));
     // The teams granted atlas: core, to write.
+    // Who gets access back with its deleted retired: Core, and every member.
+    if (method === "GET" && url.pathname === "/reach/repos/12/returning")
+      return json({
+        accounts: [],
+        teams: [{ slug: "core", name: "Core", role: "maintain" }],
+        base: "read",
+        all: 0,
+        invited: 0,
+        more: false,
+      });
     if (method === "GET" && url.pathname === "/reach/repos/7/teams")
       return json({
         teams: [
@@ -5342,6 +5374,22 @@ const TENANTS: Record<
   t101: (method, url, _body, agent) => {
     const blocked = blocksOf(method, url);
     if (blocked !== undefined) return blocked;
+    // Who gets access back with her deleted old-notes.
+    if (method === "GET" && url.pathname === "/reach/repos/11/returning")
+      return json({
+        accounts: [
+          { accountId: 102, role: "write" },
+          { accountId: SCOUT, role: "write" },
+          { accountId: 103, role: "read" },
+          // One the directory doesn't name.
+          { accountId: 99_999, role: "read" },
+        ],
+        teams: [],
+        base: null,
+        all: 2,
+        invited: 1,
+        more: false,
+      });
     // Her month's machine time, at Cloudflare's own prices (repo machine-time-ops.ts).
     if (
       method === "GET" &&
@@ -5601,6 +5649,20 @@ const TENANTS: Record<
         made: [],
       });
     }
+    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 40)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
+      });
     // ledger-bot's: ada asked, and it answered with what it needs from her.
     if (
       method === "GET" &&

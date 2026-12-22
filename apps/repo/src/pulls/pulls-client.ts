@@ -17,6 +17,7 @@ import {
 } from "../issues/issues-client.ts";
 import type * as Issues from "../issues/issues.ts";
 import type * as Repo from "../repo/repo.ts";
+import type * as Sends from "../sends/sends.ts";
 import type * as Pulls from "./pulls.ts";
 
 function pullPath(number: number): string {
@@ -205,8 +206,8 @@ async function submitReview(
   access: CollabAccess,
   repoId: number,
   number: number,
-  review: WireReview,
-): Promise<Pulls.ReviewVal> {
+  review: WireReview & Sends.Carries,
+): Promise<Sends.Answered<Pulls.ReviewVal>> {
   return (
     await callRepo(
       access,
@@ -215,7 +216,7 @@ async function submitReview(
       pullPath(number) + "/reviews",
       review,
     )
-  ).json<Pulls.ReviewVal>();
+  ).json<Sends.Answered<Pulls.ReviewVal>>();
 }
 
 /** `GET /pulls/:n/reviews/pending`: the caller's own. */
@@ -440,8 +441,8 @@ async function commentOnLine(
   access: CollabAccess,
   repoId: number,
   number: number,
-  comment: WireLineComment,
-): Promise<Pulls.ReviewCommentVal> {
+  comment: WireLineComment & Sends.Carries,
+): Promise<Sends.Answered<Pulls.ReviewCommentVal>> {
   return (
     await callRepo(
       access,
@@ -450,7 +451,7 @@ async function commentOnLine(
       pullPath(number) + "/comments",
       comment,
     )
-  ).json<Pulls.ReviewCommentVal>();
+  ).json<Sends.Answered<Pulls.ReviewCommentVal>>();
 }
 
 /** `GET /pulls/:n/threads`. */

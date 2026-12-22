@@ -208,10 +208,12 @@ keys work again too; to take one away first, start that agent alone. One that so
 itself, before or after, stays stopped, and the page says which. You can also start one of them alone,
 from its own page.
 
+### Read its conversation
+
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
 the agent did on githost: in the picture below, a push and a comment, each linked to the place in the transcript that
-made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start.
+made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start. From its latest words, **What came before this** goes back a part at a time, each saying when it's from.
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
@@ -590,7 +592,8 @@ kept beside its clone, and files over 50 MiB. It also names work githost didn't 
 and the git bundle holding it if there is one. Files that git ignores aren't saved either. So githost-runner never
 deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
 want. When the disk is nearly full, githost-runner starts no agent, and names the largest
-of those folders in its terminal.
+of those folders in its terminal. The computer's page, under **Settings › Computers**, lists the folders with where each
+is and what was found there that's saved nowhere else, for you and nobody else.
 
 Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, uninstall
 githost-runner under **Settings › Apps › Installed apps**, which deletes its folder and takes it out of your PATH.
@@ -676,6 +679,9 @@ owners' computers go on. Restoring their account brings none back: they add them
   place of **Resting**, with what it wrote under it. One that wrote to you without saying so still
   reads **Resting**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
   those waiting for you come first, under **Waiting for you**.
+- **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
+  stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
+  its session.
 - **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
   when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
   you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are

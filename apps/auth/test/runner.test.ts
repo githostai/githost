@@ -40,6 +40,7 @@ function load(
     },
     live,
     placed,
+    shown: "runner " + id,
   };
 }
 

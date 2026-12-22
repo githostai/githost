@@ -4,11 +4,12 @@
 // them only to the owner or an org's owners. Restoring, and deleting for good, are the repository's
 // own (RepoClient.restore and purge, with the viewer's seal), which check again who may.
 //
-// Bounds, in subrequests: deletedOf 1 (the directory); goingWith 2 (the Repo object, the directory); restoreRepository 1 and purgeRepository 1
+// Bounds, in subrequests: deletedOf 1 (the directory); goingWith 2 (the Repo object, the directory); returningWith 3 (the Tenant, the Repo object, the directory); restoreRepository 1 and purgeRepository 1
 // (the Repo object).
 
 import {
   deletedRepos,
+  namedByIds,
   restorableReposByIds,
   type DeletedCursor,
 } from "@githost/directory/read";
@@ -16,6 +17,9 @@ import * as ForksClient from "@githost/repo/forks-client";
 import { HttpError } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as RepoClient from "@githost/repo/repo-client";
+import type * as Repo from "@githost/repo/repo";
+import * as Tenant from "@githost/repo/tenant";
+import { ROLE_NAME } from "../people.ts";
 import type { Services } from "../services/request";
 
 /** Deleted repositories a page lists. */
@@ -135,6 +139,144 @@ export function goingAlso({ count, more }: Going): string {
   return count === 1 && !more
     ? "Its owner is told. Any private forks of it go too."
     : "Their owners are told. Any private forks of those go too.";
+}
+
+/** Who gets access back with a repository, as the question before a restore says it: a line for each kind. */
+export interface Returning {
+  readonly lead: string;
+  readonly names: string;
+}
+
+/** A deleted repository's visibility, from its own object; null where that won't say. */
+async function visibilityOf(
+  s: Services,
+  repoId: number,
+): Promise<Repo.Visibility | null> {
+  try {
+    const { RepoDomain } = await s.env();
+    const { visibility } = await s.withSeal((on) => {
+      s.budget.spend("repo deleted visibility");
+      return ForksClient.going({ RepoDomain, token: on ?? undefined }, repoId);
+    });
+    return visibility;
+  } catch (error) {
+    if (error instanceof HttpError && error.status < 500) return null;
+    throw error;
+  }
+}
+
+/** Names one role's line says before it counts the rest. */
+const NAMED = 5;
+
+/**
+ * Who gets access back when `repoId` is restored: whoever its visibility lets in, then by role, highest first, then
+ * whoever is still invited; empty where nobody but its owners does.
+ * Null where the Tenant won't say, as when it's restored already: the page then says only that access comes back.
+ */
+export async function returningWith(
+  s: Services,
+  owner: { readonly id: number; readonly login: string },
+  repoId: number,
+): Promise<Returning[] | null> {
+  let answer: Tenant.Reach.ReturningAnswer;
+  try {
+    answer = await s.withSeal(async (on) => {
+      s.budget.spend("tenant returning");
+      return Tenant.returning(
+        { TenantDomain: (await s.env()).TenantDomain, token: on ?? undefined },
+        { tenantId: owner.id },
+        repoId,
+      );
+    });
+  } catch (error) {
+    if (error instanceof HttpError && error.status < 500) return null;
+    throw error;
+  }
+  const { accounts, teams, base, all, invited, more } = answer;
+  const visibility = await visibilityOf(s, repoId);
+  if (accounts.length > 0) s.budget.spend("directory names by id");
+  const named = await namedByIds(
+    await s.directory(),
+    accounts.map((a) => a.accountId),
+  );
+  // A retired agent reaches nothing again.
+  const back = accounts.filter(
+    (a) => named.agents.get(a.accountId)?.retiredAt === undefined,
+  );
+  const loginOf = (id: number): string | undefined =>
+    named.agents.get(id)?.login ?? named.accounts.get(id)?.login;
+  const out: Returning[] = [];
+  if (visibility === "public")
+    out.push({ lead: "Everyone", names: "it's public, so anyone can read it" });
+  else if (visibility === "internal")
+    out.push({
+      lead: "Every member",
+      names: `it's internal, so everyone in ${owner.login} can read it`,
+    });
+  else if (visibility !== "private")
+    out.push({
+      lead: "Everyone",
+      names: "if it was public, anyone can read it again",
+    });
+  for (const role of [
+    "admin",
+    "maintain",
+    "write",
+    "triage",
+    "read",
+  ] as const) {
+    const held = back.filter((a) => a.role === role);
+    const known = held.flatMap((a) => loginOf(a.accountId) ?? []);
+    // Whoever the directory doesn't name yet is counted, never passed over.
+    const unnamed = held.length - known.length;
+    const names = [
+      ...known,
+      ...teams.flatMap((t) => (t.role === role ? `the ${t.name} team` : [])),
+    ];
+    if (names.length + unnamed === 0) continue;
+    // One more than fits is named too, rather than counted alone.
+    const shown = names.length === NAMED + 1 ? names : names.slice(0, NAMED);
+    const rest = names.length - shown.length + unnamed;
+    out.push({
+      lead: ROLE_NAME[role],
+      names: new Intl.ListFormat("en-US").format([
+        ...shown,
+        ...(rest === 0
+          ? []
+          : [
+              shown.length > 0
+                ? `${String(rest)} more`
+                : rest === 1
+                  ? "one account"
+                  : `${String(rest)} accounts`,
+            ]),
+      ]),
+    });
+  }
+  if (more)
+    out.push({
+      lead: "More",
+      names: "its People page has everyone once it's restored",
+    });
+  if (base !== null)
+    out.push({
+      lead: ROLE_NAME[base],
+      names: `every member of ${owner.login}`,
+    });
+  if (all > 0)
+    out.push({
+      lead: "Agents",
+      names: `${all === 1 ? "the one" : `the ${more ? "many" : String(all)}`} with a role on all of ${owner.login}'s repositories`,
+    });
+  if (invited > 0)
+    out.push({
+      lead: "Invited",
+      names:
+        invited === 1
+          ? "one person or agent, whose invitation can be accepted again"
+          : `${String(invited)} people or agents, whose invitations can be accepted again`,
+    });
+  return out;
 }
 
 /**
