@@ -7733,7 +7733,7 @@ async function sessionMoved(
       );
     if (after?.state === "ended") {
       TranscriptOps.sessionEnded(context, ref.id, after.endedAt ?? now);
-      askLeft(context, ref, now);
+      if (session.leftAt !== null) askLeft(context, ref, now);
       endSeals(context, now);
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.
