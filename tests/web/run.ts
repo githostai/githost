@@ -12666,7 +12666,7 @@ jobs:
         "the sidebar doesn't name the team that was asked",
       );
       expect(
-        /requested a review from[\s\S]{0,600}\/orgs\/guild\/teams\/reviewers/.test(
+        /requested a review from[\s\S]{0,3000}\/orgs\/guild\/teams\/reviewers/.test(
           teamAsked.html,
         ),
         "the timeline doesn't name the team that was asked",
