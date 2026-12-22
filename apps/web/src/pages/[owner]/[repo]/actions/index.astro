@@ -64,6 +64,10 @@ const none = workflows.length === 0 && runs.length === 0 && wfCursor === undefin
 const canWrite = viewerCan(repo, "contents:write");
 const at = (over: Partial<typeof filter> & { cursor?: string | undefined }) => actionsPath(name, { ...filter, cursor: undefined, ...over });
 const wf = data.workflow;
+/** The workflows listed that nothing starts: said in words over every run, where somebody looks for theirs. */
+const idle = wf === undefined && !filter.workflow ? workflows.filter((w) => !w.can_start) : [];
+/** An event in words, where its name says little. */
+const meant = (e: string): string => (e === "workflow_run" ? " (another workflow finishing)" : "");
 // Run workflow says so before there's a run to list: the page follows until it's there, and while any shown is moving.
 const since = pressedAt(Astro.url);
 const theirs = since === undefined ? undefined : runs.find((r) => r.event === "workflow_dispatch" && cameOf(ms(r.created_at) ?? 0, since));
@@ -139,7 +143,12 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
       {wf && wf.unsupported_events.length > 0 && (
         <Flash variant={wf.can_start ? "default" : "attention"} title={wf.can_start ? "Some of its events start nothing." : "Nothing starts this workflow."}>
           {wf.can_start ? "It runs on the others in its file, but githost doesn't start workflows for " : "Its file asks only for events githost doesn't start workflows for: "}
-          {wf.unsupported_events.slice(0, NAMED).map((e, i) => <>{i > 0 && ", "}<code>{e}</code></>)}{wf.unsupported_events.length > NAMED && ` and ${wf.unsupported_events.length - NAMED} more`}. <a href="/docs/using/ci#triggers">Which events start workflows</a>
+          {wf.unsupported_events.slice(0, NAMED).map((e, i) => <>{i > 0 && ", "}<code>{e}</code>{meant(e)}</>)}{wf.unsupported_events.length > NAMED && ` and ${wf.unsupported_events.length - NAMED} more`}. <a href="/docs/using/ci#triggers">Which events start workflows</a>
+        </Flash>
+      )}
+      {idle.length > 0 && (
+        <Flash>
+          Nothing starts {idle.slice(0, NAMED).map((w, i) => <>{i > 0 && ", "}<a href={at({ workflow: String(w.id) })}>{w.name}</a></>)}{idle.length > NAMED && ` and ${idle.length - NAMED} more`}: {idle.length === 1 ? "its file asks" : "their files ask"} only for events githost doesn't start workflows for. <a href="/docs/using/ci#triggers">Which events start workflows</a>
         </Flash>
       )}
       <div data-live-part="runs"><Pagination label="Run pages" newest={cursor !== undefined ? at({}) : undefined} older={data.next !== null ? at({ cursor: data.next }) : undefined}>

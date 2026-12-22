@@ -3,7 +3,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReadyGroupShape } from "@githost/rest/ready";
-import { readyOf, transcriptsWords } from "../src/lib/home/ready.ts";
+import {
+  READY_SHOWN,
+  readyOf,
+  transcriptsWords,
+} from "../src/lib/home/ready.ts";
 
 const group = (
   kind: ReadyGroupShape["kind"],
@@ -172,4 +176,45 @@ void test("a computer's question names the computer, never leaving a pronoun to 
     transcriptsWords("Something else"),
     "Agents' transcripts stay on this computer until you choose whether they come to githost.",
   );
+});
+
+void test("computers with one name are one line that says how many, where the first stood (githost#793)", () => {
+  const g = group("transcripts", ["c/1", "c/2", "c/3"]);
+  const named = (i: number) =>
+    `Transcripts from ${i === 1 ? "Ada's desktop" : "Ada's laptop"}`;
+  const { lines, more } = readyOf(
+    {
+      groups: [
+        {
+          ...g,
+          asks: g.asks.map((a, i) => ({
+            ...a,
+            subject: { ...a.subject, title: named(i) },
+          })),
+        },
+        // Two reviews of one title are two pull requests, so they stay two.
+        group("review", ["pull/3", "pull/3"]),
+      ],
+      more: false,
+    },
+    "ada",
+  );
+  assert.deepEqual(
+    lines.map((l) => l.title),
+    [named(0), named(1), "About pull/3", "About pull/3"],
+  );
+  assert.match(lines[0]!.words, /^2 computers have this name\./);
+  assert.equal(lines[0]!.href, "/acme/shop/c/1");
+  assert.equal(lines[1]!.words, transcriptsWords(named(1)));
+  assert.equal(more, true);
+});
+
+void test("past what Home shows, the rest are offered", () => {
+  const pages = Array.from({ length: 8 }, (_, i) => `issues/${String(i)}`);
+  const read = readyOf(
+    { groups: [group("mention", pages)], more: false },
+    "ada",
+  );
+  assert.equal(read.lines.length, READY_SHOWN);
+  assert.equal(read.more, true);
 });

@@ -1180,6 +1180,51 @@ describe("an agent's saved keys at its start (githost#757)", () => {
     }
   });
 
+  it("reach an agent at work by the rules of its next start: one key, where it's working", async () => {
+    const ask = async (g: Given, body: Record<string, unknown>) => {
+      const w = started(g);
+      const r = await call(w, "POST", PATH + "/key", {
+        ...(g.there === undefined ? { auth: CLAIM, headers: HEADERS } : OWN),
+        body: {
+          repoId: PIN,
+          instead: null,
+          ...body,
+          ...(g.there === undefined ? {} : { session: SESSION }),
+        },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.headers.get("cache-control")).toBe("no-store");
+      const asked = w.sent.filter((s) => s.to === "keys");
+      return { body: r.body, asked: asked.map((s) => [s.name, s.path]) };
+    };
+    const held = { a1: ["A", "B"], r501: ["C"], a9: ["D"] };
+    const own = await ask({ held }, { key: "a1.2" });
+    expect(own.body).toMatchObject({
+      key: { key: "a1.2", name: "B", scope: "a1" },
+      kept: false,
+    });
+    expect(own.asked).toEqual([["a1", "/held?repoId=501&homeId=9"]]);
+    // Not the agent's, or no longer: nothing of it is said.
+    expect((await ask({ held }, { key: "a1.3" })).body).toEqual({
+      key: null,
+      kept: false,
+    });
+    // The one it has under that name keeps it while it's the agent's still.
+    expect(
+      (await ask({ held }, { key: "a1.2", instead: "r501.1" })).body,
+    ).toMatchObject({ kept: true });
+    expect(
+      (await ask({ held }, { key: "a1.2", instead: "a1.9" })).body,
+    ).toMatchObject({ key: { key: "a1.2" }, kept: false });
+    // In a person's codespace, only theirs and its repository's owner's, and others' objects aren't asked.
+    expect((await ask({ held, there: 1 }, { key: "a1.2" })).body).toMatchObject(
+      { key: { key: "a1.2" } },
+    );
+    const others = await ask({ held, there: 1 }, { key: "a9.1" });
+    expect(others.body).toEqual({ key: null, kept: false });
+    expect(others.asked).toEqual([]);
+  });
+
   it("are a codespace's question only: an agent's own container asks on its own claim", async () => {
     const w = started({ there: 1 });
     const r = await call(w, "POST", "/api/runner/session-keys/use", {

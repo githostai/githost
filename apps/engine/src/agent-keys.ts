@@ -7,9 +7,10 @@
 //   POST /api/runner/keys/use    {uses: [{key, host, method, path, headers}], repoId}: {answers: [verdict]}
 //   POST /api/runner/session-keys/use   the same for one use by an agent's session in a person's own codespace
 //
-// Quiet by construction: without KEYS_PRIVATE_KEYS, or with no key held, a container starts exactly as it
-// did before keys, with no intercept, no certificate to trust and no variable added. A list that can't be
-// had is asked for again before it starts, and a key there's no room for is named to the agent.
+// Quiet by construction: without KEYS_PRIVATE_KEYS a container starts with no intercept, no certificate to trust and
+// no variable added, and so does a CI job's with no key. An agent's own always starts with them, since a key may be
+// given to it while it runs. A list that can't be had is asked for again before it starts, and a key there's no room
+// for is named to the agent.
 //
 // Subrequests: one for each key a request uses (key-egress.ts), at most MAX_KEYS.
 import { CLAIMS_MS } from "@githost/lib/claims";
@@ -524,6 +525,7 @@ export {
   TRUST_ENV,
   askUse,
   callerOf,
+  heldOf,
   isKeyName,
   keysFor,
   listedKeys,

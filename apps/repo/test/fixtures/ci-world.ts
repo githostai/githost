@@ -576,6 +576,7 @@ async function forkPull(
           author,
           isPull: true,
           authorRelation: "none",
+          act: null,
           milestone: null,
           createdAt: 1,
         });
