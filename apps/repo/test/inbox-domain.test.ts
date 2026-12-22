@@ -9034,7 +9034,9 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
           await threadsOf("i" + String(A.person), "person")
         ).threads.find((t) => t.subject.type === "Message");
         expect(m?.text).toMatch(
-          /^\*Sent while githost refuses this agent's other acts: /,
+          s.state === "narrowed"
+            ? /^\*Sent on a fine-grained token, which can message only whoever answers for this agent\.\*/
+            : /^\*Sent while githost refuses this agent's other acts: /,
         );
         expect(m?.text).toContain(s.why);
         expect(m?.text).toContain("I'm stuck: can you lift it?");

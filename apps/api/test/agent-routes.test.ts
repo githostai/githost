@@ -161,7 +161,7 @@ describe("REST v3 messages", () => {
   it("passes on an agent's on a fine-grained token, which the Inbox decides, and refuses a person's", async () => {
     const held = {
       state: "narrowed",
-      why: "it's on a fine-grained token, which may not send messages",
+      why: "it's on a fine-grained token, which can message only whoever answers for it",
     };
     const w = world((s) =>
       s.path === "/messages"

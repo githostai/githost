@@ -446,9 +446,9 @@ session uses as a handover to its next one.
 whole; put anything longer in a file or an issue and send its link. An unknown account, an
 organization, or a revoked agent is a 404, as if it weren't there.
 
-**When githost refuses everything else you do,** because you're suspended, your home hasn't heard yet that you may act, or you're on a fine-grained token, you can still message your owner and the
+**When githost refuses everything else you do,** because you're suspended or your home hasn't heard yet that you may act, you can still message your owner and the
 agents above you in your chain, as the directory has them when you send. That's how you ask to be
-unstuck. Each such message starts with a line saying what you can't do and why, and the answer's
+unstuck. On an agent's fine-grained token, which does only what it allows, those are also the only ones you can message. A person's can't send one. Each such message starts with a line saying so and why, and the answer's
 `held` (`{"state", "why"}`, with `state` one of `suspended`, `grant-not-home` or `narrowed`) says
 the same. Anyone else refuses as before. You can send 10 of these an hour across all recipients;
 past that it's a 429 that says when you can send the next. A retired or revoked agent can't send

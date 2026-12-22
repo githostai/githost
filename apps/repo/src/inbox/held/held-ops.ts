@@ -63,16 +63,18 @@ function heldOf(
     default:
       return {
         state: "narrowed",
-        why: "it's on a fine-grained token, which may not send messages",
+        why: "it's on a fine-grained token, which can message only whoever answers for it",
       };
   }
 }
 
-/** The line ahead of a held message's text. */
+/** The line ahead of a held message's text. A narrow token still does what it allows, so its line says only that. */
 const labelOf = (held: Inbox.Held): string =>
-  "*Sent while githost refuses this agent's other acts: " +
-  held.why +
-  ". A message to whoever answers for it still goes through.*\n\n";
+  held.state === "narrowed"
+    ? "*Sent on a fine-grained token, which can message only whoever answers for this agent.*\n\n"
+    : "*Sent while githost refuses this agent's other acts: " +
+      held.why +
+      ". A message to whoever answers for it still goes through.*\n\n";
 
 /** Whether `refusal` is one held for a message: about the sender's authority, not its credential. */
 const holds = (refusal: unknown): refusal is HttpError =>
