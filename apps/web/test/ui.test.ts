@@ -8368,6 +8368,17 @@ void describe("server rendering", () => {
   void test("a secret's form names only repositories its person reads, and saves for no other", async () => {
     const cookie = `githost_session=${SESSION}`;
     const at = "/settings/codespaces/secrets";
+    // One for no repository says nobody gets it: on its row, and as it's saved.
+    const saved = await (
+      await fetch(`${base}/settings/codespaces?did=added&secret=NPM_TOKEN`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(
+      saved,
+      /No repository is chosen, so nobody gets it yet\. <a href="\/settings\/codespaces\/secrets\/NPM_TOKEN\/edit"[^>]*>Choose repositories<\/a>/,
+    );
+    assert.equal(saved.split("No repository is chosen").length - 1, 2);
     const form = await (
       await fetch(`${base}${at}/DEPLOY_TOKEN/edit`, { headers: { cookie } })
     ).text();

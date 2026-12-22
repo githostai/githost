@@ -528,7 +528,9 @@ async function reply(
     put.heldBack !== undefined && put.heldBack !== null
       ? ` It's held back: the value goes only to ${put.heldBack.hosts.join(", ")}, never into the machine.`
       : "";
-  const body = `\`${name}\` is set, as ${whereSet(p)}, by @${astro.locals.me?.name ?? "someone"}.${held} ${p.kind === "actions" ? "Workflows get it from their next run" : "Agents get it from their next start"}.`;
+  const nowhere =
+    put.visibility === "selected" && put.selectedRepositoryIds?.length === 0;
+  const body = `\`${name}\` is set, as ${whereSet(p)}, by @${astro.locals.me?.name ?? "someone"}.${held} ${nowhere ? "No repository is chosen for it yet, so nobody gets it" : p.kind === "actions" ? "Workflows get it from their next run" : "Agents get it from their next start"}.`;
   try {
     const s: Services = astro.locals.services;
     s.budget.spend("directory repo by name");

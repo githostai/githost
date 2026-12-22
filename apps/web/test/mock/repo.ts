@@ -6410,8 +6410,13 @@ export class InboxDomain {
 /** A Project (repo's ProjectDomain, 842e0f706): none here, so every read answers 404. */
 /** The secrets every level has: DEPLOY_TOKEN, held back to one host, and NPM_TOKEN in the environment. */
 const secretsKept = [
-  { name: "DEPLOY_TOKEN", place: { hosts: ["api.cloudflare.com"] } },
-  { name: "NPM_TOKEN", place: null },
+  {
+    name: "DEPLOY_TOKEN",
+    place: { hosts: ["api.cloudflare.com"] },
+    forNoRepo: false,
+  },
+  // For the repositories chosen, and none is.
+  { name: "NPM_TOKEN", place: null, forNoRepo: true },
 ].map((x, i) => ({
   createdAt: now - 9 * H,
   updatedAt: now - (i + 1) * H,
@@ -6419,6 +6424,7 @@ const secretsKept = [
   version: 1,
   visibility: "selected",
   agents: i === 0 ? "selected" : "all",
+  selectedAgents: 0,
   ...x,
 }));
 /** A level's secrets, at `path` past its own prefix: `/public-key`, `/secrets[/NAME[/repositories|/agents]]`. */

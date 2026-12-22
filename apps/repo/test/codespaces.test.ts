@@ -968,6 +968,28 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     ]);
   });
 
+  it("says in its list which secrets are for no repository, so nobody gets them", async () => {
+    const p = await person();
+    await p.put("NOWHERE", { value: { value: VALUE }, visibility: "selected" });
+    await p.put("SOMEWHERE", {
+      value: { value: VALUE },
+      visibility: "selected",
+      selected: [501],
+    });
+    await p.put("ANYWHERE", { value: { value: VALUE }, visibility: "all" });
+    const listed = await call<Codespaces.Secrets>(
+      p.name,
+      p.token,
+      "GET",
+      "/secrets",
+    );
+    expect(listed.body.secrets.map((x) => [x.name, x.forNoRepo])).toEqual([
+      ["ANYWHERE", false],
+      ["NOWHERE", true],
+      ["SOMEWHERE", false],
+    ]);
+  });
+
   it("lets an agent give what it makes only what it uses, and takes that back with its own", async () => {
     const p = await person();
     const [A, B, C, D] = [AGENT, OTHER, OTHER + 1, OTHER + 2] as const;
