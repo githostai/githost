@@ -13,6 +13,7 @@
 import type { AstroGlobal } from "astro";
 import { accountByLogin } from "@githost/directory/read";
 import {
+  listSearchOf,
   listedProjects,
   ownerTemplates,
   RECENTLY_UPDATED,
@@ -79,34 +80,24 @@ export interface ListSearch {
   readonly words: string;
 }
 
-const QUALIFIER =
-  /(^|\s)(is:(?:open|closed|public|private|template)|sort:[a-z]+-(?:asc|desc))(?=\s|$)/gi;
+const SORTED = /(^|\s)sort:([a-z]+-(?:asc|desc))(?=\s|$)/gi;
 
 /** The search a list's `query` carries. A later qualifier of a kind wins over an earlier one. */
 export function listSearch(raw: string | null): ListSearch {
   const text = (raw ?? "is:open").trim().slice(0, QUERY_MAX);
-  let closed = false;
-  let visibility: ListSearch["visibility"];
-  let template = false;
   let sort = "updated-desc";
-  for (const m of text.matchAll(QUALIFIER)) {
-    const q = (m[2] ?? "").toLowerCase();
-    if (q === "is:open" || q === "is:closed") closed = q === "is:closed";
-    else if (q === "is:public" || q === "is:private")
-      visibility = q === "is:public" ? "public" : "private";
-    else if (q === "is:template") template = true;
-    else {
-      const v = q.slice("sort:".length);
-      if (SORTS.some((s) => s.value === v)) sort = v;
-    }
+  for (const m of text.matchAll(SORTED)) {
+    const v = (m[2] ?? "").toLowerCase();
+    if (SORTS.some((s) => s.value === v)) sort = v;
   }
+  const is = listSearchOf(text.replace(SORTED, " "));
   return {
     text,
-    closed,
-    visibility,
-    template,
+    closed: is.closed === true,
+    visibility: is.visibility,
+    template: is.template === true,
     sort,
-    words: text.replace(QUALIFIER, " ").replace(/\s+/g, " ").trim(),
+    words: is.query,
   };
 }
 

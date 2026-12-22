@@ -310,7 +310,7 @@ export const QUEUES: Readonly<
   // A dead-letter queue: Cloudflare sends to it, no Worker does.
   "githost-dead": { consumer: "repo", producers: [] },
   // What repo tells Account (repo never calls auth).
-  "githost-wake": { consumer: "auth", producers: ["repo"] },
+  "githost-wake": { consumer: "auth", producers: ["auth", "repo"] },
   "githost-session-moved": { consumer: "auth", producers: ["repo"] },
   "githost-member-left": { consumer: "auth", producers: ["repo"] },
   "githost-usage-notice": { consumer: "auth", producers: ["repo"] },

@@ -87,12 +87,16 @@ function partOf(b: unknown): object | undefined {
   return undefined;
 }
 
-/** The plugin's own line, where part of a conversation stayed on the computer or was sent later. */
+/**
+ * The plugin's own line, where part of a conversation stayed on the computer or was sent later; or
+ * githost-runner's (`back`), where the machine came back on an older save.
+ */
 function noteOf(line: Readonly<Record<string, unknown>>): object | undefined {
-  const { type, late, kept, note } = line;
+  const { type, late, kept, note, back } = line;
   if (typeof late === "string")
     return typeof kept === "number" ? { type, late, kept } : { type, late };
   if (typeof kept === "string") return { type, kept };
+  if (typeof back === "string") return { type, back };
   return typeof note === "string" ? { type, note } : undefined;
 }
 
