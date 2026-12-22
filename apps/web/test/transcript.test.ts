@@ -505,7 +505,7 @@ void test("why a conversation stays on its computer is said where it stops, and 
       "text" in r ? r.text : r.kind,
     );
   const [waits, then] = texts([kept("rules-unknown"), said]);
-  assert.match(waits ?? "", /^Claude Code hadn't said .* The conversation/s);
+  assert.match(waits ?? "", /^What was said here was kept on the computer/);
   assert.equal(then, "Reading it.");
   const [first, held] = texts([said, kept("data-rule")]);
   assert.equal(first, "Reading it.");

@@ -144,18 +144,21 @@ function keptText(first: boolean, sent: boolean): string {
     : "What was said here, while it wasn't shared, " + where;
 }
 
-/** What the page says where what follows in a conversation stays on the computer, for a data rule's sake. */
+/** What the page says where some of a conversation stayed on the computer for a data rule's sake. */
 function heldText(whole: boolean, applies: boolean): string {
+  // What still shows, so an empty page doesn't read as an agent that did nothing.
+  const still = " The agent's comments, commits and spend still show.";
   if (applies)
     return (
       (whole ? "This conversation" : "The rest of this conversation") +
-      " was kept on the computer, because the Claude account it ran on has a data rule, such as zero data retention."
+      " was kept on the computer, because the Claude account it ran on has a data rule, such as zero data retention." +
+      still
     );
-  // It may be said later, and then what was said follows this.
+  // Said later, it's for what comes from then on.
   return (
-    "Claude Code hadn't said here whether its Claude account has a data rule, such as zero data retention. " +
-    (whole ? "The conversation" : "The rest of the conversation") +
-    " stays on the computer until it does. If it never does, sign in to Claude Code there with your Claude account."
+    "What was said here was kept on the computer, because Claude Code there didn't say whether its Claude sign-in has a data rule, such as zero data retention. " +
+    "It usually says when it's signed in with a Claude account. With an API key or a gateway, it may never say." +
+    still
   );
 }
 

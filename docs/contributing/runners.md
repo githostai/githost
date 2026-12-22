@@ -153,13 +153,20 @@ sends the same from a person's own Claude Code window, and `said-cases.json` hol
 one, and change the other with it. `transcript_offset` counts what was sent, and `transcript_base` is where in the file
 that ends.
 
-On a person's computer, and in their codespace, nothing of it goes while a data rule applies to their Claude account, such
-as zero data retention (`Runner::rules`). Only a mod inside Claude Code can ask, so githost's plugin does, and says what it
-hears in the file `GITHOST_DATA_RULES` names. githostd sends nothing until that says clear. Once a rule has applied, no more
-of that session goes, and githost's copy gets a line saying so, `{"type":"githost","kept":"data-rule"}`, which its page
-shows. Claude Code may not say, as when it can't tie the sign-in to an organization. After a minute of that, or as the
-session ends, the line is `rules-unknown`, and what was said follows it if Claude Code says clear later. In githost's own
-containers the transcript is kept nowhere else, so it isn't asked.
+On a person's computer, and in their codespace, only what no data rule covers goes, such as zero data retention on their
+Claude account. Only a mod inside Claude Code can ask, so githost's plugin does, every second (`RulesSaid`). It keeps, in
+the file `GITHOST_DATA_RULES` names, the spans of the conversation Claude Code said none applied to: how long the file was
+just before each answer. githostd sends what's inside them and nothing else (`said.rs`, `Rules`).
+
+- Claude Code doesn't always say, as when it can't tie the sign-in to an organization. What was said meanwhile stays on the
+  computer, and stays there when it says later that none applies, since the sign-in may be another by then. Only the first
+  answer within a minute of a launch covers what that launch said before it.
+- Once a rule has applied, no more of that session goes.
+- Where something stayed, githost's copy has a line instead, `{"type":"githost","kept":"data-rule"}` or `"rules-unknown"`,
+  and the page says why. It's sent once what was said has waited about a minute, or as the session ends.
+- The spans outlive a launch, and the file goes with the session's folder. Lost, what they covered and wasn't sent stays.
+
+In githost's own containers the transcript is kept nowhere else, so nothing is asked.
 
 What an agent hasn't pushed goes up too (`unpushed.rs`): the names of the files and how many lines, when they aren't what
 githost has. githostd looks as a turn ends, every ten minutes in a long one, as a session falls asleep and as it's ended.

@@ -3487,38 +3487,195 @@ export const newestIn = <T>(
   };
 };
 
+/** What a runner reads of a session's data rules, in the file it named (crates/githostd/src/said.rs `Rules`). */
+export interface RulesNote {
+  readonly now: Rules;
+  /** The conversation file `spans` is of, without `.jsonl`. */
+  readonly file: string;
+  /** Where the file ended when this was first kept of it. */
+  readonly begins: number;
+  /** Where Claude Code said none applied, each from a place in the file to another, in order. */
+  readonly spans: readonly (readonly [number, number])[];
+}
+
+/** `text` as a RulesNote, where it is one. */
+export function rulesNote(text: string): RulesNote | undefined {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const at = (n: unknown): n is number => typeof n === "number" && n >= 0;
+  if (
+    !isObj(v) ||
+    (v.now !== "clear" && v.now !== "held" && v.now !== "unknown") ||
+    typeof v.file !== "string" ||
+    !at(v.begins) ||
+    !Array.isArray(v.spans)
+  )
+    return undefined;
+  const spans: (readonly [number, number])[] = [];
+  for (const s of v.spans as unknown[]) {
+    if (!Array.isArray(s) || !at(s[0]) || !at(s[1])) return undefined;
+    spans.push([s[0], s[1]]);
+  }
+  return { now: v.now, file: v.file, begins: v.begins, spans };
+}
+
+/** What RulesSaid needs of the session. */
+export interface RulesDock {
+  /** The conversation's file, without `.jsonl`, how long it is, and when its first dated line was written. */
+  file(): Promise<{ name: string; size: number; first: () => Promise<number> }>;
+  rules(): Promise<Rules>;
+  now(): number;
+}
+
 /**
- * Tells a runner whether a data rule keeps this session's text on the person's machine, in the file it
- * named (`GITHOST_DATA_RULES`): the runner sends the transcript, and only Claude Code's own mods can ask.
- * Once held, it says so for good. Asked at every look until it's known, then at every `LOOKS`th.
+ * Tells a runner which of a session's conversation no data rule keeps on the person's machine: the runner
+ * sends it, and only Claude Code's own mods can ask. A span is what the file held just before Claude Code
+ * said none applies, so what's written after a rule comes into force is in none. What was said while Claude
+ * Code didn't say stays out, whatever it says later, as the sign-in may be another by then: only a first
+ * answer, within FIRST_ANSWER_MS, is for all this launch said. Once held, a session stays held.
  */
 export class RulesSaid {
-  private said: Rules | undefined;
-  private looks = 0;
-  private readonly read: () => Promise<Rules>;
-  private readonly say: (note: { rules: Rules }) => Promise<void>;
+  private note: RulesNote | undefined;
+  /** Where in the file the next answer of clear covers it from. Undefined: only from where the file ends by then. */
+  private from: number | undefined;
+  /** When `from` was last so: this launch's start, then each answer of clear. Undefined before the first look. */
+  private since: number | undefined;
+  private answered = false;
+  private running: Promise<void> | undefined;
+  private readonly dock: RulesDock;
+  private readonly say: (note: RulesNote) => Promise<void>;
 
+  /** `before`: what an earlier launch of this session left. */
   constructor(
-    read: () => Promise<Rules>,
-    say: (note: { rules: Rules }) => Promise<void>,
+    dock: RulesDock,
+    before: RulesNote | undefined,
+    say: (note: RulesNote) => Promise<void>,
   ) {
-    this.read = read;
+    this.dock = dock;
+    this.note = before;
     this.say = say;
   }
 
-  async look(): Promise<void> {
-    if (this.said === "held") return;
-    if (this.said === "clear" && ++this.looks % LOOKS !== 0) return;
-    const rules = await this.read().catch((): Rules => "unknown");
-    // What was clear stays so until a rule is there: a reading that failed isn't one.
-    if (rules === "unknown" && this.said !== undefined) return;
-    if (rules === this.said) return;
-    this.said = rules;
-    await this.say({ rules });
+  /** Every second: one at a time. */
+  look(): Promise<void> {
+    this.running ??= this.read()
+      .catch(() => undefined)
+      .finally(() => {
+        this.running = undefined;
+      });
+    return this.running;
+  }
+
+  /** A look that begins now, as the session ends. */
+  async lastLook(): Promise<void> {
+    await this.running;
+    await this.look();
+  }
+
+  private async read(): Promise<void> {
+    const at = this.dock.now();
+    // The size first: a rule in force by the answer covers what's written after it.
+    const { name, size, first } = await this.dock.file();
+    const answer = await this.dock.rules().catch(() => undefined);
+    const same = this.note?.file === name ? this.note : undefined;
+    let begins = Math.min(same?.begins ?? size, size);
+    // Shorter than a span where the machine went back to an older save: what's written there again is new.
+    const spans = (same?.spans ?? [])
+      .map(([a, b]): [number, number] => [a, Math.min(b, size)])
+      .filter(([a, b]) => a < b);
+    if (this.since === undefined) {
+      this.from = size;
+      this.since = at;
+    } else if (same === undefined) {
+      // Another conversation in this process. Begun since, all of it is this one's.
+      const fresh = this.from !== undefined && (await first()) >= this.since;
+      this.from = fresh ? 0 : undefined;
+      if (fresh) begins = 0;
+    }
+    if (answer === "clear") {
+      const from = Math.min(this.from ?? size, size);
+      const last = spans.at(-1);
+      if (last !== undefined && last[1] >= from) last[1] = size;
+      else if (from < size) spans.push([from, size]);
+      this.from = size;
+      this.since = at;
+      this.answered = true;
+    } else if (
+      this.answered
+        ? answer !== undefined
+        : answer === "held" || at - this.since > FIRST_ANSWER_MS
+    )
+      this.from = undefined;
+    const now =
+      this.note?.now === "held"
+        ? "held"
+        : (answer ?? this.note?.now ?? "unknown");
+    const note: RulesNote = {
+      now,
+      file: name,
+      begins,
+      // Held for good: no span grows.
+      spans: now === "held" ? (same?.spans ?? []) : spans,
+    };
+    if (JSON.stringify(note) === JSON.stringify(this.note)) return;
+    this.note = note;
+    await this.say(note);
   }
 }
-/** Looks, a second apart, from one asking to the next once a session is known to be clear. */
-const LOOKS = 10;
+/** What `$.fs.read` answers for bytes. */
+const bytesOf = (read: string | { base64: string }): Uint8Array =>
+  Uint8Array.from(atob(typeof read === "string" ? read : read.base64), (c) =>
+    c.charCodeAt(0),
+  );
+
+/** How much of a file is read for its first dated line, which is among the first few. */
+const HEAD_BYTES = 256 * 1024;
+
+const rulesDock = ($: Host): RulesDock => ({
+  file: async () => {
+    const path = (await $.session.info()).transcriptPath ?? "";
+    // Not written yet, it's empty.
+    const size =
+      path === ""
+        ? 0
+        : await $.fs.stat(path).then(
+            (s) => s.size,
+            () => 0,
+          );
+    return {
+      name: (path.split(/[\\/]/).at(-1) ?? "").replace(/\.jsonl$/, ""),
+      size,
+      first: async () => {
+        if (size === 0) return Infinity;
+        const head = new TextDecoder().decode(
+          bytesOf(
+            await $.fs.read(path, {
+              as: "bytes",
+              offset: 0,
+              length: Math.min(size, HEAD_BYTES),
+            }),
+          ),
+        );
+        for (const l of head.split("\n")) {
+          const line = parsedLine(l);
+          if (isObj(line) && typeof line.timestamp === "string")
+            return Date.parse(line.timestamp);
+        }
+        // No date to go by: it may be from any time.
+        return -Infinity;
+      },
+    };
+  },
+  rules: () => dock($).rules(),
+  now: () => Date.now(),
+});
+
+/** How long after a launch Claude Code's first answer is still for all that was said since. */
+const FIRST_ANSWER_MS = 60_000;
 
 /** How the meter's journal is written: to the file the runner names (`GITHOST_UNCOUNTED`). */
 export const journaler = (
@@ -5806,11 +5963,8 @@ export function dock($: Host): Dock {
         }),
       ),
     size: async (path) => (await $.fs.stat(path)).size,
-    read: async (path, offset, length) => {
-      const r = await $.fs.read(path, { as: "bytes", offset, length });
-      const b64 = typeof r === "string" ? r : r.base64;
-      return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    },
+    read: async (path, offset, length) =>
+      bytesOf(await $.fs.read(path, { as: "bytes", offset, length })),
     redact: (t) => $.session.redact(t),
     home: async () =>
       (await $.env.get("HOME")) ?? (await $.env.get("USERPROFILE")) ?? "",
@@ -6410,6 +6564,8 @@ declare const h: (type: unknown, props: Obj, ...children: string[]) => unknown;
 export function register(on: On): void {
   /** What the agent is doing now, where a runner named a file for it. */
   let now: Now | undefined;
+  /** What tells a runner on a person's machine which of the conversation it may send. */
+  let rulesSaid: RulesSaid | undefined;
   /** What waits for the person, said above their prompt. */
   let waitingLine: string | undefined;
   on("session.start", async ($, e, next) => {
@@ -6438,13 +6594,15 @@ export function register(on: On): void {
         );
       // Where a runner on a person's machine reads whether it may send what's said.
       const rules = (await $.env.get("GITHOST_DATA_RULES")) ?? "";
-      const rulesSaid =
-        rules === ""
-          ? undefined
-          : new RulesSaid(
-              () => dock($).rules(),
-              newestIn<{ rules: Rules }>($, rules).say,
-            );
+      if (rules !== "")
+        rulesSaid = new RulesSaid(
+          rulesDock($),
+          await $.fs
+            .read(rules, { as: "bytes" })
+            .then((read) => rulesNote(new TextDecoder().decode(bytesOf(read))))
+            .catch(() => undefined),
+          newestIn<RulesNote>($, rules).say,
+        );
       await rulesSaid?.look();
       // Whose this session's use is, and on which githost, for what it keeps on disk: its run's, once
       // begun here; a runner's session begins none, and its runner names both.
@@ -6746,7 +6904,7 @@ export function register(on: On): void {
             await s.shipper.ship(s.id);
           })().catch(() => undefined);
     await Promise.race([
-      Promise.all([purse?.meter.over(), closed]),
+      Promise.all([purse?.meter.over(), closed, rulesSaid?.lastLook()]),
       $.clock.sleep(END_MS),
     ]);
     return next(e);
