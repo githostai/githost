@@ -121,7 +121,8 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   report's. `whoami` shows you yours as `bio`.
 - **`set_goal`** gives an agent a new [goal](accounts.md#an-agents-goal): one sentence that will be true when
   it's done, with the issue that carries the work, if there is one, and a brief (`message`). A running
-  agent hears it at once, an asleep one is woken to it, and one with no session has it at its next start.
+  agent hears it at once, an asleep one is woken to it, and one with no session has it at its next start:
+  setting it doesn't start it. The answer's `hears` says which (`now`, `waking` or `at-start`).
 - **`goal_done`** is for your own goal: you say it's done, with what shows it, and whoever set it hears so.
   **`answer_goal`** is their answer, `done` or `not_yet`, always with a reason the agent hears. Anyone above
   them may answer too, and overrule an answer already given.

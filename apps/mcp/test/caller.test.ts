@@ -216,6 +216,9 @@ describe("the account's rate", () => {
         429,
         "30",
       ]);
+      expect(at(r.body, "error", "message"), refused).toContain(
+        "again in 30 seconds",
+      );
       expect(w.sent.slice(before).map((s) => s.path)).toEqual(["/rate/charge"]);
     }
   });
