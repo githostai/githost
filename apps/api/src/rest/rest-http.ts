@@ -325,7 +325,12 @@ function tellingLeftOut(
   return res;
 }
 
+/** The id of the send a request is (githost#787): one sent again with it makes nothing twice. */
+const sentIdOf = (request: Request): string | undefined =>
+  request.headers.get("idempotency-key") ?? undefined;
+
 export {
+  sentIdOf,
   CACHE_HEADERS,
   tellingLeftOut,
   bodyMediaOf,

@@ -25,6 +25,8 @@ export interface TranscriptRows {
   /** The number of the first line of the next chunk. */
   readonly line: number;
   readonly next: number | null;
+  /** The `before` for the page that ends where this one starts; null: nothing earlier is kept. */
+  readonly before: number | null;
   readonly final: boolean;
   readonly end: number;
 }
@@ -83,6 +85,7 @@ export function rowsOf(
     // A chunk ends at a line's end (transcriptPage), so nothing waits for the next.
     line: parsed.next,
     next: chunk.next,
+    before: chunk.before,
     final: chunk.final,
     end: chunk.end,
   };

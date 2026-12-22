@@ -929,14 +929,15 @@ class InboxDomain extends DurableObject<Env> {
             );
             return json({ delivery: null, moved: true, ...withheldBy(scope) });
           }
-          if (!this.liveWindow(context, liveParam(url)))
+          const live = liveParam(url);
+          if (!this.liveWindow(context, live))
             return json({ delivery: null, moved: true, ...withheldBy(scope) });
           // A take is a listen, ended at once: what it leaves unacked is judged after the gap, as a
           // channel's close is (nothing waiting, nothing written). One beside a turn starting isn't:
           // the plugin's own take listens.
           if (!turn)
             context.storage.transactionSync(() => {
-              WakeOps.listen(context, now);
+              WakeOps.listen(context, now, live !== undefined);
               if (this.ctx.getWebSockets().length === 0)
                 WakeOps.stopListening(context, now);
             });
@@ -1063,7 +1064,7 @@ class InboxDomain extends DurableObject<Env> {
       case "mutes":
         return this.mutes(context, key, url, params, request, scope);
       case "push":
-        return this.push(context, key, params, request, scope);
+        return this.push(context, key, params, request);
       default:
         return notFound();
     }
@@ -1312,6 +1313,18 @@ class InboxDomain extends DurableObject<Env> {
         });
         return noContent();
       }
+      case "POST /threads/:threadId/unread": {
+        const thread =
+          ThreadsSql.get(sql, numParam(params, "threadId"), access.scope) ??
+          notFound();
+        const { key } =
+          ThreadsSql.selectById(sql, thread.threadId) ?? notFound();
+        if (!thread.unread)
+          context.storage.transactionSync(() =>
+            SlotsOps.unread(context, key, now),
+          );
+        return noContent();
+      }
       case "POST /threads/:threadId/done": {
         const threadId = numParam(params, "threadId");
         context.storage.transactionSync(() => {
@@ -1329,15 +1342,31 @@ class InboxDomain extends DurableObject<Env> {
           now,
         );
         return noContent();
-      case "POST /subjects/read":
-        ThreadsOps.readKeys(
-          context,
-          ThreadsOps.subjectKeysOf(await readObject(request)).filter((k) =>
-            keyInScope(access.scope, k),
-          ),
-          now,
+      case "POST /subjects/read": {
+        const { keys, asOf, viewingUntil } = ThreadsOps.subjectsReadOf(
+          await readObject(request),
         );
-        return noContent();
+        const held = keys.filter((k) => keyInScope(access.scope, k));
+        context.storage.transactionSync(() => {
+          ThreadsOps.readKeys(context, held, now, asOf);
+          if (viewingUntil !== undefined)
+            PushOps.viewing(context, held, viewingUntil, now);
+        });
+        const [key] = held;
+        const line =
+          key === undefined || keys.length > 1
+            ? undefined
+            : ThreadsSql.selectByKey(sql, key);
+        const answer: Inbox.SubjectsReadAnswer = {
+          unread: ThreadsSql.countUnread(sql, access.scope),
+          thread:
+            line === undefined || line.unread !== 0 || line.done !== 0
+              ? null
+              : line.threadId,
+          ...withheldBy(access.scope),
+        };
+        return json(answer);
+      }
       case "POST /messages": {
         if (principal === undefined) return notFound();
         const body = ThreadsOps.messageOf(await readObject(request));
@@ -1413,7 +1442,9 @@ class InboxDomain extends DurableObject<Env> {
       handed: Handed.toAttach(context),
       ...(live === undefined ? {} : { live }),
     });
-    context.storage.transactionSync(() => WakeOps.listen(context, now));
+    context.storage.transactionSync(() =>
+      WakeOps.listen(context, now, live !== undefined),
+    );
     const hello: Inbox.ChannelFrame = {
       kind: "hello",
       pending: SlotsOps.pending(context, now, scope),
@@ -1637,7 +1668,6 @@ class InboxDomain extends DurableObject<Env> {
     key: string,
     params: Readonly<Record<string, string>>,
     request: Request,
-    scope: Inbox.Scope | null,
   ): Promise<Response> {
     const now = context.ports.now();
     switch (key) {
@@ -1673,22 +1703,6 @@ class InboxDomain extends DurableObject<Env> {
             now,
           ),
         );
-      case "POST /viewing": {
-        const body = PushOps.viewingOf(await readObject(request));
-        context.storage.transactionSync(() => {
-          PushOps.viewing(context, body, now);
-          // Looking at it is reading it.
-          if (
-            body.threadId !== null &&
-            body.until > now &&
-            ThreadsSql.get(context.sql, body.threadId, scope) !== undefined
-          ) {
-            const read = ThreadsSql.read(context.sql, body.threadId, now);
-            if (read !== undefined) SlotsOps.readSubjects(context, [read], now);
-          }
-        });
-        return noContent();
-      }
       case "GET /stats": {
         const raw = new URL(request.url).searchParams.get("hours");
         const hours = raw === null ? PushSql.STATS_HOURS : Number(raw);

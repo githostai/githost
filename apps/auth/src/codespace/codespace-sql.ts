@@ -393,6 +393,17 @@ function setSetup(sql: SqlStorage, id: string, setup: MachineSetup): void {
   );
 }
 
+/** The same as they pressed it, before its queue has it: the number is its queue's to give. */
+function pressStandingBy(sql: SqlStorage, id: string, on: boolean): void {
+  const standing = on ? 1 : 0;
+  sql.exec(
+    "UPDATE Codespace SET standingBy = ? WHERE id = ? AND standingBy <> ?",
+    standing,
+    id,
+    standing,
+  );
+}
+
 /**
  * Its person chose whether their agents may work there, as its queue took it: `choice` is that choice's
  * number, and one no newer than the one kept changes nothing.
@@ -1065,6 +1076,7 @@ export {
   insert,
   insertToken,
   isWanted,
+  pressStandingBy,
   list,
   listExpired,
   migrations,

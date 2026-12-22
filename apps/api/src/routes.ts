@@ -2187,7 +2187,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 1,
     summary:
-      "Mark a thread read: rest markThreadRead (Inbox: 1). 205; 404 for one they haven't.",
+      "Mark a thread read, or unread again with {unread: true}: rest markThreadRead or markThreadUnread (Inbox: 1). 205; 404 for one they haven't.",
   },
   {
     aspect: "rest",
@@ -3935,9 +3935,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/pulls/:number/suggestions",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "Ours: {comments, commit_message?}: those comments' suggestions as one commit on the head; 201 {sha, applied, revision}: rest applySuggestions (≤2).",
+      "Ours: {comments, commit_message?}: those comments' suggestions as one commit on the head; 201 {sha, applied, revision}: rest applySuggestions (≤3: the fork a head is in).",
   },
   {
     aspect: "rest",
@@ -3970,9 +3970,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/api/v3/repos/:owner/:repo/pulls/:number/update-branch",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "{expected_head_sha?, update_method?}: the base's latest commits into the head branch, on the caller's seal: rest updateBranch (≤2). 202 {message, url}; 422 the head moved, nothing new on the base, or a conflict.",
+      "{expected_head_sha?, update_method?}: the base's latest commits into the head branch, on the caller's seal: rest updateBranch (≤3: the fork a head is in). 202 {message, url}; 422 the head moved, nothing new on the base, or a conflict.",
   },
   {
     aspect: "rest",

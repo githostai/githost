@@ -5296,6 +5296,138 @@ describe("lists", () => {
     }
   });
 
+  it("says who gets access back with a deleted repository, to its owners alone, as the grants hold now", async () => {
+    const o = tenantName("org");
+    const repo = String(REPOS.orgRepo);
+    const at = "/reach/repos/" + repo + "/returning";
+    const access = "/reach/access/" + repo + "/";
+    await grantByInvitation(o, REPOS.orgRepo, "stranger", { role: "maintain" });
+    await ok(o, "PUT", access + String(A.orgAgent), as("person"), {
+      role: "write",
+      refs: null,
+      paths: null,
+    });
+    // One that's there has nothing to come back: its People page says who has access.
+    expect((await call(o, "GET", at, as("person"))).status).toBe(404);
+    await deliver(o, { kind: "repo", id: REPOS.orgRepo }, [
+      { type: "repo/deleted", seq: 2, at: 1, repoId: REPOS.orgRepo },
+    ]);
+    const answer = await ok(o, "GET", at, as("person"));
+    expect(answer).toMatchObject({
+      accounts: [
+        { accountId: A.stranger, role: "maintain" },
+        { accountId: A.orgAgent, role: "write" },
+      ],
+      more: false,
+    });
+    expect(Reflect.get(Object(answer), "base")).toBe("read");
+    // Whoever had a role there still hears nothing of it while it's deleted, nor does another member.
+    expect((await call(o, "GET", at, as("stranger"))).status).toBe(404);
+    expect((await call(o, "GET", at, as("member"))).status).toBe(403);
+    // What was taken away since isn't said to come back.
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_i: unknown, state: DurableObjectState) =>
+        seeded(state, () => {
+          state.storage.sql.exec(
+            "DELETE FROM access WHERE account_id = ?",
+            A.orgAgent,
+          );
+        }),
+    );
+    expect(await ok(o, "GET", at, as("person"))).toMatchObject({
+      accounts: [{ accountId: A.stranger, role: "maintain" }],
+    });
+  });
+
+  it("says a returning agent's role as its person's holds it, and never less where its person isn't known", async () => {
+    const o = tenantName("org");
+    const at = "/reach/repos/" + String(REPOS.orgRepo) + "/returning";
+    const STARTER = 88_124;
+    const run = (query: string, ...bindings: (string | number)[]) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(o),
+        (_i: unknown, state: DurableObjectState) =>
+          seeded(state, () => {
+            state.storage.sql.exec(query, ...bindings);
+          }),
+      );
+    // Another person's organization's agent, which a member of that organization started.
+    await addAccount(env.directory, { id: A.stranger, login: "elsewhere" });
+    await addAccount(env.directory, { id: STARTER, login: "starter-two" });
+    onTestFinished(async () => {
+      await env.directory.batch([
+        env.directory
+          .prepare("UPDATE accounts SET type = 'User' WHERE id = ?")
+          .bind(A.stranger),
+        env.directory.prepare("DELETE FROM agents WHERE id = ?").bind(A.agent),
+      ]);
+    });
+    await env.directory.batch([
+      env.directory
+        .prepare("UPDATE accounts SET type = 'Organization' WHERE id = ?")
+        .bind(A.stranger),
+      env.directory
+        .prepare("INSERT OR REPLACE INTO id_blocks (b, owner_id) VALUES (?, ?)")
+        .bind(blockOf(A.agent), A.stranger),
+      env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, maker_id) VALUES (?, ?, 'scout', 'scout', ?)",
+        )
+        .bind(A.agent, A.stranger, STARTER),
+    ]);
+    const invite = (inviteeId: number, role: string) =>
+      ok(o, "POST", "/reach/invitations", as("person"), {
+        kind: "repo",
+        repoId: REPOS.orgRepo,
+        inviteeId,
+        role,
+      });
+    const accept = (made: unknown, who: Account) =>
+      ok(
+        o,
+        "POST",
+        "/reach/invitations/" +
+          String(Reflect.get(Object(made), "inviteId")) +
+          "/accept",
+        as(who),
+      );
+    await accept(await invite(A.agent, "write"), "stranger");
+    const waiting = await invite(STARTER, "read");
+    await deliver(o, { kind: "repo", id: REPOS.orgRepo }, [
+      { type: "repo/deleted", seq: 2, at: 1, repoId: REPOS.orgRepo },
+    ]);
+    const roleOf = async (): Promise<unknown> => {
+      const answer = await ok(o, "GET", at, as("person"));
+      const accounts: unknown = Reflect.get(Object(answer), "accounts");
+      const row: unknown = Array.isArray(accounts)
+        ? accounts.find((a) => Reflect.get(Object(a), "accountId") === A.agent)
+        : undefined;
+      return Reflect.get(Object(row), "role");
+    };
+    // Its person has no role there, only an invitation still open, which is counted: so it has none.
+    expect(await roleOf()).toBeUndefined();
+    expect(await ok(o, "GET", at, as("person"))).toMatchObject({ invited: 1 });
+    // With Read, its person holds it to Read.
+    await run(
+      "UPDATE invitations SET expires_at = 1 WHERE invite_id = ?",
+      Number(Reflect.get(Object(waiting), "inviteId")),
+    );
+    await run(
+      "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'read')",
+      REPOS.orgRepo,
+      STARTER,
+    );
+    expect(await roleOf()).toBe("read");
+    expect(await ok(o, "GET", at, as("person"))).toMatchObject({ invited: 0 });
+    // Before the directory has the agent, nobody here can say whom it acts for: it's said at its own role.
+    await env.directory
+      .prepare("DELETE FROM agents WHERE id = ?")
+      .bind(A.agent)
+      .run();
+    expect(await roleOf()).toBe("write");
+  });
+
   it("sends an invitation's notice in a lane of its own, and one waiting under the older name too", async () => {
     const o = tenantName("org");
     const told = vi

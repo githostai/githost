@@ -171,8 +171,8 @@ const INBOX_ROUTES: readonly Route[] = [
       "The thread list (?all=&participating=&since=&before=&repoId=&place=&reason=&ready=&cursor=&limit=), each repository it names one the owner reads now.",
     // Its items are the page it asks for (?limit=): for each, it walks two threads at most
     // (threads-sql.ts WALKED_EACH) with the slots of those it shows, and as many again to say where a
-    // short page goes on; whatever the page, it may walk 200 (WALKED_LEAST), twice. Done with up to 10 threads its reader can't read now
-    // (threads-named.ts FORGET_AT_ONCE), 8 rows each.
+    // short page goes on; whatever the page, it may walk 200 (WALKED_LEAST), twice. Sets aside up to 10 threads its reader can't read now
+    // (threads-named.ts ASIDE_AT_ONCE), 8 rows each.
     rows: { read: 420, written: 80, each: { read: 5, written: 0, most: 100 } },
   },
   {
@@ -219,6 +219,16 @@ const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "threads",
     method: "POST",
+    path: "/threads/:threadId/unread",
+    accepts: [principal, service(FRONTS, "inbox")],
+    subrequests: 1,
+    summary: "Mark one thread unread again: kept for later.",
+    // The thread and its slot.
+    rows: { read: 14, written: 4 },
+  },
+  {
+    aspect: "threads",
+    method: "POST",
     path: "/threads/:threadId/done",
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
@@ -232,8 +242,9 @@ const INBOX_ROUTES: readonly Route[] = [
     path: "/subjects/read",
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
-    summary: "Mark subjects read (a page the principal looked at).",
-    rows: { read: 20, written: 6 },
+    summary:
+      "Mark subjects read (a page the principal looked at). `asOf`, when what they saw was read: one something has happened on since stays as it is. `viewingUntil`: a push about them waits till then. Answers the unread count, to at most 10, and for one subject its thread, now read.",
+    rows: { read: 35, written: 9 },
   },
   {
     aspect: "threads",
@@ -601,17 +612,6 @@ const INBOX_ROUTES: readonly Route[] = [
       "Send a test push (the one request route with an outside call): {result} sent, gone, retry or refused.",
     // The one device, and the hour's counter.
     rows: { read: 4, written: 2 },
-  },
-  {
-    aspect: "push",
-    method: "POST",
-    path: "/viewing",
-    accepts: [principal, service(FRONTS, "inbox")],
-    subrequests: 1,
-    summary:
-      "Presence: the principal is looking at a thread, so a push can wait.",
-    // The presence row, and the thread it reads with its slot.
-    rows: { read: 14, written: 4 },
   },
   {
     aspect: "push",

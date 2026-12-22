@@ -3114,14 +3114,54 @@ describe("threads: settling, counts and reads", () => {
       );
       expect(alone.status).toBe(404);
       await alone.text();
-      // Done with, as a delivery would be: the count follows, and it doesn't come back.
+      // The count follows, and it isn't back by itself.
       expect(await unread(name, "person")).toBe(1);
-      fake.roles.set("7302:" + String(A.person), "read");
-      expect(
-        (await threadsOf(name, "person", "?all=true")).threads.map(
-          (t) => t.threadId,
-        ),
-      ).toEqual([kept.threadId]);
+    });
+
+    it("tells what was addressed to them again, unread, once they can read the repository again, and not what they'd read or only followed (githost#794)", async () => {
+      const name = await fresh("person");
+      const say = (n: number, id: number, over: Partial<Inbox.Delivery>) =>
+        deliver(
+          name,
+          delivery(n, { event: "a" + String(n), ...inRepo(id), ...over }),
+        );
+      await say(1, 7351, {
+        reason: "assign",
+        state: { v: 1, now: { assigned: "1" }, was: { assigned: "0" } },
+      });
+      await say(2, 7352, {
+        reason: "assign",
+        state: { v: 1, now: { assigned: "1" }, was: { assigned: "0" } },
+      });
+      await say(3, 7353, { reason: "comment" });
+      await settle(name);
+      const at = (list: Inbox.ThreadsAnswer): string[] =>
+        list.threads.map((t) => t.subject.title).toSorted();
+      const before = await threadsOf(name, "person");
+      expect(at(before)).toHaveLength(3);
+      const read = before.threads.find(
+        (t) => t.subject.title === "Issue in 7352",
+      );
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(read?.threadId) + "/read",
+        as("person"),
+      );
+      for (const id of [7351, 7352, 7353]) lose(id);
+      expect(at(await threadsOf(name, "person", "?all=true"))).toEqual([]);
+      expect(await unread(name, "person")).toBe(0);
+      await settle(name, 60_000);
+      expect(at(await threadsOf(name, "person", "?all=true"))).toEqual([]);
+      for (const id of [7351, 7352, 7353])
+        fake.roles.set(String(id) + ":" + String(A.person), "read");
+      await settle(name, 600_000);
+      const after = await threadsOf(name, "person");
+      expect(at(after)).toEqual(["Issue in 7351"]);
+      expect(after.threads[0]?.change?.items).toEqual([
+        { kind: "assigned", on: true },
+      ]);
+      expect(await unread(name, "person")).toBe(1);
     });
 
     it("shows a thread it couldn't check by its type alone, and asks again on the next read", async () => {
@@ -3747,6 +3787,50 @@ describe("threads: settling, counts and reads", () => {
     await settle(name);
     const [t2] = (await threadsOf(name, "stranger")).threads;
     expect(t2?.change?.items).toEqual([{ kind: "comments", count: 1 }]);
+  });
+
+  it("reads a page's subject as of when the page was drawn: what came since stays unread, settled or not (githost#793)", async () => {
+    const name = await fresh("stranger");
+    const drawn = now();
+    const comments = (v: number, at: number): Inbox.Delivery =>
+      delivery(4, {
+        event: "d" + String(v),
+        reason: "comment",
+        at,
+        state: {
+          v,
+          now: { comments: String(v) },
+          was: { comments: String(v - 1) },
+        },
+      });
+    const look = (asOf: number) =>
+      ok(name, "POST", "/subjects/read", as("stranger"), {
+        subjects: [{ repoId: REPOS.personRepo, type: "Issue", number: 4 }],
+        asOf,
+      });
+    // Nothing of it here yet: no line to put back.
+    expect(await look(drawn)).toEqual({ unread: 0, thread: null });
+    // On the page, though it reaches the Inbox after it was drawn.
+    await deliver(name, comments(1, drawn - 1_000));
+    expect(await look(drawn)).toMatchObject({ unread: 0 });
+    await settle(name);
+    expect(await unread(name, "stranger")).toBe(0);
+    // Written after: still settling when they looked, then settled.
+    await deliver(name, comments(2, drawn + 1_000));
+    await look(drawn);
+    await settle(name);
+    expect(await look(drawn)).toEqual({ unread: 1, thread: null });
+    expect(await unread(name, "stranger")).toBe(1);
+    // Read, it says which line that was, for marking it unread again.
+    const id = (await threadsOf(name, "stranger")).threads[0]?.threadId;
+    expect(await look(drawn + 1_000)).toEqual({ unread: 0, thread: id });
+    await ok(
+      name,
+      "POST",
+      "/threads/" + String(id) + "/unread",
+      as("stranger"),
+    );
+    expect(await unread(name, "stranger")).toBe(1);
   });
 
   it("quotes each comment by its author, takes back one deleted unheard, and forgets words once heard", async () => {
@@ -4964,6 +5048,96 @@ describe("push: devices, the allowlist, quiet hours", () => {
     ]);
   });
 
+  it("keeps a push about what they're looking at until they've looked away, and sends it only if it's still unread (githost#793)", async () => {
+    const name = await fresh("stranger");
+    await (await put(name, "p", "https://push.example.test/p")).text();
+    const look = (n: number, over: object) =>
+      ok(name, "POST", "/subjects/read", as("stranger"), {
+        subjects: [{ repoId: REPOS.personRepo, type: "Issue", number: n }],
+        ...over,
+      });
+    // No thread yet for either: they're looking when the first thing comes.
+    const drawn = now();
+    for (const n of [1, 2])
+      await look(n, { asOf: drawn, viewingUntil: drawn + 15 * 60_000 });
+    for (const n of [1, 2])
+      await deliver(
+        name,
+        delivery(n, { event: "v" + String(n), at: drawn + 1_000 }),
+      );
+    await settle(name);
+    expect(await unread(name, "stranger")).toBe(2);
+    expect(fake.pushes).toEqual([]);
+    await look(2, {});
+    await settle(name, 20 * 60_000);
+    expect(fake.pushes.map((p) => p.push)).toMatchObject([
+      { title: "#1 Issue 1" },
+    ]);
+  });
+
+  it("sends a push that waited as soon as they've looked away (githost#793)", async () => {
+    const name = await fresh("stranger");
+    await (await put(name, "p", "https://push.example.test/p")).text();
+    const drawn = now();
+    const look = (viewingUntil: number) =>
+      ok(name, "POST", "/subjects/read", as("stranger"), {
+        subjects: [{ repoId: REPOS.personRepo, type: "Issue", number: 1 }],
+        asOf: drawn,
+        viewingUntil,
+      });
+    await look(drawn + 15 * 60_000);
+    await deliver(name, delivery(1, { event: "w1", at: drawn + 1_000 }));
+    await settle(name);
+    expect(fake.pushes).toEqual([]);
+    await look(now());
+    await settle(name, 1_000);
+    expect(fake.pushes).toHaveLength(1);
+  });
+
+  it("keeps a thread for later: unread again, its mention ready again, with no push for it (githost#793)", async () => {
+    const name = await fresh("stranger");
+    await (await put(name, "p", "https://push.example.test/p")).text();
+    const words = JSON.stringify({
+      by: A.person,
+      at: 1_000,
+      words: "@stranger, look",
+      more: false,
+      passages: ["@stranger, look"],
+    });
+    await deliver(
+      name,
+      delivery(4, {
+        event: "k1",
+        reason: "mention",
+        state: {
+          v: 1,
+          now: { mention: "1", "wrote:1": words },
+          was: { mention: "0", "wrote:1": "" },
+        },
+      }),
+    );
+    await settle(name);
+    const ready = async () =>
+      ((await ok(name, "GET", "/ready", as("stranger"))) as Inbox.ReadyAnswer)
+        .groups;
+    const first = await ready();
+    expect(first).toHaveLength(1);
+    const [t] = (await threadsOf(name, "stranger")).threads;
+    const at = "/threads/" + String(t?.threadId);
+    await ok(name, "POST", at + "/read", as("stranger"));
+    expect(await unread(name, "stranger")).toBe(0);
+    expect(await ready()).toEqual([]);
+    const pushes = fake.pushes.length;
+    await ok(name, "POST", at + "/unread", as("stranger"));
+    expect(await unread(name, "stranger")).toBe(1);
+    expect(await ready()).toEqual(first);
+    expect((await threadsOf(name, "stranger")).threads).toMatchObject([
+      { threadId: t?.threadId, unread: true, change: t?.change },
+    ]);
+    await settle(name);
+    expect(fake.pushes).toHaveLength(pushes);
+  });
+
   it("reads a push's own thread before it goes, and none of the others the Inbox keeps", async () => {
     const costOf = async (threads: number): Promise<number> => {
       const name = await fresh("stranger");
@@ -5702,6 +5876,33 @@ describe("the agents' channel and the wake", () => {
     expect(fake.wakes.at(-1)).toMatchObject({ kind: "took", agentId: A.agent });
     expect(fake.wakes).toHaveLength(2);
     back.ws.close(1000, "bye");
+  });
+
+  it("says a listener that names no window is back, and only the live window that its session is (githost#725)", async () => {
+    const name = await fresh("agent");
+    const poll = (live = ""): Promise<unknown> =>
+      ok(name, "POST", "/deliveries/take" + live, as("agent"));
+    await poll("?live=7");
+    await settle(name, 6 * 60_000);
+    expect(fake.wakes).toMatchObject([{ kind: "gone" }]);
+    // A window whose session hasn't begun: something takes, and nothing says which.
+    await poll();
+    await runQueue(name);
+    expect(fake.wakes.slice(1)).toEqual([
+      { kind: "took", agentId: A.agent, at: expect.any(Number) as unknown },
+    ]);
+    // It goes on, and stops: neither is news of the session said gone.
+    await poll();
+    await settle(name, 20 * 60_000);
+    expect(fake.wakes).toHaveLength(2);
+    // That session's own window: said to be it.
+    await poll("?live=7");
+    await runQueue(name);
+    expect(fake.wakes.slice(2)).toMatchObject([{ kind: "took", window: true }]);
+    // Told once.
+    await poll("?live=7");
+    await runQueue(name);
+    expect(fake.wakes).toHaveLength(3);
   });
 
   it("never says a long-poll that goes on is gone, judges it a few times an hour, and says so within 20 minutes once it stops", async () => {
@@ -9120,6 +9321,35 @@ describe("what's ready (GET /ready)", () => {
     expect((await ready(name, "?limit=1")).more).toBe(true);
   });
 
+  it("marks an invitation read once it's answered or runs out, looked at or not, and leaves one made again since (githost#388)", async () => {
+    const name = await fresh("person");
+    const invited = (v: number, ask: "0" | "1"): Inbox.Delivery => ({
+      ...delivery(0, { event: "invitation-1-" + ask + ":" + String(v) }),
+      repo: null,
+      subject: {
+        type: "OrganizationInvitation",
+        title: ask === "1" ? "Invitation to join harbor" : "",
+        url: "https://githost.test/api/v3/user/memberships/orgs/harbor",
+      },
+      reason: ask === "1" ? "invitation" : null,
+      actor: null,
+      state: { v, now: { ask }, was: ask === "1" ? { ask: "0" } : {} },
+      ...(ask === "1" ? {} : { quiet: true }),
+    });
+    await deliver(name, invited(10, "1"));
+    await settle(name);
+    expect(await unread(name, "person")).toBe(1);
+    await deliver(name, invited(20, "0"));
+    expect(kinds(await ready(name))).toEqual([]);
+    expect(await unread(name, "person")).toBe(0);
+    // Invited again, it's told again, and the first one's end arriving late takes nothing from it.
+    await deliver(name, invited(30, "1"));
+    await settle(name);
+    await deliver(name, invited(25, "0"));
+    expect(kinds(await ready(name))).toEqual(["invitation:-"]);
+    expect(await unread(name, "person")).toBe(1);
+  });
+
   it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {
     const name = await fresh("person");
     const asked = (v: number, ask: string, quiet: boolean): Inbox.Delivery => ({
@@ -9201,14 +9431,9 @@ describe("what's ready (GET /ready)", () => {
       await settle(name);
       expect(kinds(await ready(name))).toEqual(there);
       expect(await unread(name, "person")).toBe(1);
+      // Over before they looked: nothing is left to read.
       await deliver(name, said(org, 40, "0"));
-      const again = (await threadsOf(name, "person")).threads[0]?.threadId;
-      await ok(
-        name,
-        "POST",
-        "/threads/" + String(again) + "/read",
-        as("person"),
-      );
+      expect(await unread(name, "person")).toBe(0);
     }
   });
 
@@ -9900,16 +10125,24 @@ describe("what each of the Inbox's uses costs", () => {
         ok(n, "POST", "/threads/" + String(id) + "/read", as("stranger")),
     },
     {
+      key: "POST /threads/:threadId/unread",
+      before: (n, id) =>
+        ok(n, "POST", "/threads/" + String(id) + "/read", as("stranger")),
+      run: (n, id) =>
+        ok(n, "POST", "/threads/" + String(id) + "/unread", as("stranger")),
+    },
+    {
       key: "POST /threads/:threadId/done",
       run: (n, id) =>
         ok(n, "POST", "/threads/" + String(id) + "/done", as("stranger")),
     },
     {
-      key: "POST /viewing",
-      run: (n, id) =>
-        ok(n, "POST", "/viewing", as("stranger"), {
-          threadId: id,
-          until: now() + 60_000,
+      key: "POST /subjects/read",
+      run: (n) =>
+        ok(n, "POST", "/subjects/read", as("stranger"), {
+          subjects: [{ repoId: REPOS.personRepo, type: "Issue", number: 1 }],
+          asOf: now() + 86_400_000,
+          viewingUntil: now() + 60_000,
         }),
     },
     {

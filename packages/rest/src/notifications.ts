@@ -24,6 +24,7 @@ import {
   type TakeAnswer,
   markThreadDone as inboxMarkThreadDone,
   markThreadRead as inboxMarkThreadRead,
+  markThreadUnread as inboxMarkThreadUnread,
   putMute,
   thread as inboxThread,
   threads as inboxThreads,
@@ -53,6 +54,7 @@ export const BOUNDS = {
   repoNotifications: 4,
   getThread: 2,
   markThreadRead: 1,
+  markThreadUnread: 1,
   markThreadDone: 1,
   markAllRead: 1,
   markRepoRead: 3,
@@ -322,6 +324,18 @@ export async function markThreadRead(
 ): Promise<void> {
   const ref = inboxOf(deps);
   await inboxMarkThreadRead(deps.inbox, ref, threadIdOf(threadId));
+}
+
+/**
+ * `PATCH /notifications/threads/:id` `{"unread": true}` (ours; api answers 205): unread again, to keep for
+ * later. The Inbox's 404 passes. Calls: Inbox unread (1).
+ */
+export async function markThreadUnread(
+  deps: Deps,
+  threadId: number,
+): Promise<void> {
+  const ref = inboxOf(deps);
+  await inboxMarkThreadUnread(deps.inbox, ref, threadIdOf(threadId));
 }
 
 /**

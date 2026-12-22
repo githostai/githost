@@ -162,6 +162,8 @@ interface InboundTookMessage {
   readonly agentId: number;
   /** The take's time on the Inbox's clock. A wake from before it marks nothing. */
   readonly at: number;
+  /** It was the agent's live window that took: its session's own. Absent: something that names none. */
+  readonly window?: true | undefined;
 }
 
 /** Nothing has listened for the agent's deliveries for a while (the Inbox's GONE_AFTER_MS). */
@@ -502,8 +504,14 @@ interface InboundRunnerHeldAsk {
   /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  /** Of a codespace the first two and `stopped`; of a computer the rest. */
-  readonly reason: "runner" | "sign-in" | "offline" | "stopped" | CannotStart;
+  /** Of a codespace the first two and `stopped`; of a computer the rest; of either, `full`, which asks nothing of them. */
+  readonly reason:
+    | "runner"
+    | "sign-in"
+    | "offline"
+    | "stopped"
+    | "full"
+    | CannotStart;
   /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when this start has been held on them. */
@@ -665,12 +673,9 @@ const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
 /** Is `v` a message auth's `githost-wake` consumer accepts? Fields it doesn't name are let by. */
 function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
-  if (
-    v["kind"] === "took" ||
-    v["kind"] === "gone" ||
-    v["kind"] === "gave-up" ||
-    v["kind"] === "cover"
-  )
+  if (v["kind"] === "took")
+    return v["window"] === undefined || v["window"] === true;
+  if (v["kind"] === "gone" || v["kind"] === "gave-up" || v["kind"] === "cover")
     return true;
   return (
     v["kind"] === "wake" &&
@@ -1090,9 +1095,14 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
     typeof runner["name"] === "string" &&
     typeof runner["displayName"] === "string" &&
     ((ask["on"] === "computer" &&
-      (reason === "offline" || cannotStartOf(reason) !== null)) ||
+      (reason === "offline" ||
+        reason === "full" ||
+        cannotStartOf(reason) !== null)) ||
       (ask["on"] === "codespace" &&
-        (reason === "runner" || reason === "sign-in" || reason === "stopped")))
+        (reason === "runner" ||
+          reason === "sign-in" ||
+          reason === "stopped" ||
+          reason === "full")))
   );
 }
 

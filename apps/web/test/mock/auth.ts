@@ -434,6 +434,8 @@ export class AccountDomain {
   }
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
+    // a106 doesn't answer (githost#787).
+    if (this.name === "a106") return new Promise((r) => setTimeout(r, 60_000));
     // builder-1's Account verifies as the agent; every other, as ada.
     // a105 is met mid-deploy: lib's changeover answer (claims.ts `changeover`).
     if (request.method === "POST" && path === "/verify" && this.name === "a105")
@@ -2071,6 +2073,19 @@ async function sessionRoutes(
           from: 5_000_000,
           text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The **newest** words."}]}}\n',
           next: null,
+          before: 5_000_000,
+          final: false,
+          pluginOld: false,
+        }),
+      );
+    // What came before that, ending where it starts.
+    if (id === "s3" && new URL(request.url).searchParams.has("before"))
+      return json(
+        JSON.stringify({
+          from: 4_000_000,
+          text: '{"type":"assistant","timestamp":"2026-12-17T17:43:03.048Z","message":{"role":"assistant","content":[{"type":"text","text":"Earlier words."}]}}\n{"type":"assistant","timestamp":"2026-12-17T17:55:30.471Z","message":{"role":"assistant","content":[{"type":"text","text":"And later ones."}]}}\n',
+          next: 5_000_000,
+          before: 4_000_000,
           final: false,
           pluginOld: false,
         }),
@@ -2082,6 +2097,7 @@ async function sessionRoutes(
           from: 0,
           text: '{"type":"summary","summary":"Read the issue."}\n{"type":',
           next: 55,
+          before: null,
           final: false,
           pluginOld: false,
         }),
@@ -2096,6 +2112,7 @@ async function sessionRoutes(
         from: 0,
         text,
         next: null,
+        before: null,
         final: id === "s1",
         pluginOld,
       }),

@@ -23,6 +23,7 @@ import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import { MAX_TRACKING } from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import { isStray } from "../packs/plan.ts";
 import type * as Refs from "../refs/refs.ts";
 import { recorded } from "../repo/acting.ts";
 import { isEnded, ZERO_OID } from "../refs/refs.ts";
@@ -30,6 +31,7 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import * as SavedOps from "../refs/saved-ops.ts";
 import { allows, can, canAsCaller, canStill, subjectOf } from "../repo/can.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
+import { personOwner } from "../repo/person-owner.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Forks from "./forks.ts";
 import * as ForksAdopt from "./forks-adopt.ts";
@@ -56,7 +58,9 @@ const invalid = (field: string, message: string): never => {
 
 /**
  * A page of heads and tags after `after`: ≤ MAX_REFS_PAGE names looked at, and the last of them. Never
- * saved work: it stays where it was saved, and a fork would show it as its own.
+ * saved work: it stays where it was saved, and a fork would show it as its own. Nor a hidden pack no ref
+ * reaches into (unmarked): the fork has no root for what it holds, and it would only stop its clones'
+ * streams until a scan.
  */
 function refsAfter(sql: SqlStorage, after: string): Forks.RefsPage {
   const rows = RefsSql.selectMany(sql, {
@@ -73,13 +77,18 @@ function refsAfter(sql: SqlStorage, after: string): Forks.RefsPage {
     refs: refs.map((r) => ({ name: r.name, oid: r.oid, peeled: r.peeled })),
     after:
       rows.length === Forks.MAX_REFS_PAGE && last !== undefined ? last : null,
-    packs: lent(sql),
+    packs: lent(sql, false),
   };
 }
 
-/** The live packs a fork borrows: 409 past MAX_LENT_PACKS (a repack brings it down). */
-function lent(sql: SqlStorage): Forks.Pack[] {
-  const packs = PacksSql.select(sql);
+/**
+ * The live packs a fork borrows: 409 past MAX_LENT_PACKS (a repack brings it down). `apart`: the hidden
+ * ones no ref reaches into too, for a pull's read, which may be of a kept tip or saved work.
+ */
+function lent(sql: SqlStorage, apart: boolean): Forks.Pack[] {
+  const packs = PacksSql.select(sql).filter(
+    (p) => apart || !p.hidden || isStray(p),
+  );
   if (packs.length > Forks.MAX_LENT_PACKS)
     throw new HttpError({
       status: 409,
@@ -180,7 +189,7 @@ function defaultOnly(sql: SqlStorage, branch: string): Forks.RefsPage {
         ? []
         : [{ name: ref.name, oid: ref.oid, peeled: ref.peeled }],
     after: null,
-    packs: lent(sql),
+    packs: lent(sql, false),
   };
 }
 
@@ -301,7 +310,7 @@ async function lend(
     context.storage.transactionSync(() =>
       ForksSql.trackOutgoing(context.sql, track, base),
     );
-  const packs = lent(context.sql);
+  const packs = lent(context.sql, true);
   // Each pack lent is a row read: the route's `each`, ≤ MAX_LENT_PACKS.
   countItems(packs.length);
   const keys = packs.map((p) => p.key);
@@ -551,7 +560,18 @@ async function copyRefsStep(
   });
 }
 
-/** GET /forks: the direct forks the caller may see, newest first (allows(): 0 or 1 subrequest). */
+/**
+ * Whether the caller sees every fork of this repository, private ones too: a private one's owner, as
+ * themselves, since each is a copy of what they own. Seeing that a fork is there isn't reading it. Whoever
+ * only administers it doesn't, nor an agent or a fine-grained token. At most 1 subrequest, and none where it
+ * has no private fork.
+ */
+const seesEveryFork = async (access: Repo.ContextAccess): Promise<boolean> =>
+  access.context.entity.visibility !== "public" &&
+  ForksSql.selectPrivateForkCount(access.context.sql) > 0 &&
+  (await personOwner(access)) === "owner";
+
+/** GET /forks: the direct forks the caller may see, newest first (allows() and seesEveryFork: ≤ 2 subrequests). */
 async function listForks(
   access: Repo.ContextAccess,
   cursor: string | null,
@@ -570,9 +590,10 @@ async function listForks(
       });
     before = parsed;
   }
+  const every = await seesEveryFork(access);
   return ForksSql.selectForks(
     access.context.sql,
-    viewer.accountId,
+    every ? "every" : viewer.accountId,
     before,
     Math.min(Math.max(perPage, 1), Forks.MAX_FORKS_PAGE),
     skip,
@@ -1183,11 +1204,15 @@ const GOING_NAMED = 3;
 
 /**
  * GET /forks/going, of a deleted repository, for whoever may restore it: the private forks that go for good
- * if it does, how many and the first few.
+ * if it does, how many and the first few; and its visibility, which a restore brings back.
  */
 async function going(access: Repo.ContextAccess): Promise<Forks.Going> {
   await can(access, "members:admin", { deleted: true });
-  return ForksSql.selectGoing(access.context.sql, GOING_NAMED);
+  const { sql, entity } = access.context;
+  return {
+    ...ForksSql.selectGoing(sql, GOING_NAMED),
+    visibility: entity.visibility,
+  };
 }
 
 /**
@@ -1335,6 +1360,7 @@ export {
   initFork,
   lend,
   listForks,
+  seesEveryFork,
   readersOf,
   refsPage,
   snapshot,

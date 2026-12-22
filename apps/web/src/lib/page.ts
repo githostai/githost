@@ -3,6 +3,10 @@ import { HttpError } from "@githost/lib/http-error";
 import { alreadyFound } from "./already-found";
 import { ApiError } from "./api-error";
 
+/** The status a read was refused with: ApiError is web's own, HttpError the services' clients' (lib's). */
+export const failedStatus = (e: unknown): number | undefined =>
+  e instanceof ApiError || e instanceof HttpError ? e.status : undefined;
+
 /**
  * Run API loads; a 404 (or "not visible to you") renders the not-found page. Signed out, a 401 is
  * a repository that is private or doesn't exist (the Repo answers both alike): not found too,
@@ -18,9 +22,7 @@ export async function load<T>(
   try {
     return await fn();
   } catch (e) {
-    // ApiError is web's own refusal; HttpError is the services' clients' (lib's), read alike.
-    const status =
-      e instanceof ApiError || e instanceof HttpError ? e.status : undefined;
+    const status = failedStatus(e);
     if (what !== undefined && (status === 404 || status === 401))
       console.warn(
         `not found: ${what}: ${String(status)} ${e instanceof Error ? e.message : ""}`,
