@@ -648,8 +648,8 @@ function withMeOf(names: Named, w: Tenant.Listing.WithMe) {
         ? null
         : { ...said(w.last), heard_at: iso(w.last.heardAt) },
     next: w.next === null ? null : said(w.next),
-    // Where it waits for the viewer, the newest message it sent them: what it asked.
-    asked: w.asked === null ? null : said(w.asked),
+    // Where it waits for the viewer, the newest message it sent them: what it asked, by its id.
+    asked: w.asked === null ? null : { id: w.asked.id, ...said(w.asked) },
   };
 }
 

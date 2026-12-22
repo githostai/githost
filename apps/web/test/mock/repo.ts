@@ -4357,6 +4357,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       last: null,
       next: null,
       asked: {
+        id: "a5ced00000000001",
         at: now - H,
         text: "I can't push to acceptance/atlas: I have no role there. Could you give me one that can write?",
         cut: false,

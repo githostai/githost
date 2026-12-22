@@ -303,7 +303,9 @@ void test("asksYou: waiting for the viewer, only with something to answer (githo
       readers: null,
       last: null,
       next: null,
-      asked: asked ? { text: "May I?", cut: false, at: 5 } : null,
+      asked: asked
+        ? { id: "a5ced00000000001", text: "May I?", cut: false, at: 5 }
+        : null,
     },
   });
   // What it asked in a message, to the viewer.

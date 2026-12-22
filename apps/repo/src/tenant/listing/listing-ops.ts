@@ -240,7 +240,7 @@ function withMeOf(
     asksReader && p.token === null
       ? TimelineSql.selectLastTo(sql, accountId, p.id, Listing.MAX_SAID)
       : undefined;
-  const asked = sent === undefined ? null : messageOf(sent);
+  const asked = sent === undefined ? null : { ...messageOf(sent), id: sent.id };
   if (last === undefined) return { chain, last: null, next: null, asked };
   const next = TimelineSql.selectFirstTo(
     sql,

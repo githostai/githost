@@ -2,7 +2,16 @@
    editor, terminals below. It's the whole screen and each part scrolls by itself, so the tabs, the terminal
    and what's said about a file stay where they are. Its controls are the machine's (machine.css). */
 .page-bare {
-  height: 100dvh;
+  /* What a phone's keyboard leaves of the page, while it's up (islands/workspace/useSeen.ts). */
+  position: relative;
+  top: var(--seen-top, 0);
+  height: var(--seen-height, 100dvh);
+}
+/* What's being typed into gets the room a phone's keyboard leaves. The strip is back when the keyboard goes. */
+@media (max-width: 40rem) {
+  :root[data-keyboard] .page-bare .mc-strip {
+    display: none;
+  }
 }
 .page-bare .mc {
   height: 100%;
