@@ -12,7 +12,7 @@ import { AGENT_IDS, JOB_ID } from "@githost/directory/read";
 import type * as Plan from "@githost/engine/plan";
 import { describe, expect, it } from "vitest";
 import * as CiActor from "../src/ci/ci-actor.ts";
-import runIssue from "../migrations/ci/0041-run-issue.sql";
+import runIssue from "../migrations/ci/0042-run-issue.sql";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
 import * as CiDefaultOps from "../src/ci/ci-default-ops.ts";
 import type * as Dispatch from "../src/ci/ci-dispatch.ts";
@@ -791,7 +791,7 @@ describe("the default branch's events", () => {
     const title = "The " + SECRET + " leak";
     expect(await titles()).toEqual([title, title]);
     const runId = (await issueRuns())[0]?.runId ?? 0;
-    // Those stored before a run said which issue started it learn it (migrations/ci/0041); a push's has none.
+    // Those stored before a run said which issue started it learn it (migrations/ci/0042); a push's has none.
     const said = await withAccess(w, ({ context: { sql } }) => {
       sql.exec("DROP INDEX ci_runs_issue");
       sql.exec("DROP INDEX ci_dispatches_issue");

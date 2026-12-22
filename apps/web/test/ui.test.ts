@@ -5502,7 +5502,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(box("ada/y-sync"), /checked|disabled/);
     assert.match(
       row("ada/y-sync"),
-      /Made with a token you(&#39;|')ve since replaced or revoked\. Tick it only if you know it/,
+      /Made with a token or app you(&#39;|')ve since replaced or ended\. Tick it only if you know it/,
     );
     assert.doesNotMatch(box("acceptance/relay"), /checked|disabled/);
     assert.match(

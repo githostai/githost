@@ -139,6 +139,8 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   ci_retention: {},
   // Whether an admin allowed pull_request_target: a setting.
   ci_pull_target: {},
+  // Whether the owner's other repositories may call its workflows: a setting.
+  ci_lends: {},
   // Actions variables: settings, in plain text, with no account ids.
   ci_variables: {},
   // The repository's cache cap (its usage policy): a setting.

@@ -6,11 +6,13 @@ import * as CredentialClient from "../credential/credential-client.ts";
 import { signService } from "../sign.ts";
 import type * as SignInD1 from "./signin-d1.ts";
 
-/** The token someone acted through; null where they signed in themselves. */
+/** The token, or the connected app's connection, someone acted through; null where they signed in themselves. */
 const tokenOf = ({ through }: Audit.Actor): string | null =>
-  through?.kind === "token" ? through.id : null;
+  through?.kind === "token" || through?.kind === "connector"
+    ? through.id
+    : null;
 
-/** The line of `accountId`'s token `tokenId` (1 subrequest): 401 once it has ended. */
+/** The line of `accountId`'s token or connection `tokenId` (1 subrequest): 401 once it has ended. */
 async function tokenLine(
   access: { readonly env: Env; readonly rid: string },
   accountId: number,
