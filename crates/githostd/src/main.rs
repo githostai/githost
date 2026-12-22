@@ -27,7 +27,8 @@
 //!   credential (`DELETE /api/runner`), then what githostd put here: the credential, its settings
 //!   and Claude Code's trust of the agents' folder. The agents' folders stay. Work it can't save
 //!   stops it first, with the computer still joined; `--without-saving` only stops the sessions,
-//!   and goes on if githost can't be reached. Refused while `githostd run` holds the same home.
+//!   and goes on if githost can't be reached. While `githostd run` holds the same home, it waits a
+//!   minute for that to stop, then refuses.
 //! - `githostd status`: sessions, folders and disk, from the runner's own record.
 //! - `githostd credential <get|store|erase> --socket <path>`: git's credential helper for the session
 //!   whose nonce is in GITHOST_SESSION (the session's settings name both), or with none, a codespace's
@@ -210,19 +211,39 @@ fn die(m: impl std::fmt::Display) -> ! {
 /// folders stay. With unsaved work it stops before taking anything off, names the work and where it
 /// is, and leaves the computer joined. `--without-saving` only stops the sessions, and goes on when
 /// githost can't be reached, saying that githost still lists the computer.
+/// How long `leave` waits for githost-runner to stop. Ctrl-C and then `leave` is how somebody goes, and stopping puts
+/// the agents to sleep first, which takes a while.
+const STOPS_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The home's lock, once no githost-runner runs with it.
+fn once_stopped(home: &std::path::Path) -> githostd::util::HomeLock {
+    let began = std::time::Instant::now();
+    let mut said = false;
+    loop {
+        match githostd::util::lock_home(home) {
+            Ok(Some(l)) => return l,
+            Ok(None) if began.elapsed() >= STOPS_WITHIN => die(format!(
+                "githost-runner is still running with {}. Stop it (Ctrl-C where it runs), then run {} again",
+                home.display(),
+                config::command(home, "leave")
+            )),
+            Ok(None) => {}
+            Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
+        }
+        if !said {
+            warn!(
+                "Waiting for githost-runner to stop. If you haven't stopped it, press Ctrl-C where it runs."
+            );
+            said = true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
 fn leave(home: &std::path::Path, without_saving: bool) {
     let cfg = joined(home);
     let token = config::runner_token(home, false).unwrap_or_else(|e| die(e));
-    let lock = match githostd::util::lock_home(home) {
-        Ok(Some(l)) => l,
-        Ok(None) => die(format!(
-            "githost-runner is running with {}. Stop it first (Ctrl-C where it runs), then run \
-             {} again",
-            home.display(),
-            config::command(home, "leave")
-        )),
-        Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
-    };
+    let lock = once_stopped(home);
     // Still on githost, so it goes on as it was.
     let stay = |lock: githostd::util::HomeLock| -> ! {
         drop(lock);
