@@ -4,6 +4,7 @@
 // web's Runners pages as the owner (stopSessions, offerWorkflows, withdrawWorkflows); auth's actor queue after a runner's row is revoked (revoke); repo's ci dispatch and CI pump (enqueueWorkflow), Account's sessions and the wake consumer (enqueue); api's
 // runner routes, forwarding the runner's seal (take, ack, state, agent, report).
 
+import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { pathSegment as seg } from "../client-url.ts";
 import {
   fetchDomain,
@@ -74,12 +75,13 @@ async function placementOf(
   ).json<RunnerQueue.Placement>();
 }
 
-/** `POST /revoke` (the owner, or auth's `runner-removed` seal acting for the owner). Idempotent. */
+/** `POST /revoke` (the owner, or auth's `runner-removed` seal acting for the owner, with why a codespace was deleted). Idempotent. */
 async function revokeRunnerQueue(
   access: RunnerQueue.DomainAccess,
   ref: RunnerQueue.Ref,
+  body?: { readonly deleted: DeletedWhy },
 ): Promise<void> {
-  await callRunnerQueue(access, ref, "POST", "/revoke");
+  await callRunnerQueue(access, ref, "POST", "/revoke", body);
 }
 
 /**

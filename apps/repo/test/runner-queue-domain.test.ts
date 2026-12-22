@@ -6572,6 +6572,40 @@ describe("a person's own codespace", () => {
       expect(asked).toMatchObject({ runnerId: "cs-1", deleted: true });
   });
 
+  it("tells the engine why it was deleted, each time it asks, as auth said and from nobody else", async () => {
+    const auth: Caller = {
+      kind: "service",
+      iss: "auth",
+      purpose: "runner-removed",
+      for: "person",
+    };
+    const why = async (
+      by: Caller,
+      body?: Record<string, unknown>,
+    ): Promise<readonly unknown[]> => {
+      const f = await fresh(CS);
+      await putOk();
+      f.forgot = false;
+      await ok(CS, "POST", "/revoke", by, body);
+      await later(0);
+      f.forgot = true;
+      await later(ForgetActor.AGAIN_MS);
+      return f.forgets.map((asked) => Reflect.get(asked, "why"));
+    };
+    expect(await why(auth, { deleted: "person" })).toEqual([
+      "person",
+      "person",
+    ]);
+    expect(await why(auth, { deleted: "unused" })).toEqual([
+      "unused",
+      "unused",
+    ]);
+    const none = [undefined, undefined];
+    expect(await why(auth)).toEqual(none);
+    expect(await why(auth, { deleted: "a fault" })).toEqual(none);
+    expect(await why(person, { deleted: "person" })).toEqual(none);
+  });
+
   it("costs what its route says", async () => {
     await fresh(CS);
     // The tables come with the object's first request, whichever it is, and aren't the route's own.

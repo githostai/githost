@@ -8,6 +8,7 @@
 //
 // Interleaving: the await changes nothing here. An agent is retired for good, so no job can make the
 // folder wanted again.
+import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -18,19 +19,25 @@ import * as Minutes from "./minutes.ts";
 
 interface ForgetMessage {
   readonly type: "boot/forget";
+  /** A deleted codespace's: why, as auth said. */
+  readonly why?: DeletedWhy | undefined;
 }
 
 const AGAIN_MS = 10 * 60_000;
 
 /**
  * In the caller's transaction: the agent's retire job is done and its work kept, or its account says what couldn't
- * be may go; or a person deleted their codespace, whose disk goes with it.
+ * be may go; or a codespace was deleted, whose disk goes with it, and `why`.
  */
-function queueForget(context: Ctx.Context, now: number): void {
+function queueForget(
+  context: Ctx.Context,
+  now: number,
+  why?: DeletedWhy,
+): void {
   if (!RunnerQueue.isCloud(context.entity.kind)) return;
   QueueSql.enqueue<ForgetMessage>(
     context.sql,
-    { type: "boot/forget" },
+    { type: "boot/forget", ...(why === undefined ? {} : { why }) },
     {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now,
@@ -65,15 +72,16 @@ async function settled(
 
 async function receiveForgetMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
-  _message: ForgetMessage,
+  message: ForgetMessage,
 ): Promise<void> {
   const { context } = access;
   const { ownerId, runnerId, kind, revokedAt } = context.entity;
-  // A codespace's disk goes only once its person has deleted it.
+  // A codespace's disk goes only once it's deleted.
   if (kind === "codespace" && revokedAt === null) return;
   const user = userOf(context);
   if (user === undefined) return;
-  const deleted = kind === "codespace" ? { deleted: true as const } : {};
+  const deleted =
+    kind === "codespace" ? { deleted: true as const, why: message.why } : {};
   const forgotten = await context.ports.forget({
     runnerId,
     ownerId,
@@ -82,14 +90,10 @@ async function receiveForgetMessage(
   });
   if (forgotten !== undefined && (await settled(context, forgotten.ran)))
     return;
-  QueueSql.enqueue<ForgetMessage>(
-    context.sql,
-    { type: "boot/forget" },
-    {
-      priority: Queue.PRIORITY_BACKGROUND,
-      scheduled: Date.now() + AGAIN_MS,
-    },
-  );
+  QueueSql.enqueue<ForgetMessage>(context.sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+    scheduled: Date.now() + AGAIN_MS,
+  });
 }
 
 const forgetPolicies: Queue.Policies<ForgetMessage> = {

@@ -1,5 +1,6 @@
 // The RunnerQueue Domain's state for one invocation (backend-types), and its ports: what it reaches
 // outside its own storage. Kept apart from the contract (runner-queue.ts), which callers import.
+import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import type * as MachineTime from "../tenant/machine-time/machine-time.ts";
 import type * as Places from "../tenant/places/places.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
@@ -37,8 +38,10 @@ type RunnerQueueBoot = RunnerQueueMachineUser & {
   readonly image?: AgentImage | undefined;
   /** A codespace's boot: its person pressed start and waits for it, so a stop they asked for before is off. */
   readonly pressed?: true | undefined;
-  /** A codespace's forget: its person deleted it. The engine forgets none without. */
+  /** A codespace's forget: it's deleted. The engine forgets none without. */
   readonly deleted?: true | undefined;
+  /** Why it was, as auth said: its disk isn't removed without. */
+  readonly why?: DeletedWhy | undefined;
 };
 
 /**

@@ -28,7 +28,8 @@ import {
   limitWords,
   reachedWhileOpen,
 } from "../lib/limit-words";
-import { heldWords } from "@githost/lib/held-words";
+import type * as Session from "@githost/auth/session";
+import { heldOnWords } from "@githost/lib/held-words";
 import {
   type AgentThere,
   answeredBy,
@@ -40,7 +41,6 @@ import {
   machineUrl,
   type MachineChange,
   type MachineListing,
-  type HeldIn,
   type MachineRefusal,
   placeInCodespace,
   placeOf,
@@ -479,7 +479,7 @@ export default function Machine(props: Props): ReactNode {
     <section className="mc-wait" aria-labelledby="mc-refused-h">
       {mark}
       {r.kind === "starting" && (
-        <Starting short={short} back={back} held={r.in} />
+        <Starting short={short} back={back} held={r.held} />
       )}
       {r.kind === "offline" && (
         <>
@@ -804,9 +804,9 @@ export default function Machine(props: Props): ReactNode {
 }
 
 /**
- * A machine that's starting, or held in a person's codespace until something there changes: which, in the
- * words every page uses for it (heldWords), with the way to that codespace. It starts by itself then, and
- * this page looks again by itself, so nothing here asks to be pressed twice.
+ * A machine that's starting, or whose start something holds: what, in the words every page uses for it
+ * (heldOnWords), with the way to a codespace of theirs it waits in. It starts by itself then, and this page looks
+ * again by itself, so nothing here asks to be pressed twice.
  */
 function Starting({
   short,
@@ -815,14 +815,14 @@ function Starting({
 }: {
   short: string;
   back: string;
-  held: HeldIn | undefined;
+  held: Session.MachineHeld | undefined;
 }): ReactNode {
   const backLink = (
     <a className="btn" href={back}>
       Back to {short}
     </a>
   );
-  if (held === undefined || held.held === null)
+  if (held === undefined)
     return (
       <>
         <h1 id="mc-refused-h">{short} is starting</h1>
@@ -833,29 +833,33 @@ function Starting({
         <div className="mc-acts">{backLink}</div>
       </>
     );
-  const words = heldWords({
-    on: "codespace",
-    name: held.displayName,
-    waking: false,
-    standingBy: held.held !== "not-standing-by",
-    signedIn: held.held !== "sign-in",
-    full: held.held === "full",
+  const words = heldOnWords({
+    on: held.on,
+    reason: held.reason,
+    name: held.machine?.displayName ?? null,
+    person: null,
+    mine: held.mine,
   });
+  // What the heading has said isn't said again: "Waiting for room on studio. It starts…", "…start studio: turn it on…".
+  const said = [". ", ": "].find((p) => words.line.startsWith(words.head + p));
+  const left =
+    said === undefined
+      ? words.line
+      : words.line.slice(words.head.length + said.length);
+  const rest = left.charAt(0).toUpperCase() + left.slice(1);
   return (
     <>
       <h1 id="mc-refused-h">{words.head}</h1>
-      {/* The heading has said its first sentence. */}
-      <p>
-        {words.line.replace(`${words.head}. `, "")} This page looks again by
-        itself.
-      </p>
+      <p>{rest} This page looks again by itself.</p>
       <div className="mc-acts">
-        <a
-          className="btn btn-primary"
-          href={`${ownCodespacePath(held.name)}?view=terminal`}
-        >
-          Open {held.displayName}
-        </a>
+        {held.on === "codespace" && held.machine !== null && (
+          <a
+            className="btn btn-primary"
+            href={`${ownCodespacePath(held.machine.name)}?view=terminal`}
+          >
+            Open {held.machine.displayName}
+          </a>
+        )}
         {backLink}
       </div>
     </>

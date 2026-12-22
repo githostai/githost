@@ -501,6 +501,22 @@ void describe("server rendering", () => {
       section("agents-h").replace(/<[^>]+>/g, ""),
       /You wrote back\s+1\s+hour\s+ago\./,
     );
+    // While one of them waits for her, or for its turn after she wrote, Home asks for itself again. That's nobody
+    // looking, so it leaves her last look where it is: one call fewer (githost#746).
+    assert.match(html, /data-live-page data-live[ >]/);
+    const again = await fetch(`${base}/`, {
+      headers: {
+        cookie: `githost_session=${SESSION}`,
+        "sec-fetch-dest": "empty",
+      },
+    });
+    const kept = await again.text();
+    assert.equal(again.status, 200);
+    assert.match(kept, /data-live-part="agents"/);
+    assert.equal(
+      Number(again.headers.get("x-githost-web-subrequests")),
+      used - 1,
+    );
     // builder-1's pull request mentions her: ready for her, as her Inbox says, with its one act. Nothing
     // asks her to review or merge it.
     assert.match(
@@ -3462,6 +3478,116 @@ void describe("server rendering", () => {
     // identify, the unread count, the repository (2), refs (2), log, pulls, README, who is added
     // directly: no one to name, so no directory batch.
     assert.equal(res.headers.get("x-githost-web-subrequests"), "11");
+  });
+
+  void test("a README that takes too long, or fails, comes after its page, which doesn't wait for it", async () => {
+    const readme = "/code/readme";
+    const get = (path: string): Promise<Response> =>
+      fetch(base + path, { headers: { cookie: `githost_session=${SESSION}` } });
+    /** The island's own answer, asked for as the page's script does. */
+    const island = async (page: string): Promise<string> => {
+      const at =
+        /fetch\("(\/_server-islands\/LateFront\?[^"]+)"/.exec(page)?.[1] ?? "";
+      assert.notEqual(at, "", "the page asks for its README");
+      const res = await get(at);
+      assert.equal(res.status, 200);
+      return await res.text();
+    };
+    try {
+      await failRead("code", "POST", readme, 2_500);
+      for (const path of ["/acceptance/atlas", "/acceptance/atlas/tree"]) {
+        const began = Date.now();
+        const res = await get(path);
+        const page = await res.text();
+        assert.equal(res.status, 200);
+        assert.ok(Date.now() - began < 2_400, `${path} waited for its README`);
+        assert.match(page, /Reading the README…/);
+        assert.doesNotMatch(
+          page,
+          /A CSV toolkit written by agents\.<\/p>\s*<\/article>/,
+        );
+        assert.match(
+          await island(page),
+          /<article class="markdown readme-body/,
+        );
+      }
+      await failRead("code", "POST", readme, 503);
+      const res = await get("/acceptance/atlas");
+      assert.equal(res.status, 200, "the rest of the page stands");
+      const said = await island(await res.text());
+      assert.match(
+        said,
+        /Couldn't read this repository&#39;s README just now\./,
+      );
+      assert.match(said, /href="\/acceptance\/atlas"/);
+    } finally {
+      await failRead("code", "POST", readme, null);
+    }
+    assert.doesNotMatch(
+      await (await get("/acceptance/atlas")).text(),
+      /Reading the README|LateFront/,
+    );
+  });
+
+  void test("a commit that takes too long is said to be coming, and comes in the same answer", async () => {
+    const read = "/code/commit";
+    const get = async (
+      oid: string,
+    ): Promise<{
+      res: Response;
+      first: number;
+      saidAt: number;
+      page: string;
+    }> => {
+      const began = Date.now();
+      const res = await fetch(`${base}/acceptance/atlas/commit/${oid}`, {
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          // The dev server compresses whatever a page says, and holds its first part back to do it.
+          "accept-encoding": "identity",
+        },
+      });
+      const text = new TextDecoder();
+      let page = "";
+      let first = 0;
+      let saidAt = 0;
+      assert.ok(res.body !== null);
+      for await (const part of res.body) {
+        page += text.decode(part, { stream: true });
+        if (first === 0 && page.includes("Reading what it changed…"))
+          first = Date.now() - began;
+        if (saidAt === 0 && page.includes("parse: split on commas"))
+          saidAt = Date.now() - began;
+      }
+      return { res, first, saidAt, page };
+    };
+    try {
+      await failRead("code", "POST", read, 3_000);
+      const { res, first, saidAt, page } = await get("a1".repeat(20));
+      assert.equal(res.status, 200);
+      assert.ok(
+        first > 0 && first < 2_800,
+        `said it was coming at ${first} ms`,
+      );
+      assert.match(res.headers.get("cache-control") ?? "", /no-transform/);
+      assert.match(page, /class="commit-come"[\s\S]*parse: split on commas/);
+      // Its message comes with the line that says the rest is coming, before the commit itself.
+      assert.match(
+        page,
+        /class="cs"[\s\S]*parse: split on commas[\s\S]*class="commit-come"/,
+      );
+      assert.ok(
+        saidAt > 0 && saidAt < 2_800,
+        `said its message at ${saidAt} ms`,
+      );
+      const missing = await get("0f".repeat(20));
+      assert.match(missing.page, /There's no commit 0f0f/);
+    } finally {
+      await failRead("code", "POST", read, null);
+    }
+    const quick = await get("a1".repeat(20));
+    assert.doesNotMatch(quick.page, /Reading what it changed|commit-come"/);
+    assert.equal((await get("0f".repeat(20))).res.status, 404);
   });
 
   void test("the Overview of a repository leads with its README, beside its pushes and pulls", async () => {
@@ -10486,6 +10612,46 @@ void describe("in a browser", () => {
     ]);
     return ctx;
   }
+
+  void test("Home and the agents' list keep up while one waits for the reader, but not under a box they opened (githost#746)", async (t) => {
+    if (browser === undefined) return t.skip(browserError);
+    const ctx = await signedIn("light", 390);
+    try {
+      const page = await ctx.newPage();
+      const old = (sel: string) =>
+        page
+          .locator(sel)
+          .first()
+          .evaluate((e) => {
+            e.textContent = "Waiting for you";
+          });
+      await page.goto(`${base}/`);
+      await old(".hl-back");
+      await page
+        .locator(".hl-back", { hasText: "You wrote back" })
+        .waitFor({ timeout: 20_000 });
+      await page.goto(`${base}/agents`);
+      await page.locator("[data-write-open]").first().click();
+      const box = page.locator("[data-row-box]");
+      await box.waitFor();
+      await page.locator("h1").click();
+      await old(".sr-back");
+      await page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === "/agents" &&
+          r.request().resourceType() === "fetch",
+        { timeout: 20_000 },
+      );
+      await new Promise((r) => setTimeout(r, 500));
+      assert.equal(await box.count(), 1);
+      assert.equal(
+        await page.locator(".sr-back").first().textContent(),
+        "Waiting for you",
+      );
+    } finally {
+      await ctx.close();
+    }
+  });
 
   for (const width of [390, 1280])
     void test(`a web page in a repository runs, remembers, and can't leave (githost#773, ${width})`, async (t) => {

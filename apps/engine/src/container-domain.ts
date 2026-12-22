@@ -99,6 +99,7 @@ import {
 } from "./agent-container-stand-in.ts";
 import { pipeShell } from "./machine-shell.ts";
 import { SpendOutbox, checkThenDrain } from "./spend-outbox.ts";
+import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { meterRows } from "@githost/lib/row-meter";
 
 /** repo's seal on a boot, acting for the agent (routes.ts CONTAINER_ROUTES). */
@@ -111,6 +112,8 @@ const MACHINE = { iss: ["repo"], purpose: "container.machine" } as const;
 const DOOR_KEY = "door-key";
 /** Set once the agent is retired: "due" until its folder is gone, then "done". */
 const FORGOTTEN = "forgotten";
+/** Why a codespace is being forgotten, as auth said when it was deleted: its disks are listed with it. */
+const FORGOTTEN_WHY = "forgotten-why";
 /** Objects deleted at a time: R2's most for one list and one delete. */
 const FORGET_PAGE = 1000;
 /** Between ending the container and the first page, so its last write has landed. */
@@ -229,7 +232,15 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       container,
       kv,
       now: () => Date.now(),
-      list: (ids) => ForgottenDisks.add(env.folders, ids),
+      list: (disks) =>
+        ForgottenDisks.add(
+          env.folders,
+          {
+            codespace: ctx.id.name,
+            owner: kv.get<ContainerLife.Record>(RECORD)?.of.ownerId,
+          },
+          disks,
+        ),
       listSoon: () => {
         ctx.waitUntil(this.alarmBy(Date.now()));
       },
@@ -726,7 +737,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       return;
     }
     // Only once it's stopped: from here nothing starts it, and its id goes on the list to remove.
-    this.disk?.forget();
+    this.disk?.forget(deletedWhyOf(ctx.storage.kv.get(FORGOTTEN_WHY)));
     const name =
       ctx.id.name ??
       ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of.runnerId;
@@ -802,11 +813,13 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       throw new HttpError({
         status: 409,
         type: "not-deleted",
-        message: "A codespace is forgotten only once its person deleted it",
+        message: "A codespace is forgotten only once it's deleted",
       });
     const { kv } = this.ctx.storage;
     if (kv.get(FORGOTTEN) === undefined) {
       kv.put(FORGOTTEN, "due");
+      const why = deletedWhyOf(Reflect.get(Object(body), "why"));
+      if (why !== undefined) kv.put(FORGOTTEN_WHY, why);
       await this.ctx.storage.setAlarm(Date.now());
     }
     return Response.json({ ran: await this.life?.end() }, { status: 202 });
