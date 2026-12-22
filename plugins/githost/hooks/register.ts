@@ -2965,10 +2965,13 @@ export class Courier {
     if (!this.took || this.saidCutOff) this.onCutOff?.(null);
     this.took = true;
     this.saidCutOff = false;
-    if (this.deaf === undefined) return;
-    this.deaf = undefined;
-    this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
-    this.onDeaf?.(undefined);
+    // Said again the next time githost is out of reach: that one is news too.
+    const unreachable = this.warned.delete("unreachable");
+    if (this.deaf !== undefined) {
+      this.deaf = undefined;
+      this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
+      this.onDeaf?.(undefined);
+    } else if (!unreachable) return;
     this.port.log("messages reach this session again");
   }
 
