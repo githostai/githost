@@ -475,6 +475,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-dot-danger { color: var(--fg-danger); }
   .tx-dot-attention { color: var(--fg-attention); }
   .tx-more-page { margin: 0; font-size: var(--text-sm); }
+  /* Reading back opens at a part's end: what was said last is above it, not off the top. */
+  .tx-end { scroll-margin-top: 85vh; }
   .tx .jump-latest { position: sticky; bottom: var(--space-3); display: flex; justify-content: flex-end; pointer-events: none; }
   .tx .jump-latest .btn { pointer-events: auto; box-shadow: var(--shadow-overlay); }
   @media (max-width: 37.49rem) {

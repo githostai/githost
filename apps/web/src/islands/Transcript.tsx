@@ -97,6 +97,8 @@ interface Props {
 const PAUSE_AFTER = 6;
 /** The session's state is asked for beside its words at most this often. */
 const STATE_MS = 12_000;
+/** The end of a part read back to, as the link to it names it. */
+const END = "tx-end";
 /** Most of a tool's answer shown; the rest is counted. */
 const RESULT_CHARS = 4000;
 
@@ -824,8 +826,9 @@ export default function Transcript(p: Props) {
       : null,
   );
   const stopped = useRef(stoppedAt !== null);
-  /** Reading back, it opens at its end, where the part they came from starts: until all of it is here. */
-  const landing = useRef(until !== null);
+  // Reading back, the link to it names its end (END), so the browser goes there, and keeps the reader's
+  // place on Back and on a reload. Only where that end isn't in the page yet does this go to it.
+  const landing = useRef(until !== null && stoppedAt === null);
   const foot = useRef<HTMLParagraphElement>(null);
   /** Whether what starts at byte `at` is this page's to show. */
   const mine = (at: number): boolean =>
@@ -843,7 +846,8 @@ export default function Transcript(p: Props) {
   // Where the reader came for (#L12, or #c-<commit> from the commit's page): go there once it's loaded.
   useEffect(() => {
     setHydrated(true);
-    target.current = location.hash.slice(1);
+    const named = location.hash.slice(1);
+    target.current = named === END ? "" : named;
     // A live session opened at its start is read from the top; the tail follows once they reach the
     // end. Opened for its latest words, it goes to them.
     following.current = p.latest === true;
@@ -876,8 +880,13 @@ export default function Transcript(p: Props) {
       return;
     }
     if (landing.current && foot.current !== null) {
-      foot.current.scrollIntoView({ block: "end", behavior: "instant" });
-      landing.current = stoppedAt === null;
+      landing.current = false;
+      const opened = performance.getEntriesByType("navigation")[0];
+      if (
+        opened instanceof PerformanceNavigationTiming &&
+        opened.type === "navigate"
+      )
+        foot.current.scrollIntoView({ behavior: "instant" });
       setAway(!atBottom());
       return;
     }
@@ -1230,7 +1239,7 @@ export default function Transcript(p: Props) {
               )}
               {p.first.before !== null && (
                 <>
-                  <a href={`${p.page}?before=${p.first.before}`}>
+                  <a href={`${p.page}?before=${p.first.before}#${END}`}>
                     What came before this
                   </a>{" "}
                   ·{" "}
@@ -1245,17 +1254,19 @@ export default function Transcript(p: Props) {
             <p className="empty">
               {startingEmpty
                 ? STATE_WORDS.starting
-                : p.part
-                  ? next.current !== null
-                    ? "Still reading."
-                    : live
-                      ? "Nothing after this yet."
-                      : "That's the end of the conversation."
-                  : p.reported
-                    ? "It worked, and no transcript was received."
-                    : live
-                      ? "Nothing here yet: its computer sends the conversation at each turn's end."
-                      : "This session left no transcript."}
+                : until !== null && stoppedAt !== null
+                  ? "Nothing to show in this part."
+                  : p.part
+                    ? next.current !== null
+                      ? "Still reading."
+                      : live
+                        ? "Nothing after this yet."
+                        : "That's the end of the conversation."
+                    : p.reported
+                      ? "It worked, and no transcript was received."
+                      : live
+                        ? "Nothing here yet: its computer sends the conversation at each turn's end."
+                        : "This session left no transcript."}
             </p>
           ) : (
             <ol className="tx-list" aria-label="Conversation">
@@ -1275,7 +1286,7 @@ export default function Transcript(p: Props) {
             </p>
           )}
           {stoppedAt !== null && (
-            <p className="tx-more-page" ref={foot}>
+            <p className="tx-more-page tx-end" id={END} ref={foot}>
               {until === null && (
                 <>This page holds {HOLD_BYTES >> 20} MB of the conversation. </>
               )}

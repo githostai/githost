@@ -7102,7 +7102,7 @@ void describe("server rendering", () => {
     // What came just before it is one step back, not a walk from the start (githost#801).
     assert.match(
       newest,
-      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=5000000">\s*What came before this\s*</,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=5000000#tx-end">\s*What came before this\s*</,
     );
     assert.doesNotMatch(fromStart, /What came before this/);
     const earlier = await (
@@ -7113,13 +7113,15 @@ void describe("server rendering", () => {
     assert.match(earlier, /Dec 17[^·]*·/);
     assert.match(
       earlier,
-      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=4000000">\s*What came before this\s*</,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=4000000#tx-end">\s*What came before this\s*</,
     );
     assert.match(
       earlier,
       /href="\/agents\/ada\/builder-1\/sessions\/s3\?offset=5000000[^"]*">What comes next</,
     );
     assert.doesNotMatch(earlier, />More of the conversation</);
+    // The end its link names is in the page as it's served, so the browser goes there by itself.
+    assert.match(earlier, /<p[^>]*id="tx-end"/);
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
     ).json()) as {
