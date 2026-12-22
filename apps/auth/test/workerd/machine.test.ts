@@ -66,6 +66,7 @@ interface Begun {
   transcripts: string;
   earlier: boolean;
   pictures: boolean;
+  subagents: boolean;
   yes?: string;
   again: boolean;
   live: number;
@@ -299,6 +300,7 @@ describe("an agent's session on a person's own machine", () => {
       transcripts: "githost",
       earlier: false,
       pictures: false,
+      subagents: false,
       yes: expect.any(String) as string,
       again: true,
       live: first.live,
@@ -393,6 +395,7 @@ describe("an agent's session on a person's own machine", () => {
       ok: true,
       earlier: false,
       pictures: false,
+      subagents: false,
       yes: expect.any(String) as string,
     });
     const withEarlier = await call(
@@ -410,6 +413,7 @@ describe("an agent's session on a person's own machine", () => {
       ok: true,
       earlier: true,
       pictures: false,
+      subagents: false,
       yes: expect.any(String) as string,
     });
     expect((await begin()).earlier).toBe(true);
@@ -777,6 +781,112 @@ describe("an agent's session on a person's own machine", () => {
     expect(await put(own)).toEqual(notChosen);
   });
 
+  it("takes what a subagent did only under a yes that covers subagents, and one taken back makes the next another (githost/githost#612)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const { session } = await begin();
+    const say = async (path: string, body: object): Promise<unknown> => {
+      const r = await call(
+        path.startsWith("/machines") ? PERSON : AGENT,
+        await person(),
+        "PUT",
+        path + MACHINE.id,
+        body,
+      );
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const machine = (body: object): Promise<unknown> => say("/machines/", body);
+    const alone = (body: object): Promise<unknown> =>
+      say("/machine-choices/", body);
+    const now = async (): Promise<string> => {
+      const yes = await yesNow(session);
+      if (yes === undefined) throw new Error("no yes");
+      return yes;
+    };
+    const put = async (yes: string | null, by = agent): Promise<unknown> => {
+      const response = await env.AccountDomain.getByName(
+        Account.objectName({ accountId: AGENT }),
+      ).fetch(
+        `https://auth/transcripts/${session}/subagents/toolu_1?state=finished${yes === null ? "" : "&yes=" + yes}`,
+        {
+          method: "PUT",
+          headers: { Authorization: "Bearer " + (await by()) },
+          body:
+            JSON.stringify({
+              type: "assistant",
+              message: { content: [{ type: "text", text: "Done" }] },
+            }) + "\n",
+        },
+      );
+      return await response.json();
+    };
+    const notChosen = { refused: "not-chosen" };
+    const changed = { refused: "changed" };
+    const kept = { kept: true };
+    /** Why one that isn't there isn't, to its person or the agent. */
+    const why = async (by = person): Promise<unknown> => {
+      const r = await call(
+        AGENT,
+        await by(),
+        "GET",
+        `/transcripts/${session}/subagents/toolu_2`,
+        undefined,
+      );
+      expect(r.status).toBe(404);
+      return r.body;
+    };
+
+    // Before any answer, and under a yes that names only the words and pictures.
+    expect(await put(null)).toEqual(notChosen);
+    expect(await machine({ answer: "githost", pictures: true })).toMatchObject({
+      pictures: true,
+      subagents: false,
+    });
+    const before = await now();
+    expect(await put(before)).toEqual(notChosen);
+    // Its page says it stays there, and to whose yes it is, that they can change it.
+    expect(await why()).toMatchObject({ type: "subagent-yours-to-choose" });
+    expect(await why(agent)).toMatchObject({ type: "subagent-not-chosen" });
+
+    // Added to a yes that stands: the same yes, so nothing else is held back.
+    const both = { answer: "githost", pictures: true, subagents: true };
+    expect(await machine(both)).toMatchObject({ subagents: true });
+    expect(await begin()).toMatchObject({ subagents: true, yes: before });
+    expect(await put(before)).toEqual(kept);
+    expect(await why()).toMatchObject({ type: "subagent-not-yet" });
+    expect(await put(null)).toEqual(changed);
+    expect(await put("ab12")).toEqual(changed);
+    // Its person answers for it, and doesn't send it.
+    expect(await put(before, person)).toEqual({ refused: "no-session" });
+
+    // Taken back and given again, unheard.
+    await machine({ answer: "githost", pictures: true });
+    expect(await put(before)).toEqual(notChosen);
+    await machine(both);
+    expect(await put(before)).toEqual(changed);
+    expect(await put(await now())).toEqual(kept);
+
+    // The same for this agent alone, whatever the computer's answer is.
+    expect(await alone({ answer: "githost", pictures: true })).toMatchObject({
+      choice: "githost",
+      subagents: false,
+    });
+    const own = await now();
+    expect(await put(own)).toEqual(notChosen);
+    expect(await alone(both)).toMatchObject({ subagents: true });
+    expect(await now()).toBe(own);
+    expect(await put(own)).toEqual(kept);
+    await alone({ answer: "githost", pictures: true });
+    await alone(both);
+    expect(await put(own)).toEqual(changed);
+
+    // A no keeps none, whatever it says of subagents.
+    expect(await alone({ answer: "machine", subagents: true })).toMatchObject({
+      subagents: false,
+    });
+    expect(await put(own)).toEqual(notChosen);
+  });
+
   it("is live in the window its person last typed in: from A to B and back, one session each, one live at every step (githost#315)", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const OTHER = "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d";
@@ -1123,8 +1233,26 @@ describe("a person's machines", () => {
             1_000 + i,
           );
         // m0 and m1, the oldest, are answered; m2 is the oldest still waiting.
-        MachineSql.setAnswer(sql, PERSON, "m0", "githost", false, false, 5_000);
-        MachineSql.setAnswer(sql, PERSON, "m1", "machine", false, false, 5_000);
+        MachineSql.setAnswer(
+          sql,
+          PERSON,
+          "m0",
+          "githost",
+          false,
+          false,
+          false,
+          5_000,
+        );
+        MachineSql.setAnswer(
+          sql,
+          PERSON,
+          "m1",
+          "machine",
+          false,
+          false,
+          false,
+          5_000,
+        );
         const listed = ids();
         MachineSql.ensureMachine(sql, PERSON, { id: "new", name: "m" }, 9_000);
         const afterOne = ids();
@@ -1136,6 +1264,7 @@ describe("a person's machines", () => {
             "githost",
             false,
             false,
+            false,
             5_000,
           );
         MachineSql.setAnswer(
@@ -1143,6 +1272,7 @@ describe("a person's machines", () => {
           PERSON,
           "new",
           "githost",
+          false,
           false,
           false,
           5_000,
