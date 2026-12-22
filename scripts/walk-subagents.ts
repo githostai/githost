@@ -251,6 +251,9 @@ export default async function walk(w: Walk): Promise<void> {
   check("its own subagent opens too", /two years ago/.test(past), past);
   await shot("within");
 
+  // Its session's still at work, and nothing's known of any until it's opened.
+  const waits = await page.locator(".tx-wait").allInnerTexts();
+  check("none is said to have no answer yet", waits.length === 0, waits);
   const quays = await opened("Check the quays' depths", /still working/);
   check("one at work says so", /still working/.test(quays), quays);
   check(
