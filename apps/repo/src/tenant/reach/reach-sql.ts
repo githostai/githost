@@ -31,6 +31,7 @@ import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
 import migration0037 from "../../../migrations/reach/0037-agent-standing.sql";
+import migration0038 from "../../../migrations/reach/0038-agent-key-accounts.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
 
@@ -128,6 +129,12 @@ const reachMigrations: readonly Migration[] = [
     version: 4,
     name: "audit-quiet",
     sql: accessSet0004,
+  },
+  {
+    aspect: "reach",
+    version: 38,
+    name: "agent-key-accounts",
+    sql: migration0038,
   },
 ];
 

@@ -5,6 +5,7 @@ import * as KeyPlace from "@githost/lib/key-place";
 import migration0014 from "../../migrations/keys/0014-tables.sql";
 import migration0015 from "../../migrations/keys/0015-users-count.sql";
 import migration0016 from "../../migrations/keys/0016-send-failed.sql";
+import migration0017 from "../../migrations/keys/0017-accounts.sql";
 import type { Shape } from "@githost/lib/known-keys";
 import type * as Keys from "./keys.ts";
 
@@ -13,6 +14,7 @@ const migrations: readonly Migration[] = [
   { aspect: "keys", version: 14, name: "tables", sql: migration0014 },
   { aspect: "keys", version: 15, name: "users-count", sql: migration0015 },
   { aspect: "keys", version: 16, name: "send-failed", sql: migration0016 },
+  { aspect: "keys", version: 17, name: "accounts", sql: migration0017 },
 ];
 
 type KeyRow = {
