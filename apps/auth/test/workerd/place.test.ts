@@ -423,13 +423,11 @@ describe("a start in its person's codespaces (program#474)", () => {
         "UPDATE Codespace SET accessEndedAt = 5 WHERE id = 'harbor'",
       );
     });
-    // Its person is told it's that one, and why (githost#851).
     for (const agent of [ACCOUNTS.agent, CHILD])
       expect(await pick({}, agent)).toEqual({
         picked: false,
-        why: "shut",
-        name: "harbor",
-        shut: "access-ended",
+        why: "no-computer",
+        chosen: true,
       });
     // Nor by naming the laptop it's at work on, by its id or its name.
     await runInDurableObject(stubOf("person"), (_i, state) => {
@@ -559,6 +557,19 @@ describe("a start in its person's codespaces (program#474)", () => {
     await shutBy("accessEndedAt = 5");
     expect(await pick({ asked: true })).toEqual(shut);
     expect(await pick({ by: CHILD })).toMatchObject({ why: "no-computer" });
+    // Started in their name by githost or a mod, whose answer others may read: nothing of it.
+    expect(await pick()).toMatchObject({ why: "no-computer" });
+    expect(await pick({ runner: "harbor" })).toMatchObject({ why: "unknown" });
+    // That one, or githost: it goes to githost.
+    await shutBy("accessEndedAt = NULL");
+    await choose(on("computer-or-githost", "harbor"));
+    await shutBy("accessEndedAt = 5");
+    expect(await pick({ asked: true })).toMatchObject({
+      picked: true,
+      kind: "container",
+    });
+    await keep(false);
+    expect(await pick({ asked: true })).toEqual(shut);
   });
 
   it("is refused with none where agents may work, naming one to its person alone, and brings none up", async () => {

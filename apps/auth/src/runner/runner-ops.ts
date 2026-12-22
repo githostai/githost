@@ -1477,9 +1477,14 @@ function decide(
     runner === null && chosen === undefined && holds !== null
       ? shutOf(shut, body, ({ runner: r }) => r.id === holds.runner)
       : undefined;
-  if (chosenShut !== undefined) return chosenShut;
   if (runner === null && to === Place.NO_COMPUTER)
-    return { picked: false, why: "no-computer", chosen: holds !== null };
+    return (
+      chosenShut ?? {
+        picked: false,
+        why: "no-computer",
+        chosen: holds !== null,
+      }
+    );
   // The one chosen can't be used now, as a codespace whose repository its person lost can't: never another.
   if (
     runner === null &&
@@ -1489,7 +1494,7 @@ function decide(
   )
     return Place.onGithost(holds.place) && container
       ? acts.container()
-      : { picked: false, why: "no-computer", chosen: true };
+      : (chosenShut ?? { picked: false, why: "no-computer", chosen: true });
   if (
     contained ||
     (runner === null && to !== Place.NO_COMPUTER && to.place === "githost")
@@ -1913,15 +1918,13 @@ interface ShutLoad {
   readonly why: CodespaceShut;
 }
 
-/** The refusal of a start where `is` finds a codespace that's shut, said to its person alone (githost#851). */
+/** The refusal of a start where `is` finds a codespace that's shut, said to its person alone, as they start it: what githost or a mod starts in their name is answered where others read it (githost#851). */
 function shutOf(
   shut: readonly ShutLoad[],
-  { by }: Pick<Runner.PickBody, "by">,
+  body: Runner.PickBody,
   is: (load: Runner.Load) => boolean,
 ): Runner.Placed | undefined {
-  const found = shut.find(
-    ({ load }) => load.runner.createdBy === by && is(load),
-  );
+  const found = shut.find(({ load }) => isOwnAct(body, load) && is(load));
   return found === undefined
     ? undefined
     : { picked: false, why: "shut", name: found.load.shown, shut: found.why };
