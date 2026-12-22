@@ -1847,6 +1847,8 @@ function updateReview(
 interface Spoke {
   readonly authorId: Repo.AccountId;
   readonly at: number;
+  /** A review that approves, and stands. */
+  readonly approved: boolean;
 }
 
 /**
@@ -1858,13 +1860,15 @@ interface Spoke {
  */
 function selectSpoken(sql: SqlStorage, number: number): Spoke[] {
   return sql
-    .exec<{ authorId: number; at: number }>(
-      "SELECT author_id AS authorId, created_at AS at FROM review_comments WHERE number = ? AND deleted_at IS NULL " +
-        "UNION ALL SELECT author_id, submitted_at FROM reviews WHERE number = ?",
+    .exec<{ authorId: number; at: number; approved: number }>(
+      "SELECT author_id AS authorId, created_at AS at, 0 AS approved FROM review_comments " +
+        "WHERE number = ? AND deleted_at IS NULL " +
+        "UNION ALL SELECT author_id, submitted_at, state = 'APPROVED' FROM reviews WHERE number = ?",
       number,
       number,
     )
-    .toArray();
+    .toArray()
+    .map((s) => ({ ...s, approved: s.approved !== 0 }));
 }
 
 // ---- review comments and threads ----

@@ -197,7 +197,7 @@ const FORKS_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "Of a deleted repository, for whoever may restore it: {count, more, first}, the private forks that go for good if it does, and the first 3 by id. can(members:admin) ≤2.",
+      "Of a deleted repository, for whoever may restore it: {count, more, first, visibility}, the private forks that go for good if it does, and the first 3 by id; and its own visibility. can(members:admin) ≤2.",
     // Its forks, a row each, at most 1,001.
     rows: { read: 1_030, written: 0 },
   },
@@ -206,9 +206,9 @@ const FORKS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/forks",
     accepts: [anonymous, principal, job, COLLAB],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "The direct forks the caller may see (public, or its own), newest first: ?per_page (≤ 100), ?cursor from the last page's `next`. Keyset on (created_at, repo id). allows(contents:read).",
+      "The direct forks the caller may see (public, or its own; every one, with `every`, for a private repository's owner as themselves, whom its organization's Tenant names), newest first: ?per_page (≤ 100), ?cursor from the last page's `next`. Keyset on (created_at, repo id). allows(contents:read).",
     rows: { read: 10, written: 0 },
   },
 ];

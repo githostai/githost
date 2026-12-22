@@ -10,6 +10,7 @@ import {
   chargeAddress,
   identify,
   limitedLine,
+  meteredAs,
   sendsFile,
   tokenOf,
   type Identity,
@@ -372,7 +373,7 @@ const handle = async (
           {
             cookie: credential,
             ip,
-            method: ctx.request.method,
+            method: meteredAs(ctx.request.method, ctx.routePattern),
             transfer: sendsFile(ctx.request.method, ctx.routePattern),
             fetchMode: ctx.request.headers.get("sec-fetch-mode"),
             rid,
@@ -421,7 +422,7 @@ const handle = async (
           {
             cookie: credential,
             ip,
-            method: ctx.request.method,
+            method: meteredAs(ctx.request.method, ctx.routePattern),
             transfer: sendsFile(ctx.request.method, ctx.routePattern),
             fetchMode: ctx.request.headers.get("sec-fetch-mode"),
             rid,
