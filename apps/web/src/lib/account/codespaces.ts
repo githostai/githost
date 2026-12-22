@@ -4,7 +4,7 @@
 //
 // Bounds, in subrequests: ownCodespaces 3 (the Account's page, then its repositories' names and which of
 // them the viewer still reads, together); ownCodespace 3, the same for one; codespacesOn 1; mayUseOn 2;
-// makeOwn, changeOwn and signOutStops 1; actOnOwn and startStopped 2 (20 at a time, a page at most).
+// makeOwn, changeOwn and signOutStops 1; actOnOwn and putBack 2 (20 at a time, a page at most).
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as Codespace from "@githost/auth/codespace";
 import { accountsByIds } from "@githost/directory/read";
@@ -393,10 +393,10 @@ export function actOnOwn(
 }
 
 /**
- * Starts each named that signing out everywhere stopped, a page of them at most, its agents working there again if
- * they could until then; answers how many start (1 call; 2 past 20).
+ * Puts each named that signing out everywhere stopped back as it was, a page of them at most: up only if it was, with
+ * their agents let in only if they were; answers how many (1 call; 2 past 20).
  */
-export function startStopped(
+export function putBack(
   s: Services,
   names: readonly string[],
 ): Promise<number> {

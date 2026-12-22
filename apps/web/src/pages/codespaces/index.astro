@@ -23,12 +23,12 @@ import Pagination from "../../components/Pagination.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import StoppedBySignOut from "../../components/codespaces/StoppedBySignOut.astro";
 import Layout from "../../layouts/Layout.astro";
-import { actOnOwn, ownCodespaces, startStopped, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
+import { actOnOwn, ownCodespaces, putBack, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { letAgentsWords, letGoWords, startWords } from "../../lib/held-agents";
 import { flash } from "../../lib/page";
-import { startedWords } from "../../lib/sign-out-words";
+import { backWords } from "../../lib/sign-out-words";
 import { keyAt, keyLinks } from "../../lib/paging";
 
 const { services, me } = Astro.locals;
@@ -50,13 +50,13 @@ if (Astro.request.method === "POST") {
   const back = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q).toString()}`, 303);
   const act = formText(form, "action");
   const names = form.getAll("name").filter((n) => typeof n === "string");
-  const stopped = act === "start-stopped";
-  if (!stopped && !isAct(act)) return back({ failed: "That isn't something this page does." });
+  const puts = act === "put-back";
+  if (!puts && !isAct(act)) return back({ failed: "That isn't something this page does." });
   if (names.length === 0) return back({ failed: "Choose at least one codespace.", select: "1" });
   try {
-    const done = stopped ? await startStopped(services, names) : await actOnOwn(services, act, names, form.get("letGo") === "1");
+    const done = puts ? await putBack(services, names) : await actOnOwn(services, act, names, form.get("letGo") === "1");
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
-    if (stopped) return back({ done: startedWords(names.length, done, formText(form, "said", "The codespace")) });
+    if (puts) return back({ done: backWords(names.length, done, formText(form, "said", "The codespace")) });
     const what = names.length === 1 ? formText(form, "said", "The codespace") : plural(done, "codespace");
     if (act === "start" && form.get("up") === "1") return back({ done: `Agents you stopped in ${what} go on now.` });
     return back({ done: SAID[act](what, done) });
@@ -141,7 +141,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
           </Flash>
         )}
         {idle > 0 && <p class="cs-next">{idle} standing by, with no agents there. <a href={agentsPath()}>Start an agent</a></p>}
-        {stoppedOut.length > 0 && <StoppedBySignOut of={stoppedOut} whole={whole} action={here} asking={(name) => asking("delete", name)} />}
+        {stoppedOut.length > 0 && <StoppedBySignOut of={stoppedOut} action={here} asking={(name) => asking("delete", name)} />}
         <section aria-labelledby="cs-h">
           <h2 id="cs-h" class="sr-only">{stoppedOut.length > 0 ? "Other codespaces" : "Codespaces"}</h2>
           <Pagination label="Codespaces pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>

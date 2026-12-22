@@ -821,23 +821,30 @@ describe("locked, once its person signs out everywhere", () => {
     expect((await read(c.id))?.locked).toEqual(before);
   });
 
-  it("lets its agents work again where they could, as its person starts them all", async () => {
+  it("is as it was before, as its person starts them all: up or asleep, its agents let in or not", async () => {
     await world();
     const stood = await makeOne({ ...PLAIN, standingBy: true });
     const not = await makeOne();
+    const asleep = await makeOne({ ...PLAIN, standingBy: true });
     await settle();
+    await longAgo();
     await machineSays(stood.id, { standing: { on: true, choice: 1 } });
+    await machineSays(not.id, { state: "Available" });
+    await machineSays(asleep.id, {
+      state: "Shutdown",
+      standing: { on: true, choice: 1 },
+    });
     await signOut();
     await settle();
     for (const { id } of [stood, not])
       await machineSays(id, { state: "Shutdown" });
-    const names = [stood.name, not.name];
+    const names = [stood.name, not.name, asleep.name];
     expect(
       (
         await send("POST", "/codespaces/start", {
           names,
           evenIfLocked: true,
-          agentsAsBefore: true,
+          asBefore: true,
         })
       ).body,
     ).toEqual(names.map((name) => ({ name, done: true })));
@@ -852,6 +859,13 @@ describe("locked, once its person signs out everywhere", () => {
     expect(other).toMatchObject({ start: true, locked: false });
     expect(other).not.toHaveProperty("press");
     expect(other).not.toHaveProperty("letGo");
+    const slept = await lastPut(asleep.id);
+    expect(slept).toMatchObject({ start: false, locked: false, press: true });
+    expect(slept).not.toHaveProperty("letGo");
+    expect(await read(asleep.id)).toMatchObject({
+      state: "Shutdown",
+      locked: null,
+    });
   });
 
   it("isn't started, nor another made, by a seal from before", async () => {

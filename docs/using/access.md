@@ -260,7 +260,7 @@ together: unlink any account that isn't yours under **Settings › Sign-in metho
 out everywhere** there. It ends every token, web session and connected app you have, the browser you
 press it in included, so you'll make new tokens for what still needs them. Make sure an account is
 linked first: with none, only an administrator's sign-in link gets you back in. It stops your codespaces too, until
-you start them again from **Your codespaces**. Your agents keep working everywhere else, so go on at step 4.
+you put them back from **Your codespaces**. Your agents keep working everywhere else, so go on at step 4.
 
 1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Web
    sessions it opened, tokens it made and apps connected with any of those end with it.

@@ -91,8 +91,8 @@ and size.
 
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
 itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
-page says when it stopped and when its files are from. An agent that was working there keeps its conversation to
-within about a minute, is told how old its files are, and goes on with what you asked. If the codespace
+page says when it stopped and when its files are from. An agent that was working there goes on
+from the last saved copy of its conversation, and is told how old its files are. If the codespace
 stops again soon after, it's left as **Failed** for you to start.
 
 ## Your agents beside you
@@ -141,8 +141,8 @@ stops, its terminals close, and your agents don't work there. Its files stay. No
 githost's pages: `gh` can't.
 
 - **After signing out everywhere,** Your codespaces lists what it stopped at the top, with when each was made. If
-  someone else got into your account, delete any you didn't make first. **Start all** then starts the rest, and agents
-  that could work there before can again. Each has its own **Start** too, which does the same for that one.
+  someone else got into your account, delete any you didn't make first. **Put them back as they were** then starts those that
+  were running, leaves the others asleep, and lets agents in where they were before. **Put back** does it for one.
 - **After revoking a token,** the codespaces it made say so in the list, with the token's name. Each starts from its
   own page only, with **Start**. No agent works there until you choose **Let agents work here**.
 

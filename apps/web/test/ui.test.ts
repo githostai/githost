@@ -9159,21 +9159,21 @@ void describe("server rendering", () => {
       await press(["action", "start"]),
       /failed=Choose at least one/,
     );
-    // Those signing out everywhere stopped are above the rest, with when each was made, and start together or one by one.
+    // Those signing out everywhere stopped are above the rest, with when each was made, and go back together or one by one.
     const out = list.slice(
-      list.indexOf("Stopped when you signed out everywhere"),
+      list.indexOf("Stopped when you were signed out everywhere"),
       list.indexOf("Other codespaces"),
     );
     assert.match(
       out,
-      /name="name" value="atlas-8{16}"[\s\S]*?name="name" value="tern-(?:10){8}"[\s\S]*?value="start-stopped"[^>]*>Start all 2</,
+      /name="name" value="atlas-8{16}"[\s\S]*?name="name" value="tern-(?:10){8}"[\s\S]*?value="put-back"[^>]*>Put them back as they were</,
     );
     assert.match(
       out,
-      /Agents there can work again once you do\. If someone else got into your account, first delete any you didn't make\./,
+      /The one that was running starts, and the rest stay asleep, with agents let in where they were before\. If someone else got into your account, first delete any you didn't make\./,
     );
     assert.equal(out.match(/>Made </g)?.length, 2);
-    assert.match(out, /aria-label="Start atlas"/);
+    assert.match(out, /aria-label="Put atlas back as it was"/);
     assert.match(out, /ask=delete&(?:amp;|#38;)?name=atlas-8{16}/);
     // One stopped for a revoked token isn't among them: it says so on its own row.
     assert.doesNotMatch(out, /probe/);
@@ -9183,19 +9183,19 @@ void describe("server rendering", () => {
     );
     assert.match(
       await press(
-        ["action", "start-stopped"],
+        ["action", "put-back"],
         ["name", `atlas-${"8".repeat(16)}`],
         ["name", `tern-${"10".repeat(8)}`],
       ),
-      /done=2 codespaces are starting\./,
+      /done=2 codespaces are back as they were\./,
     );
     assert.match(
       await press(
-        ["action", "start-stopped"],
+        ["action", "put-back"],
         ["name", `atlas-${"8".repeat(16)}`],
         ["said", "atlas"],
       ),
-      /done=atlas is starting\./,
+      /done=atlas is back as it was\./,
     );
     // Choosing several, they're in the one list with the rest.
     // Several at once: a box beside each, and what a delete takes from each before it's done.

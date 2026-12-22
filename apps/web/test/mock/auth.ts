@@ -134,7 +134,7 @@ function ownCodespaces(
     cut: false,
   };
   /** Signing out everywhere stopped it, where agents could work. */
-  const out = { at: now - HOUR, stood: true, why: "signed-out" };
+  const out = { at: now - HOUR, stood: true, wasUp: true, why: "signed-out" };
   const all = none
     ? []
     : [
@@ -217,6 +217,7 @@ function ownCodespaces(
           locked: {
             at: now - 2 * HOUR,
             stood: true,
+            wasUp: true,
             why: "token",
             token: "laptop scripts",
           },
@@ -240,7 +241,11 @@ function ownCodespaces(
           agents: 2,
           locked: out,
         }),
-        one(10, "tern", { state: "Shutdown", used: 1, locked: out }),
+        one(10, "tern", {
+          state: "Shutdown",
+          used: 1,
+          locked: { ...out, stood: false, wasUp: false },
+        }),
       ];
   if (path === "/codespaces") {
     const repo = url.searchParams.get("repo");

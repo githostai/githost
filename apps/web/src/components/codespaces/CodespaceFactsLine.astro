@@ -19,7 +19,7 @@ interface Props {
   c: OwnCodespace;
   /** Whether to say why it couldn't start; false where that's said once for several. */
   why?: boolean | undefined;
-  /** Whether to say what it stays stopped for; false where that's said once for several, which says when it was made instead. */
+  /** Whether to say what it stays stopped for; false where that's said once for several, which says whether it was running and when it was made instead. */
   lock?: boolean | undefined;
 }
 const { c, why = true, lock = true } = Astro.props;
@@ -35,6 +35,7 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
     {c.repo !== null && c.repo !== "lost" && c.ref !== null && <> on <code>{c.ref}</code></>}
   </span>
   <span>{machineOf(c.size).display_name.split(",")[0]}</span>
+  {!lock && c.locked !== null && <span>{c.locked.wasUp ? "Was running" : "Was asleep"}</span>}
   {c.agents > 0 && <span>{plural(c.agents, "agent")} there</span>}
   {c.standing === "standing_by" && c.state === "Shutdown" ? <span>Wakes when an agent starts</span> : c.neverRan || !lock ? <span>Made <Time at={c.createdAt} /></span> : <span>Last used <Time at={c.lastUsedAt} /></span>}
 </p>
@@ -52,7 +53,7 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
   </div>
 )}
 {ended === null && c.locked === null && heldLine(c.held) !== undefined && <p class="cs-note">{heldLine(c.held)}.</p>}
-{lock && c.locked !== null && <p class="cs-note">It's stopped, because {c.locked.why === "signed-out" ? "you signed out everywhere" : <>the token that made it{c.locked.token === "" ? "" : <>, <strong>{c.locked.token}</strong>,</>} was revoked</>} <Time at={c.locked.at} />. It stays as it was until you start it from its page.</p>}
+{lock && c.locked !== null && <p class="cs-note">It's stopped, because {c.locked.why === "signed-out" ? "you were signed out everywhere" : <>the token that made it{c.locked.token === "" ? "" : <>, <strong>{c.locked.token}</strong>,</>} was revoked</>} <Time at={c.locked.at} />. It stays as it was until you start it from its page.</p>}
 {why === true && c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}
 <style>
