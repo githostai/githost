@@ -99,14 +99,15 @@ The plugin's tests stand in for Claude Code, so they can't show that it does wha
 - a message a person has their agent sent arrives;
 - an agent's question reaches its person, and the answer goes back, whether the person uses a token of theirs or signed in;
 - a stranger's words stay out;
-- a killed session's usage is counted once, and usage that couldn't be placed isn't lost.
+- a killed session's usage is counted once, and usage that couldn't be placed isn't lost;
+- a window whose session was replaced from githost begins again, and one whose session somebody ended doesn't.
 
 **What a red means.** These checks passed with this plugin on the githost it came with, so what changed is githost.
 
 - **`FAIL` beside a check's name** is what everybody with the plugin would meet after the deploy, and updating wouldn't help until the deploy is done. Don't upload until it's understood. Fix githost so that the older plugin works.
 - **A run that ends before any check says `pass` or `FAIL`** couldn't start: githost didn't serve, or `live`'s checks no longer fit the test helpers they import from `tests/`. It says nothing about the plugin either way. Read why, and run it again.
 
-**What it can't show:** a plugin older than `live`, what a real model makes of the words, an agent's window on a person's computer going from one to another, and Claude Code's own sign-in page. To run it by hand on any branch on GitHub: `gh workflow run real-githost.yml --ref <branch> -f plugin=live`.
+**What it can't show:** a plugin older than `live`, what a real model makes of the words, an agent going from one open window to another, and Claude Code's own sign-in page. To run it by hand on any branch on GitHub: `gh workflow run real-githost.yml --ref <branch> -f plugin=live`.
 
 ## Budgets and spend
 
