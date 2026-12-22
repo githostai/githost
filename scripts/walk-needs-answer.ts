@@ -126,6 +126,10 @@ export default async function walk(w: Walk): Promise<void> {
     if ((await asked.count()) + (await passing.count()) === 2) break;
     await page.waitForTimeout(1000);
   } while (Date.now() - start < WITHIN_MS);
+  const others = (
+    await page.locator(".nt-ready .nt-row").allInnerTexts()
+  ).filter((t) => !t.includes("harbor/willow"));
+  check("one repository's list has only its own", others.length === 0, others);
   const words = async (l: typeof asked): Promise<string> =>
     (await l.innerText()).replaceAll(/\s+/g, " ");
   const question = await words(asked);

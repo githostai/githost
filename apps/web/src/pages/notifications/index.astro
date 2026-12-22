@@ -239,7 +239,7 @@ const readyLines = fold(ready);
 const notified = new Set(ready.flatMap((t) => (t.repository === null ? [] : [`${t.repository.full_name}#${Inbox.numberOf(t) ?? ""}`])));
 /** The read stopped at its size: a folded line's count is then only a floor, and says so. */
 const waitingFull = waitingRead?.full ?? false;
-const waiting = (waitingRead?.items ?? []).filter((w) => !notified.has(`${w.repo}#${String(w.number)}`));
+const waiting = (waitingRead?.items ?? []).filter((w) => (repo === null || w.repo === repo) && !notified.has(`${w.repo}#${String(w.number)}`));
 /**
  * Folded by repository and act, as repeats are: a run of agents' trials in one repository is one line
  * that opens its pull requests, not a screen of them. The newest leads its line.
