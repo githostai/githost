@@ -194,12 +194,19 @@ export async function restoreAction(
       case 404:
         return { refusal: gone(archive) };
       case 409:
+        // On the branches page a name in use isn't among the deleted, so the words say where it's kept.
+        if (wasGone)
+          return {
+            refusal: {
+              status: 409,
+              text: `There's a branch called ${b} again, so it was left as it is. What it held before is still kept: restore it to a new branch, from Activity.`,
+              offer,
+            },
+          };
         return {
           refusal: {
             status: 409,
-            text: wasGone
-              ? `Somebody has made ${b} again since you opened this, so it was left as it is. What it held before is under Activity, where you can restore it to a new branch.`
-              : `${b} changed while this restore was being made, so nothing was restored. Its latest update is at the top of the list; if this tip is still the one you want, restore it again.`,
+            text: `${b} changed while this restore was being made, so nothing was restored. Its latest update is at the top of the list; if this tip is still the one you want, restore it again.`,
           },
         };
       default:

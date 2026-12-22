@@ -95,7 +95,7 @@ void test("a deleted branch is restored only while its name is free", async () =
   assert.ok("refusal" in r);
   assert.match(
     r.refusal.text,
-    /made feature\/x again.*left as it is.*Activity/,
+    /called feature\/x again.*left as it is.*Activity/,
   );
 });
 
