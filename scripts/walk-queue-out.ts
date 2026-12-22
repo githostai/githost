@@ -92,6 +92,12 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator('button:has-text("Add to merge queue")').first().click();
   const box = page.locator("#merge");
   await box.getByText("1st in line.").first().waitFor();
+  check(
+    "first in line, it isn't said to wait for others",
+    !/ahead of it when|ones ahead/.test(await box.innerText()),
+    await box.innerText(),
+  );
+  await w.shot("queue-first-390-light");
   const groups = () =>
     call<{ object: { sha: string } }[]>(
       "GET",

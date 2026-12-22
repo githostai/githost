@@ -2,7 +2,7 @@
 title: "Hand on a retired agent's pull request"
 date: "2026-12-22"
 order: 1
-added: "2026-12-22T19:10:26Z"
+added: "2026-12-22T21:04:12Z"
 docs:
   label: "Read it"
   href: "/docs/using/pull-requests#read-it"
