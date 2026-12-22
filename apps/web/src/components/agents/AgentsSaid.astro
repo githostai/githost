@@ -12,8 +12,9 @@ import Pagination from "../Pagination.astro";
 import { causeOfMany, causeWords } from "@githost/auth/cause-words";
 import type { GoalActed } from "../../lib/account/goal-row";
 import type { Writing } from "../../lib/account/steer-row";
+import type { Question } from "../../lib/home/ready";
 import type { SpokePage, StoppedNow } from "../../lib/account/spoke";
-import { byDay, idleForYou, mentionOf, spokeAt, waitsOnYou, type Spoke } from "../../lib/account/spoke-words";
+import { asksYou, byDay, idleForYou, mentionOf, spokeAt, waitsOnYou, type Spoke } from "../../lib/account/spoke-words";
 import { accountPath, agentNamed, agentShown, dayOf, momentDay, pageWhere } from "../../lib/format";
 import type { RefsNow } from "../../lib/status-refs";
 
@@ -25,6 +26,11 @@ interface Props {
   askedIn?: AskedIn;
   /** What stopped by itself, for those who may put it right; "unread" where that failed, null where it isn't shown. */
   stopped: StoppedNow | "unread" | null;
+  /**
+   * What agents asked the viewer and can't go on without, by the viewer's Inbox, for the newest page: the only word of
+   * one with no session here (githost#157). "unread" where that failed.
+   */
+  questions?: readonly Question[] | "unread" | undefined;
   /** The cursor this page starts at; undefined for the newest. */
   before: string | undefined;
   /** The reader's login, lower case: their own agents and stops read as theirs. */
@@ -43,7 +49,7 @@ interface Props {
   steer: { readonly writerAgent: boolean; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: string | null };
 }
 
-const { page, links, askedIn = NONE_ASKED, stopped, before, self, selfId, only, mayActOn, here, called = null, steer } = Astro.props;
+const { page, links, askedIn = NONE_ASKED, stopped, questions = [], before, self, selfId, only, mayActOn, here, called = null, steer } = Astro.props;
 // Answers to goals post to this page as it's open, and come back to it.
 const action = here(before !== undefined ? { before } : {});
 const goalsOf = (a: Spoke) => ({ viewer: self, action, acted: called !== null && called.agent.toLowerCase() === a.login.toLowerCase() ? called : null });
@@ -124,8 +130,16 @@ const dayName = (at: number) => {
 // A goal it says is met, which they may answer, waits on them too (githost#681).
 const longestFirst = (since: (r: Spoke) => number | null) => rows.filter((r) => since(r) !== null).sort((x, y) => (since(x) ?? 0) - (since(y) ?? 0));
 const answers = before === undefined && selfId !== null ? longestFirst((r) => waitsOnYou(r, selfId)) : [];
+// One whose question only their Inbox has comes after those, in its order: the newest first. One that waits for their Done as well shows both, once.
+const inboxAsks = new Map((questions === "unread" || before !== undefined ? [] : questions).map((x) => [x.login.toLowerCase(), x]));
+const inboxAskOf = (r: Spoke) => (asksYou(r, selfId) || r.retired ? undefined : inboxAsks.get(r.login.toLowerCase()));
+const askedOnly = rows.filter((r) => inboxAskOf(r) !== undefined && !answers.includes(r));
+// Asked, by an agent this page doesn't reach: named, with where it asked.
+const elsewhere = [...inboxAsks.values()].filter((x) => !rows.some((r) => same(r.login, x.login)) && (only === null || same(ownerOf(x.login), only)));
+/** As many of those as are named; the rest are counted. */
+const NAMED = 4;
 // One that stopped with a goal of theirs not done waits for a word too, after those that can't go on without an answer, as on Home (githost#834).
-const asking = before === undefined && selfId !== null ? [...answers, ...longestFirst((r) => idleForYou(r, self)).filter((r) => !answers.includes(r))] : [];
+const asking = before === undefined && selfId !== null ? [...answers, ...askedOnly, ...longestFirst((r) => idleForYou(r, self)).filter((r) => !answers.includes(r) && !askedOnly.includes(r))] : [];
 /** One waits for the reader's word, or has it and hasn't gone on yet: the newest page keeps up while it's looked at (githost#746). */
 const following = before === undefined && called === null && rows.some((r) => r.trouble === null && ((selfId !== null && waitsOnYou(r, selfId) !== null) || r.wroteBack !== null));
 const days = byDay(rows.filter((r) => !asking.includes(r)), dayName);
@@ -153,11 +167,12 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
     </ul>
   </div>
 )}
-{(unread.length > 0 || past.length > 0 || stopsUnread.length > 0 || (stopped === "unread" && page !== null)) && (
+{(unread.length > 0 || past.length > 0 || stopsUnread.length > 0 || ((stopped === "unread" || questions === "unread") && page !== null)) && (
   <p class="ags-note" role="status">
     {unread.length > 0 && <>What {and(unread)}'s agents said couldn't be read just now, so it isn't here. </>}
     {stopped === "unread" && page !== null && <>Which agents stopped couldn't be read just now. Reload to try again. </>}
     {stopsUnread.length > 0 && <>Which of {and(stopsUnread)}'s agents stopped couldn't be read just now. Reload to try again. </>}
+    {questions === "unread" && page !== null && <>Whether an agent with no session waits for you couldn't be read just now. Reload to try again. </>}
     {past.length > 0 && <>{and(past)}'s agents aren't shown here, even those that stopped: {past.length === 1 ? "open it" : "open each"} above.</>}
   </p>
 )}
@@ -176,12 +191,13 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
   ) : (
     <>
     <div class="ags-live" data-live-part="agents">
-    {asking.length > 0 && (
+    {(asking.length > 0 || elsewhere.length > 0) && (
       <section aria-labelledby="day-asking" data-live-key="asking">
         <h2 id="day-asking" class="ags-day">Waiting for you</h2>
-        <ol class="said-list">
-          {asking.map((a) => <AgentStatus agent={a} viewer={self} selfId={selfId} askedIn={askedIn} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
-        </ol>
+        {asking.length > 0 && <ol class="said-list">
+          {asking.map((a) => <AgentStatus agent={a} inboxAsk={inboxAskOf(a)} viewer={self} selfId={selfId} askedIn={askedIn} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
+        </ol>}
+        {elsewhere.length > 0 && <p class="ags-note ink-links">{asking.length > 0 ? "Also: " : ""}{elsewhere.slice(0, NAMED).map((x, i) => <>{i > 0 && "; "}<a href={accountPath(x.login, "agent")}>{agentShown(x.login, ownerOf(x.login))}</a> asked you on <a href={x.href}>{x.title}</a></>)}{elsewhere.length > NAMED && <>, and <a href="/notifications">{elsewhere.length - NAMED} more</a></>}.</p>}
       </section>
     )}
     {days.map((d, i) => (
