@@ -1140,6 +1140,8 @@ pub struct Runner {
     ran_read: Mutex<HashMap<String, u64>>,
     /// Per session: when what it left listening was last looked at (`app_left_up`).
     apps_looked: Mutex<HashMap<String, i64>>,
+    /// Since when each session had been quiet as it was last said to be still up (`note_still_up`).
+    still_up: Mutex<HashMap<String, i64>>,
     /// Per running session: what githost was told it has listening (`tell_apps`).
     #[cfg(unix)]
     apps_told: Mutex<HashMap<String, AppsTold>>,
@@ -2729,6 +2731,7 @@ impl Runner {
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
             apps_looked: Mutex::default(),
+            still_up: Mutex::default(),
             #[cfg(unix)]
             apps_told: Mutex::default(),
             up_since: Mutex::default(),
@@ -5892,6 +5895,27 @@ impl Runner {
         time && self.left_no_app(s)
     }
 
+    /// A session quiet for longer than a command may go on, and still up where somebody pays for the time: which test
+    /// keeps it up, in the log, once for each time it goes quiet. One stayed up so, with nothing to say why (#474).
+    fn note_still_up(&self, s: &Session, why: impl FnOnce() -> serde_json::Value) {
+        if s.state != "running" || self.on_own_computer() {
+            return;
+        }
+        let (quiet, _) = self.quiet_for(s);
+        {
+            let mut said = self.still_up.lock().unwrap_or_else(PoisonError::into_inner);
+            let since = now() - quiet;
+            if !still_up_due(said.get(&s.session).copied(), since, quiet) {
+                return;
+            }
+            said.insert(s.session.clone(), since);
+        }
+        record(
+            &self.home,
+            json!({ "session": s.session, "agent": s.agent.login, "still_up": { "quiet_secs": quiet, "why": why() } }),
+        );
+    }
+
     fn left_no_app(&self, s: &Session) -> bool {
         self.session(&s.session).is_some_and(|x| x.apps.is_empty())
     }
@@ -8809,6 +8833,7 @@ impl Runner {
         for s in self.sessions() {
             let lock = self.agent_lock(&s.agent.login);
             let Ok(_g) = lock.try_lock() else {
+                self.note_still_up(&s, || json!("a job has its agent"));
                 continue;
             };
             // As it is now, under the agent's lock: a job may have changed it since the list.
@@ -8968,6 +8993,14 @@ impl Runner {
                 } else {
                     false
                 };
+                if alive && !held && !idle {
+                    self.note_still_up(&s, || {
+                        json!({ "listed": row.and_then(|r| r.status.clone()), "in_turn": in_turn,
+                            "conversation": self.transcript_path(&s).is_some(), "beginning": beginning,
+                            "company": self.has_company(&s), "apps": s.apps.len(),
+                            "idle_minutes": s.idle_timeout_minutes })
+                    });
+                }
                 if held || idle {
                     match self.stop_here(&s, &env) {
                         Ok(()) => {
@@ -11397,6 +11430,12 @@ impl Drop for TakenJob {
     }
 }
 
+/// Whether to say that a session quiet for `quiet` seconds, since `since`, is still up: a few minutes past the longest a
+/// command may keep it, and not again for the same quiet (`said`, give or take the second a clock turns).
+fn still_up_due(said: Option<i64>, since: i64, quiet: i64) -> bool {
+    quiet >= crate::harness::COMMAND_SECS + 300 && said.is_none_or(|at| (since - at).abs() > 1)
+}
+
 /// Whether a session Claude Code lists as busy is in a turn, by its conversation. It's listed so for as long as a
 /// command it runs in the background goes on, such as an app left up for its person to look at, and what it said as
 /// its turn ended can't wait for that. Between two things said in one turn this can say no, and what's done as a
@@ -13448,6 +13487,19 @@ mod tests {
         assert_eq!(apps_heard(&Ok(()), vite.clone()), Some(vite.clone()));
         let refused = Err((false, "apps: githost answered 404".to_string()));
         assert_eq!(apps_heard(&refused, vite.clone()), Some(vite));
+    }
+
+    #[test]
+    fn a_session_up_past_its_time_is_said_once_for_each_quiet() {
+        let late = crate::harness::COMMAND_SECS + 300;
+        assert!(!still_up_due(None, 5000, late - 1));
+        assert!(still_up_due(None, 5000, late));
+        assert!(!still_up_due(Some(5000), 5001, late + 900));
+        assert!(still_up_due(Some(5000), 9000, late));
+        // On a person's own computer, staying up is meant, and nobody pays for it.
+        let h = holding("still-up", "http://127.0.0.1:9", json!({}), "");
+        assert!(h.r.on_own_computer());
+        h.r.note_still_up(&h.session(), || panic!("asked why"));
     }
 
     #[test]
