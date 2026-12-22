@@ -446,6 +446,8 @@ const lineComment = (
   commitOid: BASE,
   originalCommitOid: BASE,
   originalLine: 12,
+  subject: "line",
+  outdated: false,
   originalStartLine: null,
   diffHunk: "@@ -1 +1 @@",
   inReplyTo: commentId === 1 ? null : 1,
@@ -709,6 +711,7 @@ function accountAnswer(s: Sent): Answer {
       body: {
         back: false,
         held: { place: "computer", state: "working", since: 0 },
+        endedBy: null,
       },
     };
   if (s.method === "PUT" && s.path.startsWith("/transcripts/"))
@@ -4699,6 +4702,7 @@ describe("comments on a pull request's lines", () => {
         commit_id: HEAD,
         comments: [
           { path: "src/a.ts", line: 4, body: "Off by one." },
+          { path: "src/c.ts", whole_file: true, body: "Belongs in lib." },
           {
             path: "src/b.ts",
             line: 9,
@@ -4710,7 +4714,7 @@ describe("comments on a pull request's lines", () => {
       },
     );
     expect(at(r.body, "result", "isError")).toBeUndefined();
-    expect(at(r.body, "result", "structuredContent", "line_comments")).toBe(2);
+    expect(at(r.body, "result", "structuredContent", "line_comments")).toBe(3);
     const sent = w.repoCalls().find((s) => s.path === "/pulls/7/reviews");
     expect(sent?.body).toEqual({
       event: "REQUEST_CHANGES",
@@ -4718,6 +4722,7 @@ describe("comments on a pull request's lines", () => {
       sentId: expect.any(String) as unknown,
       comments: [
         { path: "src/a.ts", line: 4, side: "RIGHT", body: "Off by one." },
+        { path: "src/c.ts", line: null, body: "Belongs in lib." },
         {
           path: "src/b.ts",
           line: 9,
@@ -4961,6 +4966,7 @@ describe("comments on a pull request's lines", () => {
         "[1]",
       ],
       [[{ path: "a", line: 0, body: "x" }], "[0]"],
+      [[{ path: "a", line: 1, whole_file: true, body: "x" }], "not both"],
       [[{ path: "a", line: 1, body: "x", side: "BOTH" }], "side"],
       [[{ line: 1, body: "x" }], "path"],
       ["a.ts:4", "list"],
@@ -7026,49 +7032,6 @@ describe("whoami", () => {
     });
   });
 
-  it("reads a Tenant still on the previous release, which sends no word of its sessions, as having none", async () => {
-    // What a Durable Object not yet moved to new code answers, for a few minutes after a deploy.
-    const previous = (body: object): unknown =>
-      JSON.parse(
-        JSON.stringify(body, (k, v: unknown) =>
-          k === "sessionNow" || k === "agentNow" ? undefined : v,
-        ),
-      );
-    const own = { ...SAID, agentId: SCOUT };
-    const w = fakeWorld({
-      account: accountAnswer,
-      repo: repoAnswer,
-      reads: answerFor,
-      tenant: (s) => ({
-        status: s.method === "POST" ? 201 : 200,
-        body: previous(
-          s.method === "POST"
-            ? own
-            : ({
-                readsIssues: true,
-                own,
-                maker: { accountId: 101, status: null },
-                beside: {
-                  agents: [{ agentId: 32, status: { ...SAID, agentId: 32 } }],
-                  total: 1,
-                  capped: false,
-                },
-                made: { agents: [], total: 0, capped: false },
-              } satisfies Tenant.Status.Around),
-        ),
-      }),
-    });
-    const who = await callTool(w, w.accounts.agent.token, "whoami", {});
-    expect(at(who.body, "result", "isError")).toBeUndefined();
-    expect(
-      at(who.body, "result", "structuredContent", "beside", "agents"),
-    ).toMatchObject([{ session_now: null }]);
-    const said = await callTool(w, w.accounts.agent.token, "status", {
-      text: "Landing the fix",
-    });
-    expect(at(said.body, "result", "isError")).toBeUndefined();
-  });
-
   it("says what the agent is on and those around it, without what it can't read or when that was said", async () => {
     const status = (
       agentId: number,
@@ -7625,7 +7588,29 @@ describe("turn_end and turn_rest", () => {
       ["inbox", "GET", "/watches/waiting"],
       ["inbox", "GET", "/ready?limit=5&times=1&kinds=review%2Capproval%2Ckey"],
     ]);
-    expect(sent[0]?.body).toEqual({ nudged: { usedTool: true } });
+    expect(sent[0]?.body).toEqual({ nudged: { usedTool: true }, live: null });
+  });
+
+  it("says a window was left, and reads nothing more for it", async () => {
+    const w = fakeWorld({
+      account: () => ({
+        status: 200,
+        body: { goal: null, moved: true, remoteControlLive: false },
+      }),
+    });
+    const r = await callTool(w, w.accounts.agent.token, "turn_end", {
+      live: 41,
+    });
+    expect(at(r.body, "result", "structuredContent")).toEqual({
+      goal: null,
+      waiting: [],
+      ready: [],
+      moved: true,
+    });
+    const sent = w.repoCalls().filter((s) => s.to !== "directory");
+    expect(sent.map((s) => [s.to, s.path, s.body])).toEqual([
+      ["account", "/goal/turn", { nudged: null, live: 41 }],
+    ]);
   });
 
   it("counts a live Remote Control link as waiting on its person (#412)", async () => {

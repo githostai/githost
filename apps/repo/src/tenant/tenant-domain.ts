@@ -109,6 +109,8 @@ import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
 import * as DeletedIssuesSql from "./deleted-issues/deleted-issues-sql.ts";
 import * as OutcomesSql from "./outcomes/outcomes-sql.ts";
+import * as NeedsOps from "./needs/needs-ops.ts";
+import * as NeedsSql from "./needs/needs-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
 import * as StartableOps from "./listing/startable-ops.ts";
 import * as StatusSql from "./status/status-sql.ts";
@@ -210,6 +212,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...StatusSql.migrations,
   ...WaitingSql.migrations,
   ...TimelineSql.migrations,
+  // Before the listing's own: filling what its rows need queues a telling, which reads these.
+  ...NeedsSql.migrations,
   ...ListingSql.migrations,
   // After the listing's: whether there are agents already says from when it counts.
   ...AgentTimeSql.migrations,
@@ -2236,6 +2240,10 @@ class TenantDomain extends DurableObject<Env> {
           context.entity.kind === "User"
           ? json(ViewsOps.held(context, Date.now()))
           : notFound();
+      case "GET /views/needs":
+        return json(
+          NeedsOps.told(context.sql, TenantAuth.principalOf(access).id),
+        );
       case "GET /views/sources":
         return json(
           ViewsOps.sources(context, TenantAuth.principalOf(access).id),

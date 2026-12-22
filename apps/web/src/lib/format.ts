@@ -481,6 +481,13 @@ export const pullCommitPath = (
 ) =>
   commitPath(repo, oid) +
   (pull.head.fork === true ? `?pull=${pull.number}` : "");
+/** A commit's changes alone, once their syntax colors are ready (pages/[owner]/[repo]/commit/[oid]/colors.astro). */
+export const commitColorsPath = (
+  repo: string,
+  oid: string,
+  pull: number | undefined,
+) =>
+  `${commitPath(repo, oid)}/colors${pull === undefined ? "" : `?pull=${String(pull)}`}`;
 /** Target: `/<owner>/<repo>/commits/<ref>`. */
 export function commitsPath(
   repo: string,
@@ -611,6 +618,20 @@ export const jobPath = (repo: string, id: string | number) =>
 /** A check run reported through the API, and what it wrote (GitHub's html_url). Target: `/<owner>/<repo>/runs/<id>`. */
 export const checkPath = (repo: string, id: string | number) =>
   `${repoPath(repo)}/runs/${seg(String(id))}`;
+
+/** Where a queued merge's check leads: its job's page, else its reporter's own page, else its check run's. */
+export const groupCheckHref = (
+  repo: string,
+  c: {
+    readonly check_run_id: number | null;
+    readonly workflow: boolean;
+    readonly url: string | null;
+  },
+): string | null =>
+  c.workflow && c.check_run_id !== null
+    ? jobPath(repo, c.check_run_id)
+    : (c.url ??
+      (c.check_run_id !== null ? checkPath(repo, c.check_run_id) : null));
 
 /** What a check's name links to: what it needs of the check. */
 export interface CheckLinked {

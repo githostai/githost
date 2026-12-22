@@ -1,7 +1,7 @@
 // Review comments grouped into threads (a first comment and its replies), as GitHub shows them.
 import type { ReviewComment, User } from "./collab";
-import { parsePatch } from "./diff";
-import { hasSuggestion } from "./markdown";
+import { parsePatch } from "./diff.ts";
+import { hasSuggestion } from "./markdown.ts";
 
 export interface Thread {
   id: number;
@@ -10,7 +10,9 @@ export interface Thread {
   path: string;
   line: number | null;
   side: "LEFT" | "RIGHT";
-  /** Anchored to an earlier head: the line may have moved since. */
+  /** On the whole file, not one of its lines. */
+  file: boolean;
+  /** A later push changed its line, or took its file out of the pull request. */
   outdated: boolean;
   suggestion: boolean;
   /** Replies past the ones the read that brought it holds (repo's per-thread cap); absent when none. */
@@ -79,7 +81,7 @@ export function laterReplies(
   );
 }
 
-export function threads(comments: ReviewComment[], head: string): Thread[] {
+export function threads(comments: ReviewComment[]): Thread[] {
   const byId = new Map(comments.map((c) => [c.id, c]));
   const rootOf = (c: ReviewComment): ReviewComment => {
     let r = c;
@@ -105,11 +107,8 @@ export function threads(comments: ReviewComment[], head: string): Thread[] {
         path: root.path,
         line: root.line ?? root.original_line,
         side: root.side,
-        outdated:
-          root.line === null ||
-          (root.commit_id !== null &&
-            root.commit_id !== "" &&
-            root.commit_id !== head),
+        file: root.subject_type === "file",
+        outdated: root.outdated,
         suggestion: false,
       };
       out.set(root.id, t);
@@ -118,6 +117,31 @@ export function threads(comments: ReviewComment[], head: string): Thread[] {
     if (hasSuggestion(c.body)) t.suggestion = true;
   }
   return [...out.values()];
+}
+
+/**
+ * The threads of each of a page's files, by its name now: a thread keeps the path it was written on, so
+ * one from before a rename goes to the file that was moved, unless another file has that name here.
+ */
+export function threadsByFile(
+  files: readonly {
+    filename: string;
+    status: string;
+    previous_filename?: string | undefined;
+  }[],
+  ts: readonly Thread[],
+): Map<string, Thread[]> {
+  const out = new Map(files.map((f): [string, Thread[]] => [f.filename, []]));
+  const moved = new Map(
+    files.flatMap((f): [string, string][] =>
+      f.status === "renamed" && f.previous_filename !== undefined
+        ? [[f.previous_filename, f.filename]]
+        : [],
+    ),
+  );
+  for (const t of ts)
+    (out.get(t.path) ?? out.get(moved.get(t.path) ?? ""))?.push(t);
+  return out;
 }
 
 /** The lines a comment's anchor covers, from its diff hunk (the hunk ends at the commented line). */

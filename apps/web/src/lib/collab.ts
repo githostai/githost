@@ -137,13 +137,18 @@ export interface QueueEntry {
     contexts: GroupCheck[];
   } | null;
 }
-export interface GroupCheck {
+/** What reported a check of a queued merge, for where its name leads (lib/format.ts groupCheckHref). */
+export interface GroupCheckReport {
   name: string;
+  check_run_id: number | null;
+  /** The check run is a workflow's job. */
+  workflow: boolean;
+  /** The reporter's own page, http(s) only. */
+  url: string | null;
+}
+export interface GroupCheck extends GroupCheckReport {
   /** reported: the rule wants githost's runner and only a report of it exists, which doesn't count. */
   state: "success" | "failure" | "pending" | "missing" | "reported";
-  check_run_id: number | null;
-  workflow: boolean;
-  url: string | null;
   /** The source the rule wants: 15368, githost's runner, or null, any. */
   app_id: number | null;
   reported_by: string | null;
@@ -210,6 +215,8 @@ export interface Issue {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
+  /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
+  session?: string | undefined;
   labels: Label[];
   assignees: User[];
   milestone: Milestone | null;
@@ -273,6 +280,8 @@ export interface IssueComment {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
+  /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
+  session?: string | undefined;
   created_at: string | null; // null: not known yet (an import githost couldn't date)
   updated_at: string | null; // null: not known yet (an import githost couldn't date)
   reactions: Reactions;
@@ -322,6 +331,8 @@ export interface IssueEvent {
   reason?: string | null;
   /** removed_from_merge_queue: what the removal's reason was about (a push hook's lines, the rules' hints). */
   detail?: string | null;
+  /** removed_from_merge_queue: the required checks its queued merge didn't pass; `missing`, nothing reported it there. */
+  checks?: (GroupCheckReport & { missing: boolean })[] | undefined;
   commit_id: string | null;
   /** head_ref_pushed and _force_pushed: the head the push moved (commit_id is the new one). */
   before?: string | undefined;
@@ -402,6 +413,8 @@ export interface Pull {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
+  /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
+  session?: string | undefined;
   labels: Label[];
   milestone: Milestone | null;
   assignees: User[];
@@ -546,6 +559,8 @@ export interface PullReview {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
+  /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
+  session?: string | undefined;
   body: string | null;
   /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
@@ -572,6 +587,8 @@ export interface ReviewComment {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
+  /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
+  session?: string | undefined;
   body: string;
   /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
@@ -583,6 +600,8 @@ export interface ReviewComment {
   original_line: number | null;
   side: "LEFT" | "RIGHT";
   subject_type: "line" | "file";
+  /** A later push changed its line, or took its file out of the pull request (repo says which). */
+  outdated: boolean;
   reactions: Reactions;
   /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
   reach?: ReachMark[] | undefined;

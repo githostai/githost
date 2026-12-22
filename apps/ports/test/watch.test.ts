@@ -1,13 +1,23 @@
 // An answer that goes on is ended once its person may no longer open the machine (src/watch.ts, program#474).
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import type { Standing } from "../src/serve.ts";
 import { watched } from "../src/watch.ts";
 
 const pipe = () => new TransformStream<Uint8Array, Uint8Array>();
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
-const wait = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
+
+/** How often it asks, on a clock that only the test moves, so a busy machine changes nothing. */
+const EVERY = 20;
+
+/** Move the clock on to the next time it would ask, and let what that sets off finish. */
+async function nextCheck(t: TestContext): Promise<void> {
+  t.mock.timers.tick(EVERY);
+  await settled();
+}
+
+const settled = (): Promise<void> =>
+  new Promise((resolve) => setImmediate(resolve));
 
 /** An app's answer that sends a line whenever asked, and never ends by itself. */
 function goingOn(): {
@@ -24,7 +34,8 @@ function goingOn(): {
 }
 
 void describe("an answer that goes on", () => {
-  void it("passes on unchanged, and never asks when it ends sooner", async () => {
+  void it("passes on unchanged, and never asks when it ends sooner", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     let asked = 0;
     const out = watched(
       new Response("all of it").body ?? new ReadableStream(),
@@ -33,14 +44,16 @@ void describe("an answer that goes on", () => {
         asked += 1;
         return "may";
       },
-      20,
+      EVERY,
     );
     assert.equal(await new Response(out).text(), "all of it");
-    await wait(60);
+    await settled();
+    await nextCheck(t);
     assert.equal(asked, 0);
   });
 
-  void it("goes on while they may, and ends once they may not", async () => {
+  void it("goes on while they may, and ends once they may not", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const app = goingOn();
     const answers: Standing[] = ["may", "unknown", "may-not"];
     let asked = 0;
@@ -48,22 +61,24 @@ void describe("an answer that goes on", () => {
       app.body,
       pipe(),
       async () => answers[asked++] ?? "may-not",
-      20,
+      EVERY,
     );
     const reader = out.getReader();
     app.say("one");
     assert.deepEqual((await reader.read()).value, bytes("one"));
-    await wait(50);
+    await nextCheck(t);
+    await nextCheck(t);
+    assert.equal(asked, 2);
     app.say("two");
     assert.deepEqual((await reader.read()).value, bytes("two"));
-    await wait(80);
-    await assert.rejects(async () => {
-      for (;;) if ((await reader.read()).done) return;
-    });
+    await nextCheck(t);
+    await assert.rejects(reader.read());
+    await nextCheck(t);
     assert.equal(asked, 3);
   });
 
-  void it("stops asking when the browser goes away", async () => {
+  void it("stops asking when the browser goes away", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const app = goingOn();
     let asked = 0;
     const out = watched(
@@ -73,10 +88,13 @@ void describe("an answer that goes on", () => {
         asked += 1;
         return "may";
       },
-      20,
+      EVERY,
     );
+    await nextCheck(t);
+    assert.equal(asked, 1);
     await out.cancel();
-    await wait(70);
-    assert.equal(asked, 0);
+    await settled();
+    await nextCheck(t);
+    assert.equal(asked, 1);
   });
 });

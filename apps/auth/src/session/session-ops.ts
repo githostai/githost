@@ -123,6 +123,7 @@ import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import { failedWhy } from "@githost/lib/failed-turn";
+import * as OwedOps from "./owed-ops.ts";
 import * as Session from "./session.ts";
 import * as SessionClient from "./session-client.ts";
 import * as SessionSql from "./session-sql.ts";
@@ -681,6 +682,7 @@ function recompact(
     (open === undefined || !SessionSql.selectRemoteControl(sql, accountId))
   )
     lookAtLink(context, null, Date.now());
+  if (row.owed !== null) OwedOps.look(context, row.owed, open);
   const moved =
     before.state !== next.state ||
     before.since !== next.since ||
@@ -2267,11 +2269,31 @@ async function startAs(
   const without = resumes === undefined ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
   // A start that was to go on from it and never ran leaves what it was given to do for this one.
-  const toldBefore =
+  const toldLast =
     body.goal === null && body.message === null && without !== undefined
-      ? (SessionSql.selectNeverWentOn(sql, accountId, without)?.message ??
-        without.message)
-      : null;
+      ? [SessionSql.selectNeverWentOn(sql, accountId, without), without].find(
+          (s) => typeof s?.message === "string",
+        )
+      : undefined;
+  // A Not yet that conversation may not have heard, or that this one, beginning anew, can't know of.
+  const notYet =
+    agentGoal !== undefined &&
+    goal !== null &&
+    Session.goalKey(Goal.toSession(agentGoal)) === Session.goalKey(goal)
+      ? Goal.standingNotYet(agentGoal)
+      : undefined;
+  const tellsNotYet =
+    notYet !== undefined &&
+    (resumes === undefined || !heardSince(resumes, notYet.at));
+  // Words a goal or an answer brought are only as good as that goal: what it says now is told in their place.
+  const toldBefore =
+    toldLast === undefined
+      ? null
+      : agentGoal === undefined || toldLast.goalVersion === 0
+        ? toldLast.message
+        : tellsNotYet || !Goal.isHeld(agentGoal.state)
+          ? null
+          : Goal.briefOf(agentGoal.body);
   const from =
     without === undefined
       ? undefined
@@ -2390,6 +2412,17 @@ async function startAs(
       },
       now,
     );
+    // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
+    if (tellsNotYet && agentGoal !== undefined)
+      SessionSql.setGoal(sql, ref, {
+        goal,
+        message: Goal.notYetWords(
+          notYet.reason,
+          resumes === undefined ? Goal.briefOf(agentGoal.body) : null,
+        ),
+        by: notYet.by,
+        now,
+      });
     // Its machine, as its codespace shows it (program#394): a container keeps its size until a start
     // names another; a computer is no machine of githost's.
     SessionSql.setMachineSize(
@@ -2634,13 +2667,18 @@ async function tellPrepare(
     context.storage.transactionSync(() => SessionSql.deletePrepare(sql, ref));
     // Back on githost, its computer removed: whoever answers for it hears, once (githost#237).
     if (ready.overflowed === "removed" && context.entity.type === "Bot")
-      await tellAbout(
-        access,
-        context.entity,
-        personOf(context, context.entity),
-        context.entity.login +
-          " runs on githost now, since the computer it ran on was removed. Choose a computer for it on its page to keep it on one.",
-        "removed-moved",
+      OwedOps.owe(
+        context,
+        {
+          to: personOf(context, context.entity),
+          as: "person",
+          kind: "removed-moved",
+          session: ready.id,
+          title:
+            context.entity.login +
+            " runs on githost now, since the computer it ran on was removed. Choose a computer for it on its page to keep it on one.",
+          url: agentPage(context.entity.login),
+        },
         Date.now(),
       );
     return;
@@ -3053,9 +3091,10 @@ async function failPrepare(
     now,
   );
   if (agent.type === "Bot")
-    await tellMaker(
-      access,
+    oweMaker(
+      context,
       agent,
+      ref.id,
       failure(
         context,
         agent,
@@ -4458,8 +4497,15 @@ async function queueStop(
   // On a person's own machine there's no runner to tell: it's over here, and the stop that stands
   // refuses what its plugin asks of githost from now on.
   if (Machine.onMachine(open.runner)) {
+    const ended = by !== undefined && StopOps.markOf(context) === undefined;
     context.storage.transactionSync(() =>
-      endMachineSession(context, open, "stopped", Date.now(), "stopped"),
+      endMachineSession(
+        context,
+        open,
+        ended ? ENDED_BY_HAND : "stopped",
+        Date.now(),
+        "stopped",
+      ),
     );
     return;
   }
@@ -4650,7 +4696,7 @@ async function tellStop(
           now,
         );
       else if (!savesThere(context, session))
-        await tellStopUnconfirmed(access, context.entity, now);
+        await tellStopUnconfirmed(access, context.entity, session.id, now);
     }
     return;
   }
@@ -4858,7 +4904,8 @@ async function tellRetire(
 
 /**
  * PUT /session/goal: its live session's goal (and words) set anew, an act recorded as when and by
- * whom. An asleep session is woken to hear it (1); a running one reads it at its next turn.
+ * whom. An asleep session is woken to hear it (1), unless its goal was only taken away; a running one
+ * reads it at its next turn.
  */
 async function setGoal(
   access: Account.ContextAccess,
@@ -4905,9 +4952,21 @@ async function setGoal(
     return set;
   });
   if (after === undefined) throw noSession();
-  await wakeIfAsleep(access, after, by);
+  if (!leavesNothing(body)) await wakeIfAsleep(access, after, by);
   return viewFor(access, after);
 }
+
+/** Whether a goal's change gives its agent nothing to do: it has none now, and nobody said anything with it. */
+const leavesNothing = (to: Session.GoalBody): boolean =>
+  to.goal === null && (to.message ?? "").trim() === "";
+
+/**
+ * Whether a turn of its began or ended after `at`, so what was said then should have reached its
+ * conversation: the plugin says a goal between turns. One stopped just as that turn ended may not have
+ * heard. Not known, no: said twice is better than never.
+ */
+const heardSince = (session: Session.Val, at: number): boolean =>
+  session.doing !== null && session.doing.activitySince > at;
 
 /** What the live session is told of its agent's goal. */
 interface GoalFollowed extends Session.GoalBody {
@@ -4946,6 +5005,7 @@ function followGoal(
       version: set.goalVersion,
       now: to.said ?? Session.goalKey(set.goal),
       was: Session.goalKey(live.goal),
+      ...(leavesNothing(to) ? { over: true as const } : {}),
       by: to.by,
       at: to.now,
     });
@@ -5084,11 +5144,18 @@ function lineDelivery(
   if (line.kind === "goal")
     return {
       ...common,
+      // `goal` is ready for the agent, and wakes it; a change of state waits for its next turn.
+      reason: line.over === true ? "state_change" : "goal",
       event: "goal:" + line.session + ":" + String(line.version),
       subject: {
         type: "Session",
         id: line.session,
-        title: line.now === "" ? "Goal cleared" : "Goal: " + line.now,
+        title:
+          line.now === ""
+            ? "Goal cleared"
+            : line.over === true
+              ? "Goal " + line.now
+              : "Goal: " + line.now,
         url: page,
       },
       state: {
@@ -6658,19 +6725,21 @@ function remoteControlOf(
 }
 
 /**
- * Whoever made the agent hears that it stays asleep, and why (1): what it's waiting for is on its
- * runner, which only they can put right. A courtesy: the session keeps why, so a failure is logged.
+ * Whoever made the agent is to hear that it stays asleep, and why: what it's waiting for is on its
+ * runner, which only they can put right.
  */
-async function tellWakeRefused(
-  access: Account.ContextAccess,
+function oweWakeRefused(
+  context: Account.Context,
   agent: Account.BotDef,
+  session: string,
   ending: Stopped,
   now: number,
-): Promise<void> {
-  await tellMaker(
-    access,
+): void {
+  oweMaker(
+    context,
     agent,
-    failure(access.context, agent, "wake", ending),
+    session,
+    failure(context, agent, "wake", ending),
     "wake-refused",
     now,
   );
@@ -7098,9 +7167,12 @@ async function runnerDisk(
     "disk",
     now,
   );
-  await tellMaker(
-    access,
+  const live = SessionSql.selectLive(context.sql, agent.accountId);
+  if (live === undefined) return;
+  oweMaker(
+    context,
     agent,
+    live.id,
     agent.login +
       (full ? "'s disk is nearly full: " : "'s disk is filling: ") +
       left +
@@ -7148,13 +7220,7 @@ async function machineLimited(
  * (`{n}`): a person's Inbox folds them into one thread (threads-sql.ts foldNotice), so thirty agents a
  * lost machine stopped are one line, not thirty (program#393 journey 6). An agent hears each its own.
  */
-interface Fold {
-  readonly incident: string;
-  /** Absent, it's one agent's own line: said again in place, and marked done when it's over. */
-  readonly many?: string;
-  /** The same without how many, for a phone, where the number can't go on counting. */
-  readonly uncounted?: string;
-}
+type Fold = Session.Fold;
 
 /** The line an end shares with the others of its incident, or undefined: it's told on its own. */
 function foldOf(
@@ -7221,6 +7287,33 @@ function makerOwns(context: Account.Context, runnerOwnerId: number): boolean {
 
 /** The page a folded line opens: the person's agents, where each one's state is. */
 const AGENTS_PAGE = "/agents";
+
+function makerHasLine(context: Account.Context): boolean {
+  const maker = AgentsSql.selectTree(
+    context.sql,
+    context.entity.accountId,
+  )?.creatorId;
+  return maker !== undefined && OwedOps.hasLine(context, maker);
+}
+
+/** Whoever made the agent has something to put right about it (OwedOps.owe). Nothing awaited since it was written. */
+function oweMaker(
+  context: Account.Context,
+  agent: Account.BotDef,
+  session: string,
+  said: string | Line,
+  kind: Session.Owed["kind"],
+  now: number,
+  fold?: Fold,
+): void {
+  const to = AgentsSql.selectTree(context.sql, agent.accountId)?.creatorId;
+  if (to === undefined) return;
+  const line =
+    typeof said === "string"
+      ? { title: said, url: agentPage(agent.login) }
+      : said;
+  OwedOps.owe(context, { to, as: "maker", kind, session, ...line, fold }, now);
+}
 
 /** One delivery to whoever made the agent, about where it stands (1); a failure is logged. */
 async function tellMaker(
@@ -7323,7 +7416,7 @@ function lostLeftLine(agent: Account.BotDef, session: Session.Val): string {
   );
 }
 
-/** What tellAbout says that asks nothing of a person: it reaches them as information. */
+/** What tellAbout says that asks nothing of a person: it arrives read already. */
 const INFORMATION: ReadonlySet<string> = new Set(["resumed", "waiting"]);
 
 /** A line about an agent, and the page its one act is on, when that isn't the agent's page. */
@@ -7508,6 +7601,8 @@ async function deliverAbout(
           : null,
         look: false,
         settled,
+        // Nothing for a person to do, so it's there for whoever looks back and asks for no look (githost#821).
+        ...(INFORMATION.has(kind) && !toAgent ? { quiet: true } : {}),
         admin: false,
         at: now,
       },
@@ -7520,8 +7615,7 @@ async function deliverAbout(
  * failure: it's back at work, so the failure is cleared. The runner says a failure as the session
  * sleeps, and a return only at its next plain sleep, which an agent working steadily may not reach for
  * an hour, read meanwhile as failed. Only a turn since the session last woke counts: one before it is
- * the failed turn's own report. Its home has its run as running already, and its maker isn't told, as
- * a plain sleep would: that's a call.
+ * the failed turn's own report. Its home has its run as running already.
  */
 function turnRan(context: Account.Context, ref: Session.Ref, at: number): void {
   const session = SessionSql.select(context.sql, ref);
@@ -7533,6 +7627,8 @@ function turnRan(context: Account.Context, ref: Session.Ref, at: number): void {
   )
     return;
   SessionSql.setWakeRefused(context.sql, ref, null, null);
+  // Whoever has a line that it failed reads there that it's back.
+  OwedOps.lookNow(context);
 }
 
 /** Why an agent isn't working, as its maker is told it: the cause, and the runner's words. */
@@ -8077,10 +8173,12 @@ async function sessionMoved(
   });
   // Back at work after a wait or a refused wake: whoever made it hears (1). Told its renewal didn't
   // start, they hear this one goes on, unless it was put back to sleep, which did no work.
+  // Where they have a line that says it isn't, that one says so (owed-ops.ts).
   if (
-    caught.notRenewed
+    (caught.notRenewed
       ? body.state === "running"
-      : moved !== undefined && isBack(session, body, until)
+      : moved !== undefined && isBack(session, body, until)) &&
+    !makerHasLine(context)
   )
     await tellMaker(
       access,
@@ -8096,11 +8194,12 @@ async function sessionMoved(
   if (moved?.state === "ended" && cause !== null) {
     const starting = session.state === "starting";
     if (cause === "stop-unconfirmed")
-      await tellStopUnconfirmed(access, context.entity, now);
+      await tellStopUnconfirmed(access, context.entity, session.id, now);
     else if (!causeRow(cause).asked)
-      await tellMaker(
-        access,
+      oweMaker(
+        context,
         context.entity,
+        ref.id,
         failure(context, context.entity, starting ? "start" : "stopped", {
           cause,
           detail: body.why,
@@ -8141,9 +8240,10 @@ async function sessionMoved(
     const lost = lostFold(body.why, body.incident);
     // A maker whose own computer it was hears its person's line instead (runner-ops.ts tellComputersPerson).
     if (lost !== undefined && !makerOwns(context, session.runnerOwnerId))
-      await tellMaker(
-        access,
+      oweMaker(
+        context,
         context.entity,
+        ref.id,
         lost.computer +
           " went offline: " +
           context.entity.login +
@@ -8152,14 +8252,12 @@ async function sessionMoved(
         now,
         lost.fold,
       );
-    else if (
-      lost === undefined &&
-      session.wakeRefused === null &&
-      cause !== null
-    )
-      await tellWakeRefused(
-        access,
+    // Refused again for the same reason, it's told already (OwedOps.owe).
+    else if (lost === undefined && cause !== null)
+      oweWakeRefused(
+        context,
         context.entity,
+        ref.id,
         { cause, detail: body.why },
         now,
       );
@@ -9022,17 +9120,17 @@ async function covered(
  * its own, which was said already, nor while a wake for it is still on its way.
  * `at`: when its Inbox gave up.
  */
-async function neverTook(
+function neverTook(
   access: Account.ContextAccess,
   at: number,
   now: number,
-): Promise<void> {
+): void {
   const { context } = access;
   requireActingFor(access, context.entity.accountId);
   const agent = context.entity;
   if (agent.type !== "Bot") return;
   const cause = "unanswered";
-  const marked = context.storage.transactionSync(() => {
+  context.storage.transactionSync(() => {
     const live = SessionSql.selectLive(context.sql, agent.accountId);
     const state = SessionSql.selectState(context.sql, agent.accountId);
     if (
@@ -9049,13 +9147,11 @@ async function neverTook(
       heldAskOf(context, live) !== null ||
       (state?.heldAt ?? null) !== null
     )
-      return false;
+      return;
     SessionSql.setWakeRefused(context.sql, live, NEVER_TOOK, cause);
     recompact(context);
-    return true;
+    oweWakeRefused(context, agent, live.id, { cause, detail: NEVER_TOOK }, now);
   });
-  if (marked)
-    await tellWakeRefused(access, agent, { cause, detail: NEVER_TOOK }, now);
 }
 
 /** Why its sleep goes on, as its runner says it of one that never began (githostd's cause.rs). */
@@ -9402,20 +9498,24 @@ async function tellLink(
 async function tellStopUnconfirmed(
   access: RunnerAccess,
   agent: Account.BotDef,
+  session: string,
   now: number,
 ): Promise<void> {
   try {
     const to = await hearingAbove(access, agent);
     if (to !== undefined)
-      await deliverAbout(
-        access,
-        agent,
-        to,
-        failure(access.context, agent, "stopped", {
-          cause: "stop-unconfirmed",
-          detail: null,
-        }),
-        "ended",
+      OwedOps.owe(
+        access.context,
+        {
+          to,
+          as: "above",
+          kind: "unconfirmed",
+          session,
+          ...failure(access.context, agent, "stopped", {
+            cause: "stop-unconfirmed",
+            detail: null,
+          }),
+        },
         now,
       );
   } catch (error) {
@@ -9898,6 +9998,14 @@ const ENDED_THERE = "ended on its machine";
  * conversation may still be working, and a person's prompt there brings the same session back.
  */
 const MOVED_THERE = "moved to another window";
+/**
+ * Why a run on a person's machine ended, where somebody pressed End session: they wanted it over, so its
+ * window doesn't begin it again by itself (backOnMachine). A stopped agent's isn't this: starting it
+ * again is the word that it may. Sessions are stored with these words and a rule reads them, so they stay
+ * as they are: reworded, a session already ended would begin again. ending.ts
+ * reads the cause from "stopped" at their start, too.
+ */
+const ENDED_BY_HAND = "stopped; its session was ended on githost";
 
 /** A session left asleep on a machine is there again. Call it in a transaction. */
 function wokenOnMachine(
@@ -9960,19 +10068,29 @@ async function beginOnMachine(
  * plugin gone, which any start takes over. Another window still heard, or a runner's session, running
  * or asleep, keeps it where it is: answered `{back: false}`, with nothing written or asked. A window
  * the agent has left asks once a turn, so that answer costs a read of the live session and the budget.
+ * Nor does it begin again where somebody ended this window's own session on githost (githost#818): it's
+ * left until its person types there, which begins it as a start does.
  */
 async function backOnMachine(
   access: Account.ContextAccess,
   body: Machine.BeginBody,
   now: number,
 ): Promise<Machine.Back> {
-  const begun = await beginOrLeave(access, body, now, true);
+  const { context } = access;
+  const over = SessionSql.selectNewestEndedAs(
+    context.sql,
+    context.entity.accountId,
+    body.nativeId,
+    Machine.runnerOf(body.machine.id),
+    ENDED_BY_HAND,
+  );
+  const begun =
+    over === undefined || !AccountOps.isSelf(access)
+      ? await beginOrLeave(access, body, now, true)
+      : undefined;
   if (begun !== undefined) return { back: true, ...begun };
   // What holds it, so the window can say where (read again: the begin's own read is inside it).
-  const live = SessionSql.selectLive(
-    access.context.sql,
-    access.context.entity.accountId,
-  );
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
   return {
     back: false,
     held: {
@@ -9980,6 +10098,7 @@ async function backOnMachine(
       state: live?.state ?? "ended",
       since: live?.since ?? now,
     },
+    endedBy: over?.endedBy ?? null,
   };
 }
 
@@ -10158,6 +10277,7 @@ function endOnMachine(
 }
 
 export {
+  personOf,
   deliverAbout,
   lostFold,
   goOnAfterStop,

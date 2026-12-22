@@ -40,9 +40,11 @@ const ISLANDS = new Map([
 /**
  * What a page may cost more on the same URL once there is more to show: a read it makes only when
  * something is there or past one page (who the new rows name, the totals past a full ref picker).
- * The worst case seeds over a hundred of everything, so a call per item is far past this.
+ * The worst case seeds over a hundred of everything, so a call per item is far past this. Three, for
+ * Notifications, which has several such reads, one call each: which of the asks' repositories are
+ * archived, what a read question asked, and the names of what waits on the reader.
  */
-const MORE_TO_SHOW = 2;
+const MORE_TO_SHOW = 3;
 
 /**
  * Each page's ceiling, by its file under apps/web/src/pages. A page not listed fails.
@@ -123,6 +125,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/blame.astro": 12, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)
   "[owner]/[repo]/blob.astro": 11, // the repository's refs (the branch picker, +1), the blob, its highlighting, and the latest commit that touched it (one history call, limit 1), the viewer's watches here (Watch), plus the shell's fixed calls
   "[owner]/[repo]/commit/[oid].astro": 12, // +1 a late one's message, counted after its headers so never here; +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
+  "[owner]/[repo]/commit/[oid]/colors.astro": 4, // the commit alone (1), which checks its reader, plus the shell's fixed calls: a commit's page asks when its colors weren't ready
   "[owner]/[repo]/commits.astro": 10, // refs, the page of history, the listed commits' checks rolled up (…/ci/states, one call), plus the shell's and page's fixed calls (was 8 while the checks were a gap)
   "[owner]/[repo]/compare.astro": 19, // refs, repo, compare, the open pull request for this head and base (branches, writers), plus the shell's and page's fixed calls; a refused "Create pull request" post adds POST /pulls; a head in another repository of the fork network adds its name (1), its branches (1) and the repositories to choose from (the parent 2, the forks 4)
   "[owner]/[repo]/index.astro": 18, // the Overview: on a fork, its parent's name, whether the viewer reads it, and how the branch stands (3, lib/repo/forks.ts); who is added directly, repo (with its description), refs, the ref log (30), open pulls (100), the README, the people they name; with no README, the files and each one's last commit (2); plus the shell's fixed calls
@@ -349,7 +352,7 @@ export const CEILINGS: Record<string, number> = {
   "codespaces/[name].astro": 8, // its codespace (1), whether a limit stops it (1), who's at work there and their names (2), and while it isn't running its repository's name (2), with the shell's 2
   // Every terminal on one page: the shell's 2, then a page of them as the list reads it (3); a press is 1 (2 past
   // 20), then a redirect. Each terminal is a socket of its own, its own request.
-  "codespaces/terminals.astro": 5,
+  "codespaces/terminals.astro": 6, // a page of them and their repositories (3), whether a machine limit stops them (1), the shell's 2
   // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
   "codespaces/[name]/settings.astro": 7, // and whether a limit stops it (1)
   "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)

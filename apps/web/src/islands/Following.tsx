@@ -13,7 +13,12 @@ import {
   type RefObject,
 } from "react";
 import { sessionPath, sessionsPath } from "../lib/format";
-import { isOwn, machineUrl, shutFor, type Whose } from "../lib/machine-view";
+import {
+  isPersons,
+  machineUrl,
+  shutFor,
+  type Whose,
+} from "../lib/machine-view";
 import {
   Follower,
   type Command,
@@ -323,8 +328,8 @@ export function useFollowing({
     };
 
     // A person's own files have nobody to follow: an agent there works in a folder of its own (`as`), whose paths
-    // aren't these.
-    if (isOwn(whose)) return;
+    // aren't these. Nor has a folder an agent left.
+    if (isPersons(whose)) return;
 
     const connect = (): void => {
       const url = new URL(

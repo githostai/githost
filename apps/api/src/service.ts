@@ -607,6 +607,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await SessionsOps.ownSuspendedRoute(call);
   if (s.length === 3 && a === "user" && b === "home" && s[2] === "stops")
     return await get(() => UserAgents.getHomeStops(call));
+  if (s.length === 3 && a === "user" && b === "home" && s[2] === "needs")
+    return await get(() => UserAgents.getHomeNeeds(call));
   if (s.length === 3 && a === "user" && b === "home" && s[2] === "spend")
     return await get(() => UserAgents.getHomeSpend(call));
   if (s.length === 3 && a === "user" && b === "home" && s[2] === "statuses")

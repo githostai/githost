@@ -1176,6 +1176,57 @@ describe("the program a person acted through (githost#112)", () => {
   });
 });
 
+describe("the session an agent wrote in (githost#127)", () => {
+  it("is on every read of an issue and its comments for whoever may open it, and on none for anyone else", async () => {
+    const scout = AGENT_IDS + 127;
+    const { stub } = await repo("public", fakes(new Map([[scout, "write"]])));
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        ...user(scout),
+        kind: "agent",
+        login: "u11/scout",
+        owner: OWNER,
+        chain: [OWNER],
+        grantVersion: 0,
+        session: "s-127",
+      },
+    });
+    const write = async (path: string, body: unknown): Promise<void> => {
+      const res = await stub.fetch("https://repo" + path, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      expect([path, res.status]).toEqual([path, 201]);
+      await res.body?.cancel();
+    };
+    await write("/issues", { title: "Keep the sandbox", body: "" });
+    await write("/issues/1/comments", { body: "I chose the slower way." });
+    const reads = [
+      ["/issues/1", 1],
+      ["/issues/1/page", 2],
+      ["/issues/1/comments", 1],
+      ["/issues/1/comments?last=5", 1],
+      ["/issues/comments", 1],
+      ["/issues/comments/1", 1],
+    ] as const;
+    for (const [path, times] of reads) {
+      const seen = async (who: number | null): Promise<number> => {
+        const { status, body } = await call(stub, who, "GET", path);
+        expect([path, status]).toEqual([path, 200]);
+        return JSON.stringify(body).split('"session":"s-127"').length - 1;
+      };
+      expect([path, await seen(OWNER)]).toEqual([path, times]);
+      expect([path, await seen(null)]).toEqual([path, 0]);
+    }
+  });
+});
+
 describe("cross-references over HTTP", () => {
   it("takes another Repo's cross-reference on repo's own claim only, and 404s an issue that isn't here", async () => {
     const f = fakes(new Map());

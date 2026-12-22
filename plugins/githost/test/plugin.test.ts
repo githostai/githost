@@ -1344,7 +1344,7 @@ void describe("delivery, against githost's wire", () => {
     await c.tick();
     assert.equal(c.moved, true);
     assert.deepEqual(logged, [
-      "githost: builder-7 is in another window now. Type here to bring it back.",
+      "githost: builder-7 isn't live in this window any more. Type here to bring it back.",
     ]);
     // The model hears it too, once, beside its next prompt (githost#725), and nothing that waited.
     const left = await c.beside();
@@ -1546,7 +1546,7 @@ void describe("delivery, against githost's wire", () => {
     ]);
   });
 
-  void test("githost unreachable: the loop backs off, says so once, and recovers", async () => {
+  void test("githost unreachable: the loop backs off, says so once each time, and recovers", async () => {
     const s = await stub();
     const session = new Session();
     const logs: string[] = [];
@@ -1563,6 +1563,12 @@ void describe("delivery, against githost's wire", () => {
     s.settle(issue(1), "a");
     for (let i = 0; i < 70 && session.submitted === 0; i++) await c.tick();
     assert.equal(session.submitted, 1);
+    assert.deepEqual(logs.splice(1), ["messages reach this session again"]);
+    // The next outage is said too, and no more than once.
+    down = true;
+    for (let i = 0; i < 40; i++) await c.tick();
+    assert.equal(logs.length, 2);
+    assert.match(logs[1] ?? "", /githost can't be reached/);
   });
 
   void test("Claude Code gave up on githost's server: the person hears how to reconnect, and none of its error (githost#775)", async () => {
@@ -1969,10 +1975,23 @@ void describe("the goal", () => {
         session.transcript[1] ?? "",
         /githost goal s1#2: .*\nFrom maya:\n> No, the index\.$/,
       );
+      // Called done or cleared with no words: no prompt of its own, since the line about it says so
+      // with whatever comes next (githost#819). With words, they're said.
+      const { goal: _, ...none } = sessionAt(started);
+      s.setSession({ ...none, goal_version: 3 });
+      assert.equal(await new Courier(port(host(s, session))).begin(), true);
+      assert.equal(session.submitted, 2);
+      s.setSession({ ...none, message: "Stop there.", goal_version: 4 });
+      assert.equal(await new Courier(port(host(s, session))).begin(), true);
+      assert.equal(session.submitted, 3);
+      assert.match(
+        session.transcript[2] ?? "",
+        /githost goal s1#4: your session's goal was cleared by maya\nFrom maya:\n> Stop there\.$/,
+      );
       // The start's own goal, counted 0, says nothing.
       s.setSession({ ...sessionAt(started), id: "s2", goal_version: 0 });
       assert.equal(await new Courier(port(host(s, session))).begin(), true);
-      assert.equal(session.submitted, 2);
+      assert.equal(session.submitted, 3);
     } finally {
       await s.close();
     }

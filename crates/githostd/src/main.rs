@@ -691,6 +691,10 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             }
         }
         #[cfg(unix)]
+        "before-command" => {
+            githostd::first_shell::before_command(&config::codespaces_home(), &runner::workspaces())
+        }
+        #[cfg(unix)]
         "first-shell" => {
             let (Some(home), Some(shell)) = (home, shell) else {
                 die("first-shell needs --home and --shell")
