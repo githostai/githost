@@ -666,7 +666,7 @@ async function sourcesOf(
    * they read there, so it alone is read, whether or not the reader's home knows it (0 calls). An
    * agent owns none.
    */
-  owner?: number | undefined,
+  owner?: number,
 ): Promise<{
   readonly ids: readonly number[];
   /** Sources past MAX_SOURCES, not read. */

@@ -1850,7 +1850,8 @@ describe("the merged reads", () => {
       if (cursor === null) break;
     }
     expect(cursor).toBeNull();
-    expect(seen.toSorted()).toEqual(open.repos.map(([id]) => id).toSorted());
+    expect(seen).toHaveLength(2);
+    expect(new Set(seen)).toEqual(new Set(open.repos.map(([id]) => id)));
     // Named, a hidden one is as one that isn't there.
     expect(
       await search(outsider, "q=secret&count=1&owner=" + LOGINS.person),
@@ -2084,6 +2085,13 @@ describe("a reader who doesn't read every repository here", () => {
     oldest: { narrow: { order: "updated-asc" } },
     "first made in one": { ...inOpen, narrow: { order: "created-asc" } },
     "a time": { narrow: { updated: { min: T, max: T + 9_000 } } },
+    "an owner's": { narrow: { ownerId: A.org } },
+    "an owner's, a word": { q: "harbor", narrow: { ownerId: A.org } },
+    "an owner's waiting": {
+      sort: "waiting",
+      state: "open",
+      narrow: { ownerId: A.org },
+    },
   };
 
   /** The org's Tenant, on its own storage: the reads below ask its list as its routes do. */
@@ -2269,6 +2277,58 @@ describe("a reader who doesn't read every repository here", () => {
       expect((after["all"] ?? []).flatMap((p) => p.reviews)).toHaveLength(1310);
     },
   );
+
+  it("finds an owner's public entries for anyone who names it, with their own role there or none", async () => {
+    await setUp();
+    const found = (reader: Directory.Reader, ownerId: number) =>
+      inOrg((context) => {
+        const a = ReviewsOps.list(context, reader, {
+          ...ALL,
+          narrow: { ownerId, count: true },
+        });
+        return {
+          total: a.total,
+          roles: new Map(a.reviews.map((x) => [x.repoId, x.role])),
+        };
+      });
+    // Past 1,000 walked, a count says "at least".
+    const total = { count: 1000, capped: true };
+    const [person, scout, held] = [
+      READERS["somebody outside"] ?? MEMBER,
+      READERS["an agent with a role on one"] ?? MEMBER,
+      READERS["a token held to one repository"] ?? MEMBER,
+    ];
+    expect(await found(person, A.org)).toEqual({
+      total,
+      roles: new Map([[OPEN, "read"]]),
+    });
+    // An agent's own lists are what it has a role on; an owner's are what it reads there.
+    expect((await found(scout, A.org)).total).toEqual(total);
+    // A token's own repositories, and the public ones as a visitor reads them. The newest are the open one's.
+    expect((await found(held, A.org)).roles).toEqual(new Map([[OPEN, null]]));
+    expect((await found(person, 12345)).roles.size).toBe(0);
+
+    // The whole way, from someone whose home has never heard of the owner.
+    const outsider = await readsClaim("member");
+    await addRepo(A.person, 621, "atlas", "public");
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(A.person)),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const few = { word: "harbor", said: 1, most: false, shift: 0 } as const;
+        put(state.storage.sql, 621, 3, { ...few, kind: "issue" });
+        put(state.storage.sql, REPOS.personRepo, 2, { ...few, kind: "issue" });
+      },
+    );
+    const whole = await service(
+      "GET",
+      "/reads/reviews?state=all&count=1&ownerId=" + String(A.person),
+      outsider,
+    );
+    expect(whole.status).toBe(200);
+    const answer = await whole.json<Reads.ReviewsAnswer>();
+    expect(answer.reviews).toHaveLength(5);
+    expect(answer.total).toEqual({ count: 5, capped: false });
+  });
 
   it("reads a bounded number of rows however much there is and however many repositories", async () => {
     await setUp();
