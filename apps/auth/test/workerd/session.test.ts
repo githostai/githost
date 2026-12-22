@@ -1285,7 +1285,7 @@ describe("starting", () => {
     const unknown = await start({ runner: "studio" });
     expect(unknown.status).toBe(422);
     expect(unknown.body).toMatchObject({ type: "no-runner" });
-    expect(text(unknown.body, "message")).toContain("laptop (r1)");
+    expect(text(unknown.body, "message")).toContain("on: laptop");
     const resumed = await start({ resume: true, runner: " LAPTOP " });
     expect(resumed.status).toBe(202);
     expect(resumed.body).toMatchObject({ resumes: first, runner: "r1" });
@@ -10559,42 +10559,18 @@ describe("an agent's machine (program#394)", () => {
     return { status: answer.status, type: field(answer.body, "type") };
   };
 
-  it("says which of its person's codespaces holds a start, and why, to that person alone", async () => {
+  it("says what holds a start, and names a person's machine to that person alone", async () => {
     await world();
     await started();
-    const made = await stubOf("person").fetch("https://auth/codespaces", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + (await principalSeal("person", "session")),
-      },
-      body: JSON.stringify({
-        displayName: "wren",
-        count: 1,
-        repoId: null,
-        ref: null,
-        devcontainerPath: null,
-        setup: false,
-        size: "standard-1",
-        idleMinutes: 30,
-        retentionMinutes: 60,
-        standingBy: false,
-        key: null,
-      }),
-    });
-    expect(made.status).toBe(201);
-    const [wren] = await made.json<readonly { id: string; name: string }[]>();
-    if (wren === undefined) throw new Error("none made");
-    const onRunner = (owner: number) =>
-      inAccount(AGENT, (c) => {
-        c.sql.exec(
-          "UPDATE Session SET runner = ?, runnerOwnerId = ? WHERE accountId = ? AND state = 'starting'",
-          wren.id,
-          owner,
-          AGENT,
-        );
-      });
-    const said = async () => {
+    const heldOn = async (ask: unknown): Promise<unknown> => {
+      const kept = await call(
+        AGENT,
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        "PUT",
+        "/session/machine-ask",
+        { ask },
+      );
+      expect(kept.status, JSON.stringify(kept.body)).toBe(204);
       const answer = await call(
         AGENT,
         await seal("person"),
@@ -10602,18 +10578,42 @@ describe("an agent's machine (program#394)", () => {
         "/machine/ls?path=",
         null,
       );
-      expect(answer.status).toBe(409);
-      return field(answer.body, "codespace");
+      expect(answer).toMatchObject({ status: 409, body: { type: "starting" } });
+      return field(answer.body, "held");
     };
-    await onRunner(ACCOUNTS.person);
-    expect(await said()).toEqual({
-      name: wren.name,
-      displayName: "wren-1",
-      held: "not-standing-by",
+    const garden = {
+      account: ACCOUNTS.person,
+      on: "codespace",
+      reason: "sign-in",
+      runner: { name: "fuzzy-garden-7x9", displayName: "garden" },
+      at: Date.now(),
+    };
+    expect(await heldOn(garden)).toEqual({
+      on: "codespace",
+      reason: "sign-in",
+      mine: true,
+      machine: { name: "fuzzy-garden-7x9", displayName: "garden" },
     });
-    // Someone else's computer: whoever opens it doesn't learn its name or why.
-    await onRunner(ACCOUNTS.stranger);
-    expect(await said()).toBeUndefined();
+    // Someone else's: whoever opens the page learns that it waits, and neither where nor whose it is.
+    expect(await heldOn({ ...garden, account: ACCOUNTS.stranger })).toEqual({
+      on: "codespace",
+      reason: "sign-in",
+      mine: false,
+      machine: null,
+    });
+    const studio = {
+      ...garden,
+      on: "computer",
+      reason: "full",
+      runner: { name: "studio", displayName: "studio" },
+    };
+    expect(await heldOn(studio)).toMatchObject({
+      on: "computer",
+      reason: "full",
+      machine: { displayName: "studio" },
+    });
+    // Nothing holds it: it's only starting.
+    expect(await heldOn(null)).toBeUndefined();
   });
 
   it("opens only for a person who may steer it, only while it runs, and records each arrival", async () => {

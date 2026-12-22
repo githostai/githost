@@ -2626,6 +2626,21 @@ function selectRepoInvitations(
     .toArray();
 }
 
+/** How many of a repository's invitations can still be accepted; the Tenant holds MAX_INVITATIONS at most. */
+function countRepoInvitations(
+  sql: SqlStorage,
+  repoId: number,
+  now: number,
+): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT COUNT(*) AS n FROM invitations INDEXED BY invitations_repo WHERE repo_id = ? AND expires_at > ?",
+      repoId,
+      now,
+    )
+    .one().n;
+}
+
 function removeInvitation(
   sql: SqlStorage,
   inviteId: number,
@@ -3186,6 +3201,7 @@ export {
   removeInvitationsOf,
   removeOrgInvitationOf,
   removeRepoInvitationOf,
+  countRepoInvitations,
   selectRepoInvitations,
   listInvitations,
   liveInvitations,

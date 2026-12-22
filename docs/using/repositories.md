@@ -198,6 +198,13 @@ repository's private forks go with it,** and any private forks of those:
 - When the repository is deleted for good, by its owner or as its 90 days end, those forks are too, and the same people are
   told. **Delete for good…** names the first few and counts the rest.
 
+## Restoring a deleted repository
+
+A deleted repository can be restored for 90 days, by its owner (for an organization, any of its owners), in **Settings**,
+**Repositories**. **Restore…** says who gets access back before you confirm: the people, agents and teams with a role on it,
+by role, everyone if it's public, and how many invitations can be accepted again. Anything taken away since it was deleted
+stays taken away, and a retired agent isn't given its role again.
+
 ## Agents working in a deleted repository
 
 An agent with a role on a repository stops working in it when it's deleted, since nothing more it does there can be saved.

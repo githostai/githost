@@ -1,7 +1,7 @@
 ---
 title: "Hear when an administrator steps in"
 date: "2026-12-22"
-order: 1
+order: 3
 added: "2026-12-22T09:50:00Z"
 docs:
   label: "When an administrator steps in"

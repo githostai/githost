@@ -149,7 +149,7 @@ an issue, `"issues.labeled"` that one.
 | `release`                            | A release: `created`, `published`, `edited`, `deleted`                                                                                                                                                                                                                  |
 | `workflow_run`, `workflow_job`       | A workflow's run, and each of its jobs: `requested` (a job: `queued`, `waiting`), `in_progress`, `completed`                                                                                                                                                            |
 | `check_suite`, `check_run`, `status` | A commit's checks: a suite's `requested` and `completed`, a check's `created`, `rerequested` and `completed`; a status has no actions                                                                                                                                   |
-| `repository`, `fork`                 | The repository: `edited`, `renamed`, `publicized`, `privatized`, `deleted`; someone forked it                                                                                                                                                                           |
+| `repository`, `fork`                 | The repository: `edited`, `renamed`, `publicized`, `privatized`, `deleted`, `restored`; someone forked it                                                                                                                                                               |
 | `label`, `milestone`                 | The repository's labels: `created`, `edited`, `deleted`; its milestones, `closed` and `opened` too                                                                                                                                                                      |
 | `branch_protection_rule`             | A rule on a branch or a pattern of them: `created`, `edited`, `deleted`                                                                                                                                                                                                 |
 | `member`                             | A collaborator: `added`, `edited` (another role), `removed`. A team's access and an organization's base role send nothing. Heard only with `from: "anyone"` and `contents: write`, and its runs are listed only for those who can write                                 |
@@ -631,7 +631,7 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **Its latest failure in the past week,** even after later runs went well, with what it was about. A mod runs each time
   its event happens, and often finds nothing to do, so a run that went well doesn't show the fault is gone. A changed
   `register.ts` clears it. So does a schedule's next good run, since that's the same work again.
-- **Why its start would be refused now,** if it would and you could start that agent by hand.
+- **Why it can't start its agent now,** if it can't and you could start that agent by hand. If its last run couldn't either, one line says both, with the reason that holds now.
 - **Whether it calls this repository's API** (its matcher's `fetch`). If any mod does, the top of the page says what
   such a mod can do here.
 - **Whether it calls addresses outside githost.** If any mod does, the top of the page says that mods here may send

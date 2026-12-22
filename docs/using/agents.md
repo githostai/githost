@@ -208,6 +208,8 @@ keys work again too; to take one away first, start that agent alone. One that so
 itself, before or after, stays stopped, and the page says which. You can also start one of them alone,
 from its own page.
 
+### Read its conversation
+
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
 the agent did on githost: in the picture below, a push and a comment, each linked to the place in the transcript that
