@@ -1059,10 +1059,7 @@ void describe("server rendering", () => {
     const mine = await (await get(at)).text();
     assert.doesNotMatch(mine, /no longer in acceptance/);
     assert.match(mine, /Start it again…/);
-    assert.match(
-      mine,
-      /tidy begins a fresh conversation, on the same goal\./,
-    );
+    assert.match(mine, /tidy begins a fresh conversation, on the same goal\./);
   });
 
   void test("an agent's page reads auth, its home and the merged reads; it's revoked behind a confirmation, and its tokens are managed in Settings", async () => {
