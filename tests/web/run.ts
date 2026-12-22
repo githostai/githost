@@ -4916,7 +4916,7 @@ jobs:
         cutOff.location?.startsWith("/una?") === true &&
           (
             new URL(cutOff.location, BASE).searchParams.get("done") ?? ""
-          ).includes("signed out everywhere"),
+          ).includes("una is signed out of every browser"),
         `signing una out at /una: ${cutOff.status} ${cutOff.location}`,
       );
       const audited: [path: string, html: string][] = [
