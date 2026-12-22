@@ -315,6 +315,21 @@ void describe("ContainerEgress", () => {
     }
   });
 
+  void it("passes a picture on whole, at the largest one may be", async () => {
+    const path =
+      "/api/runner/sessions/s-1/transcript/pictures/" + "ab".repeat(32);
+    // Different all the way along, so a piece lost, repeated or moved shows.
+    const body = Array.from({ length: 4 * 1024 * 128 }, (_, i) =>
+      String(i).padStart(8, "0"),
+    ).join("");
+    assert.equal(body.length, 4 * 1024 * 1024);
+    for (const to of ["Mine", "Own"]) {
+      const r = await call("PUT", path, { ...SENT, body }, to);
+      assert.equal(r.status, 200);
+      assert.ok(asked.at(-1)?.body === body, to);
+    }
+  });
+
   void it("serves a container started before starts had a boot, all but the sign-in", async () => {
     const r = await call("POST", "/api/runner/jobs/take", SENT, "Older");
     assert.deepEqual(r, { status: 200, body: "answer" });
