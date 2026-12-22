@@ -2172,6 +2172,7 @@ async function sessionRoutes(
         session: { state: live.state, goal: live.goal },
         halted: false,
         held: null,
+        limitedUntil: null,
         exhausted: false,
         manage: true,
         sees: true,
