@@ -8257,7 +8257,8 @@ function heldBack(context: Account.Context, now: number): void {
 
 /**
  * Wake an asleep session from the agent's own queue, as itself, unless its budget is spent or the repository it works
- * in is deleted, whose restore wakes it (the budget it spends from, at most Budget.MAX_PASSES, and the wake, 1). `later`: it may pass when tried again.
+ * in is deleted, whose restore wakes it (the budget it spends from,
+ * at most Budget.MAX_PASSES, and the wake, 1). `later`: it may pass when tried again.
  */
 async function wakeFromQueue(
   context: Account.Context,

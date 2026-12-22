@@ -749,7 +749,7 @@ async function sendRuns(
 }
 
 /**
- * Send every budget above what it hasn't taken (at most MAX_PASSES calls): with budget/told, so a total
+ * Send every budget above what it hasn't taken (at most Budget.MAX_PASSES calls): with budget/told, so a total
  * that didn't get there is never more than that behind. Throws when one is left.
  */
 async function settleAll(context: Account.Context, rid: string): Promise<void> {
@@ -759,7 +759,7 @@ async function settleAll(context: Account.Context, rid: string): Promise<void> {
     LedgerSql.selectCounting(sql, self).runs.find((r) => !isTaken(context, r));
   if (due() === undefined) return;
   const access = await BudgetOps.budgetAccess(context, self, rid);
-  for (let calls = 0; calls < MAX_PASSES; calls++) {
+  for (let calls = 0; calls < Budget.MAX_PASSES; calls++) {
     const run = due();
     if (run === undefined) break;
     await sendRuns(context, access, run.budgetId, run.letGo);
@@ -837,10 +837,10 @@ async function spend(
   try {
     const access = await BudgetOps.budgetAccess(context, self, rid);
     let at = to;
-    for (let passes = 0; passes < MAX_PASSES; passes++) {
+    for (let passes = 0; passes < Budget.MAX_PASSES; passes++) {
       const sent = await sendRuns(context, access, at, letGo);
       if (sent === undefined)
-        return await standing(context, rid, MAX_PASSES - passes);
+        return await standing(context, rid, Budget.MAX_PASSES - passes);
       if (typeof sent !== "number") return sent;
       if (sent === self) return standingHere(context, self);
       at = sent;
@@ -1297,7 +1297,6 @@ export {
   endRuns,
   settleAll,
   MAX_USED_BUDGETS,
-  MAX_PASSES,
   again,
   ask,
   askBelow,
