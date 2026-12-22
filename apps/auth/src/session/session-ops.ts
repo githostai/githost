@@ -5875,6 +5875,57 @@ async function removeFolder(
 }
 
 /**
+ * POST /session/claude-saved: a person saved a Claude secret, or gave this agent one (repo's claude-saved-actor.ts,
+ * githost#744). Its session goes on where it stopped, woken by them, as Start would have it, when that's all it
+ * waits for: asleep for want of one since before the save, and in a container of its own. In a codespace or on a
+ * computer it's the Claude Code there that has to be signed in, which no secret changes. What a start refuses (a
+ * spent budget, no secret for this agent) leaves it asleep, as it was told already.
+ */
+async function claudeSaved(
+  access: Account.ContextAccess,
+  body: Inbound.ClaudeSavedMessage,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const waits = (): Session.Val | undefined => {
+    const live = SessionSql.selectLive(context.sql, body.agentId);
+    return live !== undefined &&
+      Session.waitsOnKey(live) &&
+      live.since <= body.at + CLOCKS_APART_MS &&
+      !Machine.onMachine(live.runner) &&
+      StopOps.markOf(context) === undefined
+      ? live
+      : undefined;
+  };
+  const asleep = waits();
+  if (asleep === undefined) return;
+  try {
+    const budget = await BudgetSpendOps.standing(context, access.rid);
+    const agent = requireRunnable(context, budget);
+    const { container } = await pickRunner(access, agent, body.by, {
+      runner: asleep.runner,
+      renews: true,
+      resumes: null,
+      asked: false,
+    });
+    if (container === null) return;
+  } catch (error) {
+    if (!isFinalRefusal(error)) throw error;
+    console.info(
+      "session/claude-saved: stays asleep",
+      body.agentId,
+      error instanceof HttpError ? error.type : "",
+    );
+    return;
+  }
+  // After the awaits: its session as it stands now.
+  const live = waits();
+  if (live?.id === asleep.id) await enqueueWake(access, live, body.by);
+}
+
+/**
  * POST /session/back: a computer whose going offline stopped the agent is back (repo's link-actor.ts
  * link/back). The line its maker got for that incident (lostFold) says so now, and leaves their list: one
  * delivery, which changes only a line that's there. Each agent the computer stopped is told, so every
@@ -8392,6 +8443,7 @@ export {
   noteMachine,
   runnerMachine,
   runnerRemoved,
+  claudeSaved,
   runnerBack,
   machineLimited,
   sessionMoved,

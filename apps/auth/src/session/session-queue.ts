@@ -10,7 +10,8 @@
 //
 // githost-session-moved: a runner moved a session; the agent's Account applies it if its seq is
 // newer (POST /session/moved, which tells the agent's Inbox of a move to asleep). A computer whose
-// going stopped the agent is back (POST /session/back). 1 call a message.
+// going stopped the agent is back (POST /session/back). A Claude secret was saved, and the agent sleeps for want
+// of one (POST /session/claude-saved). 1 call a message.
 //
 // Each message is acked or retried on its own. A message no consumer accepts, or a refusal that
 // will answer the same next time (a 4xx: the agent is gone, the runner refused), is acked and
@@ -176,12 +177,14 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
     await SessionClient.runnerRemoved(access, ref, message);
   else if (message.kind === "runner/back")
     await SessionClient.runnerBack(access, ref, message);
+  else if (message.kind === "claude/saved")
+    await SessionClient.claudeSaved(access, ref, message);
   else if (message.kind === "runner/held")
     await SessionClient.setMachineAsk(access, ref, message.ask);
   else await SessionClient.sessionMoved(access, ref, message);
 }
 
-/** What a runner's queue puts on githost-session-moved. */
+/** What a runner's queue puts on githost-session-moved, and an agent's home (`claude/saved`). */
 type RunnerMessage =
   | Inbound.SessionMovedMessage
   | Inbound.RunnerDiskMessage
@@ -191,6 +194,7 @@ type RunnerMessage =
   | Inbound.RunnerSaidMessage
   | Inbound.RunnerRemovedMessage
   | Inbound.RunnerBackMessage
+  | Inbound.ClaudeSavedMessage
   | Inbound.RunnerHeldMessage;
 
 const isRunnerMessage = (v: unknown): v is RunnerMessage =>
@@ -202,6 +206,7 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRunnerSaidMessage(v) ||
   Inbound.isRunnerRemovedMessage(v) ||
   Inbound.isRunnerBackMessage(v) ||
+  Inbound.isClaudeSavedMessage(v) ||
   Inbound.isRunnerHeldMessage(v);
 
 const RETRY_DELAYS = [2, 10, 30];
