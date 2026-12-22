@@ -7,6 +7,7 @@ import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import type { VersionListed } from "@githost/lib/versions";
 import {
+  type Since,
   pageQuery,
   pathSegment as seg,
   queryString as query,
@@ -774,7 +775,7 @@ async function listComments(
   access: CollabAccess,
   repoId: number,
   number: number,
-  page: Repo.PageParams = {},
+  page: Repo.PageParams & Since = {},
 ): Promise<Repo.Page<Issues.CommentVal>> {
   return (
     await callRepo(
@@ -866,16 +867,10 @@ async function listTimeline(
 async function listRepoComments(
   access: CollabAccess,
   repoId: number,
-  page: Repo.PageParams & { readonly since?: number | undefined } = {},
+  page: Repo.PageParams & Since = {},
 ): Promise<Repo.Page<Issues.CommentVal>> {
-  const asked = query({
-    cursor: page.cursor ?? null,
-    limit: page.limit ?? null,
-    skip: skipOf(page),
-    since: page.since ?? null,
-  });
   return (
-    await callRepo(access, repoId, "GET", "/issues/comments" + asked)
+    await callRepo(access, repoId, "GET", "/issues/comments" + pageQuery(page))
   ).json<Repo.Page<Issues.CommentVal>>();
 }
 

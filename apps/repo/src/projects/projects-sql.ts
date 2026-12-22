@@ -19,6 +19,7 @@ import migration0030 from "../../migrations/projects/0030-counts-shown.sql";
 import migration0031 from "../../migrations/projects/0031-workflow-filters.sql";
 import migration0032 from "../../migrations/projects/0032-no-export.sql";
 import migration0033 from "../../migrations/projects/0033-deleted-items.sql";
+import migration0034 from "../../migrations/projects/0034-listing.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -83,6 +84,7 @@ const projectsMigrations: readonly Migration[] = [
     name: "deleted-items",
     sql: migration0033,
   },
+  { aspect: "projects", version: 34, name: "listing", sql: migration0034 },
 ];
 
 // ---- the Project ----
@@ -142,8 +144,9 @@ function insertProject(
   at: number,
 ): Projects.ProjectVal {
   sql.exec(
-    "INSERT INTO project (id, owner_id, owner_login, owner_type, number, title, creator, base_role, created_at, updated_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO project (id, owner_id, owner_login, owner_type, number, title, creator, base_role, created_at, updated_at, unlisted) " +
+      // Its making tells the directory itself, and fails when it can't.
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
     c.id,
     c.ownerId,
     c.ownerLogin,
@@ -188,6 +191,55 @@ function setBaseRole(
 
 function touchProject(sql: SqlStorage, at: number): void {
   sql.exec("UPDATE project SET updated_at = ?", at);
+}
+
+// ---- what the directory has of it (projects-ops.ts tell, relist) ----
+
+/**
+ * The directory may not have what's here; the alarm tells it by `at`, or sooner where it was to
+ * already. Which telling this is since the directory last agreed, from 1.
+ */
+function setUnlisted(sql: SqlStorage, at: number): number {
+  return sql
+    .exec<{ unlisted: number }>(
+      "UPDATE project SET unlisted = unlisted + 1, list_at = iif(unlisted > 0, min(list_at, ?1), ?1) RETURNING unlisted",
+      at,
+    )
+    .one().unlisted;
+}
+
+/** setUnlisted for the alarm's own try: the next is at `at`, not when this one was due. */
+function setRelisting(sql: SqlStorage, at: number): number {
+  return sql
+    .exec<{ unlisted: number }>(
+      "UPDATE project SET unlisted = unlisted + 1, list_at = ? RETURNING unlisted",
+      at,
+    )
+    .one().unlisted;
+}
+
+/** The directory has what's here, unless something changed since `telling`. */
+function setListed(sql: SqlStorage, telling: number): void {
+  sql.exec(
+    "UPDATE project SET unlisted = 0, list_tries = 0 WHERE unlisted = ?",
+    telling,
+  );
+}
+
+/** One more of the alarm's tries failed: the next is at `at`. */
+function setListFailed(sql: SqlStorage, at: number): void {
+  sql.exec("UPDATE project SET list_tries = list_tries + 1, list_at = ?", at);
+}
+
+/** When the alarm next tells the directory, and its failed tries; undefined while the directory agrees. */
+function selectUnlisted(
+  sql: SqlStorage,
+): { readonly at: number; readonly tries: number } | undefined {
+  return sql
+    .exec<{ at: number; tries: number }>(
+      "SELECT list_at AS at, list_tries AS tries FROM project WHERE unlisted > 0",
+    )
+    .toArray()[0];
 }
 
 // ---- fields ----
@@ -3828,6 +3880,11 @@ export {
   selectStatusUpdate,
   countStatusUpdates,
   newestStatus,
+  setUnlisted,
+  setRelisting,
+  setListed,
+  setListFailed,
+  selectUnlisted,
   insertStatusUpdate,
   updateStatusUpdate,
   deleteStatusUpdate,

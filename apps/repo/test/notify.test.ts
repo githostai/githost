@@ -1046,7 +1046,7 @@ describe("a reference's line follows the text that made it", () => {
           JSON.parse(row.payload) as NotifyActor.Message,
         );
       } finally {
-        sql.exec = exec;
+        Reflect.deleteProperty(sql, "exec");
       }
       return {
         read: cursors.reduce((n, c) => n + c.rowsRead, 0),
@@ -1213,7 +1213,7 @@ describe("what an edit costs, by how many hold the old words", () => {
         );
         recordAll(access, after);
       } finally {
-        sql.exec = exec;
+        Reflect.deleteProperty(sql, "exec");
       }
       return {
         read: cursors.reduce((s, c) => s + c.rowsRead, 0),
@@ -1263,7 +1263,7 @@ describe("notify's pages: what one costs, beside a small audience and a large on
     try {
       await act();
     } finally {
-      sql.exec = exec;
+      Reflect.deleteProperty(sql, "exec");
     }
     return {
       read: cursors.reduce((n, c) => n + c.rowsRead, 0),

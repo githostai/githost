@@ -468,7 +468,7 @@ const EGRESS_ROUTES: readonly Route[] = EGRESS_METHODS.map(
   }),
 );
 
-/** JobEgress (runner-egress.ts): a job's Container's calls to githost: each is sent to the public origin (1), and JobDomain is told of those about the job itself that were accepted (1). */
+/** JobEgress (runner-egress.ts): a job's Container's calls to githost: each is sent to the public origin (1), and JobDomain is told of those about the job itself that were accepted, or its report while githost was away (1). */
 const RUNNER_EGRESS_PATHS: readonly (readonly [Method, string])[] = [
   ["POST", "/api/runner/ci/jobs/:repoId/:jobId"],
   ["GET", "/api/runner/ci/jobs/:repoId/:jobId/*"],
@@ -544,7 +544,7 @@ const ALARM_BUDGETS = {
    */
   EngineDomain:
     UPLOAD_SWEEP + POLLS_PER_TURN * (SEND + 3) + 1 + BUSY_WAITS_MS.length + 1,
-  /** The Container's end, or, for the native runner, the one call that ends its job. */
+  /** The Container's end, or, for the native runner, the one call that ends its job, or a lost job's end said again. */
   JobDomain: 1,
   /**
    * A codespace's check at its longest (container-life.ts): what githost says of it and what its machine says it used,

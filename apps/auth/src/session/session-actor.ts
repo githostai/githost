@@ -12,6 +12,7 @@ import * as Budget from "../budget/budget.ts";
 import * as OwedOps from "./owed-ops.ts";
 import type * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
+import * as TellingOps from "./telling-ops.ts";
 
 /** Tell the owner the computer the agent's live session is on as it stands when this runs; `attempt`: failures before it. */
 interface SessionListedMessage {
@@ -172,7 +173,7 @@ interface SessionOwedMessage {
   readonly attempt?: number | undefined;
 }
 
-/** Say again a line about the agent that didn't arrive (SessionOps.tellAboutAgain). */
+/** Say again a line about the agent that didn't arrive (TellingOps.tellAboutAgain). */
 interface SessionAboutMessage {
   readonly type: "session/about";
   readonly about: Session.About;
@@ -409,7 +410,7 @@ async function receiveSessionMessage(
         message.attempt ?? 0,
       );
     case "session/about":
-      return await SessionOps.tellAboutAgain(access.context, message.about);
+      return await TellingOps.tellAboutAgain(access.context, message.about);
     case "session/link":
       return await SessionOps.tellLink(access.context, message);
     case "session/coming-up":
@@ -421,7 +422,7 @@ async function receiveSessionMessage(
       SessionOps.tellMoved(access.context, Date.now());
       return;
     case "session/line":
-      return await SessionOps.tellLine(
+      return await TellingOps.tellLine(
         access.context,
         message.line,
         message.attempt ?? 0,
