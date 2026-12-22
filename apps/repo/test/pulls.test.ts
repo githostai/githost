@@ -224,6 +224,29 @@ describe("pulls: opening", () => {
 });
 
 describe("pulls: a reviewer's subscription", () => {
+  it("keeps that an agent asked for a review hasn't read that yet, apart from an assignment (githost#756)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access).number;
+      const other = AGENT + 1;
+      PullsOps.requestReviewers(
+        access,
+        owner,
+        { number: n, accounts: [other, PERSON], teams: [], mode: "add" },
+        T0 + 1,
+      );
+      return {
+        other,
+        review: IssuesSql.selectHandedHeard(sql, "review", n, other),
+        assigned: IssuesSql.selectHandedHeard(sql, "assigned", n, other),
+        person: IssuesSql.selectHandedHeard(sql, "review", n, PERSON),
+      };
+    });
+    expect(out.review).toEqual({ accountId: out.other, heard: null });
+    expect(out.assigned).toBeUndefined();
+    expect(out.person).toBeUndefined();
+  });
+
   it("subscribes whoever is asked for a review, and whoever gives one, as on GitHub", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;

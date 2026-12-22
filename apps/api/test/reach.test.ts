@@ -88,7 +88,7 @@ describe("GET /api/v3/users/:agent/reach", () => {
 
   it("asked about an issue, says whether the agent has read its assignment, within its bound", async () => {
     const at = Date.UTC(2026, 11, 21, 18, 40);
-    const told = async (assigned: unknown) => {
+    const told = async (heard: unknown, query = "") => {
       const w = fakeWorld({
         reach: {
           session: {
@@ -100,11 +100,14 @@ describe("GET /api/v3/users/:agent/reach", () => {
           roles: { [MONA]: "admin", [SCOUT_ID]: "write" },
         },
         repo: (s) =>
-          s.path === "/issues/12/assigned/" + String(SCOUT_ID)
-            ? { status: 200, body: { assigned } }
+          s.path ===
+          "/issues/12/handed/" +
+            String(SCOUT_ID) +
+            (query === "" ? "" : "?review=1")
+            ? { status: 200, body: { heard } }
             : undefined,
       });
-      const r = await call(w, "GET", PATH + "&issue=12", {
+      const r = await call(w, "GET", PATH + "&issue=12" + query, {
         auth: "Bearer " + w.accounts.admin.token,
       });
       expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -119,6 +122,18 @@ describe("GET /api/v3/users/:agent/reach", () => {
       session: null,
     });
     expect(await told(null)).toBeNull();
+    // Asked about its review instead.
+    expect(
+      await told({ accountId: SCOUT_ID, heard: null }, "&review=1"),
+    ).toEqual({ at: null, session: null });
+    // It couldn't be read: left out, and the rest still said.
+    const down = world({});
+    const r = await call(down, "GET", PATH + "&issue=12", {
+      auth: "Bearer " + down.accounts.admin.token,
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ state: "working" });
+    expect(r.body).not.toHaveProperty("read");
     const w = world();
     expect(
       (

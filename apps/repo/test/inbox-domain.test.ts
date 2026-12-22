@@ -8431,25 +8431,44 @@ describe("what an agent's line says changed", () => {
     expect(heard()).toMatchObject([{ seq: 41 }, { seq: 42 }]);
   });
 
-  it("tells an issue's repository its assignment was heard, with the event that made it (githost#756)", async () => {
-    const name = await fresh("agent");
-    const [assigned] = await told((access) => {
-      assign(access, issue(access), [A.agent], at + 1);
-    });
-    if (assigned === undefined) throw new Error("a delivery");
-    await deliver(name, assigned);
-    await settle(name);
-    expect(fake.mentionsHeard).toEqual([]);
-    expect(await hear(name)).toEqual([["assign", "assigned to you"]]);
-    await settle(name);
-    expect(
-      fake.mentionsHeard.map((m) => [
-        "r" + String(m.repoId),
-        m.heard.map((h) => (isObject(h) ? h.seq : null)),
-      ]),
-    ).toEqual([
-      [assigned.event.split(".")[0], [Number(assigned.event.split(".")[1])]],
-    ]);
+  it("tells the repository an assignment or a review request was heard, by the event that made it (githost#756)", async () => {
+    const cases: ((access: Repo.ContextAccess) => void)[] = [
+      (access) => {
+        assign(access, issue(access), [A.agent], at + 1);
+      },
+      (access) => {
+        PullsOps.requestReviewers(
+          access,
+          ada,
+          {
+            number: pull(access, ada),
+            mode: "add",
+            accounts: [A.agent],
+            teams: [],
+          },
+          at + 1,
+        );
+      },
+    ];
+    for (const handed of cases) {
+      const name = await fresh("agent");
+      fake.mentionsHeard = [];
+      const [d] = await told(handed);
+      if (d === undefined) throw new Error("a delivery");
+      await deliver(name, d);
+      await settle(name);
+      expect(fake.mentionsHeard).toEqual([]);
+      expect((await hear(name)).map(([reason]) => reason)).toEqual([d.reason]);
+      await settle(name);
+      expect(
+        fake.mentionsHeard.map((m) =>
+          m.heard.map(
+            (h) =>
+              "r" + String(m.repoId) + "." + String(isObject(h) ? h.seq : null),
+          ),
+        ),
+      ).toEqual([[d.event]]);
+    }
   });
 
   it("leaves a person's Inbox as it was: a thread folds until they read it", async () => {
