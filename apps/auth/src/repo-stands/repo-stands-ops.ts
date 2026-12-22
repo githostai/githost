@@ -6,11 +6,13 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as Machine from "../machine/machine.ts";
 import type * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
+import { signService } from "../sign.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as RepoStandsSql from "./repo-stands-sql.ts";
 
@@ -48,13 +50,16 @@ const queueResume = (
 
 /**
  * Whether `session` works in the repository: its goal's, by any name it has had (1); with a goal in words, the one
- * whose hook or assignment started it, or in githost's container the one its machine was started for.
+ * whose hook or assignment started it, or in githost's container the one its machine was started for. Where none of
+ * these names one, it works in the only repository it may write in, as its keys have it (docs/api/keys.md), so in this
+ * one unless its home knows of another (1). "All of" an owner's is always several.
  */
 async function worksIn(
-  context: Account.Context,
+  access: Account.ContextAccess,
   session: Session.Val,
   repoId: number,
 ): Promise<boolean> {
+  const { context } = access;
   const { goal, cause } = session;
   if (goal !== null && "repo" in goal) {
     const [owner = "", name = ""] = goal.repo.split("/");
@@ -62,10 +67,27 @@ async function worksIn(
     return named?.repo.id === repoId;
   }
   if (cause !== null) return cause.repo.repoId === repoId;
-  return (
-    session.metered &&
-    SessionSql.selectMachine(context.sql, session.accountId).repoId === repoId
+  const startedFor = session.metered
+    ? SessionSql.selectMachine(context.sql, session.accountId).repoId
+    : null;
+  if (startedFor !== null) return startedFor === repoId;
+  const { env, entity } = context;
+  if (entity.type !== "Bot") return false;
+  const { first, several } = await TenantClient.agentWrites(
+    {
+      TenantDomain: env.TenantDomain,
+      token: await signService({
+        keys: env.SERVICE_KEYS,
+        purpose: "repo-stands",
+        aud: ["repo"],
+        acting: { for: entity.accountId },
+        rid: access.rid,
+      }),
+    },
+    { tenantId: entity.ownerId },
+    [],
   );
+  return !several && first.every((id) => id === repoId);
 }
 
 /**
@@ -116,7 +138,7 @@ async function hear(
   }
   const newest = SessionSql.selectNewest(sql, entity.accountId);
   const here =
-    newest !== undefined && (await worksIn(context, newest, repo.id))
+    newest !== undefined && (await worksIn(access, newest, repo.id))
       ? newest
       : undefined;
   if (!isNews()) return;

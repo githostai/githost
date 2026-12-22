@@ -5256,6 +5256,35 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
     expect(await newest()).toMatchObject({ id: other });
   });
 
+  it.each([
+    ["the only repository it may write in", {}, true],
+    ["its home still names it", { first: [SITE] }, true],
+    ["it may write in another", { first: [SITE, SITE + 1] }, false],
+    ["it has all of its owner's", { several: true }, false],
+  ] as const)(
+    "with a goal in words, works in it when there's nowhere else it may write: %s",
+    async (_what, writes, stops) => {
+      await world();
+      await repository(SITE, "site");
+      await runInDurableObject(
+        env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
+        (_instance, { storage }) => storage.put("writes", writes),
+      );
+      const id = await started({ goal: { text: "Tidy the site." } });
+      await move(moveOf(id, 1, "running", { nativeId: "n1" }));
+      await word(true, 100);
+      expect(await newest()).toMatchObject({
+        id,
+        state: stops ? "stopping" : "running",
+      });
+      if (!stops) return;
+      await move(moveOf(id, 2, "ended", { why: "stopped", cause: "stopped" }));
+      await word(false, 200);
+      await settle();
+      expect(await newest()).toMatchObject({ resumes: id, state: "starting" });
+    },
+  );
+
   /** Everyone under it stopped, or started again. */
   const tree = async (method: "PUT" | "DELETE"): Promise<void> => {
     const answer = await call(
