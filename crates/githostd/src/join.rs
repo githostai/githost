@@ -13,6 +13,7 @@
 
 use crate::api::{Client, Collected};
 use crate::{config, trust, util};
+use crate::{say, warn};
 use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -117,7 +118,7 @@ pub fn join(
             {
                 // The page hears it isn't joining.
                 let _ = http.join_answer(&offer.join, &secret, false);
-                println!(
+                say!(
                     "This computer is already on {site}, for {account}, in every folder. Run githost-runner."
                 );
                 return Ok(None);
@@ -131,7 +132,7 @@ pub fn join(
         }
     };
 
-    eprintln!(
+    warn!(
         "\nThis code is for {of} on {site}.\n\n\
          {covers}\n\nWhile githost-runner runs on this computer, agents from {of} can work here, in Claude \
          Code, as you. They run commands without asking first, unless your Claude Code settings here say to ask. \
@@ -156,7 +157,7 @@ pub fn join(
     }
     told.map_err(|e| format!("couldn't tell {site}: {e}. Nothing on this computer has changed"))?;
 
-    eprintln!(
+    warn!(
         "\nNow add this computer on that page, where the same three words are: {words}. If they're \
          different there, choose \"Not this computer\".\nWaiting for the page (Ctrl-C to give up)"
     );
@@ -208,7 +209,7 @@ pub fn join(
             home.display()
         )
     })?;
-    println!(
+    say!(
         "\nThis computer is on {site}, for {account}, as {name}. githost-runner's settings and this \
          computer's githost credential are in {}. {} takes this computer off {site}.",
         home.display(),

@@ -15,7 +15,7 @@ pub const STOPPED_ELSEWHERE: &str = "stopped, from its page";
 /// after it is the caller's to ask. An error is that it couldn't be run. Once `over` says so, it's ended: with
 /// githost-runner gone, nothing should be left reading this terminal.
 pub fn open(claude: &str, over: impl Fn() -> bool) -> std::io::Result<()> {
-    println!(
+    crate::say!(
         "Sign in to Claude first: your agents here work on your sign-in. To sign in another way, such as \
          with an API account, run `claude` and choose /login. Ctrl-C skips this.\n"
     );

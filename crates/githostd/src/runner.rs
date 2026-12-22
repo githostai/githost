@@ -2475,7 +2475,7 @@ impl Runner {
         Some(match m.save() {
             Ok(s) => {
                 if s.sent > 0 {
-                    eprintln!(
+                    crate::warn!(
                         "githost-runner: saved {} of {} files, {} bytes sent, {} ms",
                         s.changed,
                         s.files,
@@ -5018,7 +5018,7 @@ impl Runner {
                 // person's other agents, are said only here (githost#778).
                 let theirs = self.ended_folders();
                 if let Some((_, folders)) = &theirs {
-                    eprintln!(
+                    crate::warn!(
                         "githost-runner: the disk is nearly full, so no agent starts here. Agents that \
                          ended left folders you can delete once you've kept what you want: {folders}"
                     );
@@ -9114,7 +9114,7 @@ impl Runner {
             }
             stopped.push(s.agent.login.clone());
         }
-        eprintln!(
+        crate::warn!(
             "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
              folders are still under {}. To add it again, make a new code under Settings › \
              Runners; to take githost-runner off, run {}.",
@@ -9312,7 +9312,7 @@ impl Runner {
         self.machine_is("Available");
         // Said before anyone starts an agent here, not only when one can't.
         if let Err(w) = self.check_claude() {
-            eprintln!("githost-runner: {w}");
+            crate::warn!("githost-runner: {w}");
             record(&self.home, json!({ "warning": w }));
             let w = homeless(&w);
             self.conditions.lock().unwrap().push(w.clone());
