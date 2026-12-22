@@ -6759,7 +6759,7 @@ void describe("server rendering", () => {
     // One that has retired is listed while its last session saves its work, and says so.
     assert.match(
       page,
-      /data-login="ada\/old-scribe"[\s\S]*?retired, and saving its work before it leaves/,
+      /data-login="ada\/old-scribe"[\s\S]*?retired, and keeps this role until its work is saved/,
     );
     // Each role its own group, in GitHub's order; the row doesn't repeat it at its side.
     const heads = [...page.matchAll(/id="people-(\w+)"/g)].map((m) => m[1]);
