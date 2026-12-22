@@ -1429,6 +1429,58 @@ fn a_session_stopped_from_outside_has_what_its_plugin_noted_counted() {
     }
 }
 
+/// A session stopped while githost can't take what it said or spent, as during a deploy: the stop is answered once
+/// githost has both, since its folder and its token go with the answer (githost#858).
+#[test]
+fn a_stop_waits_for_githost_to_take_the_end_of_the_conversation_and_what_it_spent() {
+    let fake = Fake::start();
+    fake.agent("erin", "x");
+    let r = start_runner(&fake, json!({ "plugin_dir": plugin() }), json!({}));
+    let work = r.home.join("agents/erin");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(
+        work.join(".fake-claude.json"),
+        json!({
+            "busyMs": 120000,
+            "uncounted": { "session": "s-erin-1", "at": "2026-12-16T09:00:00Z", "reports": [[{ "turn": "a" }]] },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let job = |id: &str, kind: &str| json!({ "id": id, "kind": kind, "agent": { "login": "erin", "budget": true }, "session": "s-erin-1" });
+    fake.push_job(job("w1", "start"));
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    let folder = r.home.join("sessions/s-erin-1");
+    let within = |secs, what: &str, done: &dyn Fn() -> bool| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        while !done() {
+            assert!(std::time::Instant::now() < until, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    within(30, "nothing noted", &|| {
+        folder.join("uncounted.json").exists()
+    });
+    fake.state.0.lock().unwrap().cant_take = true;
+    fake.push_job(job("w2", "stop"));
+    within(60, "it never waited", &|| {
+        std::fs::read_to_string(r.home.join("records.jsonl"))
+            .is_ok_and(|t| t.contains("ending_with_unsent"))
+    });
+    assert!(fake.calls("/api/runner/jobs/w2/ack").is_empty());
+    assert!(folder.join("uncounted.json").exists());
+    fake.state.0.lock().unwrap().cant_take = false;
+    let a = ack_of(&fake, "w2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(a["uncounted"]["reports"], 1, "{a}");
+    assert!(a["unsent"].is_null(), "{a}");
+    assert_eq!(fake.calls("/api/v3/user/sessions/s-erin-1/usage").len(), 1);
+    let g = fake.state.0.lock().unwrap();
+    assert_eq!(g.finals, ["s-erin-1"]);
+    drop(g);
+    assert!(!folder.exists());
+}
+
 #[test]
 fn a_stop_is_done_only_once_the_session_is_gone() {
     let fake = Fake::start();
