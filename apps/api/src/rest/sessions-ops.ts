@@ -1369,6 +1369,17 @@ async function getBudget(call: RestCall, login: string): Promise<Response> {
   return response;
 }
 
+/** 202: it has left the budget of the agent that gave it and hasn't reached the other yet (githost#858). */
+const onItsWay = (amount: number): Response =>
+  json(
+    {
+      message:
+        "It has left your budget and is on its way: it arrives by itself, so don't send it again",
+      on_its_way_usd: usd(amount),
+    },
+    202,
+  );
+
 /**
  * {amount_usd}: fund the agent: auth's POST /budget/fund, or an agent's own allotment
  * (PUT /budget/children/:id; 1 either way), which decides who may (its creator,
@@ -1394,6 +1405,7 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
     undefined,
     key,
   );
+  if (funded === null) return onItsWay(amount);
   const response = json({
     ...budgetOut(funded.state),
     resumed: funded.resumed,
@@ -1446,6 +1458,7 @@ async function setBudget(call: RestCall, login: string): Promise<Response> {
       budget - was,
       was,
     );
+    if (funded === null) return onItsWay(budget - was);
     return json({
       set: true,
       ...budgetOut(funded.state),

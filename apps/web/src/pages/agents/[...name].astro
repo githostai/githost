@@ -271,6 +271,7 @@ if (Astro.request.method === "POST") {
       const once = field("once");
       const r = await agentAct(s, name, { kind: "fund", dollars: amount, key: once === "" ? undefined : once });
       const now = r.left === null ? "" : r.left < 0 ? " It's still over its budget." : ` It has ${usdDown(r.left)} left now.`;
+      if (r.onItsWay) return backTo({ done: `${usd(amount)} is on its way to ${name}. It arrives by itself, so don't send it again.` });
       if (r.already) return backTo({ done: `${usd(amount)} was added once. That form was sent again, and that added nothing more.${now}` });
       // A resumed fund reads Starting until its session reports in (agent-state.ts, `fundedAt`).
       return backTo({
