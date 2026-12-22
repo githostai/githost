@@ -4001,7 +4001,7 @@ function endOverdue(
       why: SAVES_LATER_WHY,
       cause: "retired",
     });
-    SessionSql.setSavesLater(context.sql, session, SAVES_LATER_WHY);
+    SessionSql.setRetiredWork(context.sql, session, "later", SAVES_LATER_WHY);
   } else {
     const why = session.stopsBy === null ? OVERDUE_WHY : LOST_OVERDUE_WHY;
     SessionSql.move(context.sql, session, "ended", now, {
@@ -4406,7 +4406,7 @@ function reclaimFolder(
     last.state === "ended" &&
     last.kept?.some((k) => k.result === "failed") === true
   )
-    SessionSql.setSavesLater(context.sql, last, SAVES_LATER_WHY);
+    SessionSql.setRetiredWork(context.sql, last, "later", SAVES_LATER_WHY);
   QueueSql.enqueue(
     context.sql,
     { type: "session/retire", session: last.id, by: by.login },
@@ -4458,10 +4458,15 @@ async function tellRetire(
   } catch (error) {
     done = isFinalRefusal(error);
     // Its codespace is gone, and what was only there with it. Refused for anything else, the work is there still.
-    if (done && session.savesLater)
+    if (done && session.retiredWork === "later")
       context.storage.transactionSync(() => {
         if (error instanceof HttpError && error.type === "revoked")
-          SessionSql.clearSavesLater(context.sql, session, GONE_UNSAVED_WHY);
+          SessionSql.setRetiredWork(
+            context.sql,
+            session,
+            "gone",
+            GONE_UNSAVED_WHY,
+          );
         else askSaved(context, session, Date.now() + SAVE_AGAIN_MS);
       });
     console.error(
@@ -6114,7 +6119,9 @@ async function sessionToken(
     return { refused: "no-session" };
   if (Session.mayHoldToken(agent, row, now))
     return await CredentialOps.mintSessionToken(context, { session, now });
-  return row.savesLater && agent.retiredAt !== null && agent.revokedAt === null
+  return row.retiredWork === "later" &&
+    agent.retiredAt !== null &&
+    agent.revokedAt === null
     ? await saveToken(access, agent, row)
     : { refused: "ended" };
 }
@@ -7537,7 +7544,8 @@ async function sessionMoved(
   }
   // Said once: as it ended, or, ended before its codespace could look, at the first try there.
   const left =
-    moved?.state === "ended" || (session.savesLater && session.kept === null)
+    moved?.state === "ended" ||
+    (session.retiredWork === "later" && session.kept === null)
       ? leftLine(context.entity, body.kept)
       : undefined;
   if (left !== undefined)
@@ -7604,20 +7612,27 @@ function noteSaved(
     SessionSql.setKept(sql, session, body.kept);
   const work = Inbound.retiredWorkOf(body.work);
   if (work === undefined) return;
+  const waited = session.retiredWork === "later";
   if (work === "later") {
     if (!savesThere(context, session)) return;
-    SessionSql.setSavesLater(sql, session, body.why ?? SAVES_LATER_WHY);
     askSaved(context, session, now + SAVE_AGAIN_MS);
-  } else if (session.savesLater)
-    SessionSql.clearSavesLater(
-      sql,
-      session,
-      work === "gone"
-        ? GONE_UNSAVED_WHY
-        : work === "none"
-          ? NOT_THERE_WHY
-          : (body.why ?? "retired"),
-    );
+  } else if (
+    !waited &&
+    // Saved before, or never there: a folder or a codespace gone since took nothing with it.
+    (work === "gone" || work === "none") &&
+    (session.retiredWork === "saved" || session.nativeId === null)
+  )
+    return;
+  SessionSql.setRetiredWork(
+    sql,
+    session,
+    work,
+    waited && work === "gone"
+      ? GONE_UNSAVED_WHY
+      : waited && work === "none"
+        ? NOT_THERE_WHY
+        : (body.why ?? "retired"),
+  );
 }
 
 /** In the caller's transaction: its codespace is asked, at `at`, to save what a retired agent left there. */

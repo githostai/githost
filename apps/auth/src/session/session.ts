@@ -304,10 +304,12 @@ interface SessionView {
   /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
   /**
-   * Its agent is retired, and something it hadn't pushed is still only on the disk of the codespace it ran in: it's
-   * saved as that codespace next starts, and its `endedWhy` says so, or why the last try couldn't.
+   * Of a retired agent's in its person's codespace: what became of what it hadn't pushed. `later`: it's saved as that
+   * codespace next starts; one that was tried and couldn't be is asked for again a day on, and `kept` says what of.
+   * `left`: it stays in the agent's folder there, as githost can't take it, and nobody asks again. `endedWhy` says
+   * each in words. Null for any other session, and until its codespace has answered.
    */
-  readonly savesLater: boolean;
+  readonly retiredWork: Inbound.RetiredWork | null;
 }
 
 /** The runner's own words, cut to MAX_DETAIL; null when there are none. */
@@ -1233,7 +1235,7 @@ type SessionRow = {
   readonly ranModel: string | null;
   readonly ranEffort: string | null;
   readonly place: string | null;
-  readonly savesLater: number | null;
+  readonly retiredWork: string | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1500,7 +1502,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
         : null,
     metered: row.metered === 1,
     place: isPlace(row.place) ? row.place : null,
-    savesLater: row.savesLater !== null,
+    retiredWork: Inbound.retiredWorkOf(row.retiredWork) ?? null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
   };
 }
@@ -1574,7 +1576,7 @@ function viewOfSession(session: SessionVal): SessionView {
     guide: session.guide,
     cause: session.cause,
     place: session.place,
-    savesLater: session.savesLater,
+    retiredWork: session.retiredWork,
   };
 }
 

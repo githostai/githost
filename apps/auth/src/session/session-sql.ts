@@ -21,7 +21,7 @@ import overflowed0002 from "../../migrations/session-overflowed/0002-removed.sql
 import overflowed0003 from "../../migrations/session-overflowed/0003-cannot-start.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
 import place0001 from "../../migrations/session-place/0001-githost.sql";
-import savesLater0001 from "../../migrations/session-saves-later/0001-saves-later.sql";
+import retiredWork0001 from "../../migrations/session-retired-work/0001-retired-work.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -146,10 +146,10 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-place", version: 1, name: "githost", sql: place0001 },
   // What a retired agent left to save in a codespace (githost/program#474): a column of Session, after session-place.
   {
-    aspect: "session-saves-later",
+    aspect: "session-retired-work",
     version: 1,
-    name: "saves-later",
-    sql: savesLater0001,
+    name: "retired-work",
+    sql: retiredWork0001,
   },
 ];
 
@@ -187,7 +187,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, savesLater";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, retiredWork";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -999,26 +999,17 @@ function advanceMoveSeq(
   );
 }
 
-/** A retired agent's ended session has work still to save where it ran, `why` as its page says it. */
-function setSavesLater(sql: SqlStorage, ref: Session.Ref, why: string): void {
-  sql.exec(
-    "UPDATE Session SET savesLater = 1, endedWhy = ? WHERE accountId = ? AND id = ? AND state = 'ended'",
-    why,
-    ref.accountId,
-    ref.id,
-  );
-}
-
-/** It has none any more: `why` as its page says it now, undefined for as it was. */
-function clearSavesLater(
+/** What became of what a retired agent's ended session hadn't pushed, and `why` as its page says it. */
+function setRetiredWork(
   sql: SqlStorage,
   ref: Session.Ref,
-  why?: string,
+  work: Inbound.RetiredWork,
+  why: string,
 ): void {
   sql.exec(
-    "UPDATE Session SET savesLater = NULL, endedWhy = coalesce(?, endedWhy) " +
-      "WHERE accountId = ? AND id = ? AND savesLater IS NOT NULL",
-    why ?? null,
+    "UPDATE Session SET retiredWork = ?, endedWhy = ? WHERE accountId = ? AND id = ? AND state = 'ended'",
+    work,
+    why,
     ref.accountId,
     ref.id,
   );
@@ -2136,9 +2127,8 @@ export {
   reopenSession as reopen,
   sessionMigrations as migrations,
   advanceMoveSeq,
-  clearSavesLater,
   setKept,
-  setSavesLater,
+  setRetiredWork,
   clearGuide,
   clearListed,
   clearWoken,

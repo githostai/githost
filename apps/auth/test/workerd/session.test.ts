@@ -2742,7 +2742,7 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await newest()).toMatchObject({
       id,
       state: "ended",
-      savesLater: true,
+      retiredWork: "later",
       stopCause: "retired",
       endedWhy:
         "retired; what it hadn't pushed is saved when its codespace next starts",
@@ -2885,7 +2885,7 @@ describe("an agent revoked or retired while its session runs", () => {
       }),
     );
     expect(await newest()).toMatchObject({
-      savesLater: true,
+      retiredWork: "later",
       endedWhy: why,
       kept: [{ result: "failed" }],
     });
@@ -2908,7 +2908,7 @@ describe("an agent revoked or retired while its session runs", () => {
       }),
     );
     expect(await newest()).toMatchObject({
-      savesLater: false,
+      retiredWork: "saved",
       endedWhy: "retired",
       kept: [{ result: "nothing" }],
     });
@@ -2929,10 +2929,10 @@ describe("an agent revoked or retired while its session runs", () => {
     const { id } = await retiredAsleep();
     // An answer that says nothing of the work changes nothing of that.
     await move(moveOf(id, 2, "ended", { why: "retired", cause: "retired" }));
-    expect(await newest()).toMatchObject({ savesLater: true });
+    expect(await newest()).toMatchObject({ retiredWork: "later" });
     const why = "retired; its folder was kept: it's on another host";
     await move(moveOf(id, 3, "ended", { why, cause: "retired", work }));
-    expect(await newest()).toMatchObject({ savesLater: false, endedWhy: says });
+    expect(await newest()).toMatchObject({ retiredWork: work, endedWhy: says });
     expect(await retires()).toEqual([]);
   });
 
@@ -2956,7 +2956,7 @@ describe("an agent revoked or retired while its session runs", () => {
         );
       });
     await refusedAs(403, "forbidden");
-    expect(await newest()).toMatchObject({ savesLater: true });
+    expect(await newest()).toMatchObject({ retiredWork: "later" });
     // Asked again a day on.
     expect(await retires()).toHaveLength(1);
     await inAccount(AGENT, (c) => {
@@ -2964,7 +2964,7 @@ describe("an agent revoked or retired while its session runs", () => {
     });
     await refusedAs(409, "revoked");
     expect(await newest()).toMatchObject({
-      savesLater: false,
+      retiredWork: "gone",
       endedWhy:
         "retired; its codespace was deleted before what it hadn't pushed was saved",
     });
