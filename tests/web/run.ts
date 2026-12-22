@@ -17578,7 +17578,7 @@ jobs:
       const n = String(pull.number);
       const at = `/ada/after-merge/pull/${n}`;
       const file = await b.get(
-        `/ada/after-merge/blob/notes/notes.md?to_pull=${n}`,
+        `/ada/after-merge/blob?ref=notes&path=notes.md&to_pull=${n}`,
       );
       expect(
         file.status === 200 && file.html.includes(`href="${at}"`),
