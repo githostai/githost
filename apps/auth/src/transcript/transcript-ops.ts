@@ -130,11 +130,13 @@ function parseCheckBody(body: unknown): Session.TranscriptCheckBody {
 
 /**
  * A session the caller may append to, and on a person's machine whether what was said there before
- * the person's yes may go too (undefined for a runner's, which sends all of it).
+ * the person's yes may go too, and which yes that is (both undefined for a runner's, which sends all
+ * of it).
  */
 type Appending = {
   readonly row: Session.Val;
   readonly earlier: boolean | undefined;
+  readonly yes: string | undefined;
 };
 
 /**
@@ -163,7 +165,7 @@ async function appendersSession(
     row.runnerOwnerId !== claims.owner
   )
     return "no-session";
-  return { row, earlier: undefined };
+  return { row, earlier: undefined, yes: undefined };
 }
 
 /**
@@ -200,7 +202,7 @@ async function machinesSession(
   const kept = SessionSql.select(context.sql, ref);
   return kept === undefined
     ? "no-session"
-    : { row: kept, earlier: answer.earlier };
+    : { row: kept, earlier: answer.earlier, yes: answer.yes };
 }
 
 /**
@@ -291,7 +293,7 @@ async function checkTranscript(
   armIfFull(access.context, t);
   const c = checkAt(appending, t, body.start, body.length, now);
   return "ok" in c && appending.earlier !== undefined
-    ? { ok: true, earlier: appending.earlier }
+    ? { ok: true, earlier: appending.earlier, yes: appending.yes }
     : c;
 }
 
@@ -350,6 +352,14 @@ async function appendTranscript(
   if (typeof appending === "string") return { refused: appending };
   const { row } = appending;
   const length = bytes.byteLength;
+  // Its text was read before it was sent, and the yes it names stands now, so that yes stood while it
+  // was said. Under another, or none, a no may have come between that nobody told the plugin of.
+  if (
+    Machine.onMachine(row.runner) &&
+    length > 0 &&
+    (appending.yes === undefined || params.get("yes") !== appending.yes)
+  )
+    return { refused: "changed" };
   const before = transcriptOf(context, session);
   armIfFull(context, before);
   const first = checkAt(appending, before, start, length, now);
@@ -937,10 +947,11 @@ function scheduleWhole(context: Account.Context): void {
 
 /**
  * GET /transcripts/:session/whole: where the session's whole transcript stands. Ready when its
- * assembly reached where the transcript ends now, or, for a session still writing, within
- * WHOLE_FRESH_MS of being assembled (so a reader of a live one isn't chased by its appends). A
- * stale or failed one is assembled again, from where the transcript is kept to its end now; one
- * being assembled says how far it is. No subrequest past the reader's check.
+ * assembly reached where the transcript ends now, or, for a session still writing, for a while after it's
+ * assembled (WHOLE_FRESH_MS until somebody is given it, so a reader isn't chased by its appends, then
+ * WHOLE_GIVEN_MS, so the next to ask gets what came since, githost/program#474). A stale or failed one is
+ * assembled again, from where the transcript is kept to its end now; one being assembled says how far it is.
+ * No subrequest past the reader's check.
  */
 async function askWhole(
   access: Account.ContextAccess,
@@ -960,6 +971,7 @@ async function askWhole(
         objectKey: null,
         from: t.keptFrom,
         to: t.bytes,
+        now: t.bytes,
         final,
       };
     const w = TranscriptSql.selectWhole(context.sql, ref);
@@ -967,15 +979,22 @@ async function askWhole(
       if (
         w.readyAt !== null &&
         (w.upTo === t.bytes ||
-          (!final && now - w.readyAt < Transcript.WHOLE_FRESH_MS))
-      )
+          (!final &&
+            (w.givenAt === null
+              ? now - w.readyAt < Transcript.WHOLE_FRESH_MS
+              : now - w.givenAt < Transcript.WHOLE_GIVEN_MS)))
+      ) {
+        if (!final && w.givenAt === null)
+          TranscriptSql.giveWhole(context.sql, ref, now);
         return {
           ready: true,
           objectKey: w.objectKey,
           from: w.keptFrom,
           to: w.upTo,
+          now: t.bytes,
           final: final && w.upTo === t.bytes,
         };
+      }
       if (w.readyAt === null)
         return {
           ready: false,

@@ -37,7 +37,7 @@ export default async function walk(w: Walk): Promise<void> {
     .catch(() => undefined);
   await page.goto(`${base}/agents/mara/tern?tab=sessions&where=1`);
   await page
-    .locator("label.wf-choice", { hasText: /your codespace/ })
+    .locator(".wf-choice", { hasText: /, your codespace/ })
     .locator("input")
     .check();
   await page.getByRole("button", { name: /^Save$/ }).click();
@@ -55,11 +55,39 @@ export default async function walk(w: Walk): Promise<void> {
     },
     body: JSON.stringify({ goal: { text: "Tidy the harbor notes" } }),
   });
+  const taken = await started.text();
   check(
     "a start in her codespace is taken",
     started.ok,
-    `${String(started.status)} ${await started.text()}`,
+    `${String(started.status)} ${taken}`,
   );
+  // Where the start form sends her: the codespace's own words, and nothing of a computer that's off (seen on githost.ai).
+  const session = /"id":"?([0-9a-f]{20})/.exec(taken)?.[1] ?? "";
+  await page.goto(`${base}/agents/mara/tern/sessions/${session}?held=offline`);
+  const first = await main();
+  check(
+    "its session says nothing of a computer that's off",
+    !/its computer/.test(first),
+    first.slice(0, 700),
+  );
+  // What it waits for reaches the page she's already on, a moment after the start.
+  // Asked from here, since the page's own policy refuses a check evaluated in it.
+  for (let i = 0; i < 30 && !/Waiting/.test(await main()); i++)
+    await page.waitForTimeout(1000);
+  const live = await main();
+  check(
+    "the open page comes to say what it waits for",
+    /Waiting/.test(live),
+    live.slice(0, 700),
+  );
+  await page.reload();
+  const said = await main();
+  check(
+    "loaded again, it says one thing it waits for",
+    /Waiting/.test(said) && !/its computer/.test(said),
+    said.slice(0, 700),
+  );
+  await shot("session");
 
   // Held once the codespace's queue has said why it waits, a moment after the start.
   for (let i = 0; i < 20; i++) {

@@ -21,11 +21,12 @@ import {
 import { parseGoal, type Goal } from "../sessions";
 import {
   choiceOf,
-  heldWords,
+  IN_CODESPACES,
   ON_GITHOST,
   overflowWords,
   type ClaudeHere,
 } from "../where";
+import { heldWords } from "@githost/lib/held-words";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 import { rolesIn } from "./roles";
@@ -135,7 +136,7 @@ export const centsUp = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100;
 /** What a start came to: where it is, and when it begins. */
 export function startedWords(
   agent: string,
-  r: Pick<Acted, "place" | "overflowed" | "waits">,
+  r: Pick<Acted, "place" | "overflowed" | "waits" | "on">,
 ): string {
   if (r.place === "codespace")
     return r.overflowed === null
@@ -143,15 +144,20 @@ export function startedWords(
       : `Started on githost, ${overflowWords(r.overflowed)}. ${agent} starts in a minute or so.`;
   if (r.overflowed !== null)
     return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} keeps its goal and role but not what it was saying, and starts in a few seconds.`;
-  if (r.waits === "sign-in" || r.waits === "not-standing-by")
+  if (r.on?.kind === "codespace") {
+    const name = r.on.name ?? "its codespace";
+    if (r.waits === null) return `Started. ${agent} starts in ${name}.`;
     return heldWords({
       on: "codespace",
-      name: "its codespace",
-      waking: false,
-      standingBy: r.waits === "sign-in",
-      signedIn: false,
+      name,
+      waking: r.waits === "offline",
+      standingBy: r.waits !== "not-standing-by",
+      signedIn: r.waits !== "sign-in",
+      full: r.waits === "full",
+      stopped: r.waits === "stopped",
     }).line;
-  if (r.waits !== null)
+  }
+  if (r.waits === "offline" || r.waits === "full")
     return heldWords({ on: "computer", name: "its computer", waits: r.waits })
       .line;
   return `Started. ${agent} starts when its computer takes it, in a few seconds.`;
@@ -260,13 +266,23 @@ export async function startPost(
     // it has it for this one, which can name one place and no more.
     const kept =
       field("choose") !== "" && (await choosePlace(s, to.agent, choice));
-    if (!kept && choice.place !== "githost" && choice.runner === null)
+    if (
+      !kept &&
+      choice.runner === null &&
+      choice.place !== "githost" &&
+      choice.place !== "codespaces"
+    )
       return didnt(
         "only its owner can leave open which place it runs. Choose one computer, or githost",
       );
     // Kept, the start goes by the choice. Otherwise it names the place the form showed: a computer, or
     // "githost", the agent's own container, or auth's refusal saying why (no credential, none here).
-    const named = choice.place === "githost" ? ON_GITHOST : choice.runner;
+    const named =
+      choice.place === "githost"
+        ? ON_GITHOST
+        : choice.place === "codespaces"
+          ? IN_CODESPACES
+          : choice.runner;
     const r = await agentAct(s, to.agent, {
       kind: "start",
       runner: kept ? null : named,
@@ -287,7 +303,11 @@ export async function startPost(
       session: r.session,
       where,
       said: startedWords(to.agent, r),
-      waits: r.waits === "offline" || r.waits === "full" ? r.waits : null,
+      waits:
+        r.on?.kind !== "codespace" &&
+        (r.waits === "offline" || r.waits === "full")
+          ? r.waits
+          : null,
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -299,6 +319,12 @@ export async function startPost(
         },
         409,
       );
-    return didnt(e.message.replace(/\.$/, ""));
+    const why = e.message.replace(/\.$/, "");
+    // Said after a colon; the others begin with a name.
+    return didnt(
+      e.type === "no-codespace"
+        ? why.charAt(0).toLowerCase() + why.slice(1)
+        : why,
+    );
   }
 }

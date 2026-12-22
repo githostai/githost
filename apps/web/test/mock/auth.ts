@@ -1110,6 +1110,19 @@ async function runnerRoutes(
                 },
               ]
             : [],
+        // How a start in any of them stands: theirs has room where ada has one.
+        inCodespaces:
+          at.name === "a101"
+            ? {
+                state: "ready",
+                wakes: false,
+                at: {
+                  id: "cs1",
+                  name: "harbor-2222222222222222",
+                  displayName: "harbor",
+                },
+              }
+            : { state: "none" },
       }),
     );
   // A code to add a computer, and the one computer that answered it, ready for the page's yes.
@@ -1851,6 +1864,8 @@ async function sessionRoutes(
         chain: [101],
         grant: null,
         session: { state: live.state, goal: live.goal },
+        halted: false,
+        held: null,
         exhausted: false,
         manage: true,
         sees: true,

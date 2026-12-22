@@ -1,7 +1,5 @@
 // One open file's page (program#489): an editor for text, and a look at what isn't: an image, a log that follows itself.
 // Markdown is read first, as it's meant to be, with Edit beside it.
-import DOMPurify from "dompurify";
-import { marked } from "marked";
 import {
   lazy,
   Suspense,
@@ -15,6 +13,7 @@ import {
   type Ref,
 } from "react";
 import { bytes, relative } from "../../lib/format";
+import { safeMarkdown } from "../../lib/workspace/safe-markdown";
 import {
   live,
   LIVE_FOR_MS,
@@ -217,10 +216,7 @@ function TextFile({
     ...(change === undefined ? [] : (["changes"] as const)),
   ];
   const html = useMemo(
-    () =>
-      reading && read?.kind === "text"
-        ? sanitized(marked.parse(text, { async: false, gfm: true }))
-        : "",
+    () => (reading && read?.kind === "text" ? safeMarkdown(text) : ""),
     [reading, read, text],
   );
   return (
@@ -344,26 +340,6 @@ function TextFile({
       )}
     </div>
   );
-}
-
-/**
- * Markdown made safe to show: DOMPurify after marked, and only images carried in the file itself
- * (`data:`). One pointing anywhere else would load from the viewer's browser, telling that host who
- * is reading; it shows as its alt text instead.
- */
-function sanitized(html: string): string {
-  const keep = (node: Element): void => {
-    if (node.tagName !== "IMG") return;
-    const src = node.getAttribute("src") ?? "";
-    if (src.startsWith("data:image/")) return;
-    node.replaceWith(document.createTextNode(node.getAttribute("alt") ?? ""));
-  };
-  DOMPurify.addHook("afterSanitizeAttributes", keep);
-  try {
-    return DOMPurify.sanitize(html);
-  } finally {
-    DOMPurify.removeHook("afterSanitizeAttributes", keep);
-  }
 }
 
 /** Between two reads of a log that never stops, and after one that failed. */

@@ -446,10 +446,7 @@ export async function projectActions({
     },
     {
       name: "projects: REST PATCH a view (slice cleared, moved after view 1)",
-      // 29: moving a view renumbers every view's place, and the wake reads every view, so each view the
-      // setup makes is a row of each; the setup's fourth view (view 3, a filtered table for the
-      // filtered page's action, githost#715) added two to the 27 this was before.
-      rows: { read: 29, written: 8 },
+      rows: { read: 27, written: 8 },
       design: SAVE_VIEW,
       act: () =>
         rest("PATCH", views + "/2", me.token, { slice_by: null, after: 1 }),
