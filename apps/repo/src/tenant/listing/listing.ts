@@ -258,6 +258,12 @@ interface ListingAsks {
   readonly machineName: string | null;
 }
 
+/** Whoever it asked having written back, before it has gone on: whom, and when. */
+interface ListingWroteBack {
+  readonly account: number;
+  readonly at: number;
+}
+
 /** Whether an ask is a start held on its person, on their codespace or computer, rather than words. */
 const isHeldOn = (on: string | null): boolean =>
   on === "codespace" || on === "computer";
@@ -308,6 +314,11 @@ interface ListingRow {
    * between turns or asleep. Null otherwise; withheld, like its stop, from whoever isn't told why it waits.
    */
   readonly asks: ListingAsks | null;
+  /**
+   * Whom it asked has written back, and it hasn't gone on: it waits for them no more (`asks` is null).
+   * Nothing says it's the answer. Withheld as `asks` is.
+   */
+  readonly wroteBack: ListingWroteBack | null;
   /** What its live session is on (`owner/name#12`), or null. */
   readonly goal: string | null;
   /** The goal it was set, with its claim and last call; null when none ever was. */
@@ -511,6 +522,7 @@ export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingAsks as Asks,
+  ListingWroteBack as WroteBack,
   ListingChoice as Choice,
   ListingIncident as Incident,
   ListingIncidents as Incidents,

@@ -485,6 +485,7 @@ export const LISTED_ROW: Listing.Listed = {
   mayCall: false,
   creatorLeft: false,
   asks: null,
+  wroteBack: null,
 };
 
 /**

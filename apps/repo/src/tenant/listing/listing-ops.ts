@@ -320,6 +320,7 @@ async function listedOf(
             entity.kind === "Organization" ? entity.tenantId : null,
           )
         : null,
+      wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
       readyForYou: told && row.readyForYou,
       unavailable,
