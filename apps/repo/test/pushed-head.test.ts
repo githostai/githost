@@ -663,6 +663,47 @@ describe("a comment on a whole file, when the pull's head or base moves", () => 
     expect(out.after).toEqual([]);
   });
 
+  it("is looked at once submitted, when it was drafted before a push that took its file out", async () => {
+    const out = await withCollab(async (access) => {
+      const { sql, entity } = access.context;
+      const n = world(access);
+      const person = acting(PERSON, "write");
+      PullsOps.submitReview(access, person, n, { body: "" }, T0 + 1);
+      PullsOps.addPendingComment(
+        access,
+        person,
+        n,
+        { path: "a.txt", line: null, body: "Move this?" },
+        T0 + 1,
+      );
+      const id =
+        PullsOps.pendingReview(access, person, n)?.comments[0]?.commentId ?? 0;
+      move(access, H1, H2, false, T0 + 10);
+      // A draft is its author's alone: the push has no comment to look at.
+      const pushed = files(access).length;
+      PullsOps.submitPending(access, person, n, "COMMENT", "", T0 + 20);
+      const asked = files(access);
+      const engine = pathsEngine(new Map([[A + ".." + H2, ["b.txt"]]]), []);
+      for (const m of asked) await receive(access, m, engine);
+      const outdated = PullsSql.selectReviewComment(
+        sql,
+        entity.repoId,
+        id,
+      )?.outdated;
+      // A reply there is written as current too, and looked at.
+      PullsOps.commentOnLine(
+        access,
+        person,
+        n,
+        { path: "", line: 1, body: "Moved.", inReplyTo: id },
+        T0 + 30,
+      );
+      return { pushed, asked: asked.length, outdated, reply: files(access) };
+    });
+    expect(out).toMatchObject({ pushed: 0, asked: 1, outdated: true });
+    expect(out.reply).toHaveLength(1);
+  });
+
   it("is looked at when the base changes; a step the head has moved past writes nothing, and a failing read gives up without outdating", async () => {
     const out = await withCollab(async (access) => {
       const { sql } = access.context;

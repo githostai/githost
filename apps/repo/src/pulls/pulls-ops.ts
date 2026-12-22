@@ -1566,7 +1566,10 @@ function writeComments(
   teamMentions?: Notify.TeamMentions,
 ): void {
   const { sql } = access.context;
-  comments.forEach((c, i) => {
+  const head = PullsSql.selectRow(sql, number)?.headOid;
+  /** For each, whether it's on a whole file that may have left the pull request already. */
+  const unsure = comments.map((c, i) => {
+    let gone = false;
     let inReplyTo = c.inReplyTo ?? null;
     let at = c;
     if (inReplyTo !== null) {
@@ -1595,6 +1598,7 @@ function writeComments(
               : "RIGHT",
         diffHunk: parent.diffHunk,
       };
+      gone = parent.line === null;
     }
     const commentId = ids[i] ?? PullsSql.nextId(sql, "review-comment");
     const mentions = newlyTold(tell, c.mentions ?? []);
@@ -1635,7 +1639,11 @@ function writeComments(
       mentions,
       teamMentions,
     );
+    return at.line === null && (gone || commitOid !== head);
   });
+  // Written as current: a draft submitted after a push, or a reply to one outdated, is looked at now,
+  // since no push may follow to do it.
+  if (unsure.includes(true)) PullsFiles.want(sql, number);
 }
 
 /** The submitted review's bookkeeping: its row, the pull's review decision, the reviewer's request settled. */

@@ -2172,13 +2172,15 @@ describe("pulls: a comment on a whole file", () => {
         { path: "", line: 1, body: "Agreed.", inReplyTo: root.commentId },
         T0 + 2,
       );
+      PullsOps.submitReview(access, owner, n, { body: "" }, T0 + 3);
       PullsOps.addPendingComment(access, owner, n, onFile("a.ts"), T0 + 3);
       const draft = PullsOps.pendingReview(access, owner, n)?.comments[0];
-      const sent = PullsOps.submitReview(
+      const sent = PullsOps.submitPending(
         access,
         owner,
         n,
-        { event: "COMMENT", body: "" },
+        "COMMENT",
+        "",
         T0 + 4,
       );
       const { sql, entity } = access.context;
