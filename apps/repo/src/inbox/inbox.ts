@@ -182,7 +182,6 @@ interface Wrote {
 /** The issue whose closing left nothing open blocking the subject (githost#640). */
 interface Unblocked {
   readonly number: number;
-  readonly title: string;
   /** How it stopped blocking: it closed, or its link was taken off. */
   readonly how: "closed" | "unlinked";
 }
@@ -304,6 +303,12 @@ interface Delivery {
    * settles the line its going offline made, and makes none where its going stopped nobody (githost#229).
    */
   readonly settled?: boolean | undefined;
+  /**
+   * What became of the subject, an issue: it's deleted, back, or deleted for good, as of `at`. Everything
+   * here of it is set aside, put back, or let go (gone-ops.ts). It names no title, and tells nobody
+   * anything.
+   */
+  readonly stands?: Stands | undefined;
   /** The recipient reads the repository as a site administrator. */
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
@@ -315,6 +320,9 @@ interface Delivery {
   readonly home?: number | undefined;
   readonly at: number;
 }
+
+/** Whether an issue is there: deleted, with some days to bring it back; deleted for good; or back. */
+type Stands = "deleted" | "purged" | "restored";
 
 /**
  * How a mentioned agent hears a comment, as the Repo judged it (issues-reach.ts): `now` interrupts
@@ -1048,6 +1056,7 @@ export type {
   SubjectType,
   Subject,
   ReachChoice,
+  Stands,
   Reason,
   WatchMatch,
   SlotState,

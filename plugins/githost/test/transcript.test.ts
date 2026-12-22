@@ -31,6 +31,7 @@ import {
   logged,
   PIECE_BYTES,
   Shipper,
+  Unreached,
   shipId,
   maskKnown,
   scrub,
@@ -1247,7 +1248,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.ok(!w.sent.some((c) => c.text.includes("under no")));
     assert.ok(!w.sent.some((c) => c.text.includes("of the yes")));
     assert.deepEqual(notes(w.githost()), [
-      "This conversation began before it was shared. What was said until then was kept on the computer.",
+      "This conversation began earlier. What was said before this was kept on the computer.",
     ]);
   });
 
@@ -1304,7 +1305,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.equal(w.githost(), say("a") + KEPT_BEFORE + say("c"));
     assert.ok(!w.sent.some((c) => c.text.includes("under no")));
     assert.deepEqual(notes(w.githost()), [
-      "What was said here, while it wasn't shared, was kept on the computer.",
+      "What was said here was kept on the computer.",
     ]);
   });
 
@@ -1368,8 +1369,8 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
         say("two"),
     );
     assert.deepEqual(notes(w.githost()), [
-      "This conversation began before it was shared. What was said until then was sent later, and is at the end.",
-      "Sent later: what follows was said earlier, while this conversation wasn't shared.",
+      "This conversation began earlier. What was said before this was sent later, and is at the end.",
+      "Sent later: what follows was said earlier.",
       "That's the end of what was sent later.",
     ]);
     // Once, however often it's asked.
@@ -1442,8 +1443,8 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
       r.kind === "note" && r.kept !== undefined ? [r.text] : [],
     );
     assert.deepEqual(kept, [
-      "This conversation began before it was shared. What was said until then was sent later, and is at the end.",
-      "What was said here, while it wasn't shared, was sent later, and is at the end.",
+      "This conversation began earlier. What was said before this was sent later, and is at the end.",
+      "What was said here was sent later, and is at the end.",
     ]);
   });
 
@@ -1828,6 +1829,35 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.ok(!w.sent.some((c) => c.text.includes("under no")));
   });
 
+  void test("githost out of reach is said once in plain words, and again only after something got through", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const logged: string[] = [];
+    w.dock.log = (text) => void logged.push(text);
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    const append = w.dock.append.bind(w.dock);
+    const cut = async (): Promise<void> => {
+      w.dock.append = () =>
+        Promise.reject(
+          new Unreached(
+            'Error: $.mcp.call: no connected MCP tool "append_transcript" on a server named "githost"',
+          ),
+        );
+      w.write(say("cut off"));
+      await ship.ship(N1);
+      await ship.ship(N1);
+    };
+    await cut();
+    const words =
+      "githost: transcript: githost can't be reached, so nothing more of this conversation is sent for now";
+    assert.deepEqual(logged, [words]);
+    w.dock.append = append;
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("cut off"));
+    await cut();
+    assert.deepEqual(logged, [words, words]);
+  });
+
   void test("a no and a yes between githost's answer and the text it lets go: the text isn't taken (#657)", async () => {
     const w = world({ answer: "githost", earlier: false });
     const ship = new Shipper(w.dock);
@@ -2057,9 +2087,9 @@ void describe("the plugin's log", () => {
   void test("doesn't say githost twice: Claude Code puts the plugin's name in front", () => {
     assert.equal(
       logged(
-        "githost: transcript kept on this machine until you choose on githost (Ready for you)",
+        "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
       ),
-      "transcript kept on this machine until you choose on githost (Ready for you)",
+      "transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
     );
     assert.equal(logged("githost delivery x: y"), "githost delivery x: y");
   });

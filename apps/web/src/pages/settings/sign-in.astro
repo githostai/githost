@@ -6,6 +6,8 @@
 // nobody locks themselves out). Someone who signed in with a token can't link or unlink one (auth refuses:
 // the link would outlive the token), so the page says why and what to do instead.
 //
+// Then the browsers they're signed in on (components/SignedInOn.astro), each signed out by itself.
+//
 // Below them, signing out everywhere: the press for someone who thinks another person got into their
 // account. It ends this session too, so it answers with the sign-in page, which says what ended and
 // goes on to their agents, which keep working.
@@ -19,11 +21,13 @@ import Icon from "../../components/Icon.astro";
 import Label from "../../components/Label.astro";
 import ProviderMark from "../../components/ProviderMark.astro";
 import PageHeader from "../../components/PageHeader.astro";
+import SignedInOn from "../../components/SignedInOn.astro";
 import Time from "../../components/Time.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { settingsPath } from "../../lib/format";
+import { browsersOf, browsersPage, signOutBrowser } from "../../lib/account/browsers";
 import { signOutEverywhere } from "../../lib/account/profile";
-import { viewerRef } from "../../lib/account/read";
+import { isWhole, viewerAccount, viewerRef } from "../../lib/account/read";
 import { flash } from "../../lib/page";
 import { deleteSessionCookie } from "../../lib/session-cookie";
 import { CHECK_AGENTS, SIGNED_OUT, errorText, noSignInInfo } from "../../lib/signin";
@@ -50,6 +54,19 @@ if (Astro.request.method === "POST") {
     deleteSessionCookie(Astro.cookies, Astro.url.protocol === "https:");
     return Astro.redirect(`/signin?${new URLSearchParams({ next: CHECK_AGENTS, done: SIGNED_OUT })}`, 303);
   }
+  if (form.get("action") === "sign-out-browser") {
+    /** The browser as its row named it, for the note after (the page's own words, never stored). */
+    const which = String(form.get("named") ?? "").slice(0, 100);
+    let outcome: Record<string, string>;
+    try {
+      const was = await signOutBrowser(services, String(form.get("browser") ?? ""));
+      outcome = { done: was ? `Signed out of ${which === "" ? "that browser" : which}. It stops within a minute.` : "That browser was signed out already." };
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      outcome = { failed: `That browser is still signed in. That didn't work: ${e.message}.` };
+    }
+    return Astro.redirect(`${here}?${new URLSearchParams(outcome)}`, 303);
+  }
   const provider = String(form.get("provider") ?? "");
   const subject = String(form.get("subject") ?? "");
   /** The account as the question named it, for the note after (the page's own words, never stored). */
@@ -65,9 +82,11 @@ if (Astro.request.method === "POST") {
 }
 
 services.budget.spend("auth identities");
-const [list, info] = await Promise.all([
+const at = browsersPage(Astro.url);
+const [list, info, browsers] = await Promise.all([
   ServiceClient.listIdentities(await access()),
   services.signInInfo().catch(() => noSignInInfo),
+  browsersOf(services, Astro.locals.session, at),
 ]);
 /** Each identity as the page shows it: its provider's name here, and whether it's still enabled. */
 interface Linked extends Service.Identity {
@@ -89,6 +108,9 @@ const confirm = mayLink && q.get("confirm") === "unlink" ? identities.find((i) =
 const leaving = q.get("confirm") === "sign-out-everywhere";
 /** Whether a linked account here can sign them in again once their tokens have ended. */
 const wayBack = identities.some((i) => i.enabled);
+/** Whether they're a stand-in, whom no sign-in link can be made for: asked only where one would be the way back. */
+const own = leaving && !wayBack ? await viewerAccount(services) : null;
+const standIn = own !== null && isWhole(own) && own.standIn;
 const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subject}`;
 ---
 <SettingsLayout title="Sign-in methods" current="sign-in">
@@ -173,6 +195,8 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
       <p class="si-note"><a href={`${settingsPath("security-log")}?what=sign-in-method`}>See when these changed</a></p>
     </section>
 
+    <SignedInOn {browsers} {at} action={here} login={me.name} providers={info.providers} />
+
     <section id="everywhere" aria-labelledby="everywhere-h" class="set-sec">
       <h2 id="everywhere-h">Sign out everywhere</h2>
       <div class="set-sheet">
@@ -180,7 +204,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
           <Confirm id="sign-out-everywhere" title="Sign out everywhere?" action={here} value="sign-out-everywhere" confirm="Sign out everywhere" cancel={`${here}#everywhere`}>
             <p>You're signed out of every browser, this one too, and every token and connected app of yours ends, within a minute. They can't be brought back: you'd make new tokens and connect the apps again.</p>
             {identities.length > 1 && <p>{mayLink ? "Unlink any account above that isn't yours first, or whoever has it can sign in again." : "If an account above isn't yours, whoever has it can sign in again: sign in with your own and unlink it first."}</p>}
-            {!wayBack && <p><strong>You have no linked account to sign in with, so you can't get back in by yourself.</strong> Ask an administrator for a sign-in link first.</p>}
+            {!wayBack && <p><strong>You have no linked account to sign in with, so you can't get back in by yourself.</strong> {standIn ? "You're a stand-in, an account made for trying githost, so there's no sign-in link for you either: an administrator would make you a new token." : "Ask an administrator for a sign-in link first."}</p>}
             <p>Your agents keep working. Once you sign in again you'll see them, to revoke any you didn't make and check the tokens of those you keep.</p>
           </Confirm>
         ) : (

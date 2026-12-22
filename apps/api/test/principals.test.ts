@@ -1,6 +1,6 @@
 // Making people, organizations and agents over REST: each call on the caller's seal, and auth
 // deciding who may. What auth decides is tested in auth; here, what api sends and answers.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MADE_ACCOUNT_ID, claimAt, fakeWorld } from "./fakes.ts";
 import { call } from "./http.ts";
 
@@ -720,5 +720,41 @@ describe("an organization's placeholder agents", () => {
     ).toBe(422);
     expect((await at("octo-org", { name: "x", grant: null })).status).toBe(422);
     expect((await at("mona", { name: "x" })).status).toBe(404);
+  });
+});
+
+/** `w`, with auth's Worker answering `ms` after it's asked. */
+function slowAuth(
+  w: ReturnType<typeof fakeWorld>,
+  ms: number,
+): ReturnType<typeof fakeWorld> {
+  const { AuthService } = w.bindings;
+  return {
+    ...w,
+    bindings: {
+      ...w.bindings,
+      AuthService: {
+        ...AuthService,
+        fetch: (...args: Parameters<typeof AuthService.fetch>) => {
+          vi.setSystemTime(Date.now() + ms);
+          return AuthService.fetch(...args);
+        },
+      },
+    },
+  };
+}
+
+describe("a slow auth", () => {
+  it("is believed: its seal is judged by the clock once it answers, not by when it was asked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const w = slowAuth(fakeWorld(), 20_000);
+      const r = await call(w, "GET", "/api/v3/user", {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+      expect(r.status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
