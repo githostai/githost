@@ -7113,6 +7113,11 @@ void describe("server rendering", () => {
       page,
       /data-login="ada\/old-scribe"[\s\S]*?retired, and keeps this role until its work is saved/,
     );
+    // One that's revoked keeps its row, and says it can do nothing with it.
+    assert.match(
+      page,
+      /data-login="ada\/old-bot"(?:(?!<\/li>)[\s\S])*?revoked, and can do nothing unless it's restored/,
+    );
     // Each role its own group, in GitHub's order; the row doesn't repeat it at its side.
     const heads = [...page.matchAll(/id="people-(\w+)"/g)].map((m) => m[1]);
     assert.deepEqual(

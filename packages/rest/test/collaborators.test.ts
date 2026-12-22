@@ -209,7 +209,38 @@ void describe("the collaborators list", () => {
       third.items.map((c) => [c.role_name, c.sources, c.limited_by]),
       [["write", [{ kind: "direct", role_name: "write" }], null]],
     );
-    assert.equal(third.next, null);
+    assert.ok(third.next !== null);
+    // A revoked agent keeps its row and can do nothing with it, so its role is none; a stopped one is said to be.
+    const last = await listCollaborators(deps, "mona", "kiosk", {
+      limit: 2,
+      cursor: third.next,
+    });
+    assert.deepEqual(
+      last.items.map((c) => [
+        c.login,
+        c.role_name,
+        c.permissions.pull,
+        c.sources,
+        c.waits,
+      ]),
+      [
+        [
+          "mona/cut-off",
+          "none",
+          false,
+          [{ kind: "direct", role_name: "write" }],
+          "revoked",
+        ],
+        [
+          "mona/halted",
+          "write",
+          true,
+          [{ kind: "direct", role_name: "write" }],
+          "stopped",
+        ],
+      ],
+    );
+    assert.equal(last.next, null);
     // The Tenant says when the list is trimmed; rest passes it on.
     const trimmed = await listCollaborators(deps, "mona", "kiosk", {
       affiliation: "direct",

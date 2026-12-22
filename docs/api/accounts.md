@@ -298,7 +298,9 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
   repository search shows it those and every public one. Nothing is silent: a refusal its person's role
   causes says `"limited to what <login> can do (<role> here)"`, and in the collaborators list a
   Bot has `limited_by`: `{"login", "role_name"}` (that person, `role_name` null for no
-  access), or `null` when nothing is taken away. The person's role is read live, so lowering it
+  access), or `null` when nothing is taken away. An agent that can't use its role now has `waits`: `"stopped"`,
+  or `"revoked"` with `role_name` `"none"`, since a revoked agent can do nothing. Its `sources` say what it has again if
+  it's restored. The person's role is read live, so lowering it
   applies at the agent's next request. When they leave the organization, their agents lose what they
   were given there.
   `GET /api/v3/repos/:owner/:repo/collaborators/:user/permission` reports the role an agent acts with,

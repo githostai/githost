@@ -193,6 +193,11 @@ export type CollaboratorShape = ReturnType<typeof simpleUser> & {
     readonly login: string;
     readonly role_name: Reach.Role | null;
   } | null;
+  /**
+   * An agent's only, while it can't use its role: `stopped`, or `revoked`, whose `role_name` is "none" and
+   * whose `sources` say what it has again if it's restored.
+   */
+  readonly waits?: "stopped" | "revoked";
 };
 
 /**
@@ -236,11 +241,14 @@ export async function listCollaborators(
     if (a === undefined) continue;
     // A retired agent's rows go a page at a time, so one may still be here.
     if (retired.has(p.accountId)) continue;
+    const waits = a.waits?.why;
+    // A revoked agent keeps its rows, to have them again if it's restored. Every request of its is refused until then.
+    const role = waits === "revoked" ? null : p.role;
     items.push({
       ...simpleUser(deps.origin, a),
-      permissions: permissionsOf(p.role),
+      permissions: permissionsOf(role),
       // As the permission endpoint says it: an agent capped to nothing has none.
-      role_name: p.role ?? "none",
+      role_name: role ?? "none",
       ref_patterns: p.refs,
       paths: p.paths,
       sources: p.sources.map((s): SourceShape => ({
@@ -260,6 +268,7 @@ export async function listCollaborators(
                   },
           }
         : {}),
+      ...(waits === "revoked" || waits === "stopped" ? { waits } : {}),
     });
   }
   return {
