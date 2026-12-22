@@ -26,6 +26,7 @@ import Pagination from "../../components/Pagination.astro";
 import CodespaceTerminal from "../../islands/CodespaceTerminal";
 import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, type OwnCodespace } from "../../lib/account/codespaces";
+import { changesItself } from "../../lib/codespace-words";
 import { formText } from "../../lib/form";
 import { codespacesPath, newCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { NOBODY_HELD, whoWentOn } from "../../lib/held-agents";
@@ -152,7 +153,9 @@ const lead =
     : "Every codespace of yours, live, side by side.";
 /** Whether what the page says of one is about to change. */
 const MOVING: ReadonlySet<OwnCodespace["standing"]> = new Set(["queued", "starting", "stopping", "sign_in"]);
-const moving = shown.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown");
+const settling = shown.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown");
+/** Otherwise it follows while one can change by itself, for as long as it's in front of them. */
+const moving = settling || shown.some(changesItself);
 ---
 <Layout title="Terminals · Your codespaces">
   <BackLink href={codespacesPath()} to="Your codespaces" />
