@@ -2247,19 +2247,49 @@ describe("sessions", () => {
     expect(f.said).toHaveLength(3);
   });
 
-  it("tells its owner's Account how many are running there, each time one goes to sleep or wakes", async () => {
+  it("tells its owner's Account how many of its places are taken: running, starting and waking, none asleep or held", async () => {
     const f = await buildWorld();
-    const move = async (state: "asleep" | "running"): Promise<void> => {
-      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, { state });
+    const report = async (): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "s-1", agent: "mona-agent", state: "running" }],
+        folders: [],
+        budgets: true,
+        conditions: [],
+      });
       await drain();
     };
-    await move("asleep");
-    expect(f.said).toMatchObject([{ runner: "rn1", capacity: 2, running: 0 }]);
-    await move("asleep");
-    expect(f.said).toHaveLength(1);
-    await move("running");
-    expect(f.said.at(-1)).toMatchObject({ running: 1 });
-    expect(f.said).toHaveLength(2);
+    const move = async (session: string, state: string): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/" + session + "/state", runnerSeal, {
+        state,
+      });
+      await drain();
+    };
+    const said = (): unknown => f.said.at(-1);
+    // Running, with a wake for it in line: one place.
+    await report();
+    expect(said()).toMatchObject({ runner: "rn1", capacity: 2, taken: 1 });
+    // A start takes one from when it's queued, so another word of the runner's meanwhile can't drop it.
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("t-1", A.agent, "tess"),
+    );
+    await drain();
+    expect(said()).toMatchObject({ taken: 2 });
+    const told = f.said.length;
+    // Taken, and said to be running, it's the same place.
+    const job = await take();
+    const other = job?.session === "t-1" ? job : await take();
+    await ok(RN1, "POST", "/jobs/" + (other?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-2",
+    });
+    await drain();
+    expect(f.said).toHaveLength(told);
+    await move("t-1", "asleep");
+    expect(said()).toMatchObject({ taken: 1 });
   });
 
   it("takes a computer's capacity from what its config file says, telling its owner once, and a number out of range changes nothing", async () => {

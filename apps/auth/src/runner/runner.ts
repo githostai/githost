@@ -276,7 +276,7 @@ type RunnerPlacement = {
 /** A runner with its load, as pick weighs it. */
 interface RunnerLoad {
   readonly runner: RunnerVal;
-  /** The owner's agents at work on it or just started there, which take its room. Those asleep take none. */
+  /** The owner's agents running, starting or waking on it, which take its places. Those asleep take none. */
   readonly live: number;
   /** All of its owner's agents there, asleep ones included. */
   readonly placed: number;
@@ -302,7 +302,7 @@ interface RunnerCodespace {
   readonly displayName: string;
   /** How many agents it takes at once, as githost-runner there last said. */
   readonly capacity: number;
-  /** The person's agents at work there or just started, which take its room. */
+  /** The person's agents running, starting or waking there, which take its places. */
   readonly live: number;
   /** All of their agents there, asleep ones included. */
   readonly placed: number;
@@ -439,7 +439,7 @@ type RunnerPick =
        */
       readonly others?: readonly RunnerOther[];
       readonly capacity: number;
-      /** The owner's agents at work on it or just started there (RunnerLoad). */
+      /** The owner's agents running, starting or waking on it (RunnerLoad). */
       readonly live: number;
       readonly seenAt: number | null;
       readonly online: boolean;

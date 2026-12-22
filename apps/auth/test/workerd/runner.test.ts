@@ -911,14 +911,14 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: a.id, live: 0 });
   });
 
-  it("counts the agents its queue says are running, and those placed there since, but none asleep", async () => {
+  it("counts the agents its queue says take its places, and those placed there since, but none asleep", async () => {
     await world();
     const { id } = await register("person", "person", "a");
-    // Three agents there, before its queue has said how many run: all of them count.
+    // Three agents there, before its queue has said: all of them count.
     await standing(id, 1000, 3);
     expect((await pick(null)).body).toMatchObject({ id, live: 3 });
     const at = Date.now() + 1000;
-    const say = async (running: number, when: number): Promise<number> =>
+    const say = async (taken: number, when: number): Promise<number> =>
       (
         await call(
           "person",
@@ -934,7 +934,7 @@ describe("pick", () => {
             claudeSignedIn: true,
             conditions: [],
             capacity: 2,
-            running,
+            taken,
             at: when,
           },
         )
@@ -1018,7 +1018,7 @@ describe("pick", () => {
           claudeSignedIn,
           conditions,
           capacity,
-          running: 0,
+          taken: 0,
           at,
         },
       );

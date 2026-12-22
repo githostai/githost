@@ -334,6 +334,24 @@ function busy(sql: SqlStorage): number {
     .one().n;
 }
 
+/**
+ * Places taken or about to be: sessions running or starting, and those asleep with a wake in line. Not one its
+ * person's Stop holds, which goes nowhere until they let it. For whoever picks a computer (said/said-actor.ts):
+ * unlike `busy`, a start counts from when it's queued.
+ */
+function taken(sql: SqlStorage): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT (SELECT count(*) FROM sessions WHERE state != 'ended' AND state IN ('running', 'starting')) + " +
+        "(SELECT count(DISTINCT session) FROM jobs INDEXED BY jobs_open WHERE state != 'done' AND kind = 'wake' " +
+        "AND held_at IS NULL AND EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = jobs.session AND s.state = 'asleep')) - " +
+        "(SELECT count(*) FROM " +
+        HELD +
+        " AND kind != 'wake' AND EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = jobs.session AND s.state = 'starting')) AS n",
+    )
+    .one().n;
+}
+
 /** Starts queued for a place, not taken yet, counted up to `most`: past that the answer is the same. */
 function countWaiting(sql: SqlStorage, most: number): number {
   return sql
@@ -717,6 +735,7 @@ export {
   selectHeldStarts,
   selectJob,
   selectNext,
+  taken,
   selectNextLapse,
   selectQueuedStops,
   selectEndsBefore,

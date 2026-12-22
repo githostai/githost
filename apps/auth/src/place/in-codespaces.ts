@@ -14,7 +14,7 @@ interface Candidate {
   readonly signedIn: boolean | null;
   readonly state: MachineState;
   readonly capacity: number;
-  /** Its person's agents at work there or just started, which take its room. Those asleep take none. */
+  /** Its person's agents running, starting or waking there, which take its places. Those asleep take none. */
   readonly live: number;
   /** All of their agents there, asleep ones included. */
   readonly placed: number;
