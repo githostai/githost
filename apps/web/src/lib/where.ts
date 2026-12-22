@@ -174,7 +174,10 @@ export interface WhereChoice {
  * person, so a form that shows one is always its person's.
  */
 export interface WhereCodespace {
+  /** As its runner's, which a session there has. */
   readonly id: string;
+  /** What its address has. */
+  readonly name: string;
   readonly displayName: string;
   readonly capacity: number;
   readonly standingBy: boolean;

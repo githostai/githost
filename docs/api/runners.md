@@ -405,9 +405,15 @@ the session ends. The session's page shows it.
 of your agents runs, from its next start. An organization's owners use
 `PATCH /api/v3/orgs/<org>/agents/<name>`.
 
-- `place` is `computer`, `githost`, or `computer-or-githost`: a computer, and githost when that's
+- `place` is `computer`, `codespaces`, `githost`, or `computer-or-githost`: a computer, and githost when that's
   offline or full, decided at each start.
-- `runner` is one computer's id. Left out, it's any of the owner's. Removing that computer ends the choice
+- `codespaces` is a person's own codespaces, and never a computer or githost's own containers, for the agent and
+  every agent below it. A start goes back to the codespace its last conversation is in. Otherwise it goes to one
+  signed in to Claude with room, one that's up before one asleep, which it wakes. With none like that, it waits in
+  one for room or for the person to sign in. Codespaces the person has stopped agents in are left alone, and with no
+  other, the start is refused: 422 `no-codespace`. An organization's agents can't be kept there. For a single
+  codespace, use `computer` with its id as `runner`. One start can go there too, with `"runner": "codespaces"`.
+- `runner` is one computer's id, or one of your codespaces'. Left out, it's any of the owner's. Removing that computer ends the choice
   of it: chosen with `computer`, the choice goes, and the agent goes by what's chosen for the agent above it, else starts as though nobody had chosen; with
   `computer-or-githost`, the place stands and `runner` is left out.
 - `"runs_on": null` takes the choice back.
@@ -418,7 +424,7 @@ refused, 422 `no-computer`, until a person chooses. An agent runs only where the
 holds for every agent below. Only a person makes it, with a session or a full-access token.
 
 A person may still name another `runner` for one start. An agent that names one outside the choice is
-refused: 422 `not-there`. So is one that names `githost` for an agent nobody chose for that would start on a
+refused: 422 `not-there`. So is one that names `codespaces` or `githost` for an agent nobody chose for that would start on a
 computer, because githost spends its owner's money.
 
 While nobody has chosen, an agent starts where it last ran, and one that has never run starts on its owner's

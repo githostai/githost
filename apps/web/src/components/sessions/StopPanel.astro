@@ -7,8 +7,8 @@
  * started, whose jobs are ending. Where its unpushed work was saved, the agents it
  * started that still work, and Start it again.
  *
- * Start it again sits beside it: it lifts the stop, and that's all; whatever reaches it next brings
- * it back (githost#145).
+ * Start it again sits beside it: it takes the stop off and brings the agent back, from where it was
+ * (lib/account/start-again.ts). One githost never ran only has its stop taken off.
  *
  * @example <StopPanel short="planner" halt={h} state="stopping" runner={{ name: "ines-mac", lastCall: t }} viewer="ada" canAct hasKeys={false} here="/agents/ada/planner" />
  */
@@ -114,8 +114,8 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
     <div class="halt-acts">
       {halt.saved.map((k) => <Button href={treePath(k.repo, k.ref)}>See what it saved{halt.saved.length > 1 ? ` in ${k.repo}` : ""}</Button>)}
       {canAct && led && <Button variant="primary" href={`${here}/stopped`}>See how they all stand</Button>}
-      {canAct && hasKeys && <Button variant={led ? "default" : "primary"} href={`${here}/again`}>{together.length > 0 ? "Start only this one…" : "Start it again…"}</Button>}
-      {canAct && !hasKeys && <form method="post" action={here}><Button type="submit" variant={led ? "default" : "primary"} name="action" value="again">{together.length > 0 ? "Start only this one" : "Start it again"}</Button></form>}
+      {canAct && hasKeys && <Button variant={led ? "default" : "primary"} href={`${here}/again${hadSession ? "?ran=1" : ""}`}>{together.length > 0 ? "Start only this one…" : "Start it again…"}</Button>}
+      {canAct && !hasKeys && <form method="post" action={here}>{hadSession && <input type="hidden" name="ran" value="1" />}<Button type="submit" variant={led ? "default" : "primary"} name="action" value="again">{together.length > 0 ? "Start only this one" : "Start it again"}</Button></form>}
     </div>
   )}
 </section>
