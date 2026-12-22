@@ -364,15 +364,22 @@ export function answerOf(i: {
       bad: true,
     };
   }
+  // Owners past the last Home reads are named under this line, so it speaks only for the agents it read.
+  const past = stops.left_out.some((l) => l.reason === "past-the-last");
+  const others = past
+    ? "None of the others counted here is stuck."
+    : "None of the others is stuck.";
   // One that waits for the viewer can't go on, so it's never said that none is stuck.
   const fine =
     waits !== ""
       ? waits
       : gap !== ""
-        ? "None of the others is stuck."
-        : anyAgents
-          ? "None of your agents is stuck."
-          : "No agents at work yet.";
+        ? others
+        : past
+          ? "None of the agents counted here is stuck."
+          : anyAgents
+            ? "None of your agents is stuck."
+            : "No agents at work yet.";
   if (costly !== null)
     return {
       lead: `Spend is ${costly}.`,
@@ -383,9 +390,7 @@ export function answerOf(i: {
   return {
     lead: fine,
     rest: [
-      waits !== "" && i.waiting?.others === true
-        ? "None of the others is stuck."
-        : "",
+      waits !== "" && i.waiting?.others === true ? others : "",
       anyAgents && usual !== null ? "Spend is within the usual." : "",
     ]
       .filter((x) => x !== "")

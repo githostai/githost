@@ -50,6 +50,9 @@ interface AgentsStanding extends AgentsLimits {
 /** GET and PUT /starts: whether the agent may start agents, and on what. */
 type AgentsStarts = Omit<AgentsStanding, "version">;
 
+/** GET /starts as auth reads another agent's: `halted`, it's stopped, retired or revoked, so it does nothing now. */
+type AgentsStartsNow = AgentsStarts & { readonly halted: boolean };
+
 /** PUT /starts' body: what's left out stays as it is. */
 interface AgentsStartsBody {
   readonly mayStart?: boolean | undefined;
@@ -605,6 +608,7 @@ export type {
   AgentsLimits as Limits,
   AgentsStanding as Standing,
   AgentsStarts as Starts,
+  AgentsStartsNow as StartsNow,
   AgentsStartsBody as StartsBody,
   AgentsNamedView as NamedView,
   AgentsTree as Tree,

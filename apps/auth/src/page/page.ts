@@ -66,6 +66,8 @@ interface PageMay {
   readonly revokeAsAdmin: boolean;
   /** POST /restore: its person owner, an owner of its organization or a site administrator; only an administrator where one revoked it. */
   readonly restore: boolean;
+  /** As revokeAsAdmin. A message of theirs starts nothing: administration is only ever pressed, never implied (githost#813). */
+  readonly startAsAdmin: boolean;
   /** As revokeAsAdmin. */
   readonly restoreAsAdmin: boolean;
   /** POST /retire: its person owner, its chain, an owner of its organization, or a site administrator. */
