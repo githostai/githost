@@ -655,12 +655,12 @@ interface RepoFacts {
   readonly updatedAt: string | null;
   readonly pushedAt: string | null;
   readonly permission: Repo.Permission | null;
-  readonly settings: Repo.Settings | null;
   /** The repository it's a fork of; null when it isn't one, or isn't known here. */
   readonly parentId: number | null;
-  /** Whether it's archived, and whether its wiki is on; null: not known here, as its topics. */
+  /** Whether it's archived, and whether its wiki and issues are on; null: not known here, as its topics. */
   readonly archived: boolean | null;
   readonly hasWiki: boolean | null;
+  readonly hasIssues: boolean | null;
   /** Its topics; null: not known here (a fork named to a private base). */
   readonly topics: readonly string[] | null;
   /** Its own view, where it was read by name or id; null on a list, which carries less. */
@@ -683,10 +683,10 @@ function factsOf(r: GraphqlRepo): RepoFacts {
     updatedAt: iso(v.updatedAt),
     pushedAt: iso(v.pushedAt),
     permission: r.view.permission,
-    settings: v.settings,
     parentId: v.parentId,
     archived: v.settings.archived,
     hasWiki: v.settings.hasWiki,
+    hasIssues: v.settings.hasIssues,
     topics: v.topics,
     view: r.view,
   };
@@ -705,10 +705,10 @@ function entryFactsOf(e: Directory.OwnedEntry, owner: Account): RepoFacts {
     updatedAt: iso(e.updatedAt),
     pushedAt: iso(e.pushedAt),
     permission: e.role,
-    settings: null,
     parentId: e.parentId,
     archived: e.archived,
     hasWiki: e.hasWiki,
+    hasIssues: e.hasIssues,
     topics: e.topics,
     view: null,
   };
@@ -728,10 +728,10 @@ function otherFactsOf(o: GraphqlOtherRepo): RepoFacts {
     updatedAt: iso(e.updatedAt),
     pushedAt: iso(e.pushedAt),
     permission: e.role,
-    settings: null,
     parentId: e.parentId,
     archived: e.archived,
     hasWiki: e.hasWiki,
+    hasIssues: e.hasIssues,
     topics: e.topics,
     view: null,
   };
@@ -938,7 +938,9 @@ class RepositoryNode {
     return this.f.archived ?? this.view("isArchived").repo.settings.archived;
   }
   hasIssuesEnabled(): boolean {
-    return this.f.settings?.hasIssues !== false;
+    return (
+      this.f.hasIssues ?? this.view("hasIssuesEnabled").repo.settings.hasIssues
+    );
   }
   hasWikiEnabled(): boolean {
     return this.f.hasWiki ?? this.view("hasWikiEnabled").repo.settings.hasWiki;
@@ -2423,10 +2425,10 @@ class PullRequestNode extends Conversation {
       updatedAt: null,
       pushedAt: null,
       permission: null,
-      settings: null,
       parentId: null,
       archived: null,
       hasWiki: null,
+      hasIssues: null,
       topics: null,
       view: null,
     });
@@ -4160,10 +4162,10 @@ const rootValue = {
         updatedAt: m.updated_at,
         pushedAt: m.pushed_at,
         permission: m.role_name,
-        settings: null,
         parentId: null,
         archived: m.archived,
         hasWiki: m.has_wiki,
+        hasIssues: m.has_issues,
         topics: m.topics,
         view: null,
       }),

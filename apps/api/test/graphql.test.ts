@@ -598,6 +598,7 @@ const PIN_ENTRY = {
   topics: ["git"],
   archived: true,
   hasWiki: true,
+  hasIssues: false,
   defaultBranch: "main",
   parentId: null,
   updatedAt: 2,
@@ -1893,6 +1894,7 @@ describe("a fork head's repository", () => {
     visibility: "public",
     archived: false,
     hasWiki: true,
+    hasIssues: true,
     createdAt: 1,
     description: "mona's fork",
     topics: [],
@@ -3396,6 +3398,7 @@ describe("links to issues in other repositories", () => {
                 createdAt: 1,
                 archived: false,
                 hasWiki: true,
+                hasIssues: true,
                 description: null,
                 topics: [],
                 defaultBranch: "main",
@@ -4821,7 +4824,7 @@ describe("what gh's --json asks of a repository, a merged pull request and an is
         `{ repositoryOwner(login:"acceptance"){ repositories(first:5){ nodes{ ${fields} } } } }`,
       );
     const r = await list(
-      "isArchived hasWikiEnabled isInOrganization stargazerCount repositoryTopics(first:100){nodes{topic{name}}}",
+      "isArchived hasWikiEnabled hasIssuesEnabled isInOrganization stargazerCount repositoryTopics(first:100){nodes{topic{name}}}",
     );
     bounded(r);
     expect(answerOf(r)).toMatchObject({
@@ -4832,6 +4835,7 @@ describe("what gh's --json asks of a repository, a merged pull request and an is
               {
                 isArchived: true,
                 hasWikiEnabled: true,
+                hasIssuesEnabled: false,
                 isInOrganization: true,
                 stargazerCount: 0,
                 repositoryTopics: { nodes: [{ topic: { name: "git" } }] },

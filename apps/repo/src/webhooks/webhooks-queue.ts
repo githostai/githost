@@ -1,6 +1,7 @@
-// repo's githost-hook-deliveries consumer (backend-queue). Per message, three subrequests: the
-// repository's RepoDomain prepares the request (built and signed there, so the secret never leaves
-// it), the POST to the hook's URL, and the RepoDomain records what it saw. Before each send the
+// repo's githost-hook-deliveries consumer (backend-queue). Per message, three subrequests: the hook's
+// keeper (its RepoDomain, or an organization's TenantDomain) prepares the request (signed there, so the
+// secret never leaves it), the POST to the hook's URL, and the keeper records what it saw. For an
+// organization's hook, one more first: the RepoDomain whose event it is builds the body. Before each send the
 // URL is checked again (webhooks-target.ts): a refused one is recorded and never retried. The POST
 // follows no redirect and gives up after TIMEOUT_MS; a failure's detail is withheld, since it would
 // tell an open port from a closed one. 5xx, timeouts and network errors retry with BACKOFF, at most
@@ -10,7 +11,7 @@ import type { Message, MessageBatch } from "@cloudflare/workers-types";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Webhooks from "./webhooks.ts";
-import type * as WebhooksOps from "./webhooks-ops.ts";
+import type * as Keep from "./webhooks-keep.ts";
 import { DELIVERY_BATCH, HOOK_DELIVERIES } from "./webhooks-routes.ts";
 import { targetRefusal } from "./webhooks-target.ts";
 
@@ -20,18 +21,23 @@ const TIMEOUT_MS = 10_000;
 /** Characters of a response kept, read as at most four times as many bytes. */
 const RESPONSE_EXCERPT = 4096;
 
-/** The RepoDomain a delivery goes through, and the send: the Worker's own unless a test gives fakes. */
+/** An object a delivery goes through. */
+interface Keeper {
+  fetch(input: string, init: RequestInit): Promise<Response>;
+}
+
+/** The objects a delivery goes through, and the send: the Worker's own unless a test gives fakes. */
 interface DeliveryPorts {
-  readonly domain: (repoId: number) => {
-    fetch(input: string, init: RequestInit): Promise<Response>;
-  };
+  readonly repo: (repoId: number) => Keeper;
+  readonly tenant: (tenantId: number) => Keeper;
   readonly send: (url: string, init: RequestInit) => Promise<Response>;
   readonly now: () => number;
 }
 
 function portsFromEnv(env: Env): DeliveryPorts {
   return {
-    domain: (repoId) => env.RepoDomain.getByName("r" + String(repoId)),
+    repo: (repoId) => env.RepoDomain.getByName("r" + String(repoId)),
+    tenant: (tenantId) => env.TenantDomain.getByName("t" + String(tenantId)),
     send: (url, init) => fetch(url, init),
     now: () => Date.now(),
   };
@@ -43,8 +49,15 @@ function isMessage(v: unknown): v is Webhooks.DeliveryMessage {
   const s = (k: string) => typeof Reflect.get(v, k) === "string";
   const orNull = (k: string, t: "number" | "string") =>
     Reflect.get(v, k) === null || typeof Reflect.get(v, k) === t;
+  // A repository's own hook's, or an organization's, whose ping is of no repository.
+  const kept =
+    Reflect.get(v, "tenantId") === undefined
+      ? n("repoId")
+      : n("tenantId") &&
+        orNull("repoId", "number") &&
+        typeof Reflect.get(v, "build") === "boolean";
   return (
-    n("repoId") &&
+    kept &&
     n("webhookId") &&
     s("event") &&
     s("guid") &&
@@ -56,7 +69,7 @@ function isMessage(v: unknown): v is Webhooks.DeliveryMessage {
 
 async function domainCall(
   env: Env,
-  ports: DeliveryPorts,
+  stub: Keeper,
   m: Webhooks.DeliveryMessage,
   path: string,
   body: unknown,
@@ -69,16 +82,43 @@ async function domainCall(
     },
     rid: m.guid,
   });
-  return ports
-    .domain(m.repoId)
-    .fetch("https://repo.local/webhooks/" + String(m.webhookId) + path, {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + token,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
+  return stub.fetch("https://repo.local/webhooks/" + path, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * The body of an organization's hook's delivery, from the repository whose event it is; null where the
+ * organization's object has it already. `stop`: there's nothing to tell, or the repository couldn't say yet.
+ */
+async function bodyOf(
+  env: Env,
+  ports: DeliveryPorts,
+  m: Webhooks.OrgDelivery,
+): Promise<
+  { readonly body: string | null } | { readonly stop: "done" | "retry" }
+> {
+  if (!m.build) return { body: null };
+  if (m.repoId === null || m.eventSeq === null) return { stop: "done" };
+  const res = await domainCall(env, ports.repo(m.repoId), m, "body", {
+    tenantId: m.tenantId,
+    eventSeq: m.eventSeq,
+    event: m.event,
+    action: m.action,
+  });
+  if (res.status !== 200) {
+    await res.body?.cancel();
+    return { stop: res.status >= 500 ? "retry" : "done" };
+  }
+  const v: unknown = await res.json();
+  const body: unknown =
+    typeof v === "object" && v !== null ? Reflect.get(v, "body") : undefined;
+  return typeof body === "string" ? { body } : { stop: "done" };
 }
 
 /** At most RESPONSE_EXCERPT characters of the body, reading no more than four bytes a character. */
@@ -123,7 +163,7 @@ interface Sent {
 /** Send the prepared request, if its URL is still one a hook may deliver to. */
 async function send(
   ports: DeliveryPorts,
-  p: Extract<WebhooksOps.Prepared, { kind: "send" }>,
+  p: Extract<Keep.Prepared, { kind: "send" }>,
 ): Promise<Sent> {
   const refused = targetRefusal(p.url);
   if (refused !== null)
@@ -169,7 +209,7 @@ async function send(
   }
 }
 
-function isPrepared(v: unknown): v is WebhooksOps.Prepared {
+function isPrepared(v: unknown): v is Keep.Prepared {
   if (typeof v !== "object" || v === null) return false;
   const kind: unknown = Reflect.get(v, "kind");
   return (
@@ -188,7 +228,17 @@ async function deliver(
   m: Webhooks.DeliveryMessage,
   attempt: number,
 ): Promise<"done" | "retry"> {
-  const prepared = await domainCall(env, ports, m, "/prepare", m);
+  let asked: unknown = m;
+  let keeper: Keeper;
+  if (m.tenantId === undefined) keeper = ports.repo(m.repoId);
+  else {
+    const built = await bodyOf(env, ports, m);
+    if ("stop" in built) return built.stop;
+    asked = { message: m, body: built.body };
+    keeper = ports.tenant(m.tenantId);
+  }
+  const at = String(m.webhookId) + "/";
+  const prepared = await domainCall(env, keeper, m, at + "prepare", asked);
   if (prepared.status === 204) {
     await prepared.body?.cancel();
     return "done";
@@ -220,7 +270,7 @@ async function deliver(
     request: { headers: p.headers, payload: p.payload },
     response: { headers: sent.headers, payload: sent.payload },
   };
-  const recorded = await domainCall(env, ports, m, "/deliveries", result);
+  const recorded = await domainCall(env, keeper, m, at + "deliveries", result);
   await recorded.body?.cancel();
   return sent.retry ? "retry" : "done";
 }

@@ -137,9 +137,10 @@ const COMPARE_PAGE = 512;
  */
 const COMPARE_ROWS = 6 * COMPARE_PAGE;
 /**
- * What a sync costs for each of its items: the rows its pages take, and every root a new base lists
- * (rebase). Measured beside 5,000 branches (check.test.ts): a root seeded reads 6 and writes 3 (its
- * row and two indexes), one settled reads 8 and writes 1, one stored reads about 4, and a branch
+ * What a sync costs for each of its items: the rows its pages take, every root a new base lists
+ * (rebase), and every root in the delta from the base, read twice: counted here, then listed for the job.
+ * The delta grows with the refs that change, up to its bound, and never with the packs. Measured
+ * beside 5,000 branches (check.test.ts): a root seeded reads 6 and writes 3 (its row and two indexes), one settled reads 8 and writes 1, one stored reads about 4, and a branch
  * moved, which is two ids, reads 16 and writes 5. A step starts no page once it has taken SYNC_ROWS, and a page takes at most
  * FOLD_PAGE of each log, so only a step that stores a base has more items than that. Cursors are in
  * the message's fixed part (SYNC_CURSORS).
@@ -147,7 +148,7 @@ const COMPARE_ROWS = 6 * COMPARE_PAGE;
 const SYNC_ROW = {
   read: 18,
   written: 6,
-  most: SYNC_ROWS + 2 * FOLD_PAGE + MAX_ROOTS,
+  most: SYNC_ROWS + 2 * FOLD_PAGE + MAX_ROOTS + MAX_ROOTS_DELTA,
 } as const;
 /** A cursor row read and written for each partial page a step may take: one per root query and the two that end it. */
 const SYNC_CURSORS = ROOT_QUERIES.length + 2;
@@ -229,6 +230,7 @@ async function syncRoots(
     if (!done) return { asked, marked, done };
     const base = PacksSql.selectRootsBase(sql);
     const delta = PacksSql.countRootsDelta(sql);
+    countItems(delta);
     const bound = Math.min(
       ROOTS_DELTA_MAX,
       Math.max(ROOTS_DELTA_MIN, Math.floor((base?.count ?? 0) / 8)),

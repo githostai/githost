@@ -393,6 +393,8 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
   if (!actor.ok) return "actor must be an ActorRef or null";
   if (!isIntOrNull(body.retiredMentionId))
     return "retiredMentionId must be an id or null";
+  if (body.retiredMentionAt !== undefined && !isInt(body.retiredMentionAt))
+    return "retiredMentionAt must be a time";
   const watch = nullable(body.watch, watchMatchOf);
   if (!watch.ok) return "watch must be a WatchMatch or null";
   const state = nullable(body.state, slotStateOf);
@@ -429,6 +431,9 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     involved: involved.value,
     actor: actor.value,
     retiredMentionId: body.retiredMentionId,
+    ...(body.retiredMentionAt === undefined
+      ? {}
+      : { retiredMentionAt: body.retiredMentionAt }),
     watch: watch.value,
     state: state.value,
     look: body.look,

@@ -153,6 +153,8 @@ export interface ThreadFacts {
     readonly via?: string | undefined;
   } | null;
   readonly retiredMentionId: number | null;
+  /** When it was written, where that agent hadn't heard it as it was retired. */
+  readonly retiredMentionAt?: number | undefined;
   readonly watch: WatchMatchFacts | null;
   readonly change: {
     readonly by: readonly number[];
@@ -271,6 +273,12 @@ function actorOf<R>(t: ThreadFacts, s: ThreadShaping<R>): ThreadActor | null {
   };
 }
 
+/** Whom a line was meant for, retired since, and when it was written where it was passed on later. */
+const retiredShape = (login: string, at: number | undefined) => ({
+  login,
+  ...(at === undefined ? {} : { at: iso(at) }),
+});
+
 /** GitHub's notification thread, with our `actor`, `summary`, `message`, `watch` and `retired_mention`. */
 export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
   const url = threadUrl(s.origin, t.threadId);
@@ -356,7 +364,7 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
     /** Ours: the retired agent a mention named; it reached you as its nearest active ancestor. */
     ...(retired === undefined
       ? {}
-      : { retired_mention: { login: retired.login } }),
+      : { retired_mention: retiredShape(retired.login, t.retiredMentionAt) }),
   };
 }
 
@@ -800,7 +808,7 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
     /** Meant for this agent, retired since: you're its nearest active ancestor. */
     ...(retired === undefined
       ? {}
-      : { retired_mention: { login: retired.login } }),
+      : { retired_mention: retiredShape(retired.login, t.retiredMentionAt) }),
     /** How its commenter asked to be heard: `now`, or `send`, at the agent's next pause. */
     ...(t.reach === null ? {} : { reach: t.reach }),
     /**

@@ -221,6 +221,10 @@ it gave all of its repositories, from the moment it moves. A move waits until no
 unfinished, and it takes your own sign-in or a full-access token, never a fine-grained token. To
 move it back, transfer it again.
 
+If the organization it was in has a [webhook of its own](notifications.md#one-webhook-for-a-whole-organization),
+what that webhook's deliveries quoted stays in the organization's delivery log for up to 30 days, whether
+the repository is moved or deleted.
+
 To keep a copy of a public repository somewhere else, such as on GitHub, an administrator sets up its
 **Mirror**, under **Settings**. githost pushes its default branch and its `v*` tags there when the
 mirror is set up and after every push here. First [save a key](keys.md#save-a-key) for that host

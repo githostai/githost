@@ -1967,6 +1967,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       visibility: "public",
       archived: false,
       hasWiki: true,
+      hasIssues: true,
       createdAt: 1,
       description: "The pin",
       topics: [],
@@ -3582,7 +3583,7 @@ async function fakeRepo(
 }
 
 /**
- * A Repo's webhook 1 and its delivery 1, as the Repo answers its admin; any other hook is Not Found,
+ * A Repo's webhook 1 and its delivery 1, or an organization's, as its keeper answers its admin; any other hook is Not Found,
  * and so is every hook route to a caller who sends no seal (the repository isn't public).
  */
 function fakeWebhooks(s: Sent): Answer | undefined {
@@ -3592,7 +3593,6 @@ function fakeWebhooks(s: Sent): Answer | undefined {
   const asked: unknown = s.body;
   const url = field(asked, "url");
   const hook: Webhooks.Val = {
-    repoId: 501,
     webhookId: 1,
     name: "web",
     active: field(asked, "active") !== false,
@@ -3792,6 +3792,7 @@ function fakeCi(s: Sent): Answer | undefined {
     suiteId: 2,
     cancelRequested: false,
     noSecrets: null,
+    called: [],
     canceled: null,
     approved: null,
     dispatch: null,
@@ -5046,6 +5047,7 @@ function agentRow(
     name: g.name,
     retired_at: "retired_at" in g ? g.retired_at : null,
     revoked: 0,
+    stopped: "stopped" in g ? 1 : 0,
     created_at: 1,
     placeholder: 0,
     owner_deleted_at: null,
@@ -5746,6 +5748,7 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
             sent,
             async (s) =>
               options.tenant?.(s) ??
+              fakeWebhooks(s) ??
               (s.path === "/places"
                 ? { status: 200, body: PLACES_STATE }
                 : s.path === "/usage/machines"

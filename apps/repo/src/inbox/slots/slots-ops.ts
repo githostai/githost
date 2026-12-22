@@ -558,6 +558,7 @@ function deliverSlot(
     by,
     watch: watch === null ? null : JSON.stringify(watch),
     retiredMentionId: d.retiredMentionId,
+    retiredMentionAt: d.retiredMentionAt ?? null,
     admin: d.admin,
     reach: foldReach(waiting ? (reachOf(row.reach) ?? null) : undefined, next),
     asked: addressedBy(context, d, reason, row?.asked ?? null),
@@ -960,6 +961,7 @@ function fireSlot(
     relation: who.relation,
     role: who.role,
     retiredMentionId: row.retiredMentionId,
+    retiredMentionAt: row.retiredMentionAt,
     watch: match,
   };
   const settled: Inbox.NetChange = {
@@ -1890,10 +1892,37 @@ function putBackEnded(
   endedAt: number,
   t: number,
 ): number {
+  return putBackSince(context, session, endedAt, endedAt, DELIVERY_LINES, t);
+}
+
+/**
+ * Another session went on at `at`, somewhere else and without this one's conversation (githost#742): what
+ * this one acknowledged at or after `since`, which the other can't know of, goes back to waiting as an
+ * end's does. The newest RECHECKED at most. How many went back. In a transaction.
+ */
+function putBackLeft(
+  context: Ctx.Context,
+  session: string,
+  since: number,
+  at: number,
+  t: number,
+): number {
+  return putBackSince(context, session, since, at, RECHECKED, t);
+}
+
+/** What the session acknowledged at or after `since` goes back to waiting, at most `most`, as given to it first. */
+function putBackSince(
+  context: Ctx.Context,
+  session: string,
+  since: number,
+  endedAt: number,
+  most: number,
+  t: number,
+): number {
   const { sql } = context;
   let back = 0;
-  for (const ack of WakeSql.takeAcks(sql, session, endedAt)) {
-    const from = [...ack.earlier, ack].find((a) => a.at >= endedAt) ?? ack;
+  for (const ack of WakeSql.takeAcks(sql, session, since, most)) {
+    const from = ackedIn(ack).find((a) => a.at >= since) ?? ack;
     if (
       unhear(context, ack, from, t, {
         at: endedAt,
@@ -1952,6 +1981,16 @@ function unhear(
   ThreadsSql.unreadKey(sql, ack.key);
   WakeSql.putBack(sql, ack.key, why);
   return true;
+}
+
+/**
+ * Session `to` goes on with `session`'s conversation (githost#742): it answers for the lines that one
+ * acknowledged last, so its plugin finds what the conversation lost. How many. In a transaction.
+ */
+function carryOn(context: Ctx.Context, session: string, to: string): number {
+  const n = WakeSql.moveAcks(context.sql, session, to, RECHECKED);
+  countItems(n);
+  return n;
 }
 
 /** The most times a line is given again as lost: past it, whatever can't find it won't. */
@@ -2385,7 +2424,9 @@ function messageState(
 export {
   acknowledged,
   giveAgain,
+  carryOn,
   putBackEnded,
+  putBackLeft,
   LEASE_MS,
   SETTLE_CEILING_MS,
   SETTLE_MS,

@@ -53,6 +53,7 @@ import {
   contract,
   intParam,
   isInt,
+  isObject,
   isStr,
   limitParam,
   readObject,
@@ -434,6 +435,18 @@ function asleepOf(body: Json): Inbox.AsleepBody {
     ...(body["again"] === true ? { again: true } : {}),
     ...(body["ended"] === true ? { ended: true } : {}),
   };
+}
+
+function leftOf(body: Json): Inbox.LeftBody {
+  const next = body["next"];
+  if (!isStr(body.sessionId) || !isInt(body.at) || !isObject(next))
+    return contract("left takes {sessionId, at, next}");
+  const { since, to } = next;
+  if (isInt(since))
+    return { sessionId: body.sessionId, at: body.at, next: { since } };
+  if (isStr(to))
+    return { sessionId: body.sessionId, at: body.at, next: { to } };
+  return contract("next is {since} or {to}");
 }
 
 function waitsBodyOf(body: Json): Inbox.WaitsBody {
@@ -970,6 +983,24 @@ class InboxDomain extends DurableObject<Env> {
           );
           return noContent();
         }
+        if (key === "POST /left") {
+          const { sessionId, at, next } = leftOf(await readObject(request));
+          const now = context.ports.now();
+          const lines = context.storage.transactionSync(() => {
+            WakeOps.ended(context, sessionId, at);
+            return "since" in next
+              ? SlotsOps.putBackLeft(context, sessionId, next.since, at, now)
+              : SlotsOps.carryOn(context, sessionId, next.to);
+          });
+          console.log(
+            "inbox: another session went on",
+            context.entity.accountId,
+            sessionId,
+            "since" in next ? "without its conversation" : next.to,
+            lines,
+          );
+          return noContent();
+        }
         if (key === "POST /waits") {
           const body = waitsBodyOf(await readObject(request));
           context.storage.transactionSync(() =>
@@ -1120,10 +1151,15 @@ class InboxDomain extends DurableObject<Env> {
     how: ThreadsOps.Reachable,
     meantFor: number | null,
     id: string | null = null,
+    written?: number,
   ): Promise<Inbox.MessageAnswer> {
     return context.entity.retiredAt === null
-      ? ThreadsOps.message(context, sender, body, how, meantFor, id)
-      : HeirOps.forwardMessage(context, sender, body, { meantFor, id });
+      ? ThreadsOps.message(context, sender, body, how, meantFor, id, written)
+      : HeirOps.forwardMessage(context, sender, body, {
+          meantFor,
+          id,
+          written,
+        });
   }
 
   /** The heir aspect: what a retired agent's Inbox passes on to this one. */
@@ -1152,6 +1188,7 @@ class InboxDomain extends DurableObject<Env> {
             how,
             m.meantFor,
             m.id,
+            m.written,
           ),
           201,
         );

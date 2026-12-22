@@ -15,7 +15,8 @@ import migration0035 from "../../migrations/ci/0035-workflows-now.sql";
 import migration0038 from "../../migrations/ci/0038-computers.sql";
 import migration0036 from "../../migrations/ci/0036-secrets-audit.sql";
 import migration0039 from "../../migrations/ci/0039-calls.sql";
-import migration0040 from "../../migrations/ci/0040-run-issue.sql";
+import migration0040 from "../../migrations/ci/0040-called.sql";
+import migration0041 from "../../migrations/ci/0041-run-issue.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -45,7 +46,8 @@ const ciMigrations: readonly Migration[] = [
   },
   { aspect: "ci", version: 38, name: "computers", sql: migration0038 },
   { aspect: "ci", version: 39, name: "calls", sql: migration0039 },
-  { aspect: "ci", version: 40, name: "run-issue", sql: migration0040 },
+  { aspect: "ci", version: 40, name: "called", sql: migration0040 },
+  { aspect: "ci", version: 41, name: "run-issue", sql: migration0041 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */

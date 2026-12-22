@@ -227,7 +227,13 @@ async function chargeAfter(
   await chargeLate(
     { AccountDomain: env.AccountDomain, token },
     { accountId: principal.id },
-    { tokenId: principal.token?.id ?? null, resource: "core", cost: 1 },
+    {
+      tokenId: principal.token?.id ?? null,
+      signedIn:
+        principal.kind === "user" && principal.credential.kind === "signed-in",
+      resource: "core",
+      cost: 1,
+    },
   );
 }
 
