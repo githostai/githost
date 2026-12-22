@@ -24,9 +24,12 @@
 # kinds of Windows and runs a real Claude Code's agent there, and `walk` follows the guide. Every credential, githost and the model
 # are made up. The draft doesn't wait for them: while githost is in development a release is for using,
 # and what they find goes into the next one, so whoever publishes reads them as they come.
+#
+# Where a trial was wrong and the archives aren't, `-f tries=<run>` tries that run's archives again with the
+# trials of the commit it's started for, so what's published is what was tried.
 name: release
 
-run-name: release ${{ inputs.version }}${{ inputs.draft && ', a draft' || ', built and kept nowhere' }}
+run-name: release ${{ inputs.version }}${{ inputs.tries != '' && format(', run {0} tried again', inputs.tries) || inputs.draft && ', a draft' || ', built and kept nowhere' }}
 
 on:
   workflow_dispatch:
@@ -38,9 +41,14 @@ on:
         description: Draft the release. Without it, the archives are built and tried, and that's all.
         type: boolean
         default: false
+      tries:
+        description: A run of this workflow whose archives are tried again, as this commit's trials do it. Nothing is built or drafted.
+        default: ""
 
 permissions:
   contents: read
+  # Another run's archives, for `tries`.
+  actions: read
 
 concurrency:
   group: release
@@ -55,7 +63,7 @@ env:
 jobs:
   build:
     name: build (${{ matrix.name }})
-    if: github.server_url == 'https://github.com'
+    if: github.server_url == 'https://github.com' && inputs.tries == ''
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -224,6 +232,7 @@ jobs:
   try-windows:
     name: try (${{ matrix.os }})
     needs: build
+    if: "!cancelled() && (needs.build.result == 'success' || inputs.tries != '')"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -239,11 +248,15 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
+          run-id: ${{ inputs.tries || github.run_id }}
+          github-token: ${{ github.token }}
           pattern: dist-*
           path: dist
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
+          run-id: ${{ inputs.tries || github.run_id }}
+          github-token: ${{ github.token }}
           name: trials-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/trials
       - name: Install it with install.ps1, from the zip just built
@@ -286,6 +299,7 @@ jobs:
   try:
     name: try (${{ matrix.os }})
     needs: build
+    if: "!cancelled() && (needs.build.result == 'success' || inputs.tries != '')"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -315,11 +329,15 @@ jobs:
           cache: pnpm
       - uses: actions/download-artifact@v8
         with:
+          run-id: ${{ inputs.tries || github.run_id }}
+          github-token: ${{ github.token }}
           pattern: dist-*
           path: dist
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
+          run-id: ${{ inputs.tries || github.run_id }}
+          github-token: ${{ github.token }}
           name: trials-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/in
       - name: Homebrew, where GitHub's image has none
@@ -394,6 +412,7 @@ jobs:
   walk:
     name: the guide (${{ matrix.leg }})
     needs: build
+    if: "!cancelled() && (needs.build.result == 'success' || inputs.tries != '')"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -417,11 +436,15 @@ jobs:
           cache: pnpm
       - uses: actions/download-artifact@v8
         with:
+          run-id: ${{ inputs.tries || github.run_id }}
+          github-token: ${{ github.token }}
           pattern: dist-*
           path: dist
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
+          run-id: ${{ inputs.tries || github.run_id }}
+          github-token: ${{ github.token }}
           name: trials-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/in
       - name: A tap on this machine, with the formula to publish

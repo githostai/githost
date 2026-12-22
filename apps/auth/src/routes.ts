@@ -740,22 +740,22 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/tree/rechain",
     accepts: [service(["auth"], "tree")],
-    subrequests: 6,
+    subrequests: 7,
     // Measured in auth's own tests (rows-from-units.ts): at most 40 read and 26 written past the floor.
     rows: { read: 60, written: 35 },
     summary:
-      "At a child, auth acting for its creator: it moves up to {to, chain} when that creator retired, or takes its creator's new chain when the creator was adopted or moved (to: the creator itself); a repeat is a no-op (204). Its owner's list hears, and its own agents' chains follow, from its own `tree/step`.",
+      "At a child, auth acting for its creator: it moves up to {to, chain} when that creator retired, or takes its creator's new chain when the creator was adopted or moved (to: the creator itself); a repeat is a no-op (204). Its owner's list hears, and its own agents' chains follow, from its own `tree/step`. Another person at the top, while it works on somebody's computer: its owner is asked whether that computer takes them (1), and it stops there if not.",
   },
   {
     aspect: "tree",
     method: "PUT",
     path: "/creator",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 10,
+    subrequests: 11,
     // Measured in auth's own tests (rows-from-units.ts): at most 54 read and 41 written past the floor.
     rows: { read: 80, written: 54 },
     summary:
-      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
+      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). At work on somebody's computer, it stops there unless its owner says that computer takes them (1). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
   },
   {
     aspect: "agents",
@@ -1072,6 +1072,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Who may start agents on a computer: whoever registered it (createdBy) and its list. The runners' readers (whichMembers, 1).",
     // Its list by its key, about 2 R an account, at most MAX_ALLOWED (100): 201 R beside 99 (runner-rows.test.ts).
     rows: { read: 270, written: 0 },
+  },
+  {
+    aspect: "runner",
+    method: "GET",
+    path: "/runners/:id/takes/:accountId",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    summary:
+      "At its owner: {takes, name}, whether they may start agents on this computer (whoever registered it, or on its list), asked for an agent of the owner's that they're taking over while it works there.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "runner",
@@ -3650,19 +3660,36 @@ const SERVICE_ROUTES: readonly Route[] = [
 ];
 
 /**
+ * Each object's alarm: an invocation of its own, held to the same limit as a request, so what one may make is
+ * counted in maxSubrequests. An alarm runs a message only while its declared cost still fits, and leaves the rest
+ * for the next (account-domain.ts).
+ */
+const ALARM_BUDGETS = {
+  /**
+   * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 40), and the one
+   * found() retry each message is also charged. The tests hold it to every message's cost: one that costs more
+   * would never run.
+   */
+  AccountDomain: 40 + FOUND_RETRIES,
+  /** It only deletes its own storage. */
+  LimitDomain: 0,
+} as const satisfies Readonly<Record<string, number>>;
+
+/**
  * The most subrequests any one auth invocation makes: what `limits.subrequests` is set from. Past
  * its route's own, a unit may make found()'s one primary retry for the directory, the one database
- * auth reads through it (d1.ts FOUND_RETRIES).
+ * auth reads through it (d1.ts FOUND_RETRIES). An alarm's budget counts its messages' retries already.
  */
 function maxSubrequests(): number {
-  return (
+  return Math.max(
     FOUND_RETRIES +
-    Math.max(
-      ...ACCOUNT_ROUTES.map((r) => r.subrequests),
-      ...PUBLIC_ROUTES.map((r) => r.subrequests),
-      ...SERVICE_ROUTES.map((r) => r.subrequests),
-      ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
-    )
+      Math.max(
+        ...ACCOUNT_ROUTES.map((r) => r.subrequests),
+        ...PUBLIC_ROUTES.map((r) => r.subrequests),
+        ...SERVICE_ROUTES.map((r) => r.subrequests),
+        ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+      ),
+    ...Object.values(ALARM_BUDGETS),
   );
 }
 
@@ -3690,6 +3717,7 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
 
 export {
   ACCOUNT_ROUTES,
+  ALARM_BUDGETS,
   CONSUMERS,
   NARROWING,
   OBJECT_ROWS,

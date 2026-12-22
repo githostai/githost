@@ -818,6 +818,11 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     call: (sent) =>
       CALLS["GET /runners/:id/allowed"](RunnerF.allowedList, sent),
   },
+  takes: {
+    f: RunnerF.takes,
+    call: (sent) =>
+      CALLS["GET /runners/:id/takes/:accountId"](RunnerF.takes, sent),
+  },
   disallow: {
     f: RunnerF.disallow,
     call: (sent) =>
