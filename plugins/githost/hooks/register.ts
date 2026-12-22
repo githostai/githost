@@ -2740,7 +2740,7 @@ export const CUT_OFF_TEXT =
 /** Once it works again, where the model heard that it didn't. */
 export const HEARS_TEXT = "githost: messages reach this session again.";
 
-/** take_delivery's answer when the agent has gone on in another window. */
+/** take_delivery's and turn_end's answer when the agent isn't live in this window any more. */
 export function isMoved(x: unknown): boolean {
   return isObj(x) && x.moved === true;
 }
@@ -2882,6 +2882,8 @@ export class Courier {
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
         this.rechecked = true;
       if (isMoved(answer)) return this.leave();
+      // Left while this waited, as a turn's end said: it's the window's the agent is in now.
+      if (this.moved) return;
       // Not in a window the agent has left: what it couldn't ask is still owed there if it comes back.
       void this.onHeard?.().catch(() => undefined);
       const d = parseDelivery(answer);
@@ -8143,7 +8145,18 @@ export function register(on: On): void {
         c.goalSaid = () => n.goalSet();
       }
       goalCheck = new GoalCheck(
-        (args) => callWithin($, SESSION_MS, TURN_END, args),
+        async (args) => {
+          // The generation asked with: where the agent has come back here since, its answer is old news.
+          const live = c.live;
+          const answer = await callWithin(
+            $,
+            SESSION_MS,
+            TURN_END,
+            live === undefined ? args : { ...args, live },
+          );
+          if (isMoved(answer) && c.live === live) c.leave();
+          return answer;
+        },
         (args) => callWithin($, ANSWER_MS, TURN_REST, args),
       );
       const check = goalCheck;

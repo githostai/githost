@@ -15,6 +15,7 @@ import * as AccountOps from "../account/account-ops.ts";
 import { agentPage } from "../account/names.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as MachineSql from "../machine/machine-sql.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
@@ -139,10 +140,13 @@ function parseCallBody(body: unknown): Goal.CallBody {
 /** POST /goal/turn's body. */
 function parseTurnBody(body: unknown): Goal.TurnBody {
   const nudged = isRecord(body) ? (body.nudged ?? null) : undefined;
-  if (nudged === null) return { nudged };
+  const live: unknown = isRecord(body) ? (body.live ?? null) : null;
+  if (live !== null && (typeof live !== "number" || !Number.isInteger(live)))
+    throw invalid("live: the window's generation, a whole number");
+  if (nudged === null) return { nudged, live };
   if (!isRecord(nudged) || typeof nudged.usedTool !== "boolean")
     throw invalid("nudged: {usedTool}, when the turn followed a nudge");
-  return { nudged: { usedTool: nudged.usedTool } };
+  return { nudged: { usedTool: nudged.usedTool }, live };
 }
 
 /** POST /goal/rest's body. */
@@ -686,6 +690,9 @@ function requireSelf(access: Account.ContextAccess): void {
  * POST /goal/turn: a turn of the agent's ended. Its goal as it stands, for the plugin to decide on (0
  * rows written), and a nudge counted (1). A goal it's idle on stays so: a turn that only answered a
  * message isn't work taken up again (`rest` says what is).
+ *
+ * A window says its generation, and is told here when the agent's live session isn't its own. The Inbox
+ * can't always tell it: a session started or stopped from githost has no generation to be newer by.
  */
 function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
   requireSelf(access);
@@ -694,15 +701,22 @@ function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
   const { accountId } = SessionOps.refreshAgent(context);
   return context.storage.transactionSync(() => {
     const live = SessionSql.selectLive(sql, accountId);
+    if (
+      body.live !== null &&
+      (live === undefined ||
+        MachineSql.selectLive(sql, accountId, live.id) !== body.live)
+    )
+      return { goal: null, moved: true, remoteControlLive: false };
     if (body.nudged !== null && live !== undefined)
       GoalSql.countNudge(sql, live, body.nudged.usedTool);
     const remoteControlLive = live?.remoteControlLink?.live === true;
     const goal = GoalSql.select(sql, accountId);
     if (goal === undefined || goal.state === "done" || goal.state === "cleared")
-      return { goal: null, remoteControlLive };
+      return { goal: null, moved: false, remoteControlLive };
     const { sentence, issue, version } = goal;
     return {
       goal: { sentence, issue, version, state: goal.state },
+      moved: false,
       remoteControlLive,
     };
   });

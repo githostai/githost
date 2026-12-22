@@ -34,6 +34,9 @@ void test("a left window asks once a turn whether anything else holds the agent,
   let live = 3;
   let elsewhere = false;
   let knowsComeBack = true;
+  // The agent's session was ended or replaced from githost, which no take can say (its Inbox knows of
+  // later windows alone): only a turn's end does.
+  let endedThere = false;
   const answer = (tool: string): unknown => {
     if (tool === "begin_session" || tool === "come_back") {
       if (tool === "come_back" && elsewhere)
@@ -64,6 +67,15 @@ void test("a left window asks once a turn whether anything else holds the agent,
           started_at: "2026-12-21T10:00:00Z",
           goal: null,
         },
+      };
+    if (tool === "turn_end")
+      return {
+        goal: endedThere
+          ? null
+          : { sentence: "Ship it", url: "", version: 1, state: "working" },
+        waiting: [],
+        ready: [],
+        ...(endedThere ? { moved: true } : {}),
       };
     if (tool === "take_delivery")
       return elsewhere ? { delivery: null, moved: true } : { delivery: null };
@@ -231,4 +243,41 @@ void test("a left window asks once a turn whether anything else holds the agent,
   assert.equal(count("come_back"), 6, "and not again at that turn's end");
   await turn();
   assert.equal(count("come_back"), 7, "the next turn's end asks");
+  elsewhere = false;
+  await turn();
+  await tick();
+  const now = takes().at(-1);
+  assert.equal(now, live, "back again");
+
+  // Its session is ended from githost: takes go on as if nothing had happened, and its turn's end hears.
+  const nudged = await fire("classic.Stop", {});
+  assert.ok(
+    JSON.stringify(nudged).includes("Ship it"),
+    "held here, it's asked to go on with its goal",
+  );
+  assert.equal(
+    calls.filter((c) => c.tool === "turn_end").at(-1)?.args.live,
+    now,
+    "it says which window it is",
+  );
+  endedThere = true;
+  elsewhere = true;
+  await fire("turn.start");
+  const stopped = await fire("classic.Stop", {});
+  assert.ok(
+    !JSON.stringify(stopped).includes("Ship it"),
+    "a window the agent isn't live in is never nudged",
+  );
+  await settle();
+  assert.equal(count("come_back"), 9, "it asks at once whether it can return");
+  await fire("turn.complete");
+  await settle();
+  assert.equal(count("come_back"), 9, "once that turn");
+  // What replaced it is stopped: its next turn's end brings it back, and its page is right again.
+  elsewhere = false;
+  endedThere = false;
+  await turn();
+  await tick();
+  assert.equal(takes().at(-1), live, "it's live here again");
+  assert.notEqual(live, now);
 });

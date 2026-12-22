@@ -139,9 +139,16 @@ interface GoalCallBody {
 /** POST /goal/turn: a turn of the agent's ended; `nudged` when it followed a nudge. */
 interface GoalTurnBody {
   readonly nudged: { readonly usedTool: boolean } | null;
+  /** The window's generation, as its run began (begin_session's `live`); null where it doesn't say. */
+  readonly live: number | null;
 }
 
 interface GoalTurn {
+  /**
+   * The window that asked, by its generation, isn't the agent's live session: another took its place, or
+   * it ended. Its goal isn't said then, as it isn't that window's to go on with (githost/githost#250).
+   */
+  readonly moved: boolean;
   readonly goal: {
     readonly sentence: string;
     readonly issue: GoalIssue | null;

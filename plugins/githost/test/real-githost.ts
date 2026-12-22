@@ -755,6 +755,40 @@ const checks: Record<string, () => Promise<Wrong>> = {
     return wrong;
   },
 
+  // An agent's session is ended from githost while its window works on: the window hears so at its next
+  // turn's end and begins again, so the agent doesn't look stopped (githost/githost#818).
+  async ended() {
+    const wrong: Wrong = [];
+    const agent = await system.agentOf(pia, "ended");
+    const at = `${system.base}/api/v3/users/${encodeURIComponent(agent.login)}/sessions`;
+    const headers = { authorization: `Bearer ${pia.token}` };
+    const running = async (): Promise<string | undefined> => {
+      const r = await fetch(at, { headers });
+      if (!r.ok) throw new Error(`sessions: ${String(r.status)}`);
+      const live = arr(obj(await r.json())["sessions"])
+        .map((s) => obj(s))
+        .find((s) => s["state"] === "running");
+      return live === undefined ? undefined : str(live["id"], "a session's id");
+    };
+    const w = open("ended", system.base, agent);
+    await w.say("Reply with the one word HERON.");
+    if (!(await until(async () => (await running()) !== undefined, 20_000)))
+      return ["its session never showed as running"];
+    const id = (await running()) ?? "";
+    const r = await fetch(`${at}/${id}/cancel`, { method: "POST", headers });
+    if (!r.ok)
+      wrong.push(
+        `cancel: ${String(r.status)} ${(await r.text()).slice(0, 300)}`,
+      );
+    if (!(await until(async () => (await running()) === undefined, 20_000)))
+      wrong.push("its session was never ended");
+    await w.say("Reply with the one word EGRET.");
+    if (!(await until(async () => (await running()) !== undefined, 20_000)))
+      wrong.push("the window works on, and githost shows no session running");
+    await w.end();
+    return wrong;
+  },
+
   // A session that ends before githost gave it a run to report to: its turns are counted once its
   // conversation goes on and has one (githost/githost#541).
   async unplaced() {
