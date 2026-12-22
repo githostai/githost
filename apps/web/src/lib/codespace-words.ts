@@ -18,7 +18,7 @@ export interface CodespaceFacts {
   readonly held: { readonly count: number } | null;
   /** Since when its person's access to its repository has been over; null while it lasts. */
   readonly accessEndedAt: number | null;
-  /** Not null while it's stopped until its person starts it: the token or app that made it was revoked. */
+  /** Not null while it's stopped until its person starts it: the token that made it was revoked. */
   readonly locked: object | null;
 }
 
