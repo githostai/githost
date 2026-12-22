@@ -56,6 +56,37 @@ void test("what somebody is about to act on says when it has become about someth
   assert.equal(movedOn(d, doc("<p>Sign in</p>")), undefined);
 });
 
+void test("a conversation gains what became of the thing, once, and not what people wrote", () => {
+  const talk = (...rows: string[]): string =>
+    `<div data-live-page data-live><ol data-live-adds="timeline">${rows.join("")}</ol></div>`;
+  const said = (n: number): string =>
+    `<li><article id="issuecomment-${String(n)}">comment ${String(n)}</article></li>`;
+  const line = (n: number): string =>
+    `<li id="event-${String(n)}" data-live-line>line ${String(n)}</li>`;
+  const label = `<li id="event-9">labeled</li>`;
+  const rows = (d: Document): (string | null)[] =>
+    [...one(d, "ol").children].map((r) => r.textContent);
+  const d = doc(talk(line(1), said(1)));
+  const first = one(d, "#event-1");
+  const read = (): Document =>
+    doc(talk(line(1), said(1), line(2), said(2), label, line(3)));
+  update(d, read());
+  update(d, read());
+  assert.deepEqual(rows(d), ["line 1", "comment 1", "line 2", "line 3"]);
+  assert.equal(one(d, "#event-1"), first);
+  // An older line that wasn't shown stays so: it would be out of its place at the end.
+  const cut = doc(talk(said(1)));
+  update(cut, doc(talk(line(1), said(1))));
+  assert.deepEqual(rows(cut), ["comment 1"]);
+  // One that had nothing yet gains its first, and one with nothing in common is left alone.
+  const none = doc(talk());
+  update(none, doc(talk(line(1))));
+  assert.deepEqual(rows(none), ["line 1"]);
+  const far = doc(talk(said(1)));
+  update(far, doc(talk(said(7), line(8))));
+  assert.deepEqual(rows(far), ["comment 1"]);
+});
+
 void test("what went is removed", () => {
   const d = doc(page("<p>a</p><p>b</p>"));
   update(d, doc(page("<p>a</p>")));

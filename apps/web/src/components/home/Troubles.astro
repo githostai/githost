@@ -41,6 +41,7 @@ const actOf = (t: Trouble) =>
   : t.act.kind === "fund" ? { text: `Fund ${nameOf(t.act.agent)}`, verb: "Fund", href: sessionsPath(t.act.agent, { fund: "1" }) }
   : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: sessionsPath(t.act.agent, { start: "1" }) }
   : t.act.kind === "key" ? { text: "Save a new key or sign-in", verb: "Save a new one", href: codespaceSecretsPath(t.act.org) }
+  : t.act.kind === "sign-in" ? { text: "Save a new sign-in", verb: "Save a new one", href: codespaceSecretsPath(null) }
   : t.agent !== null ? { text: `See ${nameOf(t.agent)}`, verb: "See", href: agentPath(t.agent) }
   : { text: t.incident.agents_count === 1 ? "See it on Agents" : "See them on Agents", verb: "See", href: "/agents" };
 /**

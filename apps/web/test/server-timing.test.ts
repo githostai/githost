@@ -33,6 +33,13 @@ void test("keeps a header's quoting safe whatever a path holds", () => {
   assert.equal(header, 'total;dur=5, c1;desc="RepoDomain /abc/?";dur=2');
 });
 
+void test("marks one page's entries apart from another's in the same answer", () => {
+  assert.equal(
+    serverTiming(9, [{ what: "beacon", ms: 7, at: 0 }], "here-"),
+    'here-total;dur=9, here-c1;desc="beacon";dur=7',
+  );
+});
+
 void test("times each Durable Object's and service's call by binding and path, without its query", async () => {
   const budget = new Budget();
   const answer = (input: string): Promise<Response> =>

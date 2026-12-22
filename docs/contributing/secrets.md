@@ -77,6 +77,17 @@ Who may use a key is written beside the key and not in the agent's permissions, 
 
 Each repository's keys have an object of their own, and so do each person's and organization's, so that a deploy doesn't wait behind pushes and reviews. Many agents using one key all ask that object (githost/githost#419).
 
+## The Claude sign-in for Remote Control
+
+An agent under Remote Control on githost's own machine has a real Claude sign-in there, because Remote Control doesn't go through the engine's door. It's the one its person saved as the Codespaces secret `REMOTE_CONTROL_CREDENTIALS_JSON`, and `apps/engine/src/agent-login.ts` says how it's handed over.
+
+- **It's lent to one machine at a time, by a lease.** Claude Code replaces the sign-in as it renews it, and the one before stops working. Two machines renewing the same one would sign each other out.
+- **What the machine renews is kept for the next one,** and only when it's for the same Claude account. The file is on a machine where the agent runs commands, so what comes back from it isn't taken at its word: the engine asks Claude whose it is, and keeps the account's id in the sealed box, beside the sign-in. A different account's is left out, and the next machine starts from the person's own.
+- **Only its person changes the account,** by saving another sign-in. A machine that's running is given the new one, and what it had is dropped.
+- **One that Claude turns away puts its agent to sleep,** for a cause of its own (`sign-in-refused`), because it's put right somewhere else than a key or a computer that's signed out. Its person is told which to save again, and where. Saving another wakes the agent in the session it had.
+
+`tests/system/walk-login-refresh.ts` runs all of it in real containers, with made-up sign-ins.
+
 ## The mirror
 
 githost can push a public repository on to GitHub, with a saved key given to "the mirror" (`apps/repo/src/mirror/`).

@@ -125,18 +125,21 @@ can settle them. Nobody's text is written over.
 ## Open a web page
 
 An HTML file opens running, not as its source, so a page an agent made for you works from its link. On a phone it fills
-the screen. On a computer it runs under **Preview**, and **Open it** fills the window. **Code** shows its source.
+the screen. On a computer it runs under **Preview**, and **Open it** fills the window. **See its code** shows its source: on a
+phone it's under **⋯**.
 
 - **Whoever can read the file can open it,** and nobody else. There's nothing to publish.
-- **The line above it says who pushed it.** The page can look like anything, so check that line before you type
-  anything private into it. "From your agent" means every change came from your agents. "Pushed by you" means your
-  account pushed it, which isn't the same as having read it: it may hold work you fetched from somebody else.
+- **The line above it says who put it there,** and **⋯** has every name whole. The page can look like
+  anything, so check that line before you type anything private into it. "From your agent" means every change came
+  from your agents. "Put here by you" means your account pushed it, which isn't the same as having read it: it may
+  hold work you fetched from somebody else.
 - **A pull request's page isn't the repository's yet.** Opened from a pull request or by a commit's id, the line says so,
   since anybody who can open a pull request could have written it.
 - **It can't act as you:** it can't read your githost, or do anything there.
 - **It runs as one file.** Styles, scripts and pictures have to be inside it: nothing is loaded from beside it or from
   another site, and githost says so when a page asks.
-- **What it remembers stays in the browser you use,** separately for each branch, until you sign out. To clear one page,
+- **What it remembers stays in the browser you use,** separately for each branch, until you sign out. What you fill in
+  isn't put on githost, so others who open the page don't see it there, and the line says so. To clear one page,
   choose **Start afresh** in its menu.
 
 ## Large pushes

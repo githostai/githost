@@ -26,18 +26,49 @@ const reloads = (): HTMLButtonElement => {
   return b;
 };
 
-/** What somebody is typing in stays where it is on their screen while what's above it changes (Safari doesn't see to it). */
-const holdPlace = (held: Element | null): (() => void) => {
-  if (held === null || held === document.body) return () => undefined;
-  const top = held.getBoundingClientRect().top;
-  // Two frames on, so a browser that holds the place by itself has done it, and nothing's left to move.
+/**
+ * What the reader is on: the field or button that has focus, while it's in view, else what's in the middle of their
+ * screen. Never something that holds a whole part, whose top stays where it is whatever moves inside it.
+ */
+const readerOn = (): Element | null => {
+  const on = document.activeElement;
+  if (on !== null && on !== document.body) {
+    const { top, bottom } = on.getBoundingClientRect();
+    if (bottom > 0 && top < innerHeight) return on;
+  }
+  for (const y of [0.5, 0.45, 0.55, 0.4, 0.6]) {
+    const at = document.elementFromPoint(innerWidth / 2, innerHeight * y);
+    if (
+      at !== null &&
+      at.querySelector("[data-live-part], [data-live-adds]") === null
+    )
+      return at;
+  }
+  return null;
+};
+
+/**
+ * What the reader is on stays where it is on their screen while what's above it changes. Some browsers see to that
+ * themselves, by something at the top of the screen, and Safari doesn't; so theirs is off meanwhile, and it's done
+ * here, at once, before anybody can scroll.
+ */
+const holdPlace = (): (() => void) => {
+  const held = readerOn();
+  if (held === null) return () => undefined;
+  const part = held.closest("[data-live-part]");
+  const tops = [held, part].map((e) => e?.getBoundingClientRect().top ?? 0);
+  const root = document.documentElement;
+  root.style.setProperty("overflow-anchor", "none");
   return () => {
+    // Written afresh, it may have gone: then its part.
+    const [still, top] = held.isConnected ? [held, tops[0]] : [part, tops[1]];
+    if (still !== null && still.isConnected && top !== undefined) {
+      const by = still.getBoundingClientRect().top - top;
+      if (Math.abs(by) >= 1) window.scrollBy({ top: by, behavior: "instant" });
+    }
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        if (!held.isConnected) return;
-        const by = held.getBoundingClientRect().top - top;
-        if (Math.abs(by) >= 1)
-          window.scrollBy({ top: by, behavior: "instant" });
+        root.style.removeProperty("overflow-anchor");
       });
     });
   };
@@ -125,7 +156,7 @@ export function keepAsking(saying: (state: string) => string): void {
         ? new DOMParser().parseFromString(await res.text(), "text/html")
         : null;
       const held = document.activeElement;
-      const inPlace = holdPlace(held);
+      const inPlace = holdPlace();
       const gone = read === null ? undefined : movedOn(document, read);
       if (gone !== undefined) {
         sayNotLive(undefined);
@@ -155,6 +186,7 @@ export function keepAsking(saying: (state: string) => string): void {
         wait = refusedMs(res.headers.get("retry-after"));
         if (res.status === 429) until = Date.now() + wait;
         sayNotLive(notLive(res.status === 429 ? until : undefined));
+        inPlace();
       } else {
         sayNotLive(undefined);
         if (standing(page) !== stood) moved = Date.now();
@@ -177,7 +209,9 @@ export function keepAsking(saying: (state: string) => string): void {
     } catch {
       // Offline for a moment: the next ask catches up.
       wait = REFUSED_MS;
+      const inPlace = holdPlace();
       sayNotLive(notLive(undefined));
+      inPlace();
     } finally {
       asking = false;
     }

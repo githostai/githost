@@ -52,6 +52,8 @@ export interface Trouble {
     | { readonly kind: "fund" | "restart"; readonly agent: string }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
     | { readonly kind: "key"; readonly org: string | null }
+    /** Where the reader's own sign-in for Remote Control is saved. */
+    | { readonly kind: "sign-in" }
     | { readonly kind: "agents" }
     | null;
 }
@@ -198,6 +200,19 @@ function troubleOf(
           i.owner === null
             ? many
             : { kind: "key", org: i.owner === viewer ? null : i.owner },
+      };
+    case "sign-in-refused":
+      return {
+        ...base,
+        title: `${who} can't use the Claude sign-in saved for Remote Control`,
+        detail:
+          i.asleep === true
+            ? `Save a new one, and ${it} ${n === 1 ? "goes" : "go"} on by ${n === 1 ? "itself" : "themselves"}.`
+            : i.asleep === false
+              ? `Save a new one, then start ${n === 1 ? "it" : "them"} again.`
+              : `Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.`,
+        // It's one person's own. For an organization's agent that may be somebody else, whom its page names.
+        act: i.owner === viewer ? { kind: "sign-in" } : many,
       };
     case "disk-full":
       return {

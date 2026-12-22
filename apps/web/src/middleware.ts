@@ -596,14 +596,16 @@ const handle = async (
       : download
         ? "AnonLimiter"
         : "PageLimiter";
-    const ok = await chargeAddress(
-      raw ? `raw:${addressKey(ip)}` : addressKey(ip),
-      { name: limiter, binding: addressLimiter(env.LimitDomain, limiter) },
-      {
-        spend: (what) => budget.spend(what),
-        now: Date.now(),
-        over: browsing,
-      },
+    const ok = await budget.time(limiter, () =>
+      chargeAddress(
+        raw ? `raw:${addressKey(ip)}` : addressKey(ip),
+        { name: limiter, binding: addressLimiter(env.LimitDomain, limiter) },
+        {
+          spend: (what) => budget.spend(what),
+          now: Date.now(),
+          over: browsing,
+        },
+      ),
     );
     if (!ok) {
       console.log(limitedLine({ limiter, route: ctx.routePattern, rid }));
@@ -623,18 +625,21 @@ const handle = async (
         pages === null
           ? null
           : await viaPages(path, ctx.url.origin + path + ctx.url.search, {
-              beacon: async (owner, name) =>
-                beaconSays(
-                  // Unanswered, it's rendered here, which asks the repository itself.
-                  await timedEnv(
-                    env,
-                    null,
-                    () => KNOWN_WITHIN_MS,
-                  ).RepoService.fetch(
-                    `https://repo.local/-/vis/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
+              beacon: (owner, name) =>
+                budget.time("beacon", async () =>
+                  beaconSays(
+                    // Unanswered, it's rendered here, which asks the repository itself.
+                    await timedEnv(
+                      env,
+                      null,
+                      () => KNOWN_WITHIN_MS,
+                    ).RepoService.fetch(
+                      `https://repo.local/-/vis/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
+                    ),
                   ),
                 ),
-              pages: (url) => pages.fetch(new Request(url)),
+              pages: (url) =>
+                budget.time("pages", () => pages.fetch(new Request(url))),
               spend: (what) => budget.spend(what),
             });
       if (forwarded !== null) {
@@ -655,6 +660,12 @@ const handle = async (
         const rendered = forwarded.headers.get("x-githost-web-subrequests");
         if (rendered !== null)
           out.headers.set("x-githost-pages-subrequests", rendered);
+        // The page's own times end where its render began, and are another reader's when it was kept:
+        // these are this reader's, with the wait for a sleeping repository to wake (githost#796).
+        out.headers.append(
+          "server-timing",
+          serverTiming(Date.now() - began, budget.took, "here-"),
+        );
         out.headers.set("x-githost-web-subrequests", String(budget.used));
         return out;
       }

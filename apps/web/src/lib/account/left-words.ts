@@ -52,7 +52,7 @@ function leftLead(rows: readonly LeftRow[]): string {
   const have = rows.filter((l) => l.may && l.bytes !== null).length;
   return (
     (rows.every((l) => l.folder === NO_REPOSITORY)
-      ? "Files it kept in no repository weren't saved to githost."
+      ? "githost saves only what's in a repository."
       : "What it hadn't pushed couldn't be saved to githost.") +
     (have === 0
       ? ""
