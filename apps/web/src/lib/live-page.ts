@@ -140,6 +140,24 @@ function children(a: Element, news: readonly Node[]): void {
   }
 }
 
+type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+
+/** Whether it holds something else than the page came with: typed, ticked or chosen. */
+export function changedByReader(f: Field): boolean {
+  if ("options" in f) {
+    // With none marked as chosen, the browser shows the first: nobody can tell what it came with.
+    const options = [...f.options];
+    return (
+      options.some((o) => o.defaultSelected) &&
+      options.some((o) => o.selected !== o.defaultSelected)
+    );
+  }
+  // A box to tick has a value that never changes, and "on" where the page gives none.
+  return "checked" in f && (f.type === "checkbox" || f.type === "radio")
+    ? f.checked !== f.defaultChecked
+    : f.value !== f.defaultValue;
+}
+
 /**
  * Whether the reader is filling in a form in `part`: something typed or ticked, a field with focus, or a box they
  * opened that the page as read again wouldn't have (`data-live-hold`).
@@ -152,9 +170,7 @@ export function filling(part: Element): boolean {
   return [...fields].some(
     (f) =>
       f.closest("[data-live-keep]") === null &&
-      (f === part.ownerDocument.activeElement ||
-        ("defaultValue" in f && f.value !== f.defaultValue) ||
-        ("defaultChecked" in f && f.checked !== f.defaultChecked)),
+      (f === part.ownerDocument.activeElement || changedByReader(f)),
   );
 }
 

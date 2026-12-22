@@ -321,6 +321,18 @@ have to reload to learn what became of it, or meet a page still saying what was 
   (`comparePath`'s `onto`, `lib/pull-since.ts`). The box then reads as past (`data-live-past`) with its buttons
   off, and Merge is refused for the older head either way.
 
+### When githost is updated under an open page
+
+An open page goes on running the scripts it came with. It finds out about an update from an answer it gets anyway, and most
+updates it never mentions (`lib/newer.ts` says why, `lib/renew.ts` does it).
+
+- **A page that changed takes the new version by itself** while its tab is in the background, unless something on it is typed,
+  chosen or opened. One where something else is in use, as a terminal can be, listens for `RENEWING` and cancels it.
+- **It speaks only for a fix to something harmful in an open page,** such as a terminal that runs what nobody typed. Raise
+  `FIXES` in the commit that fixes it. Where something carries on through a reload, `data-renew-keeps` says so.
+- **What loads when it's wanted can be gone by then.** Load such a part of an island with `late` (`islands/late.tsx`), never
+  React's `lazy` alone: it says so in its own place, with Reload, and what's around it stays.
+
 ### Fields most people leave alone
 
 They go behind one closed line: `<details class="form-more">`, whose summary says in words what's inside ("Give it a display

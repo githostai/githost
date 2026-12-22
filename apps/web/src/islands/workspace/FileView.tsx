@@ -1,7 +1,6 @@
 // One open file's page (program#489): an editor for text, and a look at what isn't: an image, a log that follows itself.
 // Markdown is read first, as it's meant to be, with Edit beside it.
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -30,9 +29,10 @@ import type { FileState, OpenFile } from "./CodeEditor.tsx";
 import { Drawn } from "./Drawn.tsx";
 import { Ico } from "./Ico.tsx";
 import { reason, takeHref } from "./machine-calls.ts";
+import { late } from "../late.tsx";
 
 // The editor is fetched when a file is first opened, and not with the page.
-const CodeEditor = lazy(() => import("./CodeEditor.tsx"));
+const CodeEditor = late(() => import("./CodeEditor.tsx"));
 
 /** Where in a file to open it. `n` counts up, so the same place can be asked for again. */
 export interface At {

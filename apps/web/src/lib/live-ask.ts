@@ -14,6 +14,8 @@ import {
   WRITTEN,
 } from "./live-page";
 import { localizeAll } from "./local-times";
+import { stampOf } from "./newer";
+import { heardVersion } from "./renew";
 
 /** A button that reads the page again: an app on a phone's home screen has none of its own. */
 const reloads = (): HTMLButtonElement => {
@@ -141,6 +143,7 @@ export function keepAsking(saying: (state: string) => string): void {
       const read = res.ok
         ? new DOMParser().parseFromString(await res.text(), "text/html")
         : null;
+      if (read !== null) heardVersion(stampOf(read)?.version);
       if (past !== null) {
         if (read === null) {
           wait = refusedMs(res.headers.get("retry-after"));

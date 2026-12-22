@@ -600,6 +600,16 @@
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
+/* What a part says when its script didn't come (islands/late.tsx). */
+.late-missing {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-inline);
+}
+.late-missing > p {
+  margin: 0;
+  max-width: var(--measure);
+}
 .ws-viewed-in {
   flex: 1;
   min-height: 0;
