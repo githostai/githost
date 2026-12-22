@@ -25,4 +25,4 @@ Its computer, {computer}, has been offline since <Time at={since} format={format
   ? <>It goes on when {computer} is back.</>
   : movesAt <= now
     ? <>It starts somewhere else any moment now, if it may.</>
-    : <>It starts somewhere else <Time at={movesAt} />, unless {computer} is back first.</>}{movesAt !== null && <> {goesAlong(computer)}</>}
+    : <>It starts somewhere else <Time at={movesAt} />, unless {computer} is back first.</>}{movesAt !== null && <> {goesAlong(computer, "There")}</>}

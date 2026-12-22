@@ -40,6 +40,8 @@ export interface AuditRow {
   /** Who, by the name they had then; null for nobody (a date passing). */
   readonly by: string | null;
   readonly admin: boolean;
+  /** Why a site administrator made it, in their words; null where they gave no reason, or none made it. */
+  readonly reason: string | null;
   /** What a person did it through, where it wasn't a page they signed in to; null for that, and for an agent. */
   readonly through: string | null;
   /** The page where what stands can be changed or ended; null where nothing stands, or no page has it. */
@@ -73,6 +75,7 @@ export type AuditValue = string | { readonly at: number };
 /** Each kind of change in words, and `export`, which githost no longer writes and a log may still hold. */
 const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   repository: "repository",
+  restore: "restore",
   account: "account",
   role: "role",
   "shut-out": "shut out",
@@ -110,7 +113,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   funds: "budget",
   creator: "creator",
   goal: "goal",
-  "sign-in": "sign-in link",
+  "sign-in": "sign-in",
   "sign-in-method": "way to sign in",
   "site-admin": "site administrator",
   app: "connected app",
@@ -235,6 +238,7 @@ const FIELD: Readonly<Record<string, string>> = {
   refs: "Branches",
   paths: "Folders",
   expiresAt: "Expires",
+  wasAt: "As it was at",
   visibility: "Visibility",
   state: "State",
   pattern: "Branches",
@@ -536,6 +540,8 @@ function changesOf(
           k === "agents" ||
           k === "where",
       )
+      // A restore by a bookmark doesn't know its moment.
+      .filter((k) => what !== "restore" || after[k] !== null)
       // The commit says which register.ts it is.
       .filter((k) => what !== "mods" || (k !== "file" && k !== "declared"))
       // Where a budget's money came from, when that's another budget: its ledger's own words for the row aren't
@@ -590,7 +596,10 @@ function sentenceOf(
 ): string {
   const me = (name: string | null): boolean =>
     name !== null && whoDid(name, viewer) === "you";
-  const by = r.by === null ? "githost" : whoDid(r.by, viewer);
+  /** An administrator's link was used: whoever had it, whose name nobody knows until they're in. */
+  const linkUsed = r.why === "sign-in-link";
+  const by =
+    r.by === null ? (linkUsed ? "Somebody" : "githost") : whoDid(r.by, viewer);
   const whom = r.who ?? r.on;
   /** Whose access, after a verb: "yourself" where the reader did it to themselves. */
   const who = me(whom) ? (me(r.by) ? "yourself" : "you") : whom;
@@ -756,10 +765,16 @@ function sentenceOf(
         return `${by} signed in on the web with a link a token made`;
       if (typeof before?.["session"] === "string")
         return `${by} signed out one of ${whose} browsers`;
+      if (typeof after?.["session"] === "string")
+        return `${by} signed in on the web`;
       if (made) return `${by} made a link to sign in to ${whose} account`;
+      // Said with how: "with an administrator's sign-in link" (WHY).
+      if (linkUsed) return `${by} signed in to ${whose} account`;
       return r.by !== null && r.by === r.who
         ? `${by} used a link to sign in to ${whose} account`
         : `${by} ended a link to sign in to ${whose} account`;
+    case "restore":
+      return `${by} asked to put ${me(r.on) ? "your account" : r.on} back as it was`;
     case "site-admin":
       return made
         ? `${by} made ${who} a site administrator`
@@ -969,6 +984,7 @@ export function rowOf(
     at: e.at,
     by: e.by === null ? null : named(e.by.id),
     admin: e.admin,
+    reason: l.reason,
     what: e.what,
     whatWords: whatWords(e.what),
     why,
