@@ -282,7 +282,7 @@ void test("an agent whose codespace was deleted didn't fail, and waits for a pre
     assert.deepEqual(head.state.went, deleted);
     assert.equal(waitsFor(head), "scout reads this once it's started again.");
     assert.equal(
-      notHeard(head.state),
+      notHeard(head.state, 2_000),
       "Not read yet. It reads this once it's started again.",
     );
   }
