@@ -1134,6 +1134,12 @@ async function runnerRoutes(
     return json(JSON.stringify({ machines: [laptop, desktop, studio] }));
   if (
     at.name === "a101" &&
+    method === "DELETE" &&
+    path === "/machines/laptop-0001"
+  )
+    return new Response(null, { status: 204 });
+  if (
+    at.name === "a101" &&
     method === "PUT" &&
     path === "/machines/laptop-0001"
   )

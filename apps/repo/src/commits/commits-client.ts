@@ -1,6 +1,7 @@
 // The commits aspect's typed client (backend-client): POST /commits, one call to `r<repoId>`, on
 // issues-client.ts's callRepo. Contents travel as base64, so any bytes do.
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
+import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Commits from "./commits.ts";
 
@@ -26,6 +27,8 @@ interface CommitFiles {
   readonly session?: string | undefined;
   /** The caller shows the answer's `starts` (Commits.Request). */
   readonly starts?: true | undefined;
+  /** The review comments whose suggestions this commit is, on a pull request of any repository. */
+  readonly applies?: Pulls.AppliesIn | undefined;
 }
 
 const toBase64 = (b: Uint8Array): string => {
@@ -50,6 +53,7 @@ async function commitFiles(
     ...(req.message !== undefined ? { message: req.message } : {}),
     ...(req.session !== undefined ? { session: req.session } : {}),
     ...(req.starts === true ? { starts: true } : {}),
+    ...(req.applies !== undefined ? { applies: req.applies } : {}),
     edits: req.edits.map((e) => ({
       path: e.path,
       ...(e.staged !== undefined

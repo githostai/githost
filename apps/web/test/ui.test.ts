@@ -5451,6 +5451,20 @@ void describe("server rendering", () => {
     const cookie = `githost_session=${SESSION}`;
     const page = await (await fetch(files, { headers: { cookie } })).text();
     assert.match(page, /name="action" value="apply"/);
+    // One that went in says as which commit, in place of a button.
+    const went = await (
+      await fetch(`${base}/acceptance/atlas/pull/77/files`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(
+      went,
+      /Applied as <a [^>]*href="\/acceptance\/atlas\/commit\/(?:6b){20}\?pull=77"/,
+    );
+    assert.doesNotMatch(
+      went,
+      /name="action" value="apply"|can(?:&#39;|')t be applied/,
+    );
     const applied = await fetch(files, {
       method: "POST",
       body: new URLSearchParams({ action: "apply", comment: "71" }),
@@ -9905,6 +9919,42 @@ void describe("server rendering", () => {
       },
     );
     assert.equal(nobody.status, 404);
+  });
+
+  void test("a computer you no longer use is taken off your list, once you've read what stays (githost#830)", async () => {
+    const page = `${base}/settings/runners/computers/laptop-0001`;
+    const cookie = `githost_session=${SESSION}`;
+    const read = async (url: string): Promise<string> =>
+      (await fetch(url, { headers: { cookie } })).text();
+    const html = await read(page);
+    assert.match(html, /confirm=remove#danger"[^>]*>\s*Remove computer…/);
+    assert.doesNotMatch(html, /value="remove"/);
+    const asked = await read(`${page}?confirm=remove`);
+    assert.match(asked, /Remove Ada(?:&#39;|.)s laptop\?/);
+    assert.match(asked, /githost asks you again/);
+    assert.match(asked, /One agent's own answer stays:/);
+    assert.match(asked, /Agents there keep their access\./);
+    assert.match(asked, /Stays on githost:<\/strong> what was sent already/);
+    const remove = (of: string): Promise<Response> =>
+      fetch(`${base}/settings/runners/computers/${of}`, {
+        method: "POST",
+        body: new URLSearchParams({ action: "remove" }),
+        headers: { cookie, origin: base },
+        redirect: "manual",
+      });
+    const gone = await remove("laptop-0001");
+    assert.equal(gone.status, 303);
+    assert.match(
+      decodeURIComponent(gone.headers.get("location") ?? ""),
+      /^\/settings\/runners\?done=Ada.s\+laptop\+is\+off\+your\+list\./,
+    );
+    // Pressed twice, or never theirs: the same words, which say nothing of anyone else's.
+    const again = await remove("someone-elses");
+    assert.equal(again.status, 303);
+    assert.match(
+      decodeURIComponent(again.headers.get("location") ?? ""),
+      /\?done=That\+computer\+isn't\+on\+your\+list\.$/,
+    );
   });
 
   void test("a yes from before the question named pictures sends none, and nor what subagents do, and its page offers to (githost#764, #612)", async () => {
