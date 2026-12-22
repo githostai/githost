@@ -10,6 +10,7 @@
  * @example <Document html={preview.html} facts={frontMatter(blob.content)} />
  */
 import { type Fact, factLabel, splitTitle } from "../lib/doc";
+import { headingLinks } from "../lib/heading-links";
 interface Props {
   html: string;
   facts: Fact[] | null;
@@ -23,7 +24,7 @@ const url = (v: string) => /^https?:\/\/\S+$/.test(v);
 <div class="doc">
   <article class="doc-body">
     <div class="markdown doc-text">
-      {title && <Fragment set:html={title} />}
+      {title && <Fragment set:html={headingLinks(title)} />}
       {facts && facts.length > 0 && (
         <dl class="facts doc-facts" aria-label="Facts">
           {facts.map((f) => <>
@@ -34,7 +35,7 @@ const url = (v: string) => /^https?:\/\/\S+$/.test(v);
           </>)}
         </dl>
       )}
-      <Fragment set:html={rest} />
+      <Fragment set:html={headingLinks(rest)} />
     </div>
     {truncated && <p class="doc-cut small muted">This file is longer than the part shown. <a href={truncated}>Read its code</a>.</p>}
   </article>
@@ -49,7 +50,7 @@ const url = (v: string) => /^https?:\/\/\S+$/.test(v);
 
   /* The type scale for a document: the brand's sizes, h1 at a title's size. Headings carry no rules:
      space sets them apart. */
-  .doc-text :global(:is(h1, h2, h3, h4)) { border: 0; padding: 0; font-family: var(--font-display); letter-spacing: var(--tracking-tight); }
+  .doc-text :global(:is(h1, h2, h3, h4)) { border: 0; padding-block: 0; font-family: var(--font-display); letter-spacing: var(--tracking-tight); }
   .doc-text :global(h1) { font-size: var(--text-title); margin: 0 0 var(--gap-rows); }
   .doc-text :global(h2) { font-size: var(--text-xl); margin: var(--gap-section) 0 var(--gap-rows); }
   .doc-text :global(h3) { font-size: var(--text-lg); margin: var(--gap-section) 0 var(--space-inline); }
