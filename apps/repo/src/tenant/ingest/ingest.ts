@@ -618,6 +618,7 @@ export type {
   StreamRef,
   StreamEvent,
   AccountEvent,
+  AccountGoalEvent,
   AccountRunEvent,
   AccountSpendEvent,
   AgentStopped,

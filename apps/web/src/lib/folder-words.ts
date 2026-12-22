@@ -40,12 +40,29 @@ export const notLooked = (f: AgentFolder): boolean =>
   f.loose === null && f.unpushed === null;
 
 /** Whether deleting a retired agent's folder could lose work: some was found only there, or nobody could look for it all. */
-export function mayLoseWork(f: AgentFolder): boolean {
-  if (!f.retired || f.session) return false;
+export const mayLoseWork = (f: AgentFolder): boolean =>
+  f.retired && !f.session && foundThere(f);
+
+/** Whether some work was found only there, or nobody could look for it all. */
+function foundThere(f: AgentFolder): boolean {
   const { loose, unpushed: u } = onlyThere(f);
   if (loose === null || loose.files > 0 || !loose.whole || u === null)
     return true;
   return !nothingUnpushed(u);
+}
+
+/**
+ * Whose folders on a computer may have work that's saved nowhere else, for the question before the computer is removed:
+ * none where nothing was found. Undefined where that isn't known: nobody was told, or a session there hasn't ended.
+ */
+export function workLeftBy(
+  looked:
+    | { readonly folders: readonly AgentFolder[]; readonly more: number }
+    | undefined,
+): readonly string[] | undefined {
+  if (looked === undefined || looked.more > 0) return undefined;
+  if (looked.folders.some((f) => f.session)) return undefined;
+  return looked.folders.filter(foundThere).map((f) => f.agent);
 }
 
 /** Work that was saved on githost as the agent ended: still in its folder, but no longer only there. */

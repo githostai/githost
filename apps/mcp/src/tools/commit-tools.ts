@@ -16,6 +16,7 @@ import {
   resolve,
 } from "./collab-kit.ts";
 import {
+  RUN,
   badArguments,
   object,
   str,
@@ -326,12 +327,7 @@ const commitFiles: Tool = {
       },
       message: { type: "string" },
       edits: { type: "array", items: EDIT, minItems: 1, maxItems: MAX_EDITS },
-      session: {
-        type: "string",
-        pattern: "^[0-9a-f]{20}$",
-        description:
-          "githost's plugin fills this in: your run in the window this commit comes from, on your person's computer. Leave it out.",
-      },
+      session: RUN,
     },
     ["repo", "message", "edits"],
   ),

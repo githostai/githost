@@ -10,14 +10,14 @@ import PageHeader from "../../../components/PageHeader.astro";
 import GoalForms from "../../../components/agents/GoalForms.astro";
 import Said from "../../../components/program/Said.astro";
 import Layout from "../../../layouts/Layout.astro";
-import { giveUp, goOn, renamed, startedPage, tellLead } from "../../../lib/account/program-started";
+import { giveUp, goOn, keepAnswer, renamed, startedPage, tellLead } from "../../../lib/account/program-started";
 import { goalAnswer } from "../../../lib/account/goal-row";
 import { amountWords } from "../../../lib/amounts";
 import { agentPath, issuePath, pullPath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
 import { usd } from "../../../lib/money";
-import { flash, load } from "../../../lib/page";
+import { load } from "../../../lib/page";
 import { restsWithPerson, type Stands } from "../../../lib/program-stands";
-import { anotherName, startedPath, startProgramPath, titleFrom } from "../../../lib/start-program";
+import { anotherName, startedPath, startProgramPath, titleFrom, whoReads } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
 
 const { services, me } = Astro.locals;
@@ -40,7 +40,14 @@ const typed = form === null ? null : String(form.get("name") ?? "").trim();
 let kept: string | null = null;
 // Done or Not yet, on what the lead says it finished: the agent's page's own answer.
 const answer = now === null ? null : await goalAnswer(services, form, Astro.url, (params) => `${here}?${new URLSearchParams(params)}`, () => "");
-if (answer !== null && "redirect" in answer) return Astro.redirect(answer.redirect, 303);
+if (answer !== null && "redirect" in answer) {
+  // Its words stay on the issue too, so whoever comes back finds what was asked for between one version and the next.
+  const verdict = form?.get("verdict");
+  const stays =
+    now === null || now.goal?.state !== "says_done" || (verdict !== "done" && verdict !== "not_yet")
+    || await keepAnswer(services, now, proposal.made.repoId!, verdict, String(form?.get("reason") ?? ""));
+  return Astro.redirect(stays ? answer.redirect : `${here}?unkept=1`, 303);
+}
 const refused = answer !== null && answer.called !== "sent";
 if (refused) Astro.response.status = 422;
 if (form !== null && form.get("action") === "give-up") {
@@ -59,7 +66,7 @@ if (form !== null && form.get("action") === "give-up") {
   if (text === "") return Astro.redirect(here, 303);
   try {
     await tellLead(services, now, proposal.made.repoId!, text);
-    return Astro.redirect(`${here}?${new URLSearchParams({ done: "Sent to your lead." })}`, 303);
+    return Astro.redirect(here, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     unsent = { text, why: `${e.message.replace(/\.$/, "")}.` };
@@ -67,7 +74,6 @@ if (form !== null && form.get("action") === "give-up") {
   }
 }
 
-const said = flash(Astro.url);
 const title = titleFrom(plan.words);
 const whole = plan.words.trim();
 const lead = plan.lead;
@@ -112,6 +118,8 @@ const asking =
   : newest === -1 ? "Anything to add?"
   : remarks.some((r) => r.by === "you") ? "Anything else?"
   : "Did your lead get anything wrong?";
+// Said before the press: a reason can be blunt, and the issue may be one anyone can read.
+const reads = now === null ? "" : whoReads(full, now.isPublic);
 const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
 // A name that's taken is changed here, beside the button that goes on, and comes filled with another: the same one
 // would only stop it again.
@@ -139,7 +147,7 @@ const progress =
     <PageHeader title={title}>
       <Fragment slot="description">{there ? <a href={repoPath(full)}>{full}</a> : full}</Fragment>
     </PageHeader>
-    {said !== null && <Flash variant={said.kind === "ok" ? "success" : "danger"} focus>{said.text}</Flash>}
+    {Astro.url.searchParams.has("unkept") && <Flash variant="attention" focus>Your answer counted, but what you wrote couldn't be added to your issue.</Flash>}
 
     <div class="fm-cols">
     <div class="fm-main">
@@ -225,7 +233,7 @@ const progress =
                 <p class="fm-made">{made === undefined ? "Your lead points to" : "Your lead also points to"} {pointed.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{shownRef(e.ref)}</a></>)}</p>
               )}
               {stands === "says-done" && goal !== null && goal.mayCall && (
-                <GoalForms of="program" goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
+                <GoalForms of="program" reads={reads} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
               )}
             </div></section>
           )}
@@ -249,7 +257,8 @@ const progress =
         {unsent !== null && <p class="fm-why" id="fm-why" role="status">Your lead didn't get this: {unsent.why}</p>}
         <div class="field">
           <label for="fm-body"><span data-live-part="asking">{asking}</span></label>
-          <textarea id="fm-body" name="body" rows="2" maxlength="10000" required data-keep={`tell:${id}`} aria-describedby={unsent === null ? undefined : "fm-why"}>{unsent?.text ?? ""}</textarea>
+          <textarea id="fm-body" name="body" rows="2" maxlength="10000" required data-keep={`tell:${id}`} aria-describedby={unsent === null ? "fm-reads" : "fm-why fm-reads"}>{unsent?.text ?? ""}</textarea>
+          <p class="fm-by" id="fm-reads">{reads}</p>
         </div>
         <div><Button type="submit" variant="primary">Tell your lead</Button></div>
       </div></form>}</div>

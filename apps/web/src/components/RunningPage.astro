@@ -87,7 +87,7 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
   /* Over the page, where it's moved to stay in sight (lib/running-page.ts keepInSight). */
   .rp-bar { position: relative; z-index: 1; background: var(--bg-canvas); display: flex; flex: none; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--pad-inline); border-block-end: 1px solid var(--border-default); }
   .rp-who { flex: 1; min-inline-size: 0; margin: 0; font-size: var(--text-sm); }
-  /* Somebody else's is said whole, however long a name is. */
+  /* Somebody else's is said whole, however long a name is, but for a phone's two rows (below). */
   .rp-who > * { display: block; overflow-wrap: anywhere; }
   .rp-where { font-size: var(--text-meta); color: var(--fg-muted); }
   /* The reader's own gives the page the room: two rows, its names cut. They're whole in the menu. */
@@ -121,7 +121,9 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
     .rp-see { display: flex; }
     /* Two rows from the start for somebody else's, so "Saved…" has one to take when it comes: the names give way, and are whole in the menu. */
     .rp-who:not(.rp-own) .rp-where { min-block-size: 2lh; }
-    .rp-where:has(.rp-saved:not([hidden])) .rp-in { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Never more than those two, or the page would move up under the reader's finger as the names give way. */
+    .rp-who:not(.rp-own) .rp-in { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+    .rp-who:not(.rp-own) .rp-where:has(.rp-saved:not([hidden])) .rp-in { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .rp-own .rp-where:has(.rp-saved:not([hidden])) .rp-in, .rp-dot { display: none; }
     .rp-saved { display: block; }
   }

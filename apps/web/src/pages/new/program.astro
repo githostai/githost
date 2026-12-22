@@ -38,6 +38,7 @@ const computers = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings
 const nowhere = p.choices.length === 0;
 const canStart = !nowhere;
 // githost is where it would run, and there's no Claude key for it: adding one is the page's next step, not Start.
+const elsewhere = state?.state === "none" ? state.elsewhere : undefined;
 const needsKey = d.where === ON_GITHOST && (state?.state === "none" || state?.state === "not-chosen");
 // Said only while githost is where it would run, or may be.
 const keyAside = d.where !== "" && !usesGithost(d.where);
@@ -176,12 +177,12 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         {(state?.state === "none" || state?.state === "not-chosen") && (
           <div class="sp-set" data-sp-key data-first={KEY_FIRST} hidden={keyAside}>
             {state.state !== "not-chosen" ? (
-              <p class="sp-plain"><strong>To run on githost, your lead needs a Claude API key.</strong> The key is kept as {whose} secret, and no agent is ever shown it. Anthropic bills {owner.org ? owner.login : "you"} for what your agents use.</p>
+              <p class="sp-plain"><strong>To run on githost, your lead needs a Claude API key.</strong> The key is kept as {whose} secret, and no agent is ever shown it.{elsewhere !== undefined && <> <code>{elsewhere}</code> is limited to hosts or calls that leave out messages to Claude.</>} Anthropic bills {owner.org ? owner.login : "you"} for what your agents use.</p>
             ) : (
               <p class="sp-plain"><strong><code>{state.secret}</code> isn't for new agents.</strong> Choose “All agents” on that secret, and this one can use it.</p>
             )}
             <div class="sp-acts">
-              <a class:list={["btn", needsKey && "btn-primary"]} data-sp-key-go href={state.state !== "not-chosen" ? claudeKeyPath(owner) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
+              <a class:list={["btn", needsKey && "btn-primary"]} data-sp-key-go href={state.state !== "not-chosen" ? claudeKeyPath(owner, elsewhere) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
               <a href={computers} target="_blank" rel="noopener">Or run it on your own computer, with your Claude plan</a>
             </div>
             <p class="hint">The page for that opens beside this one, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>

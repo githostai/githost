@@ -2193,7 +2193,8 @@ async function main(): Promise<void> {
       );
       const r = leave();
       must(
-        r.status === 2 && r.stderr.includes("githost-runner is running with"),
+        r.status === 2 &&
+          r.stderr.includes("githost-runner is still running with"),
         `leave beside a running githostd: ${String(r.status)} ${r.stderr}`,
       );
       must(
