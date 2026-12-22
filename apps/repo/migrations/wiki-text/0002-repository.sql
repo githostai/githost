@@ -9,5 +9,7 @@ CREATE VIRTUAL TABLE wiki_words USING fts5(title, text, repo, tokenize = 'unicod
 INSERT INTO wiki_words (wiki_words, rank) VALUES ('pgsz', 64000);
 INSERT INTO wiki_words (rowid, title, text, repo)
   SELECT w.id, f.title, f.text, 'r' || w.repo_id
-  FROM wiki_text w CROSS JOIN wiki_text_fts f ON f.rowid = w.id;
+  FROM wiki_text w CROSS JOIN wiki_text_fts f ON f.rowid = w.id
+  -- FTS5 takes rows much faster in this order than in the pages' own.
+  ORDER BY w.id;
 DROP TABLE wiki_text_fts;
