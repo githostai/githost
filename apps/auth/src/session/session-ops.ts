@@ -1681,6 +1681,13 @@ async function enqueueWake(
     if (s === undefined || (s.state === "asleep" && s.lastMoveSeq !== heard))
       return;
     SessionSql.markWoken(context.sql, session, by.id, now);
+    // Taken over while its runner's queue was asked: handOver saw no wake to stop.
+    if (
+      s.state === "asleep" &&
+      s.place !== "githost" &&
+      beganUnderAnother(context, s)
+    )
+      stopEnded(context, { id: loginPersonOf(context), login: undefined }, now);
   });
 }
 
@@ -2469,7 +2476,7 @@ async function startAs(
         ? toldLast.message
         : tellsNotYet || !Goal.isHeld(agentGoal.state)
           ? null
-          : Goal.briefOf(agentGoal.body, context.entity.login);
+          : Goal.briefOf(agentGoal.body);
   // Set before this start, its goal says only a sentence by itself: its brief goes too, to a conversation that
   // hasn't been told it, unless it's from before somebody else took the agent over (githost#831).
   const brief =
@@ -2479,7 +2486,7 @@ async function startAs(
     toldBefore !== null ||
     (resumes !== undefined && heardSince(resumes, itsGoal.setAt))
       ? null
-      : Goal.briefOf(itsGoal.body, context.entity.login);
+      : Goal.briefOf(itsGoal.body);
   const tellsBrief = brief !== null && brief !== body.message;
   // As the words of whoever starts it, where they wrote it; else as its goal's, once this start is recorded.
   const message =
@@ -2618,7 +2625,7 @@ async function startAs(
         message: Goal.notYetWords(
           notYet.reason,
           resumes === undefined && !beforeItsPerson(context, agentGoal.setAt)
-            ? Goal.briefOf(agentGoal.body, context.entity.login)
+            ? Goal.briefOf(agentGoal.body)
             : null,
         ),
         by: notYet.by,
@@ -4910,29 +4917,132 @@ function stopEnded(
   return true;
 }
 
+/** A runner, and whether the person taking the agent over may start agents there: asked before the change (takesPerson). */
+interface TakesPerson {
+  readonly runner: string;
+  /** Not to be told apart from no, where its owner didn't answer. */
+  readonly takes: boolean;
+  readonly name: string | undefined;
+}
+
 /**
- * The agent may answer to another person now, by its chain as it's just been written: Remote Control somebody else
- * turned on goes off, since its sessions run on their Claude sign-in, and one running on it in githost's own machine
- * is stopping (stopEnded), so nobody new tells it anything more. One asleep holds no sign-in, and wakes without it. The
- * machine itself opens for nobody but them until its next start (the engine's SECRETS_OF). Whose sign-in it was;
- * undefined when nothing changed. Call it in the transaction of the change.
+ * Before the agent answers to the person at the top of `chain`: whether the computer it's at work on takes them, as
+ * its owner says (1 call, Runner.mayStartOn). Undefined, and nothing asked, where that person is at the top already, or
+ * the agent isn't at work on a runner of somebody's. No answer is a no: the agent stops, which a message undoes.
  */
-function endOthersLogin(
-  context: Account.Context,
-  /** Who adopted it, by login; undefined for one below the agent that was adopted. */
-  by: string | undefined,
-  now: number,
-): number | undefined {
+async function takesPerson(
+  access: RunnerAccess,
+  chain: readonly number[],
+): Promise<TakesPerson | undefined> {
+  const { context, rid } = access;
   const { sql, entity } = context;
-  const loginOf = SessionSql.selectRemoteControlBy(sql, entity.accountId);
-  const person = loginPersonOf(context);
-  if (loginOf === undefined || loginOf === person) return undefined;
-  SessionSql.setRemoteControl(sql, entity.accountId, undefined);
+  const person = chain.at(-1);
+  if (
+    entity.type !== "Bot" ||
+    person === undefined ||
+    person === chainOf(context).at(-1)
+  )
+    return undefined;
   const open = SessionSql.selectOpen(sql, entity.accountId);
-  if (open?.place === "githost" && open.state !== "asleep")
+  if (open === undefined || !onSomebodys(open)) return undefined;
+  const { runner } = open;
+  try {
+    const { takes, name } = await RunnerClient.takes(
+      {
+        AccountDomain: context.env.AccountDomain,
+        token: await signService({
+          keys: context.env.SERVICE_KEYS,
+          purpose: "session",
+          aud: ["auth"],
+          acting: { for: entity.accountId },
+          rid,
+        }),
+      },
+      { accountId: entity.ownerId },
+      runner,
+      person,
+    );
+    return { runner, takes, name };
+  } catch (error) {
+    console.error("session: whether a computer takes a person", runner, error);
+    return { runner, takes: false, name: undefined };
+  }
+}
+
+/**
+ * At work on a computer somebody added, or in their codespace, or about to be: a wake asked of it since it slept may
+ * wait there still, past the check that would begin it afresh. Not githost's own machine, nor a window with no runner.
+ */
+const onSomebodys = (open: Session.Val): boolean =>
+  open.place !== "githost" &&
+  !Machine.onMachine(open.runner) &&
+  (open.state !== "asleep" || awakeSince(open) !== Infinity);
+
+/** What came of an agent's session as another person took it over (handOver). */
+interface HandedOver {
+  /** Whose Claude sign-in it ran on under Remote Control, off now. */
+  readonly loginOf: number | undefined;
+  /** It was stopped on a computer: the computer's name, where its owner said it, and whether that was for not taking the new person. */
+  readonly stoppedOn:
+    | { readonly name: string | undefined; readonly notTheirs: boolean }
+    | undefined;
+}
+
+/**
+ * The agent may answer to another person now, by its chain as it's just been written; `was` headed it before.
+ *
+ * Remote Control somebody else turned on goes off, since its sessions run on their Claude sign-in, and one running on
+ * it is stopping (stopEnded), so nobody new tells it anything more. One asleep holds no sign-in, and wakes without it.
+ * The machine itself opens for nobody but them until its next start (the engine's SECRETS_OF).
+ *
+ * At work on a computer, it runs commands there as whoever's computer it is, so it's stopped too unless `there` says
+ * the new person may start agents on that same computer. Asleep there, its next wake begins it afresh as the new
+ * person (renewTakenOver), which the same rule refuses.
+ *
+ * Call it in the transaction of the change.
+ */
+function handOver(
+  context: Account.Context,
+  to: {
+    /** Who heads the chain it had. */
+    readonly was: number | undefined;
+    /** Who adopted it, by login; undefined for one below the agent that was adopted. */
+    readonly by: string | undefined;
+    readonly there: TakesPerson | undefined;
+  },
+  now: number,
+): HandedOver {
+  const { sql, entity } = context;
+  const person = loginPersonOf(context);
+  const remote = SessionSql.selectRemoteControlBy(sql, entity.accountId);
+  const loginOf = remote === person ? undefined : remote;
+  if (loginOf !== undefined)
+    SessionSql.setRemoteControl(sql, entity.accountId, undefined);
+  const open = SessionSql.selectOpen(sql, entity.accountId);
+  // What was asked is of the runner it was on then.
+  const there = to.there?.runner === open?.runner ? to.there : undefined;
+  const refused =
+    open !== undefined &&
+    person !== to.was &&
+    onSomebodys(open) &&
+    !(loginOf === undefined && there?.takes === true);
+  if (
+    refused ||
+    (loginOf !== undefined &&
+      open?.place === "githost" &&
+      open.state !== "asleep")
+  )
     // By the new person, so a message starts it again as after any stop (goesOnAfter).
-    stopEnded(context, { id: person, login: by }, now);
-  return loginOf;
+    stopEnded(context, { id: person, login: to.by }, now);
+  return {
+    loginOf,
+    stoppedOn: refused
+      ? {
+          name: there?.name,
+          notTheirs: there?.name !== undefined && !there.takes,
+        }
+      : undefined,
+  };
 }
 
 /**
@@ -6769,11 +6879,22 @@ function currentOf(
   );
 }
 
-/** The agent's current session for whoami (currentOf), or null. */
+/**
+ * The agent's current session for whoami (currentOf), or null, with its brief whole: what a session is told of a
+ * longer one ends by sending the agent here (Goal.briefOf). Only for such a one is its goal read, a row.
+ */
 function currentSession(context: Account.Context): Session.View | null {
-  if (context.entity.type !== "Bot") return null;
-  const newest = currentOf(context.sql, context.entity.accountId);
-  return newest === undefined ? null : Session.viewOf(newest);
+  const { entity, sql } = context;
+  if (entity.type !== "Bot") return null;
+  const newest = currentOf(sql, entity.accountId);
+  if (newest === undefined) return null;
+  const view = Session.viewOf(newest);
+  if (view.message === null || view.message.length < Session.MAX_MESSAGE)
+    return view;
+  const goal = GoalSql.select(sql, entity.accountId);
+  return goal === undefined
+    ? view
+    : { ...view, message: Goal.whole(view.message, goal.body) };
 }
 
 /** GET /session/list?before=&limit=: a page of its sessions, the one not ended first, then newest first. */
@@ -8474,7 +8595,8 @@ async function sessionMoved(
     if (body.seq <= session.lastMoveSeq) return undefined;
     // A renewal that didn't start: its runner never said it ended the old session, so that one goes
     // back from the stopping its renew put it in (`Inbound.NOT_RENEWED`). Not if the agent was
-    // stopped, revoked or retired since, or another session of its is live: that stopping stands.
+    // stopped, revoked or retired since, or another session of its is live: that stopping stands. So it does where
+    // somebody took the agent over meanwhile, which stopped the renewal (handOver) and never met this one: told now.
     if (
       notRenewed &&
       session.state === "stopping" &&
@@ -8482,6 +8604,17 @@ async function sessionMoved(
     ) {
       const agent = refreshAgent(context);
       if (
+        StopOps.factOf(context) === null &&
+        agent.revokedAt === null &&
+        agent.retiredAt === null &&
+        beganUnderAnother(context, session)
+      )
+        QueueSql.enqueue(
+          context.sql,
+          { type: "session/stop", session: ref.id, by: undefined },
+          { priority: Queue.PRIORITY_FOREGROUND },
+        );
+      else if (
         StopOps.factOf(context) === null &&
         agent.revokedAt === null &&
         agent.retiredAt === null
@@ -10646,7 +10779,11 @@ function putListed(
   });
 }
 
-export type { SessionRenewed as Renewed, SessionRoleAsk as RoleAsk };
+export type {
+  HandedOver,
+  SessionRenewed as Renewed,
+  SessionRoleAsk as RoleAsk,
+};
 // ---- A session on a person's own machine (githost's plugin, no runner)
 
 /**
@@ -11034,7 +11171,8 @@ export {
   wakeIfAsleep,
   startSession,
   liftStop,
-  endOthersLogin,
+  handOver,
+  takesPerson,
   endSession,
   stopAgent,
   reclaimFolders,

@@ -491,7 +491,7 @@ async function set(
   const by = await SessionOps.requireMayRun(access);
   const { context } = access;
   const { sql } = context;
-  const { accountId, login } = SessionOps.refreshAgent(context);
+  const { accountId } = SessionOps.refreshAgent(context);
   const words = body.goal;
   const followed = AuditActs.byCaller(access, now, () => {
     const before = GoalSql.select(sql, accountId);
@@ -507,7 +507,7 @@ async function set(
     const goal = words === null ? null : Goal.toSession(words);
     return SessionOps.followGoal(context, {
       goal,
-      message: words === null ? null : Goal.briefOf(words.body, login),
+      message: words === null ? null : Goal.briefOf(words.body),
       by: by.id,
       now,
       // Its brief alone changed: said, or the line would read as no news.
