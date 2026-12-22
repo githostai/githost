@@ -711,7 +711,44 @@ export type {
   RepoKeyset,
   RepoPageQuery,
 };
+/**
+ * The repositories a reader's list may take entries from, the most recently pushed first: at most `limit` of
+ * those that `rank` reaches (and among `granted`, when a token limits them). `archived`: those alone, or
+ * those that aren't; null, both.
+ */
+function selectReadable(
+  sql: SqlStorage,
+  q: {
+    readonly rank: ReachSql.RankSql;
+    readonly granted: readonly number[] | null;
+    readonly archived: boolean | null;
+    readonly publicOnly: boolean;
+    readonly limit: number;
+  },
+): { readonly repoId: number; readonly isPublic: boolean }[] {
+  const where = ["(" + q.rank.sql + ") > 0"];
+  const args: (number | string)[] = [...q.rank.args];
+  if (q.granted !== null) {
+    where.push("r.repo_id IN (SELECT value FROM json_each(?))");
+    args.push(JSON.stringify(q.granted));
+  }
+  if (q.archived !== null)
+    where.push("r.archived = " + (q.archived ? "1" : "0"));
+  if (q.publicOnly) where.push("r.visibility = 'public'");
+  return sql
+    .exec<{ readonly repoId: number; readonly isPublic: 0 | 1 }>(
+      "SELECT r.repo_id AS repoId, r.visibility = 'public' AS isPublic FROM repos r WHERE " +
+        where.join(" AND ") +
+        " ORDER BY r.pushed_at DESC, r.repo_id DESC LIMIT ?",
+      ...args,
+      q.limit,
+    )
+    .toArray()
+    .map((r) => ({ repoId: r.repoId, isPublic: r.isPublic === 1 }));
+}
+
 export {
+  selectReadable,
   AGENTS_MADE_BY,
   AGENTS_OF,
   COUNT_MADE_BY,
