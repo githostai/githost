@@ -138,6 +138,13 @@ async function applySuggestions(
         "validation",
         `comment ${String(id)} is on a whole file: there are no lines to apply its suggestion to`,
       );
+    // It's in already: outdated by its own commit, or about to be, once the push's paths are read.
+    if (c.applied !== undefined && (c.line === null || c.applied === head))
+      fail(
+        409,
+        "conflict",
+        `comment ${String(id)}'s suggestion was applied already, as ${c.applied}`,
+      );
     // The lines changed since: a conflict with what's there now, 409 as for a moved head
     // (docs/api/pulls.md), not a request that could never have worked.
     if (c.line === null)

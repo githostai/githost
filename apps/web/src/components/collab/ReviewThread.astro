@@ -77,6 +77,8 @@ interface Props {
   /** The pull request, for the reach line under the reply box; absent, no line. */
   here?: ReachHere | undefined;
 }
+// A suggestion that went in: its commit outdated the comment, or is the head itself and will in a moment.
+const wentIn = (c: { applied_as?: string | undefined }) => c.applied_as !== undefined && (Astro.props.thread.outdated || c.applied_as === Astro.props.head);
 const { thread: t, canReply, canApply, canResolve, context = false, original, head, author, tokensAt, owners, rootNamed = false, pending = null, change, moreHref, moreLabel, here } = Astro.props;
 // "builder-7", "builder-7 and scout", "builder-7, scout and planner": the agents a comment asked to look now.
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
@@ -190,7 +192,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
             <span class="hint">Only you see this until you finish your review.</span>
           </div>
         ) : <>
-        {hasSuggestion(c.body) && (canApply.ok && !t.outdated && !t.file ? (
+        {hasSuggestion(c.body) && (canApply.ok && !t.outdated && !t.file && !wentIn(c) ? (
           <form method="post" class="apply">
             <input type="hidden" name="action" value="apply" />
             <input type="hidden" name="comment" value={String(c.id)} />
@@ -198,7 +200,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
             <button type="submit" class="btn btn-sm">Apply suggestion</button>
             <span class="hint">Commits the change to the pull request's branch, as you.</span>
           </form>
-        ) : t.outdated && c.applied_as !== undefined ? (
+        ) : wentIn(c) && c.applied_as !== undefined ? (
           <p class="hint">Applied as <Oid oid={c.applied_as} href={here === undefined ? undefined : `${commitPath(here.repo, c.applied_as)}?pull=${here.number}`} />.</p>
         ) : Astro.locals.me !== null && <p class="hint">{t.file ? "This comment is on the whole file, so there are no lines for its suggestion to replace." : t.outdated ? "The suggestion is on an earlier commit; it can't be applied." : canApply.why}</p>)}
         {!(mayChange(c) && change !== undefined && change.editing === String(c.id)) && <Reactions reactions={c.reactions} target={`review-comment:${c.id}`} can={canReply.ok} anchor={`discussion_r${c.id}`} />}

@@ -3852,6 +3852,13 @@ describe("the issue tools", () => {
     const crowd = Array.from({ length: 22 }, (_, i) => "@p" + String(i + 1));
     const r = await comment(crowd.join(" "));
     expect(at(r.body, "result", "isError")).toBeUndefined();
+    // Its address, so whoever wrote it can link to it.
+    const answer = at(r.body, "result", "structuredContent");
+    expect(at(answer, "url")).toMatch(
+      new RegExp(
+        `^https?://[^/]+/mona/kiosk/issues/7#issuecomment-${String(at(answer, "id"))}$`,
+      ),
+    );
     expect(JSON.stringify(at(r.body, "result", "content"))).toContain(
       "Not told: @p21, @p22.",
     );
@@ -5035,6 +5042,9 @@ describe("comments on a pull request's lines", () => {
       line: 4,
       resolved: true,
     });
+    expect(at(settled.body, "result", "structuredContent", "url")).toMatch(
+      /^https?:\/\/[^/]+\/mona\/kiosk\/pull\/7#discussion_r12$/,
+    );
     expect(
       w
         .repoCalls()
