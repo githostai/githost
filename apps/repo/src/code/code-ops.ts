@@ -1043,7 +1043,6 @@ async function history(call: CodeCall, p: Params): Answer<"history"> {
   };
 }
 
-/** A commit against its first parent; `hl` adds highlighting tokens to its files. */
 /**
  * `call` for a read of commit `oid` that anyone may name: it keeps its pull, and so borrows a fork
  * head's packs, only for a commit that pull brings, among the first PULL_COMMITS its Commits tab
@@ -1079,7 +1078,9 @@ async function borrowingFor(call: CodeCall, oid: string): Promise<CodeCall> {
         hl: false,
       },
     );
-    if (!brought.commits.some((c) => c.oid === oid)) return here;
+    // Its head too, which may be past the commits listed: Files changed shows what's in it.
+    if (oid !== sides.head.oid && !brought.commits.some((c) => c.oid === oid))
+      return here;
     // The pull's own commit, from its fork: no set of this repository's vouches for it.
     call.named?.delete(oid);
     return call;
@@ -1092,6 +1093,7 @@ async function borrowingFor(call: CodeCall, oid: string): Promise<CodeCall> {
   }
 }
 
+/** A commit against its first parent; `hl` adds highlighting tokens to its files. */
 async function commit(asked: CodeCall, p: Params): Answer<"commit"> {
   // A branch or tag name too (REST's /commits/:ref), resolved here as every other read's.
   const { oid } = await resolve(asked, needString(p, "oid"));
@@ -1642,7 +1644,8 @@ async function planArchive(call: CodeCall, p: Params): Promise<StreamPlanned> {
     prefix: `${handle}-${shortRef(ref, oid)}/`,
     ...(optBool(p, "head") ? { head: true } : {}),
   });
-  const granted = await codeGrant(call.context, call.forId, "code", call.pull, [
+  // This repository's packs alone, whatever pull is named: nothing here checks that one brings the commit.
+  const granted = await codeGrant(call.context, call.forId, "code", null, [
     oid,
   ]);
   return {
@@ -1710,7 +1713,8 @@ async function planObject(call: CodeCall, p: Params): Promise<StreamPlanned> {
   const encoding = optString(p, "encoding");
   if (encoding !== undefined && encoding !== "base64")
     return fail(400, "encoding must be base64");
-  const granted = await codeGrant(call.context, call.forId, "code", call.pull);
+  // As an archive: a blob by its id says no commit a pull could bring.
+  const granted = await codeGrant(call.context, call.forId, "code", null);
   return {
     ok: true,
     plan: {
@@ -1741,8 +1745,10 @@ async function planStream(
     if (action === "rawdiff") return await planRawdiff(call, p);
     if (p.oid !== undefined && p.oid !== null) return await planObject(call, p);
     const { ref, oid } = await resolve(call, optString(p, "ref"));
+    // A pull's own commit may be in its fork; any other is read here alone, whoever names the pull.
+    const from = await borrowingFor(call, oid);
     const head = p.head;
-    const params: Engine.Params = checked(call, {
+    const params: Engine.Params = checked(from, {
       commit: oid,
       path: needString(p, "path"),
       ...(head !== undefined && head !== null
@@ -1753,18 +1759,22 @@ async function planStream(
       call.context,
       call.forId,
       "code",
-      call.pull,
+      from.pull,
       [oid],
     );
     return {
       ok: true,
       plan: { ...granted, action, params },
       ref,
-      // A blob's bytes are a function of its params, as a JSON read's answer is (code-cache.ts).
-      cache: {
-        repoId: call.context.entity.repoId,
-        epoch: PacksSql.selectCacheEpoch(call.context.sql),
-      },
+      // A blob's bytes are a function of its params, as a JSON read's answer is (code-cache.ts). One
+      // read from a fork isn't kept: without the pull, this repository doesn't have it.
+      cache:
+        from.pull !== null
+          ? null
+          : {
+              repoId: call.context.entity.repoId,
+              epoch: PacksSql.selectCacheEpoch(call.context.sql),
+            },
     };
   } catch (error) {
     const failed = failureOf(error);

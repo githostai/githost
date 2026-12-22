@@ -49,8 +49,8 @@ the agent with its name.
 It's told by name about those chosen for it that it doesn't get, and why, so it can tell you.
 
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
-secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't get it at its next
-start, but a copy it already has still works until you change the secret's value. One that's held back never reaches the agent, and stops within about 10 seconds.
+secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't have it from its next
+start or wake on, wherever it runs. One at work may keep the copy it has until that session ends, and a copy it saved works until you change the secret's value. One that's held back never reaches the agent, and stops within about 10 seconds.
 
 ![Agents you started](../shots/settings-agents.webp)
 
@@ -421,7 +421,8 @@ others asleep for the same reason. One you suspended stays suspended. **Start** 
   counts against that instead. That person sees it on the agent's page, under **More**, while the
   agent holds the login. **Revoke** there ends the session and turns Remote Control off, so the agent
   isn't given the login again. While the agent isn't running with Remote Control on, the page says it
-  runs on that person's login when it next starts, with **Turn off** beside it.
+  runs on that person's login when it next starts, with **Turn off** beside it. When another owner of the
+  organization adopts the agent, Remote Control goes off by itself, and the session running on that login ends.
 
 On a computer of yours, an agent uses the Claude Code signed in there, and none of these.
 

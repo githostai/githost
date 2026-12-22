@@ -57,6 +57,8 @@ pub enum Cause {
     RoleUnread,
     /// This machine's disk is full.
     DiskFull,
+    /// The secrets chosen for it couldn't be read as it was launched, so it wasn't, without them.
+    SecretsUnread,
     /// Its saved memory couldn't be restored or saved.
     MemoryFailed,
     /// Its start failed, for a reason none of the above names.
@@ -84,6 +86,7 @@ const ALL: &[Cause] = &[
     Cause::FetchFailed,
     Cause::RoleUnread,
     Cause::DiskFull,
+    Cause::SecretsUnread,
     Cause::MemoryFailed,
     Cause::StartFailed,
     Cause::WakeRefused,
@@ -111,6 +114,7 @@ impl Cause {
             Cause::FetchFailed => "fetch-failed",
             Cause::RoleUnread => "role-unread",
             Cause::DiskFull => "disk-full",
+            Cause::SecretsUnread => "secrets-unread",
             Cause::MemoryFailed => "memory-failed",
             Cause::StartFailed => "start-failed",
             Cause::WakeRefused => "wake-refused",
@@ -154,6 +158,7 @@ impl Cause {
             Cause::FetchFailed => "A repository it works from couldn't be cloned or fetched.",
             Cause::RoleUnread => "Its role's guide couldn't be read.",
             Cause::DiskFull => "The machine's disk is full.",
+            Cause::SecretsUnread => "The secrets chosen for it couldn't be read.",
             Cause::MemoryFailed => "Its saved memory couldn't be restored or saved.",
             Cause::StartFailed => "Its session couldn't be started.",
             Cause::WakeRefused => "Its session couldn't be woken.",

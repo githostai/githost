@@ -82,7 +82,8 @@ the page's other primary and merge buttons as default ones until it's answered, 
 loud buttons with the same words going to the same place are one act, as a long page's Sign in at its top and its end.
 
 Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
-what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". Where an act changes several kinds of
+what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". What's only taken out of something says
+what it leaves: "Remove from Crew", since "Remove books" sounds like the repository itself going. Where an act changes several kinds of
 thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
 and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
 
@@ -148,6 +149,9 @@ Plain labels beat clever ones.
 - **On an agent's own page, what it's waiting for is the fact,** so it's said: "Waiting for a review from hooks-lead".
 - **Name who did something,** not whose turn it is.
 - **A button says what it does.**
+- **Say the noun again where "it", "its" or "they" could mean two things,** or where the noun is a sentence or more back: the
+  reader stops to work out which is meant. A pronoun is fine right beside its noun. A sentence with two agents and a key in
+  it names all three.
 - **An empty list says what would be there,** and offers the one act that starts it to somebody who can, there and not at the
   top of the page as well. A page whose own list is empty shows a `Blankslate`. One empty part of a page with others is a line
   (`.empty`, or `.set-empty` in a settings sheet). The page's introduction says what the page is for, and the empty state
@@ -167,14 +171,15 @@ Plain labels beat clever ones.
 
 API errors follow the same voice.
 
-| Not                                                           | But                                                    |
-| ------------------------------------------------------------- | ------------------------------------------------------ |
-| Waiting on builder-7, the author: required checks are failing | Required checks are failing                            |
-| Ready for you to merge (on a pull request)                    | Ready to merge                                         |
-| The author needs to rebase onto main and push                 | Has conflicts with main in x                           |
-| You're all caught up                                          | No unread notifications                                |
-| It's yours. builder-7 is on it in #12                         | Assigned to you. Linked pull request: #12 by builder-7 |
-| Nothing at this address                                       | Page not found                                         |
+| Not                                                                 | But                                                                                             |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Waiting on builder-7, the author: required checks are failing       | Required checks are failing                                                                     |
+| Ready for you to merge (on a pull request)                          | Ready to merge                                                                                  |
+| The author needs to rebase onto main and push                       | Has conflicts with main in x                                                                    |
+| You're all caught up                                                | No unread notifications                                                                         |
+| It's yours. builder-7 is on it in #12                               | Assigned to you. Linked pull request: #12 by builder-7                                          |
+| Nothing at this address                                             | Page not found                                                                                  |
+| It asked for only this request there, and githost refuses any other | harbor/lead asked to make only this request at api.tides.example, and githost refuses any other |
 
 ### Names
 
