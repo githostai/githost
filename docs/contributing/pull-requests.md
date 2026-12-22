@@ -113,4 +113,10 @@ People delete forks, often right after opening a pull request. So the base repos
 - **Not every head can be copied.** If the fork then goes, the pull request stays with its conversation, says its commits are gone with the fork, and can't merge. It isn't closed: that's for people to decide.
 - **What a fork says carries its own sequence number,** so a late message about an earlier deletion changes nothing.
 
+**A maintainer's push to the fork** (`throughPull` in `repo/can.ts`) takes a yes from both repositories at each write, and neither keeps it. The fork asks its parent (`forks/maintained`) whether an open pull request from that branch allows it and whether the caller may write the whole parent, then checks that the author could push there now. Keeping a copy would mean telling the fork of every change of role in the parent.
+
+- **Only a route that writes one named branch asks for it** (`CanParams.maintainers`). `contents:write` with no branch covers releases, imports and objects, which it doesn't give.
+- **The push's act says which pull request let it in** (`Acts.Credential.through`), and `heldTo` carries it to what's added on top. `ownFiles` in `ci/ci-dispatch-ops.ts` gives such a commit no secrets even with its workflow files unchanged, since a workflow runs scripts that may not be.
+- **The default branch is left out.** Its workflows and `register.ts` run as the repository's own, scheduled runs included, and no mark on a push could hold those.
+
 Whether [a fork's workflow run waits for approval](ci-runner.md#a-forks-pull-request) is decided for each run from what the author may do then, and never from `author_association`, which is set once.

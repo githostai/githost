@@ -74,6 +74,7 @@ const draftPull: PullFacts = {
   head: { ref: "wrap-header", oid: OID_B, repoId: 1001, goneAt: null },
   base: { ref: "main", oid: OID_A, repoId: 1001 },
   draft: true,
+  maintainerCanModify: true,
   issue: pullIssue(2, "open", AGENT),
   merged: null,
   mergeable: "clean",

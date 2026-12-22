@@ -280,6 +280,7 @@ async function lend(
   // claims it presented (its token, grant version and chain); a pull's author read later, as its
   // account stands, within what it opened the pull with.
   let hidden = false;
+  let byOrg = false;
   try {
     const answer =
       loan.caller !== null
@@ -289,6 +290,7 @@ async function lend(
       ref !== null &&
       isEnded(HEADS + ref) &&
       !SavedOps.shownTo(context, answer);
+    byOrg = answer.byOrg;
   } catch (e) {
     // An agent whose grant has expired since it opened the pull (401) is an author who can't read it, said of the pull: whoever asks isn't the one to sign in again.
     if (
@@ -321,7 +323,47 @@ async function lend(
       ? null
       : (RefsSql.select(context.sql, HEADS + ref)?.oid ?? null),
     packs,
+    ...(track === null
+      ? {}
+      : {
+          takesMaintainers:
+            !byOrg &&
+            base === context.entity.parentId &&
+            track !== context.entity.defaultBranch,
+        }),
   };
+}
+
+/**
+ * POST /forks/maintained, in a fork's parent: the pull request that lets `asked.caller` push to the fork's
+ * branch, or null (#800). The fork asks; what's said here is what's here to know: that there's such a
+ * pull, still open, whose author let them, and that the caller may write the whole of this
+ * repository. One held to some branches or folders of it has no such limit in the fork, so they're
+ * no maintainer there. The fork judges the author, and the caller's credential again, itself.
+ */
+async function maintained(
+  access: Repo.ContextAccess,
+  asked: Forks.MaintainedAsk,
+): Promise<Forks.Maintained> {
+  const { sql } = access.context;
+  const none: Forks.Maintained = { pull: null };
+  if (!ForksSql.hasFork(sql, asked.fork)) return none;
+  try {
+    const answer = await canAsCaller(access, asked.caller, "contents:write");
+    if (
+      answer.refs.length > 0 ||
+      // What a token may not change (workflows, say) the fork holds it to as well.
+      answer.paths.scopes.some((s) => s.except !== true)
+    )
+      return none;
+  } catch (error) {
+    if (error instanceof HttpError && error.status < 500) return none;
+    throw error;
+  }
+  const pull = PullsSql.selectMaintained(sql, asked.fork, asked.branch);
+  if (pull === undefined) return none;
+  const { id: _id, ...act } = ActsSql.select(sql, pull.act);
+  return { pull: { number: pull.number, act } };
 }
 
 /**
@@ -1342,6 +1384,7 @@ export {
   headKeys,
   initFork,
   lend,
+  maintained,
   listForks,
   readersOf,
   refsPage,

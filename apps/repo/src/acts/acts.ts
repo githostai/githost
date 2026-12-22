@@ -63,6 +63,17 @@ interface ActCredential {
   readonly via?: string | undefined;
   /** The app id that program is shown with (Repo.Actor's viaApp); with `via`. */
   readonly viaApp?: number | undefined;
+  /**
+   * The pull request in another repository that let it write here, where it had no role (#800): what
+   * it brought runs here as a fork's pull request does. Absent: its own role did.
+   */
+  readonly through?: ActThrough | undefined;
+}
+
+/** A pull request whose author lets the base's maintainers push to its branch. */
+interface ActThrough {
+  readonly repoId: number;
+  readonly number: number;
 }
 
 /** Whose role an agent nobody gave one has: the agent above it that was given one. */
@@ -133,6 +144,15 @@ const viaIn = (c: {
     ? { via: c.via, viaApp: c.viaApp }
     : {};
 
+/** A credential's pull request (`through`), as a credential carries it: whole, or absent. */
+function throughIn(c: {
+  readonly through?: unknown;
+}): { readonly through: ActThrough } | Record<string, never> {
+  const repoId: unknown = Reflect.get(Object(c.through), "repoId");
+  const number: unknown = Reflect.get(Object(c.through), "number");
+  return isId(repoId) && isId(number) ? { through: { repoId, number } } : {};
+}
+
 /** Whether a person or an agent did it; a CI job and a mod count as agents. */
 const kindOf = (a: ActDef): "user" | "agent" =>
   a.ownerId !== null || (a.accountId !== null && isBuiltinBot(a.accountId))
@@ -175,8 +195,8 @@ function pathScopesOf(a: ActDef): PathScope[] {
 }
 
 /**
- * `a` held to `under`'s limits on paths and permissions as well as its own: what `a` did on top of
- * `under`'s work, which still carries it.
+ * `a` held to `under`'s limits on paths and permissions as well as its own, and to its `through`: what
+ * `a` did on top of `under`'s work, which still carries it.
  */
 function heldTo(a: ActDef, under: ActDef): ActDef {
   const { credential: c } = a;
@@ -193,6 +213,8 @@ function heldTo(a: ActDef, under: ActDef): ActDef {
     ...a,
     credential: {
       ...c,
+      // What came through a pull request is still in it, whoever adds to it.
+      ...throughIn(c.through === undefined ? under.credential : c),
       scopes: bothScopes(c.scopes, below),
       // Each limit once, however many commits were made on top of one another.
       paths: [
@@ -280,6 +302,7 @@ function credentialOf(v: unknown): ActCredential | undefined {
     refs,
     paths: folders,
     ...viaIn(v),
+    ...throughIn(v),
   };
 }
 
@@ -357,6 +380,7 @@ export type {
   ActId as Id,
   ActPaths as Paths,
   ActRoleFrom as RoleFrom,
+  ActThrough as Through,
   ActTold as Told,
   ActVal as Val,
 };
@@ -374,5 +398,6 @@ export {
   parseWhole,
   pathScopesOf,
   standingOf,
+  throughIn,
   viaIn,
 };

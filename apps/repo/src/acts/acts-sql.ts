@@ -65,6 +65,7 @@ const credentialOf = (c: Acts.Credential): Acts.Credential => ({
   refs: c.refs.map((r) => [...r]),
   paths: c.paths.map(({ source, paths }) => ({ source, paths: [...paths] })),
   ...Acts.viaIn(c),
+  ...Acts.throughIn(c),
 });
 
 type ActRow = {

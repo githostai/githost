@@ -24,9 +24,9 @@ const COMMITS_ROUTES: readonly Route[] = [
     // The fronts' writes (mcp's commit_files and the web's edits) on the caller's seal.
     // And a program's start, for the person who pressed it.
     accepts: [principal, job, service(FRONTS, "collab"), PROGRAM],
-    subrequests: 19,
+    subrequests: 22,
     summary:
-      "File edits on a branch as one commit by the caller (commits-ops.ts), and where it put a register.ts in place whose hooks start named agents, `starts`: a line for each that would be refused now (the directory 1, each owner's home ≤ 3): {branch? (default HEAD's branch), expect?, from?, message?, edits: [{path, content | contentBase64 | delete, base?, mode?}]}. 201 Commits.Committed; 409 a stale tip or a file changed since its base (named; type changed, or gone when none of them is there now), 404 no such branch, 422 the request, 403 path grants or the plan. can() 1, the Tenant's reserve 1, the directory's login ≤1, the engine's reach ≤2 for a commit id in from, then its tries' ≤10 (the engine's dirs 1, putPack 1, and the push hooks' ≤3 when one could match): three tries when the branch moves meanwhile, two with hooks, then 409.",
+      "File edits on a branch as one commit by the caller (commits-ops.ts), and where it put a register.ts in place whose hooks start named agents, `starts`: a line for each that would be refused now (the directory 1, each owner's home ≤ 3): {branch? (default HEAD's branch), expect?, from?, message?, edits: [{path, content | contentBase64 | delete, base?, mode?}]}. 201 Commits.Committed; 409 a stale tip or a file changed since its base (named; type changed, or gone when none of them is there now), 404 no such branch, 422 the request, 403 path grants or the plan. can() 1 (a pull request's maintainer pushing to a fork: ≤3 more, can.ts throughPull), the Tenant's reserve 1, the directory's login ≤1, the engine's reach ≤2 for a commit id in from, then its tries' ≤10 (the engine's dirs 1, putPack 1, and the push hooks' ≤3 when one could match): three tries when the branch moves meanwhile, two with hooks, then 409.",
     // Up to MAX_EDITS (100) staged files add theirs: each receive read twice (before the
     // reserve and again in the transaction) and taken, its pack's row, and its settle's message.
     rows: { read: 140 + 100 * 4, written: 92 + 100 * 8, each: TIP_ROWS },
@@ -37,21 +37,21 @@ const COMMITS_ROUTES: readonly Route[] = [
     path: "/commits/file",
     movesRoots: true,
     accepts: [principal, service(FRONTS, "collab")],
-    subrequests: 31,
+    subrequests: 34,
     // Its costliest, merged with an edit that landed since and committed: 94 read and 31 written
     // (commits.test.ts, "edits to different lines both land"). Nothing here grows with the repository.
     rows: { read: 130, written: 50 },
     summary:
-      "One text file saved from an editor, as one commit by the caller (commits-save.ts): {branch, from?, path, was? (a rename), base: <blob opened> | null, contentBase64, message}. 200 Commits.Saved: saved, merged with an edit that landed since base when they changed different lines; else saved: false with the file now, the draft and the passages both changed. 409 exists a rename onto another file, 404 no such branch, 422 the request, 403 path grants or the plan. can() ≤2, a renamed file's read 1, two rounds of a commit ≤12 each, a read 1 and a merge 1.",
+      "One text file saved from an editor, as one commit by the caller (commits-save.ts): {branch, from?, path, was? (a rename), base: <blob opened> | null, contentBase64, message}. 200 Commits.Saved: saved, merged with an edit that landed since base when they changed different lines; else saved: false with the file now, the draft and the passages both changed. 409 exists a rename onto another file, 404 no such branch, 422 the request, 403 path grants or the plan. can() ≤2 (a pull request's maintainer pushing to a fork: ≤3 more, can.ts throughPull), a renamed file's read 1, two rounds of a commit ≤12 each, a read 1 and a merge 1.",
   },
   {
     aspect: "commits",
     method: "POST",
     path: "/commits/staged",
     accepts: [UPLOADS],
-    subrequests: 2,
+    subrequests: 5,
     summary:
-      "RepoService only, on the caller's seal: a file uploaded from a page before its commit (commits-stage.ts). {branch, size} → 201 {id, key, bytes, grant}: a receive holding the file's one-blob pack's bytes for a day, `key` where the engine stores it under `grant`, `bytes` its length. 422 size outside 0 to 25 MiB, or a caller with no account; 403 contents:write on the branch; 402 over the plan. can() 1, the Tenant's reserve 1.",
+      "RepoService only, on the caller's seal: a file uploaded from a page before its commit (commits-stage.ts). {branch, size} → 201 {id, key, bytes, grant}: a receive holding the file's one-blob pack's bytes for a day, `key` where the engine stores it under `grant`, `bytes` its length. 422 size outside 0 to 25 MiB, or a caller with no account; 403 contents:write on the branch; 402 over the plan. can() 1 (a pull request's maintainer pushing to a fork: ≤3 more, can.ts throughPull), the Tenant's reserve 1.",
     // The receive (its row and indexes), and a page of expired ones swept (receives-ops.ts).
     rows: { read: 30, written: 10 },
   },
@@ -61,9 +61,9 @@ const COMMITS_ROUTES: readonly Route[] = [
     // A receive's id: ownsCommitsPath checks its shape (PacksSql.RECEIVE_ID).
     path: "/commits/staged/:id",
     accepts: [UPLOADS],
-    subrequests: 1,
+    subrequests: 4,
     summary:
-      "RepoService only, on the caller's seal: {branch, blob} names the blob a staged receive's stored pack holds, which a commit's edit may then name as `staged`. 409 gone when it expired, isn't the caller's, or already has one. can() 1.",
+      "RepoService only, on the caller's seal: {branch, blob} names the blob a staged receive's stored pack holds, which a commit's edit may then name as `staged`. 409 gone when it expired, isn't the caller's, or already has one. can() 1 (a pull request's maintainer pushing to a fork: ≤3 more, can.ts throughPull).",
     rows: { read: 30, written: 4 },
   },
 ];

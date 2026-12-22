@@ -11,8 +11,8 @@
 // the caller reads, one they made for this included. So what the base brings is judged as the caller's
 // own change (`judgeBase`), and is trusted only from the parent's default branch (`under`).
 //
-// Subrequests, a fixed bound: can() ≤2, the base's loan 1, the ledger's borrow ≤1, then takeIn's ≤11
-// (update-branch.ts). ≤15.
+// Subrequests, a fixed bound: can() ≤5, the base's loan 1, the ledger's borrow ≤1, then takeIn's ≤11
+// (update-branch.ts). ≤18.
 import { HttpError } from "@githost/lib/http-error";
 import * as Acts from "../acts/acts.ts";
 import type * as Merge from "../merge/merge.ts";
@@ -50,6 +50,7 @@ async function updateFromBase(
   const allowed = await can(access, "contents:write", {
     ref,
     force: asked.method === "rebase",
+    maintainers: true,
   });
   const { subject } = allowed;
   // The base is read for the caller, so there has to be one.

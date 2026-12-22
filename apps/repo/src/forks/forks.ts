@@ -105,6 +105,28 @@ interface ForkLent {
   readonly tip?: Repo.Oid | null | undefined;
   /** When the loan named a branch: the packs whole, which a fork lists for good (merge-upstream). */
   readonly packs?: readonly ForkPack[] | undefined;
+  /**
+   * When a pull opens from a branch (`track`): whether its author may let the borrower's maintainers push
+   * to it (can.ts throughPull): the borrower is this fork's parent, no organization owns the fork, and
+   * the branch isn't its default one.
+   */
+  readonly takesMaintainers?: boolean | undefined;
+}
+
+/** POST /forks/maintained's body: may `caller` push to `branch` of `fork`, as a maintainer here. */
+interface ForkMaintainedAsk {
+  readonly fork: number;
+  /** Its name under refs/heads/. */
+  readonly branch: string;
+  readonly caller: Principal;
+}
+
+/**
+ * Its answer: the open pull request from that branch whose author lets this repository's maintainers push
+ * to it, and the act that let them; null when there's none, or the caller isn't one.
+ */
+interface ForkMaintained {
+  readonly pull: { readonly number: number; readonly act: Acts.Def } | null;
 }
 
 /** POST /forks/merge-upstream's answer: what moved the fork's branch to its parent's. */
@@ -294,6 +316,8 @@ export type {
   ForkHeadGoneAnswer as HeadGoneAnswer,
   ForkLent as Lent,
   ForkLoan as Loan,
+  ForkMaintained as Maintained,
+  ForkMaintainedAsk as MaintainedAsk,
   ForkMergedUpstream as MergedUpstream,
   ForkList as List,
   ForkPack as Pack,

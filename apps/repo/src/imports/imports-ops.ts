@@ -446,7 +446,7 @@ async function commit(
         ? { error: "duplicate ref" }
         : c.ref.startsWith("refs/for/")
           ? { error: REVIEWS_NOT_YET }
-          : await refCheck(once, c, rules);
+          : await refCheck(once, c, rules, false);
     seen.add(c.ref);
     if ("error" in checked) refused.push({ ref: c.ref, error: checked.error });
     else {

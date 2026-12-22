@@ -174,6 +174,7 @@ async function routeSave(
   const req = parseSave(await readBody(request));
   const answer = await can(access, "contents:write", {
     ref: "refs/heads/" + req.branch,
+    maintainers: true,
   });
   const saved = await CommitsSave.saveFile(access, answer, req);
   return json(saved);
@@ -195,6 +196,7 @@ async function routeCommits(
       invalid("branch must be a branch name");
     const answer = await can(access, "contents:write", {
       ref: "refs/heads/" + branch,
+      maintainers: true,
     });
     if (route.path === "/commits/staged")
       return json(
@@ -241,6 +243,7 @@ async function routeCommits(
   );
   const answer = await canOrProgram(access, "contents:write", {
     ref: "refs/heads/" + req.branch,
+    maintainers: true,
   });
   const committed = await CommitsOps.commitFiles(access, answer, req);
   return json(committed, 201);

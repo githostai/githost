@@ -32,6 +32,8 @@ import {
   acceptedPermissions,
   type RefusalCode,
 } from "@githost/lib/http-error";
+import * as ForksSql from "../forks/forks-sql.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import { ENDED, isEnded } from "../refs/refs.ts";
 import * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
@@ -95,6 +97,13 @@ interface CanParams {
    * stopped agent is let through, to save its work. Any other is refused it.
    */
   readonly namesRefs?: boolean | undefined;
+  /**
+   * contents:write to a fork's branch: a caller with no write here may still have it through a pull
+   * request whose author lets the parent's maintainers push there (throughPull, ≤3 more calls). Set only
+   * by a route that writes that one branch. With `namesRefs` and no ref, a yes only says to ask again
+   * with the ref.
+   */
+  readonly maintainers?: boolean | undefined;
 }
 
 type CanSubjectKind =
@@ -157,6 +166,13 @@ interface CanAnswer {
   readonly bypasser: boolean;
   /** The caller's path limits, for the write's changed paths. */
   readonly paths: PathGate;
+  /**
+   * Set where the caller has no write here and CanParams.maintainers let them: the pull request that did,
+   * or "ask" when no ref was named, so each must be asked about.
+   */
+  readonly through: Acts.Through | "ask" | null;
+  /** An organization owns this repository, as far as the Tenant was asked. */
+  readonly byOrg: boolean;
   /**
    * can()'s check of `ref`, by the facts already read: the refusal thrown, or the pattern bypassed.
    * For a route that learns its ref after can() (asked without one), or asks about several.
@@ -1158,6 +1174,7 @@ function credentialKindOf(c: Claims | undefined): Acts.CredentialKind {
   return c.kind === "job" || c.kind === "service" ? c.kind : "none";
 }
 
+const HEADS = "refs/heads/";
 const QUEUE_PREFIX = "refs/heads/gh-readonly-queue/";
 
 /**
@@ -1641,6 +1658,66 @@ async function canModCall(
   );
 }
 
+/**
+ * The pull request that lets someone with no write here push to a branch of this fork, as GitHub's "Allow
+ * edits by maintainers" does (#800); "ask" where no ref is named yet; undefined: none does. It takes a
+ * yes from both sides, each asked now and neither kept:
+ * - the parent says there's an open pull request from the branch whose author lets its maintainers push
+ *   there, and that this caller may write all of it (forks/maintained, 1);
+ * - and that author could push to the branch here now, as they let them (canStill, ≤2).
+ * Only a person or an agent with its own seal, only a branch that's there, and never the default one,
+ * whose workflows and register.ts run as the repository's own. A fork an organization owns takes none, as on GitHub. What
+ * this repository says no to by name stays no: an agent kept out of it here, and a block, a stop, an
+ * archive and a token's limits, which canAs refuses first.
+ */
+async function throughPull(
+  access: Repo.ContextAccess,
+  f: CanFacts,
+  params: CanParams,
+): Promise<Acts.Through | "ask" | undefined> {
+  const { entity, sql, ports } = access.context;
+  const { parentId } = entity;
+  const caller = callerOf(access);
+  if (
+    parentId === null ||
+    caller === null ||
+    f.arranged !== null ||
+    f.keep !== null ||
+    f.stopped !== null ||
+    f.reach === null ||
+    f.reach.org !== false ||
+    f.reach.shutOut === true
+  )
+    return undefined;
+  if (params.ref === undefined)
+    return params.namesRefs === true ? "ask" : undefined;
+  const ref = normalizePattern(params.ref);
+  const branch = ref.startsWith(HEADS) ? ref.slice(HEADS.length) : "";
+  if (
+    branch === "" ||
+    branch === entity.defaultBranch ||
+    params.create === true ||
+    params.delete === true ||
+    !ForksSql.hasOutgoingTo(sql, branch, parentId) ||
+    RefsSql.select(sql, ref) === undefined
+  )
+    return undefined;
+  const said = await ports.forks.maintained(parentId, {
+    fork: entity.repoId,
+    branch,
+    caller,
+  });
+  if (said === "gone" || said.pull === null) return undefined;
+  const { number, act } = said.pull;
+  try {
+    await canStill(access, act, "contents:write", { ref });
+  } catch (error) {
+    if (error instanceof HttpError && error.status < 500) return undefined;
+    throw error;
+  }
+  return { repoId: parentId, number };
+}
+
 /** `exact`: the answer's role is the caller's own; else only the yes is (allows()). */
 async function canAs(
   access: Repo.ContextAccess,
@@ -1690,6 +1767,8 @@ async function canAs(
     repo.visibility,
     action.endsWith(":read"),
   );
+  const asMaintainer =
+    action === "contents:write" && params.maintainers === true;
   // An ended job's token (no role in its own repository) is refused, whatever it lacks.
   const lacks = role === null ? null : lacking(rule, f);
   if (
@@ -1709,7 +1788,9 @@ async function canAs(
       )),
       visitor: true,
     };
-  if (outside !== null) {
+  // An agent with no role of its own here may still be let in by a pull request, which is asked last.
+  const stray = asMaintainer && outside?.code === "role_required";
+  if (outside !== null && !stray) {
     // 403, not a visitor's 401: the credential is good, and git would ask for another.
     if (repo.visibility === "public")
       refuse(403, "forbidden", outside.message, outside.hint, outside.code);
@@ -1760,7 +1841,13 @@ async function canAs(
     );
   // A home or reach answer without a stop (a person's, or one from before stops were carried) is no stop.
   if (f.stopped != null) checkStopped(f, f.stopped, action, params);
-  if (rank(role) < rank(rule.min)) {
+  const through =
+    asMaintainer && rank(role) < rank(rule.min)
+      ? ((await throughPull(access, f, params)) ?? null)
+      : null;
+  if (stray && through === null)
+    refuse(403, "forbidden", outside.message, outside.hint, outside.code);
+  if (rank(role) < rank(rule.min) && through === null) {
     const readOnly =
       rank(role) < rank("write") && rank(rule.min) >= rank("write");
     refuse(
@@ -1817,8 +1904,11 @@ async function canAs(
       : (["issues", "pulls"] as const).filter(
           (kind) => !holds(ACTIONS[`${kind}:read`]),
         );
+  const act = actOf(access, f, role);
   return {
     role,
+    through,
+    byOrg: f.reach?.org === true,
     inside: insideOf(f, repo),
     subject,
     bypass,
@@ -1826,7 +1916,10 @@ async function canAs(
     bypasser,
     pushes,
     withheld,
-    act: actOf(access, f, role),
+    act:
+      through === null || through === "ask"
+        ? act
+        : { ...act, credential: { ...act.credential, through } },
     teams: f.reach?.teams ?? [],
     on: (ref) => on(ref),
     refs: refScopes(f, false),

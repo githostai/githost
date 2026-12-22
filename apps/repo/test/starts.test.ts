@@ -80,6 +80,8 @@ const READER: CanAnswer = {
   },
   pushes: false,
   withheld: [],
+  through: null,
+  byOrg: false,
   bypass: null,
   bypasser: false,
   skipped: [],

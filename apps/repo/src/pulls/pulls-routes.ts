@@ -117,9 +117,9 @@ const PULLS_ROUTES: readonly Route[] = [
     path: "/pulls/:number(\\d+)",
     movesRoots: true,
     accepts: writeMods,
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "Edit: title, body and state through the issue part's rules; base, draft and maintainer edits for the author or write. Prior values are kept. Teams a new body newly mentions are expanded (1).",
+      "Edit: title, body and state through the issue part's rules; base and draft for the author or write. maintainerCanModify: the author alone turns it on, and only where the head's fork says the branch can take it (forks/lend, 1: this repository's own fork, not an organization's, and not its default branch), else it stays off; the author, the fork's owner or write turns it off. Prior values are kept. Teams a new body newly mentions are expanded (1).",
     // Rows: measured at most 222 R / 49 W past the floor (rows, system and api suites, 2026-12-20: api-2 222/49, rows 167/23, system 118/30), and a quarter more.
     rows: { read: 290, written: 64 },
   },
