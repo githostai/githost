@@ -15,7 +15,8 @@ your own that you've chosen it for, whichever of your agents each is for, and th
 organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
 you sign in to Claude there yourself, and a saved one would be used in place of that. An organization's secret for
 its private repositories isn't set either. An agent there is
-given the ones chosen for it, as it would be on githost. One that's held back, it can't use there.
+given the ones chosen for it, as it would be on githost, each time it starts or wakes, and is told by name which it
+can't use there: one that's held back, and an organization's unless the codespace is on one of its repositories.
 
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.
@@ -105,6 +106,7 @@ there can't act as you. Without a domain for apps, `gh codespace ports forward 3
 on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 
 **When githost is updated,** a connection made with `gh` can be cut. Your codespace stays up, and so does your app.
+
 - `gh codespace ports forward` stops the next time you use the app. Run it again.
 - `gh codespace ssh` looks frozen until you press a key. With `gh codespace ssh -- -o ServerAliveInterval=10`, it ends
   by itself within seconds.
