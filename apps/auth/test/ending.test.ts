@@ -597,7 +597,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
         "stopped: the Claude sign-in you saved for Remote Control isn't working. Save a new one, and the agent goes on by itself",
       act: "saved-login",
     });
-    assert.match(told(false).words ?? "", /, then start it again$/);
+    assert.match(told(false).words ?? "", /, then start the agent again$/);
     assert.equal(
       endingOf(
         asleep({ wakeRefused: "Login expired", cause: "sign-in-refused" }),
