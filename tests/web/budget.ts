@@ -145,7 +145,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/runs/[id].astro": 12, // at most: the shell's 2, the repository (2), the check run (1), then its annotations, the person who reported it and its summary and text rendered (at most 5), and the pull requests holding its commit (1)
   "[owner]/[repo]/history.astro": 6, // a thing's kept versions (githost#416): the repository (2), its versions (1) and the people who made them (1), plus the shell's fixed calls; a restore or a delete is the repository (2) and the write (1) before a redirect
   "[owner]/[repo]/invitations.astro": 6, // the caller's pending repository invitations (one call); answering is one more, then a redirect
-  "[owner]/[repo]/search.astro": 10, // the repository (2), and a code or commit search (1 a repository it names, 5 at most) or an issue search (3) or a wiki's (2: its name, its index), plus the shell's fixed calls
+  "[owner]/[repo]/search.astro": 12, // the repository (2), and a code or commit search (1 a repository it names, 5 at most, and 2 for an owner's list) or an issue search (3) or a wiki's (2: its name, its index), plus the shell's fixed calls
   // +1 pending invitations, to those who manage access. A refused add or change (an old tab's, 409;
   // an organization's own agent, 422) spends its directory lookup and its Tenant call, then draws the
   // page again with what was typed: 12 at most, the same for any repository.
@@ -330,7 +330,7 @@ export const CEILINGS: Record<string, number> = {
   // The shell's 2, the month's machine time (1), and the viewer's repositories to offer (2).
   "codespaces/new.astro": 9, // the month's machine time (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
   // A codespace of the viewer's own: the codespace (lib/own-codespace.ts, 1), plus the shell's 2; its island reads the rest through -/machine/[op].ts.
-  "codespaces/[name].astro": 5, // its codespace (1), and while it isn't running its repository's name (2), with the shell's 2
+  "codespaces/[name].astro": 7, // its codespace (1), who's at work there and their names (2), and while it isn't running its repository's name (2), with the shell's 2
   // Every terminal on one page: the shell's 2, then a page of them as the list reads it (3); a press is 1 (2 past
   // 20), then a redirect. Each terminal is a socket of its own, its own request.
   "codespaces/terminals.astro": 5,
