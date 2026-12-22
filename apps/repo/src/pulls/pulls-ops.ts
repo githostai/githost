@@ -386,13 +386,16 @@ function nextWaiting(
   const onAuthor = next.kind === "author";
   const turned =
     onAuthor !== (PullsSql.waitingOnOf(row.waitingOn).kind === "author");
-  const told = new Set(
-    turned
-      ? PullsSql.selectReviewers(context.sql, number).accounts
-      : onAuthor
-        ? asked
-        : [],
-  );
+  const reviewers = turned
+    ? PullsSql.selectReviewers(context.sql, number)
+    : undefined;
+  const told = new Set(reviewers?.accounts ?? (onAuthor ? asked : []));
+  // A team's people, from the queue: it says whose move it is by then.
+  if (reviewers !== undefined)
+    NotifyRecord.enqueueTeams(context, reviewers.teams, {
+      seq: 0,
+      turn: number,
+    });
   if (turned && (onAuthor || next.kind === "reviewers"))
     for (const id of PullsSql.selectAnswerable(
       context.sql,

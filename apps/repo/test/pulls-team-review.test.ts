@@ -30,7 +30,7 @@ const TEAMS: ReadonlyMap<number, readonly number[]> = new Map([
   [DESIGN, [BOTH]],
 ]);
 
-function open(access: Repo.ContextAccess): number {
+function open(access: Repo.ContextAccess, draft = false): number {
   return PullsOps.openPull(
     access,
     agent,
@@ -39,6 +39,7 @@ function open(access: Repo.ContextAccess): number {
         title: "Wrap the header",
         head: { ref: "feature", oid: "b".repeat(40), repoId: 1001 },
         base: { ref: "main", oid: "a".repeat(40), repoId: 1001 },
+        draft,
       },
       mentions: [],
     },
@@ -103,16 +104,19 @@ async function readTeams(
   }
 }
 
-/** Whose review it is as each Inbox was last told: true while it's asked of them. */
-function asked(access: Repo.ContextAccess): Record<number, boolean> {
+/** What each Inbox was last told of `facet`: whether the review's asked of them, or that it's their `turn`. */
+function asked(
+  access: Repo.ContextAccess,
+  facet: "review" | "turn" = "review",
+): Record<number, boolean> {
   const out: Record<number, boolean> = {};
   for (const r of ReplicationOps.pending(access.context)) {
     const item = JSON.parse(r.event) as {
       readonly delivery?: {
-        readonly state?: { readonly now?: { readonly review?: string } };
+        readonly state?: { readonly now?: Readonly<Record<string, string>> };
       };
     };
-    const review = item.delivery?.state?.now?.review;
+    const review = item.delivery?.state?.now?.[facet];
     if (review !== undefined)
       out[Number(r.dest.replace("inbox:", ""))] = review === "1";
   }
@@ -199,6 +203,58 @@ describe("a team asked for a review (githost#400)", () => {
       ask(access, n, [CORE], "remove");
       await readTeams(access);
       expect(Object.values(asked(access))).not.toContain(true);
+    });
+  });
+
+  it("says whose move it is to each member: held back on a draft, theirs once it's ready", async () => {
+    await withCollab(async (access) => {
+      const n = open(access, true);
+      ask(access, n, [CORE]);
+      await readTeams(access);
+      expect(asked(access)).toMatchObject({ [OTHER]: true });
+      expect(asked(access, "turn")).toMatchObject({
+        [OTHER]: false,
+        [BOTH]: false,
+      });
+      PullsOps.editPull(
+        access,
+        agent,
+        { number: n, patch: { draft: false }, mentions: [] },
+        T0 + 2,
+      );
+      await readTeams(access, 1);
+      expect(asked(access, "turn")).toMatchObject({
+        [OTHER]: true,
+        [BOTH]: true,
+      });
+    });
+  });
+
+  it("reads more teams than one call takes in calls of ten", async () => {
+    await withCollab(async (access) => {
+      const n = open(access);
+      const many = Array.from({ length: 12 }, (_, i) => 100 + i);
+      ask(access, n, many);
+      const { sql } = access.context;
+      sql.exec("DELETE FROM actor_queue WHERE type = 'notify/team-page'");
+      PullsOps.submitReview(
+        access,
+        other,
+        n,
+        { event: "COMMENT", body: "All of it.", teams: many },
+        T0 + 2,
+      );
+      const pages = sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'notify/team-page'",
+        )
+        .toArray()
+        .map((r) => JSON.parse(r.payload) as { ids: number[]; turn?: number })
+        .filter((m) => m.turn === undefined);
+      expect(pages.map((m) => m.ids)).toEqual([
+        many.slice(0, 10),
+        many.slice(10),
+      ]);
     });
   });
 
