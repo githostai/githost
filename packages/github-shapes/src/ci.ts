@@ -115,6 +115,8 @@ export interface JobFacts {
   readonly needs: readonly string[];
   readonly status: CiStatus;
   readonly conclusion: CiConclusion | null;
+  /** What a job that hasn't started waits for: at its environment, a `review` or a `timer`. */
+  readonly waitsFor: { readonly for: string } | null;
   readonly steps: readonly StepFacts[];
   readonly startedAt: number | null;
   readonly completedAt: number | null;

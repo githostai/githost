@@ -164,8 +164,7 @@ type SecretRow = {
   readonly updatedAt: number;
 };
 
-const SECRET_COLUMNS =
-  "name, created_at AS createdAt, updated_at AS updatedAt";
+const SECRET_COLUMNS = "name, created_at AS createdAt, updated_at AS updatedAt";
 
 function selectSecret(
   sql: SqlStorage,

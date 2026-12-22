@@ -99,11 +99,15 @@ function paged(
   return json(body, 200, link === undefined ? {} : { Link: link });
 }
 
-/** @route GET /api/v3/repos/:owner/:repo/actions/secrets */
+/**
+ * @route GET /api/v3/repos/:owner/:repo/actions/secrets
+ * @route GET /api/v3/repos/:owner/:repo/environments/:environment_name/secrets
+ */
 async function getSecrets(
   call: RestCall,
   owner: string,
   name: string,
+  environment: string | undefined,
 ): Promise<Response> {
   const deps = await askerOf(call);
   const p = pageOf(call);
@@ -111,6 +115,7 @@ async function getSecrets(
   const r = await listSecrets(
     deps.collab,
     id,
+    environment,
     p.perPage,
     (p.page - 1) * p.perPage,
   );
@@ -120,7 +125,10 @@ async function getSecrets(
   });
 }
 
-/** @route GET /api/v3/repos/:owner/:repo/actions/secrets/public-key */
+/**
+ * @route GET /api/v3/repos/:owner/:repo/actions/secrets/public-key
+ * @route GET /api/v3/repos/:owner/:repo/environments/:environment_name/secrets/public-key
+ */
 async function getSecretsKey(
   call: RestCall,
   owner: string,
@@ -131,48 +139,71 @@ async function getSecretsKey(
   return json({ key_id: k.keyId, key: k.key });
 }
 
-/** @route GET /api/v3/repos/:owner/:repo/actions/secrets/:secret_name */
+/**
+ * @route GET /api/v3/repos/:owner/:repo/actions/secrets/:secret_name
+ * @route GET /api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name
+ */
 async function getOneSecret(
   call: RestCall,
   owner: string,
   name: string,
   secret: string,
+  environment: string | undefined,
 ): Promise<Response> {
   const deps = await askerOf(call);
   return json(
     secretShape(
-      await getSecret(deps.collab, await repoIdOf(deps, owner, name), secret),
+      await getSecret(
+        deps.collab,
+        await repoIdOf(deps, owner, name),
+        environment,
+        secret,
+      ),
     ),
   );
 }
 
-/** @route PUT /api/v3/repos/:owner/:repo/actions/secrets/:secret_name */
+/**
+ * @route PUT /api/v3/repos/:owner/:repo/actions/secrets/:secret_name
+ * @route PUT /api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name
+ */
 async function putOneSecret(
   call: RestCall,
   owner: string,
   name: string,
   secret: string,
+  environment: string | undefined,
 ): Promise<Response> {
   const deps = await askerOf(call);
   const body = await bodyOf(call.request);
   const made = await putSecret(
     deps.collab,
     await repoIdOf(deps, owner, name),
+    environment,
     secret,
     body,
   );
   return made ? json({}, 201) : new Response(null, { status: 204 });
 }
 
-/** @route DELETE /api/v3/repos/:owner/:repo/actions/secrets/:secret_name */
+/**
+ * @route DELETE /api/v3/repos/:owner/:repo/actions/secrets/:secret_name
+ * @route DELETE /api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name
+ */
 async function deleteOneSecret(
   call: RestCall,
   owner: string,
   name: string,
   secret: string,
+  environment: string | undefined,
 ): Promise<Response> {
   const deps = await askerOf(call);
-  await deleteSecret(deps.collab, await repoIdOf(deps, owner, name), secret);
+  await deleteSecret(
+    deps.collab,
+    await repoIdOf(deps, owner, name),
+    environment,
+    secret,
+  );
   return new Response(null, { status: 204 });
 }
 

@@ -812,7 +812,11 @@ async function listSecrets(
       access,
       repoId,
       "GET",
-      secretsPath(environment) + "?limit=" + String(limit) + "&offset=" + String(offset),
+      secretsPath(environment) +
+        "?limit=" +
+        String(limit) +
+        "&offset=" +
+        String(offset),
     )
   ).json<Ci.Secrets>();
 }
@@ -826,7 +830,12 @@ async function getSecret(
   name: string,
 ): Promise<Ci.SecretVal> {
   return (
-    await callRepo(access, repoId, "GET", secretsPath(environment) + "/" + nameSeg(name))
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      secretsPath(environment) + "/" + nameSeg(name),
+    )
   ).json<Ci.SecretVal>();
 }
 
@@ -857,7 +866,12 @@ async function deleteSecret(
   environment: string | undefined,
   name: string,
 ): Promise<void> {
-  await callRepo(access, repoId, "DELETE", secretsPath(environment) + "/" + nameSeg(name));
+  await callRepo(
+    access,
+    repoId,
+    "DELETE",
+    secretsPath(environment) + "/" + nameSeg(name),
+  );
 }
 
 /** `GET /ci/variables`: a page by `limit` and `offset`. */

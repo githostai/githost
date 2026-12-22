@@ -278,11 +278,7 @@ const ownSecretsFor = (
   context: Repo.Context,
   names: readonly string[] | "all",
 ): Promise<Readonly<Record<string, string>>> =>
-  openedOf(
-    context,
-    CiSecretsSql.selectSealed(context.sql, MAX_SECRETS),
-    names,
-  );
+  openedOf(context, CiSecretsSql.selectSealed(context.sql, MAX_SECRETS), names);
 
 /** Those of `kept` among `names`, opened. */
 async function openedOf(

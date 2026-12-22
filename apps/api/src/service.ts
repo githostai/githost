@@ -1698,6 +1698,21 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
           ? await CiOps.postRunAction(call, b, c, id, more)
           : notAllowed();
     }
+    // Jobs that wait at environments: …/actions/runs/:id/{pending_deployments,approvals}.
+    if (
+      tail.length === 4 &&
+      tail[0] === "actions" &&
+      tail[1] === "runs" &&
+      tail[2] !== undefined &&
+      (tail[3] === "pending_deployments" || tail[3] === "approvals")
+    ) {
+      const runId = tail[2];
+      if (tail[3] === "approvals")
+        return await get(() => DeploymentsOps.getApprovals(call, b, c, runId));
+      if (routing.request.method === "POST")
+        return await DeploymentsOps.postPending(call, b, c, runId);
+      return await get(() => DeploymentsOps.getPending(call, b, c, runId));
+    }
     // Artifacts: …/actions/artifacts[/:id[/:format]] and …/actions/runs/:id/artifacts.
     if (
       tail[0] === "actions" &&
@@ -1904,21 +1919,7 @@ async function routeSecrets(
 ): Promise<Response> {
   const [, area, one] = s;
   if (area === "secrets") {
-    if (one === undefined)
-      return method === "GET"
-        ? await SecretsOps.getSecrets(call, owner, name)
-        : notAllowed();
-    if (one === "public-key")
-      return method === "GET"
-        ? await SecretsOps.getSecretsKey(call, owner, name)
-        : notAllowed();
-    if (method === "GET")
-      return await SecretsOps.getOneSecret(call, owner, name, one);
-    if (method === "PUT")
-      return await SecretsOps.putOneSecret(call, owner, name, one);
-    if (method === "DELETE")
-      return await SecretsOps.deleteOneSecret(call, owner, name, one);
-    return notAllowed();
+    return await secretsRoute(call, method, owner, name, undefined, one);
   }
   if (one === undefined) {
     if (method === "GET")
@@ -2233,6 +2234,61 @@ async function routePulls(
   return notFound();
 }
 
+/** The repository's Actions secrets, or `environment`'s: the list, their key, or one. */
+async function secretsRoute(
+  call: RestOps.RestCall,
+  method: string,
+  owner: string,
+  name: string,
+  environment: string | undefined,
+  one: string | undefined,
+): Promise<Response> {
+  if (one === undefined)
+    return method === "GET"
+      ? await SecretsOps.getSecrets(call, owner, name, environment)
+      : notAllowed();
+  // An environment's are sealed to the repository's key.
+  if (one === "public-key")
+    return method === "GET"
+      ? await SecretsOps.getSecretsKey(call, owner, name)
+      : notAllowed();
+  if (method === "GET")
+    return await SecretsOps.getOneSecret(call, owner, name, one, environment);
+  if (method === "PUT")
+    return await SecretsOps.putOneSecret(call, owner, name, one, environment);
+  if (method === "DELETE")
+    return await SecretsOps.deleteOneSecret(
+      call,
+      owner,
+      name,
+      one,
+      environment,
+    );
+  return notAllowed();
+}
+
+/** …/environments/:name/deployment-branch-policies[/:branch_policy_id] */
+async function routeRefPolicies(
+  call: RestOps.RestCall,
+  method: string,
+  owner: string,
+  name: string,
+  environment: string,
+  id: string | undefined,
+): Promise<Response> {
+  const at = [call, owner, name, environment] as const;
+  if (id === undefined) {
+    if (method === "GET") return await DeploymentsOps.getRefPolicies(...at);
+    if (method === "POST") return await DeploymentsOps.postRefPolicy(...at);
+    return notAllowed();
+  }
+  if (method === "GET") return await DeploymentsOps.getRefPolicy(...at, id);
+  if (method === "PUT") return await DeploymentsOps.putRefPolicy(...at, id);
+  if (method === "DELETE")
+    return await DeploymentsOps.deleteRefPolicy(...at, id);
+  return notAllowed();
+}
+
 /** @route /api/v3/repos/:owner/:repo/{deployments,environments} */
 async function routeDeployments(
   call: RestOps.RestCall,
@@ -2247,7 +2303,12 @@ async function routeDeployments(
       return method === "GET"
         ? await DeploymentsOps.getEnvironments(call, owner, name)
         : notAllowed();
-    if (s.length !== 2 || b === undefined) return notFound();
+    if (b === undefined || s.length > 4) return notFound();
+    if (c === "secrets")
+      return await secretsRoute(call, method, owner, name, b, d);
+    if (c === "deployment-branch-policies")
+      return await routeRefPolicies(call, method, owner, name, b, d);
+    if (s.length !== 2) return notFound();
     if (method === "GET")
       return await DeploymentsOps.getEnvironment(call, owner, name, b);
     if (method === "PUT")

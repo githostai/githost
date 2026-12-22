@@ -2491,27 +2491,27 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/environments",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "GitHub's {total_count, environments} by name, paged by page and per_page (deployments:read): the repository (1), the Repo (1) (rest listEnvironments).",
+      "GitHub's {total_count, environments} by name, paged by page and per_page (deployments:read): the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest listEnvironments).",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/environments/:environment_name",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "An environment, its name one segment (%2F for a slash) (deployments:read): the repository (1), the Repo (1) (rest getEnvironment).",
+      "An environment, its name one segment (%2F for a slash) (deployments:read): the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest getEnvironment).",
   },
   {
     aspect: "rest",
     method: "PUT",
     path: "/api/v3/repos/:owner/:repo/environments/:environment_name",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "{wait_timer?, prevent_self_review?, reviewers?, deployment_branch_policy?}: the environment made or updated (an administrator's); 422 for a protection rule asked for, none being enforced yet: the repository (1), the Repo (1) (rest putEnvironment).",
+      "{wait_timer?, prevent_self_review?, reviewers?, deployment_branch_policy?}: the environment made or updated, its rules whole (an administrator's); 422 for a reviewer who can't read the repository: the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest putEnvironment).",
   },
   {
     aspect: "rest",
@@ -2520,7 +2520,124 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Delete an environment (an administrator's): 204; its deployments stay: the repository (1), the Repo (1) (rest deleteEnvironment).",
+      "Delete an environment, its rules and secrets (an administrator's): 204; its deployments stay, and a job that waits there fails: the repository (1), the Repo (1) (rest deleteEnvironment).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{total_count, branch_policies}: the names and patterns of the branches and tags that may deploy there (deployments:read): the repository (1), the Repo (1) (rest listRefPolicies).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name, type?: branch|tag}: 200 with it (an administrator's); 422 where the environment isn't kept to names (deployment_branch_policy.custom_branch_policies), 409 one it has: the repository (1), the Repo (1) (rest addRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One of them (deployments:read): the repository (1), the Repo (1) (rest getRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name}: another name or pattern (an administrator's): the repository (1), the Repo (1) (rest renameRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Take one off (an administrator's): 204: the repository (1), the Repo (1) (rest removeRefPolicy).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {total_count, secrets} of an environment, which only a job that deploys there gets: names and dates (secrets:write): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/public-key",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {key_id, key}: the repository's own, as actions/secrets/public-key answers it (secrets:write): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One of an environment's secrets, never its value (secrets:write): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{encrypted_value, key_id} as gh secret set --env sends it, or {value} (secrets:write). 201 new, 204 replaced; 404 for no such environment: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete an environment's secret (secrets:write). 204: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/pending_deployments",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "The environments that jobs of the run wait at, who may approve them and whether the caller may (current_user_can_approve; ours why_not, job_ids, last_deployment) (actions:read): the repository (1), the Repo (1), the reviewers (1) and their teams (1) (rest pendingDeployments).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/pending_deployments",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{environment_ids, state: approved|rejected, comment, job_ids? (ours: only these)}: approve or reject the jobs that wait there (deployments:write, one of the environment's reviewers; 403 says why not). 200 [], as each deployment is made when its job goes: the repository (1), the Repo (1) (rest reviewDeployments).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/approvals",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Each approval and rejection: {environments, state, user, comment} (actions:read): the repository (1), the Repo (1), who (1) (rest approvals).",
   },
   {
     aspect: "rest",

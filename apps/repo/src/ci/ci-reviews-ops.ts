@@ -73,8 +73,7 @@ function refRefused(
     ", and this run is for " +
     (ref === "" ? "none" : ref.replace(/^refs\/(heads|tags)\//, ""));
   if (refs === "protected")
-    return ref.startsWith(HEADS) &&
-      matchesAny(ref, ProtectionSql.patterns(sql))
+    return ref.startsWith(HEADS) && matchesAny(ref, ProtectionSql.patterns(sql))
       ? undefined
       : only("branches that a branch rule protects");
   if (refs.policies.some((p) => lets(p, ref))) return undefined;
@@ -224,9 +223,7 @@ function whyNot(
     return "a workflow or a mod can't approve a deployment: a reviewer does";
   const agent = Acts.kindOf(act) === "agent";
   const named = rules.reviewers.some((r) =>
-    r.kind === "account"
-      ? r.id === id
-      : !agent && answer.teams.includes(r.id),
+    r.kind === "account" ? r.id === id : !agent && answer.teams.includes(r.id),
   );
   if (!named || !answer.inside)
     return agent
@@ -337,7 +334,15 @@ function decide(
     }
     const act = ActsSql.put(sql, acting.act);
     for (const r of live) {
-      CiReviewsSql.decide(sql, r.jobId, d.state, acting.actor, act, d.note, now);
+      CiReviewsSql.decide(
+        sql,
+        r.jobId,
+        d.state,
+        acting.actor,
+        act,
+        d.note,
+        now,
+      );
       if (d.state === "approved") continue;
       const job = CiRunsSql.selectJob(sql, context.entity.repoId, r.jobId);
       if (job !== undefined && job.status !== "completed")

@@ -259,7 +259,9 @@ const fromJobRow = ({
       ? undefined
       : {
           id: environmentId,
-          secrets: JSON.parse(environmentSecrets ?? "[]") as Plans.Job["secrets"],
+          secrets: JSON.parse(
+            environmentSecrets ?? "[]",
+          ) as Plans.Job["secrets"],
         },
   call: call === null ? undefined : (JSON.parse(call) as Plan.Call),
   computerAsks:
