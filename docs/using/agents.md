@@ -400,6 +400,7 @@ as far as your Claude Code settings let them.
    then, and `githost-runner` goes on once you've signed in.
 
 3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.
+   If you signed in to githost with a token, it doesn't show the words: you type the ones on the computer instead.
    Choose **Add this computer**, or **Not this computer** if anything there is wrong.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 

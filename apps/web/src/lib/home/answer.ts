@@ -144,19 +144,20 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
     case "machine-limit":
       return {
         ...base,
-        title: `${who} stopped: this month's cloud machine time is used up`,
+        title: `${who} ${is} waiting: this month's limit on cloud machines is reached`,
         detail: `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the limit is raised.`,
-        // Only whoever runs this githost raises it.
-        act: null,
+        // Its page says who raises it, and where.
+        act: many,
       };
     case "machine-minutes":
       return {
         ...base,
-        title: `${who} stopped: this month's runner minutes are used up`,
+        title: `${who} ${is} waiting: this month's machine minutes are used up`,
         detail:
-          i.about.login === null
-            ? null
-            : `They're ${i.about.login === viewer ? "your own" : `${i.about.login}'s`}.`,
+          (i.about.login === null
+            ? ""
+            : `They're ${i.about.login === viewer ? "your own" : `${i.about.login}'s`}. `) +
+          `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the plan has more.`,
         act: many,
       };
     case "no-machine":

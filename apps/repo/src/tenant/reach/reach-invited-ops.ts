@@ -2,8 +2,8 @@
 // (its home, as views-ops homeOf reads it), with GitHub's `invitation` reason and a
 // RepositoryInvitation subject, or an OrganizationInvitation one with no repository (only a person is
 // invited to an organization). Queued in the invitation's transaction (`told/invited`, a lane of its
-// own, after the Tenant's other work) and sent from the drain: one call. The Inbox keeps one per event, so a send tried again, or an invitation
-// renewed under the same id, is one notification.
+// own, after the Tenant's other work) and sent from the drain: one call. The Inbox keeps one per event, so a send tried again is one
+// notification, and somebody invited again hears it again.
 import { isAgentId } from "@githost/directory/read";
 import { invitationId } from "@githost/github-shapes/invitations";
 import { HttpError } from "@githost/lib/http-error";
@@ -61,7 +61,8 @@ function deliveryOf(
   const owner = DirectorySql.selectAccount(sql, tenantId)?.login ?? null;
   const wireId = invitationId(tenantId, row.inviteId);
   const common: Omit<Inbox.Delivery, "repo" | "subject"> = {
-    event: "invitation-" + String(wireId),
+    // With when it was made: the newest invitation's number is given again once it's withdrawn or declined.
+    event: "invitation-" + String(wireId) + "-" + String(row.createdAt),
     reason: "invitation",
     involved: null,
     actor: {

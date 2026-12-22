@@ -24,7 +24,7 @@ import SignedInOn from "../../components/SignedInOn.astro";
 import Time from "../../components/Time.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { settingsPath } from "../../lib/format";
-import { browsersOf, browsersPage, signOutBrowser } from "../../lib/account/browsers";
+import { browsersBy, browsersOf, browsersPage, signOutBrowser } from "../../lib/account/browsers";
 import { signOutEverywhere } from "../../lib/account/profile";
 import { isWhole, viewerAccount, viewerRef } from "../../lib/account/read";
 import { flash } from "../../lib/page";
@@ -63,7 +63,9 @@ if (Astro.request.method === "POST") {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       outcome = { failed: `That browser is still signed in. That didn't work: ${e.message}.` };
     }
-    return Astro.redirect(`${here}?${new URLSearchParams(outcome)}`, 303);
+    // Back to the token's browsers, where it was one of those.
+    const by = String(form.get("by") ?? "");
+    return Astro.redirect(`${here}?${new URLSearchParams(by === "" ? outcome : { ...outcome, by })}`, 303);
   }
   const provider = String(form.get("provider") ?? "");
   const subject = String(form.get("subject") ?? "");
@@ -84,7 +86,7 @@ const at = browsersPage(Astro.url);
 const [list, info, browsers] = await Promise.all([
   ServiceClient.listIdentities(await access()),
   services.signInInfo().catch(() => noSignInInfo),
-  browsersOf(services, Astro.locals.session, at),
+  browsersOf(services, Astro.locals.session, browsersBy(Astro.url), at),
 ]);
 /** Each identity as the page shows it: its provider's name here, and whether it's still enabled. */
 interface Linked extends Service.Identity {

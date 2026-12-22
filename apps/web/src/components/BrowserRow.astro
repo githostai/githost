@@ -1,0 +1,55 @@
+---
+/**
+ * One browser signed in as you (SignedInOn.astro): which it is, where and how it signed in, when it was
+ * last used, and a Sign out that ends it and nothing else. This browser's is the ordinary one. A press
+ * needs no confirming: signing in again undoes it.
+ *
+ * @example <BrowserRow browser={b} action={here} login={me.name} how="GitHub" />
+ */
+import Icon from "./Icon.astro";
+import Label from "./Label.astro";
+import LastUsed from "./LastUsed.astro";
+import Time from "./Time.astro";
+import type { Browser } from "../lib/account/browsers";
+import { browserWords, isHandheld, nearWords } from "../lib/device";
+import { longDate } from "../lib/format";
+interface Props {
+  browser: Browser;
+  /** Where Sign out posts. */
+  action: string;
+  login: string;
+  /** How it signed in, in words; null where that isn't known, or a token opened it. */
+  how: string | null;
+}
+const { browser: b, action, login, how } = Astro.props;
+const named = browserWords(b.agent);
+---
+<li class="set-row">
+  <div class="set-who">
+    <span class="set-icon"><Icon name={isHandheld(b.agent) ? "device-mobile" : "device-desktop"} /></span>
+    <div class="set-row-main">
+      <p class="set-row-h"><span class="set-name">{named}</span>{b.current && <> <Label size="sm" variant="success">This browser</Label></>}</p>
+      <dl class="set-facts">
+        <div><dt>Signed in</dt><dd><Time at={b.signedInAt} format="long" /></dd></div>
+        {b.near !== null && <div><dt>Near</dt><dd>{nearWords(b.near)}</dd></div>}
+        {how !== null && <div><dt>With</dt><dd>{how}</dd></div>}
+        <div><dt>Last used</dt><dd><LastUsed at={b.lastUsedAt} current={b.current} /></dd></div>
+      </dl>
+      {b.agent === null && <p class="set-row-d">It signed in before githost kept which browser this is.</p>}
+    </div>
+  </div>
+  <div class="set-row-side">
+    {b.current ? (
+      <form method="post" action="/signin/out" data-signout={login}>
+        <button class="btn btn-sm" type="submit" aria-label="Sign out of this browser">Sign out</button>
+      </form>
+    ) : (
+      <form method="post" action={action}>
+        <input type="hidden" name="browser" value={b.id} />
+        <input type="hidden" name="named" value={named} />
+        {b.openedBy !== null && <input type="hidden" name="by" value={b.openedBy.id} />}
+        <button class="btn btn-sm" type="submit" name="action" value="sign-out-browser" aria-label={`Sign out of ${named}, signed in ${longDate(b.signedInAt)}`}>Sign out</button>
+      </form>
+    )}
+  </div>
+</li>
