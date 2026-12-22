@@ -7472,6 +7472,24 @@ function markUnheard(
 }
 
 /**
+ * In the caller's transaction: look at `at` whether the session took what it's woken for, said to it at
+ * `wake` (lookUnheard). The Inbox can't be left to ask: its tries for the same causes go on through
+ * sleeps, further apart each time, so an agent that never listens is soon asked about no more (#280).
+ */
+function lookAfterWake(
+  context: Account.Context,
+  live: Session.Val,
+  wake: number,
+  at: number,
+): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "session/coming-up", session: live.id, wake },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+  );
+}
+
+/**
  * The session/coming-up message, COMING_UP_MS after the session came up: if it still runs and what
  * asked for the mark still holds (no take since the wake, or no word from its plugin), it's marked. One
  * that slept and came up again since has its own time to come up (markUnheard).
@@ -7484,7 +7502,23 @@ function lookUnheard(
   context.storage.transactionSync(() => {
     const { accountId } = context.entity;
     const live = SessionSql.selectLive(context.sql, accountId);
-    if (live?.id !== message.session || live.state !== "running") return;
+    if (live?.id !== message.session) return;
+    // The wake for it is still on its way: its machine boots, or is offline. Looked at again after as long
+    // again, so one held for days is looked at a few times. A refused one is over (clearWoken), and so is
+    // one that ran and slept again: its Inbox asks for that.
+    if (
+      live.state === "asleep" &&
+      live.wokenAt !== null &&
+      live.wokenAt >= live.since &&
+      message.wake !== null
+    )
+      lookAfterWake(
+        context,
+        live,
+        message.wake,
+        now + Math.max(Session.COMING_UP_MS, now - live.wokenAt),
+      );
+    if (live.state !== "running") return;
     const heard =
       message.wake === null
         ? heardSinceUp(live)
@@ -7663,6 +7697,7 @@ async function wakeCheck(
       from ?? null,
       alsoOf(body),
     );
+    lookAfterWake(context, live, body.at, now + Session.COMING_UP_MS);
   });
   return {
     wake: true,

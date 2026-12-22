@@ -544,9 +544,9 @@ them under githost's own:
   needing a key names it as `${NAME}` in its `headers`: Claude Code fills it from the environment, where
   a key saved for the agent is a stand-in that githost's door replaces on the way out. Nothing in
   these files is a secret, and the agent can read them.
-- In githost's containers, all of it. On a computer you add, only MCP servers reached over the
-  network (`http`, `sse`) without a `headersHelper`: settings, hooks and local servers run commands
-  outside the sandbox you set, so they're yours to give there.
+- On the machine githost runs an agent on by itself, all of it. In a person's codespace or on a computer you add,
+  only MCP servers reached over the network (`http`, `sse`) without a `headersHelper`: settings, hooks and local
+  servers there are the person's own, as for the Claude Code they run themselves.
 
 ```json
 // .githost/mcp.json
@@ -668,7 +668,9 @@ Code prints, about once a minute.
 
 A **running** session that nothing is taking deliveries for isn't woken: its plugin has died or
 never loaded. Its compact state reads `unheard` (and the session `unheard_since`) until
-something takes its deliveries again or the session next moves, sleeping, waking or stopping. If it's
+something takes its deliveries again or the session next moves, sleeping, waking or stopping. One woken
+for something that waits is looked at a minute after it's running, so what woke it is enough: nothing
+more has to be sent. If it's
 still unheard 10 minutes after it was marked, whoever answers for it hears so, once: the agent that made
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the

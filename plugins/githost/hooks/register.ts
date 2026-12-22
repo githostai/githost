@@ -3578,6 +3578,9 @@ export interface On {
 /** githost hasn't said whose session this is yet: nothing is taken until it has. */
 class Unread extends Error {}
 
+/** A piece of the transcript that got no answer: githost, or its connection here, can't be reached. */
+export class Unreached extends Error {}
+
 /** githost answered, and refused: an error result, not an unreachable server. */
 export class Refused extends Error {
   /** The HTTP status githost refused with, and its kind (`type`), where its answer says. */
@@ -5861,8 +5864,9 @@ export class Shipper {
     const next = this.running
       .then(() => noted)
       .then(() => this.shipNow(id))
+      .then(() => void this.told.delete("unreached"))
       .catch((e: unknown) => {
-        this.dock.log("githost: transcript: " + String(e));
+        this.failed(e);
       });
     this.running = next;
     return next;
@@ -6050,7 +6054,7 @@ export class Shipper {
           // Newly so: what the agent's other conversations here kept goes too, after this one.
           if (this.hearEarlier(own.who, answer))
             void this.catchUp(id, own.who).catch((e: unknown) => {
-              this.dock.log("githost: transcript: " + String(e));
+              this.failed(e);
             });
           // The file as it is once the yes is heard: what was written before then stays.
           const now = await this.dock.size(own.path).catch(() => size);
@@ -6086,7 +6090,7 @@ export class Shipper {
         if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
         this.once(
           "not-chosen",
-          "githost: transcript kept on this machine until you choose on githost (Ready for you)",
+          "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
         );
         return;
       }
@@ -6380,6 +6384,16 @@ export class Shipper {
     return remote === have;
   }
 
+  /** Says why nothing was sent, in plain words where it's githost out of reach: once, until something gets through. */
+  private failed(e: unknown): void {
+    if (e instanceof Unreached)
+      this.once(
+        "unreached",
+        "githost: transcript: githost can't be reached, so nothing more of this conversation is sent for now",
+      );
+    else this.dock.log("githost: transcript: " + String(e));
+  }
+
   private once(key: string, text: string): void {
     if (this.told.has(key)) return;
     this.told.add(key);
@@ -6437,6 +6451,8 @@ export function dock($: Host): Dock {
           text,
           ...(last ? { last: true } : {}),
           ...(yes === undefined ? {} : { yes }),
+        }).catch((e: unknown) => {
+          throw e instanceof Refused ? e : new Unreached(String(e));
         }),
       ),
     size: async (path) => (await $.fs.stat(path)).size,

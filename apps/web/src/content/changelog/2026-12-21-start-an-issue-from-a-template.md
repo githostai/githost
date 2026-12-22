@@ -1,7 +1,7 @@
 ---
 title: "Start an issue from a template"
 date: "2026-12-21"
-order: 20
+order: 21
 added: "2026-12-21T17:28:15Z"
 docs:
   label: "Issue templates"
