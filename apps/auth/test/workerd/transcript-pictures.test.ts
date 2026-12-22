@@ -302,13 +302,18 @@ describe("the pictures an agent looked at", () => {
     expect(pass).toBeLessThanOrEqual(1000);
   });
 
-  it("go when the conversation's days are over", async () => {
+  it("go when the days its program set for the conversation are over", async () => {
+    await inAgent((c) => {
+      TranscriptOps.begin(c, "s1", 7);
+    });
     await put(png(1));
     await inAgent((c) => {
       const ref = { accountId: AGENT, id: "s1" };
       const ended = Date.now() - 100 * Transcript.DAY_MS;
-      SessionSql.move(c.sql, ref, "ended", ended, { why: "stopped" });
-      TranscriptOps.scheduleAfterChange(c);
+      c.storage.transactionSync(() => {
+        SessionSql.move(c.sql, ref, "ended", ended, { why: "stopped" });
+        TranscriptOps.sessionEnded(c, "s1", ended);
+      });
     });
     // One pass lets it go, and the next, a grace later, deletes it.
     await clearUp();

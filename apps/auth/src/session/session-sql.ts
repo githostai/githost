@@ -220,10 +220,12 @@ function selectRenewedBy(
   sql: SqlStorage,
   ref: Session.Ref,
 ): Session.RenewedBy | null {
+  // `+startedAt`: ordered by the bare column, SQLite walks every session by SessionStarted instead of
+  // finding the one by SessionRenews.
   const renewer = sql
     .exec<Session.RenewedBy>(
       "SELECT id, startedAt, startedBy FROM Session WHERE accountId = ? AND renews = ? " +
-        "ORDER BY startedAt DESC LIMIT 1",
+        "ORDER BY +startedAt DESC LIMIT 1",
       ref.accountId,
       ref.id,
     )

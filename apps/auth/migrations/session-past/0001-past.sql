@@ -1,6 +1,9 @@
 -- An agent's sessions past the newest it keeps as rows of Session (KEEP_SESSIONS): one small row each, for
 -- good, so a commit made years ago still opens the conversation it came from (githost/githost#765).
 -- Session itself stays short, because most of what an agent does reads it whole.
+--
+-- SessionState.prunedBefore is read by nothing from here on. It stays for one release, so the one before this
+-- still runs on an object that has this.
 CREATE TABLE SessionPast (
   accountId INTEGER NOT NULL,
   id TEXT NOT NULL,
@@ -23,6 +26,3 @@ CREATE TABLE SessionPast (
 
 CREATE INDEX SessionPastStarted ON SessionPast (accountId, startedAt, id);
 CREATE INDEX SessionPastNative ON SessionPast (accountId, nativeId, began) WHERE nativeId IS NOT NULL;
-
--- SessionState.prunedBefore is read by nothing from here on. It stays for one release, so the one before this
--- still runs on an object that has this.
