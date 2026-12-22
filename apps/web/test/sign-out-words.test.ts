@@ -70,5 +70,17 @@ void test("a press says which are starting, which stay asleep, and which are sti
     ],
   ] as const;
   for (const [asked, done, stopping, one, ok, said] of cases)
-    assert.deepEqual(backWords(asked, { done, stopping }, one), { ok, said });
+    assert.deepEqual(backWords(asked, { done, stopping, asleep: 0 }, one), {
+      ok,
+      said,
+    });
+  // At a limit for the month what was up stays asleep (githost#163).
+  assert.equal(
+    backWords(1, { done: 1, stopping: 0, asleep: 1 }, up).said,
+    "harbor is back, asleep. It can start once this month's limit lifts.",
+  );
+  assert.equal(
+    backWords(3, { done: 3, stopping: 0, asleep: 1 }, up).said,
+    "3 codespaces are back, asleep. They can start once this month's limit lifts.",
+  );
 });
