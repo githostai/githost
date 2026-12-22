@@ -1081,6 +1081,46 @@ function agentRepos(
 }
 
 /**
+ * `GET /views/writes`: where an agent homed here may write, as far as this home knows (Views.Writes). Its own rows
+ * here, "all of" among them, and its grants elsewhere: "all of" is only ever its own home's (ReachOps.putAgentAll), so
+ * none is missing. Its person's cap isn't read, as each repository is asked. Elsewhere, an agent an agent made works on
+ * the grants of the one above it that a person made, as in agentRepos. No calls.
+ */
+function agentWrites(
+  context: Tenant.Context,
+  accountId: number,
+  among: readonly number[],
+): Views.Writes {
+  const { sql } = context;
+  const write = ReachSql.rankOf("write");
+  const grantedId = MadeOps.of(context, accountId)?.anchorId ?? accountId;
+  const writes = (ids: readonly number[]): number[] => [
+    ...ReachSql.rankedRepos(sql, accountId, [], null, ids, 0, null, ids.length)
+      .filter((r) => r.rank >= write)
+      .map((r) => r.repoId),
+    ...ViewsSql.selectGrants(sql, grantedId, 0, null, ids.length, false, ids)
+      .filter((g) => ReachSql.rankOf(g.role) >= write)
+      .map((g) => g.repoId),
+  ];
+  const every = ReachSql.heldAll(sql, accountId) >= write;
+  const own = ViewsSql.selectOwnRows(
+    sql,
+    accountId,
+    grantedId,
+    Views.WRITES_LOOKED,
+  );
+  const all = [...new Set(writes(own))].sort((a, b) => a - b);
+  return {
+    among: among.length === 0 ? [] : writes(among),
+    first: all.slice(0, Views.WRITES_NAMED),
+    several:
+      every ||
+      all.length > Views.WRITES_NAMED ||
+      own.length === Views.WRITES_LOOKED,
+  };
+}
+
+/**
  * `GET /views/public`: where an agent's public work is, the repository it acted in last first. Chosen among
  * the public ones alone, so what it does in private, or takes back, changes nothing here. No calls.
  */
@@ -1116,6 +1156,7 @@ export {
   grantChanged,
   invited,
   parseItem,
+  agentWrites,
   publicWorked,
   receive,
   received,

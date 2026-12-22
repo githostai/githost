@@ -182,6 +182,11 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     private: true,
     agentId: AGENT,
   });
+  await at("POST /codespaces/chosen", name, start, "POST", "/chosen", {
+    agentId: AGENT,
+    repoId: null,
+    name: null,
+  });
   await at(
     "GET /codespaces/secrets/:name/repositories",
     name,
