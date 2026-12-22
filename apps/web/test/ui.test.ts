@@ -4406,6 +4406,17 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a fork's activity names the pull request that let its parent's maintainer push", async () => {
+    const r = await fetch(`${base}/ada/notes/activity`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.equal(r.status, 200);
+    assert.match(
+      await r.text(),
+      /through <a href="\/acceptance\/atlas\/pulls?\/3#side-maintainers"[^>]*>acceptance\/atlas#3<\/a>/,
+    );
+  });
+
   void test("the ref log is repo's, a page at a time, newest first, its people named", async () => {
     const get = (q: string) =>
       fetch(`${base}/acceptance/atlas/activity${q}`, {
@@ -4426,6 +4437,11 @@ void describe("server rendering", () => {
       /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>Show all refs</,
     );
     assert.match(page, /topic\/000/);
+    // One push came through a pull request in a repository this page can't name, so it isn't named.
+    assert.equal(
+      page.match(/through a pull request that allows it/g)?.length,
+      1,
+    );
     // Who reads "builder-1"; the full name stays in the link's title.
     assert.match(page, /title="ada\/builder-1"[^>]*>builder-1<\/a>/);
     assert.doesNotMatch(page, />ada\/builder-1</);

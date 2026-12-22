@@ -1887,7 +1887,8 @@ async function notesRepo(request: Request): Promise<Response> {
     defaultBranch: "main",
     state: "live",
     generation: 0,
-    parentId: null,
+    // Forked from atlas, whose #3 let grace push here (its /log).
+    parentId: 7,
     settings: {},
     version: "1",
     createdAt: now - 72 * H,
@@ -1927,6 +1928,24 @@ async function notesRepo(request: Request): Promise<Response> {
       next: null,
     });
   }
+  if (url.pathname === "/log")
+    return json({
+      items: [
+        {
+          ...update(
+            1,
+            "refs/heads/topic",
+            oid(0xa2),
+            oid(0xa1),
+            102,
+            "push",
+            now - H,
+          ),
+          through: { repoId: 7, number: 3 },
+        },
+      ],
+      next: null,
+    });
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
   if (url.pathname === "/issues/finished") return json({ items: [] });
@@ -2524,7 +2543,19 @@ function atlasLog() {
       "merge",
       t - 30 * H,
     ),
-    update(s + 2, "refs/tags/v0.1", zero, oid(0x9f), ADA, "push", t - 48 * H),
+    // As in a fork: a pull request in the repository it came from let this push in.
+    {
+      ...update(
+        s + 2,
+        "refs/tags/v0.1",
+        zero,
+        oid(0x9f),
+        ADA,
+        "push",
+        t - 48 * H,
+      ),
+      through: { repoId: 42, number: 12 },
+    },
     update(
       s + 1,
       "refs/heads/main",

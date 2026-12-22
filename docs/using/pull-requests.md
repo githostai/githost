@@ -135,6 +135,7 @@ push to its branch, so they can fix a small thing or update it without waiting f
 - **You can stop it at any time,** and so can the fork's owner or anyone who can write to the base.
   It's also off after the base repository is recovered to an earlier moment, until you allow it again.
 - **The fork's owner sees each one** on the fork's **Members** page and under **Settings › Access**.
+  The fork's **Activity** page says which pull request each such push came through.
 - **It isn't offered** for the fork's default branch, or for a fork an organization owns.
 
 ## The merge queue
