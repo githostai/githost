@@ -740,7 +740,7 @@ async function readPicture(
 const noSubagent = (yet = false): HttpError =>
   new HttpError({
     status: 404,
-    type: yet ? Session.SUBAGENT_NOT_YET : "no-subagent",
+    type: yet ? Session.SUBAGENT_NOT_YET : Session.SUBAGENT_NOT_KEPT,
     message: yet
       ? "What that subagent did comes once it has finished"
       : "What that subagent did isn't kept",
@@ -866,6 +866,7 @@ async function readSubagent(
  * GET /transcripts/:session?from=: a page, the part holding `from` read from there (1). Before
  * what's still kept, from the first kept byte; at the end, empty. `latest=1` in its place: from the
  * first whole line in the last PAGE_BYTES, so a reader reaches the newest words of a long one in one read.
+ * `before=`: the same back from that byte, and no further than it, so they read back from there a page at a time.
  */
 async function readTranscript(
   access: Account.ContextAccess,
@@ -877,9 +878,15 @@ async function readTranscript(
   const ref = { accountId: context.entity.accountId, session };
   const t = transcriptOf(context, session);
   if (t.deletedAt !== null) throw deleted();
-  const latest = params.get("latest") === "1";
+  // Read back from here, not on from `from`.
+  const back =
+    params.get("latest") === "1"
+      ? t.bytes
+      : params.has("before")
+        ? Math.min(offsetOf(params, "before", null), t.bytes)
+        : null;
   const from = Math.max(
-    latest ? t.bytes - Transcript.PAGE_BYTES : offsetOf(params, "from", 0),
+    back === null ? offsetOf(params, "from", 0) : back - Transcript.PAGE_BYTES,
     t.keptFrom,
   );
   const final = t.finalAt !== null;
@@ -888,14 +895,26 @@ async function readTranscript(
     ref.accountId,
     session,
   );
-  const part = TranscriptSql.selectPartAt(context.sql, ref, from);
+  // Asked for what came before the first kept byte, there's nothing: it goes on from that byte.
+  const none = back !== null && back <= from;
+  const part = none
+    ? undefined
+    : TranscriptSql.selectPartAt(context.sql, ref, from);
   if (part === undefined)
-    return { from, text: "", next: null, final, pluginOld };
+    return {
+      from,
+      text: "",
+      next: none && from < t.bytes ? from : null,
+      before: from > t.keptFrom ? from : null,
+      final,
+      pluginOld,
+    };
   const at = Math.max(from, part.start);
   // At most `limit` bytes (default and most: PAGE_BYTES), never the whole of a large part.
   const limit = Math.min(
     offsetOf(params, "limit", Transcript.PAGE_BYTES),
     Transcript.PAGE_BYTES,
+    back === null ? Infinity : back - at,
   );
   const partEnd = part.start + part.length;
   const asked = Math.min(partEnd, at + Math.max(1, limit));
@@ -920,16 +939,19 @@ async function readTranscript(
   // A cut inside the part ends before a character, never inside one.
   const kept = asked < partEnd ? charEnd(bytes) : bytes.length;
   const end = object === null ? asked : at + kept;
-  // The last PAGE_BYTES start anywhere in a line: what's left of it is dropped, all of this read when
+  // The PAGE_BYTES before `back` start anywhere in a line: what's left of it is dropped, all of this read when
   // the line runs past it. What's kept starts at a line's start already.
-  const broken = latest && at > t.keptFrom;
+  const broken = back !== null && at > t.keptFrom;
   const newline = broken ? bytes.subarray(0, kept).indexOf(NEWLINE) : -1;
   const skip = !broken ? 0 : newline === -1 ? kept : newline + 1;
   const text = new TextDecoder().decode(bytes.subarray(skip, kept));
+  // All of it one line's end: before it is where this read began, or it would be asked for again.
+  const before = text === "" ? at : at + skip;
   return {
     from: at + skip,
     text,
     next: end < t.bytes ? end : null,
+    before: before > t.keptFrom ? before : null,
     final,
     pluginOld,
   };

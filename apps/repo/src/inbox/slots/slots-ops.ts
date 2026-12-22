@@ -196,8 +196,11 @@ const WROTE_KEPT = 20;
  */
 function forgetWords(seen: Held, now: Held): void {
   const unheard: [string, number][] = [];
+  const question = Asks.awaited(now);
   for (const [k, n] of Object.entries(now)) {
     if (!k.startsWith(WROTE)) continue;
+    // A question is quoted until it's answered, read or not.
+    if (k === question && n[0] !== "") continue;
     if (n[0] === "" || seen[k]?.[0] === n[0]) {
       delete now[k];
       delete seen[k];
@@ -614,6 +617,8 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   for (const [k, to] of Object.entries(st.now)) {
     const s0 = seen[k];
     const n0 = now[k];
+    // They write where nobody waits on their answer.
+    if (k === Asks.ANSWER && n0 === undefined) continue;
     // A review nobody asked them for answers no request, so its author's answer asks nothing of them.
     const value = k === "review" && n0 === undefined ? "" : to;
     if (s0 === undefined || s0[1] < st.v) seen[k] = [value, st.v, "r"];
@@ -667,6 +672,13 @@ function rewriteKey(
   let held = false;
   let said = false;
   let renewed = false;
+  // A question its author took back waits on nobody.
+  const question = Asks.awaited(now);
+  if (question !== undefined && st.now[question] === "") {
+    now[Asks.ANSWER] = ["", st.v, "r"];
+    seen[Asks.ANSWER] = ["", st.v, "r"];
+    held = true;
+  }
   for (const [k, value] of Object.entries(st.now)) {
     const n0 = now[k];
     // The same version is the same words: a page of one rewrite, or one rewrite after another the
@@ -729,6 +741,8 @@ function rewriteKey(
  * Facets that are so and are no news (`quiet`): held as seen, so nothing settles or rings for them, and
  * what's ready follows (1 row read and 1 written, and slots_ask's entry where the ask comes or goes).
  * Nothing on a subject this Inbox has no slot for, and an older one arriving late changes nothing.
+ * A line that was only a question (its `ask`: an invitation, a budget asked for) is read once that's
+ * answered or runs out: there's nothing left in it for anyone (githost#388).
  */
 function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   const sql = context.sql;
@@ -753,6 +767,7 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   if (!moved) return;
   answered(seen, now);
   SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), t);
+  if (now["ask"]?.[0] === "0") ThreadsSql.withdraw(sql, key);
 }
 
 /** Whether a facet keeps what another issue's words said of this one (`referenced:<source>`). */
@@ -1114,6 +1129,9 @@ function changeFor(
     }
     case "mention":
       return { kind: "mentioned" };
+    // Comes with its mention, which says it.
+    case Asks.ANSWER:
+      return undefined;
     case "referenced":
       return referencedOf(to);
     case "unblocked":
@@ -2403,7 +2421,7 @@ function unread(context: Ctx.Context, key: string, t: number): void {
   const now = SlotsSql.heldOf(row.now);
   const seen = Object.fromEntries(
     Object.entries(SlotsSql.heldOf(row.seen)).filter(
-      ([k]) => k !== "mention" && !k.startsWith("wrote:"),
+      ([k]) => k !== "mention" && k !== "assigned" && !k.startsWith(WROTE),
     ),
   );
   SlotsSql.look(sql, key, seen, now, t, true, rowAsk(row, seen, now));

@@ -392,6 +392,18 @@ function code(action: string, p: Record<string, unknown>): Response {
         totalFiles: pullDiff.length,
       });
     case "history":
+      // The page that runs is ada's agent's own work: pushed and written by it.
+      if (path === "tally.html")
+        return answered({
+          commits: commits.slice(0, 1).map((c) => ({
+            ...c,
+            pushedBy: { ...c.pushedBy, agent: "ada/builder-1" },
+            provenance: provenance("ada/builder-1"),
+            came: { kind: "own" },
+          })),
+          next: null,
+          scanned: 3,
+        });
       return answered({ commits: commits.slice(0, 1), next: null, scanned: 3 });
     case "commit": {
       const c = commits.find((x) => x.oid === p.oid);
@@ -5035,6 +5047,15 @@ const TENANTS: Record<
             refs: null,
             paths: null,
           },
+          // old-scribe, retired: its last session is still saving its work.
+          {
+            accountId: 1_099_511_627_816,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            refs: null,
+            paths: null,
+            saving: true,
+          },
           {
             accountId: SCOUT,
             role: "write",
@@ -5083,7 +5104,22 @@ const TENANTS: Record<
         next: null,
         trimmed: false,
       };
-      if (url.pathname === "/reach/people") return json(answer);
+      // Where the reader's own role comes from, on the direct list alone: ada's an owner, and builder-1
+      // stands in for somebody a team lets in.
+      if (url.pathname === "/reach/people")
+        return json(
+          url.searchParams.get("affiliation") === "direct"
+            ? {
+                ...answer,
+                you: agent
+                  ? [
+                      { kind: "team", team: "core", role: "write" },
+                      { kind: "org", role: "read" },
+                    ]
+                  : [{ kind: "org", role: "admin" }],
+              }
+            : answer,
+        );
       // Members' groups: highest role first, people (ids under 2^40) before agents, all on one page.
       const asked = url.searchParams.get("role");
       const roles =
@@ -5637,6 +5673,20 @@ const TENANTS: Record<
         made: [],
       });
     }
+    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 40)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
+      });
     // ledger-bot's: ada asked, and it answered with what it needs from her.
     if (
       method === "GET" &&
@@ -6363,6 +6413,7 @@ export class InboxDomain {
                 reason: "transcript_ask",
                 by: null,
                 mentions: [],
+                read: false,
               },
             ],
             more: false,
@@ -6383,6 +6434,7 @@ export class InboxDomain {
                 },
                 reason: "mention",
                 by: BUILDER,
+                read: true,
                 mentions: [
                   {
                     by: BUILDER,

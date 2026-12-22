@@ -270,6 +270,21 @@ describe("making codespaces", () => {
     }
   });
 
+  it("calls one exactly what its person typed, twice if they type it twice", async () => {
+    await world();
+    for (let i = 0; i < 2; i++) {
+      const c = await makeOne({
+        ...ON_REPO,
+        displayName: "low tide",
+        numbered: false,
+      });
+      expect(c.displayName).toBe("low tide");
+      expect(c.name).toMatch(/^low-tide-/);
+    }
+    const two = { ...ON_REPO, numbered: false, count: 2 };
+    expect((await send("POST", "/codespaces", two)).status).toBe(422);
+  });
+
   it("runs the image its devcontainer.json names at the chosen ref, as GitHub's do", async () => {
     await world();
     const path = ".devcontainer/devcontainer.json";
@@ -1086,6 +1101,38 @@ describe("starting and stopping", () => {
     expect(await heard(other.id)).toEqual(["POST /machine/down"]);
   });
 
+  it("lets agents work there, or not, as the page says at once", async () => {
+    await world();
+    await send("POST", "/codespaces", { ...PLAIN, count: 20 });
+    await settle(80);
+    const all = (await send("GET", "/codespaces?limit=100", undefined)).body;
+    const { codespaces } = all as Codespace.Page;
+    const [c] = codespaces;
+    if (c === undefined) throw new Error("none made");
+    const names = codespaces.map((o) => o.name);
+    const count = await countRowsAt("person");
+    await send("POST", "/codespaces/standing", { names, on: true });
+    const rows = count();
+    expect((await read(c.id))?.standingBy).toBe(true);
+    await settle(80);
+    expect(await lastPut(c.id)).toMatchObject({ press: true, start: false });
+    expect((await read(c.id))?.standingBy).toBe(true);
+    await send("POST", "/codespaces/standing", { names: [c.name], on: false });
+    expect((await read(c.id))?.standingBy).toBe(false);
+    // Pressed again before its queue heard: what it ends on is the last.
+    await send("POST", "/codespaces/standing", { names: [c.name], on: true });
+    await send("POST", "/codespaces/standing", { names: [c.name], on: false });
+    await settle(80);
+    expect(await lastPut(c.id)).toMatchObject({ press: false });
+    expect((await read(c.id))?.standingBy).toBe(false);
+    console.info("standing by, 20 codespaces", rows.read, rows.written);
+    const route = ACCOUNT_ROUTES.find(
+      (r) => r.method === "POST" && r.path === "/codespaces/standing",
+    );
+    expect(rows.read).toBeLessThanOrEqual(route?.rows?.read ?? 0);
+    expect(rows.written).toBeLessThanOrEqual(route?.rows?.written ?? 0);
+  });
+
   it("starts none past a limit for the month, and leaves one asleep that meets it on the way", async () => {
     await world();
     const c = await makeOne({ ...PLAIN, standingBy: true });
@@ -1821,6 +1868,7 @@ describe("deleting one", () => {
     await settle();
     await longAgo();
     await machineSays(c.id, { state: "Shutdown", at: Date.now() });
+    await set(tenant(ACCOUNTS.org), { mayUse: false });
     await sql((s) => {
       s.exec(
         "UPDATE Codespace SET accessEndedAt = 5, expiresAt = 1 WHERE id = ?",

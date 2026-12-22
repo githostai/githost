@@ -162,6 +162,8 @@ interface InboundTookMessage {
   readonly agentId: number;
   /** The take's time on the Inbox's clock. A wake from before it marks nothing. */
   readonly at: number;
+  /** It was the agent's live window that took: its session's own. Absent: something that names none. */
+  readonly window?: true | undefined;
 }
 
 /** Nothing has listened for the agent's deliveries for a while (the Inbox's GONE_AFTER_MS). */
@@ -502,10 +504,14 @@ interface InboundRunnerHeldAsk {
   /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  /** Of a codespace the first two and `stopped`; of a computer the rest; of either, `full`, which asks nothing of them. */
+  /**
+   * Of a codespace the first three and `stopped`; of a computer the rest; of either, `full`, which asks nothing of
+   * them. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
+   */
   readonly reason:
     | "runner"
     | "sign-in"
+    | "limit"
     | "offline"
     | "stopped"
     | "full"
@@ -671,12 +677,9 @@ const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
 /** Is `v` a message auth's `githost-wake` consumer accepts? Fields it doesn't name are let by. */
 function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
-  if (
-    v["kind"] === "took" ||
-    v["kind"] === "gone" ||
-    v["kind"] === "gave-up" ||
-    v["kind"] === "cover"
-  )
+  if (v["kind"] === "took")
+    return v["window"] === undefined || v["window"] === true;
+  if (v["kind"] === "gone" || v["kind"] === "gave-up" || v["kind"] === "cover")
     return true;
   return (
     v["kind"] === "wake" &&
@@ -1102,6 +1105,7 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
       (ask["on"] === "codespace" &&
         (reason === "runner" ||
           reason === "sign-in" ||
+          reason === "limit" ||
           reason === "stopped" ||
           reason === "full")))
   );

@@ -497,9 +497,13 @@ type SessionShort = "offline" | "full" | CannotStart;
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
  * to finish, a sign-in to Claude, or its person: to let agents work there again, or, where they stopped the
- * codespace, to let this one go on.
+ * codespace, to let this one go on. Or for a limit for the month on their cloud machines, which keeps it asleep.
  */
-type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
+type SessionStartWaits =
+  | SessionShort
+  | InCodespaces.Waits
+  | "limit"
+  | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
@@ -867,6 +871,8 @@ interface SessionHeardBody {
   readonly at: number;
   /** Nothing has listened for a while, as of `at`; absent: something took its deliveries then. */
   readonly gone?: true | undefined;
+  /** What took is the agent's live window: its session's own, so a session asleep there runs again. */
+  readonly window?: true | undefined;
   /** It was woken for what waits as often as its Inbox tries, and nothing had listened by `at`. */
   readonly gaveUp?: true | undefined;
 }
@@ -1167,6 +1173,8 @@ const SUBAGENT_NOT_YET = "subagent-not-yet";
  */
 const SUBAGENT_NOT_CHOSEN = "subagent-not-chosen";
 const SUBAGENT_YOURS = "subagent-yours-to-choose";
+/** The type of the 404 for one that isn't kept, told only to who may read the conversation. */
+const SUBAGENT_NOT_KEPT = "no-subagent";
 
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
@@ -1174,6 +1182,8 @@ interface TranscriptPage {
   readonly text: string;
   /** The `from` for the next page; null: the end so far. */
   readonly next: number | null;
+  /** The `before` for the page that ends where this one starts; null: nothing earlier is kept. */
+  readonly before: number | null;
   readonly final: boolean;
   /**
    * The rest isn't here because githost's plugin, on the person's computer it ran on, is too old for
@@ -1656,12 +1666,14 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
 
 /**
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
- * agent can start now (githost#639), or that they stopped their codespace and haven't let it go on. Or it's
+ * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
+ * their cloud machines that keeps it asleep (githost#163). Or it's
  * full, which nobody is asked to do anything about.
  */
 type MachineAskReason =
   | "runner"
   | "sign-in"
+  | "limit"
   | "offline"
   | "stopped"
   | "full"
@@ -1670,6 +1682,7 @@ type MachineAskReason =
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
+  "limit",
   "offline",
   "stopped",
   "full",
@@ -2012,6 +2025,7 @@ export {
   MAX_REST_ON,
   NO_SESSION,
   SUBAGENT_STATE,
+  SUBAGENT_NOT_KEPT,
   SUBAGENT_NOT_YET,
   SUBAGENT_NOT_CHOSEN,
   SUBAGENT_YOURS,

@@ -213,7 +213,7 @@ from its own page.
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
 the agent did on githost: in the picture below, a push and a comment, each linked to the place in the transcript that
-made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start.
+made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start. From its latest words, **What came before this** goes back a part at a time, each saying when it's from.
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
@@ -341,7 +341,9 @@ page. Either way the choice is kept:
 - **On one of your codespaces,** for your own agents, with the Claude signed in there. A start you make, or an issue
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
-  waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their
+  waits while nobody is signed in to Claude there, and the agent's page says so. Where the codespace is asleep and
+  your cloud machines have reached [their limit for the month](limits.md#machine-time-in-a-month), the page says that
+  first, with when it lifts. Agents there work under their
   own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
@@ -596,7 +598,8 @@ kept beside its clone, and files over 50 MiB. It also names work githost didn't 
 and the git bundle holding it if there is one. Files that git ignores aren't saved either. So githost-runner never
 deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
 want. When the disk is nearly full, githost-runner starts no agent, and names the largest
-of those folders in its terminal.
+of those folders in its terminal. The computer's page, under **Settings › Computers**, lists the folders with where each
+is and what was found there that's saved nowhere else, for you and nobody else.
 
 Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, uninstall
 githost-runner under **Settings › Apps › Installed apps**, which deletes its folder and takes it out of your PATH.
@@ -661,7 +664,7 @@ owners' computers go on. Restoring their account brings none back: they add them
   **Status** card has what it last said it's doing, what was written to it lately, and a box to write to
   it. Each message is marked **Read**, with when, or says when the agent will read it: one that's
   stopped reads it when it's started again, and one whose budget is spent once it's funded. If it's held by a
-  computer that's offline, or by a codespace that its person stopped or hasn't signed in to Claude in, whoever writes
+  computer that's offline, or by a codespace that its person stopped, hasn't signed in to Claude in, or can't start at a limit, whoever writes
   to it is told that it waits, and why. Only the person whose machine it is hears which one. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
@@ -682,6 +685,9 @@ owners' computers go on. Restoring their account brings none back: they add them
   place of **Resting**, with what it wrote under it. One that wrote to you without saying so still
   reads **Resting**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
   those waiting for you come first, under **Waiting for you**.
+- **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
+  stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
+  its session.
 - **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
   when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
   you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
@@ -1017,7 +1023,7 @@ until the change is in force: it never keeps its old reach in the meantime.
 - **Retire** (**Retire…** under **More** on its page, or `POST /api/v3/users/<login>/retire`) ends an agent
   for good and hands what it held to whoever started it. The page says first where its open work, the agents
   it made, its repositories and its unspent budget go. If githost started it, its session is stopped first: it has up to an hour to save
-  its work to a new `ended/<agent>/…` branch, and can do nothing else. In a codespace that's asleep, that work is saved
+  its work to a new `ended/<agent>/…` branch, and can do nothing else. Until then, the People page of its owner's repositories says it's retired and keeps its role until that's done. In a codespace that's asleep, that work is saved
   the next time the codespace starts, and retiring the agent doesn't start it. What's handed on: the agents it
   made, its assignments and review requests, and its open pull requests (as assignee). It leaves every
   organization it was a member of. CI runs it had

@@ -3,12 +3,14 @@
 // code grant, and its answer as the /code path gives it. Who pushed each commit is joined from records the
 // target doesn't keep yet, so `pushedBy` is null and provenance is the commit's own trailers.
 import * as Acts from "../acts/acts.ts";
+import * as ActsSql from "../acts/acts-sql.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type {
   CodeActions,
   CodeBranches,
+  CodeCame,
   CodeCommit,
   CodeContents,
   CodeEngineCommit,
@@ -19,9 +21,11 @@ import type {
   CodeRequest,
   SearchCodeResult,
 } from "@githost/engine/contract";
+import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
 import { grantFor } from "../git/git-fetch.ts";
 import { cachedRead } from "./code-cache.ts";
+import * as CodeFront from "./code-front.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { lazyFor, readableFor } from "../packs/readable-ops.ts";
@@ -74,7 +78,7 @@ const MAX_TIPS = 5000;
  * Most entries `tree` lists (#103). At the engine's 100,000 a recursive listing was 14 MB of JSON
  * and +62 MB of workerd; the UI asks for 1,000, and a whole big tree is v3 git/trees' job.
  */
-const TREE_MAX = 10_000;
+const TREE_MAX = CodeFront.TREE_MAX;
 /** Blame's commits joined with provenance at most. */
 const MAX_JOIN = 2000;
 
@@ -127,6 +131,14 @@ function oidsIn(params: Engine.Params): readonly Repo.Oid[] | null {
 /** HEAD's branch (RefsSql.selectHead). Undefined when there are no branches. */
 function headRef(context: Repo.Context): string | undefined {
   return RefsSql.selectHead(context.sql, context.entity.defaultBranch);
+}
+
+/** HEAD's branch's commit. Undefined when there are no branches. */
+function headTip(context: Repo.Context): string | undefined {
+  const head = headRef(context);
+  return head === undefined
+    ? undefined
+    : RefsSql.select(context.sql, head)?.oid;
 }
 
 /** `refs/pull/<n>/head`, GitHub's name for a pull request's head. */
@@ -445,6 +457,69 @@ function joinCommits<T extends CodeEngineCommit>(
   return commits.map((c) => joinCommit(c, rows));
 }
 
+/**
+ * How each of `commits` came to be here (githost#773: a page's line says whose it is). The account that pushed it
+ * doesn't say who wrote it. A commit githost made from others' (a merge, a squash, a rebase, an applied suggestion, a
+ * template's files) is recorded as whoever pressed the button; and somebody can push what they fetched. So one is its
+ * pusher's `own` only where its author is the address githost gives that account and no pull request from a fork
+ * brought it. Anybody can type that address, so a page never says "Made by you" for it. Left out: no push is recorded.
+ */
+function cameBy(
+  context: Repo.Context,
+  commits: readonly CodeEngineCommit[],
+): ReadonlyMap<Repo.Oid, CodeCame> {
+  const { sql, env, entity } = context;
+  const some = commits.slice(0, MAX_JOIN);
+  const oids = some.map((c) => c.oid);
+  const rows = ProvenanceSql.selectCommitPushes(sql, oids);
+  const pulls = PullsSql.selectBroughtBy(sql, oids, entity.repoId);
+  const openers = ActsSql.selectMany(
+    sql,
+    [...pulls.values()].map((p) => p.act),
+  );
+  const any = gitIdentity("", 0, env.PUBLIC_ORIGIN).email;
+  const host = any.slice(any.indexOf("@"));
+  const out = new Map<Repo.Oid, CodeCame>();
+  for (const c of some) {
+    const row = rows.get(c.oid);
+    if (row === undefined || row.agentId === null) continue;
+    const its = String(row.agentId) + "+";
+    const isIts = (email: string): boolean =>
+      email.startsWith(its) && email.toLowerCase().endsWith(host);
+    const withOthers = [
+      ...c.message.matchAll(/^co-authored-by:.*<([^<>]*)>/gim),
+    ].some(
+      ([, email = ""]) => !isIts(email) && email.toLowerCase().endsWith(host),
+    );
+    const pull = pulls.get(c.oid);
+    if (
+      row.squashed ||
+      row.origin !== null ||
+      c.parents.length > 1 ||
+      withOthers
+    )
+      out.set(c.oid, {
+        kind: "made",
+        pull:
+          pull === undefined
+            ? null
+            : {
+                number: pull.number,
+                by: openers.get(pull.act)?.login ?? null,
+              },
+      });
+    else
+      out.set(c.oid, {
+        kind:
+          isIts(c.author.email) &&
+          (pull === undefined || pull.headRepoId === entity.repoId)
+            ? "own"
+            : "pushed",
+      });
+  }
+  return out;
+}
+
 type BlameCommits = CodeActions["blame"]["answer"]["commits"];
 
 /** Blame's commits: provenance for the first MAX_JOIN, and no raw `sessions` on any. */
@@ -509,33 +584,62 @@ async function engine<T>(
   // found one unreachable, or before a pack holding it was listed, is never the one given after.
   params = checked(call, params);
   const began = Date.now();
-  // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
-  // hot read reaches the engine once a day, or after a repack drops packs (code-cache.ts).
-  const answer = await cachedRead<T>(
-    context.env.reads,
-    {
-      repoId: context.entity.repoId,
-      epoch: PacksSql.selectCacheEpoch(context.sql),
-    },
-    action,
-    params,
-    async () =>
-      context.ports.engine.code<T>(
-        await codeGrant(context, call.forId, "code", call.pull, oidsIn(params)),
-        action,
-        params,
-      ),
-  );
+  let engineMs = 0;
+  const fresh = async (asked: Engine.Params): Promise<Engine.Answer<T>> => {
+    const at = Date.now();
+    const said = await context.ports.engine.code<T>(
+      await codeGrant(context, call.forId, "code", call.pull, oidsIn(asked)),
+      action,
+      asked,
+    );
+    engineMs = Date.now() - at;
+    return said;
+  };
+  const answer =
+    (await fromFront<T>(call, action, params, fresh)) ??
+    // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
+    // hot read reaches the engine once a day, or after a repack drops packs (code-cache.ts).
+    (await cachedRead<T>(
+      context.env.reads,
+      {
+        repoId: context.entity.repoId,
+        epoch: PacksSql.selectCacheEpoch(context.sql),
+      },
+      action,
+      params,
+      () => fresh(params),
+    ));
   const took = Date.now() - began;
   if (took > SLOW_MS)
     console.info(
-      `code: r${String(context.entity.repoId)} ${action} took ${String(took)} ms, ${String(PacksSql.select(context.sql).length)} packs listed`,
+      `code: r${String(context.entity.repoId)} ${action} took ${String(took)} ms, ${String(engineMs)} of it the engine's, ${String(PacksSql.select(context.sql).length)} packs listed`,
     );
   if (answer.ok) return answer.value;
   throw new EngineFail(answer.status, {
     ...answer.detail,
     error: answer.message,
   });
+}
+
+/**
+ * The front page's answer to this read, kept for the default branch's latest commit (code-front.ts), or
+ * worked out and kept now when it isn't. Undefined for any other read, and for one that can't be kept.
+ */
+async function fromFront<T>(
+  call: CodeCall,
+  action: CodeRequest["action"],
+  params: Engine.Params,
+  ask: (params: Engine.Params) => Promise<Engine.Answer<T>>,
+): Promise<Engine.Answer<T> | undefined> {
+  const { context } = call;
+  const asked =
+    call.pull === null ? CodeFront.askedOf(action, params) : undefined;
+  if (asked === undefined) return undefined;
+  const { held, answer } = CodeFront.kept<T>(context.sql, asked);
+  const tip = () => headTip(context);
+  return held || asked.commit !== tip()
+    ? answer
+    : CodeFront.fill(context.sql, asked, tip, ask);
 }
 
 /** A read slower than this is logged: what somebody waiting for a page notices (githost#796). */
@@ -914,7 +1018,13 @@ async function history(call: CodeCall, p: Params): Answer<"history"> {
     limit: intParam(p, "limit", 50, 500),
     ...(cursor !== undefined ? { cursor } : {}),
   });
-  return { ...h, commits: joinCommits(call, h.commits) };
+  const commits = joinCommits(call, h.commits);
+  if (!optBool(p, "whose")) return { ...h, commits };
+  const came = cameBy(call.context, h.commits);
+  return {
+    ...h,
+    commits: commits.map((c) => ({ ...c, came: came.get(c.oid) })),
+  };
 }
 
 /** A commit against its first parent; `hl` adds highlighting tokens to its files. */
@@ -1648,4 +1758,12 @@ async function planStream(
 }
 
 export type { CodeCall };
-export { MAX_TIPS, codeGrant, grantWith, indexHeld, planStream, readAction };
+export {
+  MAX_TIPS,
+  codeGrant,
+  grantWith,
+  headTip,
+  indexHeld,
+  planStream,
+  readAction,
+};

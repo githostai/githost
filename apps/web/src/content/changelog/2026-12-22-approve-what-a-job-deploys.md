@@ -2,7 +2,7 @@
 title: "Approve what a job deploys"
 date: "2026-12-22"
 order: 3
-added: "2026-12-22T08:49:33Z"
+added: "2026-12-22T11:06:08Z"
 docs:
   label: "Approve what's deployed"
   href: "/docs/using/ci#approve-whats-deployed"

@@ -123,8 +123,6 @@ const CAUSE_TABLE = {
   "turn-refused": waits,
   /** It was started or woken, and again by its runner, and never began on what it was told: started again, it's told it again. */
   unanswered: { ...waits, messageWakes: true, needsNews: true },
-  /** Every command it ran failed, since Claude Code's sandbox can't run on its computer: started again once that's put right. */
-  "sandbox-failed": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
   "no-model": waits,
   /** There's no Claude secret it can use, removed or not chosen for it: asleep, it goes on once there is. */
@@ -187,6 +185,8 @@ const HELD_ON_PERSON = {
     `is in ${on}, where nobody is signed in to Claude: it reads this once its person signs in there`,
   "codespace-runner": (on: string) =>
     `is in ${on}, where agents can't run until its person allows it: it reads this then`,
+  "codespace-limit": (on: string) =>
+    `is in ${on}, which can't start until a limit on its person's cloud machines lifts: it reads this after that`,
   "computer-offline": (on: string) =>
     `is on ${on}, which is offline: it reads this once that's back`,
   "computer-claude-missing": (on: string) =>

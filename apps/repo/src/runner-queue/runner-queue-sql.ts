@@ -1,4 +1,5 @@
 // The runner-queue aspect's table: the one runner this queue is. Only this module writes it.
+import { type AgentFolders, agentFoldersOf } from "@githost/lib/agent-folders";
 import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import queued0001 from "../../migrations/runner-queue/runner-queued/0001-state.sql";
@@ -7,6 +8,7 @@ import versions0001 from "../../migrations/runner-queue/runner-versions/0001-col
 import workflows0001 from "../../migrations/runner-queue/workflows/0001-tables.sql";
 import said0001 from "../../migrations/runner-queue/runner-said/0001-columns.sql";
 import said0002 from "../../migrations/runner-queue/runner-said/0002-cannot-start.sql";
+import folders0001 from "../../migrations/runner-queue/runner-folders/0001-table.sql";
 import lost0001 from "../../migrations/runner-queue/runner-lost/0001-agents.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -29,6 +31,8 @@ const runnerMigrations: readonly Migration[] = [
   // What it says of itself for its owner's list (said-actor.ts): an aspect of its own for the same reason.
   { aspect: "runner-said", version: 1, name: "columns", sql: said0001 },
   { aspect: "runner-said", version: 2, name: "cannot-start", sql: said0002 },
+  // What agents' folders on a person's computer hold: an aspect of its own for the same reason.
+  { aspect: "runner-folders", version: 1, name: "table", sql: folders0001 },
 ];
 
 type RunnerRow = {
@@ -321,6 +325,42 @@ function setLinkTold(sql: SqlStorage, online: boolean): void {
   sql.exec("UPDATE runner SET link_told = ? WHERE k = 1", online ? 1 : 0);
 }
 
+/** What its agents' folders hold, as last said, if `personId` is who they're for (1 R). */
+function selectFoldersFor(
+  sql: SqlStorage,
+  personId: number,
+): AgentFolders | undefined {
+  const row = sql
+    .exec<{ readonly folders: string }>(
+      "SELECT folders FROM runner_folders WHERE k = 1 AND person_id = ?",
+      personId,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : agentFoldersOf(JSON.parse(row.folders));
+}
+
+/** Kept for `personId`, in place of the last; nothing is written where it's the same (1 R, 1 W). */
+function setFolders(
+  sql: SqlStorage,
+  personId: number,
+  folders: AgentFolders,
+): void {
+  sql.exec(
+    "INSERT INTO runner_folders (k, person_id, folders) VALUES (1, ?, ?) " +
+      "ON CONFLICT (k) DO UPDATE SET person_id = excluded.person_id, folders = excluded.folders " +
+      "WHERE person_id <> excluded.person_id OR folders <> excluded.folders",
+    personId,
+    JSON.stringify(folders),
+  );
+}
+
+/** The computer was removed: nobody's shown them again (1 W). */
+function deleteFolders(sql: SqlStorage): void {
+  sql.exec("DELETE FROM runner_folders");
+}
+
 export type { Said };
 /** In the caller's transaction: `agentId` was stopped by the computer's leaving at `leftAt` (1 W). */
 function insertLost(sql: SqlStorage, leftAt: number, agentId: number): void {
@@ -397,6 +437,9 @@ function deleteLostThrough(
 }
 
 export {
+  deleteFolders,
+  selectFoldersFor,
+  setFolders,
   deleteLostThrough,
   insertLost,
   selectLost,

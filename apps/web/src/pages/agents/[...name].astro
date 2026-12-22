@@ -510,7 +510,7 @@ const now = Date.now();
 const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
 const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
 // Waiting on a limit for the month: which, and who can raise it (1, never with a stop's or a wait for a place).
-const limit = a !== null && head?.state.limited === true ? await machineLimitOf(s, { accountId: a.agent.id }) : undefined;
+const limit = a !== null && (head?.state.limited === true || head?.held?.limited === true) ? await machineLimitOf(s, { accountId: a.agent.id }) : undefined;
 // Restored by somebody who isn't given its token (restore.astro): who can make it one.
 const note = head !== null && !head.revoked && Astro.url.searchParams.get("restored") === "1"
   ? { kind: "ok" as const, text: `${name} is restored, with no token. ${tokenMaker(head)}` }

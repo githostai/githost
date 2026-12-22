@@ -29,10 +29,12 @@ import type {
 import { ALARM_BUDGETS } from "../routes.ts";
 import type { Env } from "../cloudflare.ts";
 import {
+  actsAsPerson,
   getAuthClaims,
   importIssuerKeys,
   type OpenedClaims,
 } from "@githost/lib/claims";
+import type { AgentFolders } from "@githost/lib/agent-folders";
 import { largerSize } from "@githost/lib/codespace-machines";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
@@ -145,6 +147,7 @@ async function receive(
       return ToldActor.receive(access, message);
     case "said/tell":
       return SaidActor.receive(access, message);
+    case "held/limit":
     case "held/send":
     case "held/sweep":
       return HeldActor.receive(access, message);
@@ -305,7 +308,15 @@ class RunnerQueueDomain extends DurableObject<Env> {
       startedAt: Date.now(),
       activeStream: undefined,
       ports: this.ports,
-      held: { reason: undefined, full: undefined, untold: false, runnerAt: 0 },
+      held: {
+        reason: undefined,
+        full: undefined,
+        untold: false,
+        limited: undefined,
+        limit: "look",
+        lifts: 0,
+        runnerAt: 0,
+      },
     };
     return this.context;
   }
@@ -384,7 +395,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
     if (kind === "runner") context.held.runnerAt = now;
     switch (key) {
       case "GET /":
-        return json(this.view(context));
+        return json({
+          ...this.view(context),
+          agentFolders: this.foldersFor(opened, context),
+        } satisfies RunnerQueue.ViewAnswer);
       case "POST /revoke": {
         // auth's seal, from its actor queue after it revoked the runner's row: for this owner only.
         if (isService(opened) && !this.actsForOwner(opened, context.entity))
@@ -398,6 +412,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         this.doors.closeAll();
         storage.transactionSync(() => {
           RemovedOps.endAll(context, now);
+          RunnerSql.deleteFolders(context.sql);
           // It's deleted: its container ends and its disk goes, now.
           if (context.entity.kind === "codespace") {
             unwant(context);
@@ -441,7 +456,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (enqueued.spec.kind === "open") {
           const { ownerId, runnerId } = context.entity;
           const refused = await context.ports.admitMinutes(ownerId, runnerId);
-          if (refused !== null) throw refused;
+          if (refused !== null) {
+            storage.transactionSync(() => HeldOps.limited(context));
+            throw refused;
+          }
         }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
@@ -649,6 +667,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
             report.disk_free,
             report.disk_total,
             now,
+          );
+        // A codespace's go to its person's Account instead (machine-ops.ts foldersMoved).
+        if (
+          context.entity.kind === "local" &&
+          report.agent_folders !== undefined &&
+          report.added_by !== undefined
+        )
+          RunnerSql.setFolders(
+            context.sql,
+            report.added_by,
+            report.agent_folders,
           );
         const stopping = WorkflowsOps.toStop(context, report);
         const standing = StandingBy.standing(context);
@@ -1058,6 +1087,20 @@ class RunnerQueueDomain extends DurableObject<Env> {
         type: "revoked",
         message: "This runner was removed",
       });
+  }
+
+  /**
+   * What the agents' folders hold, for the person who added the computer and nobody else: it names their files. An
+   * organization's other owners see the computer, and a narrowed token of that person's reads it, without them.
+   */
+  foldersFor(
+    opened: OpenedClaims | undefined,
+    context: Ctx.Context,
+  ): AgentFolders | undefined {
+    const c = opened?.claims;
+    return c?.kind === "user" && actsAsPerson(c)
+      ? RunnerSql.selectFoldersFor(context.sql, c.id)
+      : undefined;
   }
 
   view(context: Ctx.Context): RunnerQueue.ViewAnswer {
