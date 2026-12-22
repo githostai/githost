@@ -49,8 +49,11 @@ interface TimerSyncBody {
 /** The next of an agent's timers, for whoever may read its sessions. */
 interface TimerNext {
   readonly dueAt: number;
-  /** What it's to say, cut to a line's worth. */
-  readonly words: string;
+  /**
+   * What it's to say, cut to a line's worth; null to whoever sees the session and not its conversation, which the
+   * words are from.
+   */
+  readonly words: string | null;
   readonly repeats: boolean;
   /** The schedule in words: "Every hour". */
   readonly every: string;

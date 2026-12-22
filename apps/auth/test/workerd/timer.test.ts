@@ -364,13 +364,12 @@ describe("an agent's own timers", () => {
   });
 
   it("says the next one to whoever may read its sessions, and whether it wakes the agent", async () => {
-    const list = async () => {
+    const list = async (token: "session" | "fine-grained" = "session") => {
       const response = await stubOf("agent").fetch(
         "https://auth/session/list",
         {
           headers: {
-            Authorization:
-              "Bearer " + (await principalSeal("person", "session")),
+            Authorization: "Bearer " + (await principalSeal("person", token)),
           },
         },
       );
@@ -389,6 +388,10 @@ describe("an agent's own timers", () => {
         wakes: true,
         more: 1,
       },
+    });
+    // The words are from its conversation: who sees the session without that hears only when.
+    expect(await list("fine-grained")).toMatchObject({
+      timer: { dueAt: soon.dueAt, words: null, more: 1 },
     });
     await takenOver(Date.now() + 1000);
     expect(await list()).toMatchObject({ timer: null });

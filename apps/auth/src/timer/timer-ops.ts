@@ -346,15 +346,16 @@ function lookAfter(
 const MAX_SHOWN = 500;
 
 /**
- * The next one still to come, for GET /session/list, which asks who may read it; `live`, its session. None that
- * was set before somebody took the agent over (standing). A repeating one that waits to be read has no next
+ * The next one still to come, for GET /session/list, which asks who may read that; `live`, its session. Its words
+ * are for who may read what the agent was told then (readsBrief): they're from its conversation. None that was set before somebody took the agent over (standing). A repeating one that waits to be read has no next
  * time until its Claude Code runs.
  */
 function next(
-  context: Account.Context,
+  access: Account.ContextAccess,
   live: Session.Val | undefined,
   now: number,
 ): Timer.Next | null {
+  const { context } = access;
   if (
     context.entity.retiredAt !== null ||
     (live !== undefined && SessionOps.beganUnderAnother(context, live))
@@ -365,10 +366,12 @@ function next(
   );
   const soonest = all.find((t) => !t.said && t.dueAt > now);
   if (soonest === undefined) return null;
-  const { dueAt, words, repeats, every } = soonest;
+  const { dueAt, words, repeats, every, setAt } = soonest;
   return {
     dueAt,
-    words: words.slice(0, MAX_SHOWN),
+    words: SessionOps.readsBrief(access, context.entity.accountId, setAt)
+      ? words.slice(0, MAX_SHOWN)
+      : null,
     repeats,
     every,
     wakes: live !== undefined && !Machine.onMachine(live.runner),

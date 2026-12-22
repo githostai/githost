@@ -6892,7 +6892,7 @@ async function listSessions(
     afresh: goesOn !== undefined && beganUnderAnother(context, goesOn),
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
-    timer: TimerOps.next(context, open, Date.now()),
+    timer: TimerOps.next(access, open, Date.now()),
     next,
   };
 }

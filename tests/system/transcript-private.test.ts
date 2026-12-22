@@ -2,7 +2,7 @@
 // on every surface, whatever the repository's visibility (requirements.md, "Every mechanism"): it
 // holds everything the agent saw, ran and was told. On the whole system: a person's agent works on a public repository, its transcript
 // carries a marker in each part a transcript has (what it was told, said, thought, ran and got
-// back), and the agent acts in the repository so its public pages link to the session. Then every
+// back) and in a timer it set itself, and the agent acts in the repository so its public pages link to the session. Then every
 // surface is tried by everyone outside the chain: signed out, a signed-in stranger, a site
 // administrator, and the owner's own fine-grained token. An organization's owner who isn't in its
 // agent's chain sees the agent's session, and is tried on what shows it. They get every GET in api's route table,
@@ -218,6 +218,31 @@ void describe("an agent's transcript, read from outside its chain", () => {
     return null;
   }
 
+  /** The agent whose token this is keeps a timer, its words out of its conversation (githost#861). */
+  async function setsTimer(who: Who, of: string): Promise<void> {
+    const kept = await mcp(who, "tools/call", {
+      name: "keep_timers",
+      arguments: {
+        process: "p1",
+        session: of,
+        timers: [
+          {
+            id: "tides",
+            words: `check ${MARK}-timer`,
+            cron: "7 3 * * *",
+            every: "Every day at 3:07 AM",
+            repeats: true,
+            due_at: new Date(Date.now() + 86_400_000).toISOString(),
+          },
+        ],
+      },
+    });
+    ok(
+      kept.status === 200 && /"moved":\s*false/.test(kept.text),
+      kept.text.slice(0, 500),
+    );
+  }
+
   before(async () => {
     const port = await servePort("");
     base = `http://127.0.0.1:${String(port)}`;
@@ -376,6 +401,8 @@ void describe("an agent's transcript, read from outside its chain", () => {
       },
     );
     strictEqual(did1.status, 200, await did1.text());
+
+    await setsTimer(asAgent(), session);
 
     // The agent acts in the public repository, so its pages link to the session.
     const issue = await did(asAgent(), "POST", `/api/v3/repos/${REPO}/issues`, {
@@ -621,6 +648,19 @@ void describe("an agent's transcript, read from outside its chain", () => {
       strictEqual(put.status, 200, await put.text());
     };
     await runs(id);
+    await setsTimer(
+      {
+        name: "helper",
+        token: String(
+          field(
+            await did(asRunner, "POST", `/api/runner/sessions/${id}/token`),
+            "token",
+          ),
+        ),
+        cookie: null,
+      },
+      id,
+    );
     // A runner is a program on somebody's machine and may say anything: nobody is shown the error's own words.
     await did(asRunner, "POST", `/api/runner/sessions/${id}/state`, {
       state: "asleep",
