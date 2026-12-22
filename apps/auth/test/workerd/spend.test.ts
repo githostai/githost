@@ -2291,14 +2291,36 @@ describe("a team spending one budget", () => {
           admitted: { onlyAsAdmin: false, reason: undefined },
           caller,
         },
-        { budgetId: ACCOUNTS.agent, left: 4e6 },
-        Date.now(),
+        { budgetId: ACCOUNTS.agent, left: 4e6, at: Date.now() },
       ).then(
         () => 204,
         (error: unknown) => (error instanceof HttpError ? error.status : error),
       );
     });
     expect(raised).toBe(503);
+  });
+
+  it("a page of a raise told again is the same news to an agent that heard it (githost#858)", async () => {
+    await world();
+    await funded(10e6);
+    await child(MID, ACCOUNTS.agent);
+    await child(LEAF, MID, [ACCOUNTS.agent]);
+    await spends(LEAF, 11);
+    await funded(5e6);
+    await raises(ACCOUNTS.agent);
+    const first = (await deliveries(LEAF)).at(-1);
+    const at = Number(field(first, "at"));
+    // As when another agent on the page didn't answer, and the page is told again.
+    await inAgent(ACCOUNTS.agent, async (context) => {
+      await BudgetSpendOps.tellRaised(context, {
+        type: "budget/raised",
+        after: 0,
+        tries: 1,
+        at,
+      });
+    });
+    // Its Inbox drops what it has already.
+    expect(await deliveries(LEAF)).toEqual([first]);
   });
 
   it("hears a raise only from the budget it spends from", async () => {
@@ -2314,7 +2336,7 @@ describe("a team spending one budget", () => {
           await serviceSeal("auth", "budget", { for: as }),
           "POST",
           "/budget/above",
-          { budgetId, left: 100e6 },
+          { budgetId, left: 100e6, at: Date.now() },
         )
       ).status;
     expect(await raise(MID, ACCOUNTS.agent)).toBe(403);
@@ -3017,6 +3039,67 @@ describe("budget", () => {
     expect(await stateOf(childId)).toMatchObject({ budget: 300_000 });
     expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ allotted: 300_000 });
   });
+
+  for (const [how, lostAnswers] of [
+    ["asked again, says it left, and it's paid once", 1],
+    ["silent twice, isn't known to have left", 2],
+  ] as const)
+    it(`a budget above that wrote a share out and whose answer was lost: ${how} (githost#858)`, async () => {
+      await world();
+      await funded(1_000_000);
+      const mid = ACCOUNTS.agent + 1907;
+      const leaf = ACCOUNTS.agent + 1908;
+      await child(mid, ACCOUNTS.agent);
+      await child(leaf, mid, [ACCOUNTS.agent]);
+      const token = await agentSeal(mid);
+      let lost = 0;
+      const answer = await inAgent(mid, async (context) => {
+        const real = context.env.AccountDomain;
+        const losing = new Proxy(real, {
+          get: (of, name) =>
+            name === "getByName"
+              ? (at: string) => ({
+                  fetch: async (...sent: Parameters<typeof fetch>) => {
+                    const { url } = new Request(...sent);
+                    const said = await of.getByName(at).fetch(...sent);
+                    if (!url.endsWith("/budget/give") || lost >= lostAnswers)
+                      return said;
+                    lost++;
+                    await said.body?.cancel();
+                    throw new Error("Network connection lost");
+                  },
+                })
+              : (Reflect.get(of, name) as unknown),
+        });
+        return await BudgetMoneyOps.handOn(
+          {
+            context: {
+              ...context,
+              env: { ...context.env, AccountDomain: losing },
+            },
+            rid: "test",
+            admitted: { onlyAsAdmin: false, reason: undefined },
+            caller: await callerOf(token),
+          },
+          leaf,
+          { amount: 300_000 },
+          Date.now(),
+        ).catch((error: unknown) => error);
+      });
+      expect(lost).toBe(lostAnswers);
+      if (lostAnswers === 1) expect(answer).toMatchObject({ allotted: true });
+      else
+        expect(answer instanceof HttpError && answer.message).toMatch(
+          /known whether the money left/,
+        );
+      await runs(ACCOUNTS.agent, "budget/land");
+      expect(await stateOf(leaf)).toMatchObject({ budget: 300_000 });
+      expect(await stateOf(ACCOUNTS.agent)).toMatchObject({
+        allotted: 300_000,
+      });
+      // Nothing they still have queued reaches the budget of a test after this.
+      for (const id of [mid, leaf]) await child(id, ACCOUNTS.person);
+    });
 
   it("lands a share the giver couldn't finish sending", async () => {
     await world();
