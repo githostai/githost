@@ -1046,6 +1046,11 @@ function Open({
     workspace,
     root,
   });
+  /** In an agent's place, how the agent is: as its machine says, or as githost knew it until the machine has said. */
+  const how =
+    following.how ??
+    here.agents.find((a) => a.session === whose.as)?.state ??
+    "";
   const face = (
     <span
       className="mark critter square"
@@ -1079,13 +1084,20 @@ function Open({
             {folderOf(whose, short)}
           </h1>
         )}
+        {/* In an agent's place, how the agent is: its codespace runs, or the page says below that it doesn't. */}
         <span className="mc-state">
           <span
-            className={up.kind === "up" ? "mc-dot" : "mc-dot off"}
+            className={
+              up.kind === "up" && (whose.as === undefined || how === "awake")
+                ? "mc-dot"
+                : "mc-dot off"
+            }
             aria-hidden="true"
           />
           {up.kind === "up"
-            ? "running"
+            ? whose.as === undefined
+              ? "running"
+              : how
             : up.kind === "starting"
               ? "starting"
               : limit?.stopped === true
@@ -1163,6 +1175,7 @@ function Open({
           now={now}
           pushes={pushes === true}
           stopped={up.kind !== "up"}
+          live={stale === undefined}
           starts={starts}
         />
         {following.words}

@@ -1502,7 +1502,7 @@ tr.ch-del {
   }
 }
 .fl-said,
-.fw-x {
+.fw-h {
   display: none;
 }
 @media (max-width: 47.99rem) {
@@ -1536,11 +1536,12 @@ tr.ch-del {
     z-index: 20;
     border: 0;
   }
-  .fw.open .fw-x {
-    display: block;
-    position: absolute;
-    inset-block-start: var(--space-inline);
-    inset-inline-end: var(--space-inline);
+  .fw.open .fw-h {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-inline) var(--space-parts);
+    border-block-end: 1px solid var(--border-default);
   }
 }
 /* A codespace on the page of terminals that's waiting for its person to sign in. */

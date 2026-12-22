@@ -114,6 +114,8 @@ interface Props {
   pushes?: boolean | undefined;
   /** The machine is down, and how many times it has come back since: its terminals went with it each time. */
   stopped: boolean;
+  /** What the page shows is how it is: while it can't look, it doesn't say that nothing is there. */
+  live: boolean;
   starts: number;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
@@ -198,6 +200,7 @@ export default function Workspace({
   beside,
   pushes = false,
   stopped,
+  live,
   starts,
   onTheirOwn,
   following = false,
@@ -1070,7 +1073,7 @@ export default function Workspace({
             onDragOver={onDragOver}
             onDrop={onDrop}
           />
-          {nothingYet(listings.get("")) && (
+          {live && nothingYet(listings.get("")) && (
             <p className="mc-cut">
               {whose.as !== undefined || whose.agent !== undefined
                 ? `${short} hasn't put any files here yet.`

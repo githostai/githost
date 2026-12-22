@@ -86,6 +86,8 @@ export default function MachineShell({
   const [onRun, setOnRun] = useState(false);
   /** Its newest command hasn't been looked at. */
   const [unseen, setUnseen] = useState(false);
+  /** They chose a terminal: it stays in front until they press the command's tab. */
+  const chose = useRef(false);
   const box = useRef<HTMLElement>(null);
   const runId = run?.id;
   useEffect(() => {
@@ -94,12 +96,12 @@ export default function MachineShell({
       setUnseen(false);
       return;
     }
-    // Somebody typing in a terminal keeps it: the command waits as a tab with a dot.
+    // Somebody typing in a terminal, or who went to one, keeps it: the command waits as a tab with a dot.
     const typing =
       document.activeElement !== null &&
       box.current?.querySelector(".xterm")?.contains(document.activeElement) ===
         true;
-    if (typing) setUnseen(true);
+    if (typing || chose.current) setUnseen(true);
     else setOnRun(true);
   }, [runId]);
   // A codespace's terminals are the person's own and each agent's, and this shows only those of whose place it is.
@@ -111,6 +113,7 @@ export default function MachineShell({
   const inSession =
     asked.join === itsOwn || (here !== null && here === session?.id);
   const open = (join: string, take: boolean): void => {
+    chose.current = true;
     setOnRun(false);
     setHere(null);
     setEnd("no");
@@ -131,6 +134,7 @@ export default function MachineShell({
               className="mc-term-run"
               aria-pressed={onRun}
               onClick={() => {
+                chose.current = false;
                 setOnRun(true);
                 setUnseen(false);
               }}
@@ -150,6 +154,7 @@ export default function MachineShell({
               type="button"
               aria-pressed={!onRun && inSession}
               onClick={() => {
+                chose.current = true;
                 if (onRun && inSession) setOnRun(false);
                 else if (!inSession) open(session?.id ?? itsOwn, false);
               }}
@@ -164,6 +169,7 @@ export default function MachineShell({
               aria-pressed={!onRun && !inSession && t.id === here}
               title={t.title}
               onClick={() => {
+                chose.current = true;
                 if (t.id !== here) open(t.id, false);
                 else setOnRun(false);
               }}

@@ -4,7 +4,7 @@
 // A file that changes while an agent runs something wasn't always changed by it: its person may have saved it, or
 // another agent there. So every changed file is marked, and the agent's face goes only to one the machine says is
 // its own (`by`).
-import { asWritten } from "../as-written.ts";
+import { wordsTold } from "../transcript.ts";
 import type { Sight } from "./pace.ts";
 
 /** What the agent, or somebody writing to it, said. */
@@ -155,13 +155,11 @@ export class Follower {
     const whole = field(message, "whole") === true;
     const past = field(message, "past") === true;
     if (kind === "said" || kind === "told") {
-      const said: Said = {
-        id,
-        by: kind === "said" ? "agent" : "other",
-        text: asWritten(text(message, "text") ?? ""),
-        at,
-      };
-      return { ...NOTHING, said };
+      const its = text(message, "text") ?? "";
+      const words = kind === "said" ? its.trim() : wordsTold(its);
+      if (words === null || words === "") return NOTHING;
+      const by = kind === "said" ? "agent" : "other";
+      return { ...NOTHING, said: { id, by, text: words, at } };
     }
     const path = text(message, "path");
     const typed = text(message, "command");

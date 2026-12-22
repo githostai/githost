@@ -471,6 +471,18 @@ function githostSaid(text: string): string | null {
   return words === "" ? null : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/**
+ * What somebody wrote to an agent, out of how it reached it: githost's plugin and Claude Code each put words around a
+ * message. Null where nobody wrote any of it: a reminder of githost's own, or news of an issue.
+ */
+export function wordsTold(text: string): string | null {
+  const row = toldRow(text, 0, null);
+  if (row === null) return null;
+  if (row.kind !== "delivery") return "text" in row ? row.text : null;
+  const said = row.parts.flatMap((p) => (p.kind === "message" ? [p.text] : []));
+  return said.length === 0 ? null : said.join("\n\n");
+}
+
 /** A row for words the session was given at line `n`, or null for machinery. */
 function toldRow(text: string, n: number, at: number | null): Row | null {
   const given = asWritten(unreminded(text));

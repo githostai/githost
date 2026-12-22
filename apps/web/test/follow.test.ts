@@ -128,3 +128,24 @@ void test("a command says its folder as the tree does, and is otherwise as writt
   assert.equal(inFolder("cat /etc/hosts", undefined), "cat /etc/hosts");
   assert.equal(inFolder("cd /work/a", "/work/a1"), "cd ");
 });
+
+void test("what somebody wrote to it shows as they wrote it, and githost's own reminders to it don't", () => {
+  const told = (words: string): string | undefined =>
+    new Follower().hear({
+      step: "t",
+      kind: "told",
+      whole: true,
+      at: 1,
+      text: `The githost plugin sent a message:\n${words}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`,
+    }).said?.text;
+  assert.equal(
+    told(
+      "githost delivery a6082331d6d5: a message for you.\n- Message from ada (your person), sent just now (Dec 22, 3:35 AM UTC):\n  > Run the tests,\n  > please.",
+    ),
+    "Run the tests,\nplease.",
+  );
+  assert.equal(
+    told("githost: you've done work and haven't said what you're on."),
+    undefined,
+  );
+});
