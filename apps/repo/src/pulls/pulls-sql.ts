@@ -123,12 +123,13 @@ type ReviewRow = {
   readonly submittedAt: number;
   readonly version: number;
   readonly reach: string | null;
+  readonly act: number;
 };
 
 const REVIEW_COLUMNS =
   "review_id AS reviewId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
   "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, state, body, revision, commit_oid AS commitOid, teams, " +
-  "submitted_at AS submittedAt, version, reach";
+  "submitted_at AS submittedAt, version, reach, act";
 
 /**
  * What a comment on a whole file stores for its line, in review_comments (line, original_line) and
@@ -172,6 +173,7 @@ type ReviewCommentRow = {
   readonly deletedAt: number | null;
   readonly version: number;
   readonly reach: string | null;
+  readonly act: number | null;
   readonly threadResolved: number | null;
 };
 
@@ -181,7 +183,7 @@ const COMMENT_COLUMNS =
   "start_line AS startLine, start_side AS startSide, commit_oid AS commitOid, " +
   "original_commit_oid AS originalCommitOid, original_line AS originalLine, " +
   "original_start_line AS originalStartLine, diff_hunk AS diffHunk, in_reply_to AS inReplyTo, " +
-  "created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt, version, reach, " +
+  "created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt, version, reach, act, " +
   "(SELECT t.resolved_at IS NOT NULL FROM review_threads t " +
   "WHERE t.root_id = COALESCE(review_comments.root_id, review_comments.comment_id)) AS threadResolved";
 
@@ -333,6 +335,7 @@ function fromReviewRow(repoId: number, row: ReviewRow): Pulls.ReviewVal {
     submittedAt: row.submittedAt,
     version: String(row.version),
     ...reachField(row.reach),
+    act: row.act,
   };
 }
 
@@ -387,6 +390,7 @@ function fromCommentRow(
     updatedAt: row.updatedAt,
     version: String(row.version),
     ...reachField(row.reach),
+    ...(row.act === null ? {} : { act: row.act }),
   };
 }
 
@@ -473,26 +477,6 @@ function selectAct(sql: SqlStorage, number: number): Acts.Id {
       .toArray()[0]?.act ?? Acts.NOBODY
   );
 }
-
-/** The act each of the rows `ids` of `table` keeps, by its id: none for one from before they were kept. */
-const actsOf =
-  (table: "reviews" | "review_comments", key: "review_id" | "comment_id") =>
-  (sql: SqlStorage, ids: readonly number[]): ReadonlyMap<number, Acts.Id> =>
-    ids.length === 0
-      ? new Map()
-      : new Map(
-          sql
-            .exec<{ id: number; act: number }>(
-              `SELECT ${key} AS id, act FROM ${table} ` +
-                `WHERE ${key} IN (SELECT value FROM json_each(?)) AND act IS NOT NULL`,
-              JSON.stringify(ids),
-            )
-            .toArray()
-            .map((r) => [r.id, r.act]),
-        );
-
-const selectReviewActs = actsOf("reviews", "review_id");
-const selectReviewCommentActs = actsOf("review_comments", "comment_id");
 
 type PullRowKey = { readonly number: number };
 
@@ -1532,7 +1516,7 @@ function selectReviewerVerdicts(
       "SELECT " +
         "r.review_id AS reviewId, r.number, r.author_id AS authorId, r.author_owner_id AS authorOwnerId, " +
         "r.author_via AS authorVia, r.author_via_app AS authorViaApp, r.author_relation AS authorRelation, r.state, r.body, r.revision, r.commit_oid AS commitOid, r.teams, " +
-        "r.submitted_at AS submittedAt, r.version, r.reach" +
+        "r.submitted_at AS submittedAt, r.version, r.reach, r.act" +
         " FROM review_verdicts v JOIN reviews r ON r.review_id = v.review_id " +
         "WHERE v.number = ? ORDER BY v.review_id DESC LIMIT ?",
       number,
@@ -3132,8 +3116,6 @@ function selectOpenAt(
 }
 
 export {
-  selectReviewActs,
-  selectReviewCommentActs,
   selectMergedHeads,
   selectOpenAt,
   keepVerdictsFrom,
