@@ -21,6 +21,7 @@ import {
   type ChildProcess,
 } from "node:child_process";
 import {
+  appendFileSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -1412,6 +1413,108 @@ async function main(): Promise<void> {
         `down ${JSON.stringify(down)}, then back ${JSON.stringify(back)}`,
       );
       await ok("POST", `${path}/${s.id}/cancel`, person.token);
+      await until("its end", 120, async () =>
+        (await ok<Sessions>("GET", path, person.token)).sessions[0]?.state ===
+        "ended"
+          ? true
+          : undefined,
+      );
+    },
+  );
+
+  // The files are written here as Claude Code writes them; its stand-in has no subagents.
+  await check(
+    "what its subagents did: each opens from its call once it has finished, again when it's sent on, and cut off at the stop",
+    async () => {
+      const other = await ok<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        person.token,
+        { name: `helped-${R}` },
+      );
+      const at = join(home, "agents", other.login);
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, ".fake-claude.json"), '{"stayAlive": true}');
+      const path = `/api/v3/users/${other.login}/sessions`;
+      const s = await ok<Session>("POST", path, person.token, {
+        runner: runner.id,
+        message: "Have two look.",
+      });
+      const native = await until("its conversation", 120, async () => {
+        const v = await ok<Sessions>("GET", path, person.token);
+        return v.sessions[0]?.native_id ?? undefined;
+      });
+      const projects = join(home, "claude", "projects");
+      const beside = await until("its file", 60, () => {
+        const found = readdirSync(projects, {
+          recursive: true,
+          encoding: "utf8",
+        });
+        const file = found.find((f) => f.endsWith(`${native}.jsonl`));
+        return Promise.resolve(
+          file === undefined
+            ? undefined
+            : join(projects, file.replace(/\.jsonl$/, ""), "subagents"),
+        );
+      });
+      mkdirSync(beside, { recursive: true });
+      const says = (type: string, text: string): string =>
+        `${JSON.stringify({
+          type,
+          isSidechain: true,
+          timestamp: new Date().toISOString(),
+          message: { role: type, content: [{ type: "text", text }] },
+        })}\n`;
+      const write = (id: string, text: string, finished: boolean): void => {
+        const file = join(beside, `agent-${id}`);
+        appendFileSync(`${file}.jsonl`, text);
+        writeFileSync(
+          `${file}.meta.json`,
+          JSON.stringify({ toolUseId: `toolu_${id}`, finished }),
+        );
+      };
+      const did = (id: string) =>
+        call(
+          "GET",
+          `${path}/${s.id}/transcript/subagents/toolu_${id}`,
+          person.token,
+        );
+      const kept = (id: string, words: string) =>
+        until(`${id}: ${words}`, 60, async () => {
+          const a = await did(id);
+          return a.status === 200 && a.text.includes(words)
+            ? { state: a.headers.get("x-githost-subagent-state"), text: a.text }
+            : undefined;
+        });
+      write("one", says("user", "Look at the tides."), true);
+      write("two", says("user", "Look at the quays."), false);
+      write("one", says("assistant", "They're rounded."), true);
+      const one = await kept("one", "They're rounded.");
+      must(
+        one.state === "finished" && one.text.includes("Look at the tides."),
+        JSON.stringify(one),
+      );
+      const early = await did("two");
+      must(early.status === 404, `one at work → ${early.status}`);
+      write("one", says("user", "Why?"), true);
+      write("one", says("assistant", "The paper had no room."), true);
+      const again = await kept("one", "The paper had no room.");
+      must(
+        again.state === "finished" && again.text.includes("They're rounded."),
+        JSON.stringify(again),
+      );
+      await ok("POST", `${path}/${s.id}/cancel`, person.token);
+      const two = await kept("two", "Look at the quays.");
+      must(two.state === "cut-off", JSON.stringify(two));
+      const stranger = await call(
+        "GET",
+        `${path}/${s.id}/transcript/subagents/toolu_one`,
+        "none",
+      );
+      must(
+        stranger.status === 401 || stranger.status === 404,
+        `with no credential → ${stranger.status}`,
+      );
       await until("its end", 120, async () =>
         (await ok<Sessions>("GET", path, person.token)).sessions[0]?.state ===
         "ended"

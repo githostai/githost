@@ -183,8 +183,8 @@ fields with the same masking, and githost keeps it under that call's id:
   last.
 - **A long one,** past 4 MiB, keeps its first 1 MiB and its last 3, in whole lines, with
   `{"type":"githost","left_out":<bytes>}` between them.
-- **Left out:** what was typed in the session, which Claude Code also puts at the start of a subagent's file, the bytes of the pictures it looked at, which it only names, and the agents a workflow starts, which have no
-  call of their own.
+- **Left out:** what was typed in the session, which Claude Code also puts at the start of a subagent's file, the bytes
+  of the pictures it looked at, which it only names, and the agents a workflow starts, which have no call of their own.
 
 On a person's computer, and in their codespace, only what no data rule covers goes, such as zero data retention on their
 Claude account. Only a mod inside Claude Code can ask, so githost's plugin does, every second (`RulesSaid`). It keeps, in
