@@ -7808,9 +7808,6 @@ const inRepositories = (
 ): Session.MovedBody["kept"] =>
   kept?.filter((k) => k.repo !== Inbound.NO_REPOSITORY) ?? null;
 
-const hasUnsaved = (kept: Session.MovedBody["kept"]): boolean =>
-  kept?.some((k) => k.result === "failed" || k.result === "skipped") === true;
-
 /** How long after a try that couldn't save all of a retired agent's work the next is asked for. */
 const SAVE_AGAIN_MS = 24 * 3600_000;
 
@@ -7840,8 +7837,13 @@ function noteSaved(
     // What it couldn't save is in its saved folder alone, for its people to download (left-ops.ts).
     if (
       session.nativeId !== null &&
-      (work === "later" || work === "left" || hasUnsaved(body.kept)) &&
-      LeftOps.note(context, session.runner, body.kept, body.why ?? "retired")
+      LeftOps.note(
+        context,
+        session.runner,
+        body.kept,
+        body.why ?? "retired",
+        work !== "later" && work !== "left",
+      )
     )
       askSaved(context, session, now + SAVE_AGAIN_MS);
     return;

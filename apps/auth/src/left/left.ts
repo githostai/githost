@@ -54,15 +54,19 @@ interface LeftPage {
   readonly more: number;
 }
 
-/** At a person's own object: which of these repositories they may read, or owned the place of (`reads`). */
+/** At a person's own object: what they have of each of these (`reads`). */
 interface LeftReadsBody {
-  readonly repositories: readonly string[];
+  readonly repositories: readonly {
+    readonly name: string;
+    /** Whether it's asked as its owner's, so that owning it is told from reading it. */
+    readonly owner: boolean;
+  }[];
 }
 
 interface LeftReads {
   readonly login: string;
   /** In the order asked. */
-  readonly reads: readonly boolean[];
+  readonly reads: readonly ("owns" | "reads" | "none")[];
 }
 
 /**

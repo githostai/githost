@@ -5955,6 +5955,14 @@ describe("a person's own codespace", () => {
   it("keeps its disk whatever its queue held, until its person deletes it", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });
+    // A retired agent's account has no say over a person's own disk.
+    for (const [method, path] of [
+      ["GET", "/left/left-0.zip"],
+      ["DELETE", "/left/left-0.zip"],
+      ["DELETE", "/left"],
+    ] as const)
+      expect((await call(CS, method, path, session("left"))).status).toBe(404);
+    expect(f.lefts).toEqual([]);
     await forgetWaits(0);
     await later(0);
     expect(f.forgets).toEqual([]);
@@ -7762,12 +7770,39 @@ describe("a container runner", () => {
     expect(f.forgets.length).toBe(2);
   });
 
-  it("keeps a folder whose work couldn't be pushed for 30 days", async () => {
+  it("keeps a folder whose work couldn't be pushed until the agent's account says it may go", async () => {
     const f = await retired(false);
-    await later(29 * 24 * 60 * 60_000);
+    await later(365 * 24 * 60 * 60_000);
     expect(f.forgets).toEqual([]);
-    await later(2 * 24 * 60 * 60_000);
-    expect(f.forgets.length).toBe(1);
+    expect((await call(CN, "DELETE", "/left", session("session"))).status).toBe(
+      403,
+    );
+    for (let i = 0; i < 2; i++)
+      expect((await call(CN, "DELETE", "/left", session("left"))).status).toBe(
+        202,
+      );
+    await later(0);
+    expect(f.forgets).toHaveLength(1);
+  });
+
+  it("reads and deletes a retired agent's download by its name, for the agent's account alone", async () => {
+    const f = await retired(false);
+    const path = "/left/left-0.zip";
+    const read = await call(CN, "GET", path, session("left"));
+    expect([read.status, await read.text()]).toEqual([200, "the zip"]);
+    expect((await call(CN, "DELETE", path, session("left"))).status).toBe(204);
+    expect(f.lefts).toEqual([
+      ["read", "c0ffee", "left-0.zip"],
+      ["drop", "c0ffee", "left-0.zip"],
+    ]);
+    // Nothing else of its folder can be named.
+    for (const name of ["manifest", "left-0.zip%2F..%2Fmanifest", "LEFT.zip"])
+      expect(
+        (await call(CN, "GET", "/left/" + name, session("left"))).status,
+      ).toBe(404);
+    for (const other of [session("session"), seal, person])
+      expect((await call(CN, "GET", path, other)).status).toBe(403);
+    expect(f.lefts).toHaveLength(2);
   });
 
   /** The engine's word that a container ended; `start`, the start of the container that ran. */

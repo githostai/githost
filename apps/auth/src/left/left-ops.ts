@@ -6,7 +6,7 @@
 // Who may have it, asked again at each request:
 // - a repository's: who retired the agent and the person it answers to, each only while they may read that
 //   repository, since retiring an agent never gave anyone its repositories. Where none of them can, whoever owns the
-//   account the repository is or was in;
+//   account the repository is or was in, and nobody who can only read it;
 // - the files in no repository: the person it answers to alone, since they may hold that person's secret, or an
 //   organization's owners once that person has left it;
 // - deleting goes with downloading, so nobody deletes what they couldn't have looked at. No agent does either.
@@ -51,13 +51,15 @@ function requireAgent(context: Account.Context): Account.BotDef {
 
 /**
  * In the caller's transaction: what a retired agent's machine answered couldn't be saved. True when some of it has no
- * download and the machine is worth asking again. `kept` null: the machine never came up to say.
+ * download and the machine is worth asking again. `kept` null: the machine never came up to say. `saved`: it says
+ * everything else is on githost.
  */
 function note(
   context: Account.Context,
   runner: string,
   kept: readonly Inbound.KeptWork[] | null,
   why: string,
+  saved: boolean,
 ): boolean {
   const { sql } = context;
   const unsaved = (kept ?? []).filter(
@@ -71,7 +73,11 @@ function note(
           why: k.notes[0] ?? why,
           download: k.download ?? null,
         }))
-      : [{ folder: ".", repository: null, why, download: null }];
+      : saved
+        ? []
+        : [{ folder: ".", repository: null, why, download: null }];
+  if (kept !== null)
+    settle(context, new Set(rows.map((row) => row.folder)), kept);
   let again = false;
   for (const row of rows) {
     const before = LeftSql.select(sql, row.folder);
@@ -84,6 +90,41 @@ function note(
     if (done && before?.openTo == null) queueTell(context, row.folder);
   }
   return again;
+}
+
+/** In the caller's transaction: what an earlier answer couldn't save and this one could is no longer left. */
+function settle(
+  context: Account.Context,
+  still: ReadonlySet<string>,
+  kept: readonly Inbound.KeptWork[],
+): void {
+  const { sql } = context;
+  // A result of null: it was pushed.
+  const pushed = new Set(
+    kept.filter((k) => k.result === null).map((k) => k.repo),
+  );
+  let told = false;
+  for (const left of LeftSql.selectAll(sql)) {
+    if (still.has(left.folder)) continue;
+    if (left.download === null) {
+      LeftSql.remove(sql, left.folder);
+      told ||= left.openTo !== null;
+    } else if (pushed.has(left.folder))
+      QueueSql.ensure(
+        sql,
+        { type: "left/drop", folder: left.folder },
+        { priority: Queue.PRIORITY_BACKGROUND },
+      );
+  }
+  if (told) queueLine(context);
+}
+
+function queueLine(context: Account.Context): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "left/line" },
+    { priority: Queue.PRIORITY_FOREGROUND },
+  );
 }
 
 function queueTell(context: Account.Context, folder: string): void {
@@ -150,11 +191,11 @@ async function peopleOf(
   };
 }
 
-/** Which of `repositories` a person may read, or has the account of (their object says, 1 call). */
+/** What a person has of each of `repositories` (their object says, 1 call). */
 async function readsOf(
   { context, rid }: Access,
   personId: number,
-  repositories: readonly string[],
+  repositories: Left.ReadsBody["repositories"],
 ): Promise<Left.Reads> {
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
@@ -171,10 +212,10 @@ async function readsOf(
 }
 
 /**
- * POST /left/reads, at a person's object: which of these repositories they may read, asked of each as them. Where they
- * can't, whether the account it is or was in is theirs, or an organization they own: a deleted repository answers
- * nobody, and its work is still its owner's. Three calls each at most (the directory, the Repo, or the account and
- * its Tenant), of at most Left.SHOWN.
+ * POST /left/reads, at a person's object: whether they may read each of these repositories, asked of it as them. One
+ * that's gone answers nobody, and its work is still its owner's, so there it's whether the account it was in is theirs,
+ * or an organization they own; and for one asked as its `owner`, that first. Four calls each at most (the account, its
+ * Tenant, the repository's name and the Repo), of at most Left.SHOWN.
  */
 async function reads(
   access: Account.ContextAccess,
@@ -183,11 +224,7 @@ async function reads(
   const { context } = access;
   const { entity } = context;
   if (entity.type !== "User") throw notFound();
-  const each = body.repositories.slice(0, Left.SHOWN).map(async (full) => {
-    const [owner = "", name = ""] = full.split("/");
-    const repo = await repoByName(context.directory, owner, name);
-    if (repo !== undefined)
-      return (await CodespaceOps.askRepo(access, repo.id)) !== undefined;
+  const owns = async (owner: string): Promise<boolean> => {
     const account = await accountByLogin(context.directory, owner);
     if (account === undefined) return false;
     if (account.id === entity.accountId) return true;
@@ -209,6 +246,16 @@ async function reads(
       throw error;
     });
     return owners.includes(entity.accountId);
+  };
+  const each = body.repositories.slice(0, Left.SHOWN).map(async (asked) => {
+    const [owner = "", name = ""] = asked.name.split("/");
+    if (asked.owner && (await owns(owner))) return "owns";
+    const repo = await repoByName(context.directory, owner, name);
+    if (repo === undefined)
+      return !asked.owner && (await owns(owner)) ? "owns" : "none";
+    return (await CodespaceOps.askRepo(access, repo.id)) === undefined
+      ? "none"
+      : "reads";
   });
   return { login: entity.login, reads: await Promise.all(each) };
 }
@@ -227,9 +274,9 @@ async function tell(access: Access, folder: string): Promise<void> {
     const answer = await readsOf(
       access,
       id,
-      repository === null ? [] : [repository],
+      repository === null ? [] : [{ name: repository, owner: false }],
     );
-    if (repository === null || answer.reads[0] === true)
+    if (repository === null || (answer.reads[0] ?? "none") !== "none")
       able.push({ id, login: answer.login });
   }
   let told = able.length > 0;
@@ -255,11 +302,7 @@ async function tell(access: Access, folder: string): Promise<void> {
         { priority: Queue.PRIORITY_BACKGROUND, scheduled: goesAt },
       );
     if (!LeftSql.selectAll(context.sql).some((l) => l.openTo === null))
-      QueueSql.ensure(
-        context.sql,
-        { type: "left/line" },
-        { priority: Queue.PRIORITY_FOREGROUND },
-      );
+      queueLine(context);
   });
 }
 
@@ -309,14 +352,23 @@ async function mayOpen(
   left: Left.Val,
 ): Promise<boolean> {
   const { repository } = left;
-  if (repository === null)
-    return people.person === null ? people.owner : viewer === people.person;
-  // Whoever its people were found to be, or nobody of the agent's could: then who owns the repository's place.
-  const among = people.all.includes(viewer) || left.openTo?.length === 0;
-  return (
-    among && (await readsOf(access, viewer, [repository])).reads[0] === true
-  );
+  if (repository === null) return mayLoose(viewer, people);
+  const asked = { name: repository, owner: !people.all.includes(viewer) };
+  if (asked.owner && !isOwners(left, people)) return false;
+  const has = (await readsOf(access, viewer, [asked])).reads[0] ?? "none";
+  return asked.owner ? has === "owns" : has !== "none";
 }
+
+/** Files in no repository: the person's the agent answers to, or its owner's once they've left. */
+const mayLoose = (viewer: number, people: People): boolean =>
+  people.person === null ? people.owner : viewer === people.person;
+
+/**
+ * Whether a repository's work is for its owner: none of the agent's people could open it when they were told, or
+ * whoever could has left. Reading the repository isn't enough then, since anybody may read a public one.
+ */
+const isOwners = (left: Left.Val, people: People): boolean =>
+  left.openTo !== null && !left.openTo.some((id) => people.all.includes(id));
 
 /** GET /left: what's left, as this person sees it. Two calls: who's still here, and what they may read. */
 async function view(access: Account.ContextAccess): Promise<Left.Page> {
@@ -332,27 +384,31 @@ async function view(access: Account.ContextAccess): Promise<Left.Page> {
       : undefined;
   const people =
     viewer === undefined ? undefined : await peopleOf(access, agent, viewer);
+  const among = viewer !== undefined && people?.all.includes(viewer) === true;
+  const asOwner = (l: Left.Val): boolean =>
+    !among && people !== undefined && isOwners(l, people);
   const named = shown.flatMap((l) =>
-    l.repository === null ? [] : [l.repository],
+    l.repository === null ? [] : [{ name: l.repository, owner: asOwner(l) }],
   );
-  const can =
+  const reads =
     viewer === undefined || named.length === 0
       ? []
       : (await readsOf(access, viewer, named)).reads;
-  const readable = new Set(named.filter((_, i) => can[i] === true));
+  const has = new Map(named.map((n, i) => [n.name, reads[i] ?? "none"]));
   return {
     more: rows.length - shown.length,
     left: shown.map((l) => {
-      const hidden = l.repository !== null && !readable.has(l.repository);
-      const among =
-        viewer !== undefined &&
-        people !== undefined &&
-        (l.repository === null
-          ? people.person === null
-            ? people.owner
-            : viewer === people.person
-          : people.all.includes(viewer) || l.openTo?.length === 0);
-      const may = among && !hidden;
+      const theirs =
+        l.repository === null ? "none" : (has.get(l.repository) ?? "none");
+      const hidden = l.repository !== null && theirs === "none";
+      const may =
+        l.repository === null
+          ? viewer !== undefined &&
+            people !== undefined &&
+            mayLoose(viewer, people)
+          : among
+            ? !hidden
+            : asOwner(l) && theirs === "owns";
       return {
         folder: hidden ? "" : l.folder,
         repository: hidden ? null : l.repository,
@@ -362,7 +418,8 @@ async function view(access: Account.ContextAccess): Promise<Left.Page> {
         files: l.download?.files ?? null,
         goesAt: l.goesAt,
         may,
-        who: may ? null : l.openToLogin,
+        // For a repository's owner alone, their login would say whose the hidden one is.
+        who: may || (hidden && l.openTo?.length === 0) ? null : l.openToLogin,
       };
     }),
   };
@@ -442,11 +499,7 @@ async function drop(access: Access, folder: string): Promise<void> {
   context.storage.transactionSync(() => {
     LeftSql.remove(sql, folder);
     if (!LeftSql.selectAll(sql).some((l) => !Left.isLoose(l)))
-      QueueSql.ensure(
-        sql,
-        { type: "left/line" },
-        { priority: Queue.PRIORITY_FOREGROUND },
-      );
+      queueLine(context);
   });
 }
 

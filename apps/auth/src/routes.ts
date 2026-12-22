@@ -1500,10 +1500,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/left/reads",
     accepts: [service(["auth"], "left")],
-    subrequests: 16,
+    subrequests: 32,
     rows: { read: 10, written: 0 },
     summary:
-      "At a person's object: which of {repositories} (at most 8) they may read, asked of each repository as them (the directory 1 and the Repo 1 each), or own the account it is or was in, where it's gone (the directory 1 and the organization's Tenant 1 each, in place of the Repo).",
+      "At a person's object: what they have of each of {repositories: [{name, owner}]} (at most 8), `owns`, `reads` or `none`: asked of the repository as them (the directory 1, the Repo 1), and whether they own the account it's in (the directory 1, the organization's Tenant 1), for one asked as its `owner` or one that's gone.",
   },
   {
     aspect: "left",

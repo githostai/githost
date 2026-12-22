@@ -1,0 +1,429 @@
+// A retired agent's work its machine couldn't save (githost#780): what's noted of each answer, who's told, who may
+// have it, and when it goes. The repositories, the organization and the runner's queue are fakes (worker.ts).
+import type * as Inbound from "@githost/lib/inbound";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { reads } from "@githost/directory/d1";
+import * as Account from "../../src/account/account.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as LeftOps from "../../src/left/left-ops.ts";
+import * as LeftSql from "../../src/left/left-sql.ts";
+import * as Left from "../../src/left/left.ts";
+import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
+import {
+  ACCOUNTS,
+  type Account as FixtureAccount,
+} from "../fixtures/fixture.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  sentTo,
+  setChain,
+  setMembers,
+  stubOf,
+} from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
+
+const SITE = 501;
+const DAY = 86_400_000;
+
+function inAccount<R>(
+  account: FixtureAccount,
+  run: (context: Account.Context) => R | Promise<R>,
+): Promise<R> {
+  return runInDurableObject(stubOf(account), async (instance) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
+    if (context === undefined) throw new Error("not constructed");
+    return await run(context);
+  });
+}
+
+const zip = (n: number, files = 3): Inbound.LeftDownload => ({
+  name: `left-${String(n)}.zip`,
+  bytes: 1000 + n,
+  files,
+});
+
+const kept = (
+  repo: string,
+  over: Partial<Inbound.KeptWork> = {},
+): Inbound.KeptWork => ({
+  repo,
+  repository: "mona/r501",
+  ref: null,
+  sha: null,
+  result: "failed",
+  notes: ["the push was refused"],
+  ...over,
+});
+const FILES = kept("/files", {
+  repository: null,
+  notes: ["in no repository"],
+  download: zip(9, 2),
+});
+
+/** What the machine answered, noted; then the agent's queue runs what's due. */
+async function noted(
+  list: readonly Inbound.KeptWork[] | null,
+  saved = false,
+): Promise<boolean> {
+  const again = await inAccount("agent", (c) =>
+    c.storage.transactionSync(() =>
+      LeftOps.note(c, "r1", list, "it was cut off", saved),
+    ),
+  );
+  await settled();
+  return again;
+}
+
+async function settled(): Promise<void> {
+  for (let i = 0; i < 4; i++) await runDurableObjectAlarm(stubOf("agent"));
+}
+
+const rows = (): Promise<readonly Left.Val[]> =>
+  inAccount("agent", (c) => LeftSql.selectAll(c.sql));
+
+/** Whoever asks may read the repository, or nobody may. */
+async function readable(yes: boolean): Promise<void> {
+  await runInDurableObject(
+    env.RepoDomain.getByName("r" + String(SITE)),
+    async (_instance, state) => {
+      if (yes) await state.storage.put("repoView", { repo: { repoId: SITE } });
+      else await state.storage.delete("repoView");
+    },
+  );
+}
+
+async function ask(
+  as: FixtureAccount,
+  method: "GET" | "DELETE",
+  path: string,
+  token: "session" | "full" | "fine-grained" = "session",
+): Promise<{ status: number; text: string }> {
+  const response = await stubOf("agent").fetch("https://auth" + path, {
+    method,
+    headers: { Authorization: "Bearer " + (await principalSeal(as, token)) },
+  });
+  return { status: response.status, text: await response.text() };
+}
+
+async function page(as: FixtureAccount): Promise<Left.Page> {
+  const { status, text } = await ask(as, "GET", "/left");
+  expect(status, text).toBe(200);
+  // The route's own answer, as its client reads it.
+  const body: Left.Page = JSON.parse(text);
+  return body;
+}
+
+/** The lines `to`'s Inbox was told of unsaved work, in order. */
+async function lines(to: FixtureAccount): Promise<string[]> {
+  return (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS[to])))
+    .map((s) => JSON.stringify(s.body))
+    .filter((b) => b.includes("unsaved") || b.includes("couldn't save"));
+}
+
+const queued = (type: string): Promise<readonly { scheduled: number }[]> =>
+  inAccount("agent", (c) =>
+    c.sql
+      .exec<{ scheduled: number }>(
+        "SELECT scheduled FROM actor_queue WHERE type = ?",
+        type,
+      )
+      .toArray(),
+  );
+
+/** What the runner's queue was asked of downloads, in order. */
+async function asked(): Promise<string[]> {
+  return (await sentTo(env.RunnerQueueDomain, "rr1"))
+    .filter((s) => s.path.startsWith("/left"))
+    .map((s) => s.method + " " + s.path);
+}
+
+async function dropDue(folder: string): Promise<void> {
+  await inAccount("agent", (c) =>
+    LeftOps.drop({ context: c, rid: "test" }, folder),
+  );
+  await settled();
+}
+
+/** The agent becomes the organization's, made by `mona`, whom it answers to. */
+async function inOrganization(): Promise<void> {
+  await inAccount("agent", (c) => {
+    c.sql.exec("UPDATE Account SET ownerId = ?", ACCOUNTS.org);
+  });
+  await runInDurableObject(stubOf("agent"), (instance) => {
+    if (instance instanceof AccountDomain) instance.context = undefined;
+  });
+  await setChain("agent", ["person"]);
+}
+
+beforeEach(async () => {
+  await makeWorld(AGENTS_FIXTURES.create);
+  for (const account of ["agent", "stranger", "org"] as const)
+    expect((await construct(account)).status).toBe(201);
+  await setMembers("org", ["admin"], ["person"]);
+  await env.directory
+    .prepare("UPDATE repos SET owner_id = ? WHERE id = ? RETURNING id")
+    .bind(ACCOUNTS.person, SITE)
+    .all();
+  for (const stub of [
+    env.RunnerQueueDomain.getByName("rr1"),
+    env.RepoDomain.getByName("r" + String(SITE)),
+  ])
+    await runInDurableObject(stub, async (_instance, state) => {
+      await state.storage.deleteAll();
+    });
+  await inAccount("agent", (c) => {
+    c.sql.exec("UPDATE Account SET retiredAt = ?", Date.now());
+  });
+  await runInDurableObject(stubOf("agent"), (instance) => {
+    if (instance instanceof AccountDomain) instance.context = undefined;
+  });
+  await readable(true);
+});
+
+describe("a person's agent, retired with work that couldn't be saved", () => {
+  it("tells them once for it all, and keeps each download 30 days from then", async () => {
+    const before = Date.now();
+    expect(await noted([kept("site", { download: zip(0) }), FILES])).toBe(
+      false,
+    );
+    const [site, files] = await rows();
+    expect(site).toMatchObject({
+      folder: "site",
+      repository: "mona/r501",
+      why: "the push was refused",
+      openTo: [ACCOUNTS.person],
+      openToLogin: "mona",
+    });
+    expect(files).toMatchObject({ folder: "/files", openToLogin: "mona" });
+    for (const row of [site, files])
+      expect(row?.goesAt).toBeGreaterThanOrEqual(before + 30 * DAY);
+    expect(await queued("left/drop")).toHaveLength(2);
+    const told = await lines("person");
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(
+      "mona/scout was retired with work githost couldn't save to mona/r501, " +
+        "and 2 files were in no repository. Download it within 30 days",
+    );
+  });
+
+  it("says nothing on Home of files in no repository alone, and has them on its page", async () => {
+    await noted([FILES]);
+    expect(await lines("person")).toEqual([]);
+    expect((await page("person")).left).toMatchObject([
+      { folder: "/files", may: true, files: 2 },
+    ]);
+  });
+
+  it("downloads for its person, and for nobody else who can read the repository", async () => {
+    await noted([kept("site", { download: zip(0) }), FILES]);
+    expect(await ask("person", "GET", "/left/site")).toEqual({
+      status: 200,
+      text: "zip of /left/left-0.zip",
+    });
+    expect((await ask("person", "GET", "/left/%2Ffiles")).text).toBe(
+      "zip of /left/left-9.zip",
+    );
+    expect((await page("person")).left.map((l) => l.may)).toEqual([true, true]);
+    // A public repository: the stranger reads it, and may still have nothing.
+    expect((await page("stranger")).left).toMatchObject([
+      { may: false, who: "mona", repository: "mona/r501" },
+      { may: false, who: "mona" },
+    ]);
+    for (const folder of ["site", "%2Ffiles", "none"])
+      for (const method of ["GET", "DELETE"] as const)
+        expect((await ask("stranger", method, "/left/" + folder)).status).toBe(
+          404,
+        );
+    // No agent, not the one it was either, and no limited token.
+    expect((await ask("agent", "GET", "/left/site")).status).toBe(403);
+    expect((await ask("agent", "DELETE", "/left/site")).status).toBe(403);
+    expect(
+      (await ask("person", "GET", "/left/site", "fine-grained")).status,
+    ).toBe(403);
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it("stays its person's after the repository is deleted, being its owner", async () => {
+    await noted([kept("site", { download: zip(0) })]);
+    await env.directory
+      .prepare("DELETE FROM repos WHERE id = ? RETURNING id")
+      .bind(SITE)
+      .all();
+    expect((await ask("person", "GET", "/left/site")).status).toBe(200);
+  });
+
+  it("hides a repository its reader can't read, and names nothing of it", async () => {
+    await noted([kept("site", { download: zip(0) })]);
+    await readable(false);
+    const [row] = (await page("stranger")).left;
+    expect(row).toMatchObject({
+      hidden: true,
+      folder: "",
+      repository: null,
+      why: null,
+      may: false,
+    });
+  });
+
+  it("goes for good when deleted, its folder with the last, and its line is over", async () => {
+    await noted([kept("site", { download: zip(0) }), FILES]);
+    expect((await ask("person", "DELETE", "/left/%2Ffiles")).status).toBe(204);
+    expect(await asked()).toEqual(["DELETE /left/left-9.zip"]);
+    expect((await ask("person", "DELETE", "/left/site")).status).toBe(204);
+    expect(await asked()).toEqual([
+      "DELETE /left/left-9.zip",
+      "DELETE /left/left-0.zip",
+      "DELETE /left",
+    ]);
+    await settled();
+    expect(await rows()).toEqual([]);
+    expect((await lines("person")).at(-1)).toContain(
+      "mona/scout's unsaved work is gone",
+    );
+    // Its time comes later, and there's nothing to do.
+    await dropDue("site");
+    expect(await asked()).toHaveLength(3);
+  });
+
+  it("keeps its row while the bytes can't be deleted", async () => {
+    await noted([kept("site", { download: zip(0) })]);
+    const queue = env.RunnerQueueDomain.getByName("rr1");
+    await runInDurableObject(queue, async (_i, state) => {
+      await state.storage.put("leftDown", true);
+    });
+    expect((await ask("person", "DELETE", "/left/site")).status).toBe(503);
+    expect(await rows()).toHaveLength(1);
+    await runInDurableObject(queue, async (_i, state) => {
+      await state.storage.delete("leftDown");
+    });
+    await dropDue("site");
+    expect(await rows()).toEqual([]);
+  });
+
+  it("asks its machine again for one without a download, a week in all, then tells them it's kept", async () => {
+    for (let i = 1; i < Left.MAX_TRIES; i++)
+      expect(await noted([kept("site")])).toBe(true);
+    expect(await lines("person")).toEqual([]);
+    expect(await noted([kept("site")])).toBe(false);
+    expect((await rows())[0]).toMatchObject({ goesAt: null, download: null });
+    expect((await lines("person"))[0]).toContain(
+      "keeps it until you delete it",
+    );
+    expect((await ask("person", "GET", "/left/site")).status).toBe(404);
+    expect((await ask("person", "DELETE", "/left/site")).status).toBe(204);
+    expect(await asked()).toEqual(["DELETE /left"]);
+  });
+
+  it("counts a machine that never answers, and forgets that once it does", async () => {
+    expect(await noted(null)).toBe(true);
+    expect(await noted([])).toBe(true);
+    expect(await rows()).toMatchObject([{ folder: ".", tries: 2 }]);
+    expect(await noted([kept("site", { download: zip(0) })])).toBe(false);
+    expect((await rows()).map((r) => r.folder)).toEqual(["site"]);
+  });
+
+  it("has nothing left once a later try saves it", async () => {
+    await noted([kept("site")]);
+    expect(await noted([kept("site", { result: null })], true)).toBe(false);
+    expect(await rows()).toEqual([]);
+    await noted([kept("site", { download: zip(0) })]);
+    await noted([kept("site", { result: null })], true);
+    expect(await rows()).toEqual([]);
+    expect(await asked()).toEqual(["DELETE /left/left-0.zip", "DELETE /left"]);
+  });
+
+  it("notes nothing where everything was saved", async () => {
+    expect(await noted([kept("site", { result: null })], true)).toBe(false);
+    expect(await rows()).toEqual([]);
+    expect((await page("person")).left).toEqual([]);
+  });
+
+  it("shows eight and says how many more, within its declared rows", async () => {
+    await noted(
+      Array.from({ length: 20 }, (_, i) =>
+        kept("r" + String(i), { download: zip(i) }),
+      ),
+    );
+    const spent = await countRowsAt("agent");
+    const answer = await page("person");
+    expectWithinRoute(spent(), "GET", "/left");
+    expect([answer.left.length, answer.more]).toEqual([8, 12]);
+  });
+});
+
+describe("an organization's agent", () => {
+  beforeEach(inOrganization);
+
+  it("is its person's while they're a member, and never the owners' for being owners", async () => {
+    await noted([kept("site", { download: zip(0) }), FILES]);
+    expect((await ask("person", "GET", "/left/site")).status).toBe(200);
+    expect((await ask("person", "GET", "/left/%2Ffiles")).status).toBe(200);
+    // The organization's owner reads the repository too.
+    expect((await ask("admin", "GET", "/left/site")).status).toBe(404);
+    expect((await ask("admin", "GET", "/left/%2Ffiles")).status).toBe(404);
+  });
+
+  it("passes the files in no repository to its owners once its person has left", async () => {
+    await noted([FILES]);
+    await setMembers("org", ["admin"], []);
+    expect((await ask("person", "GET", "/left/%2Ffiles")).status).toBe(404);
+    expect((await ask("admin", "GET", "/left/%2Ffiles")).status).toBe(200);
+  });
+
+  it("is the repository's owner's alone where its person can't read it, public or not", async () => {
+    await env.directory
+      .prepare("UPDATE repos SET owner_id = ? WHERE id = ? RETURNING id")
+      .bind(ACCOUNTS.org, SITE)
+      .all();
+    await readable(false);
+    await noted([
+      kept("site", { repository: "octo-org/r501", download: zip(0) }),
+    ]);
+    expect((await rows())[0]).toMatchObject({
+      openTo: [],
+      openToLogin: "octo-org",
+    });
+    const notices = await inAccount("org", (c) =>
+      c.sql.exec("SELECT noticeKey, title, url FROM Notice").toArray(),
+    );
+    expect(notices).toMatchObject([
+      {
+        noticeKey: "left:mona/scout:octo-org/r501",
+        url: "/agents/mona/scout",
+      },
+    ]);
+    expect((await lines("person"))[0]).toContain("octo-org can download it");
+    await readable(true);
+    expect((await ask("admin", "GET", "/left/site")).status).toBe(200);
+    // It's public now: anyone reads the repository, and no one but its owner has the agent's work.
+    expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
+    expect((await ask("stranger", "DELETE", "/left/site")).status).toBe(404);
+    expect((await page("stranger")).left).toMatchObject([{ may: false }]);
+  });
+
+  it("passes a repository's to its owner once its person has left, and to nobody who can only read it", async () => {
+    await env.directory
+      .prepare("UPDATE repos SET owner_id = ? WHERE id = ? RETURNING id")
+      .bind(ACCOUNTS.org, SITE)
+      .all();
+    await noted([
+      kept("site", { repository: "octo-org/r501", download: zip(0) }),
+    ]);
+    expect((await ask("admin", "GET", "/left/site")).status).toBe(404);
+    await setMembers("org", ["admin"], []);
+    expect((await ask("admin", "GET", "/left/site")).status).toBe(200);
+    expect((await ask("person", "GET", "/left/site")).status).toBe(404);
+    expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
+  });
+});

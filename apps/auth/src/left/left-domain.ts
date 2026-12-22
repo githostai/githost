@@ -12,6 +12,9 @@ const contract = (message: string): HttpError =>
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+const isAsked = (v: unknown): v is Left.ReadsBody["repositories"][number] =>
+  isObj(v) && typeof v["name"] === "string" && typeof v["owner"] === "boolean";
+
 /** GET /left. */
 async function getLeft(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await LeftOps.view(access));
@@ -44,9 +47,9 @@ async function postReads(
   if (
     !Array.isArray(repositories) ||
     repositories.length > Left.SHOWN ||
-    !repositories.every((r) => typeof r === "string")
+    !repositories.every(isAsked)
   )
-    throw contract("reads takes {repositories}: names, a few");
+    throw contract("reads takes {repositories: [{name, owner}]}, a few");
   return AccountOps.json(await LeftOps.reads(access, { repositories }));
 }
 
