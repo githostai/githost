@@ -750,7 +750,7 @@ interface PeopleAnswer {
   readonly trimmed: boolean;
   /**
    * With `affiliation=direct`: where the reader's own role comes from, highest first, since the list leaves out
-   * whoever isn't added directly. Absent on the other lists, which have the reader's own row.
+   * whoever isn't added directly. Absent on this read's other lists, which have the reader's own row.
    */
   readonly you?: readonly Source[];
 }
@@ -860,6 +860,8 @@ interface PeopleByRoleAnswer {
   /** As PeopleAnswer's, for the people this read looked at. */
   readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;
+  /** Where the reader's own role comes from, highest first: their row may be past what's shown. Absent with no role. */
+  readonly you?: readonly Source[];
 }
 
 /** `GET /reach/users`: the Users list, a page at a time by login. */

@@ -8460,6 +8460,92 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("leaving a repository, and an organization: asked first, with what goes, and refused in words (githost#827)", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "TenantDomain",
+      "githost-web",
+    );
+    const yours = async (sources: readonly object[]) => {
+      const r = await ns
+        .get(ns.idFromName("t1"))
+        .fetch("https://tenant/__yours", {
+          method: "PUT",
+          body: JSON.stringify(sources),
+        });
+      assert.equal(r.status, 204);
+    };
+    const cookie = `githost_session=${SESSION}`;
+    const get = async (path: string) =>
+      (await (await fetch(`${base}${path}`, { headers: { cookie } })).text())
+        .replaceAll("&#39;", "'")
+        .replaceAll("&amp;", "&");
+    const words = (html: string) =>
+      html.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    const post = (path: string, form: Record<string, string>) =>
+      fetch(`${base}${path}`, {
+        method: "POST",
+        body: new URLSearchParams(form),
+        headers: { cookie, origin: base },
+        redirect: "manual",
+      });
+    const where = (r: Response) =>
+      decodeURIComponent(
+        (r.headers.get("location") ?? "").replaceAll("+", " "),
+      );
+    const P = "/acceptance/atlas/people";
+    try {
+      // Given directly, with nothing else: they may leave, and lose it all.
+      await yours([{ kind: "direct", role: "write" }]);
+      const own = await get(P);
+      assert.match(words(own), /You have Write, given to you directly\./);
+      assert.match(own, /href="[^"]*\/people\?confirm=leave#leave"/);
+      const asks = words(await get(`${P}?confirm=leave`));
+      assert.match(asks, /Leave acceptance\/atlas\?/);
+      assert.match(asks, /Your agents lose their roles here too\./);
+      // A team's role is left once their own is gone, and the question says which.
+      await yours([
+        { kind: "direct", role: "write" },
+        { kind: "team", team: "core", role: "read" },
+      ]);
+      assert.match(
+        words(await get(`${P}?confirm=leave`)),
+        /You'd still have Read through the core team\.\s*Keys you saved/,
+      );
+      // Only a team's or the organization's: it's said, and there's nothing here to leave.
+      await yours([{ kind: "org", role: "read" }]);
+      const through = await get(`${P}?confirm=leave`);
+      assert.match(words(through), /You have Read as a member of acceptance\./);
+      assert.doesNotMatch(through, /confirm=leave#leave|id="leave"/);
+    } finally {
+      await yours([{ kind: "org", role: "admin" }]);
+    }
+    assert.equal(
+      where(await post(P, { action: "leave" })),
+      "/settings/repositories?left=acceptance/atlas",
+    );
+    await failRead("t1", "DELETE", "/reach/access/7/101", 403);
+    try {
+      assert.match(
+        where(await post(P, { action: "leave" })),
+        /people\?failed=/,
+      );
+    } finally {
+      await failRead("t1", "DELETE", "/reach/access/7/101", null);
+    }
+    assert.match(
+      words(await get("/settings/repositories?left=acceptance/atlas")),
+      /You left\. You no longer have a role of your own on acceptance\/atlas\.[\s\S]*Shared with you/,
+    );
+    // An organization's only owner is told why they can't leave it, and isn't asked.
+    const only = await get("/orgs/acceptance/people?confirm=leave");
+    assert.match(
+      words(only),
+      /You're the only owner of acceptance\. To leave it, make somebody else an owner first\./,
+    );
+    assert.doesNotMatch(only, /id="leave"/);
+  });
+
   void test("deleted repositories are listed to their owner and restored on the Repo object", async () => {
     const cookie = `githost_session=${SESSION}`;
     const get = async (path: string) =>
