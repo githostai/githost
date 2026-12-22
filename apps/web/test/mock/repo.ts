@@ -1948,6 +1948,7 @@ const ciRun = (runId: number, over: Record<string, unknown>) => ({
   canceled: null,
   approved: null,
   noSecrets: null,
+  called: [],
   dispatch: null,
   pulls: [],
   createdAt: now - 4 * H,
@@ -5690,7 +5691,8 @@ const TENANTS: Record<
           {
             repoId: 7,
             fullName: "acceptance/atlas",
-            mayTakeAway: true,
+            // Another owner's repository, which wasn't asked: the page still offers its box.
+            mayTakeAway: null,
             keys: [
               {
                 key: "r7.2",
@@ -6554,6 +6556,7 @@ export class RunnerQueueDomain {
           id: "s1",
           agentId: SCOUT,
           state: "running",
+          held: false,
           nativeId: null,
           since: now - 2 * H,
           why: null,
@@ -6564,6 +6567,8 @@ export class RunnerQueueDomain {
                 id: "s2",
                 agentId: BUILDER,
                 state: "asleep",
+                // In harbor it was in the middle of something when ada stopped it.
+                held: this.name === "rr902",
                 nativeId: null,
                 since: now - 3 * H,
                 why: null,

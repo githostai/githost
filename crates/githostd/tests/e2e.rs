@@ -372,8 +372,8 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         "{row}"
     );
     assert_eq!(row["flags"]["noChrome"], true);
-    // On a person's computer, with no mode set, it's started in Claude Code's auto mode.
-    assert_eq!(row["flags"]["permissionMode"], "auto");
+    // The person's own settings say, or Claude Code's default: a mode given here would win over both.
+    assert!(row["flags"].get("permissionMode").is_none(), "{row}");
 
     // Asleep: what it left running was stopped, with a record.
     let swept = recorded(&r, |v| v["state"] == "asleep");
@@ -3708,6 +3708,99 @@ fn an_answer_lost_with_its_container_is_given_by_the_next_one() {
         );
         assert_eq!(branches.lines().count(), 1, "{kind}: {branches}");
     }
+}
+
+/// A codespace killed without warning, on a disk from before its agent was started there (githost#742): the agent's
+/// conversation and githostd's record of it were kept outside that disk, so it goes on in them, told that its files
+/// are older. The person's own conversation, begun in the agent's folder, was never kept.
+#[test]
+fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk() {
+    let fake = Fake::start();
+    fake.agent("ivy", "x");
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "none", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    let env = [
+        ("GITHOST_MACHINE", "codespace"),
+        ("GITHOSTD_SAVE_SECS", "1"),
+        ("GITHOSTD_IDLE_SECS", "600"),
+    ];
+    let person = home();
+    let mut c = Contained::start_as(&fake, &person, &env);
+    let folder = c.folder("ivy");
+    std::fs::create_dir_all(&folder).unwrap();
+    let script = json!({ "busyMs": 600_000 }).to_string();
+    std::fs::write(folder.join(".fake-claude.json"), &script).unwrap();
+    let agent = json!({ "login": "ivy", "name": "ivy", "email": "7+a@noreply.githost.test" });
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": agent, "session": "s-ivy" }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let native = a["native_id"].as_str().unwrap().to_string();
+    let find = |name: String| {
+        std::fs::read_dir(person.join(".claude/projects"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|d| d.path().join(&name))
+            .find(|p| p.exists())
+    };
+    let until = Instant::now() + Duration::from_secs(30);
+    let talk = loop {
+        if let Some(p) = find(format!("{native}.jsonl")) {
+            break p;
+        }
+        assert!(Instant::now() < until, "no conversation");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let own = talk.with_file_name("the-persons-own.jsonl");
+    std::fs::write(&own, "{}\n").unwrap();
+    // Saved with the conversation as it stands.
+    std::thread::sleep(Duration::from_secs(4));
+    let before = std::fs::read_to_string(&talk).unwrap();
+    assert!(!before.is_empty());
+
+    c.child.kill().unwrap();
+    c.child.wait().unwrap();
+    // Claude Code finds a conversation by its file. Its stand-in goes by a list of its own, which is put on the
+    // new disk, with nothing running.
+    let list = person.join(".claude/fake/roster.json");
+    let mut rows: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    for r in rows.as_array_mut().unwrap() {
+        let r = r.as_object_mut().unwrap();
+        r.remove("pid");
+        r.remove("status");
+        r.insert("state".into(), json!("stopped"));
+    }
+    drop(c);
+    assert!(!person.exists(), "its disk is gone");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(".fake-claude.json"), &script).unwrap();
+    std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+    std::fs::write(&list, rows.to_string()).unwrap();
+    // The fake holds a take the first container left open for 5 s.
+    std::thread::sleep(Duration::from_secs(6));
+    let _c = Contained::start_as(&fake, &person, &env);
+    fake.push_job(json!({ "id": "j2", "kind": "wake", "agent": agent, "session": "s-ivy", "cut": "its container stopped" }));
+    let a = ack_of(&fake, "j2", 60);
+    assert_eq!(
+        (&a["ok"], &a["native_id"]),
+        (&json!(true), &json!(native)),
+        "{a}"
+    );
+    // What it's told is written once it's running, which is after the answer.
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let after = std::fs::read_to_string(&talk).unwrap();
+        assert!(after.starts_with(&before), "{after}");
+        if after[before.len()..].contains("isn't in your files unless you pushed it") {
+            break;
+        }
+        assert!(Instant::now() < until, "not told: {after}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!own.exists(), "a person's own conversation was kept");
 }
 
 /// Its container is told to stop while a retire waits for a clone: it says nothing, since any answer
