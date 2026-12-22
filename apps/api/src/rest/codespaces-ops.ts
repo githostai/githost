@@ -165,6 +165,23 @@ async function getCodespace(call: RestCall, name: string): Promise<Response> {
 
 /** @route POST /api/v3/user/codespaces/:name/start */
 async function postStart(call: RestCall, name: string): Promise<Response> {
+  try {
+    return await startOf(call, name);
+  } catch (error) {
+    // Past a limit for the month, GitHub answers a start 402, and a create 403.
+    if (error instanceof HttpError && error.type === "over-limit")
+      throw new HttpError({
+        status: 402,
+        type: error.type,
+        message: error.message,
+        planLimit: error.planLimit,
+        code: error.code,
+      });
+    throw error;
+  }
+}
+
+async function startOf(call: RestCall, name: string): Promise<Response> {
   if (OwnCodespaces.isOwnName(name)) {
     const { deps, narrowed } = await narrowedDeps(call, WRITE_METER);
     return json(

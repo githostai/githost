@@ -389,8 +389,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "React to a review comment: 201 when new, 200 when already there. A locked conversation takes reactions from write up.",
-    // Rows: 24 R / 5 W beside a few issues, 24 R / 5 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
-    rows: { read: 30, written: 10 },
+    // Rows: 24 R / 5 W beside a few issues, 24 R / 5 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more; one more row written since for reactions_by_content.
+    rows: { read: 30, written: 12 },
   },
   {
     aspect: "pulls",
@@ -399,8 +399,8 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Remove the caller's own reaction to a review comment. 204.",
-    // Rows: 24 R / 5 W beside a few issues, 24 R / 5 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
-    rows: { read: 30, written: 10 },
+    // Rows: 24 R / 5 W beside a few issues, 24 R / 5 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more; one more row written since for reactions_by_content.
+    rows: { read: 30, written: 12 },
   },
   {
     aspect: "pulls",
