@@ -1025,7 +1025,10 @@ function Open({
     whose.codespace,
     agents,
     `${String(starts)} ${up.kind}`,
+    whose.as,
   );
+  const itself = here.agents.find((a) => a.session === whose.as);
+  const trouble = itself?.trouble ?? null;
   const held = here.agents.filter(
     (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
@@ -1036,7 +1039,8 @@ function Open({
     whose,
     atSession,
     short,
-    to: whose.agent ?? here.agents.find((a) => a.session === whose.as)?.login,
+    to: whose.agent ?? itself?.login,
+    trouble: trouble !== null,
     mark: (
       <span
         className="mark critter square"
@@ -1048,11 +1052,11 @@ function Open({
     workspace,
     root,
   });
-  /** In an agent's place, how the agent is: as its machine says, or as githost knew it until the machine has said. */
-  const how =
-    following.how ??
-    here.agents.find((a) => a.session === whose.as)?.state ??
-    "";
+  /**
+   * In an agent's place, how the agent is. What keeps it from working or hearing leads, since the machine doesn't know
+   * it; then as its machine says, or as githost knew it until the machine has said.
+   */
+  const how = trouble ?? following.how ?? itself?.state ?? "";
   const face = (
     <span
       className="mark critter square"
@@ -1090,9 +1094,13 @@ function Open({
         <span className="mc-state">
           <span
             className={
-              up.kind === "up" && (whose.as === undefined || how === "awake")
-                ? "mc-dot"
-                : "mc-dot off"
+              up.kind !== "up"
+                ? "mc-dot off"
+                : trouble !== null
+                  ? "mc-dot trouble"
+                  : whose.as === undefined || how === "awake"
+                    ? "mc-dot"
+                    : "mc-dot off"
             }
             aria-hidden="true"
           />

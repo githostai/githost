@@ -93,6 +93,7 @@ export interface Following {
 export function useFollowing({
   whose,
   atSession,
+  trouble,
   short,
   to,
   mark,
@@ -102,6 +103,8 @@ export function useFollowing({
   whose: Whose;
   /** Its session is in front of its person, and so is any question it has open. */
   atSession: boolean;
+  /** Something keeps it from working or hearing, which the page says: "has finished its turn" beside it would mislead. */
+  trouble: boolean;
   short: string;
   /** The agent, `owner/name`: undefined in one's own files, and for one that has left. */
   to: string | undefined;
@@ -383,7 +386,8 @@ export function useFollowing({
   const line = (
     <div className="fl" role="status" data-doing={doing.kind}>
       {/* In its place in a codespace, whether it's asleep is said beside its name. */}
-      {doing.kind === "away" && whose.as !== undefined ? (
+      {(doing.kind === "away" && whose.as !== undefined) ||
+      (doing.kind === "waiting" && trouble) ? (
         <p className="fl-w" />
       ) : (
         <Words doing={doing} short={short} />

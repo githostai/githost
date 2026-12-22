@@ -121,6 +121,9 @@
 .mc-dot.off {
   background: var(--fg-muted);
 }
+.mc-dot.trouble {
+  background: var(--fg-attention);
+}
 .mc-seg,
 .mc-fseg {
   display: inline-flex;
