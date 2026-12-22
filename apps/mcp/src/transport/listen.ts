@@ -12,6 +12,8 @@
 //
 // The Worker holds the stream, with a timer and nothing else: no subrequest, and no Durable Object
 // kept awake.
+//
+// Unasked calls: none, however long a stream stays open: its timers only write to it.
 import type { RpcId } from "./transport.ts";
 import { isRecord } from "./transport.ts";
 

@@ -85,6 +85,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { leftWorkWords, retiringRevokedWords } from "../../lib/account/left-work";
+import { belowEnd, endedBy, endedWords, namedOf } from "../../lib/account/takeover-words";
 import { NO_REPOSITORY } from "@githost/lib/inbound";
 import { countUnder } from "../../lib/account/stopped-together";
 import { WHY_MISSING, whyMissing, whyOf } from "../../lib/account/stepping-in";
@@ -447,8 +448,10 @@ if (Astro.request.method === "POST") {
   if (action === "take" && s.viewerId !== null) {
     const it = name.slice(name.indexOf("/") + 1);
     try {
-      await agentAct(s, name, { kind: "take", by: s.viewerId });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${it} answers to you now. It isn't running: start it, or write to it, when you want it to work.` })}`, 303);
+      const { endedTokens } = await agentAct(s, name, { kind: "take", by: s.viewerId });
+      // The question said whether any agents are below it.
+      const ended = endedWords(it, endedTokens, Number(String(form.get("below") ?? "0")) || 0);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${it} answers to you now. It isn't running: start it, or write to it, when you want it to work.${ended === null ? "" : ` ${ended}`}` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "take", failed: `You haven't taken ${it} over: ${e.message}.` })}#take`, 303);
@@ -764,6 +767,9 @@ const underIt = confirm === "stop" && canAct && a !== null && retired === null &
 // Its person left the organization: the question whether to take it over says how many agents come with it (1).
 const taking = confirm === "take" && a !== null && retired === null && a.stopped?.mayTake === true;
 const comesWith = taking && a !== null ? await countUnder(s, a.agent.id) : 0;
+/** Its tokens that end as the viewer takes it over; null where they couldn't be read. */
+const ends = !taking || a === null || a.tokens === null ? null : endedBy(a.tokens, s.viewerId);
+const endsNamed = namedOf(ends ?? []);
 /** Who that was; an agent's chain ends in a person. */
 const leftBy = agentPerson ?? "The person it worked for";
 // Someone stopped it: the stop panel, at the top of every tab, with its computer's last call.
@@ -897,12 +903,17 @@ const haltRunner = live === undefined ? null : (() => {
     taking ? (
       <div class="profile-flash">
         <Confirm id="take" level={2} neutral title={`Take over ${short}?`} action={here} value="take" confirm={`Take over ${short}`} cancel={here}>
+          {comesWith > 0 && <input slot="fields" type="hidden" name="below" value={comesWith} />}
           {short} stopped when {leftBy} left {a.stopped.org}. Take {short} over, and {short} answers to you instead. {short} starts working when you start it or write to it, not before.
           <Fragment slot="facts">
             <li><strong>Comes with {short}:</strong> {comes}.</li>
             {comesWith > 0 && <li><strong>{comesWith === 1 ? "The agent" : `The ${comesWith} agents`} below {short}</strong> {comesWith === 1 ? "comes" : "come"} along too. You answer for {comesWith === 1 ? "that agent" : "them"} as well, and for what {comesWith === 1 ? "it spends" : "they spend"}.</li>}
             <li><strong>Conversations:</strong> {short} starts a fresh conversation, on the same goal. You can't open {short}'s earlier conversations on githost, but {short} can still look them up and tell you what was said.</li>
-            <li><strong>Tokens:</strong> those {short} has go on working. If somebody else may hold one, replace it afterward.</li>
+            {ends === null
+              ? <li>Any token {short} has that you didn't make ends. {comesWith > 0 && <>{belowEnd(short, comesWith, "so")} </>}Anything that uses one stops until you give it a new token.</li>
+              : ends.length > 0 ? (
+                <li><strong>{ends.length === 1 ? "This token ends:" : "These tokens end:"}</strong>{" "}{endsNamed.named.map((t, i) => <>{i > 0 && ", "}{t.name} ({t.lastUsedAt === null ? "never used" : <>last used <Time at={t.lastUsedAt} format="words" /></>})</>)}{endsNamed.more > 0 && <>, and {endsNamed.more} more</>}. {comesWith > 0 && <>{belowEnd(short, comesWith, "so")} </>}Anything that uses {ends.length === 1 && comesWith === 0 ? "that token" : "one"} stops until you give it a new token.</li>
+              ) : comesWith > 0 && <li>{belowEnd(short, comesWith, "any")} Anything that uses one stops until you give it a new token.</li>}
             <li><strong>{leftBy}</strong> is told that you took {short} over.</li>
           </Fragment>
         </Confirm>
@@ -938,7 +949,7 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
           {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
         </Fragment>
-        <p>Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. It keeps its memory, its access and what's left of its budget.</p>
+        <p>Until {short} is started again, {short} does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. It keeps its memory, its access and what's left of its budget.</p>
         <p>{endsHow("stop")}</p>
       </Confirm>
     </div>
@@ -953,7 +964,7 @@ const haltRunner = live === undefined ? null : (() => {
             <span class="hint" id="retire-why-hint">Kept with it, and told to whoever it hands its work to.</span>
           </div>
         </Fragment>
-        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {revoked ? retiringRevokedWords(short, revokedThere, revokedOn ?? null) : endsHow("retire")}</p>
+        <p>{short} does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {revoked ? retiringRevokedWords(short, revokedThere, revokedOn ?? null) : endsHow("retire")}</p>
         <p>{(() => {
           const to = head.creator ?? head.person ?? "whoever made it";
           const owner = head.org ?? head.person;

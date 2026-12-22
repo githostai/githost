@@ -2,6 +2,9 @@
 // each repository's Container; JobDomain, each CI job's Container; ContainerDomain, each agent's;
 // EngineEgress, JobEgress, ContainerEgress and KeyDoor, what those Containers' calls out reach; and the default entry,
 // EngineService, which repo calls for streams and storage. It binds nothing in the platform.
+//
+// Unasked calls: after an agent's answer from Claude ends, what it used is told to the container's object, twice at
+// most; after it's given its sign-in, Claude's API is asked whose that is, and the answer kept (agent-login.ts learn).
 import { checkedBody } from "@githost/lib/checked-body";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import {

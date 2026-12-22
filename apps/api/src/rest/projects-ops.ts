@@ -50,7 +50,7 @@ import {
   type RestCall,
   type RestCaller,
 } from "./rest-ops.ts";
-import { json } from "./rest-http.ts";
+import { autoCloseHeader, json } from "./rest-http.ts";
 
 /** Each route's subrequests beyond the caller's. */
 const BOUNDS = {
@@ -989,7 +989,7 @@ async function patchItem(
   const caller = await callerOf(call, WRITE_METER);
   const p = itemPatchOf(await bodyOf(call.request));
   const found = await located(call, path);
-  const { project, fields, item } = ProjectsClient.changed(
+  const { project, fields, item, autoClose } = ProjectsClient.changed(
     await ProjectsClient.patchItem(
       access(call, caller),
       found.id,
@@ -1011,6 +1011,8 @@ async function patchItem(
       ),
       texts,
     ),
+    200,
+    autoCloseHeader(autoClose),
   );
 }
 

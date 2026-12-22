@@ -67,6 +67,12 @@ const full = approve || feedback;
 const finishing = pending !== null;
 /** The commit the pending review was begun on, where that's an earlier one: the page says so itself. */
 const begun = pending?.begun;
+/** Who hears of it once it's sent: a review goes to everybody subscribed but whoever wrote it. */
+const told = !full && !finishing
+  ? "Whoever you ask is notified."
+  : author
+    ? "Everyone else subscribed to this pull request is notified."
+    : `${sentenceName(pull.user, naming)} is notified in the conversation and its event feed.`;
 // The sheet's own head and form go straight in the section, or under "Review again" once folded.
 const Rest = folded ? "details" : Fragment;
 // Never the author (they can't review their own pull request) nor the viewer.
@@ -154,7 +160,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
         <p class="rf-moved ink-links" data-live-gone-too hidden>This pull request has changed since you opened it. Your review will be of <span class="mono">{short(pull.head.sha)}</span>, the commit you read. What you've typed is kept.{" "}
           <span class="rf-moved-acts">{here !== undefined && <a data-live-from={`${comparePath(here.repo, pull.head.sha, null, into)}&head=`} hidden>See what's new</a>}<button type="button" class="btn btn-link" data-live-reload>Reload</button></span></p>
         <div class="rf-actions">
-          <p class="hint rf-after">{full ? `${sentenceName(pull.user, naming)} is notified in the conversation and its event feed.` : "They're notified."}</p>
+          <p class="hint rf-after">{told}</p>
           <button type="submit" class="btn btn-primary rf-send">{(full || finishing) && <span class="rf-l0">Send</span>}{finishing && <span class="rf-l rf-l-COMMENT">Send review</span>}{approve && <span class="rf-l rf-l-APPROVE">Approve</span>}{feedback && <span class="rf-l rf-l-REQUEST_CHANGES">Request changes</span>}{ask && !finishing && <span class="rf-l rf-l-ASK">Request review</span>}</button>
         </div>
       </form>

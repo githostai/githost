@@ -16,6 +16,9 @@ import {
   type ObjectRows,
   type Route,
 } from "@githost/lib/route-table";
+import { BUSY_WAITS_MS } from "./restart.ts";
+import { LISTED_AT_ONCE } from "./saved-disk.ts";
+import { UPLOAD_SWEEP } from "./uploads.ts";
 
 /** Most packs a clone streams beside a cover (its packs since): RepoDomain's stream plans. */
 const MAX_CONCAT = 8;
@@ -520,11 +523,46 @@ const ENGINE_ROUTES: readonly Route[] = [
   ...RUNNER_EGRESS_ROUTES,
 ];
 
-/** The engine's `limits.subrequests`: its worst route. */
+/**
+ * The most reports of what an agent used that one drain sends (spend-outbox.ts): each is a call. What's left has the
+ * next alarm, at once.
+ */
+const REPORTS_AT_ONCE = 20;
+
+/** The most jobs one alarm of EngineDomain asks its Container about, the earliest due first. */
+const POLLS_PER_TURN = 4;
+
+/**
+ * The most calls one alarm of each class makes: an invocation of its own, held to the same limit as a request.
+ * Counted as if every control call to a Container were one, which Cloudflare may not do.
+ */
+const ALARM_BUDGETS = {
+  /**
+   * The abandoned uploads it aborts, then a poll of each job due: the call (SEND) and its end's three (a mirror's
+   * door closed, a report too large for the queue stored, the report sent). Once in a turn, a Container
+   * replaced on the way: whether it's busy, asked again until it's drained, and its end.
+   */
+  EngineDomain:
+    UPLOAD_SWEEP + POLLS_PER_TURN * (SEND + 3) + 1 + BUSY_WAITS_MS.length + 1,
+  /** The Container's end, or, for the native runner, the one call that ends its job. */
+  JobDomain: 1,
+  /**
+   * A codespace's check at its longest (container-life.ts): what githost says of it and what its machine says it used,
+   * its minutes, its limit told, its agents brought to rest, its disk saved, its use read again, its end, and
+   * its end told, which asks githost once more first (10). Then a page of an agent's reports, and one of
+   * forgotten disks. A forgotten folder's page takes fewer: its list, its delete, the reports and their end.
+   */
+  ContainerDomain: 10 + REPORTS_AT_ONCE + LISTED_AT_ONCE,
+} as const satisfies Readonly<Record<string, number>>;
+
+/** The engine's `limits.subrequests`: its worst route or alarm. */
 function engineMaxSubrequests(): number {
   // A reader's route is another object's path of the same shape as EngineDomain's: counted here, kept
   // out of ENGINE_ROUTES, whose shapes are one object's.
-  return maxSubrequests([...ENGINE_ROUTES, ...READER_ROUTES], []);
+  return Math.max(
+    maxSubrequests([...ENGINE_ROUTES, ...READER_ROUTES], []),
+    ...Object.values(ALARM_BUDGETS),
+  );
 }
 
 /**
@@ -540,17 +578,20 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
 };
 
 export {
+  ALARM_BUDGETS,
   MAX_CALLED,
   DOMAIN_ROUTES,
   EGRESS_ROUTES,
   ENGINE_ROUTES,
   HEALTH_TRIES,
   READER_ROUTES,
+  REPORTS_AT_ONCE,
   HEALTH_WAITS_MS,
   JOB_ROUTES,
   MAX_CONCAT,
   MAX_CONCAT_GETS,
   OBJECT_ROWS,
+  POLLS_PER_TURN,
   SERVICE_ROUTES,
   engineMaxSubrequests,
 };

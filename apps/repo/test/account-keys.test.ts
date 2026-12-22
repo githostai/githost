@@ -9,6 +9,7 @@ import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import type { Route } from "@githost/lib/route-table";
+import * as InboxClient from "../src/inbox/inbox-client.ts";
 import * as Keys from "../src/keys/keys.ts";
 import { KEYS_ROUTES } from "../src/keys/keys-routes.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
@@ -176,6 +177,18 @@ async function sendAll(account: number): Promise<void> {
   for (let i = 0; i < 2_000; i++)
     if (!(await runDurableObjectAlarm(keysAt(account)))) return;
   throw new Error("the keys object's alarm never rests");
+}
+
+/** When every ask still to be told is next tried, set by hand; `at` in SQL, of its row. */
+const triedNext = (account: number, at: string): Promise<unknown> =>
+  runInDurableObject(keysAt(account), (_: unknown, state: DurableObjectState) =>
+    state.storage.sql.exec("UPDATE keys_asks_over SET tell_at = " + at),
+  );
+
+/** One alarm of the object's, as if every wait had passed: the fewest tries first, as they'd come due. */
+async function tellAgain(account: number): Promise<void> {
+  await triedNext(account, "tell_tries");
+  await runDurableObjectAlarm(keysAt(account));
 }
 
 const yes = { may: true };
@@ -963,11 +976,45 @@ describe("an agent asks whoever it belongs to for a key", () => {
       });
     onTestFinished(() => queue.mockRestore());
     await ok(at(OWNER, "DELETE", "/asks/" + String(asked.id)));
+    await tellAgain(OWNER);
+    // The alarm may go off for something else meanwhile: it isn't tried before its time.
+    await triedNext(OWNER, String(Date.now() + 3_600_000));
+    for (let i = 0; i < 3; i++) await runDurableObjectAlarm(keysAt(OWNER));
+    expect(queue.mock.calls).toHaveLength(1);
+    await tellAgain(OWNER);
     await settle(OWNER);
     expect(queue.mock.calls.map(([sent]) => sent)).toMatchObject([
       { kind: "key/declined", name: "SHIP_SIX", because: null },
       { kind: "key/declined", name: "SHIP_SIX", because: null },
     ]);
+  });
+
+  it("is told to the agent once, and holds up no other ask, while a person can't hear", async () => {
+    await openInbox(OWNER);
+    const agent = await makeAgent(await makeRepo());
+    const heard = accountsHear(agent);
+    // What other tests left open stays.
+    const before = await readyFor(OWNER, 0);
+    const [one, two] = [
+      (await askFor(agent, "SHIP_SEVEN")).body,
+      (await askFor(agent, "SHIP_EIGHT")).body,
+    ];
+    const inbox = vi
+      .spyOn(InboxClient, "deliver")
+      .mockRejectedValue(new Error("inbox unavailable"));
+    onTestFinished(() => inbox.mockRestore());
+    for (const { id } of [one, two])
+      await ok(at(OWNER, "DELETE", "/asks/" + String(id)));
+    for (let i = 0; i < 4; i++) await tellAgain(OWNER);
+    expect(heard).toMatchObject([
+      { name: "SHIP_SEVEN" },
+      { name: "SHIP_EIGHT" },
+    ]);
+    inbox.mockRestore();
+    for (let i = 0; i < 2; i++) await tellAgain(OWNER);
+    await settle(OWNER);
+    expect(await readyFor(OWNER, 0)).toEqual(before);
+    expect(heard).toHaveLength(2);
   });
 });
 

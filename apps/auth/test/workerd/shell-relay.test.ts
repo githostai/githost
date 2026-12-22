@@ -557,25 +557,31 @@ describe("with its person's Account gone", () => {
 
 describe("the relay itself", () => {
   type Ask = () => Promise<ShellRelay.Answer>;
+  /** Both ends of each, held: one nothing holds may be collected, which closes it. */
+  const ends: unknown[] = [];
+  afterEach(() => {
+    ends.length = 0;
+  });
   /** One in the person's object, opened with `openedWith` and asked about by `ask`; how it was closed. */
   const relayed = (
     openedWith: string,
     ask: Ask,
     here: ShellRelay.Answer = null,
   ): Promise<Held["closed"]> =>
-    runInDurableObject(
-      stubOf("person"),
-      (_i, { storage }) =>
-        hold(
-          ShellRelay.relay(new WebSocketPair()[0], {
-            storage,
-            here: () => here,
-            away: { openedWith, ask },
-            ended: () => undefined,
-            protocol: undefined,
-          }),
-        ).closed,
-    );
+    runInDurableObject(stubOf("person"), (_i, { storage }) => {
+      const machine = new WebSocketPair();
+      const held = hold(
+        ShellRelay.relay(machine[0], {
+          storage,
+          here: () => here,
+          away: { openedWith, ask },
+          ended: () => undefined,
+          protocol: undefined,
+        }),
+      );
+      ends.push(machine, held);
+      return held.closed;
+    });
   const goesOn = () => vi.fn<Ask>(() => Promise.resolve(null));
 
   it("stays open while nobody can say, and closes after fifteen minutes of it", async () => {
@@ -622,7 +628,10 @@ describe("the relay itself", () => {
     const cost = RelayActor.policies["relay/ask"].cost;
     expect(cost).toBeLessThan(ALARM_BUDGETS.AccountDomain);
     const asks = Array.from({ length: ShellRelay.ASKED_MOST + 3 }, goesOn);
-    for (const [i, ask] of asks.entries()) await relayed(String(i), ask);
+    const closed: Held["closed"][] = [];
+    for (const [i, ask] of asks.entries())
+      closed.push(await relayed(String(i), ask));
+    expect(closed.map((how) => how())).toEqual(asks.map(() => null));
     const asked = (): number =>
       asks.reduce((n, ask) => n + ask.mock.calls.length, 0);
     await later("person", MINUTE);

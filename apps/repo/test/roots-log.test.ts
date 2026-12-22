@@ -370,6 +370,44 @@ describe("reclaim's roots log", () => {
     });
   });
 
+  it("stores the roots once a step, however many change as they're stored (githost#855)", async () => {
+    await repository(9829);
+    let puts = 0;
+    let made = 0;
+    await inRepo(9829, async (c) => {
+      const grow = (): void => {
+        c.storage.transactionSync(() => {
+          for (let i = 0; i < 600; i++)
+            moveRef(c.sql, `refs/heads/g${String(++made)}`, oid(made));
+        });
+      };
+      grow();
+      const context: Repo.Context = {
+        ...c,
+        ports: {
+          ...c.ports,
+          engine: {
+            ...c.ports.engine,
+            async putRoots(_granted, _key, roots) {
+              puts++;
+              await new Response(roots).arrayBuffer();
+              if (puts <= 3) grow();
+            },
+          },
+        },
+      };
+      const steps: number[] = [];
+      for (let done = false; !done;) {
+        const before = puts;
+        ({ done } = await ReclaimOps.copyRoots(context));
+        steps.push(puts - before);
+      }
+      expect(Math.max(...steps)).toBe(1);
+      expect(puts).toBeGreaterThan(1);
+      expect(folded(c.sql)).toEqual(rootsNow(c.sql, 9829));
+    });
+  });
+
   it("takes a root as moved for a job started before the log was there", async () => {
     await repository(9814);
     await inRepo(9814, async (c) => {

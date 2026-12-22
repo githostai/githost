@@ -78,7 +78,7 @@ async function hear(
     if (told.stands === "deleted" && fate === "with")
       if (current.state === "live")
         RepoOps.goWithParent(context, told.until, now);
-      else waitUntil(context, told.until);
+      else keepUntil(context, told.until);
     ForksSql.putParentTold(context.sql, {
       seq: told.seq,
       stands: told.stands,
@@ -117,7 +117,7 @@ function fateOf(
 }
 
 /** Deleted with its parent already, and its parent deleted again: its window ends when its parent's does. */
-function waitUntil(context: Repo.Context, until: number): void {
+function keepUntil(context: Repo.Context, until: number): void {
   const job = RepoSql.selectDeletion(context.sql);
   if (job === undefined || job.restorableUntil >= until) return;
   RepoOps.moveWindow(context, until);
