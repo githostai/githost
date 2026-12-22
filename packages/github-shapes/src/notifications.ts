@@ -34,7 +34,6 @@ export type ChangeFacts =
   | {
       readonly kind: "unblocked";
       readonly number: number;
-      readonly title: string;
       readonly how: "closed" | "unlinked";
     }
   | { readonly kind: "assigned"; readonly on: boolean }
@@ -1220,7 +1219,6 @@ function changeOf(
       return (
         "Nothing blocks this now: #" +
         String(c.number) +
-        (c.title === "" ? "" : " “" + c.title + "”") +
         (c.how === "closed" ? " closed" : " no longer blocks it")
       );
     case "edited":

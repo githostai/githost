@@ -15,6 +15,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { expect } from "vitest";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as QueueSql from "@githost/lib/queue-sql";
+import type * as Ci from "../../src/ci/ci.ts";
 import type * as CiActor from "../../src/ci/ci-actor.ts";
 import * as CiChargeOps from "../../src/ci/ci-charge-ops.ts";
 import * as CiDispatchOps from "../../src/ci/ci-dispatch-ops.ts";
@@ -69,6 +70,9 @@ interface World {
   /** Whose names the directory knows, and whom it says the repository moved from; and each ask of it. */
   kin: Directory.Kin;
   readonly kinReads: (readonly string[])[];
+  /** What other repositories here lend, and what each was asked: none by default. */
+  lend: (repoId: number, asked: Ci.LendAsked) => Plan.Called | "gone";
+  readonly lends: { readonly repoId: number; readonly asked: Ci.LendAsked }[];
   /** The payer's places: what was asked, and how many may be taken; null fails the ask. */
   readonly asks: Places.Ask[];
   places: number | null;
@@ -156,8 +160,10 @@ async function world(): Promise<World> {
     elsewhere: new Map(),
     elsewhereReads: [],
     elsewhereDown: false,
-    kin: { ids: new Map(), movedFrom: [], parentOwners: [] },
+    kin: { ids: new Map(), repos: [], movedFrom: [], parentOwners: [] },
     kinReads: [],
+    lend: () => "gone",
+    lends: [],
     asks: [],
     places: 20,
     started: [],
@@ -368,8 +374,25 @@ async function world(): Promise<World> {
           w.engineCalls.push([action, params]);
           if (w.files === null)
             return Promise.reject(new Error("the engine is down"));
-          const { commit } = params as { readonly commit?: string };
+          const { commit, paths } = params as {
+            readonly commit?: string;
+            readonly paths?: readonly string[];
+          };
           const files = w.filesAt.get(commit ?? "") ?? w.files;
+          if (action === "blobs")
+            return Promise.resolve({
+              ok: true as const,
+              value: {
+                files: (paths ?? []).map((path) => {
+                  const f = files.find((x) => x.path === path);
+                  return {
+                    path,
+                    oid: f === undefined ? null : A,
+                    text: f?.content ?? null,
+                  };
+                }),
+              } as T,
+            });
           const during = w.onCode;
           w.onCode = null;
           const context = instance.view(reads(env.directory));
@@ -391,6 +414,10 @@ async function world(): Promise<World> {
         elsewhere: w.elsewhere,
         reads: w.elsewhereReads,
         elsewhereDown: () => w.elsewhereDown,
+        lent: async (repoId, asked) => {
+          w.lends.push({ repoId, asked });
+          return w.lend(repoId, asked);
+        },
       }),
       jobs: {
         start: (job) => {

@@ -307,8 +307,6 @@ interface RunnerCodespace {
   readonly state: Codespace.Val["state"];
   /** Whether Claude is signed in there, as it last said; null: it hasn't said. */
   readonly signedIn: boolean | null;
-  /** Why Claude Code's sandbox can't start there, as it last said; null: it can. */
-  readonly sandboxRefused: string | null;
 }
 
 /** POST /runner/verify's answer: runner claims for its RunnerQueue, and whose it is. */
@@ -347,7 +345,7 @@ interface RunnerAllowedList {
   readonly allowed: readonly RunnerAllowed[];
 }
 
-/** A change to a computer's list, as it's recorded: who, through what (a token's id, or "session"), when. */
+/** A change to a computer's list, as it's recorded: who, through what (a token's or a connected app's connection's id, or "session"), when. */
 interface RunnerAllowedChange {
   readonly allowedId: number;
   readonly change: "added" | "removed";
