@@ -54,7 +54,7 @@ const does = limited
               <input type="hidden" name="name" value={c.name} />
               <input type="hidden" name="said" value={c.displayName} />
               {c.locked?.wasUp === true && <input type="hidden" name="up" value="1" />}
-              <Button type="submit" size="sm" variant={n === 1 ? "primary" : "default"} name="action" value="put-back" aria-label={`Put ${c.displayName} back as it was`}>Put back</Button>
+              <Button type="submit" size="sm" variant={n === 1 ? "primary" : "default"} name="action" value="put-back" aria-label={`Put ${c.displayName} back${limited ? "" : " as it was"}`}>Put back</Button>
             </form>
             <Button href={asking(c.name)} size="sm" variant="outline-danger" aria-label={`Delete ${c.displayName}…`}>Delete…</Button>
           </div>
