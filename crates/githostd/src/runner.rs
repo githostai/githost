@@ -6926,7 +6926,7 @@ impl Runner {
             }
         });
         // Its session ended here before this job, and not all its work was saved then.
-        if !f.kept && self.cfg.codespace() && v["kept"].is_null() {
+        if !f.kept && (self.cfg.codespace() || !self.cfg.persons()) && v["kept"].is_null() {
             let Some((after, kept, work)) = self.save_again(job, &f) else {
                 return Ok(json!({ "unanswered": LEFT_TO_NEXT }));
             };
@@ -6935,6 +6935,10 @@ impl Runner {
             v["work"] = json!(work);
         } else if f.kept {
             v["work"] = json!("saved");
+            // Ended here first, as its container came up for this: the answer still names where its work is.
+            if v["kept"].is_null() && !f.saved.is_empty() {
+                v["kept"] = json!(f.saved);
+            }
         }
         if !f.kept {
             v["ok"] = json!(false);
@@ -7282,7 +7286,7 @@ impl Runner {
             .collect()
     }
 
-    /// A retired agent's folder in a codespace whose last try didn't save all its work: tried again, with what
+    /// A retired agent's folder on a machine githost runs, whose last try didn't save all its work: tried again, with what
     /// githost gives for it now. What was saved then isn't pushed again, and the answer names it still. `None`: cut
     /// off by the codespace's stop, so it's left to the next start.
     fn save_again(
@@ -7303,7 +7307,14 @@ impl Runner {
                 &job.agent,
                 &folder.workdir,
                 &t,
-                &format!("Saved from the codespace {login} worked in, once it was retired."),
+                &format!(
+                    "Saved from the {} {login} worked in, once it was retired.",
+                    if self.cfg.codespace() {
+                        "codespace"
+                    } else {
+                        "machine"
+                    }
+                ),
                 false,
                 &done,
             ),

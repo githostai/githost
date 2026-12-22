@@ -2703,6 +2703,125 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await standingTold()).toMatchObject({ state: "ended" });
   });
 
+  /** Stopped as it slept on githost's own machine, which wasn't started to save anything, and then retired. */
+  const retiredStopped = async (
+    place = "githost",
+  ): Promise<{ id: string; held: string }> => {
+    const { id, held } = await running();
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("UPDATE Session SET place = ? WHERE id = ?", place, id);
+    });
+    await move(moveOf(id, 2, "asleep"));
+    await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+    expect(await stands(held)).toBe(false);
+    const answer = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/retire",
+      {},
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+    await runDurableObjectAlarm(stubOf("agent"));
+    return { id, held };
+  };
+  const waitedWork = (id: string): Promise<string | null | undefined> =>
+    inAccount(
+      AGENT,
+      (c) => SessionSql.select(c.sql, { accountId: AGENT, id })?.retiredWork,
+    );
+
+  it("stopped asleep on githost's machine and then retired, may still save its work until that's answered", async () => {
+    const { id } = await retiredStopped();
+    expect((await jobs()).at(-1)).toEqual(retireJob(id, "mona"));
+    expect(await newest()).toMatchObject({
+      state: "ended",
+      retiredWork: null,
+      endedWhy: "retired; what it hadn't pushed is being saved",
+    });
+    // Stopped at its home, not ended: it keeps its roles, for its own ended/ branch alone.
+    expect(await standingTold()).toMatchObject({ stopped: { by: "mona" } });
+    expect(await standingTold()).not.toMatchObject({ state: "ended" });
+    const token = text(await runnersToken(id), "token");
+    expect(await stands(token)).toBe(true);
+    const kept = [
+      {
+        repo: "work",
+        repository: "mona/work",
+        ref: "ended/mona/scout/20261222T080000Z",
+        sha: "0".repeat(40),
+        result: null,
+        notes: [],
+      },
+    ];
+    await move(
+      moveOf(id, 4, "ended", {
+        why: "retired",
+        cause: "retired",
+        work: "saved",
+        kept,
+      }),
+    );
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await newest()).toMatchObject({ endedWhy: "retired", kept });
+    expect(await stands(token)).toBe(false);
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  it("stopped asleep on githost's machine and then retired, ends when nothing has answered in an hour", async () => {
+    const { id } = await retiredStopped();
+    const token = text(await runnersToken(id), "token");
+    const asked = (await jobs()).length;
+    await inAccount(AGENT, async (c) => {
+      const agent = AccountSql.select(c.sql);
+      expect(
+        c.sql
+          .exec(
+            "SELECT scheduled FROM actor_queue WHERE type = 'session/retire'",
+          )
+          .toArray(),
+      ).toEqual([
+        { scheduled: (agent?.retiredAt ?? 0) + Session.LAST_HOUR_MS },
+      ]);
+      await SessionOps.tellRetire(c, { session: id, over: true });
+    });
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await waitedWork(id)).toBe(null);
+    expect(await newest()).toMatchObject({
+      endedWhy:
+        "retired; its machine didn't say it saved what it hadn't pushed",
+    });
+    expect(await stands(token)).toBe(false);
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+    expect(await jobs()).toHaveLength(asked);
+  });
+
+  it("stopped asleep in a codespace and then retired, has its work saved at the next start; on a computer, ends as before", async () => {
+    const { id } = await retiredStopped("codespace");
+    expect(await newest()).toMatchObject({ retiredWork: "later" });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+    expect(await waitedWork(id)).toBe("later");
+    const other = await retiredStopped("computer");
+    expect(await waitedWork(other.id)).toBe(null);
+    expect(await runnersToken(other.id)).toEqual({ refused: "ended" });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  it("stopped asleep on githost's machine and revoked before it's retired, saves nothing", async () => {
+    const { id } = await running();
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("UPDATE Session SET place = 'githost' WHERE id = ?", id);
+    });
+    await move(moveOf(id, 2, "asleep"));
+    await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+    await call(AGENT, await seal("person"), "POST", "/revoke", {});
+    await call(AGENT, await seal("person"), "POST", "/retire", {});
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await waitedWork(id)).toBe(null);
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
+  });
+
   /** It ran in a codespace of its person's, was retired while that slept, and an hour has passed. */
   const retiredAsleep = async (): Promise<{ id: string; held: string }> => {
     const { id, held } = await running();

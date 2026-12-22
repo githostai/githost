@@ -307,7 +307,9 @@ interface SessionView {
    * Of a retired agent's in its person's codespace: what became of what it hadn't pushed. `later`: it's saved as that
    * codespace next starts; one that was tried and couldn't be is asked for again a day on, and `kept` says what of.
    * `left`: it stays in the agent's folder there, as githost can't take it, and nobody asks again. `endedWhy` says
-   * each in words. Null for any other session, and until its codespace has answered.
+   * each in words. Null for any other session, and until its codespace has answered. On githost's own machine it's
+   * only ever `later`, for the hour at most that one which had ended already has to be saved (reclaimFolder), and
+   * readers aren't told it: `endedWhy` says it.
    */
   readonly retiredWork: Inbound.RetiredWork | null;
 }
@@ -1574,7 +1576,7 @@ function viewOfSession(session: SessionVal): SessionView {
     guide: session.guide,
     cause: session.cause,
     place: session.place,
-    retiredWork: session.retiredWork,
+    retiredWork: session.place === "codespace" ? session.retiredWork : null,
   };
 }
 
@@ -1716,9 +1718,28 @@ function isOverdue(session: SessionVal, now: number): boolean {
 }
 
 /**
+ * Is `session`, ended before its agent was retired, being saved on githost's own machine (SessionOps.reclaimFolder)?
+ * Its token may stand again for that, for LAST_HOUR_MS after the retire. In a codespace the person's own saves it.
+ */
+function savesAfterEnd(
+  agent: Account.Val,
+  session: SessionVal,
+  now: number,
+): boolean {
+  return (
+    agent.retiredAt !== null &&
+    agent.revokedAt === null &&
+    session.place === "githost" &&
+    session.retiredWork === "later" &&
+    now - agent.retiredAt < LAST_HOUR_MS
+  );
+}
+
+/**
  * May a token stand for `session` of `agent` at `now`? While the session isn't ended: stopping still
  * may, so its runner pushes the work home with it, but only until endsBy, so a runner that never
- * finishes a stop can't mint forever. A revoked agent's may not, and a retired agent's stopping session may for LAST_HOUR_MS after the retire.
+ * finishes a stop can't mint forever. A revoked agent's may not, and a retired agent's stopping session may for LAST_HOUR_MS after the retire,
+ * and so may one that ended with its work unsaved (savesAfterEnd).
  */
 function mayHoldToken(
   agent: Account.Val,
@@ -1726,7 +1747,7 @@ function mayHoldToken(
   now: number,
 ): boolean {
   if (agent.type !== "Bot" || session === undefined) return false;
-  if (session.state === "ended") return false;
+  if (session.state === "ended") return savesAfterEnd(agent, session, now);
   if (isOverdue(session, now)) return false;
   if (agent.retiredAt !== null)
     return session.state === "stopping" && now - agent.retiredAt < LAST_HOUR_MS;
