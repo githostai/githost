@@ -310,6 +310,22 @@ function selectOpen(
   return row === undefined ? undefined : Session.fromRow(row);
 }
 
+/**
+ * Whether the agent's newest session, one after `ref`, was asked to stop, rather than ending by itself. The newest of a
+ * line of renewals is the only one no renewal put in stopping.
+ */
+function isNewestStopped(sql: SqlStorage, ref: Session.Ref): boolean {
+  const newest = sql
+    .exec<{ id: string; stoppingAt: number | null }>(
+      "SELECT id, stoppingAt FROM Session WHERE accountId = ? ORDER BY startedAt DESC, id DESC LIMIT 1",
+      ref.accountId,
+    )
+    .toArray()[0];
+  return (
+    newest !== undefined && newest.id !== ref.id && newest.stoppingAt !== null
+  );
+}
+
 /** When someone asked this ended session to stop; when it ended, for one stopped before that was kept. */
 function selectStoppedAt(
   sql: SqlStorage,
@@ -2489,6 +2505,7 @@ export {
   selectLastEnded,
   selectNewest,
   selectStoppedAt,
+  isNewestStopped,
   selectNewestOnRunner,
   selectLeft,
   selectLastRanOn,

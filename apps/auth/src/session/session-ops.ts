@@ -4535,8 +4535,7 @@ async function stopAgent(
     // A person's stop is the reason from here on, and a restore doesn't lift it.
     const last = open ?? SessionSql.selectNewest(context.sql, agent.accountId);
     if (last !== undefined) RepoStandsSql.letGo(context.sql, last.id);
-    if (stopping)
-      SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
+    if (stopping) askToStop(context, open, by, now, now + STOP_AGAIN_MS);
     if (stopped || stopping) AgentsOps.bumpVersion(context, now);
     if (overdue) endOverdue(context, open, now);
     recompact(context);
@@ -4688,8 +4687,7 @@ async function endSession(
     if (remoteControlOff)
       SessionSql.setRemoteControl(context.sql, agent.accountId, undefined);
     const stopping = open.state !== "stopping";
-    if (stopping)
-      SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
+    if (stopping) askToStop(context, open, by, now, now + STOP_AGAIN_MS);
     // Ending with its repository, or kept asleep by it, and now by someone's own word: a restore doesn't bring it back.
     RepoStandsSql.letGo(context.sql, open.id);
     if (overdue) endOverdue(context, open, now);
@@ -4868,15 +4866,61 @@ function stopEnded(
 ): boolean {
   const open = SessionSql.selectOpen(context.sql, context.entity.accountId);
   if (open === undefined) return false;
-  if (open.state !== "stopping")
-    SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
+  if (open.state === "stopping") queueTellStop(context, open.id, by.login, now);
+  else askToStop(context, open, by, now, now);
   recompact(context);
+  return true;
+}
+
+/** How long after a stop its runner is told again from the agent's queue, in case the stop's own call never got there. */
+const STOP_AGAIN_MS = 30_000;
+
+/** Have the agent's queue tell a session's runner to stop it (session/stop), at `at`. */
+function queueTellStop(
+  context: Account.Context,
+  session: string,
+  by: string | undefined,
+  at: number,
+): void {
   QueueSql.enqueue(
     context.sql,
-    { type: "session/stop", session: open.id, by: by.login },
-    { priority: Queue.PRIORITY_FOREGROUND },
+    { type: "session/stop", session, by },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
   );
-  return true;
+}
+
+/**
+ * The agent's open session is asked to stop, by somebody or something that ends the agent's work: every such end moves
+ * it here. Its runner is told from the agent's queue at `tellAt`, in the same transaction, so a stop that's recorded
+ * always reaches the runner; a caller that tells it at once (queueStop) gives a later time.
+ *
+ * The session it renewed may be running still, since a runner ends that one only as it begins the renewal, which it may
+ * not have heard of, or may refuse. So that one's runner is told to stop it too, and a renewal refused later doesn't
+ * put it back (sessionMoved). Call it in the transaction of the end.
+ */
+function askToStop(
+  context: Account.Context,
+  open: Session.Val,
+  by: {
+    readonly id: number | undefined;
+    readonly login: string | undefined;
+  },
+  now: number,
+  tellAt: number,
+): void {
+  const { sql } = context;
+  SessionSql.move(sql, open, "stopping", now, { by: by.id });
+  queueTellStop(context, open.id, by.login, tellAt);
+  let { renews } = open;
+  while (renews !== null) {
+    const before = SessionSql.select(sql, {
+      accountId: open.accountId,
+      id: renews,
+    });
+    if (before?.state !== "stopping") return;
+    queueTellStop(context, before.id, by.login, now);
+    ({ renews } = before);
+  }
 }
 
 /**
@@ -8438,11 +8482,13 @@ async function sessionMoved(
     if (body.seq <= session.lastMoveSeq) return undefined;
     // A renewal that didn't start: its runner never said it ended the old session, so that one goes
     // back from the stopping its renew put it in (`Inbound.NOT_RENEWED`). Not if the agent was
-    // stopped, revoked or retired since, or another session of its is live: that stopping stands.
+    // stopped, revoked or retired since, its renewal was itself asked to stop (askToStop), or another
+    // session of its is live: that stopping stands.
     if (
       notRenewed &&
       session.state === "stopping" &&
-      SessionSql.selectLive(context.sql, ref.accountId) === undefined
+      SessionSql.selectLive(context.sql, ref.accountId) === undefined &&
+      !SessionSql.isNewestStopped(context.sql, ref)
     ) {
       const agent = refreshAgent(context);
       if (
