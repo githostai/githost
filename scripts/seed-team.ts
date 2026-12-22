@@ -2287,6 +2287,54 @@ function coming(): void {
 
 if (MORNING) morning();
 
+// ---- What stops agents that nobody stopped (githost/githost#470): the Claude plan two of them run on has no usage
+// left for three hours, so both sleep until it's back, as githostd reports it (crates/githostd/src/cause.rs); and
+// one of mara's was started on her laptop, which is off.
+const USAGE_BACK_MS = 3 * 3_600_000;
+function held(): void {
+  const usage: readonly (readonly [string, string, string])[] = [
+    [
+      "tide-check",
+      P,
+      "Comparing the tide tables with last year's: three harbors done, two to go.",
+    ],
+    [
+      "buoy-names",
+      "lead",
+      "Giving every buoy one name across the docs. Half the pages are done.",
+    ],
+  ];
+  usage.forEach(([name, by, said], i) => {
+    const member = mate(name, by, "asleep");
+    crewLive.push(member);
+    at(130 - i, `make ${name}`, () => makeCrewmate(name, by, 6, false));
+    at(125 - i, `start ${name}`, () => start(member));
+    at(35 - i, `${name} says what it's on`, async () => {
+      await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+        text: said,
+      });
+    });
+    at(25 - i, `${name} is out of Claude usage`, async () => {
+      await R("POST", `/sessions/${String(sessions.get(name))}/state`, {
+        state: "asleep",
+        status: "waiting",
+        cause: "limit",
+        until: Date.now() + USAGE_BACK_MS,
+      });
+    });
+  });
+  at(14, "make night-build", () => makeCrewmate("night-build", P, 6, false));
+  at(13, "start night-build on the laptop", async () => {
+    await call(
+      "POST",
+      `/api/v3/users/${login("night-build")}/sessions`,
+      maraToken,
+      { runner: out.laptop },
+    );
+  });
+}
+if (MORNING) held();
+
 // runner-cloud asks mara whether to fund runner-pool and ends its turn on it, as githost's plugin ends one: so the
 // lists and its page say it waits for an answer from her (githost/githost#684). Asked through MCP, as an agent's
 // session asks: `send` with `asks`, then `turn_end` until what it waits on is kept (tests/system/walk-asks.ts).

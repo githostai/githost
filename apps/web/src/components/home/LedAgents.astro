@@ -74,7 +74,7 @@ const rows = agents.flatMap((a) => {
           </div>
         )}
         {r.stopped !== null ? (
-          <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.chosen ? "Stopped " : "Stopped: "}{r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}</p>
+          <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.chosen ? "Stopped " : "Stopped: "}{r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : r.said === null ? (
           r.asksYou === null && <p class="hl-none">It hasn't said anything yet.</p>
         ) : (
