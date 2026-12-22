@@ -48,7 +48,7 @@ const [page, stopped] = role === null
         throw e;
       }),
       // What stopped is for who may put it right: its owners, not its members.
-      owner && before === undefined && (steered.open?.failed ?? null) === null ? readStopped(services) : null,
+      owner && before === undefined && (steered.open?.failed ?? null) === null ? readStopped(services, o.id) : null,
     ]);
 const rows = page?.rows ?? [];
 // What the open box's comment would be read by: its repository, one read, only while one is open.

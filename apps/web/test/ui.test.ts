@@ -2337,6 +2337,34 @@ void describe("server rendering", () => {
     assert.match(cookie, /HttpOnly/i);
   });
 
+  void test("a post that isn't a form, to a page that reads one, is a 400 that says so", async () => {
+    const text = (value: string): Uint8Array<ArrayBuffer> =>
+      new TextEncoder().encode(value);
+    // Bytes carry no type of their own, so the first is sent with none.
+    for (const [type, body] of [
+      [undefined, text("name=ada&token=x")],
+      ["application/json", text("{}")],
+      ["multipart/form-data", text("--x--")],
+      [
+        "multipart/form-data; boundary=x",
+        text('--x\r\ncontent-disposition: form-data; name="name"\r\n\r\nad'),
+      ],
+    ] as const) {
+      const res = await fetch(`${base}/signin`, {
+        method: "POST",
+        body,
+        headers: {
+          origin: base,
+          ...(type === undefined ? {} : { "content-type": type }),
+        },
+        redirect: "manual",
+      });
+      const said = await res.text();
+      assert.equal(res.status, 400, `${type}: ${said.slice(0, 300)}`);
+      assert.match(said, /takes a form/);
+    }
+  });
+
   void test("connecting an app: its name is text, the answer goes back to it, an expired request starts again", async () => {
     const cookie = `githost_session=${SESSION}`;
     const page = await fetch(`${base}/connect?req=r1`, { headers: { cookie } });
@@ -4406,6 +4434,17 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a fork's activity names the pull request that let its parent's maintainer push", async () => {
+    const r = await fetch(`${base}/ada/notes/activity`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.equal(r.status, 200);
+    assert.match(
+      await r.text(),
+      /through <a href="\/acceptance\/atlas\/pulls?\/3#side-maintainers"[^>]*>acceptance\/atlas#3<\/a>/,
+    );
+  });
+
   void test("the ref log is repo's, a page at a time, newest first, its people named", async () => {
     const get = (q: string) =>
       fetch(`${base}/acceptance/atlas/activity${q}`, {
@@ -4426,6 +4465,11 @@ void describe("server rendering", () => {
       /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>Show all refs</,
     );
     assert.match(page, /topic\/000/);
+    // One push came through a pull request in a repository this page can't name, so it isn't named.
+    assert.equal(
+      page.match(/through a pull request that allows it/g)?.length,
+      1,
+    );
     // Who reads "builder-1"; the full name stays in the link's title.
     assert.match(page, /title="ada\/builder-1"[^>]*>builder-1<\/a>/);
     assert.doesNotMatch(page, />ada\/builder-1</);
@@ -5252,6 +5296,30 @@ void describe("server rendering", () => {
       /done=Maintainers can push to this branch\./,
     );
     assert.match(to, /#side-maintainers$/);
+  });
+
+  void test("a suggestion on a fork's pull request is offered to a maintainer its author let in, and says the pull request follows", async () => {
+    const files = `${base}/acceptance/atlas/pull/78/files`;
+    const cookie = `githost_session=${SESSION}`;
+    const page = await (await fetch(files, { headers: { cookie } })).text();
+    assert.match(page, /name="action" value="apply"/);
+    const applied = await fetch(files, {
+      method: "POST",
+      body: new URLSearchParams({ action: "apply", comment: "71" }),
+      headers: {
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+        cookie,
+      },
+      redirect: "manual",
+    });
+    assert.match(
+      decodeURIComponent(applied.headers.get("location") ?? "").replace(
+        /\+/g,
+        " ",
+      ),
+      /done=Suggestion applied as 6b6b6b6b, in the fork\. The pull request takes it in a moment/,
+    );
   });
 
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {

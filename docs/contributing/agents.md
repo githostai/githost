@@ -10,15 +10,16 @@ Read this before you change what an agent is, how it's told something, what it m
 
 Three words come up throughout. An owner's **Tenant** is the object that holds its members, access and lists of agents. An agent's **home** is its owner's Tenant. A **seal** is the signed claim one part of githost hands another, saying who is asking and for whom.
 
-| Part                       | Where it lives                                                         |
-| -------------------------- | ---------------------------------------------------------------------- |
-| Account, chain, retirement | `apps/auth/src/agents`, `tree`, `stop`                                 |
-| Goal                       | `apps/auth/src/goal`; the rule at a turn's end is in `plugins/githost` |
-| Budget and spend           | `apps/auth/src/budget`, `usage`                                        |
-| Sessions, and why they end | `apps/auth/src/session`, `packages/lib/src/causes.ts`                  |
-| Lists of agents            | `apps/repo/src/tenant/listing`                                         |
-| Messages, and waking       | `apps/repo/src/inbox`; the plugin's `Courier`                          |
-| The monthly machine limit  | `apps/repo/src/tenant/machine-time`                                    |
+| Part                                 | Where it lives                                                         |
+| ------------------------------------ | ---------------------------------------------------------------------- |
+| Account, chain, retirement           | `apps/auth/src/agents`, `tree`, `stop`                                 |
+| Goal                                 | `apps/auth/src/goal`; the rule at a turn's end is in `plugins/githost` |
+| Budget and spend                     | `apps/auth/src/budget`, `usage`                                        |
+| Sessions, and why they end           | `apps/auth/src/session`, `packages/lib/src/causes.ts`                  |
+| Lists of agents                      | `apps/repo/src/tenant/listing`                                         |
+| Messages, and waking                 | `apps/repo/src/inbox`; the plugin's `Courier`                          |
+| The monthly machine limit            | `apps/repo/src/tenant/machine-time`                                    |
+| What agents used besides model calls | `apps/repo/src/tenant/agent-time`                                      |
 
 Two directions hold everywhere. **Authority and money flow down the chain, and asks and reports flow up it.** And **auth tells repo, never the other way round by a call:** an agent's own object says what changed through its event stream, and repo answers auth through queues.
 
@@ -150,6 +151,16 @@ Above every budget, whoever runs the instance and the account itself may each li
 No alarm watches the limit. A container renews its place every few minutes, and the answer says when the limit will be reached. What runs then has `MACHINE_FINISH_MS` to save its work and sleep. A new start is refused, and a wake waits in the Tenant's list, which is told a few at a time when the limit rises or the month turns. So nothing polls, and no run's calls grow with how many wait.
 
 Who used the most comes from an index by amount, as last charged. What runs now joins it at its next charge, within the hour, while the month's total counts it from the start. So the page and the 80% notice read the same number of rows however many agents an account has and however many machines run. A codespace of a person's own has no agent, so its use is kept under its name.
+
+### What agents used besides model calls
+
+A budget holds what model calls cost, and nothing else. How long an agent's machine was up on githost and how much CI it set going are counted beside it, in hours and minutes ([#456](https://githost.ai/githost/githost/issues/456)), by its owner's Tenant (`agent-time`). They're not in the ledger: that's money, and all its readers add up dollars.
+
+- **Each is counted to the budget nearest the agent as it's charged,** so a budget's total covers the agents its spend does. It's a running total, so reading it costs the same however long they've worked. An hour a machine ran before its agent was given a budget can land in the new one.
+- **A machine counts for as long as it's up,** waiting included, and is charged each hour and as it ends. The agent's own stretch so far is added when it's read. A person's computer or codespace counts nothing.
+- **CI is that of the runs an agent set going:** `triggering_actor`, taken as the attempt finishes, since a re-run writes over it. A schedule's own run is nobody's; one an agent ran again is that agent's.
+- **A finished run tells two Tenants,** in a message each: the payer whose plan it comes out of (`ci/charge`), and the home of the agent that caused it (`ci/caused`), often the same Tenant. The second is kept under a key of its own, or it would be taken for the first told twice.
+- **Not known isn't none.** An Account reads it with the budget (`time`), and leaves it out where the Tenant didn't answer. `since` says from when it counts, where the spend goes back further.
 
 ## The row every list reads
 

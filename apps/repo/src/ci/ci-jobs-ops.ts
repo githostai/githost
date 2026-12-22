@@ -656,7 +656,7 @@ function settleRun(
       );
       // The attempt finished: its minutes are charged to the payer (queued here, sent after).
       if (state.status === "completed")
-        CiChargeOps.queueCharge(context, runId, run.attempt, now);
+        CiChargeOps.queueCharge(context, run, now);
       if (state.status === "completed")
         RecordEvent.event(
           context,

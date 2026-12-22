@@ -3,6 +3,7 @@
 // ci/step: what a run does next (ci-step-ops.ts), one queued for each run. ci/pump: start, watch and
 // stop the jobs' containers, a few a pump (ci-pump-ops.ts), one queued for the repository.
 // ci/charge: a finished run attempt's CI minutes, to the payer's Tenant (ci-charge-ops.ts).
+// ci/caused: the same, to the home of the agent that set the run going.
 // ci/prune: expired CI logs and logs ZIPs deleted from the engine's bucket, a batch a step
 // (ci-retention-ops.ts). One is queued at a time (ci_prune_armed), at most daily unless a step found
 // a full batch or the retention was shortened.
@@ -44,6 +45,7 @@ type CiMessage =
   | CiPruneMessage
   | CiDefaultOps.Message
   | CiChargeOps.ChargeMessage
+  | CiChargeOps.CausedMessage
   | CiLogsOps.DropPartsMessage
   | CiDeleteOps.DropRunMessage
   | CiArtifactsOps.ExpireArtifactsMessage
@@ -70,6 +72,8 @@ function receiveCiMessage(
       return Promise.resolve();
     case "ci/charge":
       return CiChargeOps.sendCharge(access.context, message);
+    case "ci/caused":
+      return CiChargeOps.sendCaused(access.context, message);
     case "ci/prune":
       return CiRetentionOps.prune(access.context, Date.now());
     case "ci/drop-parts":
@@ -180,6 +184,14 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     // The Tenant's charge.
     cost: 1,
     // The message alone: its charge is the Tenant's rows.
+    rows: { read: 20, written: 4 },
+  },
+  "ci/caused": {
+    kind: "must-not-be-lost",
+    why: "It is the only word its agent's home gets of the attempt's minutes: lost, the agent's page says it caused less CI than it did.",
+    // The Tenant's count.
+    cost: 1,
+    // The message alone: its count is the Tenant's rows.
     rows: { read: 20, written: 4 },
   },
   "ci/prune": {
