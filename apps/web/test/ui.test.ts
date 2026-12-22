@@ -1042,6 +1042,20 @@ void describe("server rendering", () => {
     assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
     assert.match(ledger, /id="write-text"/);
     assert.doesNotMatch(ledger, /data-wake-on-open hidden|value="wake"/);
+    // It works in ada's codespace: its page opens its place there, and its session's page names it.
+    assert.match(
+      ledger,
+      /href="\/codespaces\/harbor-2222222222222222\?agent=ada\/ledger-bot"[^>]*>[\s\S]{0,1500}?<\/svg>Open in harbor<\/a>/,
+    );
+    assert.match(
+      await (await get("/agents/ada/ledger-bot/sessions/s14")).text(),
+      /<dt[^>]*>Codespace<\/dt><dd[^>]*><a href="\/codespaces\/harbor-2222222222222222\?agent=ada\/ledger-bot"[^>]*>harbor<\/a>/,
+    );
+    // The Claude app can't reach builder-1: said where Talk live would be, with what mends it.
+    assert.match(
+      await (await get("/agents/ada/builder-1")).text(),
+      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>restart it<\/a>/,
+    );
     // On its other pages, the state alone: the message is on this one.
     const itsSessions = await (
       await get("/agents/ada/ledger-bot?tab=sessions")
@@ -8798,6 +8812,23 @@ void describe("server rendering", () => {
       transcripts: "maybe",
     });
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
+  });
+
+  void test("putting a codespace to sleep says what sets the agents there going again (program#474)", async () => {
+    const ask = async (q: string) =>
+      (
+        await fetch(`${base}/codespaces?${q}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    // harbor has two agents at work, docs has none.
+    assert.match(
+      await ask("ask=stop&name=harbor-2222222222222222"),
+      /They go on from where they were when you start harbor again, or ask them for something\. Nothing else wakes them\./,
+    );
+    const docs = await ask("ask=stop&name=docs-7777777777777777");
+    assert.match(docs, /Put docs to sleep\?/);
+    assert.doesNotMatch(docs, /wakes (?:it|them)\./);
   });
 
   void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {

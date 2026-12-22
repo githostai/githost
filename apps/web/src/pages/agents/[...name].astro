@@ -74,6 +74,7 @@ import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
 import { claudeHere, claudeKeyPath, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
+import { placeInCodespace } from "../../lib/machine-view";
 import { choiceOf, markedIn, noComputerWords, placeWords, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
@@ -655,6 +656,8 @@ const halt = a?.halt ?? null;
 // keeps the way in, and the codespace page says which it is.
 // Where it runs on someone else's Claude login, auth refuses and the codespace page says why.
 const codespace = a !== null && canAct && !revoked && signedIn && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !closedThere(live);
+// At work in a codespace of the viewer's own: its place there, on its folder and its session, for as long as it's live.
+const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id === live.runner);
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
 // that status in gray under them; the stream after it leaves out what the card shows.
 const on = a === null || a.stream === null ? null : (() => {
@@ -736,7 +739,7 @@ const haltRunner = live === undefined ? null : (() => {
   {person !== null && blockThem !== undefined && <p slot="aside" class="pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
     <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
-      {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its machine</Button>}
+      {codespace && <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>}
     </AgentHeader>
   )}
   {imported && (

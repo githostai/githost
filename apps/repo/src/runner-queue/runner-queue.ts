@@ -343,6 +343,16 @@ interface JobKit {
 /** A kit's most bytes, as JSON: a program's settings and servers are a few lines each. */
 const MAX_KIT = 32 * 1024;
 
+/** Where an agent moved from (githost#237): its computer by name, left out where that was removed. */
+interface JobMovedFrom {
+  readonly session: string;
+  readonly computer?: string | undefined;
+  /** githost has a transcript of that session, for the agent to read; absent: none was kept. */
+  readonly transcript?: true | undefined;
+  /** What that session was started with. */
+  readonly message?: string | undefined;
+}
+
 /** A job as the runner takes it (the runner's wire). */
 interface Job {
   readonly id: string;
@@ -356,6 +366,8 @@ interface Job {
   readonly native_id?: string | undefined;
   readonly goal?: Goal | undefined;
   readonly message?: string | undefined;
+  /** A start's, when its agent moved here: the session it left, and the computer that went offline. */
+  readonly moved_from?: JobMovedFrom | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;
