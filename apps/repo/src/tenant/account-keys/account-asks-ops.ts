@@ -85,8 +85,8 @@ async function ask(
     generation: 0,
   });
   const { told: before, ...made } = asked.ask;
-  // Open already: its line went out when it was asked first.
-  if (asked.again && asked.line !== null)
+  // Open already: its line went out when it was asked first. One that reached nobody looks again for who may give it.
+  if (asked.again && asked.line !== null && before.length > 0)
     return {
       ...made,
       reached: before.map((t) => t.login),

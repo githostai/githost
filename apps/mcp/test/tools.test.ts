@@ -9983,19 +9983,37 @@ describe("ask_for_key", () => {
   it("asks whoever it belongs to, for a key to have wherever it works, saying where that is now", async () => {
     const w = fakeWorld({
       repo: repoAnswer,
+      reads: (s) => ({
+        status: 200,
+        body: {
+          ...ALL_READ,
+          found: JSON.stringify(s.body).includes('"owner":"mona"')
+            ? [{ asked: "mona/kiosk", repo: KIOSK }]
+            : [],
+        },
+      }),
       tenant: (s) =>
         s.path === "/account-keys/asks"
           ? { status: 201, body: askedKey(["mona"]) }
           : { status: 404, body: {} },
     });
     const { repo: _where, ...nowhere } = args;
-    for (const sent of [args, nowhere]) {
+    // hubot/kiosk is there and not this agent's to read: the same answer as for one there isn't, and kept as none.
+    const answers = [];
+    for (const sent of [
+      args,
+      nowhere,
+      { ...args, repo: "hubot/kiosk" },
+      { ...args, repo: "hubot/nothing" },
+    ]) {
       const r = await callTool(w, w.accounts.agent.token, "ask_for_key", {
         ...sent,
         whose: "owner",
       });
       expect(at(r.body, "result", "isError")).toBeUndefined();
+      answers.push(at(r.body, "result"));
     }
+    expect(answers[2]).toEqual(answers[3]);
     expect(w.sent.filter((s) => s.path === "/keys/asks")).toEqual([]);
     expect(
       w.sent
@@ -10003,6 +10021,8 @@ describe("ask_for_key", () => {
         .map((s) => [s.path, at(s.body, "name"), at(s.body, "repoId")]),
     ).toEqual([
       ["/account-keys/asks", "NPM_TOKEN", expect.any(Number)],
+      ["/account-keys/asks", "NPM_TOKEN", null],
+      ["/account-keys/asks", "NPM_TOKEN", null],
       ["/account-keys/asks", "NPM_TOKEN", null],
     ]);
     // A repository's still needs one.
