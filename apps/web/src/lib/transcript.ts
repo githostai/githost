@@ -301,7 +301,7 @@ const side = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined;
 
 /** The pictures in a tool's answer. */
-function picturesOf(c: unknown): readonly Picture[] {
+export function picturesOf(c: unknown): readonly Picture[] {
   if (!Array.isArray(c)) return [];
   return (c as unknown[]).flatMap((b) => {
     if (typeof b !== "object" || b === null || (b as Json).type !== "image")

@@ -30,10 +30,12 @@ interface Props {
   also?: readonly Inbox.Thread[];
   /** The reader's own agents by their short names, in words githost wrote ("scout", not "ines/scout"). */
   short?: (text: string) => string;
+  /** What asked something of the reader there, where they've read it and the thread holds its words no more. */
+  asked?: string | undefined;
   /** Its repository has since been archived: it says so, and asks nothing. */
   archived?: boolean;
 }
-const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x, archived = false } = Astro.props;
+const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x, archived = false, asked } = Astro.props;
 /** Done takes this many of a folded line's threads at once, newest first: a fixed number of calls. */
 const DONE_AT_ONCE = 6;
 const times = also.length + 1;
@@ -123,7 +125,7 @@ const unsigned = (text: string): string => (t.subject.type === "Message" ? Inbox
 function quoted(): { line: string; whole: string; rest: string | undefined } {
   const said = t.said ?? [];
   const item = said.find((w) => w.mentions_you) ?? said.at(-1);
-  const words = item?.quote ?? "";
+  const words = item?.quote ?? asked ?? "";
   const text = words !== "" ? words : (() => {
     const m = (t.message?.text ?? "").trim();
     const first = m.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
