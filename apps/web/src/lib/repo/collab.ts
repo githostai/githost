@@ -248,7 +248,15 @@ export function issueIds(i: Issues.Val): number[] {
 }
 
 function waitingOf(w: Pulls.Stored["waitingOn"], who: People): WaitingOn {
-  return { kind: w.kind, logins: w.accounts.map((id) => who(id).login) };
+  const on = w.accounts.map(who);
+  const cant = on.flatMap((u) =>
+    u.waits === undefined ? [] : [{ login: u.login, why: u.waits.why }],
+  );
+  return {
+    kind: w.kind,
+    logins: on.map((u) => u.login),
+    ...(cant.length === 0 ? {} : { cant }),
+  };
 }
 
 /** A pull's review state as the pages say it, from repo's reviews and the pull's state. */

@@ -81,7 +81,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
   <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-assignees")}>
     <h2 id={id("side-assignees")} class="side-h">Assignees</h2>
     {issue.assignees.length === 0 ? <p class="muted small">No one assigned</p> : (
-      <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind />{asked.filter((x) => x.login === a.login).map((x) => <Assigned agent={x.login} at={x.event?.at} repo={repo} number={issue.number} pull={pull} />)}</li>)}</ul>
+      <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind />{asked.some((x) => x.login === a.login) || a.waits !== undefined ? <Assigned agent={a.login} at={asked.find((x) => x.login === a.login)?.event?.at} repo={repo} number={issue.number} pull={pull} cant={a.waits?.why} /> : null}</li>)}</ul>
     )}
     {can.ok && (people.length > 0 || fa) && (
       <details class="side-edit" open={fa?.q ? true : undefined}>

@@ -22,11 +22,20 @@ interface Props {
   pull?: boolean;
   /** It was asked to review it, not assigned it. */
   review?: boolean;
+  /**
+   * Why it can't act (githost#842), as its own page shows everybody: said to every reader, script or none. A
+   * retired or revoked agent never reads this, so nothing is asked about it; a stopped one's line gives way to what
+   * whoever may know more is told.
+   */
+  cant?: "retired" | "revoked" | "stopped" | undefined;
 }
-const { agent, shown, at, repo, number, pull = false, review = false } = Astro.props;
+const { agent, shown, at, repo, number, pull = false, review = false, cant } = Astro.props;
 const viewer = Astro.locals.me?.name ?? "";
+const it = shown ?? "It";
 ---
-<span class="asg" data-asg={agent} data-shown={shown ?? "It"} data-at={at} data-repo={repo} data-number={number} data-pull={pull ? "" : undefined} data-review={review ? "" : undefined} data-viewer={viewer} role={shown === undefined ? undefined : "status"} hidden></span>
+{cant === "retired" || cant === "revoked" ? (
+  <span class="asg">{it} was {cant}, so somebody else has to {review ? "review this" : "take this on"}.</span>
+) : <span class="asg" data-asg={agent} data-shown={shown ?? "It"} data-at={at} data-repo={repo} data-number={number} data-pull={pull ? "" : undefined} data-review={review ? "" : undefined} data-viewer={viewer} data-cant={cant} role={shown === undefined ? undefined : "status"} hidden={cant === undefined}>{cant !== undefined && `${it} is stopped. Started again, it reads this.`}</span>}
 <script>
   import { LIVE_MS, paceMs, REFUSED_MS, refusedMs } from "../../lib/live-page";
   import { localizeAll } from "../../lib/local-times";
@@ -74,6 +83,7 @@ const viewer = Astro.locals.me?.name ?? "";
       said = now;
       moved = Date.now();
       for (const l of own) {
+        if (pieces === null && l.dataset["cant"] !== undefined) continue;
         l.hidden = pieces === null;
         l.replaceChildren(l.dataset["shown"] ?? "It", ...(pieces ?? []).map(draw));
         localizeAll(l);

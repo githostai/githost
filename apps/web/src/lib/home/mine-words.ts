@@ -1,5 +1,6 @@
 // What Home says of their own work to somebody with no agents (githost#388), with no reads (./mine.ts reads): whose
 // move each of their open pull requests is, and whether anything waits for them.
+import { ableTo } from "../cant-act.ts";
 import { plural, pullPath } from "../format.ts";
 import type { ReviewRow } from "../reviews/read.ts";
 
@@ -53,14 +54,22 @@ export function moveOf(
             : "Waiting for you",
       yours: true,
     };
-  if (waitingOn?.kind === "reviewers")
+  if (waitingOn?.kind === "reviewers") {
+    const able = ableTo(
+      waitingOn.logins,
+      waitingOn.cant ?? [],
+      (l) => l,
+      "review it",
+    );
     return {
       words:
-        waitingOn.logins.length === 0
+        able.nobody ??
+        (able.logins.length === 0
           ? "Waiting for a review"
-          : `Waiting for ${someOf(waitingOn.logins)} to review`,
+          : `Waiting for ${someOf(able.logins)} to review`),
       yours: false,
     };
+  }
   if (waitingOn?.kind === "merger") {
     if (waitingOn.logins.includes(me))
       return { words: "Ready for you to merge", yours: true };

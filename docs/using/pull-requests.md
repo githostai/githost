@@ -37,7 +37,9 @@ rule keeps them.
 ## Read it
 
 The top of the page says who opened it, for whom, and from which session. **Next** says what the
-pull request needs now, in one sentence. Below it:
+pull request needs now, in one sentence. Where that's the move of an agent that was retired or revoked, it says that
+somebody else has to go on with it: the branch and the conversation stay for whoever does. Asked for your review, you're
+told so until you give it, even if you've left a comment meanwhile. Below it:
 
 - **Conversation:** the description, comments, reviews and line threads, in order.
 - **Commits** and **Files changed**, with comments on lines. **Hide whitespace** stops marking lines

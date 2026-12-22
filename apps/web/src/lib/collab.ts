@@ -2,6 +2,7 @@
 // lib/repo/collab.ts reads them, and what the viewer may do on each.
 import type { ReachMark } from "./reach";
 import type { AgentWaits } from "@githost/lib/causes";
+import { cantDo, type CantAct } from "./cant-act.ts";
 import type { Kind, Me, RepoDetail } from "./api";
 import { agentNamed } from "./format";
 import type * as Issues from "@githost/repo/issues";
@@ -389,6 +390,8 @@ export interface IssueEvent {
 export type WaitingOn = {
   kind: "author" | "reviewers" | "merger" | "nobody";
   logins: string[];
+  /** The agents among them that can't act now; absent where all can. */
+  cant?: readonly CantAct[] | undefined;
 } | null;
 /** Another branch or pull request changing some of a pull request's files (V3 overlap; …/pulls/:n/page). */
 export interface PullOverlap {
@@ -693,10 +696,25 @@ export function blockerChecks(b: Blocker): string[] {
  * be settled until the branch is updated), else review comments to address. Failing required checks
  * name themselves where they're shown.
  */
-export const authorMove = (author: string, base: string, conflict: boolean) =>
-  conflict
+export const authorMove = (
+  author: string,
+  base: string,
+  conflict: boolean,
+  why?: AgentWaits["why"],
+): string =>
+  cantDo(
+    author,
+    why,
+    conflict ? `update the branch with ${base}` : "address the review comments",
+  ) ??
+  (conflict
     ? `${author} needs to update the branch with ${base}`
-    : `${author} is addressing review comments`;
+    : `${author} is addressing review comments`);
+
+/** A draft, to anyone but its author: `author` as the sentence names them. */
+export const draftMove = (author: string, why?: AgentWaits["why"]): string =>
+  cantDo(author, why, "finish this draft") ??
+  `${author} is still working on it`;
 
 /**
  * The branch a pull request comes from, or undefined when it has none: one opened by a push to
