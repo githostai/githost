@@ -346,8 +346,7 @@ void test("an assignment: read, on its way, or what it waits for, and nothing to
 });
 
 void test("an issue asks about the agents assigned it, until each says it's on it", () => {
-  const user = (login: string, type: "Bot" | "User"): User =>
-    ({ login, type }) as User;
+  const user = (login: string, type: "Bot" | "User"): User => ({ login, type });
   const scout = user("ines/scout", "Bot");
   const ines = user("ines", "User");
   const assigned = (id: number, created_at: string, actor = ines) => ({

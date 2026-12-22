@@ -139,7 +139,7 @@ async function agentReach(
   here: { readonly owner: string; readonly name: string },
   login: string,
   /** The issue or pull request there whose assignment to the agent is asked about. */
-  about?: number | undefined,
+  about?: number,
 ): Promise<AgentReach | OutsideReach> {
   const viewer = signedIn(deps);
 

@@ -644,6 +644,7 @@ it, and an organization's owners. Anyone else who sees it in a list sees them wi
 that its budget ran out, and when.
 When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
 "$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
+With less than about 45 minutes of work left, the page says so there too, such as "$12.00 left, about 40 minutes".
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
 
