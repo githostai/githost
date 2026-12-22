@@ -59,6 +59,11 @@ export interface AgentState {
    * else. A message starts nobody, so what's sent waits until a person starts it (githost#813).
    */
   readonly unbegun?: true;
+  /**
+   * Its session, ended since, was a Claude Code window on a person's own computer. No runner can go on from one, so a
+   * message starts nothing: it waits until somebody types there or starts the agent (githost#818).
+   */
+  readonly windowEnded?: true;
 }
 
 /** `mine`: the viewer may answer it. `permission`: it asks whether it may do something. `asleep`: nobody answered in time. */
@@ -264,6 +269,8 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export function notHeard(st: AgentState): string {
   if (st.unbegun === true)
     return "Not read yet. It reads this once it's started.";
+  if (st.windowEnded === true)
+    return "Not read yet. It reads this once somebody types in its Claude Code window, or starts it.";
   if (st.question !== undefined && !st.question.asleep)
     return `Not read yet. It reads this once ${st.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (st.unheard !== undefined)
@@ -578,6 +585,7 @@ export function agentState(f: AgentStateFacts): AgentState {
       why: null,
       session: newest.id,
       next: e?.next ?? "restart",
+      ...(onMachine(newest.runner) ? { windowEnded: true as const } : {}),
     };
   return {
     state:

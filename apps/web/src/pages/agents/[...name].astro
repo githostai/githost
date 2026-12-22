@@ -317,7 +317,9 @@ if (Astro.request.method === "POST") {
   if (action === "stop") {
     try {
       await agentAct(s, name, { kind: "end" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Its session is ending, what's in its repositories pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: write to it once it's ended and it starts again, going on with its conversation.` })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: field("window") === "1"
+        ? "Its session is ending. githost can't close its Claude Code window, so it finishes its turn there and then gets nothing more from githost. Type there to go on with it, or start it again here."
+        : `Its session is ending, what's in its repositories pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: write to it once it's ended and it starts again, going on with its conversation.` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Its session didn't end: ${e.message}.` })}`, 303);

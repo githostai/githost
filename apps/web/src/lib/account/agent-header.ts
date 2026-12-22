@@ -371,6 +371,8 @@ export function waitsFor(
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
   if (h.state.unbegun === true)
     return `${h.short} hasn't been started yet. It reads this once ${h.mayStart ? "you start it" : "it's started"}.`;
+  if (h.state.windowEnded === true)
+    return `${h.short}'s session has ended. It reads this once somebody types in its Claude Code window, or starts it.`;
   // Out of budget and out of Claude usage look alike; only one of them waits for money (githost#470).
   if (h.state.state === "exhausted")
     return h.state.next === "wait"
