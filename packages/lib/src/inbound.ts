@@ -170,6 +170,14 @@ interface InboundGoneMessage {
   readonly at: number;
 }
 
+/** It was woken for what waits as many times as the Inbox tries, and nothing has listened since. */
+interface InboundGaveUpMessage {
+  readonly kind: "gave-up";
+  readonly agentId: number;
+  /** The Inbox's clock when it gave up. */
+  readonly at: number;
+}
+
 /** Lines only people and agents outside asked for wait: the Inbox lets them in if a budget covers it. */
 interface InboundCoverMessage {
   readonly kind: "cover";
@@ -181,6 +189,7 @@ type InboundWakeQueueMessage =
   | InboundWakeMessage
   | InboundTookMessage
   | InboundGoneMessage
+  | InboundGaveUpMessage
   | InboundCoverMessage;
 
 /** A session's states, as the runner reports them. */
@@ -624,7 +633,12 @@ const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
 /** Is `v` a message auth's `githost-wake` consumer accepts? Fields it doesn't name are let by. */
 function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
-  if (v["kind"] === "took" || v["kind"] === "gone" || v["kind"] === "cover")
+  if (
+    v["kind"] === "took" ||
+    v["kind"] === "gone" ||
+    v["kind"] === "gave-up" ||
+    v["kind"] === "cover"
+  )
     return true;
   return (
     v["kind"] === "wake" &&
