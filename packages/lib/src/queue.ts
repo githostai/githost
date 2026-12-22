@@ -31,7 +31,8 @@
 // - must not be lost: its receiver never lets a throw out. It records each failure in its own rows
 //   and arranges its own continuation (a scheduled successor, or advancing past an item recorded as
 //   refused). A throw from it is a bug, bounded but never a loss: past its attempts it's kept, off its
-//   lane's hold, tried again every few hours and logged STUCK each time (queue-ops.ts STUCK_HOLD_MS),
+//   lane's hold, tried twice more in half an hour (queue-ops.ts KEPT_TRIES_MS), then every few hours and
+//   logged STUCK each time (STUCK_HOLD_MS),
 //   until the deploy that fixes it runs it.
 // A deterministic failure (a bad payload, a broken invariant, one bad item) is checked for or
 // recorded as refused, never thrown. Receivers re-read what they depend on rather than assuming an

@@ -185,7 +185,8 @@ export async function projectActions({
   // §4 prices setting an item per value: 20 and 1 for each of its values, 70 at MAX_FIELDS (50).
   const SET_ITEM = { read: 70, written: 6 };
   const ADD_FIELD = { read: 40, written: 6 };
-  const ADD_DRAFT = { read: 30, written: 15 };
+  // 2 of them the mark that the directory is behind, set and cleared (projects-ops.ts tell).
+  const ADD_DRAFT = { read: 30, written: 17 };
   const SAVE_VIEW = { read: 20, written: 8 };
   // §4 prices a batch add as a fixed part (standing, rate charge, the ids taken once, which are
   // already items) and each item's own.
@@ -399,8 +400,9 @@ export async function projectActions({
     {
       // Deleted at the end, so the next run posts the Project's first again.
       name: "projects: a status update posted and changed by MCP, read there and by GraphQL, then deleted",
-      // 106 read and 7 written measured, plus a fifth: each of its five calls asks who's calling.
-      rows: { read: 128, written: 9 },
+      // 106 read and 7 written measured, plus a fifth: each of its five calls asks who's calling. And the
+      // mark that the directory is behind, set and cleared by each of its three changes: 6 written.
+      rows: { read: 128, written: 15 },
       act: async () => {
         const posted = await tool(me, "project_save_status_update", {
           ...at,

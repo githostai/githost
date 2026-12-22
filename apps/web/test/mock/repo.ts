@@ -6751,6 +6751,8 @@ const threads = [
 ];
 
 export class InboxDomain {
+  /** What each send's id left here: its words. One whose words begin with "Lost" is kept, and its answer never comes. */
+  readonly sends = new Map<string, string>();
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -6981,7 +6983,19 @@ export class InboxDomain {
     // ada watches all of atlas.
     if (request.method === "GET" && path === "/subscriptions")
       return json({ subscriptions: [{ repoId: 7, at: now - H }], next: null });
-    if (path === "/messages") return json({ messageId: "m2" });
+    if (path === "/messages") {
+      const m = (await request.json()) as { text: string; sentId?: string };
+      const was = m.sentId === undefined ? undefined : this.sends.get(m.sentId);
+      if (m.sentId !== undefined && was === undefined) {
+        this.sends.set(m.sentId, m.text);
+        if (m.text.startsWith("Lost"))
+          return new Promise((r) => setTimeout(r, 60_000));
+      }
+      return json({
+        messageId: "m2",
+        ...(was === undefined ? {} : { sentBefore: { same: was === m.text } }),
+      });
+    }
     if (
       request.method === "POST" &&
       (path === "/threads/read" || /^\/threads\/\d+\/(read|done)$/.test(path))

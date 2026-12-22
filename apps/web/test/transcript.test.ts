@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { keepConversation } from "@githost/lib/conversation";
 import {
   deliveryOf,
+  endedWords,
   HOLD_BYTES,
   holds,
   ownAct,
@@ -742,5 +743,23 @@ void test("what a subagent did reads as a conversation, and says what was left o
       // Its answer to whoever started it, which it gives with a call.
       ["said", "They're in **src/tides**."],
     ],
+  );
+});
+
+void test("an ended session is all there once its computer closed it", () => {
+  const all = "The session has ended. This is all of it.";
+  assert.equal(endedWords(true, T0, false, T0 + 1), all);
+  assert.equal(
+    endedWords(true, T0, true, T0 + 1),
+    "The session has ended. That's the end of it.",
+  );
+  // Its last may still be on the way.
+  assert.equal(
+    endedWords(false, T0, false, T0 + 60_000),
+    "The session has ended.",
+  );
+  assert.equal(
+    endedWords(false, T0, false, T0 + 3600_000),
+    "The session has ended. The end of the conversation may not have reached githost.",
   );
 });
