@@ -126,6 +126,8 @@ Plain labels beat clever ones.
   says how to start: neither says the other's part again (Watching).
 - **Apostrophes are straight** (`it's`), and quotation marks around somebody's words are curly. `scripts/sources.ts` refuses a
   curly apostrophe.
+- **A token's name in a sentence is in curly quotes,** since somebody typed it: "Renew “laptop”?", "mona via “deploy script”".
+  `Via` writes it after a person's name.
 - **A line under a heading is there only if it adds a fact.**
 - **An agent has read what was sent to it, or hasn't yet.** One word everywhere: "Read 3 minutes ago", "Not read yet".
 - **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "for rhea" after its name says on

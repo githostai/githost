@@ -17651,6 +17651,8 @@ describe("repository facts, and the updated and pushed orders", () => {
         lastPush: { accountId: A.person, ref: "refs/heads/topic" },
         refs: 3,
         openPulls: 2,
+        archived: true,
+        hasWiki: true,
       },
     ]);
     const pushed = await page("sort=pushed&limit=1");
@@ -17664,6 +17666,8 @@ describe("repository facts, and the updated and pushed orders", () => {
       lastPush: { accountId: A.person, ref: "refs/heads/topic" },
       refs: 3,
       openPulls: 2,
+      archived: true,
+      hasWiki: true,
     });
     expect(pushed.next).not.toBeNull();
     const rest = await page(
@@ -17671,7 +17675,13 @@ describe("repository facts, and the updated and pushed orders", () => {
     );
     expect(rest.ids).toEqual([OTHER]);
     // Never pushed by anyone: no last push, and nothing counted.
-    expect(rest.first).toMatchObject({ lastPush: null, refs: 0, openPulls: 0 });
+    expect(rest.first).toMatchObject({
+      lastPush: null,
+      refs: 0,
+      openPulls: 0,
+      archived: false,
+      hasWiki: false,
+    });
     expect((await page("sort=updated")).ids).toEqual([OTHER, REPOS.orgRepo]);
     expect((await page("sort=updated&direction=asc")).ids).toEqual([
       REPOS.orgRepo,
