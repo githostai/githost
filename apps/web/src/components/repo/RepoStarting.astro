@@ -1,0 +1,101 @@
+---
+/**
+ * A new repository whose template's files are on their way, or didn't arrive: said in place of an empty
+ * repository's first steps, to whoever can write here (no one else is told, since the template may be
+ * private). While they're coming, the page asks now and then and loads again once that has changed; a
+ * background tab doesn't ask. Failed, it says why, with both ways on.
+ *
+ * @example <RepoStarting name={name} starting={view.starting} />
+ */
+import type { Starting } from "@githost/repo/templates";
+import Button from "../Button.astro";
+import { repoPath } from "../../lib/format";
+interface Props {
+  name: string;
+  starting: Starting;
+}
+const { name, starting } = Astro.props;
+const { from, state, why, everyBranch } = starting;
+const action = `${repoPath(name)}/starting`;
+---
+<section class="sheet starting" aria-labelledby="starting-h" data-starting={state === "copying" ? name : undefined}>
+  {state === "copying" ? (
+    <>
+      <h2 id="starting-h">Copying the files from <a href={repoPath(from.name)}>{from.name}</a></h2>
+      <p role="status">{everyBranch ? "Every branch comes" : "They come"} as one new commit{everyBranch ? " each" : ""}, and show here when they arrive. You can leave this page: the copying goes on.</p>
+      <p class="starting-old" role="status" data-not-live hidden></p>
+      <form method="post" action={action}>
+        <Button type="submit" size="sm" name="do" value="empty">Start empty instead</Button>
+      </form>
+    </>
+  ) : (
+    <>
+      <h2 id="starting-h">The files from <a href={repoPath(from.name)}>{from.name}</a> couldn't be copied</h2>
+      <p>{why ?? "githost couldn't say why."} The repository is yours either way, and it's empty.</p>
+      <form method="post" action={action} class="starting-ways">
+        <Button type="submit" variant="primary" name="do" value="again">Try again</Button>
+        <Button type="submit" name="do" value="empty">Start empty</Button>
+      </form>
+    </>
+  )}
+</section>
+<script>
+  import { notLive, paceMs, REFUSED_MS, refusedMs } from "../../lib/live-page";
+  const own = document.querySelector<HTMLElement>("[data-starting]");
+  if (own !== null) {
+    const ask = `/-/read/starting?${new URLSearchParams({ repo: own.dataset["starting"] ?? "" })}`;
+    const line = own.querySelector<HTMLElement>("[data-not-live]");
+    const began = Date.now();
+    let timer = 0;
+    let asking = false;
+    /** Refused for the hour's pages until then: looking at the page again asks no sooner. */
+    let until = 0;
+    const old = (words: string | null): void => {
+      if (line === null) return;
+      line.hidden = words === null;
+      if (words !== null && line.textContent !== words) line.textContent = words;
+    };
+    const tick = async (): Promise<void> => {
+      if (document.hidden || asking) return;
+      asking = true;
+      let wait: number | undefined;
+      try {
+        const res = await fetch(ask, { credentials: "same-origin" });
+        if (res.ok) {
+          const now = (await res.json()) as { state: string | null };
+          // Arrived, failed or let go of: the page says which.
+          if (now.state !== "copying") {
+            location.reload();
+            return;
+          }
+          old(null);
+        } else {
+          wait = refusedMs(res.headers.get("retry-after"));
+          if (res.status === 429) until = Date.now() + wait;
+          old(notLive(res.status === 429 ? until : undefined));
+        }
+      } catch {
+        wait = REFUSED_MS;
+        old(notLive(undefined));
+      } finally {
+        asking = false;
+      }
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void tick(), wait ?? paceMs(Date.now() - began));
+    };
+    // Most templates arrive within a moment.
+    timer = window.setTimeout(() => void tick(), 1_500);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return;
+      window.clearTimeout(timer);
+      if (Date.now() < until) timer = window.setTimeout(() => void tick(), until - Date.now());
+      else void tick();
+    });
+  }
+</script>
+<style>
+  .starting { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-parts); }
+  .starting h2 { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+  .starting p { max-width: 42rem; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .starting-ways { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+</style>
