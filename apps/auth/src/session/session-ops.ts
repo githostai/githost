@@ -773,6 +773,7 @@ const HELD_WHY: Readonly<
   stopped: "codespace-stopped",
   "sign-in": "codespace-sign-in",
   limit: "codespace-limit",
+  setup: "codespace-setup",
   runner: "codespace-runner",
   offline: "computer-offline",
   "claude-missing": "computer-claude-missing",

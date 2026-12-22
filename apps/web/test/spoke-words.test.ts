@@ -419,11 +419,26 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
     line: "Waiting for room where it runs. It starts by itself when another agent there finishes or goes to sleep.",
     at: null,
   });
+  // For its codespace's setup: the same.
+  assert.deepEqual(heldAsk(held("codespace", "setup", "harbor"), 7), {
+    head: "Waiting for harbor to finish setting up",
+    line: "Waiting for harbor to finish setting up. It starts by itself then.",
+    at: null,
+  });
+  assert.deepEqual(heldAsk(held("codespace", "setup", null), 8, "mara"), {
+    head: "Waiting for its codespace to finish setting up",
+    line: "Waiting for its codespace to finish setting up. It starts by itself then.",
+    at: null,
+  });
   const waits = {
     ...spoke(1, "harbor/maps", 1, "On it."),
     asks: held("computer", "full", "laptop"),
   };
   assert.equal(asksYou(waits, 7), false);
+  assert.equal(
+    asksYou({ ...waits, asks: held("codespace", "setup", "harbor") }, 7),
+    false,
+  );
   assert.equal(
     asksYou({ ...waits, asks: held("computer", "offline", "laptop") }, 7),
     true,
