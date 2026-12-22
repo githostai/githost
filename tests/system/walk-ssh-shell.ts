@@ -104,9 +104,9 @@ async function walkIn(
   const first = open();
   first.types("echo up-$((40+2)) $GITHOST_TERMINAL\r");
   check("a shell opens", await first.shows("up-42"), first.text());
-  first.types('tty; echo "$TERM"; stty size; type cargo; echo as-$?\r');
+  first.types('tty; echo "$TERM"; stty size; cargo -V; echo as-$?\r');
   await first.shows("as-0");
-  check("with its PATH", first.text().includes("as-0"), first.text());
+  check("its Rust runs", first.text().includes("as-0"), first.text());
   first.types("bash -lc 'echo in-$((1+1))'\r");
   check("a login shell inside", await first.shows("in-2"), first.text());
   first.types(
