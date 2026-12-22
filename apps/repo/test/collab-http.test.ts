@@ -784,9 +784,9 @@ describe("what a read of who reacted may say, and what it costs (githost#614)", 
     const { items, mine } = busy.body as Issues.Reactors;
     expect(items.reduce((n, i) => n + i.people.length, 0)).toBe(2000);
     expect(mine).toHaveLength(800);
-    expect(busy.read).toBeLessThanOrEqual((most?.read ?? 0) + floor.read);
+    expect(busy.read).toBeLessThanOrEqual(most.read + floor.read);
     // The declared figure is this one's, and not far above it.
-    expect(busy.read).toBeGreaterThan((most?.read ?? 0) / 2);
+    expect(busy.read).toBeGreaterThan(most.read / 2);
     const rare = await asking("/issues/reactors?most=10&issues=1");
     expect(rare.read).toBeLessThan(60);
     const listed = await asking("/issues/1/reactions?content=eyes");
