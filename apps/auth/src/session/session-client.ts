@@ -708,12 +708,18 @@ async function putPicture(
   session: string,
   sha256: string,
   bytes: Uint8Array,
+  /** On a person's machine: which yes of its person's it's sent under (MachineAsked's). */
+  yes?: string | undefined,
 ): Promise<Session.PictureTaken> {
   const response = await Client.callAccountBytes(
     access,
     ref,
     "PUT",
-    "/transcripts/" + segment(session) + "/pictures/" + segment(sha256),
+    "/transcripts/" +
+      segment(session) +
+      "/pictures/" +
+      segment(sha256) +
+      (yes === undefined ? "" : query({ yes })),
     bytes,
   );
   return response.json<Session.PictureTaken>();

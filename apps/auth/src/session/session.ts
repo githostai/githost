@@ -1021,6 +1021,8 @@ type TranscriptCheck =
   | {
       readonly ok: true;
       readonly earlier?: boolean | undefined;
+      /** The pictures its agent looks at there may go too (githost/githost#764). */
+      readonly pictures?: boolean | undefined;
       readonly yes?: string | undefined;
     }
   | { readonly have: number }

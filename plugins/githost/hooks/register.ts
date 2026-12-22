@@ -46,6 +46,7 @@ export const HIDDEN = [
   "begin_session",
   "come_back",
   "append_transcript",
+  "append_picture",
   "end_session",
   TURN_END,
   TURN_REST,
