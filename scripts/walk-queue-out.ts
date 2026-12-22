@@ -126,6 +126,13 @@ export default async function walk(w: Walk): Promise<void> {
     /Queued merge[\s\S]*This pull request[\s\S]*1 successful/i.test(said),
     { said },
   );
+  // The conversation is read again with the page, whose address still holds what it answered.
+  await page.reload();
+  check(
+    "nor does the old answer come back with a reload",
+    !/1st in line/.test(await box.innerText()),
+    await box.innerText(),
+  );
   const line = page.locator(".timeline, main").getByText(/took this out of/);
   check(
     "the conversation names it too",
