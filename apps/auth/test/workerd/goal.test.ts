@@ -1014,6 +1014,14 @@ describe("an agent's goal", () => {
     expect((await call("person", "GET", "/goal")).body).toMatchObject({
       rest: { ...resting, what: other },
     });
+    // A key it asked for, by its ask, as repo's waiting facts name it (githost#757).
+    const key = [
+      { on: "key", account: LEAD, repoId: null, thing: "key/a5.3", asks: true },
+    ];
+    expect((await rest({ as: "waiting", on: ["key"], what: key })).status).toBe(
+      204,
+    );
+    expect(await lastRest()).toMatchObject({ on: ["key"], what: key });
     for (const bad of [
       [{ on: "mention" }],
       [{ ...what[0], account: -1 }],

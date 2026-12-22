@@ -201,7 +201,9 @@ function parseWhat(what: unknown): Session.RestOn[] {
       !id(account) ||
       !id(repoId) ||
       (thing !== null &&
-        (typeof thing !== "string" || !/^[a-z]{1,16}\/\w{1,64}$/.test(thing)))
+        (typeof thing !== "string" ||
+          // A key's ask has a dot in its id: key/a5.3 (repo's waiting.ts).
+          !/^[a-z]{1,16}\/[\w.]{1,64}$/.test(thing)))
     )
       throw invalid("what: {on, account, repoId, thing}");
     return { on, account, repoId, thing, ...(asks === true ? { asks } : {}) };

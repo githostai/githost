@@ -1189,6 +1189,7 @@ function answeredOf(
  * What waits for the agent holds words of someone it said it can't go on without, written since it asked:
  * it waits for them no more, whether or not it can go on now (githost#666). Anything they wrote where it
  * asked, or a message, counts: whether that's the answer is the agent's to say, by asking again.
+ * Never for a key it asked for: only giving it, or a no, answers that, and the agent is told of either.
  */
 function takeAnswers(
   context: Account.Context,
@@ -1201,7 +1202,7 @@ function takeAnswers(
       live === undefined ? null : GoalSql.selectRest(context.sql, live);
     if (live === undefined || rest === null || asksOf(rest) === null) return;
     const answer = (w: Session.RestOn): number | undefined =>
-      w.asks === true && w.answeredAt === undefined
+      w.asks === true && w.answeredAt === undefined && w.on !== "key"
         ? wrote.find(
             (x) =>
               x.by === w.account &&
