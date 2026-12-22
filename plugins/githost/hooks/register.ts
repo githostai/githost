@@ -429,8 +429,10 @@ function subjectRef(s: Subject): string {
   const repo = flat(s.repo, 80);
   const title = flat(s.title, 72);
   const quoted = title === "" ? "" : ` "${title}"`;
-  // A subject outside any repository (the agent's session): its title names it.
-  if (repo === "") return title === "" ? flat(s.type, 30) : `"${title}"`;
+  // A subject outside any repository (the agent's session): its title is the whole of what githost says, and may end
+  // in somebody's words, such as why they said no (githost#757).
+  if (repo === "")
+    return title === "" ? flat(s.type, 30) : `"${flat(s.title, MAX_NOTICE)}"`;
   if (s.number !== undefined) return `${repo}#${s.number}${quoted}`;
   const kind =
     s.type === "pull_request"

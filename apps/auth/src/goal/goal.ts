@@ -251,9 +251,12 @@ function leadOf(reason: string): string {
     : line.slice(0, MAX_LEAD - 1).trimEnd() + "…";
 }
 
-/** Where an agent reads its goal and its last call whole: accounts.md's `GET …/goal`. */
-const readAt = (login: string): string =>
-  "GET /api/v3/users/" + encodeURIComponent(login) + "/goal";
+/**
+ * How an agent reads what was cut of its goal or its last call: a command, since one given only the address
+ * said it had nothing to read it with (githost#831). gh is signed in on its machine.
+ */
+const readWith = (login: string, field: string): string =>
+  "`gh api users/" + encodeURIComponent(login) + "/goal --jq " + field + "`";
 
 /**
  * That its goal was called done, and why, as the agent's Inbox says it on one line: whole where that fits,
@@ -267,8 +270,8 @@ function doneWords(reason: string, login: string): string {
     (line.length <= MAX_LEAD
       ? line
       : leadOf(reason) +
-        " (cut here: `last_call` in " +
-        readAt(login) +
+        " (cut here: " +
+        readWith(login, ".last_call.reason") +
         " has it whole)")
   );
 }
@@ -282,9 +285,9 @@ function briefOf(body: string, login: string): string | null {
     String(Session.MAX_MESSAGE) +
     " of " +
     String(body.length) +
-    " characters in: `goal.body` in " +
-    readAt(login) +
-    " has it whole.)";
+    " characters in. Read it whole before you begin: " +
+    readWith(login, ".goal.body") +
+    ".)";
   return body.slice(0, Session.MAX_MESSAGE - rest.length) + rest;
 }
 
@@ -303,8 +306,12 @@ function standingNotYet(goal: GoalVal): GoalLastCall | undefined {
  * What the agent hears of a Not yet: that it is one, and why, in their own words. A conversation that
  * knows nothing of the goal has its brief after them, so what's wrong with the work is read first.
  */
-function notYetWords(reason: string, brief: string | null): string {
-  const said = "Not yet: " + reason;
+const notYetWords = (reason: string, brief: string | null): string =>
+  withBrief("Not yet: " + reason, brief) ?? "";
+
+/** Words said to it (null: none), and its goal's brief after them. */
+function withBrief(said: string | null, brief: string | null): string | null {
+  if (said === null || said.trim() === "") return brief ?? said;
   return brief === null
     ? said
     : said + "\n\nThe goal's brief, from when it was set:\n\n" + brief;
@@ -353,4 +360,5 @@ export {
   ofSession,
   standingNotYet,
   toSession,
+  withBrief,
 };

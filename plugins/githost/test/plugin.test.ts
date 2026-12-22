@@ -768,6 +768,33 @@ void describe("the message", () => {
     assert.ok(line.startsWith(`- "${title}": `), line);
   });
 
+  void test("what githost says to the agent itself is given whole, with why somebody said no (githost#757)", () => {
+    const title =
+      "You won't be given SUN_KEY, which you asked for: mona said no: “I don't use a sunrise service. Please work it out from the date and place.”";
+    const d = parseDelivery({
+      delivery: {
+        id: "k",
+        lines: [
+          {
+            thread: "13",
+            reason: "delegated",
+            subject: {
+              type: "session",
+              repo: "",
+              title,
+              url: "https://g.example/agents/mona/scout",
+            },
+            change: "",
+          },
+        ],
+        more: 0,
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    const line = render(d).split("\n")[1] ?? "";
+    assert.ok(line.startsWith(`- "${title}": `), line);
+  });
+
   void test("an issue by its number; a reason or type this version doesn't know, in githost's word", () => {
     const d = parseDelivery({
       delivery: {
@@ -1934,7 +1961,10 @@ void describe("the goal", () => {
   void test("why a goal was called done is said whole, and where the rest is", () => {
     // auth's own words, so rewording them there can't have the plugin cut them again.
     const why = doneWords("The tide tables hold. ".repeat(40), "maya/scout");
-    assert.match(why, / \(cut here: .*maya%2Fscout\/goal has it whole\)$/);
+    assert.match(
+      why,
+      / \(cut here: `gh api .*maya%2Fscout\/goal --jq \S+` has it whole\)$/,
+    );
     const line = (change: string): string =>
       renderLine({
         thread: "9",
