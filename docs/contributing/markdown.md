@@ -14,6 +14,8 @@ The aim is GitHub's: as safe, and as faithful, so a README written for GitHub re
 
 **When its output changes, bump `CODE_CACHE_VERSION`** in `apps/repo/src/code/code-cache.ts`, or readers keep seeing the copies in KV. A missed bump heals within a day. What's rendered as a push lands is stored with the repository's record, and changes only when that's next built.
 
+**A heading's link to itself is the web's,** added as a page is drawn (`headingLinks` in `apps/web/src/lib/heading-links.ts`), so the engine's HTML and its cached copies have none. Conversations don't get them: two comments may use one heading, and its id would no longer say one place. Like `nest.ts` and `doc.ts`, it finds tags by their text. That's safe only while the engine escapes `<` and `>` inside attributes, which `an_attribute_never_holds_a_bare_tag` in `markdown.rs` holds.
+
 ## Which HTML it keeps
 
 GitHub doesn't publish its list. The nearest one written down is html-pipeline's, which GitHub's grew from, so githost keeps that, checked against what GitHub shows, plus `<picture>` and the markup the renderer writes itself. The list is `builder` in `markdown.rs`. Where a choice could look like an oversight:

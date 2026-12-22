@@ -111,7 +111,12 @@ export type Row =
       at: number | null;
       text: string;
       kept?: number | undefined;
-    };
+    }
+  /**
+   * Its machine stopped here, and came back with an older copy of the conversation: what's above may be
+   * more than the agent remembers. `to`: when the last thing in that copy was said; null for not known.
+   */
+  | { kind: "back"; n: number; at: number | null; to: number | null };
 
 /** A tool's answer that came on a later page than the tool: the page that has the tool fills it. */
 export interface Answer {
@@ -670,6 +675,9 @@ export function parse(
           at,
           text: "That's the end of what was sent later.",
         });
+      // githost-runner's own (crates/githostd runner.rs went_back_line).
+      else if (typeof o.back === "string")
+        rows.push({ kind: "back", n: here, at, to: t(o.back) });
       else if (typeof o.note === "string")
         rows.push({
           kind: "note",
