@@ -30,6 +30,7 @@ const group = (
     ready_since: null,
     by: null,
     mention: null,
+    read: false,
   })),
   more,
 });

@@ -6377,6 +6377,7 @@ export class InboxDomain {
                 reason: "transcript_ask",
                 by: null,
                 mentions: [],
+                read: false,
               },
             ],
             more: false,
@@ -6397,6 +6398,7 @@ export class InboxDomain {
                 },
                 reason: "mention",
                 by: BUILDER,
+                read: false,
                 mentions: [
                   {
                     by: BUILDER,
