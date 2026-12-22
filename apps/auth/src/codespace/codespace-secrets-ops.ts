@@ -47,7 +47,7 @@ async function forAgent(
   of: { readonly agentId: number; readonly session: string },
 ): Promise<Codespace.AgentSecrets> {
   const { context, rid } = access;
-  const { person, codespace } = CodespaceOps.requireMachineOf(access, id);
+  const { person } = CodespaceOps.requireMachineOf(access, id);
   const agent = AgentsSql.selectOwned(context.sql, of.agentId);
   if (agent === undefined || !agent.made || agent.revokedAt !== null)
     return null;
@@ -77,7 +77,8 @@ async function forAgent(
         agentId: of.agentId,
         ownerId: person.accountId,
         ...start,
-        repoOwnerId: codespace.on?.ownerId ?? null,
+        // As the repository was asked just now (setAccess): it may have a new owner since the last start.
+        repoOwnerId: now.on?.ownerId ?? null,
       };
 }
 

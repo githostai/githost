@@ -137,7 +137,7 @@ const opened = async (e: Entry, opens: string): Promise<string | undefined> =>
 /** What an agent's session in a person's own codespace is given, as githostd asks for it (agent-egress.ts). */
 interface AgentsSecrets {
   readonly secrets: Readonly<Record<string, string>>;
-  /** Chosen for it, and not given there: each with why, as api says it. */
+  /** Chosen for it, and not given there: each with why, as api says it, or `unreadable` when it can't be opened or set. */
   readonly left: readonly { readonly name: string; readonly why: string }[];
 }
 
@@ -215,6 +215,7 @@ async function forAgent(
         typeof l.why === "string"
       )
         left.push({ name: l.name, why: l.why });
+  for (const name of unopened) left.push({ name, why: "unreadable" });
   return { secrets, left };
 }
 

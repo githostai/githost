@@ -520,13 +520,13 @@ describe("a codespace's secrets", () => {
     expect(picked.status).toBe(200);
     const started = await send(SESSION_FIXTURES.start);
     expect(started.status, JSON.stringify(started.body)).toBe(202);
-    return await ofAgent((s) =>
-      String(
-        s.exec("UPDATE Session SET runner = ? RETURNING id", ID).toArray()[0]?.[
-          "id"
-        ],
-      ),
-    );
+    return await ofAgent((s) => {
+      const [row] = s
+        .exec<{ id: string }>("UPDATE Session SET runner = ? RETURNING id", ID)
+        .toArray();
+      if (row === undefined) throw new Error("the agent has no session");
+      return row.id;
+    });
   }
   const ofAgent = <R>(run: (s: DurableObjectState["storage"]["sql"]) => R) =>
     runInDurableObject(stubOf("agent"), (_i, state) => run(state.storage.sql));
@@ -550,6 +550,13 @@ describe("a codespace's secrets", () => {
       repo: "mona/site",
       remoteControl: false,
       remoteControlBy: null,
+      repoOwnerId: ACCOUNTS.org,
+    });
+    // Its repository was somebody else's when it was last asked: whose it is now, from the first start on.
+    await sql((s) =>
+      s.exec("UPDATE Codespace SET repoOwnerId = ?", ACCOUNTS.stranger),
+    );
+    expect(await forAgent(session)).toMatchObject({
       repoOwnerId: ACCOUNTS.org,
     });
     expect(await forAgent("another")).toBeNull();

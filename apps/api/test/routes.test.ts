@@ -441,6 +441,24 @@ const CODESPACES_CALLS: readonly (readonly [
   ],
   [
     "GET",
+    "/api/v3/repos/:owner/:repo/codespaces/devcontainers",
+    "/api/v3/repos/mona/pin/codespaces/devcontainers",
+    undefined,
+  ],
+  [
+    "GET",
+    "/api/v3/repositories/:id/codespaces/machines",
+    "/api/v3/repositories/501/codespaces/machines",
+    undefined,
+  ],
+  [
+    "GET",
+    "/api/v3/repositories/:id/codespaces/devcontainers",
+    "/api/v3/repositories/501/codespaces/devcontainers",
+    undefined,
+  ],
+  [
+    "GET",
     "/api/v3/user/codespaces/:codespace_name",
     "/api/v3/user/codespaces/mona-scout-1",
     undefined,
@@ -486,6 +504,7 @@ const CODESPACES_CALLS: readonly (readonly [
 /** A codespaces route (codespaces-ops.ts). */
 const codespacesRoute = (path: string): boolean =>
   path.startsWith("/api/v3/user/codespaces") ||
+  path.startsWith("/api/v3/repositories/:id/codespaces") ||
   path.startsWith("/api/v3/repos/:owner/:repo/codespaces");
 
 /** The caller's own agents (user-agents-ops.ts). */
@@ -4165,7 +4184,7 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets",
-    name: "a codespace's secrets, the most a start asks: auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
+    name: "an agent's in a person's codespace, the most a start asks: the runner's word, whose session it is, auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
@@ -4173,17 +4192,34 @@ const CASES: readonly Case[] = [
         account: (s) =>
           s.authorization !== claim
             ? undefined
-            : s.path === "/codespaces/start-secrets"
+            : s.path === "/codespaces/machine"
               ? {
                   status: 200,
-                  body: { start: { personId: 101, repoId: 501 } },
+                  body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
                 }
-              : s.path === "/codespaces/org-secrets"
-                ? { status: 200, body: { given: true } }
-                : undefined,
+              : s.path === "/codespaces/agent-secrets"
+                ? {
+                    status: 200,
+                    body: {
+                      start: {
+                        agentId: 7,
+                        ownerId: 101,
+                        personId: 101,
+                        chain: [101],
+                        repo: "acceptance/pin",
+                        remoteControl: false,
+                        remoteControlBy: null,
+                        repoOwnerId: 1,
+                      },
+                    },
+                  }
+                : s.path === "/codespaces/org-secrets"
+                  ? { status: 200, body: { given: true } }
+                  : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
         repo: (s) =>
           s.path === "/codespaces/may-write"
-            ? { status: 200, body: { may: true } }
+            ? { status: 200, body: { may: true, private: false } }
             : undefined,
         keys: (s) =>
           s.path === "/codespaces/start"
@@ -4209,6 +4245,7 @@ const CASES: readonly Case[] = [
           "x-githost-owner": "101",
           "x-githost-codespace": "runner-c",
         },
+        body: { session: "s-1" },
       });
       return w;
     },
@@ -5440,6 +5477,13 @@ describe("each route's subrequest bound", () => {
         CALLER + O.deleteOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
+      "GET /api/v3/repos/:owner/:repo/codespaces/devcontainers":
+        CALLER + B.repoDevcontainers,
+      // By the repository's id: its name first (1).
+      "GET /api/v3/repositories/:id/codespaces/machines":
+        CALLER + 1 + B.repoMachines,
+      "GET /api/v3/repositories/:id/codespaces/devcontainers":
+        CALLER + 1 + B.repoDevcontainers,
       "GET /api/v3/user/codespaces/:codespace_name":
         CALLER + Math.max(B.getOwnCodespace, O.getOwnCodespace),
       "POST /api/v3/user/codespaces/:codespace_name/start":

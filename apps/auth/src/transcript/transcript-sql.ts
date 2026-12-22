@@ -9,6 +9,7 @@ import migration0005 from "../../migrations/transcript/0005-tail-on-row.sql";
 import migration0006 from "../../migrations/transcript/0006-changes.sql";
 import migration0007 from "../../migrations/transcript/0007-last-byte.sql";
 import migration0008 from "../../migrations/transcript/0008-gone-with.sql";
+import migration0009 from "../../migrations/transcript/0009-last-said.sql";
 import * as Transcript from "./transcript.ts";
 
 /** The transcript aspect's migrations, spread into the Domain's list. Append only. */
@@ -18,6 +19,7 @@ const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 6, name: "changes", sql: migration0006 },
   { aspect: "transcript", version: 7, name: "last-byte", sql: migration0007 },
   { aspect: "transcript", version: 8, name: "gone-with", sql: migration0008 },
+  { aspect: "transcript", version: 9, name: "last-said", sql: migration0009 },
 ];
 
 const COLUMNS =
@@ -68,6 +70,22 @@ function markGone(
     .toArray();
 }
 
+/** When the newest line here was written; undefined where that isn't known, or none is left to read. */
+function selectLastSaid(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+): number | undefined {
+  return (
+    sql
+      .exec<{ at: number | null }>(
+        "SELECT lastSaidAt AS at FROM Transcript WHERE accountId = ? AND session = ? AND deletedAt IS NULL",
+        ref.accountId,
+        ref.session,
+      )
+      .toArray()[0]?.at ?? undefined
+  );
+}
+
 /**
  * Record an append whose bytes are in R2 (none for an empty closing one), checked first by the
  * caller in this transaction. Past MAX_BYTES kept, the oldest parts go (DROP_PER_APPEND at most):
@@ -81,6 +99,8 @@ function appendPart(
   now: number,
   /** Its last bytes as stored, for the next append's scan; undefined for an append with no bytes. */
   tail: Uint8Array | undefined,
+  /** When its newest line was written; undefined where none in it says. */
+  lastSaidAt: number | undefined,
 ): number {
   if (part.length > 0)
     sql
@@ -99,11 +119,11 @@ function appendPart(
     .exec<Transcript.Val>(
       "INSERT INTO Transcript (" +
         COLUMNS +
-        ", tail, tailAt) VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?) " +
+        ", tail, tailAt, lastSaidAt) VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?, ?) " +
         "ON CONFLICT (accountId, session) DO UPDATE SET " +
         "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = coalesce(finalAt, excluded.finalAt), " +
         "tail = CASE WHEN excluded.tailAt IS NULL THEN tail ELSE excluded.tail END, " +
-        "tailAt = coalesce(excluded.tailAt, tailAt) " +
+        "tailAt = coalesce(excluded.tailAt, tailAt), lastSaidAt = coalesce(excluded.lastSaidAt, lastSaidAt) " +
         "RETURNING " +
         COLUMNS,
       ref.accountId,
@@ -113,6 +133,7 @@ function appendPart(
       final ? now : null,
       tail ?? null,
       tail === undefined ? null : part.start + part.length,
+      lastSaidAt ?? null,
     )
     .one();
   // Keep the newest MAX_BYTES: the oldest parts go, their keys to the gone list.
@@ -903,6 +924,7 @@ export {
   selectGoneDue,
   selectPartAt,
   selectRetention,
+  selectLastSaid,
   selectTranscript as select,
   upsertRetention,
 };

@@ -114,7 +114,14 @@ void describe("CodespaceSecrets.forAgent", () => {
     );
     assert.deepEqual(
       await CodespaceSecrets.forAgent(githost, OWN, "s-1", OPENS),
-      { secrets: { DB_URL: "postgres://v" }, left },
+      {
+        secrets: { DB_URL: "postgres://v" },
+        left: [
+          ...left,
+          { name: "MOVED", why: "unreadable" },
+          { name: "NODE_EXTRA_CA_CERTS", why: "unreadable" },
+        ],
+      },
     );
     assert.deepEqual(asked, [
       {
