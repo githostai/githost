@@ -180,7 +180,7 @@ function insertRunner(
     .exec<Runner.Row>(
       "INSERT INTO Runner (" +
         RUNNER_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL, NULL) RETURNING " +
         RUNNER_COLUMNS,
       params.accountId,
       params.id,

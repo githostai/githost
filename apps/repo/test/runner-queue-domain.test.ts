@@ -4003,14 +4003,17 @@ describe("a start no runner takes", () => {
       );
     expect(await take()).toBeNull();
     await later(0);
-    expect(f.helds).toMatchObject([
+    // Told in the order of their jobs' ids, which are made up.
+    const byAgent = (from: number) =>
+      f.helds.slice(from).toSorted((x, y) => x.agentId - y.agentId);
+    expect(byAgent(0)).toMatchObject([
       { agentId: 901, ask: { on: "computer", reason: "claude-missing" } },
       { agentId: 902, ask: { on: "computer", reason: "claude-missing" } },
     ]);
     // Something else stops them now: each is told that instead.
     await said("signing-in");
     await later(0);
-    expect(f.helds.slice(2)).toMatchObject([
+    expect(byAgent(2)).toMatchObject([
       { agentId: 901, ask: { reason: "signing-in" } },
       { agentId: 902, ask: { reason: "signing-in" } },
     ]);
