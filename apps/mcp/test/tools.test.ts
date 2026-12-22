@@ -186,6 +186,12 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     },
     end_session: { session: "0123456789abcdef0123", how: "away" },
     append_transcript: { session: "0123456789abcdef0123", offset: 0, text: "" },
+    append_picture: {
+      session: "0123456789abcdef0123",
+      picture: "ab".repeat(32),
+      content_base64: "iVBORw0KGgo=",
+      yes: "ab12",
+    },
     status_since: {},
     turn_end: {},
     turn_rest: { version: 1, as: "idle" },
@@ -7012,7 +7018,17 @@ describe("a session on a person's own machine (begin_session, append_transcript,
               },
             }
           : s.method === "PUT"
-            ? { status: 200, body: { ok: true, earlier: false, yes: "ab12" } }
+            ? s.path.includes("/pictures/")
+              ? { status: 200, body: { kept: true } }
+              : {
+                  status: 200,
+                  body: {
+                    ok: true,
+                    earlier: false,
+                    pictures: true,
+                    yes: "ab12",
+                  },
+                }
             : s.path.startsWith("/transcripts/")
               ? { status: 200, body: { bytes: 16, final: false } }
               : { status: 204, body: null },
@@ -7052,7 +7068,18 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       bytes: 16,
       final: false,
       earlier: false,
+      pictures: true,
       yes: "ab12",
+    });
+    const picture = "ab".repeat(32);
+    const kept = await callTool(w, token, "append_picture", {
+      session: "0123456789abcdef0123",
+      picture,
+      content_base64: "iVBORw0KGgo=",
+      yes: "ab12",
+    });
+    expect(at(kept.body, "result", "structuredContent")).toEqual({
+      kept: true,
     });
     await callTool(w, token, "end_session", {
       session: "0123456789abcdef0123",
@@ -7063,6 +7090,11 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       ["account", "POST", "/session/machine"],
       ["account", "POST", "/transcripts/0123456789abcdef0123?start=8&yes=ab12"],
       ["account", "PUT", "/transcripts/0123456789abcdef0123"],
+      [
+        "account",
+        "PUT",
+        "/transcripts/0123456789abcdef0123/pictures/" + picture + "?yes=ab12",
+      ],
       ["account", "POST", "/session/machine/end"],
     ]);
     expect(sent[0]?.body).toEqual({

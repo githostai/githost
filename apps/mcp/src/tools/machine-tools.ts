@@ -17,6 +17,11 @@ const SESSION_ID = /^[0-9a-f]{20}$/;
 /** Which yes of a person's a piece is sent under, as auth marks them. */
 const YES = /^[0-9a-f.]{1,64}$/;
 
+/** A picture's name: the SHA-256 of its bytes, in lowercase hex. */
+const PICTURE = /^[0-9a-f]{64}$/;
+/** One picture at most, in bytes: as base64, with its call, it stays under MCP's MAX_BODY (4 MiB). */
+const MAX_PICTURE = 2_900_000;
+
 const PURPOSE = "session";
 
 const PLUGIN = {
@@ -30,7 +35,7 @@ const beginSession: Tool = {
   name: "begin_session",
   title: "Begin your session on this machine",
   description:
-    "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session, begun the first time and found again after (the same native_id is the same run). You work in one window at a time: beginning here moves you here from any other, and a conversation you moved from takes its own run back. `live` is the generation to name in take_delivery, so a window you've left hears it has moved. `transcripts` says whether its transcript may go up: `githost` once your person said so for this machine, else `unasked` or `machine`, and then it stays on the machine. With `githost`, `earlier` says whether what the conversation held before this may go too; otherwise it goes from here on. `yes` says which yes it is: name it with each piece you send (append_transcript).",
+    "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session, begun the first time and found again after (the same native_id is the same run). You work in one window at a time: beginning here moves you here from any other, and a conversation you moved from takes its own run back. `live` is the generation to name in take_delivery, so a window you've left hears it has moved. `transcripts` says whether its transcript may go up: `githost` once your person said so for this machine, else `unasked` or `machine`, and then it stays on the machine. With `githost`, `earlier` says whether what the conversation held before this may go too; otherwise it goes from here on. `pictures` says whether the pictures you look at from here on may go too (append_picture). `yes` says which yes it is: name it with each piece you send (append_transcript).",
   inputSchema: object(
     {
       native_id: { type: "string", description: "Claude Code's session id." },
@@ -70,6 +75,7 @@ const beginSession: Tool = {
       session: begun.session,
       transcripts: begun.transcripts,
       earlier: begun.earlier,
+      pictures: begun.pictures,
       ...(begun.yes === undefined ? {} : { yes: begun.yes }),
       again: begun.again,
       live: begun.live,
@@ -127,6 +133,7 @@ const comeBack: Tool = {
       session: begun.session,
       transcripts: begun.transcripts,
       earlier: begun.earlier,
+      pictures: begun.pictures,
       ...(begun.yes === undefined ? {} : { yes: begun.yes }),
       again: begun.again,
       live: begun.live,
@@ -174,7 +181,7 @@ const appendTranscript: Tool = {
   name: "append_transcript",
   title: "Append to your transcript",
   description:
-    "For githost's plugin: the next piece of your session's transcript (whole JSON lines, scrubbed on the machine), at `offset`, the bytes githost has. Answers `bytes` (now held), `have` (githost holds a different amount: send from there), or `refused`: `not-chosen` (your person hasn't said this machine's transcripts go to githost: keep it on the machine), `changed` (your person has answered again since the yes you name: ask, with empty `text`, before sending more), `closed`, `too-big`, `no-session`. At most 1 MiB a piece; empty `text` asks how much githost has, and then `earlier` says whether what was said before your person's yes may go too: false, send what's said from when you first heard the yes; and `yes` names that yes. While it's true, a session closed by its last piece still takes what you kept on the machine.",
+    "For githost's plugin: the next piece of your session's transcript (whole JSON lines, scrubbed on the machine), at `offset`, the bytes githost has. Answers `bytes` (now held), `have` (githost holds a different amount: send from there), or `refused`: `not-chosen` (your person hasn't said this machine's transcripts go to githost: keep it on the machine), `changed` (your person has answered again since the yes you name: ask, with empty `text`, before sending more), `closed`, `too-big`, `no-session`. At most 1 MiB a piece; empty `text` asks how much githost has, and then `earlier` says whether what was said before your person's yes may go too: false, send what's said from when you first heard the yes; `pictures` whether the pictures you look at from here on may go too; and `yes` names that yes. While it's true, a session closed by its last piece still takes what you kept on the machine.",
   inputSchema: object(
     {
       session: { type: "string", description: "Your session's id." },
@@ -231,6 +238,7 @@ const appendTranscript: Tool = {
               bytes: offset,
               final: false,
               earlier: checked.earlier === true,
+              pictures: checked.pictures === true,
               ...(checked.yes === undefined ? {} : { yes: checked.yes }),
             }
           : checked,
@@ -249,4 +257,65 @@ const appendTranscript: Tool = {
   },
 };
 
-export { appendTranscript, beginSession, comeBack, endSession };
+const appendPicture: Tool = {
+  name: "append_picture",
+  title: "Add a picture to your transcript",
+  description:
+    "For githost's plugin: a picture you looked at, sent before the transcript's line that names it by `picture`, the SHA-256 of its bytes. Answers `kept`, or `refused`, and then its line goes without a name: `not-chosen` (your person hasn't said pictures go to githost), `changed` (they've answered again since the yes you name), `not-a-picture` (no PNG, JPEG, GIF or WebP), `closed`, `deleted`, `no-session`. At most 2.9 MB. An agent's last 200 are kept.",
+  inputSchema: object(
+    {
+      session: { type: "string", description: "Your session's id." },
+      picture: {
+        type: "string",
+        description: "The SHA-256 of its bytes, in lowercase hex.",
+      },
+      content_base64: { type: "string", description: "Its bytes, base64." },
+      yes: {
+        type: "string",
+        description:
+          "Which yes of your person's it's sent under, as append_transcript names it.",
+      },
+    },
+    ["session", "picture", "content_base64", "yes"],
+  ),
+  annotations: { title: "Add a picture to your transcript", ...PLUGIN },
+  purpose: PURPOSE,
+  bound: 1,
+  write: true,
+  async handler(a, ctx) {
+    const { session, picture, content_base64: content, yes } = a;
+    if (typeof session !== "string" || !SESSION_ID.test(session))
+      return badArguments("session is your session's id");
+    if (typeof picture !== "string" || !PICTURE.test(picture))
+      return badArguments("picture is the SHA-256 of its bytes, in hex");
+    if (typeof yes !== "string" || !YES.test(yes))
+      return badArguments(
+        "yes is what begin_session or an empty piece answered",
+      );
+    if (typeof content !== "string")
+      return badArguments("content_base64 is its bytes, base64");
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
+    } catch {
+      return badArguments("content_base64 is its bytes, base64");
+    }
+    if (bytes.byteLength > MAX_PICTURE)
+      return badArguments(
+        "a picture is at most " + String(MAX_PICTURE) + " bytes",
+      );
+    const taken = await ctx.call("auth", (token) =>
+      SessionClient.putPicture(
+        { AccountDomain: ctx.bindings.AccountDomain, token },
+        { accountId: ctx.principal.id },
+        session,
+        picture,
+        bytes,
+        yes,
+      ),
+    );
+    return toolResult(false, taken);
+  },
+};
+
+export { appendPicture, appendTranscript, beginSession, comeBack, endSession };

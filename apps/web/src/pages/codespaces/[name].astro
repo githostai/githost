@@ -7,11 +7,12 @@
 //
 // With `?agent=<owner/name>`, an agent's place in it: the agent's own folder, what it does as it does it, and its session.
 //
-// Calls: 6 at most (lib/own-codespace.ts), beyond the page's own: 1, 1 for whether a limit stops it, 2 for who's there, and 2 while it isn't running.
+// Calls: 6 at most (lib/own-codespace.ts), beyond the page's own: 1, 1 for whether a limit stops it, 2 for who's there, and 2 while it isn't running; 1 for an agent that isn't there.
 import { HttpError } from "@githost/lib/http-error";
 import Machine from "../../islands/Machine.tsx";
 import Layout from "../../layouts/Layout.astro";
 import { ownMachineLimit } from "../../lib/account/machine-limit";
+import { agentNamed } from "../../lib/account/sessions";
 import { critter, critterId } from "../../lib/critters";
 import { backNameOf } from "../../lib/back-name";
 import { agentPath } from "../../lib/format";
@@ -43,8 +44,14 @@ const agents = shut ? [] : await agentsThere(services, codespace, named).catch((
   throw err;
 });
 const agent = named === null ? undefined : agents.find((a) => a.login.toLowerCase() === named.toLowerCase());
-// A link is kept for longer than an agent stays: then it says so, with the way to the agent and to one's own files.
+// A link is kept for longer than an agent stays: then it says so, with the ways on. One retired or revoked can't be
+// started again, and a name may be nobody's by now, so the page asks which and says only what's true of it.
 const away = agent === undefined && named !== null && /^[\w.-]+\/[\w.-]+$/.test(named) && !shut ? named : undefined;
+const gone = away === undefined ? undefined : await agentNamed(services, away, "retired-too").catch((err: unknown) => {
+  if (err instanceof HttpError && err.status === 404) return undefined;
+  throw err;
+});
+const ended = gone === undefined ? undefined : gone.retiredAt !== undefined ? "retired" : gone.revoked ? "revoked" : undefined;
 const awayName = away?.split("/").at(-1) ?? "";
 const home = `/codespaces/${encodeURIComponent(codespace.name)}`;
 const mark = agent === undefined ? critter(codespace.name, false, 64, critterId()) : critter(agent.login, false, 64, critterId());
@@ -57,8 +64,12 @@ const standIn = shut ? undefined : await standInOf(services, codespace);
       <span class="mark critter square mc-bigmark" style="--size: 64px" aria-hidden="true"><Fragment set:html={mark.day + mark.night} /></span>
       <h1 id="mc-gone-h">{awayName} isn't at work in {short}</h1>
       {agents.length === 0 ? <p>No agent is there now.</p> : <p>There now: {agents.map((a, i) => <Fragment>{i > 0 && ", "}<a href={placeInCodespace(codespace.name, a.login)}>{a.name}</a></Fragment>)}.</p>}
-      <p>If it worked there before, its folder is still there, with what it hadn't committed. Unless it's retired, starting it in {short} again goes on from there.</p>
-      <div class="mc-acts"><a class="btn btn-primary" href={home}>Your files in {short}</a><a class="btn" href={agentPath(away)}>{awayName}'s page</a></div>
+      {gone === undefined
+        ? <p>No agent is called {away} now.</p>
+        : ended === undefined
+        ? <p>If it worked there before, its folder is still there, with what it hadn't committed. Started in {short} again, it goes on from there.</p>
+        : <p>It's {ended}. If it worked there before, its folder is still there, with what it hadn't committed.</p>}
+      <div class="mc-acts"><a class="btn btn-primary" href={home}>Your files in {short}</a>{gone !== undefined && <a class="btn" href={agentPath(gone.login)}>{awayName}'s page</a>}</div>
     </section>
   ) : agent === undefined ? (
     <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} crashes={codespace.crashes} agents={agents} limited={limit} />
