@@ -122,6 +122,7 @@ async function receive(
     case "outbox/send":
       return OutboxActor.receive(access, message);
     case "boot/ask":
+    case "boot/limited":
       return BootActor.receive(access, message);
     case "boot/forget":
       return ForgetActor.receive(access, message);
@@ -426,12 +427,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (enqueued.spec.kind === "open") {
           const { ownerId, runnerId } = context.entity;
           const refused = await context.ports.admitMinutes(ownerId, runnerId);
-          if (refused !== null)
-            throw new HttpError({
-              status: 403,
-              type: "over-limit",
-              message: refused.why,
-            });
+          if (refused !== null) throw refused;
         }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
@@ -550,6 +546,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
               keep !== undefined
                 ? { job: keep }
                 : JobsOps.take(context, now, connected, size);
+            // It came up only to end that: what else waits is asked about now.
+            if (
+              taken.job !== null &&
+              taken.job.kind !== "keep" &&
+              JobsOps.ENDS.has(taken.job.kind) &&
+              BootSql.isEndsOnly(context.sql)
+            )
+              CodespaceOps.ready(context, now);
             const standing = StandingBy.standing(context);
             return standing === undefined
               ? taken
@@ -1044,7 +1048,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       })),
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),
-      openJobs: JobsSql.countToDo(sql, Date.now(), StandingBy.isHeld(context)),
+      openJobs: JobsSql.countToDo(sql, Date.now(), JobsOps.endsOnly(context)),
       limitedAt: BootSql.selectLimitedAt(sql),
       jobsPrunedBefore: JobsSql.selectPrunedBefore(sql),
       askedAt: this.askedAt ?? context.entity.askedAt,
@@ -1068,7 +1072,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     const queued = JobsSql.countQueued(
       context.sql,
       Date.now(),
-      StandingBy.isHeld(context),
+      JobsOps.endsOnly(context),
     );
     if (queued > 0) {
       const frame: RunnerQueue.ChannelFrame = { kind: "ready", queued };

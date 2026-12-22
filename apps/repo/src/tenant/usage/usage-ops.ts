@@ -195,6 +195,8 @@ function overLimit(
   limits: Limited,
   message: string,
   numbers: Pick<PlanLimit, "code" | "used" | "included" | "refusedAt">,
+  /** When it lifts by itself; null: it doesn't. */
+  until: number | null = null,
 ): HttpError {
   return new HttpError({
     status: 403,
@@ -204,6 +206,8 @@ function overLimit(
       ...numbers,
       account: limits.account,
       plan: limits.plan,
+      setBy: "plan",
+      until,
       page: limits.page,
     },
   });
@@ -291,14 +295,16 @@ function limitsNow(
 
 /**
  * Bring the payer's limits up to PLANS and its login as they are now: run as its object wakes (an
- * edited PLANS arrives with new code) and when it's renamed. Writes only what differs.
+ * edited PLANS arrives with new code) and when it's renamed. Writes only what differs, and answers whether
+ * anything did.
  */
-function followPlan(sql: SqlStorage, payer: Payer): void {
+function followPlan(sql: SqlStorage, payer: Payer): boolean {
   const assigned = UsageSql.selectAssigned(sql);
   const held = limitsOf(sql);
   const now = limitsNow(payer, assigned, held);
-  if (sameLimits(now, held)) return;
+  if (sameLimits(now, held)) return false;
   UsageSql.upsertLimits(sql, assigned, now);
+  return true;
 }
 
 /** Apply Account's `account/plan`: the plan's limits are in force from this transaction on. */
@@ -740,79 +746,82 @@ function ciAdmit(
 ): Usage.CiAdmitAnswer {
   if (!Number.isSafeInteger(body.repoId) || body.repoId < 1)
     throw contract("repoId must be a positive integer");
-  return minutesAdmit(
-    sql,
-    {
-      unit: "CI minutes",
-      what: "new CI runs are",
-      going: "Jobs already running finish",
-    },
-    now,
-  );
-}
-
-/**
- * May an agent's container start: the same minutes as CI's (a container's time is charged to them),
- * refused alike past the period's limit times grace. A container running now is never stopped.
- */
-function containerAdmit(sql: SqlStorage, now: number): Usage.CiAdmitAnswer {
-  return minutesAdmit(
-    sql,
-    {
-      unit: "minutes (agents' containers and CI)",
-      what: "agents' containers and new CI runs are",
-      going: "Agents already running finish their turn",
-    },
-    now,
-  );
-}
-
-/** 403 `over-limit` past the period's minutes: `words.what` is refused until the next period. */
-function minutesAdmit(
-  sql: SqlStorage,
-  words: {
-    readonly unit: string;
-    readonly what: string;
-    readonly going: string;
-  },
-  now: number,
-): Usage.CiAdmitAnswer {
   const limits = limitsOf(sql);
   const m = metersOf(sql, now);
-  if (!limits.unlimited) {
-    const at = refusedAt(limits.ciSeconds, limits.grace);
-    if (m.ciSeconds >= at)
-      throw overLimit(
-        limits,
-        limits.account +
-          " has used " +
-          String(minutes(m.ciSeconds)) +
-          " " +
-          words.unit +
-          " in " +
-          monthName(m.period) +
-          ", past " +
-          String(minutes(at)) +
-          " (the " +
-          limits.label +
-          " plan includes " +
-          String(minutes(limits.ciSeconds)) +
-          "), so " +
-          words.what +
-          " refused until " +
-          nextMonthDay(m.period) +
-          " (UTC). Upgrade to run sooner. " +
-          words.going +
-          "; pushes, clones and the API keep working.",
-        {
-          code: "ci_minutes_limit",
-          used: minutes(m.ciSeconds),
-          included: minutes(limits.ciSeconds),
-          refusedAt: minutes(at),
-        },
-      );
-  }
+  const refused = minutesRefusal(limits, m, CI_WORDS);
+  if (refused !== null) throw refused;
   return { warnings: warningsOf(limits, m) };
+}
+
+/** What a refusal over the month's minutes says of what it refuses. */
+interface MinutesWords {
+  readonly unit: string;
+  readonly refused: string;
+  readonly going: string;
+}
+
+const CI_WORDS: MinutesWords = {
+  unit: "CI minutes",
+  refused: "new CI runs are refused",
+  going:
+    "Jobs already running finish; pushes, clones and the API keep working.",
+};
+
+/** The session's cause is read from these words too (auth's ending.ts, `machine-minutes`). */
+const MACHINE_WORDS: MinutesWords = {
+  unit: "minutes of machine time and CI",
+  refused: "no agent or codespace starts on githost's machines",
+  going: "What's already running goes on, and nothing saved is lost.",
+};
+
+/**
+ * Why no agent's or codespace's machine may start now over the month's minutes, which it shares with CI;
+ * null when one may. One running now is never stopped for it.
+ */
+function machineMinutesRefusal(sql: SqlStorage, now: number): HttpError | null {
+  const period = periodOf(now);
+  const { ciSeconds } = UsageSql.selectPeriod(sql, period);
+  return minutesRefusal(limitsOf(sql), { period, ciSeconds }, MACHINE_WORDS);
+}
+
+/** 403 `over-limit` past the period's minutes, until the next period; null within them. */
+function minutesRefusal(
+  limits: Usage.Limits,
+  m: { readonly period: string; readonly ciSeconds: number },
+  words: MinutesWords,
+): HttpError | null {
+  if (limits.unlimited) return null;
+  const at = refusedAt(limits.ciSeconds, limits.grace);
+  if (m.ciSeconds < at) return null;
+  return overLimit(
+    limits,
+    limits.account +
+      " has used " +
+      String(minutes(m.ciSeconds)) +
+      " " +
+      words.unit +
+      " in " +
+      monthName(m.period) +
+      ", past " +
+      String(minutes(at)) +
+      " (the " +
+      limits.label +
+      " plan includes " +
+      String(minutes(limits.ciSeconds)) +
+      "), so " +
+      words.refused +
+      " until " +
+      nextMonthDay(m.period) +
+      " (UTC). Upgrade to run sooner. " +
+      words.going,
+    {
+      code: "ci_minutes_limit",
+      used: minutes(m.ciSeconds),
+      included: minutes(limits.ciSeconds),
+      refusedAt: minutes(at),
+    },
+    Date.UTC(Number(m.period.slice(0, 4)), Number(m.period.slice(5, 7)), 1),
+  );
 }
 
 const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
@@ -942,7 +951,7 @@ export {
   forget,
   largestRepos,
   ciAdmit,
-  containerAdmit,
+  machineMinutesRefusal,
   ciCharge,
   recordEngine,
   usage,
