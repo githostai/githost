@@ -39,27 +39,38 @@ function fold(c: number): number | null {
   return c;
 }
 
+/** An ASCII letter or digit, by its code: the only ASCII inside a token. */
+const isAsciiToken = (c: number): boolean =>
+  (c >= 0x61 && c <= 0x7a) ||
+  (c >= 0x41 && c <= 0x5a) ||
+  (c >= 0x30 && c <= 0x39);
+
 /**
  * `text`'s tokens as a fact store's FTS5 index makes them, in order. A token whose codepoints all
- * fold away (a run of lone diacritics) is no token, as in FTS5.
+ * fold away (a run of lone diacritics) is no token, as in FTS5. A run of ASCII is taken whole, since a
+ * search weighs up to 100 long wiki pages (wiki-pages.ts weigh) and a codepoint at a time is slow.
  */
 export function tokenize(text: string): string[] {
   const out: string[] = [];
   let token = "";
-  let open = false;
-  for (const ch of text) {
-    const c = ch.codePointAt(0);
-    if (c === undefined || !isToken(c)) {
-      if (open && token !== "") out.push(token);
-      token = "";
-      open = false;
+  let i = 0;
+  while (i < text.length) {
+    const start = i;
+    while (i < text.length && isAsciiToken(text.charCodeAt(i))) i += 1;
+    if (i > start) token += text.slice(start, i).toLowerCase();
+    // What ends the run: the text's end, an ASCII separator, or a codepoint the tables decide.
+    const c = text.codePointAt(i);
+    if (c === undefined) break;
+    i += c > 0xffff ? 2 : 1;
+    if (c >= 0x80 && isToken(c)) {
+      const f = fold(c);
+      if (f !== null) token += String.fromCodePoint(f);
       continue;
     }
-    open = true;
-    const f = fold(c);
-    if (f !== null) token += String.fromCodePoint(f);
+    if (token !== "") out.push(token);
+    token = "";
   }
-  if (open && token !== "") out.push(token);
+  if (token !== "") out.push(token);
   return out;
 }
 

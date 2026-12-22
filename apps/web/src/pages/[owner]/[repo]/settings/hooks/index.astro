@@ -3,68 +3,23 @@
 // address last answered, as GitHub's Settings › Webhooks. Its administrators see it (lib/can.ts
 // "hooks:admin"); its mods, which hear the same events, are on the Mods page, and this says so.
 import { HttpError } from "@githost/lib/http-error";
-import Button from "../../../../../components/Button.astro";
-import Flash from "../../../../../components/Flash.astro";
-import Icon from "../../../../../components/Icon.astro";
-import PageHeader from "../../../../../components/PageHeader.astro";
 import HooksFrame from "../../../../../components/hooks/HooksFrame.astro";
+import HooksList from "../../../../../components/hooks/HooksList.astro";
 import { viewerCan } from "../../../../../lib/can";
-import { modsPath, repoParam, repoSettingsPath } from "../../../../../lib/format";
+import { repoParam } from "../../../../../lib/format";
 import { repoPage } from "../../../../../lib/repo/page";
-import { hooksList } from "../../../../../lib/repo/webhooks";
-import { eventsText, hookTarget, lastDelivery } from "../../../../../lib/repo/webhooks-words";
+import { hooksList, repoHooks } from "../../../../../lib/repo/webhooks";
 
-const { services } = Astro.locals;
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
-const name = found.detail.name;
-const here = repoSettingsPath(name, "hooks");
+const of = repoHooks(Astro.locals.services, found);
 // Repo has the last word: an admin's grant or token without webhooks is answered 404, as if there were none.
-const hooks = !viewerCan(found.detail, "hooks:admin") ? undefined : await hooksList(services, found).catch((e: unknown) => {
+const hooks = !viewerCan(found.detail, "hooks:admin") ? undefined : await hooksList(of).catch((e: unknown) => {
   if (e instanceof HttpError && e.status === 404) return undefined;
   throw e;
 });
-const shut = hooks === undefined;
-if (shut) Astro.response.status = 403;
-const did = Astro.url.searchParams.get("did");
+if (hooks === undefined) Astro.response.status = 403;
 ---
-<HooksFrame title="Webhooks" found={found} shut={shut}>
-  <PageHeader title="Webhooks" description={`Where githost sends ${name}'s events, as GitHub does, for tools built for GitHub.`}>
-    <Button slot="actions" variant="primary" href={`${here}/new`}>Add webhook</Button>
-  </PageHeader>
-  <div class="stack-lg">
-    {did === "deleted" && <Flash variant="success" title="Deleted." focus>That webhook and its deliveries are gone.</Flash>}
-    {did === "gone" && <Flash title="That webhook isn't here any more." focus />}
-    <section class="set-sec" aria-label="Webhooks">
-      <div class="set-sheet">
-        {(hooks ?? []).length === 0 ? <p class="set-empty">No webhooks yet.</p> : (
-          <ul class="set-rows">
-            {(hooks ?? []).map((h) => {
-              const last = lastDelivery(h);
-              return (
-                <li class="set-row">
-                  <div class="set-row-main hook-row">
-                    <p class="hook-target"><a href={`${here}/${String(h.webhookId)}`}>{hookTarget(h.config.url)}</a></p>
-                    <p class="hook-meta">
-                      Sent {eventsText(h.events)}
-                      {" · "}
-                      {!h.active ? <span class="hook-off">Off</span> : last === undefined ? "Nothing sent yet" : last.ok ? (
-                        <span class="hook-mark"><Icon name="check" class="hook-ok" />Last delivery answered {last.code}</span>
-                      ) : (
-                        <span class="hook-mark"><Icon name="alert" class="hook-bad" />Last delivery failed: {last.code}{last.why !== undefined && `, ${last.why}`}</span>
-                      )}
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-      <p class="hook-meta">Mods, code in this repository that githost runs on the same events, are on the <a href={modsPath(name)}>Mods page</a>.</p>
-    </section>
-  </div>
+<HooksFrame title="Webhooks" found={found} shut={hooks === undefined}>
+  {hooks !== undefined && <HooksList of={of} hooks={hooks} />}
 </HooksFrame>
-<style>
-  .hook-row { gap: var(--space-pair); }
-</style>

@@ -50,7 +50,7 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import { ZERO_OID } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
-import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
+import * as WebhooksEvents from "../webhooks/webhooks-events.ts";
 import {
   aboutOf,
   modOf,
@@ -112,7 +112,7 @@ function eventAt(
 ): Happening | null {
   const [ev] = EventsSql.selectAfter(context.sql, m.seq - 1, 1);
   if (ev === undefined || ev.seq !== m.seq || ev.actor === null) return null;
-  const w = WebhooksOps.githubEvents(ev).find(
+  const w = WebhooksEvents.githubEvents(ev).find(
     (x) => x.event === m.event && x.action === m.action,
   );
   return w === undefined ? null : { ev, by: ev.actor, w };
@@ -406,7 +406,7 @@ async function factsOf(
   const payload = await eventBody(
     access,
     e.ev,
-    WebhooksOps.eventFacts(e.ev),
+    WebhooksEvents.eventFacts(e.ev),
     e.w,
   );
   const sender = senderOf(payload);

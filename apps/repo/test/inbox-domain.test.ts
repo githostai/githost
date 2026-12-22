@@ -1529,6 +1529,99 @@ describe("the Inbox's edge", () => {
     expect(back.flat()).toHaveLength(LOST);
   });
 
+  it("gives the session that goes on from another what that one took in, and nothing twice (githost#742)", async () => {
+    const name = await fresh("agent");
+    const as_ = async (session: string) => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { ...principal("agent"), session },
+      });
+      return async (method: string, path: string, body?: unknown) => {
+        const res = await stubOf(name).fetch("https://inbox.local" + path, {
+          method,
+          headers: { Authorization: "Bearer " + seal },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        const text = await res.text();
+        return {
+          status: res.status,
+          body: text === "" ? null : (JSON.parse(text) as unknown),
+        };
+      };
+    };
+    type Call = Awaited<ReturnType<typeof as_>>;
+    type Taken = {
+      delivery: {
+        deliveryId: string;
+        threads: {
+          subject: { number?: number };
+          handedToEnded?: { endedAt: number };
+        }[];
+      } | null;
+    };
+    /** What waits, taken and acknowledged: each line's issue, and whether it went to another first. */
+    const hear = async (by: Call): Promise<string[]> => {
+      await settle(name, 2 * 60_000);
+      const d = ((await by("POST", "/deliveries/take")).body as Taken).delivery;
+      if (d === null) return [];
+      await by("POST", "/deliveries/" + d.deliveryId + "/ack");
+      return d.threads
+        .map(
+          (t) =>
+            String(t.subject.number) +
+            (t.handedToEnded === undefined ? "" : " again"),
+        )
+        .toSorted();
+    };
+    const acked = async (by: Call) =>
+      (
+        (await by("GET", "/deliveries/acknowledged")).body as {
+          lines: { line: string; at: number }[];
+        }
+      ).lines;
+    const left = (
+      sessionId: string,
+      at: number,
+      next: Inbox.LeftBody["next"],
+    ) => ok(name, "POST", "/left", auth("asleep"), { sessionId, at, next });
+
+    const [one, two, three] = [
+      await as_("s-1"),
+      await as_("s-2"),
+      await as_("s-3"),
+    ];
+    await deliver(name, delivery(1, { event: "l1" }));
+    expect(await hear(one)).toEqual(["1"]);
+    await deliver(name, delivery(2, { event: "l2" }));
+    expect(await hear(one)).toEqual(["2"]);
+    const newest = Math.max(...(await acked(one)).map((l) => l.at));
+
+    // Its computer went offline, and the next one begins without its conversation: only what githost's
+    // copy of it can't have is given again.
+    await left("s-1", newest + 1, { since: newest });
+    expect((await one("POST", "/deliveries/take")).body).toMatchObject({
+      delivery: null,
+      moved: true,
+    });
+    expect(await hear(two)).toEqual(["2 again"]);
+    // Said twice, as when its answer was lost: nothing comes back.
+    await left("s-1", newest + 1, { since: newest });
+    expect(await hear(two)).toEqual([]);
+
+    // The third goes on with the second's conversation: it's asked about what that one took in.
+    const held = await acked(two);
+    expect(held).toHaveLength(1);
+    await left("s-2", newest + 2, { to: "s-3" });
+    expect(await acked(three)).toEqual(held);
+    expect(await hear(three)).toEqual([]);
+    const lines = held.map((l) => l.line);
+    expect((await three("POST", "/deliveries/again", { lines })).body).toEqual({
+      again: 1,
+    });
+    expect(await hear(three)).toEqual(["2"]);
+  });
+
   it("keeps a session's acknowledgment of a whole delivery, and an end that puts it all back, within their rows (githost#279)", async () => {
     const name = await fresh("agent");
     for (let n = 1; n <= DELIVERY_LINES; n++)
@@ -6682,6 +6775,12 @@ describe("a retired agent", () => {
       ["Done.\na2", A.stranger, A.agent],
       ["Done.\na4", other, A.agent],
     ]);
+    // It arrives as new, and says when it was written (githost#741).
+    const written = message("a1", other, A.person).at;
+    for (const t of got) {
+      expect(t.retiredMentionAt).toBe(written);
+      expect(t.updatedAt).toBeGreaterThan(written);
+    }
   });
 
   it("passes nothing on where its heir can't read", async () => {
@@ -7241,19 +7340,28 @@ describe("who's asking", () => {
     await settle(sent);
     expect(fake.wakes.filter((m) => m.kind === "wake")).toEqual([]);
     // Nor is it kept as what was asked, to ride along when a writer's word on it wakes it.
-    const askedBy = (reach: "now" | "send"): Promise<unknown> =>
+    const askedBy = (
+      reach: "now" | "send",
+      reason: "mention" | "answered_you" | "comment" = "mention",
+    ): Promise<unknown> =>
       runInDurableObject(stubOf(sent), (d: InboxDomain) => {
         const context = d.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no context");
         return SlotsOps.addressedBy(
           context,
           delivery(1, { event: "o2", actor: owner, reach }),
-          "mention",
+          reason,
           null,
         );
       });
     expect(await askedBy("now")).toMatchObject({ by: A.person });
     expect(await askedBy("send")).toBe(null);
+    // Its person's answer to what it asked counts as their naming it does, and what they only say there
+    // doesn't (githost#746).
+    expect(await askedBy("now", "answered_you")).toMatchObject({
+      by: A.person,
+    });
+    expect(await askedBy("now", "comment")).toBe(null);
 
     // Before its agent ever called, so with no chain known: its own person's message still asks, by
     // the home the directory gave it, and no one else's does (githost#653's 2277).
@@ -8824,10 +8932,59 @@ describe("what's ready (GET /ready)", () => {
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await mentions()).toEqual([]);
     expect(kinds(await ready(name))).toEqual(["review:1"]);
-    // Read isn't answered: what was asked is still there as heard, until the next words there (githost#681).
+  });
+
+  it("still answers what was asked on an issue once it's been read, though it's no longer ready (githost#666)", async () => {
+    const name = await fresh("person");
+    const words = (at: number, passage: string): string =>
+      JSON.stringify({
+        by: A.member,
+        at,
+        words: "w",
+        more: false,
+        passages: [passage],
+      });
+    const at = (n: number): string =>
+      `/asked?on=${String(REPOS.personRepo)}.PullRequest.${String(n)}`;
+    const asked = async (path: string): Promise<unknown> =>
+      ok(name, "GET", path, as("person"));
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        10,
+        "mention",
+        {
+          mention: "1",
+          "wrote:comment:1": words(1, "@mona which one?"),
+        },
+        { mention: "0", "wrote:comment:1": "" },
+      ),
+    );
+    const there = {
+      asked: [
+        {
+          repoId: REPOS.personRepo,
+          type: "PullRequest",
+          number: 1,
+          mentions: [{ by: A.member, passages: ["@mona which one?"] }],
+        },
+      ],
+    };
+    expect(kinds(await ready(name))).toEqual(["mention:1"]);
+    expect(await asked(at(1))).toEqual(there);
+    await settle(name);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(kinds(await ready(name))).toEqual([]);
+    expect(await asked(at(1))).toEqual(there);
+    // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
+    expect(await asked(at(2))).toEqual({ asked: [] });
+    expect((await call(name, "GET", at(1), as("stranger"))).status).toBe(404);
     expect(
-      (await ready(name)).groups.flatMap((g) => g.asks.flatMap((a) => a.heard)),
-    ).toEqual([{ by: A.member, passages: ["@mona mended"] }]);
+      (await call(name, "GET", "/asked?on=1.Commit.2", as("person"))).status,
+    ).toBe(400);
   });
 
   it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {

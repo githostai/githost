@@ -275,6 +275,8 @@ interface Delivery {
   readonly actor: ActorRef | null;
   /** Meant for this retired agent, and delivered to its nearest active ancestor. */
   readonly retiredMentionId: number | null;
+  /** When it was written, where that agent hadn't heard it as it was retired; absent: just now. */
+  readonly retiredMentionAt?: number | undefined;
   readonly watch: WatchMatch | null;
   readonly state: SlotState | null;
   /** The actor's own change: a look at the subject, never a notification. */
@@ -361,6 +363,8 @@ interface Thread {
   /** The actor's role on the repository at that turn; null with no repository, or none there. */
   readonly role: Role | null;
   readonly retiredMentionId: number | null;
+  /** When it was written, where that agent hadn't heard it as it was retired; absent: just now. */
+  readonly retiredMentionAt?: number | undefined;
   readonly watch: WatchMatch | null;
   /** How its unread change asked to be heard: `now` if any part did, `send` if every part did. */
   readonly reach: "now" | "send" | null;
@@ -520,6 +524,17 @@ interface AsleepBody {
   readonly again?: true | undefined;
   /** The session ended: nothing it says from now on takes or acknowledges a message here (githost#279). */
   readonly ended?: true | undefined;
+}
+
+/** `POST /left` (auth): another session went on from this one at `at` (githost#742). */
+interface LeftBody {
+  readonly sessionId: string;
+  readonly at: number;
+  /**
+   * `since`: the other one knows nothing of what this one acknowledged from then on, so it's given again.
+   * `to`: the other one has this one's conversation, and answers for its acknowledgments.
+   */
+  readonly next: { readonly since: number } | { readonly to: string };
 }
 
 /** `POST /waits` (auth): why a message to the agent would wait now, as of `at` (githost#200). */
@@ -849,6 +864,8 @@ interface ForwardedMessage {
   readonly meantFor: number;
   /** Its id, when it was already delivered to `meantFor`: heard once, however often it's sent. */
   readonly id: string | null;
+  /** When it was written, when it's passed on later than that. */
+  readonly written?: number | undefined;
 }
 
 /** `POST /answered`: this Inbox's owner wrote to `from`, an agent that answers to them, at `at`. */
@@ -912,12 +929,6 @@ interface ReadyAsk {
    * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
    */
   readonly mentions: readonly ReadyMention[];
-  /**
-   * What was written there that @mentions someone and the owner has read, newest first, as `mentions`. Kept
-   * in the row until its next delivery, so a page can still say what was asked of the owner after they've
-   * read it and before they've answered (githost#681).
-   */
-  readonly heard: readonly ReadyMention[];
 }
 
 interface ReadyMention {
@@ -944,7 +955,30 @@ interface ReadyAnswer {
   readonly more: boolean;
 }
 
+/** An issue or pull request someone asked the owner on, as `GET /asked` takes it. */
+interface AskedOn {
+  readonly repoId: number;
+  readonly type: "Issue" | "PullRequest";
+  readonly number: number;
+}
+
+/** What was written on one of them that @mentions someone, newest first, whether or not the owner has read it. */
+interface AskedThere extends AskedOn {
+  readonly mentions: readonly ReadyMention[];
+}
+
+/** `GET /asked`: those of the asked that hold any such words. */
+interface AskedAnswer {
+  readonly asked: readonly AskedThere[];
+}
+
+/** The most `GET /asked` takes. */
+const MAX_ASKED = 50;
+
 export type {
+  AskedOn,
+  AskedThere,
+  AskedAnswer,
   AskKind,
   ReadyAsk,
   ReadyMention,
@@ -1011,6 +1045,7 @@ export type {
   AgainAnswer,
   TakeAnswer,
   AsleepBody,
+  LeftBody,
   WaitsBody,
   WatchCopy,
   WatchOnceCopy,
@@ -1029,6 +1064,7 @@ export type {
   WakeMessage,
 };
 export {
+  MAX_ASKED,
   ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,
   isAskKind,

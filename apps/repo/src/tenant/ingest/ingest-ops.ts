@@ -8,6 +8,7 @@
 // throws denies its agent (fails closed) or, where it can't, stalls the stream as before (AUTHORITY).
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
+import { WIKI_PAGE_TEXT } from "@githost/directory/wiki-pages";
 import { causeOfWire } from "@githost/lib/causes";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Audit from "@githost/lib/audit";
@@ -19,6 +20,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as FactsOps from "../facts/facts-ops.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
+import * as OrgHooksActor from "../org-hooks/org-hooks-actor.ts";
 import * as MadeOps from "../reach/made-ops.ts";
 import { beforeOf, grantOf, stopOf } from "../reach/reach-grant.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
@@ -364,6 +366,11 @@ const MAX_MODELS = 64;
 function isModelOrNull(v: unknown): v is string | null {
   return v === null || (isStr(v) && v !== "" && v.length <= MAX_MODEL);
 }
+
+/** GitHub's events one of a repository's is at most (webhooks-events.ts: 3 today). */
+const MAX_TOLD = 8;
+const isTold = (v: unknown): v is Ingest.RepoHooksEvent["events"][number] =>
+  isObject(v) && isStr(v.event) && (v.action === null || isStr(v.action));
 
 /** One event, or null when it isn't one this version knows how to apply. */
 function parseEvent(v: unknown): StreamEvent | null {
@@ -768,6 +775,20 @@ function parseEvent(v: unknown): StreamEvent | null {
       return isInt(v.repoId)
         ? { ...base, type: v.type, repoId: v.repoId }
         : null;
+    case "repo/hooks":
+      return isInt(v.repoId) &&
+        isInt(v.eventSeq) &&
+        Array.isArray(v.events) &&
+        v.events.length <= MAX_TOLD &&
+        v.events.every(isTold)
+        ? {
+            ...base,
+            type: v.type,
+            repoId: v.repoId,
+            eventSeq: v.eventSeq,
+            events: v.events,
+          }
+        : null;
     case "feed/event": {
       const subject = parseSubject(v.subject);
       return isInt(v.repoId) &&
@@ -863,7 +884,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             repoId: v.repoId,
             path: v.path,
             title: v.title,
-            text: v.text.slice(0, SEARCH_TEXT),
+            text: v.text.slice(0, WIKI_PAGE_TEXT),
             updatedAt: v.updatedAt,
             updatedBy: v.updatedBy,
           }
@@ -969,6 +990,7 @@ function applyEvent(
     case "repo/deleted":
     case "repo/removed":
     case "repo/tags-replaced":
+    case "repo/hooks":
     case "feed/event":
     case "feed/reworded":
     case "review/people":
@@ -1328,6 +1350,9 @@ function applyEvent(
       // The feed's head doesn't move, so a page read before this mustn't answer for one after it.
       TenantSql.bumpEpoch(sql);
       return true;
+    case "repo/hooks":
+      OrgHooksActor.told(context, e);
+      return true;
     case "feed/event": {
       const seq = FeedSql.insertEvent(sql, e);
       const { ref } = e.payload;
@@ -1502,6 +1527,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<
   "repo/tags-replaced",
   "repo/deleted",
   "repo/removed",
+  "repo/hooks",
   "feed/event",
   "feed/reworded",
   "review/upsert",

@@ -42,6 +42,7 @@ import * as RateLimitOps from "../ratelimit/ratelimit-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StopOps from "../stop/stop-ops.ts";
+import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Codespace from "../codespace/codespace.ts";
 import * as Credential from "./credential.ts";
@@ -553,7 +554,7 @@ async function verifyCodespaceToken(
     found === undefined ||
     found.expiresAt <= params.now ||
     found.codespace.on === null ||
-    found.codespace.accessEndedAt !== null
+    Codespace.shutBy(found.codespace) !== undefined
   )
     throw badCredentials();
   const { expiresAt, codespace } = found;
@@ -2344,6 +2345,8 @@ function revokeToken(
   tokenId: string,
   now: number,
   actor: Audit.Actor,
+  /** What it follows from, when nobody pressed for it; the audit log says it. */
+  from?: Audit.From,
 ): boolean {
   const ref = { accountId: context.entity.accountId, tokenId };
   const token = CredentialSql.select(context.sql, ref);
@@ -2353,10 +2356,16 @@ function revokeToken(
     !Credential.isLive(token, now)
   )
     throw noSuchToken();
-  // One act: the token, and the first page of what came from it: tokens, and connected apps.
+  // One act: the token, the codespaces that it and all that came from it made, and the first page of what came from
+  // it: tokens, and connected apps.
   const act = crypto.randomUUID();
-  const made = AuditActs.act(context, { actor, now, act }, () => {
+  const made = AuditActs.act(context, { actor, now, act, from }, () => {
     CredentialSql.revoke(context.sql, ref, now);
+    CodespaceActOps.lock(
+      context,
+      CredentialSql.selectBelow(context.sql, ref.accountId, tokenId, now),
+      now,
+    );
     return revokeMadeWithPage(context, tokenId, now, now);
   });
   endWithTokens(context, [tokenId, ...made.tokens], now);
@@ -2872,7 +2881,7 @@ export type {
 };
 /**
  * End every credential of a person, the account staying live: personal tokens revoked, web
- * sessions deleted, the apps they connected cut off. How many tokens and sessions ended. They sign
+ * sessions deleted, the apps they connected cut off, the codespaces their tokens made locked. How many tokens and sessions ended. They sign
  * in again through their identity; a seal already minted lasts its minute.
  */
 function endCredentials(
@@ -2888,6 +2897,7 @@ function endCredentials(
     );
     ConnectorSql.revokeAll(context.sql, now);
     TokenRunnersOps.queueRunnersEnd(context, null, now);
+    CodespaceActOps.lock(context, ended, now);
     return ended.length;
   });
 }
@@ -2963,7 +2973,7 @@ function standsByHash(
       !retired &&
       codespace.expiresAt > now &&
       codespace.codespace.on !== null &&
-      codespace.codespace.accessEndedAt === null
+      Codespace.shutBy(codespace.codespace) === undefined
     );
   return (
     !retired &&

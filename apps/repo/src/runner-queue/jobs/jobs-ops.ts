@@ -523,6 +523,9 @@ function releaseHeld(context: Ctx.Context, now: number): number {
         });
       again++;
     }
+  // One its person held as they stopped it was the container's until now: its agent is told it waits.
+  if (JobsSql.selectHeldStarts(context.sql).length > 0)
+    HeldOps.queueSweep(context);
   return again;
 }
 
@@ -798,7 +801,9 @@ function finish(
         }),
       );
       if (result.ok) SessionsSql.removeFolder(sql, j.agentLogin);
-      ForgetActor.queueForget(context, result.ok, now);
+      // The container was the agent's alone, and goes with it. A codespace is its person's.
+      if (context.entity.kind === "container")
+        ForgetActor.queueForget(context, result.ok, now);
       break;
   }
   JobsSql.pruneDone(sql, j.seq);

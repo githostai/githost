@@ -409,6 +409,18 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     ).toMatchObject({ status: 403, body });
   });
 
+  it("starts none that's locked since its token was revoked, and says where it's started", async () => {
+    const w = world(true, { done: false, why: "locked" });
+    const refused = await call(
+      w,
+      "POST",
+      "/api/v3/user/codespaces/" + NAME + "/start",
+      { auth: "Bearer " + w.accounts.admin.token },
+    );
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toContain("/codespaces/" + NAME);
+  });
+
   it("answers 404 for one that isn't the caller's, and 422 for deleting an agent's machine", async () => {
     const w = world(true, { done: false, why: "not-found" });
     const auth = "Bearer " + w.accounts.admin.token;

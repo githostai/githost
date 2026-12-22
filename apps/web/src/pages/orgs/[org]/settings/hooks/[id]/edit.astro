@@ -1,0 +1,22 @@
+---
+// Changing one of an organization's webhooks (githost#604), as a repository's (HookNew): an owner in person.
+import HookNew from "../../../../../../components/hooks/HookNew.astro";
+import HooksFrame from "../../../../../../components/hooks/HooksFrame.astro";
+import { readOrg } from "../../../../../../lib/account/orgs";
+import { hookOne, orgHooks } from "../../../../../../lib/repo/webhooks";
+import { hookFormPost } from "../../../../../../lib/repo/webhooks-post";
+import { deliveryParam } from "../../../../../../lib/repo/webhooks-words";
+
+const { services } = Astro.locals;
+const o = await readOrg(services, Astro.params.org!);
+if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
+const of = orgHooks(services, o);
+const webhookId = deliveryParam(Astro.params.id ?? null);
+const hook = webhookId === undefined ? undefined : await hookOne(of, webhookId);
+if (hook === undefined) return Astro.redirect(`${of.list}?did=gone`, 303);
+const form = await hookFormPost(Astro, of, hook);
+if (form instanceof Response) return form;
+---
+<HooksFrame title="Change webhook" org={{ login: o.login, name: o.name }}>
+  <HookNew of={of} hook={hook} {...form} />
+</HooksFrame>
