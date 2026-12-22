@@ -11,6 +11,8 @@
 # The certificate goes on the end of the system's list, which those variables name, and the program starts.
 # update-ca-certificates, which makes the list again and the folder of links some programs look in, takes a second
 # or more on a small machine, so it runs behind the start. It puts its list in place whole, ours in it.
+# It clears the folder's links before it makes them again, so for the first seconds a program that reads the folder and
+# not the list may trust nothing.
 ca=/etc/cloudflare/certs/cloudflare-containers-ca.crt
 list=/etc/ssl/certs/ca-certificates.crt
 if [ "${GITHOST_INTERCEPT:-}" = 1 ]; then
