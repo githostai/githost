@@ -5435,6 +5435,20 @@ void describe("server rendering", () => {
     const cookie = `githost_session=${SESSION}`;
     const page = await (await fetch(files, { headers: { cookie } })).text();
     assert.match(page, /name="action" value="apply"/);
+    // One that went in says as which commit, in place of a button.
+    const went = await (
+      await fetch(`${base}/acceptance/atlas/pull/77/files`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(
+      went,
+      /Applied as <a [^>]*href="\/acceptance\/atlas\/commit\/(?:6b){20}\?pull=77"/,
+    );
+    assert.doesNotMatch(
+      went,
+      /name="action" value="apply"|can(?:&#39;|')t be applied/,
+    );
     const applied = await fetch(files, {
       method: "POST",
       body: new URLSearchParams({ action: "apply", comment: "71" }),
