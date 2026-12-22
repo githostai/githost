@@ -233,6 +233,10 @@ Google, and claims the administrator, `operator`. Anyone with the provider's pas
 trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. [Remove it](#removing-an-instance) when
 you're done, which takes the sign-in provider too, then delete the folder.
 
+To see an instance as people far from it do, give a new trial `--directory-in` with one of D1's location hints (`wnam`, `enam`,
+`weur`, `eeur`, `apac` or `oc`). Its directory's primary goes there, so a reader here is answered by
+[a read replica](#read-replicas).
+
 To rehearse [giving an instance another's address](#giving-an-instance-another-ones-address), put up two trials and let the
 second one's sign-in work at the first one's address too: `--also-at <the first one's host>`. `--saved-keys-from <folder>`
 passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address)).
