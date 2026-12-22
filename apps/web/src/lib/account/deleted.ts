@@ -78,7 +78,8 @@ export interface Going {
 
 /**
  * The private forks that go for good with the deleted repository `repoId`, for the question before it. Null
- * where the Repo object won't say, as when it's gone already: the delete itself answers that.
+ * where there's no such repository, as when it's gone already: the delete itself answers that. Any other
+ * refusal is thrown, since a question that left the forks out would read as if none went.
  */
 export async function goingWith(
   s: Services,
@@ -105,7 +106,7 @@ export async function goingWith(
       }),
     };
   } catch (error) {
-    if (error instanceof HttpError && error.status < 500) return null;
+    if (error instanceof HttpError && error.status === 404) return null;
     throw error;
   }
 }

@@ -13,10 +13,13 @@
 // 3. On a copy, a deploy stopped partway: every Worker up to auth is this checkout's, and auth and those
 //    after it still the older version's, as they are for about a minute. It answers the same and takes new
 //    work, which is there once every Worker is this one's.
-// 4. This checkout is served on the same folder, at the same address, and the same reader reads
+// 4. On a copy each, a deploy's first minutes: every Worker is this checkout's, and some of the object classes are
+//    still the older version's, six mixes that between them have each class older while each other one is newer
+//    (mixes.ts). Each answers the same and takes new work, which is there once every object is this one's.
+// 5. This checkout is served on the same folder, at the same address, and the same reader reads
 //    everything again: each thing the older version answered is answered the same, and this one may add to it.
-// 5. The instance goes on being used, since some faults show only on the next write (carry-on.ts).
-// 6. Every object used since the upgrade, and each D1 database, has the tables and columns of a new
+// 6. The instance goes on being used, since some faults show only on the next write (carry-on.ts).
+// 7. Every object used since the upgrade, and each D1 database, has the tables and columns of a new
 //    instance's (objects.ts), at least one of each kind, and no store failed on its SQL.
 //
 // The seed is made up, so this shows nothing about data it doesn't make, or an instance's real size.
@@ -49,6 +52,7 @@ import type * as Join from "../runner/join.ts";
 import { carryOn } from "./carry-on.ts";
 import { seedImages } from "./images.ts";
 import { differing, shapes } from "./objects.ts";
+import { mixed, mixes, sharedClasses } from "./mixes.ts";
 import { makeProject, projectFacts } from "./project.ts";
 import { seed as seedNew } from "./seed.ts";
 import { joinComputer } from "../runner/join.ts";
@@ -105,6 +109,8 @@ const SAME = [
 const failures: string[] = [];
 /** How many differences one check names. */
 const SHOWN = 300;
+/** How many kinds of error a serve's log is quoted for. */
+const ERRORS_SHOWN = 12;
 function check(what: string, diffs: readonly string[]): void {
   if (diffs.length > 0) {
     failures.push(
@@ -202,6 +208,27 @@ function withNewKeys(file: string): void {
     }),
     { mode: 0o600 },
   );
+}
+
+/**
+ * The different errors a serve's requests ended in, a few of them: times, ids and counts aside, many lines say one
+ * thing. Not a request's own line, nor what a serve says as it starts, before its engine is up.
+ */
+function errorsIn(label: string): string[] {
+  const file = join(work, `serve-${label}.log`);
+  if (!existsSync(file)) return ["(no log)"];
+  const seen = new Map<string, string>();
+  for (const line of readFileSync(file, "utf8").split("\n"))
+    if (
+      /error|exception/i.test(line) &&
+      !/^\{"front"|Network connection lost|^(?:packs|search): /.test(line)
+    ) {
+      const kind = line.replace(/\d+|[0-9a-f]{16,}/g, "#").slice(0, 200);
+      if (!seen.has(kind)) seen.set(kind, line.slice(0, 600));
+    }
+  return seen.size === 0
+    ? ["(no error)"]
+    : [...seen.values()].slice(0, ERRORS_SHOWN);
 }
 
 const here = instances({ work, root, log, acceptance: TOKEN });
@@ -305,46 +332,78 @@ async function main(): Promise<void> {
   const wasShaped = shapes(state);
   log(`seeded, read and stopped after ${since(t0)}`);
 
-  // Partway through a deploy, on a copy: what's written then is still there once every Worker is this one's.
-  const copy = join(work, "state-partway");
-  cpSync(state, copy, { recursive: true });
-  const mid = await servedFrom(partway(older, newer), () =>
-    here.serve(copy, "partway", { again: before }),
-  );
-  let wasMid: unknown;
-  try {
-    check(
-      "partway through a deploy, with auth still the older one, it answers the same",
-      compare(was, await read("snap-partway"), SAME),
-    );
-    check(
-      "and takes new work",
-      await carryOn({
-        base: mid.base,
-        manifest,
-        work: join(work, "on-partway"),
-      }),
-    );
-    wasMid = await read("snap-partway-on");
-  } catch (e) {
-    check("partway through a deploy", [`stopped: ${told(e)}`]);
-  } finally {
-    await mid.stop();
-  }
-  if (wasMid !== undefined) {
-    const whole = await servedFrom(newer, () =>
-      here.serve(copy, "partway-whole", { again: before }),
-    );
-    try {
-      check(
-        "what was written partway reads the same once the deploy is whole",
-        compare(wasMid, await read("snap-partway-whole"), SAME),
+  /**
+   * Part of a deploy, on a copy of the state: `build` answers what the older version did and takes new work, and
+   * what was written then reads the same once every Worker and object is this checkout's.
+   */
+  const seeded = join(work, "state-seeded");
+  cpSync(state, seeded, { recursive: true });
+  const during = async (
+    label: string,
+    when: string,
+    build: string,
+  ): Promise<void> => {
+    const copy = join(work, `state-${label}`);
+    cpSync(seeded, copy, { recursive: true });
+    const failed = failures.length;
+    /** One part of it, which stops there when it can't go on, so the next is still tried. */
+    const part = async (
+      what: string,
+      does: () => Promise<readonly string[]>,
+    ): Promise<void> => {
+      let found: readonly string[];
+      try {
+        found = await does();
+      } catch (e) {
+        found = told(e).split("\n");
+      }
+      check(`${when}, ${what}`, found);
+    };
+    let written: unknown;
+    await part("it's served, and stops", async () => {
+      const mid = await servedFrom(build, () =>
+        here.serve(copy, label, { again: before }),
       );
-    } finally {
-      await whole.stop();
-    }
-  }
-
+      try {
+        await part("it answers the same", async () =>
+          compare(was, await read(`snap-${label}`), SAME),
+        );
+        await part("it takes new work", () =>
+          carryOn({
+            base: mid.base,
+            manifest,
+            work: join(work, `on-${label}`),
+          }),
+        );
+        written = await read(`snap-${label}-on`);
+      } finally {
+        await mid.stop();
+      }
+      const whole = await servedFrom(newer, () =>
+        here.serve(copy, `${label}-whole`, { again: before }),
+      );
+      try {
+        await part(
+          "what was written reads the same once the deploy is whole",
+          async () => compare(written, await read(`snap-${label}-whole`), SAME),
+        );
+      } finally {
+        await whole.stop();
+      }
+      return [];
+    });
+    served.push(label, `${label}-whole`);
+    if (failures.length > failed)
+      failures.push(
+        `what its Workers logged:\n  ${errorsIn(label).join("\n  ")}`,
+      );
+  };
+  const served = ["to"];
+  await during(
+    "partway",
+    "partway through a deploy, with auth still the older one",
+    partway(older, newer),
+  );
   const after = await servedFrom(newer, () =>
     here.serve(state, "to", { again: before }),
   );
@@ -372,19 +431,6 @@ async function main(): Promise<void> {
     ]);
   } finally {
     await after.stop();
-    check(
-      "no store failed on its SQL",
-      ["partway", "partway-whole", "to"]
-        .map((label) => join(work, `serve-${label}.log`))
-        .filter((file) => existsSync(file))
-        .flatMap((file) => readFileSync(file, "utf8").split("\n"))
-        .filter((l) =>
-          /SQLITE_|no such (?:table|column)|MigrationNameError|migrations: /.test(
-            l,
-          ),
-        )
-        .map((l) => l.slice(0, 400)),
-    );
   }
   // A new instance of this version, holding the same things: what an upgraded object should have become.
   const fresh = join(work, "state-fresh");
@@ -426,6 +472,33 @@ async function main(): Promise<void> {
   check(
     "each upgraded object and database has the tables and columns of a new one",
     [...(compared.size === 0 ? ["no object was compared"] : []), ...problems],
+  );
+  // Last: what the older version left goes stale as they run, such as a computer nothing has been heard from.
+  for (const [n, old] of mixes(
+    sharedClasses(older, newer, WORKERS),
+  ).entries()) {
+    const label = `mix-${String(n + 1)}`;
+    const dir = join(work, `built-${label}`);
+    mixed({ older, newer, dir, old, workers: WORKERS });
+    await during(
+      label,
+      `in a deploy's first minutes, with older ${[...old].join(", ")}`,
+      dir,
+    );
+    rmSync(dir, { recursive: true });
+  }
+  check(
+    "no store failed on its SQL",
+    served
+      .map((label) => join(work, `serve-${label}.log`))
+      .filter((file) => existsSync(file))
+      .flatMap((file) => readFileSync(file, "utf8").split("\n"))
+      .filter((l) =>
+        /SQLITE_|no such (?:table|column)|MigrationNameError|migrations: /.test(
+          l,
+        ),
+      )
+      .map((l) => l.slice(0, 400)),
   );
   log(`done in ${since(t0)}`);
 }
