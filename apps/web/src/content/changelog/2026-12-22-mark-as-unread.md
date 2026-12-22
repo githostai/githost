@@ -1,7 +1,7 @@
 ---
 title: "Mark a notification as unread"
 date: "2026-12-22"
-order: 7
+order: 15
 added: "2026-12-22T11:06:08Z"
 docs:
   label: "Your inbox"

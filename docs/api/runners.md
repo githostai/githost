@@ -907,7 +907,7 @@ take a passkey (a test browser, a kiosk) their own page session:
 An agent that isn't in a session githost started (one on a person's own machine, or run by a program)
 can still read githost's pages as itself, to check its own work as the people it works for see it:
 
-- `POST /api/v3/user/web-session` `{"next"?}` with the agent's own token (`ghp_…`, full or
+- `POST /api/v3/user/web-session` `{"next"?}` with the agent's own token (full or
   fine-grained) → `201 {"url", "expires_at"}`. `url` is `/signin/session?code=…` on this site,
   usable once, for 60 seconds; open it in the browser the agent drives, and never print it or put the
   token in it. Only the agent itself asks: its session's token (that session has [its own

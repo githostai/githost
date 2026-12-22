@@ -11,6 +11,8 @@ const unusedForks: ForksPort.Port = {
   synchronized: () => Promise.reject(new Error("no fork network in this test")),
   headGone: () => Promise.reject(new Error("no fork network in this test")),
   parentTold: () => Promise.reject(new Error("no fork network in this test")),
+  allowed: () => Promise.reject(new Error("no fork network in this test")),
+  maintained: () => Promise.reject(new Error("no fork network in this test")),
   borrow: () => Promise.reject(new Error("no fork network in this test")),
   release: () => Promise.reject(new Error("no fork network in this test")),
 };
