@@ -3973,11 +3973,20 @@ export function deskPort(
   };
 }
 
-/** How usage is reported: githost's `report_usage`, over the session's own connection. */
+/**
+ * How usage is reported: githost's `report_usage`, over the session's own connection. `onEnded` hears
+ * when githost says the session reported for has ended.
+ */
 export const reporter =
-  ($: Host) =>
-  async (session: string, turns: Turn[]): Promise<Budget | null | undefined> =>
-    parseBudget(await callWithin($, ANSWER_MS, USAGE, { session, turns }));
+  ($: Host, onEnded?: () => void) =>
+  async (
+    session: string,
+    turns: Turn[],
+  ): Promise<Budget | null | undefined> => {
+    const answer = await callWithin($, ANSWER_MS, USAGE, { session, turns });
+    if (isObj(answer) && answer.ended === true) onEnded?.();
+    return parseBudget(answer);
+  };
 
 /** The log's line for turns dropped uncounted, as githost will never take them. */
 const droppedLine = (session: string, turns: readonly Turn[], why: string) =>
@@ -8089,7 +8098,7 @@ let typedAt: number | undefined;
  * holds it (githost#725), as a program's session, which nobody types in, would otherwise stay left for
  * good. Another window still heard, or a runner's session, keeps it left (#315), and it asks again at
  * the next turn's end: one call a turn, only here. Ended by somebody on githost, it stays left unless its
- * person has typed here since, which this says: the window hears of the end only as that turn ends
+ * person has typed here since, which this says: the window hears of the end only once that turn has begun
  * (githost#818). githost out of reach, a githost without the call, or
  * a stop: it stays left, quietly, and asks again.
  */
@@ -8376,8 +8385,23 @@ export function register(on: On): void {
         (await $.env.get("GITHOST_AGENT")) ?? "",
       );
       const who = (): string | undefined => shipping?.who ?? runnerWho;
+      // A turn's first report says the session was ended, long before that turn's end would
+      // (githost#818). Only this window's own run, at the generation it was sent at, and only while a turn
+      // runs: a window that's closing would begin its session again with its last report.
+      const report: Report = async (session, turns) => {
+        const live = c.live;
+        return await reporter($, () => {
+          if (
+            turning &&
+            session === ran &&
+            live !== undefined &&
+            c.live === live
+          )
+            c.leave();
+        })(session, turns);
+      };
       const p = new Purse(
-        settler($),
+        settler($, report),
         () => spentIn(ran, c),
         (text) => void submitOwn($, text).catch(() => undefined),
         () => Date.now(),
@@ -8669,6 +8693,7 @@ export function register(on: On): void {
     // Its run never became known: what it used is counted on the agent's live one (spentIn), or kept
     // for the next session to send, and not lost.
     ran ??= null;
+    turning = false;
     const clear = isObj(e) && e.reason === "clear";
     clearedAt = clear ? Date.now() : undefined;
     // Marked ended, so the next session here sends its last piece and closes it (catchUp). Only /clear

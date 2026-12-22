@@ -959,6 +959,7 @@ function accountAnswer(s: Sent): Answer {
           exhaustedAt: 5,
         },
         lowered: { by: 101, at: Date.UTC(2026, 11, 3) },
+        ended: true,
       } satisfies Session.UsageRecorded,
     };
   return { status: 404, body: { type: "not-found", message: "Not Found" } };
@@ -8203,6 +8204,7 @@ describe("report_usage", () => {
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
       exhausted: true,
       budget: { headroom_usd: 0, lowered_by: "mona" },
+      ended: true,
     });
     const bad = await callTool(w, w.accounts.agent.token, "report_usage", {
       session: "0123456789abcdef0123",

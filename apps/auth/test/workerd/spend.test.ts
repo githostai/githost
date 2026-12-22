@@ -914,7 +914,11 @@ describe("usage", () => {
           .toArray(),
       );
     await ended(6 * Ledger.DAY_MS);
-    expect((await report([turn("writer000001.1", 1, 1)])).status).toBe(200);
+    // Counted, and told that it has ended, so a window still at work in it learns so (githost#818).
+    expect(await report([turn("writer000001.1", 1, 1)])).toMatchObject({
+      status: 200,
+      body: { ended: true },
+    });
     await ended(8 * Ledger.DAY_MS);
     const late = await report([turn("writer000001.2", 1, 1)]);
     expect(late.status).toBe(410);
