@@ -221,6 +221,7 @@ void describe("the message", () => {
     message: undefined,
     reach: undefined,
     meantFor: undefined,
+    writtenAt: undefined,
     tier: "in_it",
     said: [],
     at: undefined,
@@ -434,6 +435,29 @@ void describe("the message", () => {
       "- Message from maya (your person), sent 6 hours ago (Dec 18, 1:14 AM PST):",
       "  > Hold the release.",
     ]);
+  });
+
+  void test("what a retired agent never heard says when it was written, not only when it was passed on", () => {
+    const now = Date.parse("2026-12-21T23:08:30Z");
+    const d = parseDelivery({
+      delivery: {
+        id: "m4",
+        lease_s: 120,
+        more: 0,
+        lines: [
+          {
+            ...said("maya", "user", "Tell me if a push fails."),
+            updated_at: "2026-12-21T23:08:00Z",
+            retired_mention: { login: "acme/wren", at: "2026-12-17T19:22:00Z" },
+          },
+        ],
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    assert.match(
+      renderLine(d.lines[0] ?? assert.fail(), now),
+      /now retired, so it comes to you\), sent 4 days ago \(Dec 17, .*\), passed on just now:/,
+    );
   });
 
   void test("what was meant for a retired agent says whose it was", () => {

@@ -393,6 +393,29 @@ describe("reading", () => {
     expect(await from()).toBe(Date.parse(old));
   });
 
+  it("keeps when its newest line was written, and never later than it came (githost#742)", async () => {
+    await world();
+    const last = () => inAgent((c) => TranscriptOps.lastSaidAt(c, "s1"));
+    expect(await last()).toBe(undefined);
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const line = (timestamp?: string) =>
+      JSON.stringify({
+        type: "user",
+        ...(timestamp === undefined ? {} : { timestamp }),
+      }) + "\n";
+    const newest = at(-60_000);
+    const first = line(at(-3_600_000)) + line(newest) + line();
+    await append(0, first);
+    expect(await last()).toBe(Date.parse(newest));
+    // A part with no time in it leaves it, and a clock that runs ahead counts as now.
+    await append(first.length, line());
+    expect(await last()).toBe(Date.parse(newest));
+    const before = Date.now();
+    await append(first.length + line().length, line(at(3_600_000)));
+    expect(await last()).toBeGreaterThanOrEqual(before);
+    expect(await last()).toBeLessThanOrEqual(Date.now());
+  });
+
   it("returns at most `limit` bytes, and never more than PAGE_BYTES, cut before a character", async () => {
     await world();
     // One part of 2 MiB: "é" is two bytes, so of two cuts a byte apart, one falls inside one.
@@ -1602,6 +1625,7 @@ describe("the tail on the transcript's row (#373)", () => {
             false,
             Date.now(),
             new TextEncoder().encode(LINE2),
+            undefined,
           ),
         );
       });
