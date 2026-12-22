@@ -13,6 +13,18 @@ import {
 } from "./live-page";
 import { localizeAll } from "./local-times";
 
+/** A button that reads the page again: an app on a phone's home screen has none of its own. */
+const reloads = (): HTMLButtonElement => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "btn btn-sm";
+  b.textContent = "Reload";
+  b.addEventListener("click", () => {
+    location.reload();
+  });
+  return b;
+};
+
 /** Keep `[data-live-page][data-live]` current, saying its `data-state` in `[data-live-say]` as it changes. */
 export function keepAsking(saying: (state: string) => string): void {
   const page = document.querySelector<HTMLElement>(
@@ -65,14 +77,24 @@ export function keepAsking(saying: (state: string) => string): void {
       });
       const was = state();
       const stood = standing(page);
-      const held = document.activeElement;
       const read = res.ok
         ? new DOMParser().parseFromString(await res.text(), "text/html")
         : null;
+      const held = document.activeElement;
       const gone = read === null ? undefined : movedOn(document, read);
       if (gone !== undefined) {
         sayNotLive(undefined);
         sayNotLive(gone.getAttribute("data-live-gone") ?? "", gone);
+        const again = reloads();
+        off?.append(again);
+        // What it says is past, and what it offers would be refused.
+        gone.setAttribute("data-live-past", "");
+        for (const b of gone.querySelectorAll<HTMLButtonElement>(
+          "button[type=submit]",
+        )) {
+          if (b === held) again.focus({ preventScroll: true });
+          b.disabled = true;
+        }
         page.removeAttribute("data-live");
         delete page.dataset["asking"];
         return;

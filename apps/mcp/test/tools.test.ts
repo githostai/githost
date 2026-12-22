@@ -487,6 +487,7 @@ const WHO: Account.WhoAmI = {
     runnerOwnerId: 101,
     harness: "claude-code",
     place: null,
+    retiredWork: null,
     state: "running",
     since: Date.UTC(2026, 11, 3),
     startedAt: Date.UTC(2026, 11, 3),
@@ -544,6 +545,7 @@ const SCOUT_SESSION: Session.View = {
   runnerOwnerId: 101,
   harness: "claude-code",
   place: null,
+  retiredWork: null,
   state: "running",
   since: Date.UTC(2026, 11, 3),
   startedAt: Date.UTC(2026, 11, 3),
@@ -1197,6 +1199,7 @@ function repoAnswer(s: Sent): Answer {
         canMerge: false,
         canAutoMerge: false,
         codeOwners: null,
+        doneWith: null,
         notCounted: [],
       } satisfies Merge.MergeBox,
     };

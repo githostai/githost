@@ -2427,7 +2427,7 @@ fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
     let note = |name: &str, since: i64| {
         std::fs::write(
             r.home.join(format!("sessions/s-{name}-1/cut-off.json")),
-            json!({ "since": since }).to_string(),
+            json!({ "since": since, "goal_unasked": name == "finn" }).to_string(),
         )
         .unwrap();
     };
@@ -2443,11 +2443,29 @@ fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
     assert_eq!(asleep("s-finn-1"), 0);
     note("finn", ms());
     note("ivy", ms());
-    fake.wait_call(60, |c| {
+    let (_, _, said) = fake.wait_call(60, |c| {
         c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
     });
-    assert!(!r.home.join("sessions/s-finn-1/cut-off.json").exists());
+    // Its last turn's goal was never asked about: githost hears so, and wakes it for its plugin to ask (#777).
+    assert_eq!(said["goal_unasked"], true, "{said}");
     assert_eq!(asleep("s-ivy-1"), 0);
+    // Woken for that, it's told nothing: its plugin says what's due.
+    let agent = json!({ "login": "finn", "name": "finn", "email": "9+x@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "again", "kind": "wake", "agent": agent, "session": "s-finn-1",
+        "cut": "githost couldn't be asked about its goal as its last turn ended" }),
+    );
+    assert_eq!(ack_of(&fake, "again", 60)["ok"], true);
+    let rows = roster_of(&r);
+    let finn = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["cwd"].to_string().contains("finn"));
+    assert!(
+        finn.is_some_and(|x| x["next"].is_null() || x["next"] == ""),
+        "{rows}"
+    );
 }
 
 /// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
@@ -2982,6 +3000,8 @@ fn nobody_signed_in_is_said_until_someone_signs_in() {
     fake.wait_call(30, |c| {
         c.1 == "/api/runner/report"
             && c.2["claude_signed_in"] == false
+            // Claude Code can be wrong about that, so it isn't said to stop anybody.
+            && c.2["cannot_start"].is_null()
             && c.2["conditions"].as_array().is_some_and(|a| {
                 a.iter().any(|w| {
                     w.as_str().is_some_and(|w| {
@@ -3022,6 +3042,7 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
             })
     };
     let said = fake.wait_call(30, untrusted).2;
+    assert_eq!(said["cannot_start"], "not-trusted", "{said}");
     let home = std::env::var("HOME").unwrap_or_default();
     if home.len() > 1 {
         assert!(
@@ -3037,7 +3058,7 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
         let reports = fake.calls("/api/runner/report");
         if reports[before..]
             .iter()
-            .any(|c| c.2["conditions"].is_array() && !untrusted(c))
+            .any(|c| c.2["conditions"].is_array() && !untrusted(c) && c.2["cannot_start"].is_null())
         {
             break;
         }
@@ -3829,6 +3850,157 @@ fn unpushed() -> serde_json::Value {
         "git": [["-C", "work", "add", "new.txt"], ["-C", "work", "commit", "-qm", "unpushed"]],
         "idleMs": 500
     })
+}
+
+/// Kim, asleep in Ada's codespace with uncommitted work in each of `clones`.
+fn kim_in_a_codespace(fake: &Fake, clones: &[&str]) -> (Contained, PathBuf) {
+    fake.agent("kim", "x");
+    let repos: Vec<_> = clones
+        .iter()
+        .map(|n| json!({ "url": fake.repo(n) }))
+        .collect();
+    {
+        let mut g = fake.state.0.lock().unwrap();
+        g.standing_by = Some(json!({ "on": true, "choice": 1 }));
+        g.codespace = Some(json!({
+            "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
+            "git": { "name": "Ada", "email": "1+ada@noreply.githost.test" }
+        }));
+    }
+    let c = Contained::start_as(fake, &home(), &[("GITHOST_MACHINE", "codespace")]);
+    let folder = c.folder("kim");
+    std::fs::create_dir_all(&folder).unwrap();
+    let write: serde_json::Map<String, serde_json::Value> = clones
+        .iter()
+        .map(|n| (format!("{n}/new.txt"), json!(format!("{n}\n"))))
+        .collect();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "waitFor": clones, "write": write, "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(
+        json!({ "id": "j1", "kind": "start", "agent": kim(), "session": "s-kim", "repos": repos }),
+    );
+    let a = ack_of(fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-kim/state" && c.2["state"] == "asleep"
+    });
+    (c, folder)
+}
+
+fn kim() -> serde_json::Value {
+    json!({ "login": "kim", "name": "kim", "email": "7+a@noreply.githost.test" })
+}
+
+/// Kim is retired, as job `id`, and what githostd answers.
+fn retire_kim(fake: &Fake, id: &str) -> serde_json::Value {
+    fake.push_job(
+        json!({ "id": id, "kind": "retire", "agent": kim(), "session": "s-kim", "by": "ada" }),
+    );
+    ack_of(fake, id, 60)
+}
+
+/// The branches an end left in `name`.
+fn ended_in(fake: &Fake, name: &str) -> String {
+    git(
+        &fake.bare(name),
+        &["for-each-ref", "--format=%(refname)", "refs/heads/ended"],
+    )
+}
+
+/// A retired agent's work in its person's codespace: one clone's push is refused, so its folder stays; asked again,
+/// that clone goes to the ref githost gives with what saves it, the other isn't pushed twice.
+#[test]
+fn a_retired_agents_work_left_in_a_codespace_is_saved_when_asked_again() {
+    let fake = Fake::start();
+    let (_c, folder) = kim_in_a_codespace(&fake, &["work", "other"]);
+    fake.refuse_pushes("other");
+    let first = retire_kim(&fake, "j2");
+    assert_eq!(
+        (&first["ok"], &first["work"]),
+        (&json!(false), &json!("later")),
+        "{first}"
+    );
+    assert!(folder.join("other/new.txt").exists(), "{first}");
+    let work = ended_in(&fake, "work");
+    assert_eq!(work.lines().count(), 1, "{work}");
+    assert_eq!(ended_in(&fake, "other"), "");
+
+    let to = "refs/heads/ended/kim/20270101T000000Z";
+    {
+        let mut g = fake.state.0.lock().unwrap();
+        g.too_large.clear();
+        g.saves_to = Some(to.into());
+    }
+    let again = retire_kim(&fake, "j3");
+    assert_eq!(
+        (&again["ok"], &again["work"]),
+        (&json!(true), &json!("saved")),
+        "{again}"
+    );
+    assert_eq!(ended_in(&fake, "other").trim(), to, "{again}");
+    assert_eq!(
+        git(&fake.bare("other"), &["show", &format!("{to}:new.txt")]),
+        "other"
+    );
+    assert_eq!(
+        ended_in(&fake, "work"),
+        work,
+        "saved already, and not pushed again"
+    );
+    let kept = again["kept"].as_array().unwrap();
+    assert_eq!(kept.len(), 2, "{again}");
+    assert!(kept.iter().all(|k| k["result"] == "kept"), "{again}");
+    // In its person's codespace, the folder is theirs to delete (githost#778).
+    assert!(folder.exists(), "{again}");
+}
+
+/// What asking again says of a clone it can't save: one that can't be read is tried again, and one of another host,
+/// with work in it, never can be. A folder that isn't there is said not to be.
+#[test]
+fn a_retired_agents_clone_that_cant_be_saved_is_said_to_wait_or_to_stay() {
+    let fake = Fake::start();
+    let (_c, folder) = kim_in_a_codespace(&fake, &["work", "other"]);
+    let config = folder.join("other/.git/config");
+    let good = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, "[core\n").unwrap();
+    let first = retire_kim(&fake, "j2");
+    assert_eq!(first["work"], "later", "{first}");
+    let again = retire_kim(&fake, "j3");
+    assert_eq!(
+        (&again["ok"], &again["work"]),
+        (&json!(false), &json!("later")),
+        "{again}"
+    );
+
+    let url = good
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("url = "))
+        .unwrap();
+    std::fs::write(
+        &config,
+        good.replace(url, "https://elsewhere.example/other.git"),
+    )
+    .unwrap();
+    let left = retire_kim(&fake, "j4");
+    assert_eq!(
+        (&left["ok"], &left["work"]),
+        (&json!(false), &json!("left")),
+        "{left}"
+    );
+    assert!(folder.join("other/new.txt").exists());
+
+    fake.push_job(json!({
+        "id": "j5", "kind": "retire", "agent": { "login": "lee", "name": "lee" }, "session": "s-lee", "by": "ada"
+    }));
+    let none = ack_of(&fake, "j5", 60);
+    assert_eq!(
+        (&none["ok"], &none["work"]),
+        (&json!(true), &json!("none")),
+        "{none}"
+    );
 }
 
 /// The clone `work` of `login` half way back: its folder beside is there, and its packs are held.

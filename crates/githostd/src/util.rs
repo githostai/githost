@@ -191,7 +191,7 @@ pub fn record(home: &Path, v: serde_json::Value) {
         let _ = writeln!(f, "{v}");
     }
     if ECHO.load(std::sync::atomic::Ordering::Relaxed) {
-        eprintln!("githost-runner: {}", echo(&v));
+        crate::warn!("githost-runner: {}", echo(&v));
     }
 }
 
