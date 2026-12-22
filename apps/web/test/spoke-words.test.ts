@@ -346,12 +346,12 @@ void test("needsYou: what a person has something to do about, and never a stop s
       asleep: true,
     },
   });
-  assert.equal(needsYou(a, 7), false);
-  assert.equal(needsYou(fault(null), 7), true);
+  assert.equal(needsYou(a, 7, "mara"), false);
+  assert.equal(needsYou(fault(null), 7, "mara"), true);
   // githost starts it again by itself.
-  assert.equal(needsYou(fault(9), 7), false);
+  assert.equal(needsYou(fault(9), 7, "mara"), false);
   assert.equal(
-    needsYou({ ...a, trouble: { kind: "unheard", since: 5 } }, 7),
+    needsYou({ ...a, trouble: { kind: "unheard", since: 5 } }, 7, "mara"),
     true,
   );
   assert.equal(
@@ -361,10 +361,14 @@ void test("needsYou: what a person has something to do about, and never a stop s
         trouble: { kind: "chosen", by: "ada", why: null, since: 5, top: null },
       },
       7,
+      "mara",
     ),
     false,
   );
-  assert.equal(needsYou({ ...a, trouble: { kind: "unavailable" } }, 7), false);
+  assert.equal(
+    needsYou({ ...a, trouble: { kind: "unavailable" } }, 7, "mara"),
+    false,
+  );
   // It waits for the viewer's answer, though this list doesn't read their messages; not for somebody else's.
   const asks: Spoke = {
     ...a,
@@ -378,9 +382,9 @@ void test("needsYou: what a person has something to do about, and never a stop s
     },
     withMe: null,
   };
-  assert.equal(needsYou(asks, 7), true);
-  assert.equal(needsYou(asks, 8), false);
-  assert.equal(needsYou({ ...fault(null), retired: true }, 7), false);
+  assert.equal(needsYou(asks, 7, "mara"), true);
+  assert.equal(needsYou(asks, 8, "ada"), false);
+  assert.equal(needsYou({ ...fault(null), retired: true }, 7, "mara"), false);
 });
 
 void test("heldAsk: a start held on the viewer's codespace or computer, in heldWords' heads (githost/program#474)", () => {
@@ -522,14 +526,42 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
       mayCall,
     },
   });
-  assert.equal(waitsOnYou(goal("says_done", true), 7), 9);
-  // Not theirs to answer, or not said done: it doesn't wait on them.
-  assert.equal(waitsOnYou(goal("says_done", false), 7), null);
-  assert.equal(waitsOnYou(goal("working", true), 7), null);
+  assert.equal(waitsOnYou(goal("says_done", true), 7, "mara"), 9);
+  // Set by an agent above it, it's that agent's to answer, though the viewer may (githost#157).
+  assert.equal(waitsOnYou(goal("says_done", true), 7, "ada"), null);
+  assert.equal(needsYou(goal("says_done", true), 7, "ada"), false);
+  // Unless it answers to the viewer directly, as when that agent is gone.
   assert.equal(
-    waitsOnYou({ ...goal("says_done", true), retired: true }, 7),
+    waitsOnYou({ ...goal("says_done", true), creator: "Ada" }, 7, "ada"),
+    9,
+  );
+  // Not theirs to answer, or not said done: it doesn't wait on them.
+  assert.equal(waitsOnYou(goal("says_done", false), 7, "mara"), null);
+  assert.equal(waitsOnYou(goal("working", true), 7, "mara"), null);
+  assert.equal(
+    waitsOnYou({ ...goal("says_done", true), retired: true }, 7, "mara"),
     null,
   );
+});
+
+void test("waitsOnYou: a start held on the organization's computer waits on whom the agent answers to (githost#157)", () => {
+  const held = (thing: string, creator: string): Spoke => ({
+    ...spoke(1, "harbor/maps", 1, "On it."),
+    creator,
+    asks: {
+      id: 40,
+      since: 6,
+      on: "computer",
+      repoId: null,
+      thing,
+      machine: { name: "laptop", displayName: "laptop" },
+    },
+  });
+  assert.equal(waitsOnYou(held("offline", "mara"), 7, "mara"), 6);
+  assert.equal(needsYou(held("offline", "mara"), 7, "mara"), true);
+  // It answers to an agent, whose to move it is; and one waiting for room needs nobody.
+  assert.equal(waitsOnYou(held("offline", "harbor/lead"), 7, "mara"), null);
+  assert.equal(waitsOnYou(held("full", "mara"), 7, "mara"), null);
 });
 
 void test("idleForYou: stopped with a goal the viewer set not done, for as long as nothing else says why (githost#834)", () => {
