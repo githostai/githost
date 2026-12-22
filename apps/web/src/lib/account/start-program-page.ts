@@ -9,8 +9,10 @@ import { repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
   AMOUNT,
+  filesIn,
   LEAD,
   leadFor,
+  leadNameWrong,
   nameFrom,
   repoNameWrong,
   startedPath,
@@ -28,7 +30,6 @@ import {
 import { agentNamed } from "./sessions";
 import { amountWords, dollars } from "./start";
 import {
-  filesIn,
   ownersHere,
   pressStart,
   programPlaces,
@@ -100,8 +101,6 @@ const newId = (): string =>
     .join("");
 
 const ID = /^[0-9a-f]{32}$/;
-/** An agent's name, as auth takes it. */
-const LEAD_NAME = /^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$/;
 
 /** The form as it was sent. A textarea sends CRLF for each line's end. */
 function sent(form: FormData, understood: string): Draft {
@@ -276,7 +275,7 @@ export async function programPage(
     plan !== null && plan.lead === name && plan.repository.ownerId === owner.id;
   const [{ claude, runners }, nameTaken] = await Promise.all([
     programPlaces(s, owner),
-    mayBeOurs || !LEAD_NAME.test(name)
+    mayBeOurs || leadNameWrong(name) !== null
       ? false
       : taken(s, `${owner.login}/${name}`),
   ]);
@@ -391,13 +390,8 @@ export async function programPage(
         `There's a repository named ${owner.login}/${draft.name} already. Give this one another name, or choose \u201cOne you have\u201d to start in it.`,
       );
   }
-  if (!LEAD_NAME.test(draft.lead))
-    return refuse(
-      "lead",
-      draft.lead === ""
-        ? "Give the lead a name."
-        : "The lead's name is letters, digits and single hyphens, at most 39.",
-    );
+  const leadWrong = leadNameWrong(draft.lead);
+  if (leadWrong !== null) return refuse("lead", leadWrong);
   if (nameTaken && first.lead !== "")
     return refuse(
       "lead",
