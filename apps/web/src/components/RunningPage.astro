@@ -1,0 +1,103 @@
+---
+/**
+ * An HTML file, running, under the line that says whose it is (githost/githost#773). The page is code an agent or a
+ * stranger wrote and can look like anything, githost's sign-in included, so that line is all that tells them apart: it
+ * stays in sight above the page in every shape, and nothing the page does can cover it. It promises nothing about
+ * what's typed there.
+ *
+ * It names who pushed the file's newest change, "Made by" only where every change was theirs. A commit that came in
+ * within a push of others has nobody recorded, and then it says only where the page is. A pull request's version, or a
+ * bare commit's, isn't said to be the repository's (lib/code/whose-page.ts).
+ *
+ * `fills`: it's the whole window ("Open it"). Otherwise it stands in the file's page, and on a phone, where a page
+ * that scrolls inside another is hard to use, it's the whole screen all the same.
+ *
+ * The page around it must let the frame in: Astro.csp.insertDirective(frameSource(…)).
+ */
+import Button from "./Button.astro";
+import Icon from "./Icon.astro";
+import Menu from "./Menu.astro";
+import type { Commit } from "../lib/api";
+import { madeBy, standing } from "../lib/code/whose-page";
+import { agentNamed, blobPath, framePath, openPath, treePath } from "../lib/format";
+interface Props {
+  repo: string;
+  /** The repository's id: what the page keeps stays its own when the repository is renamed. */
+  repoId: number;
+  /** The version its links name ("" on the default branch). */
+  ref: string;
+  /** The version's full name, which what it keeps goes by. */
+  version: string;
+  path: string;
+  /** The file's newest changes, newest first; none where its history couldn't be read. */
+  changes: readonly Commit[];
+  /** Those are all its changes. */
+  allChanges: boolean;
+  fills?: boolean;
+}
+const { repo, repoId, ref, version, path, changes, allChanges, fills = false } = Astro.props;
+const me = Astro.locals.me;
+const made = madeBy(changes, allChanges);
+const login = made?.login ?? null;
+const { from, place } = standing(repo, version);
+/** A sentence of its own under the heading: "Not part of ada/trip." */
+const sentence = `${place.charAt(0).toUpperCase()}${place.slice(1)}.`;
+const ours = login !== null && me !== null && login.startsWith(`${me.name}/`);
+const who = login === null ? null : login === me?.name ? "you" : ours ? `your agent ${login.slice(me.name.length + 1)}` : agentNamed(login, undefined, undefined, me).shown;
+const file = path.split("/").at(-1) ?? path;
+const folder = path.split("/").slice(0, -1).join("/");
+const code = `${blobPath(repo, ref, path)}&plain=1`;
+---
+<section class:list={["rp", { fills }]} aria-label={`${file}, running`} data-running={framePath(repo, ref, path)} data-remembers={[Astro.locals.services.viewerId ?? 0, repoId, version, path].join(":")} data-title={file}>
+  <div class="rp-bar" data-line>
+    <a class="icon-btn rp-back" href={treePath(repo, ref, folder)} aria-label={`Back to ${repo}'s files`}><Icon name="arrow-left" /></a>
+    <p class="rp-who">
+      <strong>{who !== null ? `${made?.alone === true ? "Made by" : "Last changed by"} ${who}` : (from ?? repo)}</strong>
+      <span>{who !== null ? (from === null ? `${place}.` : `${from}, ${place}.`) : from !== null ? sentence : "A page in this repository."} Not a githost page.</span>
+    </p>
+    <Button size="sm" class="rp-code" href={code}>Code</Button>
+    {!fills && <Button size="sm" class="rp-open" href={openPath(repo, ref, path)}>Open it</Button>}
+    <div data-kept hidden>
+      <Menu label="More about this page" icon="kebab-horizontal" align="end">
+        <button class="menu-item" type="button" data-forget>Start afresh…</button>
+      </Menu>
+    </div>
+  </div>
+  <p class="rp-says" role="status" data-says hidden></p>
+  <div class="rp-page" data-page>
+    <noscript><p class="panel-pad muted">This page runs with JavaScript, which is off in your browser. <a href={code}>See its code</a>.</p></noscript>
+  </div>
+</section>
+<script>
+  import { runPages } from "../lib/running-page";
+  runPages(document);
+</script>
+<style>
+  .rp { display: flex; flex-direction: column; min-block-size: 0; background: var(--bg-canvas); }
+  /* Over the page, where it's moved to stay in sight (lib/running-page.ts keepInSight). */
+  .rp-bar { position: relative; z-index: 1; background: var(--bg-canvas); display: flex; flex: none; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--pad-inline); border-block-end: 1px solid var(--border-default); }
+  .rp-who { flex: 1; min-inline-size: 0; margin: 0; font-size: var(--text-sm); }
+  /* Whole, however long a name is: cut, it could lose "Not a githost page". */
+  .rp-who > * { display: block; overflow-wrap: anywhere; }
+  .rp-who > span { font-size: var(--text-meta); color: var(--fg-muted); }
+  .rp-says { flex: none; margin: 0; padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); background: var(--bg-attention-subtle); border-block-end: 1px solid var(--border-default); overflow-wrap: anywhere; }
+  .rp-page { flex: 1; min-block-size: 0; }
+  .rp-page :global(iframe) { display: block; inline-size: 100%; block-size: 100%; border: 0; background: #fff; color-scheme: normal; } /* global: the script makes the frame. White, as a browser's own page is before a page says otherwise */
+  /* Fixed, so there's nothing around it for the page to scroll. */
+  .fills { position: fixed; inset: 0; z-index: var(--z-overlay); }
+  .rp:not(.fills) .rp-page { flex: none; block-size: min(80dvh, 60rem); }
+  .rp:not(.fills) :is(.rp-back, .rp-code) { display: none; }
+  /* A page can scroll what's around its frame (scrollIntoView does), so the line sticks, under the file's own bar. */
+  @media (min-width: 48rem) {
+    .rp:not(.fills) .rp-bar { position: sticky; inset-block-start: var(--file-bar); z-index: calc(var(--z-sticky) - 1); }
+  }
+  /* A phone: the page is the whole screen. What's behind it is hidden from everybody, the keyboard and a screen reader included. */
+  @media (max-width: 47.99rem) {
+    :global(body:has(.rp)) { visibility: hidden; overflow: hidden; } /* global: the page around this one */
+    .rp { visibility: visible; }
+    .rp:not(.fills) { position: fixed; inset: 0; z-index: var(--z-overlay); }
+    .rp:not(.fills) .rp-page { flex: 1; block-size: auto; }
+    .rp:not(.fills) :is(.rp-back, .rp-code) { display: inline-flex; }
+    .rp :global(.rp-open) { display: none; }
+  }
+</style>

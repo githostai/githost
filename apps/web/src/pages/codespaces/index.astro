@@ -43,10 +43,10 @@ if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(codesp
 // Only a person has codespaces of their own.
 if (me.kind !== "user") return Astro.rewrite("/404");
 const here = codespacesPath();
-/** What each press did, said of one or of several. */
+/** What each press did, said of one or of several: true still once the row below has moved on. */
 const SAID: Record<CodespaceAct, (what: string, n: number) => string> = {
-  start: (what, n) => `${what} ${n === 1 ? "is" : "are"} starting.`,
-  stop: (what, n) => `${what} ${n === 1 ? "is" : "are"} going to sleep.`,
+  start: (what) => `You started ${what}.`,
+  stop: (what) => `You put ${what} to sleep.`,
   delete: (what, n) => `${what} ${n === 1 ? "is" : "are"} deleted.`,
   "stand-by": (what, n) => `Agents may work in ${what} now${n === 1 ? "" : ", once you've signed in to Claude there"}.`,
   "stop-agents": (what) => `No agent starts in ${what} until you let them again.`,
@@ -74,7 +74,7 @@ if (Astro.request.method === "POST") {
     // A press that lets agents go on is answered with them, as it named them.
     const goes = formText(form, "letGo") === "1" ? formText(form, "goes", "those you stopped there go on") : null;
     if (goes === null) return back({ done: SAID[act](what, done), ...pressed });
-    if (act === "start" && form.get("up") === "1") return back({ done: `${what} is up, and ${goes} now.`, ...pressed });
+    if (act === "start" && form.get("up") === "1") return back({ done: `${goes} in ${what}.`, ...pressed });
     return back({ done: `${SAID[act](what, done).slice(0, -1)}, and ${goes}.`, ...pressed });
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -90,8 +90,12 @@ const note = flash(Astro.url);
 const q = Astro.url.searchParams;
 /** The one whose stopped agents a press here just let go on. Its queue takes a few seconds to hear, so its row answers the press. */
 const letIn = note?.kind === "ok" ? q.get("let") : null;
-const wentOn = (c: OwnCodespace): boolean => c.name === letIn && (c.state === "Available" || c.state === "Queued" || c.state === "Starting");
-const rows = page.rows.map((c) => (wentOn(c) ? { ...c, held: NOBODY_HELD } : c));
+const wentOn = (c: OwnCodespace): string | undefined =>
+  c.name === letIn && (c.state === "Available" || c.state === "Queued" || c.state === "Starting")
+    ? // Named as the line above names them, once they aren't held any more.
+      (/(?:^|, and )([^,]+ (?:goes|go) on)(?: in |\.$)/.exec(note?.text ?? "")?.[1] ?? "The agents you stopped here go on")
+    : undefined;
+const rows = page.rows.map((c) => (wentOn(c) !== undefined ? { ...c, held: NOBODY_HELD } : c));
 /**
  * How long the page follows after a press, whatever its rows say: what a press changes can be a moment coming, and
  * one that's stopping may say it's awake again before it says it's asleep.

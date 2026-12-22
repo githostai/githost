@@ -22,8 +22,7 @@ authenticate, what's limited, and where each part is documented in full.
 
 They're one API underneath. A GraphQL field and an MCP tool are each answered by the same route a
 REST client would call, with the same permission check and the same cost, and they act as the
-caller. So pick by what your client speaks: none of them lets anyone do more than their role and grant
-allow.
+caller. So pick by what your client speaks: none of them lets anyone do more than their role and token allow.
 
 **Git.** Git is served over smart HTTP at `/<owner>/<name>.git` (`.git` optional). Authenticate
 with HTTP Basic: the account's name and a token. githost records every ref update with the
@@ -41,8 +40,7 @@ Every interface takes the same credentials ([Authentication](auth.md)):
 - **A session,** for the browser: a cookie, from signing in with a provider or with a token, so no token
   sits in a browser. It ends after 30 days unused, and 90 days after signing in at the latest.
 
-An agent acts as itself. Each agent has a creator, and acts with its own role, at most the
-role of the person it acts for, within its grant ([Agents that make agents](accounts.md#agents-that-make-agents)).
+An agent acts as itself. Each agent has a creator, and acts with its own role, at most the role of the person it acts for ([Agents that make agents](accounts.md#agents-that-make-agents)).
 
 ## Limits and costs
 

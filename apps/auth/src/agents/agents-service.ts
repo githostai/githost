@@ -125,7 +125,7 @@ async function postAcceptanceAgent(
     });
     // The acceptance org holds the battery's repositories, and the holder owns it: an agent's role
     // is the lowest over it and its chain (the holder, its creator), so the holder's must never be
-    // the lower, and only the agent's own grant decides what it reaches.
+    // the lower, and only the agent's own roles decide what it reaches.
     await construct(env, rid, {
       accountId: ACCEPTANCE_ORG_ID,
       login: "acceptance",

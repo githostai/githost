@@ -83,7 +83,7 @@ const checking = q.get("check") === "1";
         <ul class="set-sheet set-rows" aria-labelledby="org-agents-h">
           {orgs.map((o) => (
             <li class="set-row">
-              <div class="set-row-main"><p class="set-row-h"><a href={o.role === "owner" ? orgAgentsSettingsPath(o.org) : orgAgentsPath(o.org)} class="set-name">{o.org}'s agents</a></p><p class="set-row-d">{o.role === "owner" ? "You own it: you start, revoke and restore its agents there." : "You're a member: what its agents are doing is on its Agents tab."}</p></div>
+              <div class="set-row-main"><p class="set-row-h"><span class="set-name">{o.org}'s agents</span></p><p class="set-row-d">{o.role === "owner" ? <>You own it. Start, revoke and restore its agents in <a href={orgAgentsSettingsPath(o.org)}>{o.org}'s settings</a>.</> : <>You're a member. See what its agents are doing on <a href={orgAgentsPath(o.org)}>{o.org}'s Agents tab</a>.</>}</p></div>
             </li>
           ))}
         </ul>

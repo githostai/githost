@@ -106,9 +106,8 @@ function whereWords(on: On, waits: unknown): string {
 }
 
 /**
- * `start_agent` for a person's connection, which is its person (githost#583): all of it, a new agent
- * with a grant included, as they'd start one signed in. It says where it went by name,
- * and when that computer is off or full, where else it could go. A stopped one is said in their
+ * `start_agent` for a person's connection, which is its person (githost#583): one of theirs, or a new
+ * one, as they'd start it signed in. It says where it went by name, and when that computer is off or full, where else it could go. A stopped one is said in their
  * words: who stopped it and when, and how it starts again.
  */
 const personStart: Tool = {

@@ -139,6 +139,11 @@ describe("REST v3 webhooks", () => {
     ]);
     const link = page.headers.get("link") ?? "";
     expect(link).toMatch(/rel="next"/);
+    // GitHub's status filter, kept in Link's next; a word it doesn't have is refused before the Repo.
+    const failed = PIN + "/hooks/1/deliveries?per_page=1&status=";
+    const some = await call(w, "GET", failed + "failure", { auth });
+    expect(some.headers.get("link") ?? "").toMatch(/status=failure/);
+    expect((await call(w, "GET", failed + "lost", { auth })).status).toBe(422);
     const one = await call(w, "GET", PIN + "/hooks/1/deliveries/1", { auth });
     expect(one.body).toMatchObject({
       id: 1,
@@ -163,6 +168,7 @@ describe("REST v3 webhooks", () => {
       "GET /webhooks/1",
       "POST /webhooks/1/pings",
       "GET /webhooks/1/deliveries?limit=1",
+      "GET /webhooks/1/deliveries?limit=1&status=failure",
       "GET /webhooks/1/deliveries/1",
       "POST /webhooks/1/deliveries/1/attempts",
       "DELETE /webhooks/1",

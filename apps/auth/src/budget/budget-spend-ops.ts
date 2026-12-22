@@ -15,7 +15,7 @@
 // larger. So a total that didn't get there goes with the next, or within five minutes with budget/told,
 // and one sent twice changes nothing. A budget that says who to ask instead says what it has of each total
 // too, and only the rest goes on to the other.
-import { choiceBeyond } from "@githost/lib/grant";
+import { choiceBeyond } from "@githost/lib/start-limits";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -1009,7 +1009,7 @@ async function ask(
 }
 
 /**
- * What a call asks for past the limit its live session's starter set (that starter's grant's models and
+ * What a call asks for past the limit its live session's starter set (that starter's own models and
  * effort as the session began), in words; undefined when it's within, or nothing limits it. Asked on
  * every call, so the agent's own code can't call past it, whatever it sends. An effort githost doesn't
  * know is past any limit; a call that names none is Claude's default, and passes. A grant changed

@@ -1,6 +1,7 @@
 // What an agent's page reads of its Account in one call (GET /page): for each kind of caller, every
 // part is exactly what its own route answers them, or the status it refuses them with, and one part
 // refused leaves the others. Who the caller is to the agent is asked of the organization's Tenant once.
+import type { Given } from "@githost/lib/agent-roles";
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
@@ -16,22 +17,14 @@ import {
   setMembers,
 } from "./replay.ts";
 
-const GRANT: Agents.Grant = {
-  scopes: { contents: "write" },
-  // An organization's agent names only its organization's repositories as it's made (githost#648), and these
-  // tests' are a person's: no list, since its roles decide where it works (githost#609).
-  repos: "all",
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-};
+/** What its organization's person gives each. */
+const GIVEN: Given = { role: "write", repos: "all" };
 
 /** Each part, and the route whose answer it is. */
 const PARTS = {
   account: "/",
   tree: "/tree",
-  grant: "/grant",
+  starts: "/starts",
   goal: "/goal",
   sessions: "/session/list?limit=10",
   budget: "/budget?limit=1",
@@ -64,13 +57,13 @@ async function send(
 }
 
 /** The organization's person makes an agent of it. */
-async function ofOrg(name: string, grant: Agents.Grant): Promise<Agent> {
+async function ofOrg(name: string): Promise<Agent> {
   const response = await send(
     ACCOUNTS.org,
     await principalSeal("person", "session"),
     "POST",
     "/agents",
-    { name, displayName: null, budget: null, grant },
+    { name, displayName: null, budget: null, given: GIVEN },
   );
   expect(response.status).toBe(201);
   const made = await response.json<Agents.Created>();
@@ -125,8 +118,8 @@ beforeEach(async () => {
 
 describe("GET /page", () => {
   it("answers each part as its own route does, to everyone who may ask", async () => {
-    const agent = await ofOrg("worker", GRANT);
-    const sibling = await ofOrg("sibling", GRANT);
+    const agent = await ofOrg("worker");
+    const sibling = await ofOrg("sibling");
     // Whether someone is an administrator is asked of their own account.
     expect((await construct("stranger")).status).toBe(201);
     const callers: readonly (readonly [string, string, readonly string[]])[] = [
@@ -141,7 +134,7 @@ describe("GET /page", () => {
       [
         "an agent beside it",
         await sealOf(sibling),
-        ["grant", "sessions", "budget", "machines", "tokens"],
+        ["starts", "sessions", "budget", "machines", "tokens"],
       ],
       [
         "an administrator",
@@ -151,7 +144,7 @@ describe("GET /page", () => {
       [
         "a stranger",
         await principalSeal("stranger", "session"),
-        ["grant", "goal", "sessions", "budget", "machines", "tokens"],
+        ["starts", "goal", "sessions", "budget", "machines", "tokens"],
       ],
     ];
     for (const [who, seal, refused] of callers) {
@@ -162,8 +155,8 @@ describe("GET /page", () => {
   });
 
   it("gives the goal's sentence to anyone in the agent's organization, and its brief only to those who answer for it", async () => {
-    const agent = await ofOrg("worker", GRANT);
-    const sibling = await ofOrg("sibling", GRANT);
+    const agent = await ofOrg("worker");
+    const sibling = await ofOrg("sibling");
     expect((await construct("stranger")).status).toBe(201);
     const owner = await principalSeal("person", "session");
     const set = await send(agent.id, owner, "PUT", "/goal", {
@@ -230,8 +223,8 @@ describe("GET /page", () => {
   });
 
   it("gives a colleague no issue's reference in the sentence: none for an issue alone, the words after it otherwise", async () => {
-    const agent = await ofOrg("worker", GRANT);
-    const sibling = await ofOrg("sibling", GRANT);
+    const agent = await ofOrg("worker");
+    const sibling = await ofOrg("sibling");
     const owner = await principalSeal("person", "session");
     const beside = await sealOf(sibling);
     const issue = { repository: "org/secret", number: 3 };
@@ -270,7 +263,7 @@ describe("GET /page", () => {
   });
 
   it("asks the organization who the caller is once, not once a part", async () => {
-    const agent = await ofOrg("worker", GRANT);
+    const agent = await ofOrg("worker");
     const asks = async () =>
       (await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.org))).filter(
         (s) => s.path === "/reach/members/which",
@@ -286,12 +279,12 @@ describe("GET /page", () => {
   });
 
   it("asks again at the next read: someone who left reads nothing more", async () => {
-    const agent = await ofOrg("worker", GRANT);
+    const agent = await ofOrg("worker");
     const seal = await principalSeal("person", "session");
     expect(refusedOf(await pageOf(agent.id, seal))).toEqual([]);
     await setMembers("org", [], []);
     expect(refusedOf(await pageOf(agent.id, seal))).toEqual([
-      "grant",
+      "starts",
       "goal",
       "sessions",
       "budget",
@@ -313,8 +306,8 @@ describe("GET /page", () => {
   });
 
   it("says what each caller may do to the agent, by each act's own check", async () => {
-    const agent = await ofOrg("worker", GRANT);
-    const sibling = await ofOrg("sibling", GRANT);
+    const agent = await ofOrg("worker");
+    const sibling = await ofOrg("sibling");
     expect((await construct("stranger")).status).toBe(201);
     const all = {
       goal: true,
@@ -327,7 +320,7 @@ describe("GET /page", () => {
       revoke: true,
       restore: true,
       retire: true,
-      grant: true,
+      manages: true,
       startSwitch: true,
     };
     const none = {
@@ -341,7 +334,7 @@ describe("GET /page", () => {
       revoke: false,
       restore: false,
       retire: false,
-      grant: false,
+      manages: false,
       startSwitch: false,
     };
     const callers: readonly (readonly [string, string, Page.May])[] = [
@@ -357,7 +350,7 @@ describe("GET /page", () => {
       [
         "an administrator",
         await principalSeal("admin", "session"),
-        { ...all, grant: false, startSwitch: false },
+        { ...all, manages: false, startSwitch: false },
       ],
       ["a stranger", await principalSeal("stranger", "session"), none],
     ];

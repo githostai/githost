@@ -560,24 +560,18 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "DELETE /tree/children/:id":
         return TreeDomain.deleteChild(access, params["id"] ?? "");
-      case "POST /tree/narrow":
-        return await TreeDomain.postNarrow(access, request);
       case "POST /tree/making":
         return await TreeDomain.postMaking(access, request);
       case "DELETE /tree/making/:id":
         return TreeDomain.deleteMaking(access, params["id"] ?? "");
       case "PUT /agents/listed":
         return await AgentsDomain.putListed(access, request);
-      case "GET /grant":
-        return await AgentsDomain.getGrant(access);
-      case "PUT /grant":
-        return await AgentsDomain.putGrant(access, request);
-      case "POST /grant/repositories":
-        return await AgentsDomain.postGrantRepository(access, request);
-      case "POST /grant/named":
-        return await AgentsDomain.postGrantNamed(access, request);
-      case "PUT /may-start":
-        return await AgentsDomain.putMayStart(access, request);
+      case "GET /starts":
+        return await AgentsDomain.getStarts(access);
+      case "PUT /starts":
+        return await AgentsDomain.putStarts(access, request);
+      case "POST /repositories":
+        return await AgentsDomain.postRepositories(access, request);
       case "POST /joins":
         return await JoinDomain.postJoins(access);
       case "GET /joins/:id":
@@ -1149,7 +1143,7 @@ class AccountDomain extends DurableObject<Env> {
         status: 500,
         message: "The row just written is gone",
       });
-    // The row and its facts commit together; an agent's grant is made with it, at version 0.
+    // The row and its facts commit together; what an agent's given is made with it, at version 0.
     StreamOps.record(
       context,
       {
@@ -1197,7 +1191,7 @@ class AccountDomain extends DurableObject<Env> {
         },
       );
     if (body.type === "Bot") {
-      // Made, with its first grant, in its audit log as its creator's (known here by id: their
+      // Made, with what it may start, in its audit log as its creator's (known here by id: their
       // object's call, the creator's own act). A placeholder's, as whoever made it, at the time it
       // really was: its `createdAt` is its identity's, shown only.
       const creator = body.creatorId;
@@ -1235,11 +1229,11 @@ class AccountDomain extends DurableObject<Env> {
                 : { placeholder: true, shownCreatedAt: entity.createdAt }),
             },
           });
-          AgentsOps.constructGrant(
+          const { given, mayStart, models, effort } = body;
+          AgentsOps.construct(
             context,
-            body.grant,
-            body.chosen ?? null,
-            body.mayStart,
+            { mayStart, models, effort },
+            given,
             now,
           );
         },
@@ -1339,10 +1333,9 @@ class AccountDomain extends DurableObject<Env> {
         context.entity.type === "Bot"
           ? await BudgetOps.askShownState(context, access.rid)
           : null,
-      grant:
+      starts:
         context.entity.type === "Bot"
-          ? (AgentsSql.selectGrant(context.sql, context.entity.accountId) ??
-            null)
+          ? AgentsOps.startsOf(context.sql, context.entity.accountId)
           : null,
     };
     return AccountOps.json(answer);
