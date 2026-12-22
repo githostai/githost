@@ -79,3 +79,16 @@ export function whyAsSentence(why: string): string {
   const raised = t.charAt(0).toUpperCase() + t.slice(1);
   return /[.!?]$/.test(raised) ? raised : raised + ".";
 }
+
+/**
+ * Whether one can change with nobody pressing anything: it's up, or it's asleep with agents, whom a message wakes.
+ * One that's locked or that its person can't open any more waits for them.
+ */
+export const changesItself = (c: {
+  readonly state: MachineState;
+  readonly agents: number;
+  readonly accessEnded: number | null;
+  readonly locked: unknown;
+}): boolean =>
+  c.state === "Available" ||
+  (c.agents > 0 && c.accessEnded === null && c.locked === null);

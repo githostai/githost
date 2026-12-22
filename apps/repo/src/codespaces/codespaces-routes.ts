@@ -139,6 +139,16 @@ const CODESPACES_ROUTES: readonly Route[] = [
   {
     aspect: "codespaces",
     method: "POST",
+    path: "/codespaces/chosen",
+    accepts: [service(["api"], "codespaces-start")],
+    subrequests: 0,
+    summary:
+      "A person's secrets for the agent of Codespaces.ChosenQuery that its repository doesn't give it: Codespaces.ChosenAnswer, each with at most 20 of the repositories it's chosen for, which api then asks (githost#755).",
+    rows: { read: 2600, written: 0 },
+  },
+  {
+    aspect: "codespaces",
+    method: "POST",
     path: "/codespaces/use",
     accepts: [service(["api"], "codespaces-start")],
     subrequests: 0,

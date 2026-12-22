@@ -1215,7 +1215,10 @@ const haltRunner = live === undefined ? null : (() => {
         </form>
       )}
 
-      {first !== null ? null : sessions.length === 0 ? (
+      {first !== null ? null : sess === null ? (
+        /* The tab isn't offered here, but a link to it can be followed. Not "none": we don't say either way. */
+        <Blankslate icon="history" title={`You can't see ${name}'s sessions`} level={3}>Its person can, and so can the agents above it. An organization's owners can see its agents' sessions too.</Blankslate>
+      ) : sessions.length === 0 ? (
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
         <ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
