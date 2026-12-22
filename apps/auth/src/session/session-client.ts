@@ -10,7 +10,7 @@ import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Credential from "../credential/credential.ts";
-import type * as Runner from "../runner/runner.ts";
+import * as Runner from "../runner/runner.ts";
 import type * as Session from "./session.ts";
 
 /** `POST /session`: start the agent's session. */
@@ -275,19 +275,31 @@ async function getLastRan(
     "/session/ran",
     null,
   );
-  return response.json<{ readonly ran: Runner.LastRan | null }>();
+  const { ran } = await response.json<{ readonly ran: unknown }>();
+  return { ran: Runner.ranFrom(ran) ?? null };
 }
 
-/** `GET /session/start-of`: what an agent's container start's codespace secrets are chosen by (auth `start-secrets`). */
+/**
+ * `GET /session/start-of`: what an agent's codespace secrets are chosen by as its container starts, or, with `on`, as
+ * that session does in a person's codespace (auth `start-secrets`).
+ */
 async function getStartOf(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  on?: Session.StartOn,
 ): Promise<Session.StartOf> {
   const response = await Client.callAccount(
     access,
     ref,
     "GET",
-    "/session/start-of",
+    "/session/start-of" +
+      (on === undefined
+        ? ""
+        : "?" +
+          new URLSearchParams({
+            session: on.session,
+            runner: on.runner,
+          }).toString()),
     null,
   );
   return response.json<Session.StartOf>();

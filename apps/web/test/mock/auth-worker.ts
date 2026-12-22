@@ -39,7 +39,7 @@ export const RUN_SESSION = mint("s", BUILDER_ID);
 export const LIMITED_SESSION = mint("s", 104);
 /** A session met mid-deploy (a105's Account answers lib's changeover, 503 claims-invalid): updating. */
 export const CHANGEOVER_SESSION = mint("s", 105);
-/** ada's session too, but one a token opened: it makes no token and links no sign-in method. */
+/** ada's session too, but one her full-access token opened: it does all she can. */
 export const TOKEN_SESSION = mint("s", 101);
 /** ada's personal token: the stand-in opens SESSION for it at POST /sessions. */
 export const TOKEN = mint("p", 101);
@@ -610,7 +610,7 @@ export function mockAuth(
           type: "text",
           value: JSON.stringify({
             ...verified(),
-            viewer: { siteAdmin: true, signedIn: false, openedBy: null },
+            viewer: { siteAdmin: true, signedIn: true, openedBy: "t1" },
           }),
         },
         VERIFIED_AGENT: {

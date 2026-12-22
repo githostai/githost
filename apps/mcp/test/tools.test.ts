@@ -651,6 +651,7 @@ function goalAnswer(s: Sent): Goal.Read & Pick<Goal.SetView, "hears"> {
             setAt: 0,
             version: 2,
             claim: null,
+            started: true,
           },
     lastCall: null,
     met: null,
@@ -810,7 +811,7 @@ function accountAnswer(s: Sent): Answer {
             stands: {
               login: "mona/scout",
               state: "stopping",
-              ending: { since: 1_700_000_000_000, place: "codespace" },
+              ending: { since: 1_700_000_000_000, place: "githost" },
               working: true,
               outside: false,
               own: null,

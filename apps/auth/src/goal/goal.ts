@@ -175,6 +175,8 @@ interface GoalView {
         readonly setAt: number;
         readonly version: number;
         readonly claim: GoalClaim | null;
+        /** The agent has had a session here. False: its goal is set, and nothing works on it yet. */
+        readonly started: boolean;
       })
     | null;
   /** The last call; with no goal now, only one that judged the goal it last had. */

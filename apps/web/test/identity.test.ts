@@ -134,7 +134,6 @@ void test("a session: one verify at its account, for repo and auth, charging a p
       name: "mona",
       kind: "user",
       admin: false,
-      signedIn: true,
       accountId: 101,
     },
   });
@@ -226,7 +225,6 @@ void test("an agent's browser session (docs/api/runners.md): a page's viewer as 
       name: "scout",
       kind: "agent",
       admin: false,
-      signedIn: false,
       accountId: 202,
     },
   });
@@ -451,7 +449,6 @@ void test("a download's token: any credential the API takes, charged to core; re
         name: "mona",
         kind: "user",
         admin: false,
-        signedIn: true,
         accountId: 101,
       },
     },

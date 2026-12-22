@@ -802,6 +802,23 @@ const CALLS = {
     sent: Sent[],
   ) =>
     CodespaceClient.startSecrets(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/agent-secrets": (
+    f: Fixture<
+      {
+        readonly codespace: string;
+        readonly agentId: number;
+        readonly session: string;
+      },
+      unknown
+    >,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.agentSecrets(
+      account(f, sent),
+      refOf(f),
+      f.body.codespace,
+      f.body,
+    ),
   "POST /codespaces/org-secrets": (
     f: Fixture<
       { readonly codespace: string; readonly names: readonly string[] },
@@ -860,6 +877,8 @@ const CALLS = {
       arg(f, 0),
       f.body,
     ),
+  "DELETE /proposals/:id": (f: AnyFixture, sent: Sent[]) =>
+    ProposalClient.giveUpProposal(account(f, sent), refOf(f), arg(f, 0)),
   "PUT /proposals/:id/plan": (
     f: Fixture<Proposal.PressBody, unknown>,
     sent: Sent[],

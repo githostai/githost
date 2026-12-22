@@ -15,6 +15,12 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 
+/**
+ * What counting a machine's taken places reads, after any request that wrote something (said/said-actor.ts): its
+ * live sessions (MAX_LIVE_SESSIONS), and up to its capacity of their jobs.
+ */
+const PLACES_READ = 270;
+
 const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "runner-queue",
@@ -61,7 +67,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     // its settings, choice and count of crashes, the jobs held there, and the boot's mark and message, and a fifth more. A start that
     // lets held jobs go writes each and its index, one at most for an agent asleep there. The tables come with the object.
     // Unlocked and started at once, 28 R and 10 W, however many ends waited (one message sees to them all).
-    rows: { read: 34, written: 12 },
+    // And its live sessions, once: how many of its places are taken is counted after any write (said/said-actor.ts).
+    rows: { read: 34 + PLACES_READ, written: 12 },
   },
   {
     aspect: "codespace",
@@ -72,7 +79,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     summary:
       "What a person's own codespace is to keep once their access to its repository ended (program#474, 1307), auth acting for them: the job its githostd takes next, before any other, replacing one not taken yet; its container is asked for, as for an end, needing no minutes and no place. 404 for another person's, or one that isn't a codespace; 409 `revoked` once deleted.",
     // Read from the code: the row, its codespace row, and the boot's mark and message.
-    rows: { read: 10, written: 6 },
+    rows: { read: 10 + PLACES_READ, written: 6 },
   },
   {
     aspect: "jobs",
@@ -121,7 +128,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Offer the computer for a repository's workflow jobs, {fullName}: its owner as a person on a full credential (403 otherwise). Written after the repository's own list. 409 workflows-full past 50. For an organization's computer that's any of its owners: that only whoever added it may offer it is the page's check (web's workflowsPost), since the queue doesn't know who did, so another caller has to check it too.",
-    rows: { read: 10, written: 2 },
+    rows: { read: 10 + PLACES_READ, written: 2 },
   },
   {
     aspect: "workflows",
@@ -131,7 +138,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Take a repository off the computer's workflows: its owner as a person on a full credential. Written before the repository's own list. Its jobs running there stop: githostd is asked for a report, whose answer names them. 204, idempotent.",
-    rows: { read: 10, written: 2 },
+    rows: { read: 10 + PLACES_READ, written: 2 },
   },
   {
     aspect: "machine",
@@ -266,7 +273,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [runner],
     subrequests: 0,
     summary: "The agent whose session it is (ended ones too, while kept).",
-    rows: { read: 10, written: 4 },
+    rows: { read: 10 + PLACES_READ, written: 4 },
   },
   {
     aspect: "sessions",
@@ -288,7 +295,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The month's limit on its owner's cloud machines was raised, or the month turned: what waited on it is started. 204.",
-    rows: { read: 10, written: 4 },
+    rows: { read: 10 + PLACES_READ, written: 4 },
   },
   {
     aspect: "sessions",

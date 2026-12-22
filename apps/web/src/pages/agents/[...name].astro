@@ -46,7 +46,6 @@ import CouldntRead from "../../components/CouldntRead.astro";
 import Box from "../../components/Box.astro";
 import Button from "../../components/Button.astro";
 import Confirm from "../../components/Confirm.astro";
-import SignInFirst from "../../components/SignInFirst.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
 import Label from "../../components/Label.astro";
@@ -85,7 +84,7 @@ import { countUnder } from "../../lib/account/stopped-together";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { blockMine } from "../../lib/account/block-links";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
-import { startAgain } from "../../lib/account/start-again";
+import { moveNow, startAgain } from "../../lib/account/start-again";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
@@ -347,6 +346,17 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `It wasn't started again: ${e.message}.` })}`, 303);
     }
   }
+  // Move it now: its computer went offline, and it starts somewhere else without waiting for it (githost#470).
+  if (action === "move") {
+    try {
+      const r = await moveNow(s, name);
+      return Astro.redirect(r.session === null ? `${here}?${new URLSearchParams({ done: r.said })}` : `${sessionPath(name, r.session)}?${new URLSearchParams({ done: r.said })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      // `busy`: its computer came back since the page opened, and it's there with its conversation.
+      return Astro.redirect(`${here}?${new URLSearchParams(e.type === "busy" ? { done: "Its computer is back, so it stays there and goes on." } : { failed: `It wasn't moved: ${e.message}.` })}`, 303);
+    }
+  }
   // Start (components/sessions/StartForm.astro): a refusal renders the form again below, with what
   // was typed but the key.
   if (action === "start") {
@@ -468,12 +478,10 @@ const retired = a?.retired ?? null;
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
 // page weighs what the agent is doing.
-// What auth takes the person for, signed in themselves (its OWN_PRESS): a browser a token opened is refused it, so the
-// page offers none of it there, and says why to a person (githost#677).
-const ownPress = me.signedIn === true;
+// What takes a person: an agent looking here is refused it, so the page offers it none.
+const asPerson = me.kind === "user";
 const mayRaw = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, retire: false, grant: false };
-const may = { ...mayRaw, goal: mayRaw.goal && ownPress };
-const goalElsewhere = mayRaw.goal && !ownPress && me.kind === "user";
+const may = { ...mayRaw, goal: mayRaw.goal && asPerson };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -553,14 +561,11 @@ const newCodespace =
     ? `/codespaces/new?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`
     : null;
 const startClaude = (sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
-const signedIn = me.kind === "user" && me.signedIn === true;
-const maySet = startOwner !== null && signedIn && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
+const maySet = startOwner !== null && asPerson && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
 // Where it runs, read on the Sessions tab for whoever may start it (1).
 const place = tab === "sessions" && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
 // Its own answer where there is one: it goes back to the codespace its conversation is in, or says why not.
 const inCodespaces = place?.codespaces ?? a?.inCodespaces ?? null;
-// Choosing where it runs, said on the Sessions tab above Budget: Budget then needs only a short line.
-const placeElsewhere = place !== null && sessionForm === null && confirm === null && !ownPress && me.kind === "user" && (startOwner?.mine === true || startOwner?.org === true);
 const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
@@ -641,7 +646,7 @@ const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]
 const idleNew = tab === "overview" && canAct && a !== null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
 // owners', which only auth knows here.
-const mayCarry = me.kind === "user" && me.signedIn === true && a !== null && (a.agent.ownerType === "Organization" || a.agent.owner === me.name);
+const mayCarry = asPerson && a !== null && (a.agent.ownerType === "Organization" || a.agent.owner === me.name);
 const carriedBy = a?.agent.ownerType === "Organization" ? `Only an owner of ${a.agent.owner} can keep it going.` : "";
 // Who else reads what the viewer writes to it: everyone above it, named the way the page names them.
 const readersChain = a === null ? null : a.chain;
@@ -665,7 +670,7 @@ const halt = a?.halt ?? null;
 // Not where its runner is a computer of someone's, which has no codespace; a runner the viewer can't list
 // keeps the way in, and the codespace page says which it is.
 // Where it runs on someone else's Claude login, auth refuses and the codespace page says why.
-const codespace = a !== null && canAct && !revoked && signedIn && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !closedThere(live);
+const codespace = a !== null && canAct && !revoked && asPerson && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !closedThere(live);
 // At work in a codespace of the viewer's own: its place there, on its folder and its session, for as long as it's live.
 const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id === live.runner);
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
@@ -876,7 +881,6 @@ const haltRunner = live === undefined ? null : (() => {
       <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
       <div class="live-bit" id="goal" data-live-part="goal">
       {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} acted={goalActed} />}
-      {goalElsewhere && a.goal !== null && !gone && !isSelf && <div class="pf-goal-acts"><SignInFirst what="Setting an agent's goal" here={here} /></div>}
       {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
         <div class="pf-goal-acts">
           <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />
@@ -961,8 +965,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} kept={a.repos?.rows.map((r) => r.name) ?? []} />
-          {may.grant && !ownPress && me.kind === "user" && <SignInFirst what="Changing what an agent may reach" here={here} />}
+          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && asPerson ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} kept={a.repos?.rows.map((r) => r.name) ?? []} />
         </section>
       )}
       {retired === null && a.transcripts.length > 0 && (
@@ -1119,7 +1122,7 @@ const haltRunner = live === undefined ? null : (() => {
         <h2 id="sess-h">Sessions</h2>
         {sessions.length > 0 && <span class="pf-sub">newest first</span>}
         {canAct && sessionForm === null && confirm === null && (live
-          ? ownPress && <Button size="sm" href={goalHere ? `${here}?goal=1#goal` : sessionsPath(name, { goal: "1" })} icon="pencil">Change goal…</Button>
+          ? asPerson && <Button size="sm" href={goalHere ? `${here}?goal=1#goal` : sessionsPath(name, { goal: "1" })} icon="pencil">Change goal…</Button>
           : <Button size="sm" variant="primary" href={sessionsPath(name, { start: "1" })} icon="play">Start a session…</Button>)}
       </div>
 
@@ -1149,12 +1152,11 @@ const haltRunner = live === undefined ? null : (() => {
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, codespaces, whose)}.` : <>Runs {placeWords(place.holds, runners, codespaces, whose)}.</>}{" "}
           {place.chosen === null && place.holds !== null && "Chosen for an agent above it. "}
-          {signedIn && (startOwner?.mine === true || startOwner?.org === true) && <a href={sessionsPath(name, { where: "1" })}>{place.holds === null ? "Choose" : "Change"}</a>}</p>
+          {asPerson && (startOwner?.mine === true || startOwner?.org === true) && <a href={sessionsPath(name, { where: "1" })}>{place.holds === null ? "Choose" : "Change"}</a>}</p>
       )}
       {stays !== null && sessionForm === null && confirm === null && halt === null && (
         <p class="pf-where">{stays} <a href={`${here}?confirm=stop#stop`}>Stop {short}…</a></p>
       )}
-      {placeElsewhere && <SignInFirst what="Choosing where an agent runs" here={sessionsPath(name)} />}
       {sessionForm === "where" && place !== null && (
         <form method="post" action={sessionsPath(name)} class="set-sheet" aria-labelledby="where-h" data-awaits>
           <div class="set-body stack">
