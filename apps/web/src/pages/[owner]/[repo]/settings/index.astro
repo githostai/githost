@@ -23,7 +23,7 @@ import { box, unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
 import { owners as ownersOf } from "../../../../lib/account/new-repo";
-import { deleteRepository, editAbout, isTopic, MAX_TOPICS, nameRefused, renameRepository, setArchived, setMergeSettings, setPublicStatuses, setVisibility, setWiki, settingsBranches, staysBehind, topicsOf, transferRepository } from "../../../../lib/repo/settings";
+import { deleteRepository, editAbout, isTopic, MAX_TOPICS, nameRefused, renameRepository, setArchived, setMergeSettings, setPublicStatuses, setTemplate, setVisibility, setWiki, settingsBranches, staysBehind, topicsOf, transferRepository } from "../../../../lib/repo/settings";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
@@ -136,6 +136,18 @@ if (Astro.request.method === "POST" && canDelete) {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
   }
+  if (form.get("action") === "template" && canEdit) {
+    const asked = box(form, "is_template");
+    if (asked === null) return Astro.redirect(`${here}?${new URLSearchParams({ failed: "That form had no template box, so nothing changed." })}`, 303);
+    const { on } = asked;
+    try {
+      await setTemplate(services, found.repoId, on);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: on ? `${fullName} is a template. Its page has a button to start a repository from it.` : `${fullName} is no longer a template. Repositories already started from it keep their files.` })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
+    }
+  }
   if ((form.get("action") === "statuses-on" || form.get("action") === "statuses-off") && canEdit) {
     const on = form.get("action") === "statuses-on";
     try {
@@ -227,7 +239,7 @@ const merging = found.view.repo.settings;
 const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquashMerge && "squash", merging.allowRebaseMerge && "rebase"].filter((m): m is string => m !== false);
 ---
 <SettingsLayout title="General" repo={{ name, detail: repo, openPulls: found.openPulls }} current="general">
-  <PageHeader title="General" description="Name, visibility, default branch, how pull requests merge, the wiki, and who reads what agents say." />
+  <PageHeader title="General" description="Name, visibility, default branch, how pull requests merge, whether it's a template, the wiki, and who reads what agents say." />
   {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus={confirm !== "delete"} class="settings-flash">{note.text}</Flash>}
   <div class="stack-lg">
     <section class="set-sec" aria-labelledby="repo-h">
@@ -257,6 +269,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
             <dt>Auto-merge</dt><dd>{merging.allowAutoMerge ? "On" : "Off"}</dd>
             <dt>After merging</dt><dd>{merging.deleteBranchOnMerge ? "The head branch is deleted" : "The head branch stays"}</dd>
             <dt>Wiki</dt><dd>{merging.hasWiki ? "On" : "Off"}</dd>
+            <dt>Template</dt><dd>{merging.isTemplate ? "Yes" : "No"}</dd>
             <dt>What agents say</dt><dd>{merging.publicStatuses ? `${Anyone} can read it` : "Only people with access can read it"}</dd>
           </>}
         </dl>
@@ -312,6 +325,22 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
             </fieldset>
           </div>
           <div class="set-foot"><Button type="submit" name="action" value="merging">Save</Button></div>
+        </form>
+      </section>
+    )}
+
+    {canEdit && (
+      <section class="set-sec" aria-labelledby="template-h">
+        <h2 id="template-h">Template</h2>
+        <form method="post" action={here} class="set-sheet">
+          <BoxWas name="is_template" on={merging.isTemplate} />
+          <div class="set-body gen-pulls">
+            <div class="field">
+              <label class="choice"><input type="checkbox" name="is_template" checked={merging.isTemplate} aria-describedby="template-hint" /> Template repository</label>
+              <span class="hint" id="template-hint">Whoever can read all of it can start a new repository with its files, without its history.</span>
+            </div>
+          </div>
+          <div class="set-foot"><Button type="submit" name="action" value="template">Save</Button></div>
         </form>
       </section>
     )}

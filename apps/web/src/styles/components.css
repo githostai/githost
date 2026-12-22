@@ -130,7 +130,7 @@ textarea {
 }
 /* What's wrong with it is said beside it; the border says which one. */
 :is(input, textarea, select)[aria-invalid="true"] {
-  border-color: var(--border-danger);
+  border-color: var(--fg-danger);
 }
 input:focus-visible,
 textarea:focus-visible,

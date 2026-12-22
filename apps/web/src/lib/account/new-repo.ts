@@ -7,7 +7,7 @@
 // .gitignore (rest's starters.ts, which has the lists the form offers).
 //
 // Bounds, in subrequests: owners 2 (myOrgs: the viewer's home Tenant, the directory's names);
-// templatesOf 1; createRepository 1, or 2 for an organization (the directory's account by login
+// templatesOf 1, or 2 for an organization; templateNamed 2, or 4 under a name it no longer goes by; createRepository 1, or 2 for an organization (the directory's account by login
 // first), with a template 1 more (its name in the directory), or with first files up to 3 (the
 // owner's name for a license that says it, the commit, and once more if it fails).
 
@@ -16,12 +16,14 @@ import { accountByLogin, repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as CommitsClient from "@githost/repo/commits-client";
 import * as RepoService from "@githost/repo/repo-service-client";
+import * as Tenant from "@githost/repo/tenant";
 import {
   addFirstFiles,
   firstFiles,
   type Starters,
 } from "@githost/rest/starters";
 import { onRepo } from "../repo/collab";
+import { readRepo } from "../repo/read";
 import type { Services } from "../services/request";
 import { myOrgs } from "./orgs";
 
@@ -51,6 +53,73 @@ async function ownerId(
       message: "No such owner",
     });
   return a.id;
+}
+
+const tenantAccess = async (
+  s: Services,
+  on: string | null,
+): Promise<Tenant.DomainAccess> => ({
+  TenantDomain: (await s.env()).TenantDomain,
+  token: on ?? undefined,
+});
+
+/** How many of an owner's templates the form offers by name; any other is typed. */
+const TEMPLATES_OFFERED = 50;
+
+/** The templates of `owner`'s the viewer can read, most recently pushed first, as owner/name (≤ TEMPLATES_OFFERED). */
+export async function templatesOf(
+  s: Services,
+  me: string,
+  owner: string,
+): Promise<readonly string[]> {
+  const id = await ownerId(s, me, owner);
+  const answer = await s.withSeal(async (on) => {
+    s.budget.spend("tenant directory templates");
+    return Tenant.listRepos(
+      await tenantAccess(s, on),
+      { tenantId: id },
+      {
+        ownerId: id,
+        sort: "pushed",
+        direction: "desc",
+        cursor: null,
+        limit: TEMPLATES_OFFERED,
+        template: true,
+      },
+    );
+  });
+  return answer.repos.map((r) => `${owner}/${r.name}`);
+}
+
+/** A template as the form names it, once the viewer is known to read it. */
+export interface Template {
+  /** owner/name, as it's called now. */
+  readonly name: string;
+  /** Whether only some people can read it, so a public copy would show its files to everyone. */
+  readonly closed: boolean;
+}
+
+/** The template `name` names, or why it can't be started from, in a sentence. */
+export async function templateNamed(
+  s: Services,
+  name: string,
+): Promise<Template | string> {
+  const none = `There's no template ${name} that you can use.`;
+  if (!/^[^/\s]+\/[^/\s]+$/.test(name))
+    return "Name a template by its owner and its name, such as harbor/starter.";
+  try {
+    let r = await readRepo(s, name);
+    if (r.moved) r = await readRepo(s, r.fullName);
+    if (r.moved) return none;
+    if (!r.view.repo.settings.isTemplate)
+      return `${r.detail.name} isn't a template. Whoever administers it can make it one in its settings.`;
+    if (r.view.empty)
+      return `${r.detail.name} is a template with nothing in it yet.`;
+    return { name: r.detail.name, closed: r.detail.visibility !== "public" };
+  } catch (e) {
+    if (e instanceof HttpError && e.status < 500) return none;
+    throw e;
+  }
 }
 
 /** What a new repository starts with. */

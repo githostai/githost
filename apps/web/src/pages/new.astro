@@ -1,15 +1,22 @@
 ---
 // Create a repository (GitHub's /new): an owner (you, or an organization you own), a name and a
-// visibility. RepoService's create (lib/account/new-repo.ts); on success, the new repository's
-// page. RepoService decides who may create where: its refusal (403, 409 for a name a deleted
+// visibility, and what it starts with: nothing, a first commit of a README, a .gitignore and a license,
+// or a template's files. RepoService's create (lib/account/new-repo.ts); on success, the new
+// repository's page. RepoService decides who may create where: its refusal (403, 409 for a name a deleted
 // repository holds, or 422 for a taken or invalid name) is shown on the form, with what was typed kept.
+//
+// /new?template_owner=…&template_name=…, GitHub's address, is the form with its template chosen.
+//
+// Subrequests: the owners (2), the template named (2, or 4 under an old name), the templates offered
+// (2, not where one is named); creating, at most 5 more (new-repo.ts).
 import Icon from "../components/Icon.astro";
 import Button from "../components/Button.astro";
 import Flash from "../components/Flash.astro";
 import PageHeader from "../components/PageHeader.astro";
 import Layout from "../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
-import { createRepository, owners as ownersOf } from "../lib/account/new-repo";
+import { GITIGNORE_NAMES, LICENSES } from "@githost/rest/starters";
+import { createRepository, owners as ownersOf, templateNamed, templatesOf, type Start, type Template } from "../lib/account/new-repo";
 import { newRepoPath, repoPath } from "../lib/format";
 
 const { services, me } = Astro.locals;
@@ -21,6 +28,20 @@ let name = "";
 let description = "";
 let visibility: "private" | "public" = "private";
 let formError: string | null = null;
+let readme = false;
+let gitignore = "";
+let license = "";
+let everyBranch = false;
+/** A template typed in the form, as typed. */
+let typed = "";
+/** The template it starts from, chosen before the form or found by what was typed. */
+let template: Template | null = null;
+const asked = [Astro.url.searchParams.get("template_owner") ?? "", Astro.url.searchParams.get("template_name") ?? ""];
+if (Astro.request.method !== "POST" && asked.some((x) => x !== "")) {
+  const found = await templateNamed(services, asked.join("/"));
+  if (typeof found === "string") formError = found;
+  else template = found;
+}
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -28,13 +49,32 @@ if (Astro.request.method === "POST") {
   name = String(form.get("name") ?? "").trim();
   visibility = form.get("visibility") === "public" ? "public" : "private";
   description = String(form.get("description") ?? "").trim();
-  if (!name) formError = "Give the repository a name.";
-  else if (!/^[A-Za-z0-9._-]+$/.test(name)) formError = "A name is letters, digits, “.”, “-” and “_” only.";
-  else if (!owners.includes(owner)) formError = "You can create repositories only for yourself or an organization you own.";
-  else {
+  readme = form.get("readme") === "on";
+  gitignore = String(form.get("gitignore") ?? "");
+  license = String(form.get("license") ?? "");
+  everyBranch = form.get("every_branch") === "on";
+  typed = String(form.get("template") ?? "").trim();
+  if (typed !== "") {
+    const found = await templateNamed(services, typed);
+    if (typeof found === "string") formError = found;
+    else template = found;
+  }
+  // A private template's files in a public repository: said before it's made, to whoever hasn't been told.
+  const untold = template !== null && template.closed && visibility === "public" && form.get("told") !== template.name;
+  formError ??=
+    name === "" ? "Give the repository a name."
+    : !/^[A-Za-z0-9._-]+$/.test(name) ? "A name is letters, digits, “.”, “-” and “_” only."
+    : !owners.includes(owner) ? "You can create repositories only for yourself or an organization you own."
+    : untold && template !== null ? `${template.name} is private, and in a public repository anyone could read the files copied from it. Choose Private, or create it again to go ahead.`
+    : null;
+  if (formError === null) {
     try {
-      const { full } = await createRepository(services, me.name, { owner, name, visibility, description, start: { kind: "empty" } });
-      return Astro.redirect(repoPath(full), 303);
+      const start: Start =
+        template !== null ? { kind: "template", template: template.name, everyBranch }
+        : readme || gitignore !== "" || license !== "" ? { kind: "files", readme, gitignore: gitignore === "" ? undefined : gitignore, license: license === "" ? undefined : license }
+        : { kind: "empty" };
+      const { full, empty } = await createRepository(services, me.name, { owner, name, visibility, description, start });
+      return Astro.redirect(empty === undefined ? repoPath(full) : `${repoPath(full)}?${new URLSearchParams({ failed: empty })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       // GitHub's 422 says "Repository creation failed." and puts why in its field error.
@@ -44,6 +84,11 @@ if (Astro.request.method === "POST") {
   }
 }
 if (!owners.includes(owner)) owner = me.name;
+// Names to choose from; the form does without them where they can't be read.
+const offered = template === null ? await templatesOf(services, me.name, owner).catch(() => []) : [];
+const starts = typed !== "" || readme || gitignore !== "" || license !== "";
+const featured = LICENSES.filter((l) => l.featured);
+const others = LICENSES.filter((l) => !l.featured);
 ---
 <Layout title="New repository">
   <PageHeader title="Create a new repository">
@@ -51,7 +96,14 @@ if (!owners.includes(owner)) owner = me.name;
   </PageHeader>
   <div class="nr">
     <form method="post" action={newRepoPath()} class="nr-sheet">
-      {formError && <Flash variant="danger" title="Couldn't create it." focus>{formError}</Flash>}
+      {formError && <Flash variant="danger" title={Astro.request.method === "POST" ? "Couldn't create it." : "No such template."} focus>{formError}</Flash>}
+      {template !== null && (
+        <>
+          <p class="nr-from">From the template <a href={repoPath(template.name)}>{template.name}</a> · <a href={newRepoPath(owner === me.name ? undefined : owner)}>Start empty instead</a></p>
+          <input type="hidden" name="template" value={template.name} />
+          {template.closed && <input type="hidden" name="told" value={template.name} />}
+        </>
+      )}
       <div class="nr-name">
         <div class="field">
           <label for="repo-owner">Owner</label>
@@ -83,6 +135,54 @@ if (!owners.includes(owner)) owner = me.name;
           <span><span class="nr-choice-h">Public</span><span class="nr-choice-d">Anyone can read it; only those you add can push.</span></span>
         </label>
       </fieldset>
+      {template !== null ? (
+        <>
+          {template.closed && <p class="nr-closed" role="status"><Icon name="alert" /> <span>{template.name} is private. In a public repository, anyone can read the files copied from it.</span></p>}
+          <label class="nr-check">
+            <input type="checkbox" name="every_branch" checked={everyBranch} />
+            <span>Copy every branch<span class="hint nr-check-d">Otherwise only the default branch is copied. Each branch arrives as one new commit, without the template's history.</span></span>
+          </label>
+        </>
+      ) : (
+        <details class="form-more" open={starts}>
+          <summary>Start from a template, a license or a .gitignore</summary>
+          <div class="nr-start">
+            <div class="field">
+              <label for="repo-template">Template <span class="hint">(optional)</span></label>
+              <input id="repo-template" name="template" type="text" class="mono" list="repo-templates" autocomplete="off" spellcheck="false" placeholder="owner/name" value={typed} aria-describedby="repo-template-hint" />
+              <datalist id="repo-templates">{offered.map((t) => <option value={t} />)}</datalist>
+              <span class="hint" id="repo-template-hint">A repository marked as a template. Its files are copied, and nothing else is added to them.</span>
+            </div>
+            <label class="nr-check nr-every">
+              <input type="checkbox" name="every_branch" checked={everyBranch} />
+              <span>Copy every branch<span class="hint nr-check-d">Otherwise only the default branch is copied. Each branch arrives as one new commit, without the template's history.</span></span>
+            </label>
+            <div class="nr-files">
+              <label class="nr-check">
+                <input type="checkbox" name="readme" checked={readme} />
+                <span>Add a README<span class="hint nr-check-d">With the repository's name and description.</span></span>
+              </label>
+              <div class="field">
+                <label for="repo-gitignore">.gitignore</label>
+                <select id="repo-gitignore" name="gitignore" aria-describedby="repo-gitignore-hint">
+                  <option value="">None</option>
+                  {GITIGNORE_NAMES.map((g) => <option value={g} selected={g === gitignore}>{g}</option>)}
+                </select>
+                <span class="hint" id="repo-gitignore-hint">Leaves out the files a language or tool makes for itself.</span>
+              </div>
+              <div class="field">
+                <label for="repo-license">License</label>
+                <select id="repo-license" name="license" aria-describedby="repo-license-hint">
+                  <option value="">None</option>
+                  <optgroup label="Often chosen">{featured.map((l) => <option value={l.key} selected={l.key === license}>{l.name}</option>)}</optgroup>
+                  <optgroup label="Others">{others.map((l) => <option value={l.key} selected={l.key === license}>{l.name}</option>)}</optgroup>
+                </select>
+                <span class="hint" id="repo-license-hint">Says what others may do with what's here. <a href="https://choosealicense.com" rel="noreferrer">Which one to choose</a></span>
+              </div>
+            </div>
+          </div>
+        </details>
+      )}
       <div class="nr-foot">
         <Button type="submit" variant="primary">Create repository</Button>
       </div>
@@ -116,6 +216,16 @@ if (!owners.includes(owner)) owner = me.name;
   .nr-choice > :global(svg) { color: var(--fg-muted); margin-top: 2px; } /* global: an icon this page draws (Icon's svg carries no scope) */ /* spacing: sets it on the line beside it by eye */
   .nr-choice-h { display: block; font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .nr-choice-d { display: block; font-size: var(--text-meta); color: var(--fg-muted); }
+  .nr-from { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .nr-start, .nr-files { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  /* A template brings its own files: the other three go once one is named. */
+  .nr-start:has(#repo-template:not(:placeholder-shown)) .nr-files { display: none; }
+  .nr-start:not(:has(#repo-template:not(:placeholder-shown))) .nr-every { display: none; }
+  .nr-check { display: flex; gap: var(--space-inline); align-items: baseline; }
+  .nr-check-d { display: block; }
+  /* Only while Public is chosen: a private template's files are about to be everyone's. */
+  .nr-closed { display: none; margin: 0; gap: var(--space-inline); align-items: baseline; font-size: var(--text-sm); color: var(--fg-attention); }
+  .nr-sheet:has(input[value="public"]:checked) .nr-closed { display: flex; }
   .nr-foot { display: flex; justify-content: flex-end; padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
   /* What comes after creating: the few steps that make it useful, so the form isn't a dead end. */
   .nr-next h2 { margin: 0 0 var(--space-parts); font-size: var(--text-md); }
