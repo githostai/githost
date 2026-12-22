@@ -488,6 +488,11 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
     notHeard({ ...st, held: { didnt: true } }),
     "Not read yet. It reads this when it's started again.",
   );
+  // Its session is the live one meanwhile, and it's on no step (githost#163).
+  assert.equal(
+    notHeard({ ...st, state: "running", held: { didnt: false } }),
+    "Not read yet. It reads this once it starts.",
+  );
   // Waiting for a place says why beside it, so the line doesn't promise a start.
   assert.equal(
     notHeard({ ...st, why: "As many are running as may" }),
