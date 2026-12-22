@@ -10,6 +10,7 @@ import {
   refusedMs,
   standing,
   update,
+  WRITTEN,
 } from "./live-page";
 import { localizeAll } from "./local-times";
 
@@ -108,6 +109,7 @@ export function keepAsking(saying: (state: string) => string): void {
         sayNotLive(undefined);
         if (standing(page) !== stood) moved = Date.now();
         localizeAll(page);
+        document.dispatchEvent(new Event(WRITTEN));
         // The control that had focus went: focus goes to the page's title.
         if (held instanceof HTMLElement && !held.isConnected) {
           const h1 = document.querySelector<HTMLElement>("h1");

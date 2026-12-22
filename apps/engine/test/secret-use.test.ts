@@ -94,6 +94,42 @@ void describe("secret-use", () => {
     assert.equal(asked, 4);
   });
 
+  void it("asks about the agent's session whose stand-in it is, and keeps its answer for that session alone", async () => {
+    const own = { runnerId: "runner-c", ownerId: OF.ownerId, codespace: "c-1" };
+    const asked: (readonly [string, string | undefined])[] = [];
+    const use = (session: string | undefined) =>
+      SecretUse.askSecretUse(
+        own,
+        question({
+          key:
+            session === undefined
+              ? "a101:API"
+              : SecretUse.ofSession("a101:API", session),
+        }),
+        async (secret, of) => {
+          asked.push([secret, of]);
+          return of === "s-2"
+            ? { may: false, message: "not that one" }
+            : { may: true, box: "b1.box", place: PLACE };
+        },
+        1,
+      );
+    assert.equal((await use(undefined)).may, true);
+    assert.equal((await use("s-1")).may, true);
+    assert.equal((await use("s-2")).may, false);
+    assert.equal((await use("s-1")).may, true);
+    assert.deepEqual(asked, [
+      ["a101:API", undefined],
+      ["a101:API", "s-1"],
+      ["a101:API", "s-2"],
+    ]);
+    assert.equal(SecretUse.isSecretId("a101:API@s-1"), true);
+    assert.equal(
+      SecretUse.boxContextOf("a101:API@s-1"),
+      "codespace-secret a101 API",
+    );
+  });
+
   void it("opens a restored secret's box as the repository it was sealed in, and takes no other form", async () => {
     const answer = async (sealedAs: unknown): Promise<unknown> => ({
       may: true,

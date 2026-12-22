@@ -706,6 +706,15 @@ function selectStopped(sql: SqlStorage): ReadonlySet<string> {
   );
 }
 
+/** The name its person gave it; undefined for none here. */
+const selectNamed = (sql: SqlStorage, id: string): string | undefined =>
+  sql
+    .exec<{ name: string }>(
+      "SELECT displayName AS name FROM Codespace WHERE id = ?",
+      id,
+    )
+    .toArray()[0]?.name;
+
 function selectAsk(sql: SqlStorage, id: string): Codespace.Ask | undefined {
   const row = sql
     .exec<{
@@ -1045,6 +1054,7 @@ export {
   removeTold,
   select,
   selectAsk,
+  selectNamed,
   selectStopped,
   selectById,
   selectMade,

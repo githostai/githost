@@ -746,6 +746,10 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
 
 export const RUNTIME_SOURCE = sandboxRuntime.toString();
 
+/** Said of a register.ts that an earlier call was stopped loading, whose error is lost. */
+const STOPPED_LOADING =
+  "stopped before it had loaded, most likely for the CPU it used";
+
 /**
  * The Dynamic Worker's main module: the runtime, then a fetch handler over register.ts with three
  * JSON routes, POST /register, /pre-receive and /event (JSON,
@@ -759,12 +763,13 @@ export const RUNTIME_SOURCE = sandboxRuntime.toString();
  * shipped source has no module around it to define it. register.ts is imported on the first call,
  * not as the isolate starts: its top level then runs inside a call, under the Loader's cpuMs,
  * rather than in a startup the docs don't say is capped. A top level that throws is register.ts throwing, said as
- * the runtime says it.
+ * the runtime says it. One stopped for its CPU before it had loaded is null to every later call into the same
+ * isolate, which would tell a pusher "register.ts: null" (githost/program#335).
  */
 const MAIN_SOURCE = `import { WorkerEntrypoint } from "cloudflare:workers";
 const __name = (f) => f;
 const runtime = (${RUNTIME_SOURCE})(${JSON.stringify(EVENTS)});
-const threw = (e) => ({ register() { throw e; } });
+const threw = (e) => ({ register() { throw e ?? new Error(${JSON.stringify(STOPPED_LOADING)}); } });
 const load = () => import("./register.js").catch(threw);
 export default {
   async fetch(request) {

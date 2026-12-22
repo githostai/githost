@@ -60,7 +60,7 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/^ended on its machine$/, "closed"],
   // session-ops.ts MOVED_THERE: its person went on with it in another window.
   [/^moved to another window$/, "moved"],
-  // session-ops.ts MOVED_OFF: githost started it somewhere else, its computer being offline.
+  // session-ops.ts whyMoved: githost started it somewhere else, its computer offline or its codespace stopped.
   [/^moved: /, "moved"],
   // removed-ops.ts REMOVED_WHY, in the runner's queue.
   [/\bcomputer was removed\b/i, "computer-removed"],
@@ -617,5 +617,6 @@ export {
   isPlace,
   nextOf,
   placeNoun,
+  sentence,
   toldOf,
 };
