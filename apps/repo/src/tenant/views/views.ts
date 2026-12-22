@@ -3,6 +3,7 @@
 // the `(sig, epoch)` the merge's page cache keys on. Each sending Tenant tells a home in order,
 // through its outbox (`views/deliver`), when one of the home's accounts gains or loses reach there.
 
+import type * as DeletedIssues from "../deleted-issues/deleted-issues.ts";
 import type { Excerpt } from "../../events/excerpt.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Ingest from "../ingest/ingest.ts";
@@ -72,7 +73,14 @@ type ViewItem =
       readonly accountId: number;
       readonly event: Feed.Item;
     }
-  | Reworded;
+  | Reworded
+  | IssueStands;
+
+/** An issue where the sender's agents acted was deleted, restored or deleted for good (deleted-issues). */
+interface IssueStands extends DeletedIssues.Ref {
+  readonly kind: "issue";
+  readonly state: DeletedIssues.State;
+}
 
 /** The account's comment or review says something else now, or nothing: its activity follows. */
 interface Reworded {

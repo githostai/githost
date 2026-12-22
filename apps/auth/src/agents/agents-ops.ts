@@ -434,7 +434,7 @@ async function giveRepositories(
   if (tokenId !== null)
     await recordTokenAgent(access, principal.id, tokenId, entity.accountId);
   requireNotRetired(context);
-  return await AgentsNamedOps.giveNamed(access, named, entity.accountId);
+  return await AgentsNamedOps.giveNamed(access, named, entity.accountId, false);
 }
 
 /**
@@ -1005,7 +1005,12 @@ async function createAgent(
   const left =
     named === null
       ? { notGiven: [] }
-      : await AgentsNamedOps.giveNamed(access, named, made.agent.accountId);
+      : await AgentsNamedOps.giveNamed(
+          access,
+          named,
+          made.agent.accountId,
+          true,
+        );
   return body.firstToken === false
     ? { agent: made.agent, chain: made.chain, ...left }
     : withToken(made, left);

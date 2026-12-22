@@ -103,6 +103,7 @@ import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
+import * as DeletedIssuesSql from "./deleted-issues/deleted-issues-sql.ts";
 import * as OutcomesSql from "./outcomes/outcomes-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
 import * as StartableOps from "./listing/startable-ops.ts";
@@ -202,6 +203,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...TimelineSql.migrationsAfterListing,
   ...RefusedReplaySql.migrations,
   ...OutcomesSql.migrations,
+  ...DeletedIssuesSql.migrations,
   // After the audit log's and reach's: its triggers write audit_entry and read `tenant`.
   ...BlocksSql.migrations,
 ];
@@ -1800,16 +1802,19 @@ class TenantDomain extends DurableObject<Env> {
         return noContent();
       }
       case "POST /reach/named": {
-        const { repos, role, agentId } = await readObject(request);
+        const { repos, role, agentId, making } = await readObject(request);
         if (repos !== "all" && !isIds(repos))
           return contract('repos must be "all" or a list of ids');
         if (agentId !== null && !isIds([agentId]))
           return contract("agentId must be an agent's id or null");
+        if (typeof making !== "boolean")
+          return contract("making must be true or false");
         return json(
           await ReachOps.giveNamed(access, {
             repos: repos === "all" ? repos : [...new Set(repos)],
             role: roleOf(role),
             agentId: typeof agentId === "number" ? agentId : null,
+            making,
           }),
         );
       }

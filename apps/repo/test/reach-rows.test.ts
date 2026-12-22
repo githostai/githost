@@ -476,6 +476,7 @@ async function routes(n: number): Promise<void> {
             repos: ids(REPO, many),
             role: "write",
             agentId,
+            making: agentId !== null,
           }),
         many,
       ),

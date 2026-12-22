@@ -457,7 +457,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 4 + TOLD_AT_ONCE,
     summary:
-      "Change a member's role, or invite an account that isn't one (pending until it accepts; an org owner). An agent the org or the caller owns joins at once, as a member only: its owner is read from the directory when it isn't known here (≤1). An owner's demotion asks the directory whether another owner can act (1), and clears the member's source at their home in the request (1). Refuses last-owner (none of the others can act: their accounts are revoked) and not-a-user.",
+      "Change a member's role, or invite an account that isn't one (pending until it accepts; an org owner). An agent of the org's or of a member's joins at once, as a member only, and its person is told where somebody else did it: its owner is read from the directory when it isn't known here (≤1); 422 not-a-member where they aren't one. An owner's demotion asks the directory whether another owner can act (1), and clears the member's source at their home in the request (1). Refuses last-owner (none of the others can act: their accounts are revoked) and not-a-user.",
     // Measured 41 read and 19 written changing a role, at 5 and 120 of everything. Inviting an account
     // counts the live invitations through invitations_live, as POST /reach/invitations does: 271 read
     // with 240 live, and 1,000 at most.
@@ -486,7 +486,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Remove a member (an org owner, or the member leaving), their places on teams and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
+      "Remove a member (an org owner, the member leaving, or an agent's person), their places on teams and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
     // A person's places on teams and their rows go after, from the queue (reach/withdrawn), refused by the
     // mark of their leaving meanwhile. Measured 66 read and 21 written for a member on no team, 51 and 21
     // for one on every team, at 5 and 120 of everything alike, and 61 and 18 for an agent, on no team
@@ -816,7 +816,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory twice, once for them all: the agent's home, and its path.
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
-      "{repos ≤100 or \"all\", role, agentId} on the seal of the agent's person, or of an owner of its organization: each repository here, or \"all\" of this owner's as PUT /reach/agents/:accountId/all gives it, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
+      "{repos ≤100 or \"all\", role, agentId, making} on the seal of the agent's person, or of an owner of its organization: each repository here, or \"all\" of this owner's as PUT /reach/agents/:accountId/all gives it, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
     // Rows: 61 R / 24 W for one, 5,110 R / 2,103 W for a hundred (reach-rows.test.ts), and a quarter more.
     rows: {
       read: 30,

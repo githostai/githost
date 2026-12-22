@@ -122,8 +122,8 @@ describe("the repositories a person names as they make an agent", () => {
     expect(field(made.body, "notGiven")).toEqual([]);
     const agentId = field(made.body, "agent", "accountId");
     const asked = (repos: number[]) => [
-      { repos, role: "write", agentId: null },
-      { repos, role: "write", agentId },
+      { repos, role: "write", agentId: null, making: false },
+      { repos, role: "write", agentId, making: true },
     ];
     expect((await named(ACCOUNTS.person)).slice(person)).toEqual(
       asked([501, 502]),
@@ -186,7 +186,7 @@ describe("the repositories a person names as they make an agent", () => {
     expect(said(1)).toBe(said(2));
     expect(await there("finder")).toBe(false);
     expect((await named(ACCOUNTS.person)).slice(before)).toEqual([
-      { repos: [501], role: "write", agentId: null },
+      { repos: [501], role: "write", agentId: null, making: false },
     ]);
   });
 
@@ -226,8 +226,8 @@ describe("the repositories a person names as they make an agent", () => {
     const before = (await named(ACCOUNTS.person)).length;
     expect((await make("finder", { repos: [501] })).status).toBe(201);
     expect((await named(ACCOUNTS.person)).slice(before)).toEqual([
-      { repos: [501], role: "write", agentId: null },
-      { repos: [501], role: "write", agentId },
+      { repos: [501], role: "write", agentId: null, making: false },
+      { repos: [501], role: "write", agentId, making: true },
     ]);
     // Its person can't give it any more: the retry is refused at the check, and nothing is given.
     await unmake();
@@ -237,7 +237,7 @@ describe("the repositories a person names as they make an agent", () => {
     const again = (await named(ACCOUNTS.person)).length;
     expect((await make("finder", { repos: [501] })).status).toBe(422);
     expect((await named(ACCOUNTS.person)).slice(again)).toEqual([
-      { repos: [501], role: "write", agentId: null },
+      { repos: [501], role: "write", agentId: null, making: false },
     ]);
   });
 
@@ -278,8 +278,8 @@ describe("the repositories a person names as they make an agent", () => {
     const wide = await make("wide", { repos: "all" });
     const agentId = field(wide.body, "agent", "accountId");
     expect((await named(ACCOUNTS.person)).slice(before)).toEqual([
-      { repos: "all", role: "write", agentId: null },
-      { repos: "all", role: "write", agentId },
+      { repos: "all", role: "write", agentId: null, making: false },
+      { repos: "all", role: "write", agentId, making: true },
     ]);
   });
 
@@ -331,15 +331,15 @@ describe("the repositories a person names for an agent that's made", () => {
         body: { notGiven: [] },
       });
     expect((await named(ACCOUNTS.org)).slice(before, before + 2)).toEqual([
-      { repos: [601, 602], role: "triage", agentId: null },
-      { repos: [601, 602], role: "triage", agentId },
+      { repos: [601, 602], role: "triage", agentId: null, making: false },
+      { repos: [601, 602], role: "triage", agentId, making: false },
     ]);
     // All is every one of its owner's, at the owner's own Tenant.
     const own = (await named(ACCOUNTS.person)).length;
     expect((await nameFor(agentId, "all")).status).toBe(200);
     expect((await named(ACCOUNTS.person)).slice(own)).toEqual([
-      { repos: "all", role: "triage", agentId: null },
-      { repos: "all", role: "triage", agentId },
+      { repos: "all", role: "triage", agentId: null, making: false },
+      { repos: "all", role: "triage", agentId, making: false },
     ]);
     // Two owners at once is two requests, and none at all is no request.
     const both = await nameFor(agentId, [502, 601]);

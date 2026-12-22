@@ -886,9 +886,14 @@ describe("a Project", () => {
   });
 
   it("lets an organization's own agent read its Projects with organization_projects:read, and make one with write", async () => {
-    // An agent the org owns, given a grant through auth's account stream, as auth replicates it.
-    const grantAgent = (id: number, scopes: Record<string, "read" | "write">) =>
-      fromAuth(ORG, "/replication/deliver", "replication", {
+    // An agent the org owns, with all of its repositories, on a token with these permissions.
+    const tokenOf = new Map<number, Record<string, "read" | "write">>();
+    const grantAgent = (
+      id: number,
+      scopes: Record<string, "read" | "write">,
+    ) => {
+      tokenOf.set(id, scopes);
+      return fromAuth(ORG, "/replication/deliver", "replication", {
         stream: { kind: "account", id },
         events: [
           {
@@ -902,23 +907,18 @@ describe("a Project", () => {
             name: "",
           },
           {
-            type: "account/grant",
+            type: "account/standing",
             seq: 2,
             at: 0,
             accountId: id,
             version: 0,
-            grant: {
-              scopes,
-              repos: "all",
-              refs: null,
-              paths: null,
-              expiresAt: null,
-              makesRepos: false,
-            },
+            state: "live",
             stopped: null,
+            given: { role: "write", repos: "all" },
           },
         ],
       });
+    };
     const agentSeal = (id: number) =>
       testSeal({
         iss: "auth",
@@ -929,7 +929,15 @@ describe("a Project", () => {
           login: "a" + String(id),
           owner: ORG,
           chain: [OWNER],
-          token: null,
+          token: {
+            id: "t" + String(id),
+            scopes: tokenOf.get(id) ?? {},
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
           session: null,
           credential: { kind: "signed-in" },
           grantVersion: 0,
@@ -993,8 +1001,8 @@ describe("a Project", () => {
       "Organization",
       WRITER,
     ]);
-    // A collaborator's role gives an agent no more than its grant's organization_projects: none
-    // without it, read with read. Write is the most a grant gives (there's no admin level), so it
+    // A collaborator's role gives an agent no more than its token's organization_projects: none
+    // without it, read with read. Write is the most a token gives (there's no admin level), so it
     // leaves the named role whole: admin.
     await ok(
       call(projectOf(p.id), await sealOf(OWNER), "PUT", "/collaborators", {

@@ -35,6 +35,7 @@ async function ask(
   ownerId: number,
   repos: Given["repos"],
   agentId: number | null,
+  making: boolean,
 ): ReturnType<typeof TenantClient.giveNamed> {
   const { env } = access.context;
   const token = await signService({
@@ -47,7 +48,7 @@ async function ask(
   return await TenantClient.giveNamed(
     { TenantDomain: env.TenantDomain, token },
     { tenantId: ownerId },
-    { repos, role: named.role, agentId },
+    { repos, role: named.role, agentId, making },
   );
 }
 
@@ -239,7 +240,7 @@ async function checkNamed(
   const seal = ownSeal(caller);
   if (given.repos === "all") {
     // Refused there unless the caller owns every one.
-    await ask(access, { seal, role }, ownerId, "all", null);
+    await ask(access, { seal, role }, ownerId, "all", null, false);
     return { seal, role, byOwner: new Map([[ownerId, "all"]]) };
   }
   if (org !== null) await requireOrgs(context, given, org);
@@ -251,7 +252,7 @@ async function checkNamed(
   );
   const answers = await Promise.all(
     [...byOwner].map(([owner, theirs]) =>
-      ask(access, { seal, role }, owner, theirs, null),
+      ask(access, { seal, role }, owner, theirs, null, false),
     ),
   );
   const why = new Map(
@@ -267,7 +268,7 @@ async function checkNamed(
 }
 
 /**
- * Give the agent what was named, and answer what it wasn't given after all, since its person's standing changed
+ * Give the agent what was named, as it's made (`making`, which tells it nothing) or since, and answer what it wasn't given after all, since its person's standing changed
  * after the check or an owner's Tenant didn't answer. The agent stands either way, so nothing here throws: its
  * person is told which.
  */
@@ -275,11 +276,19 @@ async function giveNamed(
   access: Account.ContextAccess,
   named: Named,
   agentId: number,
+  making: boolean,
 ): Promise<Agents.NamedView> {
   const left = await Promise.all(
     [...named.byOwner].map(async ([ownerId, repos]) => {
       try {
-        const { refused } = await ask(access, named, ownerId, repos, agentId);
+        const { refused } = await ask(
+          access,
+          named,
+          ownerId,
+          repos,
+          agentId,
+          making,
+        );
         return refused.map((r) => r.repoId);
       } catch (error) {
         console.error("named: an owner didn't give", ownerId, error);

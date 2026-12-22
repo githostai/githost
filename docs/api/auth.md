@@ -105,7 +105,7 @@ Never a token, session or secret.
 ### `PUT /api/admin/orgs/:org/members/:login` (admin)
 
 `{"role": "member"|"owner"}` → `{"login", "role", "restore": true}`. Adds an organization's member at once, where the
-owners' `PUT /api/v3/orgs/:org/memberships/:username` invites anyone who isn't the org's or the inviter's own agent
+owners' `PUT /api/v3/orgs/:org/memberships/:username` invites anyone but an agent of the org's or of a member's
 (organization invitations, below). The `member_added` event carries `"restore": true`. An agent is added as `member`
 only, and a person's agent after its person (422). `404` for an unknown org or account.
 

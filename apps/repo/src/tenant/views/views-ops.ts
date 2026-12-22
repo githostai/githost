@@ -11,6 +11,9 @@ import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as AuditActs from "../audit-acts.ts";
+import * as DeletedIssuesOps from "../deleted-issues/deleted-issues-ops.ts";
+import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
+import type * as DeletedIssues from "../deleted-issues/deleted-issues.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
@@ -248,6 +251,16 @@ function reworded(
   scheduleDelivery(context, home, now, 0);
 }
 
+/** How an issue here stands, to a home: after every act on it sent there, so none arrives later. */
+function issueStands(
+  context: Tenant.Context,
+  home: number,
+  issue: DeletedIssues.Ref & { readonly state: DeletedIssues.State },
+): void {
+  ViewsSql.append(context.sql, home, { kind: "issue", ...issue });
+  scheduleDelivery(context, home, Date.now(), 0);
+}
+
 const isInt = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
 const MEMBER_ROLES: readonly string[] = ["owner", "member"];
@@ -370,6 +383,16 @@ function feedItemOf(v: unknown): Feed.Item | null {
 function parseItem(v: unknown): Views.Item | null {
   if (typeof v !== "object" || v === null) return null;
   const kind: unknown = Reflect.get(v, "kind");
+  if (kind === "issue") {
+    const repoId: unknown = Reflect.get(v, "repoId");
+    const number: unknown = Reflect.get(v, "number");
+    const state: unknown = Reflect.get(v, "state");
+    return isInt(repoId) &&
+      isInt(number) &&
+      (state === "deleted" || state === "purged" || state === "restored")
+      ? { kind, repoId, number, state }
+      : null;
+  }
   const accountId: unknown = Reflect.get(v, "accountId");
   if (!isInt(accountId)) return null;
   switch (kind) {
@@ -689,6 +712,9 @@ function receive(
         case "reworded":
           ViewsSql.rewordActed(sql, item);
           break;
+        case "issue":
+          DeletedIssuesOps.stands(context, item, item.state);
+          break;
       }
       at = seq;
     });
@@ -914,29 +940,31 @@ function activity(
   const page = rows.slice(0, q.limit);
   const last = page.at(-1);
   return {
-    events: page.flatMap((r): Views.ActivityEvent[] => {
-      const subject = FeedOps.subjectOf(r);
-      if (subject === undefined) return [];
-      const payload: unknown = JSON.parse(r.payload);
-      return [
-        {
-          tenantId: r.tenantId,
-          seq: r.seq,
-          at: r.at,
-          repoId: r.repoId,
-          actorId: q.accountId,
-          kind: r.kind,
-          payload:
-            typeof payload === "object" &&
-            payload !== null &&
-            !Array.isArray(payload)
-              ? Object.fromEntries(Object.entries(payload))
-              : {},
-          subject,
-          title: r.title,
-        },
-      ];
-    }),
+    events: DeletedIssuesSql.without(access.context.sql, page).flatMap(
+      (r): Views.ActivityEvent[] => {
+        const subject = FeedOps.subjectOf(r);
+        if (subject === undefined) return [];
+        const payload: unknown = JSON.parse(r.payload);
+        return [
+          {
+            tenantId: r.tenantId,
+            seq: r.seq,
+            at: r.at,
+            repoId: r.repoId,
+            actorId: q.accountId,
+            kind: r.kind,
+            payload:
+              typeof payload === "object" &&
+              payload !== null &&
+              !Array.isArray(payload)
+                ? Object.fromEntries(Object.entries(payload))
+                : {},
+            subject,
+            title: r.title,
+          },
+        ];
+      },
+    ),
     cursor:
       rows.length > q.limit && last !== undefined
         ? String(last.at) + "." + String(last.tenantId) + "." + String(last.seq)
@@ -1070,6 +1098,7 @@ function publicWorked(
 }
 
 export {
+  issueStands,
   deletionChanged,
   tellDeletion,
   MAX_SOURCES,
