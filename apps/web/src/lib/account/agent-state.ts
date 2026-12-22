@@ -108,6 +108,8 @@ export interface AgentStateFacts {
    * where it's online, githost's, or not among them.
    */
   readonly off?: string | null;
+  /** It has a goal and has never had a session. */
+  readonly unstarted?: boolean;
   /** That computer is the viewer's own: a stop of it was theirs. */
   readonly offMine?: boolean;
   /** Its computer went offline under it, from its sessions' list (auth's `lost`); null where it doesn't wait for one. */
@@ -178,6 +180,9 @@ export const fundedRecently = (fundedAt: number | null, now: number): boolean =>
  * agent's page says it beside Working. Renew (under More) is the act.
  */
 export const UNHEARD = "Not getting messages";
+
+/** It has never had a session: made, perhaps with a goal set, and nobody has started it. */
+export const NOT_STARTED = "Not started";
 
 /** An asleep agent's state and word by what starts it again: funds, its Claude usage, or a person. */
 const AGAINST: Readonly<
@@ -436,7 +441,12 @@ export function agentState(f: AgentStateFacts): AgentState {
     };
   }
   if (newest === undefined)
-    return { ...none, state: "none", label: undefined, next: "none" };
+    return {
+      ...none,
+      state: "none",
+      label: f.unstarted === true ? NOT_STARTED : undefined,
+      next: "none",
+    };
   // How it ended, in a person's words (@githost/auth/ending); the runner's own text is the stream's.
   const e = Ending.endingOf({
     state: "ended",
@@ -525,7 +535,7 @@ export function stateWords(
     case "none":
       return o.hadWork
         ? { state: "done", label: undefined }
-        : { state: "none", label: "Not started" };
+        : { state: "none", label: NOT_STARTED };
     default:
       // Asleep, stopping, ended: between turns, whatever its machine is doing.
       return { state: "done", label: undefined };

@@ -43,6 +43,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   resting: null,
   machineHeld: null,
   lost: null,
+  neverRan: false,
   sessions: null,
   ...over,
 });
@@ -431,4 +432,20 @@ void test("a restore says who gets its token, and who can make one when whoever 
     restoreGives(orgs),
     /^It gets a new token, shown once, if you own acceptance\. /,
   );
+});
+
+void test("with a goal and never a session, it hasn't started, and says so (githost#583)", () => {
+  const sessions: HeaderFacts["sessions"] = {
+    sessions: [],
+    compact: { state: "none", since: null, session: null },
+    live: undefined,
+    budget: null,
+    yourLogin: false,
+  };
+  assert.equal(
+    seen({ goal: {}, neverRan: true, sessions }).state.label,
+    "Not started",
+  );
+  // Its sessions let go since, it did run.
+  assert.equal(seen({ goal: {}, sessions }).state.label, undefined);
 });

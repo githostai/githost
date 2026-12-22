@@ -526,6 +526,8 @@ export interface AgentProfile {
   readonly machineHeld: Session.ListHeld | null;
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
   readonly lost: Session.Lost | null;
+  /** It has never had a session here, one since let go included. */
+  readonly neverRan: boolean;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
   readonly retired: AgentRetired | null;
   /**
@@ -1420,6 +1422,8 @@ async function profileOf(
     }),
     machineHeld: list?.held ?? null,
     lost: list?.lost ?? null,
+    neverRan:
+      list !== null && list.sessions.length === 0 && list.prunedBefore === null,
     unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null

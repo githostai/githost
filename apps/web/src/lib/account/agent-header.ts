@@ -37,6 +37,8 @@ export interface HeaderFacts extends Pick<
   | "uses"
 > {
   readonly goal: object | null;
+  /** It has never had a session here, one since let go included; false where that isn't the viewer's to know. */
+  readonly neverRan: boolean;
   readonly halt: Pick<AgentHalt, "at" | "by"> | null;
   /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
   readonly unavailable: boolean;
@@ -211,6 +213,8 @@ export function headerOf(
       (r) => r.id === live?.runner && r.owner === viewer.login,
     ),
     lost: a.lost,
+    // With a goal and no session ever, it hasn't started: never "Not running", as if it had been (githost#583).
+    unstarted: a.goal !== null && a.neverRan,
   });
   const head = {
     login,

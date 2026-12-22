@@ -15,7 +15,7 @@
 import { gist } from "../../lib/feedrows";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
-import { atRest, type AgentState } from "../../lib/account/agent-state";
+import { atRest, NOT_STARTED, type AgentState } from "../../lib/account/agent-state";
 import type { HeldShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
@@ -224,6 +224,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           from the session that ended (githost#279, seen on githost.ai). Start it again does the same, beside it. */}
       {endedOnly && <p class="ah-need">{short} isn't running. Write to it and it starts again, going on with its conversation.</p>}
       {heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
+      {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
       {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
       {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} /></p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
@@ -273,7 +274,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
         <div class="ah-acts">
           {steer && !halted && (running
             ? !goalHere && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
-            : !state.live && !startHere && <Button data-live-key="start" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
+            : !state.live && !startHere && <Button data-live-key="start" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : state.label === NOT_STARTED ? "Start it…" : "Start a session…"}</Button>)}
           {answers && answerAt !== null && <Button data-live-key="answer" href={answerAt} variant="primary" icon="comment">Answer</Button>}
           {steer && !halted && asleep && !answers && (
         <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="wake">
