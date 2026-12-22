@@ -407,6 +407,8 @@ interface Thread {
   readonly asks?: AskKind | undefined;
   /** When that was last asked, as `GET /ready` orders it; there whenever `asks` is. */
   readonly askedAt?: number | undefined;
+  /** Its actor is whoever waits on their answer there; absent where nobody does, or somebody else. */
+  readonly answerAwaited?: true | undefined;
 }
 
 interface ThreadsQuery {
@@ -759,6 +761,8 @@ type WakeMessage =
       readonly reasons: readonly string[];
       /** When the newest of it happened. */
       readonly newest?: number | undefined;
+      /** When it's said again if nothing listens by then; absent: this is the last. */
+      readonly again?: number | undefined;
       readonly at: number;
     }
   | {

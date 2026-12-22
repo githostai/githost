@@ -26,6 +26,7 @@ import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
+import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -162,6 +163,13 @@ const listingMigrations: readonly Migration[] = [
     run: (storage) => {
       fillNeeds(storage.sql, Date.now());
     },
+  },
+  // Those at work on a goal an agent set: an index of agent_listing, an aspect of its own.
+  {
+    aspect: "listing-goal-working",
+    version: 1,
+    name: "index",
+    sql: listingGoalWorking0001,
   },
 ];
 
@@ -1031,6 +1039,36 @@ function setSpend(
   return grew > 0;
 }
 
+/** The most agents at work on goals of one agent's that a turn's end looks at. */
+const MAX_WORKING = 50;
+
+/**
+ * An agent at work on a goal that `setterId`, an agent, set, and when something last changed about it: the first
+ * found that changed or said something since `since`. One that needs `setterId` to act isn't at work: it's stuck, or
+ * asked that agent and waits in its turn.
+ */
+function selectWorkingFor(
+  sql: SqlStorage,
+  setterId: number,
+  since: number,
+): { readonly accountId: number; readonly at: number } | undefined {
+  return sql
+    .exec<{ accountId: number; at: number }>(
+      "SELECT accountId, at FROM (SELECT account_id AS accountId, " +
+        "max(changed_at, said_at, coalesce(goal_set_at, 0)) AS at, run_state, stopped_at, exhausted_at, needs, " +
+        "needs_who FROM agent_listing INDEXED BY agent_listing_goal_working WHERE goal_set_by = ? " +
+        `AND goal_set_by >= ${String(MADE_FROM)} AND goal_state = 'working' AND revoked_at IS NULL ` +
+        "ORDER BY account_id LIMIT ?) WHERE at >= ? AND stopped_at IS NULL AND exhausted_at IS NULL " +
+        "AND run_state IN ('starting', 'running', 'asleep', 'unheard') " +
+        "AND (needs IS NULL OR (needs <> 'stuck' AND needs_who IS NOT ?)) LIMIT 1",
+      setterId,
+      MAX_WORKING,
+      since,
+      setterId,
+    )
+    .toArray()[0];
+}
+
 /** The goal it was set, as it stands (account/goal): its state, claim or call moves it in the changed order. */
 function setGoal(
   sql: SqlStorage,
@@ -1478,6 +1516,7 @@ export {
   remove,
   select,
   selectBudgetsAbove,
+  selectWorkingFor,
   selectByLogin,
   setChain,
   setChoice,

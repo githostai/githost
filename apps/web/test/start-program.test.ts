@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { agentsFile, firstMessage } from "@githost/auth/proposal-words";
 import {
   anotherName,
+  answerWords,
+  whoReads,
   leadNameWrong,
   nameFrom,
   repoNameWrong,
@@ -102,6 +104,7 @@ void test("the lead is told its issue, its budget, and what a chat understood as
   };
   const plain = firstMessage(of);
   ok(plain.includes("ines/guide#1") && plain.includes("You have $20"));
+  ok(plain.includes("### What's ready"), "what's finished has its own heading");
   ok(!plain.includes("Claude's reading") && !plain.includes("AGENTS.md"));
   ok(
     firstMessage({ ...of, older: true }).includes(
@@ -140,4 +143,22 @@ void test("the last thing its person said, and what that answered, stay on the p
   // Said before the lead said anything.
   deepStrictEqual(shownOf([you("Hi"), understood], 6), [0, 1]);
   deepStrictEqual(shownOf([], 6), []);
+});
+
+void test("an answer reads on the issue as what it was, with what was missing, and stays on the page", () => {
+  strictEqual(answerWords("not_yet", " No tents. "), "**Not yet:** No tents.");
+  strictEqual(answerWords("done", "It works."), "**Done:** It works.");
+  // Who can read it there is said before it's sent; one whose repository can't be read isn't called private.
+  ok(whoReads("ada/birds", true).includes("ada/birds is public, so anyone"));
+  for (const known of [false, null])
+    ok(whoReads("ada/birds", known).endsWith("who can read ada/birds."));
+  // Between one version and the next, however many there are since.
+  const lead = (text: string) => ({ byLead: true, text });
+  const said = [
+    lead("### What I understood"),
+    lead("### What's ready"),
+    { byLead: false, text: answerWords("not_yet", "No tents.") },
+    ...["a", "b", "c", "d"].map(lead),
+  ];
+  deepStrictEqual(shownOf(said, 5), [0, 1, 2, 5, 6]);
 });

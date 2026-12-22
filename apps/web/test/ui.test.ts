@@ -517,11 +517,11 @@ void describe("server rendering", () => {
       Number(again.headers.get("x-githost-web-subrequests")),
       used - 1,
     );
-    // builder-1's pull request mentions her: ready for her, as her Inbox says, with its one act. Nothing
-    // asks her to review or merge it.
+    // builder-1's pull request mentions her, and it can't go on without her answer: ready for her, as her Inbox says,
+    // with its one act. Nothing asks her to review or merge it.
     assert.match(
       section("ready-h"),
-      /href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?mentions you[\s\S]*?>Open<span class="sr-only"[^>]*> Stream large files</,
+      /href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?needs your answer[\s\S]*?>Open<span class="sr-only"[^>]*> Stream large files</,
     );
     // In the words it wrote to her, by its name.
     assert.match(
@@ -603,8 +603,8 @@ void describe("server rendering", () => {
     assert.doesNotMatch(done, /All activity/);
     // Decisions aren't a githost mechanism: none here.
     assert.doesNotMatch(html, /the secret plan|Approve the CI run/);
-    // The words keep the person in charge.
-    assert.doesNotMatch(html, /needs you|waiting on you|asked of you/i);
+    // The words keep the person in charge: "needs your answer", of one that asked, is a fact about that agent.
+    assert.doesNotMatch(html, /needs you\b|waiting on you\b|asked of you\b/i);
     // What the agents say is in their own words, never a list of their acts.
     assert.doesNotMatch(section("agents-h"), /(?:Lately|Since): |opened #4/);
     assert.doesNotMatch(html, /Ask to rebase|\d+ pushes?\b|merges cleanly/);
@@ -1495,7 +1495,7 @@ void describe("server rendering", () => {
     assert.match(confirm, /Revoke builder-1 and the 2 agents it made\?/);
     assert.match(
       confirm,
-      /ledger-bot and helper\. Their tokens and sessions end at once; Restore… on its own page brings each one back\./,
+      /ledger-bot and helper\. Their tokens and sessions end at once; Restore… on its own page brings each one back\. What they hadn(?:'|&#39;)t pushed is kept where each one ran, /,
     );
     // Its button says what it does: builder-1 and the two it made.
     assert.match(confirm, /Revoke all 3/);
