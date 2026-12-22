@@ -55,7 +55,7 @@ import {
   type Body,
 } from "./body.ts";
 import type { Deps } from "./deps.ts";
-import { namesOf, notFound } from "./names.ts";
+import { namesAfter, namesOf, notFound } from "./names.ts";
 import {
   cursorOf,
   idKeyOf,
@@ -177,8 +177,10 @@ async function shapingFor(
   deps: Deps,
   d: DirectoryRepo,
   creator: { readonly accountId: number; readonly ownerId: number | null },
+  /** namesAfter for a write's answer. */
+  named: typeof namesOf = namesOf,
 ): Promise<Shaping> {
-  const names = await namesOf(
+  const names = await named(
     deps,
     [],
     creator.ownerId === null
@@ -215,7 +217,7 @@ export async function createCheckRun(
   };
   const d = await repoNamed(deps, owner, name);
   const c = await createCheck(deps.collab, d.id, write);
-  return checkRunShape(await shapingFor(deps, d, c.creator), c);
+  return checkRunShape(await shapingFor(deps, d, c.creator, namesAfter), c);
 }
 
 /**
@@ -486,7 +488,7 @@ export async function createCommitStatus(
   const oid = oidOf(sha, "sha");
   const d = await repoNamed(deps, owner, name);
   const x = await createStatus(deps.collab, d.id, oid, create);
-  return statusShape(await shapingFor(deps, d, x.creator), x);
+  return statusShape(await shapingFor(deps, d, x.creator, namesAfter), x);
 }
 
 /** A path's id (an artifact's, a run's), else 404. */
@@ -621,7 +623,7 @@ export async function updateCheckRun(
   const write: Ci.CheckWrite = { ...checkWriteOf(b), name: checkName };
   const d = await repoNamed(deps, owner, name);
   const c = await updateCheck(deps.collab, d.id, id, write);
-  return checkRunShape(await shapingFor(deps, d, c.creator), c);
+  return checkRunShape(await shapingFor(deps, d, c.creator, namesAfter), c);
 }
 
 /** The Shaping of check runs and statuses: their creators' names, one directory read. */

@@ -22,7 +22,7 @@ import * as BudgetSpendOps from "../../src/budget/budget-spend-ops.ts";
 import * as BudgetToldOps from "../../src/budget/budget-told-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import type * as Budget from "../../src/budget/budget.ts";
+import * as Budget from "../../src/budget/budget.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
 import * as LedgerSql from "../../src/budget/ledger-sql.ts";
 import type { Env } from "../../src/cloudflare.ts";
@@ -40,7 +40,8 @@ import * as UsageCauseOps from "../../src/usage/usage-cause-ops.ts";
 import * as UsageGoalOps from "../../src/usage/usage-goal-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as UsageOps from "../../src/usage/usage-ops.ts";
-import { expectWithin, spentBy } from "./rows-spent.ts";
+import { callsWithin, expectWithin, spentBy } from "./rows-spent.ts";
+import * as Money from "./money.ts";
 import { countRowsAt, expectWithinRoute, type Rows } from "./rows-at.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
@@ -4105,5 +4106,42 @@ describe("a point-in-time recovery's request (POST /pitr)", () => {
     );
     // workerd keeps no history, so the moment is refused, after everything a recovery reads.
     expect(await ask()).toBe(422);
+  });
+});
+
+it("money two budgets each say is the other's is asked about a fixed number of times, and kept for later (githost#855)", async () => {
+  await world();
+  const [here, there] = [1_099_511_790_001, 1_099_511_790_002];
+  await Money.holder(here, 0);
+  await Money.holder(there, 0);
+  await Money.inAccount(there, (c) => {
+    Money.spendsFrom(c, here);
+  });
+  await Money.inAccount(here, async (c) => {
+    Money.spendsFrom(c, there);
+    const entry = Ledger.moneyEntry({
+      id: "close:" + crypto.randomUUID(),
+      kind: "transfer",
+      at: Date.now(),
+      microUsd: 1_000_000,
+      agentId: ACCOUNTS.agent,
+    });
+    const calls = await callsWithin("budget/land", c, (counted) =>
+      BudgetMoneyOps.receiveLand(counted, {
+        type: "budget/land",
+        to: there,
+        entry,
+      }),
+    );
+    expect(calls).toBe(Budget.MAX_PASSES);
+    // The money is in neither, so it's tried again.
+    expect(
+      c.sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'budget/land'",
+        )
+        .toArray()
+        .map((m): unknown => JSON.parse(m.payload)),
+    ).toContainEqual(expect.objectContaining({ entry, tries: 1 }));
   });
 });

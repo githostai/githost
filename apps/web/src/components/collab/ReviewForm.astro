@@ -25,7 +25,7 @@
  */
 import MarkdownBox from "../MarkdownBox.astro";
 import SendId from "../SendId.astro";
-import type { Abilities, Pull } from "../../lib/collab";
+import type { Abilities, PendingSummary, Pull } from "../../lib/collab";
 import { sentenceName, type PageNaming } from "../../lib/collab";
 import { comparePath, pageWhere, short } from "../../lib/format";
 import Time from "../Time.astro";
@@ -46,8 +46,8 @@ interface Props {
   approved?: { at: number; href: string } | undefined;
   /** Their standing review where it's of an earlier head: that commit, what's been pushed since in words, and the comparison. */
   earlier?: { approved: boolean; at: string; since: string; href: string } | undefined;
-  /** The viewer's pending review: its id and how many line comments it holds. */
-  pending?: { id: number; comments: number } | null | undefined;
+  /** The viewer's pending review: how many line comments it holds, and the earlier commit it was begun on. */
+  pending?: PendingSummary | null | undefined;
   /** The pull request, for the reach line under the note; absent, no line. */
   here?: ReachHere | undefined;
 }
@@ -65,6 +65,14 @@ const asked = me !== null && pull.requested_reviewers.some((u) => u.login === me
 const full = approve || feedback;
 // A draft is finished with any answer, Comment included; anyone who may comment can hold one.
 const finishing = pending !== null;
+/** The commit the pending review was begun on, where that's an earlier one: the page says so itself. */
+const begun = pending?.begun;
+/** Who hears of it once it's sent: a review goes to everybody subscribed but whoever wrote it. */
+const told = !full && !finishing
+  ? "Whoever you ask is notified."
+  : author
+    ? "Everyone else subscribed to this pull request is notified."
+    : `${sentenceName(pull.user, naming)} is notified in the conversation and its event feed.`;
 // The sheet's own head and form go straight in the section, or under "Review again" once folded.
 const Rest = folded ? "details" : Fragment;
 // Never the author (they can't review their own pull request) nor the viewer.
@@ -145,13 +153,14 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
           <MarkdownBox><textarea id={`${id}-body`} name="body" data-keep="review" rows="3" placeholder={full ? "Say what to change, or why it's ready" : "What should they look at?"}></textarea></MarkdownBox>
           {here !== undefined && <Reach repo={here.repo} here={here} />}
         </div>
-        {/* Begun on an older commit, then opened again (See what's new and Back, or Reload): it's of this one now. */}
-        {here !== undefined && <p class="rf-moved ink-links" data-keep-moved hidden>This pull request has changed since you began your review. Your review will be of <span class="mono">{short(pull.head.sha)}</span>, the commit this page shows.{" "}
-          <span class="rf-moved-acts"><a data-keep-since={`${comparePath(here.repo, null, pull.head.sha, into)}&base=`}>See what's new</a></span></p>}
+        {/* Begun on an older commit, then opened again (See what's new and Back, or Reload): it's of this one now. The
+            page knows it of a pending review; of words typed here, only the browser that kept them does (lib/box-keep.ts). */}
+        {here !== undefined && <p class="rf-moved ink-links" data-keep-moved hidden={begun === undefined}>This pull request has changed since you began your review. Your review will be of <span class="mono">{short(pull.head.sha)}</span>, the commit this page shows.{" "}
+          <span class="rf-moved-acts"><a href={begun === undefined ? undefined : `${comparePath(here.repo, null, pull.head.sha, into)}&base=${begun}`} data-keep-since={`${comparePath(here.repo, null, pull.head.sha, into)}&base=`}>See what's new</a></span></p>}
         <p class="rf-moved ink-links" data-live-gone-too hidden>This pull request has changed since you opened it. Your review will be of <span class="mono">{short(pull.head.sha)}</span>, the commit you read. What you've typed is kept.{" "}
           <span class="rf-moved-acts">{here !== undefined && <a data-live-from={`${comparePath(here.repo, pull.head.sha, null, into)}&head=`} hidden>See what's new</a>}<button type="button" class="btn btn-link" data-live-reload>Reload</button></span></p>
         <div class="rf-actions">
-          <p class="hint rf-after">{full ? `${sentenceName(pull.user, naming)} is notified in the conversation and its event feed.` : "They're notified."}</p>
+          <p class="hint rf-after">{told}</p>
           <button type="submit" class="btn btn-primary rf-send">{(full || finishing) && <span class="rf-l0">Send</span>}{finishing && <span class="rf-l rf-l-COMMENT">Send review</span>}{approve && <span class="rf-l rf-l-APPROVE">Approve</span>}{feedback && <span class="rf-l rf-l-REQUEST_CHANGES">Request changes</span>}{ask && !finishing && <span class="rf-l rf-l-ASK">Request review</span>}</button>
         </div>
       </form>

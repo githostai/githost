@@ -386,13 +386,16 @@ function nextWaiting(
   const onAuthor = next.kind === "author";
   const turned =
     onAuthor !== (PullsSql.waitingOnOf(row.waitingOn).kind === "author");
-  const told = new Set(
-    turned
-      ? PullsSql.selectReviewers(context.sql, number).accounts
-      : onAuthor
-        ? asked
-        : [],
-  );
+  const reviewers = turned
+    ? PullsSql.selectReviewers(context.sql, number)
+    : undefined;
+  const told = new Set(reviewers?.accounts ?? (onAuthor ? asked : []));
+  // A team's people, from the queue: it says whose move it is by then.
+  if (reviewers !== undefined)
+    NotifyRecord.enqueueTeams(context, reviewers.teams, {
+      seq: 0,
+      turn: number,
+    });
   if (turned && (onAuthor || next.kind === "reviewers"))
     for (const id of PullsSql.selectAnswerable(
       context.sql,
@@ -1346,7 +1349,8 @@ function requestReviewers(
             )
           : PullsSql.deleteReviewer(sql, change.number, kind, id);
       if (!did) return false;
-      // A person or agent asked for a review is subscribed, as on GitHub; a team's members aren't.
+      // A person or agent asked for a review is subscribed, as on GitHub; a team's members as each is told
+      // (NotifyRecord.recordAskedTeam).
       if (change.mode === "add" && kind === "account")
         IssuesSql.subscribe(sql, change.number, [id], "review", now);
       happened(
@@ -1727,13 +1731,16 @@ function settleReview(
         ? row.revision
         : (PullsSql.selectRevisionOf(sql, row.number, commitOid) ?? 0),
     commitOid,
-    teams,
+    // An approval meets a code-owner set that names one of them; a comment meets none.
+    teams: state === "COMMENTED" ? [] : teams,
     act: acting.act,
     at: now,
     reach: IssuesReach.storedReach(heard.reach),
   });
-  // Reviewing answers the request, and subscribes the reviewer to what's said next, as on GitHub.
+  // Reviewing answers the request, their team's too, and subscribes the reviewer to what's said next, as on GitHub.
   PullsSql.deleteReviewer(sql, row.number, "account", acting.actor.accountId);
+  const answered = answeredTeams(access, acting, row.number, teams);
+  for (const t of answered) PullsSql.deleteReviewer(sql, row.number, "team", t);
   IssuesSql.subscribe(sql, row.number, [acting.actor.accountId], "review", now);
   decide(access, row.number);
   // The review's place in the timeline: the page reads the review itself by this id.
@@ -1754,6 +1761,7 @@ function settleReview(
       state,
       commitOid,
       ...heard.payload,
+      ...(answered.length === 0 ? {} : { answered }),
     },
     now,
     mentions,
@@ -1761,6 +1769,23 @@ function settleReview(
   );
   touch(access, row.number, now);
   refreshWaiting(access, row.number);
+}
+
+/** Of the reviewer's `teams`, those asked to review pull request `number`. Its author answers for none. */
+function answeredTeams(
+  { context: { sql } }: Repo.ContextAccess,
+  { actor }: Issues.Acting,
+  number: number,
+  teams: readonly number[],
+): readonly number[] {
+  if (teams.length === 0) return [];
+  const asked = PullsSql.selectReviewers(sql, number).teams.filter((t) =>
+    teams.includes(t),
+  );
+  return asked.length === 0 ||
+    IssuesSql.selectRow(sql, number)?.authorId === actor.accountId
+    ? []
+    : asked;
 }
 
 /** A locked conversation takes words from those who can write here. */

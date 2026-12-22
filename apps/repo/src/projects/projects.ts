@@ -1359,6 +1359,12 @@ interface ProjectCopy {
   readonly includeDrafts: boolean;
 }
 
+/** PATCH /'s answer: the Project as it's saved. */
+interface ProjectSaved extends ProjectVal {
+  /** Whether the lists of Projects have it too; false while the Project's alarm goes on telling them. */
+  readonly listed: boolean;
+}
+
 /** PATCH /: what changes, GitHub's updateProjectV2; null leaves it. */
 interface ProjectPatch {
   readonly title: string | null;
@@ -2335,6 +2341,7 @@ export type {
   ProjectAccess,
   ProjectCreate,
   ProjectPatch,
+  ProjectSaved,
   ProjectPerson,
   ProjectRole,
   ProjectStanding,
