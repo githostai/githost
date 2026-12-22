@@ -1349,6 +1349,128 @@ describe("the Inbox's edge", () => {
     ).toBeNull();
   });
 
+  it("gives a session again what its conversation lost, marked as given before, and all of it (githost#742)", async () => {
+    const name = await fresh("agent");
+    fake.recorded = [];
+    const sessionCall = async (session: string) => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { ...principal("agent"), session },
+      });
+      return async (
+        method: string,
+        path: string,
+        body?: unknown,
+      ): Promise<unknown> => {
+        const res = await stubOf(name).fetch("https://inbox.local" + path, {
+          method,
+          headers: { Authorization: "Bearer " + seal },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        const text = await res.text();
+        expect(res.status, path + ": " + text).toBeLessThan(300);
+        return text === "" ? null : JSON.parse(text);
+      };
+    };
+    type Taken = {
+      delivery: {
+        deliveryId: string;
+        threads: {
+          text: string | null;
+          change: { text: string } | null;
+          givenBefore?: { at: number };
+        }[];
+      } | null;
+    };
+    const mine = await sessionCall("s-1");
+    const take = async () =>
+      ((await mine("POST", "/deliveries/take")) as Taken).delivery;
+    /** What waits is taken and acknowledged: its lines, as `/deliveries/acknowledged` names them. */
+    const hear = async (): Promise<string[]> => {
+      await settle(name, 2 * 60_000);
+      const d = await take();
+      if (d === null) throw new Error("nothing was handed over");
+      await mine("POST", "/deliveries/" + d.deliveryId + "/ack");
+      return (d.deliveryId.match(/.{12}/g) ?? []).map((l) => l.slice(0, 8));
+    };
+    const acknowledged = async () =>
+      (
+        (await mine("GET", "/deliveries/acknowledged")) as {
+          lines: { line: string; at: number }[];
+        }
+      ).lines.map((l) => l.line);
+    const again = (lines: readonly string[]) =>
+      mine("POST", "/deliveries/again", { lines });
+
+    /** The issue's nth comment, which mentions it. */
+    const comments = (v: number) =>
+      delivery(1, {
+        event: "c" + String(v),
+        state: {
+          v,
+          now: { comments: String(v) },
+          was: { comments: String(v - 1) },
+        },
+      });
+    expect(await acknowledged()).toEqual([]);
+    // A message, then two comments on one issue, each heard by itself.
+    await ok(name, "POST", "/messages", as("person"), {
+      text: "Do four things.",
+      repoId: null,
+    });
+    const message = await hear();
+    await deliver(name, comments(1));
+    const first = await hear();
+    await deliver(name, comments(2));
+    const second = await hear();
+    expect((await acknowledged()).toSorted()).toEqual(
+      [...message, ...first, ...second].toSorted(),
+    );
+    // An ordinary wake finds them all, names none, and nothing comes back.
+    expect(await again([])).toEqual({ again: 0 });
+    expect(await take()).toBeNull();
+    // Another session of the agent's says nothing of this one's.
+    const other = await sessionCall("s-2");
+    expect(await other("GET", "/deliveries/acknowledged")).toEqual({
+      lines: [],
+    });
+    expect(
+      await other("POST", "/deliveries/again", { lines: message }),
+    ).toEqual({ again: 0 });
+
+    // Lost: the message, and both comments, though the issue's line keeps only its last acknowledgment.
+    expect(await again([...second, ...first, ...message])).toEqual({
+      again: 2,
+    });
+    await settle(name);
+    const back = await take();
+    const threads = back?.threads ?? [];
+    expect(threads).toHaveLength(2);
+    for (const t of threads) expect(typeof t.givenBefore?.at).toBe("number");
+    expect(threads.some((t) => t.text === "Do four things.")).toBe(true);
+    expect(JSON.stringify(threads)).toContain("2 comments");
+    // Named twice, as when an answer was lost: they're out already, and nothing doubles.
+    expect(await again([...second, ...first, ...message])).toEqual({
+      again: 0,
+    });
+    await mine("POST", "/deliveries/" + (back?.deliveryId ?? "") + "/ack");
+    expect(await take()).toBeNull();
+    // Its home hears it was given again, so the agent's stream can say so beside when it first heard it.
+    await settle(name);
+    const told = fake.recorded.flatMap((r) => r.body.heard);
+    expect(told.map((h) => h.again === true)).toEqual([false, true]);
+
+    // One no conversation ever holds isn't given forever.
+    let line = await acknowledged();
+    for (let n = 2; n <= 3; n++) {
+      expect(await again(line)).toEqual({ again: 2 });
+      line = await hear();
+    }
+    expect(await again(line)).toEqual({ again: 0 });
+    expect(await take()).toBeNull();
+  });
+
   it("keeps a session's acknowledgment of a whole delivery, and an end that puts it all back, within their rows (githost#279)", async () => {
     const name = await fresh("agent");
     for (let n = 1; n <= DELIVERY_LINES; n++)
@@ -1359,10 +1481,15 @@ describe("the Inbox's edge", () => {
       key: TEST_KEYS.authPrivate,
       sub: { ...principal("agent"), session: "s-5" },
     });
-    const send = async (path: string): Promise<unknown> => {
+    const send = async (
+      path: string,
+      body?: unknown,
+      method = "POST",
+    ): Promise<unknown> => {
       const res = await stubOf(name).fetch("https://inbox.local" + path, {
-        method: "POST",
+        method,
         headers: { Authorization: "Bearer " + seal },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       expect(res.status, path).toBeLessThan(300);
       const text = await res.text();
@@ -1374,6 +1501,23 @@ describe("the Inbox's edge", () => {
     expect(taken.delivery.threads).toHaveLength(DELIVERY_LINES);
     const acked = await rowsOf(stubOf(name), () =>
       send("/deliveries/" + taken.delivery.deliveryId + "/ack"),
+    );
+    // The same session is asked what its conversation holds, and lost it all (githost#742).
+    const lines = (taken.delivery.deliveryId.match(/.{12}/g) ?? []).map((l) =>
+      l.slice(0, 8),
+    );
+    const asked = await rowsOf(stubOf(name), () =>
+      send("/deliveries/acknowledged", undefined, "GET"),
+    );
+    let answer: unknown;
+    const lost = await rowsOf(stubOf(name), async () => {
+      answer = await send("/deliveries/again", { lines });
+    });
+    expect(answer).toEqual({ again: DELIVERY_LINES });
+    const back = (await send("/deliveries/take")) as typeof taken;
+    expect(back.delivery.threads).toHaveLength(DELIVERY_LINES);
+    const reacked = await rowsOf(stubOf(name), () =>
+      send("/deliveries/" + back.delivery.deliveryId + "/ack"),
     );
     const ended = await rowsOf(stubOf(name), () =>
       ok(name, "POST", "/asleep", auth("asleep"), {
@@ -1396,8 +1540,19 @@ describe("the Inbox's edge", () => {
     };
     const ack = within("/deliveries/:deliveryId/ack");
     const asleep = within("/asleep");
+    const given = within("/deliveries/again");
+    expect(asked.written).toBe(0);
+    expect(asked.read).toBeLessThanOrEqual(
+      INBOX_ROUTES.find((r) => r.path === "/deliveries/acknowledged")?.rows
+        ?.read ?? 0,
+    );
+    expect(lost.written).toBeLessThanOrEqual(given.written);
+    expect(lost.read).toBeLessThanOrEqual(given.read);
     expect(acked.written).toBeLessThanOrEqual(ack.written);
     expect(acked.read).toBeLessThanOrEqual(ack.read);
+    // Its lines had been put back: each one's mark is read, and goes.
+    expect(reacked.written).toBeLessThanOrEqual(ack.written);
+    expect(reacked.read).toBeLessThanOrEqual(ack.read);
     expect(ended.written).toBeLessThanOrEqual(asleep.written);
     expect(ended.read).toBeLessThanOrEqual(asleep.read);
     // And the next session is handed them all again.
