@@ -332,6 +332,14 @@ const statusAt = (stub: Stub, oid: string, context: string, rank: number) =>
 
 let nextRepo = 7600;
 
+/** A PUT that asks nothing of a job: its rules are whole in each. */
+const NO_RULES = {
+  waitMinutes: 0,
+  preventSelfReview: false,
+  reviewers: [],
+  refs: null,
+};
+
 describe("deployments", () => {
   it("deploys a branch's tip to production by default, and makes the environment", async () => {
     const f = fakes();
@@ -629,7 +637,13 @@ describe("deployments", () => {
   it("puts and deletes environments as an administrator, and refuses a rule it can't keep", async () => {
     const f = fakes(new Map([[MEMBER, "write"]]));
     const stub = await repo(nextRepo++, f);
-    const made = await as(stub, OWNER, "PUT", "/environments/staging%2Feu", {});
+    const made = await as(
+      stub,
+      OWNER,
+      "PUT",
+      "/environments/staging%2Feu",
+      NO_RULES,
+    );
     expect(made.status).toBe(200);
     expect(made.body).toMatchObject({ name: "staging/eu" });
     expect(
@@ -638,13 +652,14 @@ describe("deployments", () => {
     expect(
       (
         await as(stub, OWNER, "PUT", "/environments/x", {
-          rules: ["wait_timer"],
+          ...NO_RULES,
+          waitMinutes: 43_201,
         })
       ).status,
     ).toBe(422);
-    expect((await as(stub, MEMBER, "PUT", "/environments/y", {})).status).toBe(
-      403,
-    );
+    expect(
+      (await as(stub, MEMBER, "PUT", "/environments/y", NO_RULES)).status,
+    ).toBe(403);
     expect(
       (await as(stub, MEMBER, "DELETE", "/environments/staging%2Feu")).status,
     ).toBe(403);
@@ -693,7 +708,7 @@ describe("the environments' count (migrations/deployments/0003)", () => {
   it("counts the environments there are when it's applied, then keeps the count as they're made and deleted", async () => {
     const stub = await repo(nextRepo++, fakes());
     for (const name of ["a", "b", "c"])
-      await as(stub, OWNER, "PUT", "/environments/" + name, { rules: [] });
+      await as(stub, OWNER, "PUT", "/environments/" + name, NO_RULES);
     const total = async (): Promise<unknown> =>
       (
         (await as(stub, OWNER, "GET", "/environments?limit=1")).body as {
@@ -716,7 +731,7 @@ describe("the environments' count (migrations/deployments/0003)", () => {
       sql.exec("DROP INDEX deployments_ref");
       sql.exec("DROP INDEX deployments_task");
     });
-    await as(stub, OWNER, "PUT", "/environments/d", { rules: [] });
+    await as(stub, OWNER, "PUT", "/environments/d", NO_RULES);
     await as(stub, OWNER, "DELETE", "/environments/a");
     await sqlOf(stub, (sql) => {
       sql.exec(environmentCount);
@@ -728,10 +743,10 @@ describe("the environments' count (migrations/deployments/0003)", () => {
       ref: "main",
       requiredContexts: [],
     });
-    await as(stub, OWNER, "PUT", "/environments/e", { rules: [] });
+    await as(stub, OWNER, "PUT", "/environments/e", NO_RULES);
     await as(stub, OWNER, "DELETE", "/environments/b");
     // A PUT of one that's there makes none.
-    await as(stub, OWNER, "PUT", "/environments/c", { rules: [] });
+    await as(stub, OWNER, "PUT", "/environments/c", NO_RULES);
     expect(await total()).toBe(4);
     expect(await counted()).toBe(4);
   });
@@ -794,9 +809,7 @@ describe("what the deployments routes cost", () => {
   async function world(size: number): Promise<Stub> {
     const stub = await repo(nextRepo++, fakes());
     for (let i = 1; i <= size; i++)
-      await as(stub, OWNER, "PUT", "/environments/e" + String(i), {
-        rules: [],
-      });
+      await as(stub, OWNER, "PUT", "/environments/e" + String(i), NO_RULES);
     for (let i = 1; i <= size; i++) {
       await as(stub, OWNER, "POST", "/deployments", {
         ref: "main",
@@ -928,7 +941,7 @@ describe("what the deployments routes cost", () => {
       0,
       "PUT",
       "/environments/staging",
-      { rules: [] },
+      NO_RULES,
     );
     await at(
       "an environment deleted",
