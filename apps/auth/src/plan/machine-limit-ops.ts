@@ -32,43 +32,68 @@ async function refusedNow(
   return refused;
 }
 
+/** `refused` as a 403 `over-limit`, with which limit and its numbers: for whoever may see them. */
+const overLimit = (refused: MachineTime.Refused): HttpError =>
+  new HttpError({
+    status: 403,
+    type: "over-limit",
+    message: refused.message,
+    planLimit: refused.limit,
+  });
+
 /**
- * 403 `over-limit`, with which limit, when `payerId` is past one for the month: its plan's minutes, or
- * what its cloud machines may cost (1 call).
+ * 403 `over-limit` when this person's own account is past a limit for the month: its plan's minutes, or what
+ * its cloud machines may cost (1 call).
  */
 async function requireRoom(
   context: Account.Context,
-  payerId: number,
   rid: string,
 ): Promise<void> {
-  const refused = await refusedNow(context, payerId, rid);
-  if (refused !== null)
-    throw new HttpError({
-      status: 403,
-      type: "over-limit",
-      message: refused.message,
-      planLimit: refused.limit,
-    });
+  const refused = await refusedNow(context, context.entity.accountId, rid);
+  if (refused !== null) throw overLimit(refused);
 }
 
 /**
- * Whether the caller may raise it: the person themselves, or an owner of the organization whose agent this
- * is. 404 for one who may not know of it at all.
+ * As requireRoom, for a machine of this agent's, by its owner's limits, to anyone who may open it (1 call,
+ * and past the cost limit 1 more). What the owner's machines may cost is only for whoever may raise it.
+ */
+async function requireAgentRoom(
+  access: Account.ContextAccess,
+  ownerId: number,
+): Promise<void> {
+  const refused = await refusedNow(access.context, ownerId, access.rid);
+  if (refused === null) return;
+  const { limit } = refused;
+  if (limit.code !== "machine_time_limit" || (await mayRaise(access)))
+    throw overLimit(refused);
+  throw new HttpError({
+    status: 403,
+    type: "over-limit",
+    code: limit.code,
+    message:
+      limit.account +
+      "'s cloud machines have reached their limit for the month, so none starts until " +
+      new Date(limit.until).toLocaleDateString("en-US", {
+        timeZone: "UTC",
+        month: "long",
+        day: "numeric",
+      }) +
+      " (UTC), or until the limit is raised",
+  });
+}
+
+/**
+ * Whether the caller is one who may raise it, on a credential that can: the person themselves, or an owner of
+ * the organization whose agent this is (1 call).
  */
 async function mayRaise(access: Account.ContextAccess): Promise<boolean> {
   const { entity } = access.context;
-  if (entity.type === "User" && AccountOps.isSelf(access)) return true;
-  if (
+  if (AccountOps.principalOf(access)?.token !== null) return false;
+  if (entity.type === "User") return AccountOps.isSelf(access);
+  return (
     entity.type === "Bot" &&
     (AccountOps.isPersonOwner(access) || (await AccountOps.isOrgOwner(access)))
-  )
-    return true;
-  if (await SessionOps.isReader(access)) return false;
-  throw new HttpError({
-    status: 404,
-    type: "not-found",
-    message: "Not Found",
-  });
+  );
 }
 
 /** GET /machines/limit. */
@@ -79,6 +104,16 @@ async function now(
   const access = { ...asked, asked: asked.asked ?? new Map() };
   const { entity } = access.context;
   const raises = await mayRaise(access);
+  if (
+    !raises &&
+    !(entity.type === "User" && AccountOps.isSelf(access)) &&
+    !(await SessionOps.isReader(access))
+  )
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "Not Found",
+    });
   const payerId = entity.type === "Bot" ? entity.ownerId : entity.accountId;
   const refused = await refusedNow(access.context, payerId, access.rid);
   if (refused === null) return { limit: null };
@@ -97,4 +132,4 @@ async function now(
   };
 }
 
-export { now, requireRoom };
+export { now, requireAgentRoom, requireRoom };

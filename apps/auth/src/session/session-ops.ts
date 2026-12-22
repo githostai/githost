@@ -4509,7 +4509,7 @@ async function wakeFor(
       message: "It has no machine to wake: start it first",
     });
   if (live.state === "running") return;
-  await MachineLimitOps.requireRoom(context, agent.ownerId, access.rid);
+  await MachineLimitOps.requireAgentRoom(access, agent.ownerId);
   const queue = await runnerQueueAccess(access, "machine");
   try {
     await RunnerQueueClient.enqueue(

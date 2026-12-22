@@ -62,6 +62,17 @@ const limitCause = (refused: HttpError): LimitCause =>
     ? "machine-limit"
     : "machine-minutes";
 
+/** Why a session sleeps at the cost limit: auth reads the cause from these words (session/ending.ts, `machine-limit`). */
+const LIMITED =
+  "its account's cloud machines reached their limit for the month";
+
+/**
+ * What a session a limit holds says of it. The Tenant's own sentence has what the account may spend on its
+ * machines, which is its owners' to know, and whoever reads the session reads this.
+ */
+const limitWords = (refused: HttpError): string =>
+  limitCause(refused) === "machine-limit" ? LIMITED : refused.message;
+
 /** Queue an ask unless one is queued already (the mark), in the caller's transaction. */
 function queueAsk(context: Ctx.Context, at: number): void {
   if (!RunnerQueue.isCloud(context.entity.kind)) return;
@@ -165,7 +176,7 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   if (starts && asked.asks === 1) {
     const refused = await context.ports.admitMinutes(ownerId, runnerId);
     if (refused !== null) {
-      await giveUp(context, refused.message, true, Date.now(), {
+      await giveUp(context, limitWords(refused), true, Date.now(), {
         limited: limitCause(refused),
       });
       return;
@@ -253,7 +264,7 @@ async function placed(
       "waiting for a place: githost couldn't ask about its account's machine time",
     );
   else
-    await giveUp(context, refused.message, true, Date.now(), {
+    await giveUp(context, limitWords(refused), true, Date.now(), {
       limited: limitCause(refused),
     });
   return false;
@@ -367,6 +378,7 @@ const bootPolicies: Queue.Policies<BootMessage> = {
 
 export type { BootMessage as Message };
 export {
+  LIMITED,
   ASK_FIRST_MS,
   GIVE_UP_MS,
   NEVER_ASKED,

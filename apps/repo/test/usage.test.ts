@@ -326,6 +326,8 @@ describe("usage", () => {
         used: 1_050_000_000,
         included: GB,
         refusedAt: 1_100_000_000,
+        setBy: "plan",
+        until: null,
         page: "https://githost.test/settings/billing",
       });
       // Nothing was held by the refusal.
