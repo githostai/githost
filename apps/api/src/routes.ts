@@ -4620,7 +4620,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "No mirror any more (members:admin). 204; 404 when there was none. Directory repoByName (1), the Repo (1).",
+      "No mirror anymore (members:admin). 204; 404 when there was none. Directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -6656,18 +6656,18 @@ const RUNNER_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/runner/secrets",
     accepts: [raw],
-    subrequests: 9,
+    subrequests: 32,
     summary:
-      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it can't use there in left: [{name, why: held-back | other-owner}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], more}. A badly signed claim charges the limiter instead of the keys objects.",
+      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For an agent, what its goal's repository doesn't settle (secrets-reach.ts, at most 26): its person's secrets chosen for it, where its home says it may write, up to 13 of those repositories asked, and with several and no goal the names of up to 5's secrets. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it isn't given in left: [{name, why: held-back | other-owner | no-write | no-repository | not-asked} | {name, why: goal, repo}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], left, more}. A badly signed claim charges the limiter instead of the keys objects.",
   },
   {
     aspect: "runner",
     method: "POST",
     path: "/api/runner/secrets/use",
     accepts: [raw],
-    subrequests: 4,
+    subrequests: 20,
     summary:
-      "The key door's ask for one use of a held-back codespace secret, {secret: <scope>:<NAME>}, on the engine's claim for that container alone (the wiki's How-an-agent-uses-a-key-it-never-sees): the start's levels as /api/runner/secrets resolves them (auth 1, the directory 1, the repository's Repo 1), then that one level's keys object (1, ≤ 3 R, 0 W). {may: true, box, place} while it still applies to this start and is held back; else {may: false, message}. The engine caches an answer for 10 s.",
+      "The key door's ask for one use of a held-back codespace secret, {secret: <scope>:<NAME>}, on the engine's claim for that container alone (the wiki's How-an-agent-uses-a-key-it-never-sees): the start's levels as /api/runner/secrets resolves them (auth 1, the directory 1, the repository's Repo 1, and at most 16 for what the goal's repository doesn't settle), then that one level's keys object (1, ≤ 3 R, 0 W). {may: true, box, place} while it still applies to this start and is held back; else {may: false, message}. The engine caches an answer for 10 s.",
   },
   {
     aspect: "runner",

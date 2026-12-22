@@ -1317,7 +1317,7 @@ async function answerUses(
   const agentId = actingFor(access);
   // One answer for a key that's gone and one that was never this agent's: it learns of neither.
   const none = refused(
-    "this key was removed, or this agent may not use it any more",
+    "this key was removed, or this agent may not use it anymore",
   );
   const given = (
     asked: Keys.Use,

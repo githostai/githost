@@ -50,7 +50,7 @@ function notAllowed(no: Extract<OrgCodespaces.Use, { may: false }>): HttpError {
     ? refused(
         403,
         "codespaces-original",
-        "It's a private fork of a repository you can't read any more, so you can't use a codespace on it",
+        "It's a private fork of a repository you can't read anymore, so you can't use a codespace on it",
       )
     : refused(
         403,

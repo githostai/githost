@@ -1,0 +1,16 @@
+---
+/**
+ * After a commit from the page (edit.astro, upload.astro), the pull request it went to, from the
+ * address's `to_pull`: whoever is answering a review goes back to it from here. Nothing without one.
+ *
+ * @example <Flash variant="success" focus>{note.text}<ToPull repo={name} url={Astro.url} /></Flash>
+ */
+import { pullPath } from "../../lib/format";
+interface Props {
+  repo: string;
+  url: URL;
+}
+const { repo, url } = Astro.props;
+const number = /^[1-9]\d{0,8}$/.exec(url.searchParams.get("to_pull") ?? "")?.[0];
+---
+{number !== undefined && <>{" "}It's in <a href={pullPath(repo, number)}>pull request #{number}</a>.</>}

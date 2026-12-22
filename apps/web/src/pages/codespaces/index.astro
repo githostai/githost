@@ -6,8 +6,9 @@
 // `?select=1` puts a box beside each, for one act on several. What takes something away asks first, on this same
 // page (`?ask=`, `?name=`): deleting always, and stopping where agents are.
 //
-// After a press, and while one starts, stops or waits for its sign-in, the page asks for itself again
-// (lib/live-ask.ts) and each row moves on by itself.
+// The page asks for itself again (lib/live-ask.ts) and each row moves on by itself: after a press, while one starts,
+// stops or waits for its sign-in, and for as long as it's in front while one is up or has agents. While nothing changes
+// it asks once a minute at most (lib/live-page.ts `paceMs`).
 //
 // Calls: a page of them and their repositories (3, lib/account/codespaces.ts) and whether a limit stops them (1), beside the shell's; a press 1 or
 // 2, then a redirect.
@@ -31,6 +32,7 @@ import { BY_KIND } from "../../components/states";
 import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, putBack, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
 import { ownMachineLimit } from "../../lib/account/machine-limit";
+import { changesItself } from "../../lib/codespace-words";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { NOBODY_HELD, whoWentOn } from "../../lib/held-agents";
@@ -92,7 +94,7 @@ const q = Astro.url.searchParams;
 const letIn = note?.kind === "ok" ? q.get("let") : null;
 const wentOn = (c: OwnCodespace): string | undefined =>
   c.name === letIn && (c.state === "Available" || c.state === "Queued" || c.state === "Starting")
-    ? // Named as the line above names them, once they aren't held any more.
+    ? // Named as the line above names them, once they aren't held anymore.
       whoWentOn(note?.text ?? "")
     : undefined;
 const rows = page.rows.map((c) => (wentOn(c) !== undefined ? { ...c, held: NOBODY_HELD } : c));
@@ -104,10 +106,12 @@ const FOLLOW_MS = 2 * 60_000;
 const since = Date.now() - Number(q.get("pressed") ?? "0");
 const standingWord = (s: OwnCodespace["standing"]): string => BY_KIND.codespace[s]?.word ?? s;
 const MOVING: ReadonlySet<OwnCodespace["standing"]> = new Set(["queued", "starting", "stopping", "sign_in"]);
-const moving = (since >= 0 && since < FOLLOW_MS) || rows.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown");
+const settling = (since >= 0 && since < FOLLOW_MS) || rows.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown");
 /** How they all stand, for whoever hears the page and not sees it: said as it changes. */
 const stands = rows.length === 1 ? rows.map((c) => `${c.displayName}: ${standingWord(c.standing)}`).join("") : [...Map.groupBy(rows, (c) => c.standing)].map(([s, of]) => `${String(of.length)} ${standingWord(s).toLowerCase()}`).join(", ");
 const selecting = q.get("select") === "1";
+/** Otherwise it follows while one can change by itself, but not under somebody choosing or answering a question. */
+const moving = settling || (!selecting && q.get("ask") === null && rows.some(changesItself));
 /** Those signing out everywhere stopped, on their own above the rest; choosing several, they're in the list with the others. */
 const stoppedOut = selecting ? [] : rows.filter((c) => c.locked?.why === "signed-out");
 const rest = rows.filter((c) => !stoppedOut.includes(c));

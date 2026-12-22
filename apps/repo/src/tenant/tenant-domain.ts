@@ -167,7 +167,7 @@ import * as TimelineSql from "./timeline/timeline-sql.ts";
 import * as Timeline from "./timeline/timeline.ts";
 import * as ViewsOps from "./views/views-ops.ts";
 import * as ViewsSql from "./views/views-sql.ts";
-import type * as Views from "./views/views.ts";
+import * as Views from "./views/views.ts";
 import * as WaitingOps from "./waiting/waiting-ops.ts";
 import * as WaitingSql from "./waiting/waiting-sql.ts";
 import type * as Usage from "./usage/usage.ts";
@@ -2100,6 +2100,22 @@ class TenantDomain extends DurableObject<Env> {
             after: url.searchParams.get("after"),
             limit: limitParam(url, PAGE),
           }),
+        );
+      }
+      case "GET /views/writes": {
+        const { searchParams } = new URL(request.url);
+        const among = (searchParams.get("among") ?? "")
+          .split(",")
+          .filter((id) => id !== "")
+          .map(Number);
+        if (
+          among.length > Views.WRITES_AMONG ||
+          !among.every((id) => Number.isSafeInteger(id) && id > 0)
+        )
+          contract("among is repositories' ids");
+        // The agent the claim is for, and no other.
+        return json(
+          ViewsOps.agentWrites(context, TenantAuth.startingId(access), among),
         );
       }
       case "GET /views/public":

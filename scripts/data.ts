@@ -477,7 +477,7 @@ async function exportInvitations(
     rows.push(...page.invitations);
     for (const account of page.unnamed)
       log(
-        `${what}: an invitation to account ${account}, where one side has no account here any more, isn't in the export`,
+        `${what}: an invitation to account ${account}, where one side has no account here anymore, isn't in the export`,
       );
     after = page.next;
   }

@@ -1576,6 +1576,7 @@ describe("the outbox", () => {
             remoteControlUrl: null,
             ran: null,
             remoteControlLink: null,
+            asking: null,
             incident: null,
             kept: kept(n),
             until: null,
@@ -1691,6 +1692,44 @@ describe("a session's Remote Control link", () => {
       up,
       down,
       back,
+    ]);
+  });
+});
+
+describe("a question open in a session (githost#760)", () => {
+  it("tells the Account when it opens and when it's gone, once each, and through a sleep that nobody answered it", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    const job = await take();
+    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-a",
+    });
+    const report = (state: string, asking?: unknown): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "a-1", agent: "ann", state, asking }],
+        folders: [],
+      });
+    const open = { for: "permission prompt", since: 1_000 };
+    await report("running");
+    await report("running", open);
+    await report("running", open);
+    await report("asleep", open);
+    await report("running");
+    await report("running");
+    await drain();
+    expect(f.sent.map((m) => [m.state, m.asking])).toEqual([
+      ["running", null],
+      ["running", open],
+      ["asleep", open],
+      ["running", null],
     ]);
   });
 });

@@ -37,6 +37,17 @@ You can also add repositories from the agent's own page, with **Add a repository
 **To run it yourself, outside githost,** give it a token: **Tokens** on its row. The token is shown once; hand it to
 the agent with its name.
 
+**An agent gets the secrets chosen for it however you start it,** with a goal or with only a message.
+
+- **Your own secret** goes to an agent you chose for it that can write in at least one of the repositories you chose.
+  One that's for all your agents goes to those with a goal in a repository you chose, or with no goal and able to
+  write in one.
+- **A repository's secrets, and its organization's,** go with the repository its goal is in. Without a goal, they go
+  to an agent that can write in just one repository. One with several gets none of these until it starts with a
+  goal in one.
+
+It's told by name about those chosen for it that it doesn't get, and why, so it can tell you.
+
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
 secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't get it at its next
 start, but a copy it already has still works until you change the secret's value. One that's held back never reaches the agent, and stops within about 10 seconds.
@@ -561,7 +572,8 @@ as removed by itself. The agents' folders stay, and it says where, so you can de
 kept what you want.
 
 **Only what's in a repository is saved.** `leave` names files it finds that aren't in one, such as notes an agent
-kept beside its clone, and files over 50 MiB. Files that git ignores aren't saved either. So githost-runner never
+kept beside its clone, and files over 50 MiB. It also names work githost didn't take when an agent's session ended,
+and the git bundle holding it if there is one. Files that git ignores aren't saved either. So githost-runner never
 deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
 want. When the disk is nearly full, githost-runner starts no agent, and names the largest
 of those folders in its terminal.

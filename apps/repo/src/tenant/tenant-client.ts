@@ -1324,6 +1324,22 @@ async function newestTenantStatus(
   ).json<Status.Newest>();
 }
 
+/** `GET /views/writes` (api `codespaces-start`, for the agent), at its home: where it may write, to be asked. */
+async function tenantAgentWrites(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  among: readonly number[],
+): Promise<Views.Writes> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/views/writes" + query({ among: among.join(",") }),
+    )
+  ).json<Views.Writes>();
+}
+
 /** `GET /views/public` (web, for anyone), at the agent's home: the public repositories it last acted in. */
 async function publicWorkOfAgent(
   access: Tenant.DomainAccess,
@@ -2609,6 +2625,7 @@ export {
   tenantPeopleByRole as peopleByRole,
   tenantUsers as users,
   tenantAgentRepos as agentRepos,
+  tenantAgentWrites as agentWrites,
   tenantStopLeft as stopLeft,
   tenantRecordMessages as recordMessages,
   tenantAgentTimeline as agentTimeline,
