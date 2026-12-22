@@ -50,6 +50,8 @@ interface Sent {
   readonly method: string;
   readonly path: string;
   readonly authorization: string | null;
+  /** The run a call to a repository names (repo/run.ts). */
+  readonly run?: string | undefined;
   readonly body: unknown;
 }
 
@@ -93,6 +95,7 @@ function sentOf(
     method: init?.method ?? "GET",
     path: url.pathname + url.search,
     authorization: headerOf(init?.headers, "Authorization"),
+    run: headerOf(init?.headers, "x-githost-run") ?? undefined,
     body,
   };
 }

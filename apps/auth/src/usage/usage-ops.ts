@@ -85,7 +85,11 @@ function parseModelTokens(value: unknown): Session.TurnTokens {
 /** The most searches one call is charged for: far past any real one. */
 const MAX_SEARCHES = 1000;
 
-/** One call's: a report kept from before the engine said how a call ran has none of the last three. */
+/**
+ * One call's, by default neither fast nor in the US, with no search. The engine keeps an agent's newest
+ * report as it was written and sends it again when the agent next wakes, however long after
+ * (spend-outbox.ts), so one may say less than today's do. Refused, it would be logged as money lost.
+ */
 function parseCallTokens(value: unknown): Session.CallTokens {
   const tokens = parseModelTokens(value);
   const part = (name: string): unknown => Reflect.get(Object(value), name);
@@ -436,12 +440,12 @@ async function reportHeld(
 interface ClaudeUsedBody {
   readonly call: string;
   readonly at: number;
-  /** The budget that let it go (POST /claude/spend's answer); null: an engine that doesn't say. */
+  /** The budget that let it go (POST /claude/spend's answer); null: that named none. */
   readonly budgetId: number | null;
   /** null: the call was answered with an error, and used nothing. */
   readonly usage: Session.CallTokens | null;
-  /** Which of its container's reports it is; undefined: an engine that doesn't number them. */
-  readonly mark: Budget.Mark | undefined;
+  /** Which of its container's reports it is. */
+  readonly mark: Budget.Mark;
 }
 
 /** POST /usage/claude's other body: a container's reports are over, and every one was answered. */
@@ -452,8 +456,7 @@ interface ClaudeOverBody {
 /** A container's stream, as the engine named it. */
 const STREAM = /^[0-9a-f-]{36}$/;
 
-function parseMark(stream: unknown, seq: unknown): Budget.Mark | undefined {
-  if (stream === undefined && seq === undefined) return undefined;
+function parseMark(stream: unknown, seq: unknown): Budget.Mark {
   if (typeof stream !== "string" || !STREAM.test(stream))
     throw invalid("stream: the container's, as the engine names it");
   if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1)
@@ -537,8 +540,7 @@ async function claudeUsed(
       await BudgetSpendOps.spend(context, rid, entries, budgetId, mark);
     } catch (error) {
       // Not counted: the engine tells it again.
-      if (mark !== undefined && !BudgetSpendOps.isCounted(context, mark))
-        throw error;
+      if (!BudgetSpendOps.isCounted(context, mark)) throw error;
       // It's counted here, and goes with the next or within minutes.
       console.error("usage/claude: telling its budget", accountId, error);
     }

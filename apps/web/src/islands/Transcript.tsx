@@ -54,6 +54,7 @@ import {
   profilePath,
   timeOfDay,
 } from "../lib/format";
+import { PictureOver } from "./PictureOver.tsx";
 
 type ActRow = Act & { key: string };
 type Tool = Extract<Row, { kind: "tool" }>;
@@ -610,16 +611,18 @@ function PictureView({
   const { width, height } = of.size ?? { width: box, height: box };
   const high = Math.min(height, width * PICTURE_TALL);
   const scale = Math.min(1, box / high, (2 * box) / width);
+  const alt = `The picture from ${r.name}${r.what === "" ? "" : ` ${r.what}`}`;
   return (
-    <a
+    <PictureOver
       className={`tx-pic${high < height ? " tx-pic-top" : ""}${alone ? " tx-pic-alone" : ""}`}
       style={{ "--own": `${width}px` } as React.CSSProperties}
-      href={src}
+      src={src}
+      alt={alt}
     >
       <img
         ref={img}
         src={src}
-        alt={`The picture from ${r.name}${r.what === "" ? "" : ` ${r.what}`}`}
+        alt={alt}
         loading="lazy"
         decoding="async"
         width={Math.round(width * scale)}
@@ -627,7 +630,7 @@ function PictureView({
         style={{ aspectRatio: `${width} / ${high}` }}
         onError={refused}
       />
-    </a>
+    </PictureOver>
   );
 }
 

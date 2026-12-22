@@ -210,7 +210,7 @@ const GOAL = {
 const MESSAGE = {
   type: "string",
   description:
-    "Your words to it, up to 10,000 characters: it hears them as yours, with the goal.",
+    "Your words to it, up to 10,000 characters: it hears them as yours, with the goal. Name a person by their login (`@login`), since it knows nobody by another name.",
 };
 const ROLE = {
   type: "string",
