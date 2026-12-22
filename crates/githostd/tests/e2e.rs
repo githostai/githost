@@ -3113,14 +3113,8 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     let nonce = state["sessions"]["s-fern-1"]["nonce"].as_str().unwrap();
     let addr = std::fs::read_to_string(r.home.join("helper-addr")).unwrap();
     let mut helper = Command::new(program())
-        .args([
-            "credential",
-            "get",
-            "--socket",
-            addr.trim(),
-            "--session",
-            nonce,
-        ])
+        .args(["credential", "get", "--socket", addr.trim()])
+        .env("GITHOST_SESSION", nonce)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -3872,7 +3866,14 @@ impl Drop for Contained {
             let said = std::fs::read_to_string(self.person.with_extension("log"));
             eprintln!("--- container log ---\n{}", said.unwrap_or_default());
         }
-        let _ = std::fs::remove_dir_all(&self.person);
+        // What a killed githostd had started can still be writing here, and a file made while the folder is
+        // being removed keeps it.
+        let until = Instant::now() + Duration::from_secs(10);
+        while self.person.exists() && Instant::now() < until {
+            if std::fs::remove_dir_all(&self.person).is_err() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
     }
 }
 

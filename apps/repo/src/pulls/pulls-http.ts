@@ -858,6 +858,7 @@ async function routePulls(
           Parse.queryAfter(url),
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
+          Parse.queryInt(url, "since"),
         ),
       );
     }
@@ -939,6 +940,7 @@ async function routePulls(
           Parse.queryAfter(url),
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
+          Parse.queryInt(url, "since"),
         ),
       );
     }

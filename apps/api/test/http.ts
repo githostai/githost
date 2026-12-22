@@ -1,5 +1,6 @@
 // Calling api's service as a client would, for the tests: one request, handed to the service's
 // handler with a world's bindings (test/fakes.ts).
+import { contentDigest } from "@githost/lib/content-digest";
 import { env } from "cloudflare:workers";
 import { handleApiRequest } from "../src/service.ts";
 import type { FakeWorld, Sent } from "./fakes.ts";
@@ -88,4 +89,27 @@ const askedOfRepo = (world: FakeWorld): readonly Sent[] =>
 const lastStatus = (world: FakeWorld): number => answered.get(world) ?? 0;
 
 export type { CallAnswer };
-export { ADMIN_AUTH, ORIGIN, askedOfRepo, call, lastStatus, noLateCharge };
+/** The header that states `raw`'s sha256, as githost-runner sends it. */
+async function stated(raw: string): Promise<Record<string, string>> {
+  const sum = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(raw),
+  );
+  return {
+    "Content-Digest": contentDigest(
+      Array.from(new Uint8Array(sum), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join(""),
+    ),
+  };
+}
+
+export {
+  ADMIN_AUTH,
+  ORIGIN,
+  askedOfRepo,
+  call,
+  lastStatus,
+  noLateCharge,
+  stated,
+};
