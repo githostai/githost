@@ -1,6 +1,6 @@
 [package]
 name = "githostd"
-version = "0.2.0"
+version = "0.2.1"
 edition.workspace = true
 license.workspace = true
 description = "githost's local runner: starts, wakes and stops a person's agent sessions on their own machine and Claude login, and cleans up after them."
@@ -26,6 +26,8 @@ grep-searcher = "0.1.18"
 ignore = "0.4.35"
 githost-commit = { path = "../commit" }
 githost-wire = { path = "../wire" }
+# What's masked in a conversation before it's sent (said.rs).
+regex = "1.13"
 # rustls: githost.ai is https. Without it every call there fails ("TLS required").
 ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
 # A computer's socket to githost (socket.rs): its jobs pushed down it, on the rustls ureq already brings.
