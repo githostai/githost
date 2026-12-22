@@ -122,6 +122,32 @@ pub fn project(workdir: &Path) -> String {
         .collect()
 }
 
+/// The permission mode a conversation in `workdir` should go on in, as its person's Claude Code settings
+/// (`claude`, their folder) have it now: theirs, or Claude Code's own `auto` where they set none, which it
+/// doesn't use where `auto` is turned off. None, to leave the conversation in the mode it has:
+/// - where the repository sets one, which wins over the person's. A flag could give it more than Claude Code
+///   lets a repository ask for, so it isn't passed on.
+/// - for `bypassPermissions`, which a person has to accept first, and any mode not known here, which would keep
+///   the session from starting.
+pub fn mode_now(claude: &Path, workdir: &Path) -> Option<String> {
+    let set = |file: PathBuf| -> Option<String> {
+        let settings =
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(file).ok()?).ok()?;
+        Some(settings["permissions"]["defaultMode"].as_str()?.to_string())
+    };
+    let theirs = workdir.join(".claude");
+    if ["settings.local.json", "settings.json"]
+        .iter()
+        .any(|f| set(theirs.join(f)).is_some())
+    {
+        return None;
+    }
+    let mode = set(claude.join("settings.json")).unwrap_or_else(|| "auto".into());
+    ["default", "acceptEdits", "plan", "auto", "dontAsk"]
+        .contains(&mode.as_str())
+        .then_some(mode)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -161,5 +187,30 @@ mod tests {
         ] {
             assert!(new_enough(v).is_err(), "{v}");
         }
+    }
+
+    #[test]
+    fn a_conversation_goes_on_in_its_persons_mode_as_it_is_now() {
+        let at = std::env::temp_dir().join(format!("githostd-mode-{}", std::process::id()));
+        let (claude, work) = (at.join("person"), at.join("work"));
+        std::fs::create_dir_all(&claude).unwrap();
+        std::fs::create_dir_all(work.join(".claude")).unwrap();
+        let sets = |file: PathBuf, mode: &str| {
+            let text = format!(r#"{{"permissions":{{"defaultMode":"{mode}"}}}}"#);
+            std::fs::write(file, text).unwrap();
+        };
+        let now = || mode_now(&claude, &work);
+        assert_eq!(now().as_deref(), Some("auto"));
+        sets(claude.join("settings.json"), "acceptEdits");
+        assert_eq!(now().as_deref(), Some("acceptEdits"));
+        for left in ["bypassPermissions", "one-day"] {
+            sets(claude.join("settings.json"), left);
+            assert_eq!(now(), None);
+        }
+        // The repository's is over theirs, and is Claude Code's to weigh.
+        sets(claude.join("settings.json"), "auto");
+        sets(work.join(".claude/settings.json"), "plan");
+        assert_eq!(now(), None);
+        std::fs::remove_dir_all(&at).unwrap();
     }
 }
