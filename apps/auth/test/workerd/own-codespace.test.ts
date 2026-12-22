@@ -218,11 +218,11 @@ describe("who is at work in a codespace", () => {
       await principalSeal("person", "session"),
       "/codespaces",
     );
-    expect(list.body).toMatchObject({
-      codespaces: expect.arrayContaining([
-        expect.objectContaining({ name: plan, agents: 1 }),
-      ]),
-    });
+    const rows = field(list.body, "codespaces");
+    const there = (Array.isArray(rows) ? rows : []).find(
+      (c: unknown) => field(c, "name") === plan,
+    ) as unknown;
+    expect(field(there, "agents")).toBe(1);
   });
 });
 
