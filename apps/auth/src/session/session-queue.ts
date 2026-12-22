@@ -110,6 +110,7 @@ async function wakeOne(
     asked: message.asked,
     wrote: message.wrote,
     newest: message.newest,
+    again: message.again,
     at: message.at,
   });
   // One line per wake judged, so what woke a session (githost#480) can be read back from the logs.

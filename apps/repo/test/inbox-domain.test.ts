@@ -6188,6 +6188,13 @@ describe("the agents' channel and the wake", () => {
     const at = woke.map((m) => m.at);
     for (let i = 1; i < at.length; i++)
       expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(60_000);
+    // Each says when the next one comes, and the last that none does (githost#815).
+    expect(woke).toHaveLength(6);
+    expect(woke.at(-1)?.again).toBeUndefined();
+    for (const [i, m] of woke.slice(0, -1).entries()) {
+      expect(m.again).toBe(m.at + 60_000 * 2 ** i);
+      expect(at[i + 1] ?? 0).toBeGreaterThanOrEqual(m.again ?? Infinity);
+    }
     // Then auth is told, once, that it gave up, some minutes after the last (githost#280).
     const gaveUp = (): readonly number[] =>
       fake.wakes.filter((m) => m.kind === "gave-up").map((m) => m.at);

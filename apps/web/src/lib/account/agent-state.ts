@@ -595,6 +595,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     endedWhy: newest.endedWhy,
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
     exhausted: false,
     by: newest.endedBy,
     place: newest.place,

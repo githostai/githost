@@ -353,6 +353,7 @@ function sessions(
     since: at - 1_800_000,
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
   });
   // Asleep with something against it: its last turn refused, and its owner's Claude usage spent.
   const s6 = waiting("s6", {
@@ -360,6 +361,7 @@ function sessions(
     wakeRefused: "its last turn failed: API Error: 529 overloaded",
     stopCause: "turn-refused",
     waitsUntil: null,
+    wakeAgainAt: null,
   });
   const s7 = waiting("s7", {
     state: "asleep",
@@ -372,6 +374,7 @@ function sessions(
     runner: "machine:laptop-0001",
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
   });
   // Couldn't start, set on nothing but its first words; its computer says why, and what to do.
   const s13 = waiting("s13", {
@@ -391,6 +394,7 @@ function sessions(
     renews: "s8",
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
   });
   // Asleep on a computer its person stopped: before the stop, and at work as it came.
   const s10 = waiting("s10", {
@@ -398,6 +402,7 @@ function sessions(
     runner: "r3",
     wakeRefused: null,
     waitsUntil: null,
+    wakeAgainAt: null,
   });
   const s11 = waiting("s11", {
     state: "asleep",
@@ -405,6 +410,7 @@ function sessions(
     wakeRefused: "studio was stopped by its person",
     stopCause: "wake-refused",
     waitsUntil: null,
+    wakeAgainAt: null,
   });
   const s4 = waiting("s4", { unheardAt: at - 900_000 });
   // In a role from a repository ada can't read.
@@ -425,6 +431,7 @@ function sessions(
         : "failed: ada's cloud machines have reached their limit for the month",
     stopCause: limit === "minutes" ? "machine-minutes" : "machine-limit",
     waitsUntil: null,
+    wakeAgainAt: null,
     wokenAt: Date.now() - 5_000,
   });
   // builder-1's, from when it ran in ada's codespace harbor: what it hadn't pushed waits for harbor to start (githost#780).
@@ -469,6 +476,7 @@ function sessions(
           since: at - 300_000,
           wakeRefused: null,
           waitsUntil: null,
+          wakeAgainAt: null,
         }),
       },
       budget: SESSION_FIXTURES.budgetView.answer,

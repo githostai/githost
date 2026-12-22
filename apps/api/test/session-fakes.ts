@@ -30,6 +30,7 @@ const VIEW: Session.View = {
   unheardAt: null,
   wakeRefused: null,
   waitsUntil: null,
+  wakeAgainAt: null,
   remoteControl: true,
   remoteControlUrl: "https://claude.ai/code/made-up",
   remoteControlLink: null,
