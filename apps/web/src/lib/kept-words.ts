@@ -7,6 +7,8 @@
 // So every form keeps what's written in it, with nothing of its own to add. A page that draws itself
 // again with the words in place does better, and isn't touched.
 
+import type { Sending } from "./sent.ts";
+
 /** The fields people write prose in, by name. Only these: a secret's `value` is never shown back. */
 export const PROSE: ReadonlySet<string> = new Set([
   "bio",
@@ -100,6 +102,27 @@ export interface Kept {
   readonly back: string;
   readonly status: number;
   readonly signedOut: boolean;
+  /** It was stopped before it was posted (pages/-/sent.astro): nothing went wrong. */
+  readonly stopped?: true;
+  /** It had been posted before its words were changed: what, and where it is. */
+  readonly posted?:
+    | { readonly href: string; readonly made: string }
+    | undefined;
+}
+
+/** A form that may have been posted, and is sent again as it was (pages/-/unsure.astro). */
+export interface Unsure {
+  readonly sending: Sending;
+  readonly fields: readonly KeptField[];
+  readonly sendAs: string;
+  /** What didn't answer, where its reader may know. */
+  readonly name: string | null;
+  /** It was the reader's own account. */
+  readonly account: boolean;
+  /** Why this last try was refused; null when nothing answered. */
+  readonly why: string | null;
+  readonly status: number;
+  readonly signedOut: boolean;
 }
 
 /** What the page said was typed (TYPED), by name. It's the browser's word: anything not in shape is left out. */
@@ -184,6 +207,14 @@ export function wordsOf(
     return null;
   return fields.some(isWords) ? { fields, secret } : null;
 }
+
+/** A form with no words in it, carried whole. */
+export const unseen = (entries: Iterable<[string, unknown]>): KeptField[] =>
+  [...entries].flatMap(([name, value]) =>
+    typeof value === "string" && name !== KEPT_AS && name !== TYPED
+      ? [{ name, value, as: "hidden" as const }]
+      : [],
+  );
 
 /** Whether a field holds something they wrote, which a refused save would lose. */
 const isWords = (f: KeptField): boolean =>

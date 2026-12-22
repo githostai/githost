@@ -20,12 +20,21 @@ import { timedEnv } from "./lib/services/timed";
 import { FLASH_COOKIE, cookieFor, stamped, without } from "./lib/flash";
 import {
   type Kept,
+  type Refusal,
   KEPT_AS,
   keepable,
   onlyToCopy,
   refusalOf,
+  unseen,
   wordsOf,
 } from "./lib/kept-words";
+import {
+  anew,
+  postedAt,
+  sendingOf,
+  stillUnsure,
+  type Sending,
+} from "./lib/sent";
 import { pageOfFile } from "./lib/docs/sections";
 import { TOP_LEVEL } from "./lib/nav";
 import { isChangeover } from "./lib/changeover";
@@ -35,6 +44,7 @@ import {
   KNOWN_WITHIN_MS,
   answerWithin,
   isUnanswered,
+  sendWithin,
 } from "./lib/unanswered";
 import { silenceAt } from "./lib/unanswered-reader";
 import { caughtPage, pageAt } from "./lib/caught-page";
@@ -285,16 +295,18 @@ const handle = async (
   budget.label = `UI ${ctx.url.pathname}`;
   budget.began = began;
   // The page's bindings, each call timed into its budget for the Server-Timing header.
-  // A page being opened waits so long for each and no longer (lib/unanswered.ts): not a form's post, a
+  // A page being opened waits so long for each and no longer (lib/unanswered.ts), as does a form that's
+  // posted once however often it's sent (lib/sent.ts): not another form's post, a
   // download, or what a script asks for (pages/-/), which may hold its answer back on purpose.
   const opening =
     (ctx.request.method === "GET" || ctx.request.method === "HEAD") &&
     !ctx.url.pathname.startsWith("/-/") &&
     !DOWNLOADS.test(ctx.url.pathname);
+  const once = ctx.locals.sending !== undefined;
   let timedBound: Promise<Env> | undefined;
   const pageEnv = (): Promise<Env> =>
     (timedBound ??= boundEnv().then((e) =>
-      timedEnv(e, budget, opening ? answerWithin : null),
+      timedEnv(e, budget, opening ? answerWithin : once ? sendWithin : null),
     ));
   ctx.locals.me = null;
   ctx.locals.unread = null;
@@ -399,7 +411,7 @@ const handle = async (
     const env = await boundEnv();
     // The reader's own Account and Inbox, waited for as the page's calls are; timed below, by name.
     const waited = (ms: number) =>
-      timedEnv(env, null, opening ? () => ms : null);
+      timedEnv(env, null, opening || once ? () => ms : null);
     // One line per session check, accepted or not (lib/session-cookie.ts): the only record of why
     // a page asked someone to sign in.
     const logSession = (outcome: string, drop: boolean): void => {
@@ -452,9 +464,9 @@ const handle = async (
         return new Response(page.body, { status: 503, headers: page.headers });
       }
       // Their account is silent: said, never as signed out, and the page opens by itself.
-      if (opening && isUnanswered(e)) {
+      if ((opening || once) && isUnanswered(e)) {
         ctx.locals.silent = { name: null, account: true };
-        return status("/-/unanswered");
+        if (opening) return status("/-/unanswered");
       }
       throw e;
     }
@@ -812,7 +824,9 @@ const handle = async (
  * The answer, or when it's a form's save that didn't happen and the answer would drop what was
  * written, a page with the words still in it (pages/-/kept.astro; lib/kept-words.ts says why and
  * which forms). One place for every way a save is lost: refused, signed out, over a limit, no longer
- * allowed, or failed. The words go only into that page: never an address, a log line or a cache.
+ * allowed, or failed. A comment, a review or a new issue that nobody can say was posted gets a page
+ * that sends it again (pages/-/unsure.astro; lib/sent.ts). The words go only into those pages: never an
+ * address, a log line or a cache.
  */
 async function keepingWords(
   ctx: Parameters<typeof handle>[0],
@@ -827,8 +841,13 @@ async function keepingWords(
       (f) => [...f.entries()],
       () => [],
     );
-  const words = wordsOf(entries);
-  if (words === null) return handle(ctx, next, slot);
+  // Read before the page runs: a rewrite changes ctx.url.
+  const from = new URL(ctx.url);
+  const written = wordsOf(entries);
+  const sending = sendingOf(entries, from.pathname + from.search);
+  if (written === null && sending === null) return handle(ctx, next, slot);
+  // An approval with no words is still sent again when nothing answered it.
+  const words = written ?? { fields: unseen(entries), secret: false };
   const as = entries.find(([name]) => name === KEPT_AS)?.[1];
   const writing: NonNullable<App.Locals["writing"]> = {
     as: typeof as === "string" ? as : null,
@@ -836,8 +855,7 @@ async function keepingWords(
     another: false,
   };
   ctx.locals.writing = writing;
-  // Read before the page runs: a rewrite changes ctx.url.
-  const from = new URL(ctx.url);
+  if (sending !== null) ctx.locals.sending = sending.id;
   let res: Response | null = null;
   let error: unknown;
   try {
@@ -849,28 +867,58 @@ async function keepingWords(
       `a form's post failed: ${e instanceof Error ? `${e.name}: ${e.message}` : "unknown"}`,
     );
   }
+  const updating = ctx.locals.changeover === true || isChangeover(error);
+  // The page the form is on, which a page about what was sent from it isn't.
+  const page = sending === null ? from : new URL(sending.to, from);
   const lost = writing.another
     ? ("another" as const)
-    : await refusalOf(
-        res,
-        error,
-        from,
-        words.fields,
-        ctx.locals.changeover === true || isChangeover(error),
-      );
-  if (lost === null && res !== null) return res;
+    : await refusalOf(res, error, page, words.fields, updating);
   // Nothing to draw a page with (the bindings themselves failed): the error page, as ever.
-  if (lost === null || !("services" in ctx.locals)) {
-    if (res !== null) return res;
-    throw error;
-  }
-  const signedOut = lost !== "another" && lost.signedOut;
+  const drawn = "services" in ctx.locals;
   // Whoever wrote it: the account it was kept for, or the one its session cookie names.
   const writer =
     writing.as ?? (writing.account === null ? null : String(writing.account));
+  const said = drawn ? ctx.locals.services.sendSaid : null;
+  if (drawn && sending !== null && writer !== null && lost !== "another") {
+    if (said !== null && said !== "spent") {
+      ctx.locals.kept = {
+        action: sending.to,
+        fields: anew(words.fields),
+        sendAs: writer,
+        secret: false,
+        signedOut: false,
+        why: "This was already posted, in the words it had before you changed them.",
+        back: sending.to,
+        status: 409,
+        posted: {
+          href: postedAt(sending.to, said),
+          made: `${said.kind}:${String(said.made)}`,
+        },
+      };
+      return drawnAt("/-/kept", ctx, next, from, res);
+    }
+    const unsure =
+      said === "spent" || lost === null
+        ? null
+        : await unsureOf(ctx, sending, lost, error, updating);
+    if (unsure !== null) {
+      ctx.locals.unsure = {
+        sending,
+        fields: words.fields,
+        sendAs: writer,
+        ...unsure,
+      };
+      return drawnAt("/-/unsure", ctx, next, from, res);
+    }
+  }
+  if ((lost === null || written === null) && res !== null) return res;
+  if (lost === null || written === null || !drawn) {
+    if (res !== null) return res;
+    throw error;
+  }
   const kept: Kept = {
     action: from.pathname + from.search,
-    fields: words.fields,
+    fields: said === "spent" ? anew(words.fields) : words.fields,
     sendAs:
       lost === "another" ||
       words.secret ||
@@ -878,7 +926,7 @@ async function keepingWords(
         ? null
         : writer,
     secret: words.secret,
-    signedOut,
+    signedOut: lost !== "another" && lost.signedOut,
     ...(lost === "another"
       ? {
           why: `You're signed in as ${ctx.locals.me?.name ?? "someone else"}, and this was written from another account, so it wasn't sent.`,
@@ -888,9 +936,68 @@ async function keepingWords(
       : { why: lost.why, back: lost.back, status: lost.status }),
   };
   ctx.locals.kept = kept;
+  return drawnAt("/-/kept", ctx, next, from, res);
+}
+
+/**
+ * What the page says when nobody can tell whether `sending` was posted: nothing answered, githost failed, or an
+ * earlier try went unanswered and this one was refused. Null when it surely wasn't, or when its reader
+ * may not know that what didn't answer is there: then it's "not found", as ever (lib/unanswered-reader.ts).
+ */
+async function unsureOf(
+  ctx: Parameters<typeof handle>[0],
+  sending: Sending,
+  lost: Refusal,
+  error: unknown,
+  updating: boolean,
+): Promise<Pick<
+  NonNullable<App.Locals["unsure"]>,
+  "name" | "account" | "why" | "status" | "signedOut"
+> | null> {
+  if (isUnanswered(error) && !updating) {
+    const account = ctx.locals.silent?.account === true;
+    const silence = account
+      ? ({ known: true, name: null } as const)
+      : await silenceAt(
+          new URL(sending.to, ctx.url).pathname,
+          ctx.locals.services,
+        );
+    if (silence.known)
+      return {
+        name: silence.name,
+        account,
+        why: null,
+        status: 503,
+        signedOut: false,
+      };
+    lost.status = 404;
+    lost.why =
+      "This page isn't here anymore, or you can't see it now, so this wasn't saved.";
+  }
+  if (lost.status !== 500 && sending.tries === 0) return null;
+  return {
+    name: null,
+    account: false,
+    why:
+      lost.status === 500
+        ? "Something went wrong on our side."
+        : stillUnsure(lost.why),
+    status: lost.status,
+    signedOut: lost.signedOut,
+  };
+}
+
+/** The page at `to` in answer to a form's post at `from`, whose own answer, if it had one, was `res`. */
+async function drawnAt(
+  to: string,
+  ctx: Parameters<typeof handle>[0],
+  next: Parameters<typeof handle>[1],
+  from: URL,
+  res: Response | null,
+): Promise<Response> {
   // A request of its own: the form's body is read by now, and Astro won't rewrite a spent one.
   const page = await next(
-    new Request(new URL("/-/kept", from), {
+    new Request(new URL(to, from), {
       headers: { cookie: ctx.request.headers.get("cookie") ?? "" },
     }),
   );
