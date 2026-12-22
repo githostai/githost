@@ -151,6 +151,17 @@ interface PullWaitingOn {
   readonly accounts: readonly Repo.AccountId[];
 }
 
+/**
+ * What its author has to do next, once reviewed (githost#388): answer the changes asked for, or see to
+ * merging what's approved, where they may write there.
+ */
+type PullAuthorsMove = "changes" | "approved";
+
+/** The waiting-on as it's stored: with the author's move, absent where they have none, so a change of it is seen. */
+interface PullStoredWaitingOn extends PullWaitingOn {
+  readonly yours?: PullAuthorsMove;
+}
+
 /** The reviews' outcome so far: the decisive verdict at the current head, else whether any spoke. */
 type PullReviewState = "none" | "commented" | "approved" | "changes_requested";
 
@@ -595,6 +606,8 @@ export type {
   PullHeadMissing as HeadMissing,
   PullMerged as Merged,
   PullMergeable as Mergeable,
+  PullAuthorsMove as AuthorsMove,
+  PullStoredWaitingOn as StoredWaitingOn,
   PullWaitingOn as WaitingOn,
   PullReviewState as ReviewStateSummary,
   PullAutoMerge as AutoMerge,

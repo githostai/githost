@@ -924,6 +924,7 @@ class AccountDomain extends DurableObject<Env> {
           access,
           params["session"] ?? "",
           params["sha256"] ?? "",
+          url,
           request,
         );
       case "DELETE /transcripts/:session":

@@ -262,7 +262,8 @@ function deliverIn(
     d.repo !== null ||
     d.subject.type === "Session" ||
     d.subject.type === "Message" ||
-    d.subject.type === "TranscriptAsk"
+    d.subject.type === "TranscriptAsk" ||
+    d.subject.type === "OrganizationInvitation"
   ) {
     // Muted: nothing waits, nothing is told, but for what they asked for by name.
     const key = SlotsOps.keyOf(d);

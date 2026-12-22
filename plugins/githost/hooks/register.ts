@@ -46,6 +46,7 @@ export const HIDDEN = [
   "begin_session",
   "come_back",
   "append_transcript",
+  "append_picture",
   "end_session",
   TURN_END,
   TURN_REST,
@@ -4705,6 +4706,7 @@ const asTurn = (t: KeptTurn): Turn => ({
 
 const BEGIN = "begin_session";
 const APPEND = "append_transcript";
+const PICTURE = "append_picture";
 
 /** Bytes read from the transcript for one piece: scrubbed, it stays under githost's 1 MiB. */
 export const READ_BYTES = 512 << 10;
@@ -4735,6 +4737,8 @@ const MACHINE = "machine";
 const SHIP_DAYS = 30;
 /** How often one sending asks again as the person's answer changes under it. */
 const CHANGES = 3;
+/** How often a picture githost didn't answer is tried before its words go without it. */
+const PICTURE_TRIES = 3;
 /** Another live session may still be sending one touched this recently: left to it. */
 const BUSY_MS = 120_000;
 
@@ -4799,6 +4803,12 @@ export interface Sent {
    * with its KEPT_BEFORE not sent yet: the next thing to go.
    */
   skips: [number, number][];
+  /**
+   * Spans of the file whose pictures go, [from, to), in order: a line there names its picture, and any
+   * other only says one was there. The last is open (`to` null) while the yes it's sent under covers
+   * pictures. Where one closed is kept, as githost's copy is found again by making the same lines.
+   */
+  pictures: [number, number | null][];
   /** Where in githost's copy each skip's KEPT_BEFORE is, by skip: a Late block names it. */
   marks: number[];
   /** The skips sent after all, a block at a time, in order: the last may be under way. */
@@ -4892,15 +4902,28 @@ function toldIn(text: string): string {
   return out + words.slice(at);
 }
 
-/** A tool's answer as the page shows it: its text, and where an image was. */
-function answerOf(content: unknown): unknown {
+/** An image Claude Code keeps whole in a tool's answer, as base64; undefined for any other part. */
+const imageData = (b: unknown): string | undefined =>
+  isObj(b) &&
+  b.type === "image" &&
+  isObj(b.source) &&
+  typeof b.source.data === "string"
+    ? b.source.data
+    : undefined;
+
+/** What a line says of a picture in it, by the picture's base64 (Shipper.piece). */
+type Named = ReadonlyMap<string, object>;
+const NONE_NAMED: Named = new Map();
+
+/** A tool's answer as the page shows it: its text, and where an image was, `named` where it goes too. */
+function answerOf(content: unknown, named: Named): unknown {
   if (!Array.isArray(content))
     return typeof content === "string" ? content : "";
   return content.flatMap((b: unknown) =>
     !isObj(b)
       ? []
       : b.type === "image"
-        ? [{ type: "image" }]
+        ? [named.get(imageData(b) ?? "") ?? { type: "image" }]
         : typeof b.text === "string"
           ? [{ type: "text", text: b.text }]
           : [],
@@ -4908,7 +4931,7 @@ function answerOf(content: unknown): unknown {
 }
 
 /** One part of a message, with only the fields the page shows; undefined for a part it doesn't. */
-function partOf(b: unknown): object | undefined {
+function partOf(b: unknown, named: Named): object | undefined {
   if (!isObj(b)) return undefined;
   const { type } = b;
   if (type === "text" && typeof b.text === "string")
@@ -4922,7 +4945,7 @@ function partOf(b: unknown): object | undefined {
       type,
       tool_use_id: b.tool_use_id,
       is_error: b.is_error === true,
-      content: answerOf(b.content),
+      content: answerOf(b.content, named),
     };
   return undefined;
 }
@@ -4935,7 +4958,10 @@ function partOf(b: unknown): object | undefined {
  * the model about the person), so what goes is built from the fields named here. A type or field a
  * later Claude Code adds stays on the machine until it's named.
  */
-function conversation(line: unknown): object | undefined {
+function conversation(
+  line: unknown,
+  named: Named = NONE_NAMED,
+): object | undefined {
   if (!isObj(line)) return undefined;
   const { type, timestamp, cwd } = line;
   const when = { type, timestamp, cwd };
@@ -4961,7 +4987,7 @@ function conversation(line: unknown): object | undefined {
   const said = line.message.content;
   const parts = (
     Array.isArray(said) ? said : [{ type: "text", text: said }]
-  ).flatMap((b: unknown) => partOf(b) ?? []);
+  ).flatMap((b: unknown) => partOf(b, named) ?? []);
   const answers = parts.filter((p) => isObj(p) && p.type === "tool_result");
   let content: object[] = parts;
   if (type === "user") {
@@ -4987,6 +5013,121 @@ function conversation(line: unknown): object | undefined {
       });
   }
   return content.length === 0 ? undefined : { ...when, message: { content } };
+}
+
+/** The most a picture may be, in bytes: as base64, its call stays under githost's 4 MiB. Larger, it stays here. */
+const MOST_PICTURE = 2_900_000;
+
+/** A picture in a line: its name (the SHA-256 of its bytes), its base64, and what its line says of it. */
+interface Picture {
+  readonly name: string;
+  readonly data: string;
+  readonly says: object;
+}
+
+/** What a picture's first bytes say it is, as githost takes them (packages/lib/src/image-type.ts). */
+function kindOf(b: Uint8Array): string | undefined {
+  const at = (from: number, text: string): boolean =>
+    text.split("").every((c, i) => b[from + i] === c.charCodeAt(0));
+  if (at(0, "\x89PNG\r\n\x1a\n")) return "image/png";
+  if (at(0, "\xff\xd8\xff")) return "image/jpeg";
+  if (at(0, "GIF87a") || at(0, "GIF89a")) return "image/gif";
+  if (at(0, "RIFF") && at(8, "WEBP")) return "image/webp";
+  return undefined;
+}
+
+/**
+ * How wide and how high a picture is, where its first parts say, so its page can hold a place for it: as
+ * githost-runner reads them (crates/githostd/src/pictures.rs; said-cases.json holds the two to the same lines).
+ */
+function sizeOf(
+  b: Uint8Array,
+  kind: string,
+): { width: number; height: number } | undefined {
+  const byte = (at: number): number => b[at] ?? Number.NaN;
+  const be = (at: number, n: number): number => {
+    let v = 0;
+    for (let i = 0; i < n; i++) v = v * 256 + byte(at + i);
+    return v;
+  };
+  const le = (at: number, n: number): number => {
+    let v = 0;
+    for (let i = n - 1; i >= 0; i--) v = v * 256 + byte(at + i);
+    return v;
+  };
+  const tag = String.fromCharCode(...b.subarray(12, 16));
+  let width = Number.NaN;
+  let height = Number.NaN;
+  if (kind === "image/png" && tag === "IHDR")
+    [width, height] = [be(16, 4), be(20, 4)];
+  else if (kind === "image/gif") [width, height] = [le(6, 2), le(8, 2)];
+  else if (kind === "image/webp" && tag === "VP8 ")
+    [width, height] = [le(26, 2) % 0x4000, le(28, 2) % 0x4000];
+  else if (kind === "image/webp" && tag === "VP8L") {
+    const bits = le(21, 4);
+    width = (bits % 0x4000) + 1;
+    height = (Math.floor(bits / 0x4000) % 0x4000) + 1;
+  } else if (kind === "image/webp" && tag === "VP8X")
+    [width, height] = [le(24, 3) + 1, le(27, 3) + 1];
+  else if (kind === "image/jpeg")
+    // In its frame header, after segments that each say how long they are.
+    for (let at = 2; b[at] === 0xff;) {
+      const marker = byte(at + 1);
+      if (marker === 0xff) at += 1;
+      else if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        ![0xc4, 0xc8, 0xcc].includes(marker)
+      ) {
+        [width, height] = [be(at + 7, 2), be(at + 5, 2)];
+        break;
+      } else if (marker >= 0xd8 && marker <= 0xda) break;
+      else {
+        const length = be(at + 2, 2);
+        if (Number.isNaN(length)) break;
+        at += 2 + Math.max(2, length);
+      }
+    }
+  return width > 0 && height > 0 ? { width, height } : undefined;
+}
+
+/** The picture a part's base64 is; undefined for one githost can't show, or too large. */
+async function pictureOf(data: string): Promise<Picture | undefined> {
+  if (data.length > (MOST_PICTURE / 3) * 4 + 4) return undefined;
+  let b: Uint8Array<ArrayBuffer>;
+  try {
+    b = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  } catch {
+    return undefined;
+  }
+  const kind = kindOf(b);
+  if (kind === undefined || b.length > MOST_PICTURE) return undefined;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", b));
+  const name = Array.from(digest, (v) => v.toString(16).padStart(2, "0")).join(
+    "",
+  );
+  return {
+    name,
+    data,
+    says: {
+      type: "image",
+      picture: name,
+      media_type: kind,
+      bytes: b.length,
+      ...sizeOf(b, kind),
+    },
+  };
+}
+
+/** The base64 of every image in a parsed line's tool answers. */
+function imagesIn(line: unknown): string[] {
+  if (!isObj(line) || line.type !== "user" || !isObj(line.message)) return [];
+  const { content } = line.message;
+  return (Array.isArray(content) ? content : []).flatMap((p: unknown) =>
+    isObj(p) && p.type === "tool_result" && Array.isArray(p.content)
+      ? p.content.flatMap((b: unknown) => imageData(b) ?? [])
+      : [],
+  );
 }
 
 /** Whether any of a parsed line leaves this machine. */
@@ -5031,10 +5172,17 @@ const typeOf = (line: unknown): string =>
 
 /**
  * What `append_transcript` answered. Asked with no text and going ahead, `earlier` says whether what
- * was said before the person's yes may go too, and `yes` which yes it is.
+ * was said before the person's yes may go too, `pictures` whether the pictures looked at after it may, and
+ * `yes` which yes it is.
  */
 type Appended =
-  | { bytes: number; final: boolean; earlier: boolean; yes: string | undefined }
+  | {
+      bytes: number;
+      final: boolean;
+      earlier: boolean;
+      pictures: boolean;
+      yes: string | undefined;
+    }
   | { have: number }
   | { refused: string };
 
@@ -5043,12 +5191,26 @@ export interface Heard {
   transcripts: "githost" | "machine" | "unasked";
   /** With `githost`: what was said before the yes goes too. */
   earlier: boolean;
+  /** With `githost`: the pictures looked at from then on go too (githost/githost#764). */
+  pictures: boolean;
   /**
    * With `githost`: which yes it is. githost gives each a mark of its own, so another mark says there was
    * a no in between, though nothing here heard it (githost/githost#657).
    */
   yes: string | undefined;
 }
+
+/** The answer in what `append_transcript` said, asked with no text and going ahead. */
+const answered = ({
+  earlier,
+  pictures,
+  yes,
+}: Extract<Appended, { bytes: number }>): Heard => ({
+  transcripts: "githost",
+  earlier,
+  pictures,
+  yes,
+});
 
 function parseAppended(x: unknown): Appended | undefined {
   if (!isObj(x)) return undefined;
@@ -5057,6 +5219,7 @@ function parseAppended(x: unknown): Appended | undefined {
       bytes: x.bytes,
       final: x.final === true,
       earlier: x.earlier === true,
+      pictures: x.pictures === true,
       yes: str(x, "yes"),
     };
   if (typeof x.have === "number") return { have: x.have };
@@ -5306,6 +5469,12 @@ export interface Dock {
     /** The yes it's sent under (Sent's): undefined only to ask, with no text. */
     yes: string | undefined,
   ): Promise<Appended | undefined>;
+  /** A picture, under its name, before the line that names it: why githost didn't take it, or undefined. */
+  picture(
+    session: string,
+    picture: Picture,
+    yes: string,
+  ): Promise<string | undefined>;
   size(path: string): Promise<number>;
   read(path: string, offset: number, length: number): Promise<Uint8Array>;
   redact(text: string): Promise<string>;
@@ -5367,6 +5536,18 @@ function lateOf(v: unknown): Late[] {
   ];
 }
 
+/** `s`'s spans whose pictures go, none open any more: what hasn't been sent goes without them. */
+const shut = (s: Sent): [number, number | null][] =>
+  s.pictures.flatMap(([from, to]) =>
+    to !== null ? [[from, to]] : from < s.local ? [[from, s.local]] : [],
+  );
+const isOpen = (s: Sent): boolean => s.pictures.at(-1)?.[1] === null;
+/** What a no changes: the next yes skips again, and no more pictures go. */
+const taken = (s: Sent): Partial<Sent> => ({
+  yes: undefined,
+  pictures: shut(s),
+});
+
 /** A Late block of `s`'s begun and not ended: the next thing in githost's copy is its. */
 const underWay = (s: Sent): boolean => {
   const last = s.late.at(-1);
@@ -5385,6 +5566,12 @@ const behind = (s: Sent): number =>
 
 const SHARED =
   "githost: transcript: nothing more of this conversation is sent: it was opened here as another agent too, and the file doesn't say which lines are whose";
+
+/** Where a line names the `i`th picture of its piece, until the line is scrubbed. */
+const standIn = (i: number): object => ({
+  type: "image",
+  picture: `p${String(i)}`,
+});
 
 /** The newline-ended lines at the start of `bytes`: their length, or 0 for none whole yet. */
 function wholeLines(bytes: Uint8Array): number {
@@ -5407,11 +5594,21 @@ export class Shipper {
   private mine: Own | undefined;
   /** The agents whose person's last answer heard here sends earlier conversations too. */
   private earlier = new Set<string>();
+  /** How often each picture has been tried, by session and name: PICTURE_TRIES once that's settled. */
+  private pictured = new Map<string, number>();
 
   private readonly dock: Dock;
 
   constructor(dock: Dock) {
     this.dock = dock;
+  }
+
+  /** Whether a picture looked at now would go. */
+  async picturesGo(id: string): Promise<boolean> {
+    const own = await this.kept(id);
+    if (own === undefined || own.rules === "held") return false;
+    const s = await this.sent(id, own);
+    return !s.done && isOpen(s);
   }
 
   /** A session's own record as it stands in the store now, which may be another process's doing. */
@@ -5473,6 +5670,15 @@ export class Shipper {
                   : [],
               )
             : [],
+          pictures: Array.isArray(v.pictures)
+            ? v.pictures.flatMap((k: unknown) =>
+                Array.isArray(k) &&
+                typeof k[0] === "number" &&
+                (typeof k[1] === "number" || k[1] === null)
+                  ? [[k[0], k[1]] as [number, number | null]]
+                  : [],
+              )
+            : [],
           marks: Array.isArray(v.marks)
             ? v.marks.map((m: unknown) => (typeof m === "number" ? m : -1))
             : [],
@@ -5487,6 +5693,7 @@ export class Shipper {
           remote: 0,
           yes: undefined,
           skips: [],
+          pictures: [],
           marks: [],
           late: [],
           resent: 0,
@@ -5570,6 +5777,7 @@ export class Shipper {
             remote: 0,
             yes: undefined,
             skips: [],
+            pictures: [],
             marks: [],
             late: [],
             resent: 0,
@@ -5612,8 +5820,30 @@ export class Shipper {
    * What hearing the person's answer changes: a no, that the next yes skips again; a yes it isn't sent
    * under already, that what the file held at `at` stays here, unless they chose to send what came before. Once
    * they do, a skip not begun yet goes as it is.
+   *
+   * Where the yes covers pictures, those the file gets from `at` on go too, and none from before: only
+   * where a prompt or a session starts (`opens`), as a turn under way may have looked at some already.
    */
   private async heard(
+    path: string,
+    s: Sent,
+    answer: Heard,
+    at: number,
+    opens = true,
+  ): Promise<Partial<Sent>> {
+    const words = await this.heardWords(path, s, answer, at);
+    const covers = answer.transcripts === "githost" && answer.pictures;
+    if (isOpen(s) ? covers && answer.yes === s.yes : !(covers && opens))
+      return words;
+    if (!covers || !opens) return { ...words, pictures: shut(s) };
+    const from = Math.max(
+      s.local,
+      await this.lineEnd(path, Math.max(at, s.local)),
+    );
+    return { ...words, pictures: [...shut(s), [from, null]] };
+  }
+
+  private async heardWords(
     path: string,
     s: Sent,
     answer: Heard,
@@ -5866,7 +6096,7 @@ export class Shipper {
       const r = await this.dock.append(own.session, s.remote, "", false, s.yes);
       if (r === undefined) return;
       const no = async (): Promise<void> => {
-        if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
+        if (s.yes !== undefined) await this.keepSent(id, s, taken(s));
       };
       if ("refused" in r) {
         if (r.refused !== "not-chosen") return;
@@ -5876,7 +6106,18 @@ export class Shipper {
       }
       if (!("bytes" in r)) return;
       await this.keepAnswer(own.who, r.yes);
-      if (s.yes === r.yes) return;
+      if (s.yes === r.yes) {
+        // The same yes, which may cover pictures since, or no longer: from this prompt on, where it's in time.
+        if (r.pictures === isOpen(s)) return;
+        if (!r.pictures) await this.keepSent(id, s, { pictures: shut(s) });
+        else if (before !== undefined && !tooLate())
+          await this.keepSent(
+            id,
+            s,
+            await this.heard(own.path, s, answered(r), before),
+          );
+        return;
+      }
       let size = before;
       if (yes === undefined) {
         await Promise.race([settled, over]);
@@ -5889,12 +6130,11 @@ export class Shipper {
         await no();
         return;
       }
-      const answer: Heard = {
-        transcripts: "githost",
-        earlier: r.earlier,
-        yes: r.yes,
-      };
-      await this.keepSent(id, s, await this.heard(own.path, s, answer, size));
+      await this.keepSent(
+        id,
+        s,
+        await this.heard(own.path, s, answered(r), size),
+      );
     });
     this.running = asked.catch(() => undefined);
     if (yes === undefined) await Promise.race([this.running, over]);
@@ -6037,7 +6277,7 @@ export class Shipper {
       } else {
         const piece =
           upTo > s.local
-            ? await this.piece(own.path, s.local, upTo)
+            ? await this.piece(own.path, s.local, upTo, s.pictures)
             : undefined;
         if (piece === undefined) {
           // All of it is up. An ended session's last piece closes it.
@@ -6063,6 +6303,13 @@ export class Shipper {
           await this.keepSent(id, s, { local: s.local + piece.read });
           continue;
         }
+        if (!(await this.sendPictures(own.session, s, piece.pictures))) {
+          // They've taken pictures back, or answered again: the line goes without its picture's name.
+          await this.keepSent(id, s, { pictures: shut(s) });
+          if (++changed > CHANGES) return;
+          welcome = false;
+          continue;
+        }
         read = piece.read;
         r = await this.dock.append(
           own.session,
@@ -6083,17 +6330,12 @@ export class Shipper {
             r.yes === undefined ||
             (s.yes !== r.yes && !r.earlier && !own.ended)
           ) {
-            if (s.yes !== undefined)
-              await this.keepSent(id, s, { yes: undefined });
+            if (s.yes !== undefined) await this.keepSent(id, s, taken(s));
             return;
           }
           welcome = true;
           earlier = r.earlier;
-          const answer: Heard = {
-            transcripts: "githost",
-            earlier,
-            yes: r.yes,
-          };
+          const answer = answered(r);
           // Newly so: what the agent's other conversations here kept goes too, after this one.
           if (this.hearEarlier(own.who, answer))
             void this.catchUp(id, own.who).catch((e: unknown) => {
@@ -6101,7 +6343,7 @@ export class Shipper {
             });
           // The file as it is once the yes is heard: what was written before then stays.
           const now = await this.dock.size(own.path).catch(() => size);
-          const change = await this.heard(own.path, s, answer, now);
+          const change = await this.heard(own.path, s, answer, now, false);
           if (Object.keys(change).length > 0)
             await this.keepSent(id, s, change);
           continue;
@@ -6130,7 +6372,7 @@ export class Shipper {
         // A no, or not asked yet: a later yes sends from where it's heard.
         this.earlier.delete(own.who);
         await this.keepAnswer(own.who, undefined);
-        if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
+        if (s.yes !== undefined) await this.keepSent(id, s, taken(s));
         this.once(
           "not-chosen",
           "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
@@ -6144,6 +6386,36 @@ export class Shipper {
       });
       return;
     }
+  }
+
+  /**
+   * The pictures a piece names, before it goes. False where the person's answer no longer covers them.
+   * Any other no is for good, and the words go on without: the page says it isn't kept. So they do past
+   * a picture that can't be sent while they can; one that got no answer is tried again first, with them.
+   */
+  private async sendPictures(
+    session: string,
+    s: Sent,
+    pictures: readonly Picture[],
+  ): Promise<boolean> {
+    if (s.yes === undefined) return pictures.length === 0;
+    for (const picture of pictures) {
+      const key = session + " " + picture.name;
+      const tries = this.pictured.get(key) ?? 0;
+      if (tries >= PICTURE_TRIES) continue;
+      try {
+        const refused = await this.dock.picture(session, picture, s.yes);
+        if (refused === "not-chosen" || refused === "changed") return false;
+      } catch (e) {
+        // Not a tool this session has, though githost just answered another: it connected before there was one.
+        if (e instanceof Unreached && !notConnected(e)) {
+          this.pictured.set(key, tries + 1);
+          if (tries + 1 < PICTURE_TRIES) throw e;
+        }
+      }
+      this.pictured.set(key, PICTURE_TRIES);
+    }
+    return true;
   }
 
   /**
@@ -6277,31 +6549,60 @@ export class Shipper {
 
   /**
    * The next piece from `from`: the conversation's lines among the whole ones there, scrubbed, under
-   * PIECE_BYTES. Its text is empty where none of them leaves; undefined where none is whole yet.
+   * PIECE_BYTES. Its text is empty where none of them leaves; undefined where none is whole yet. A line in
+   * one of the `spans` names its pictures, which come back with it. A name goes in once the text is
+   * scrubbed: it's as long and as random as a key, and would be masked as one.
    */
   private async piece(
     path: string,
     from: number,
     size: number,
-  ): Promise<{ text: string; read: number } | undefined> {
+    spans: Sent["pictures"] = [],
+  ): Promise<{ text: string; read: number; pictures: Picture[] } | undefined> {
     const home = await this.dock.home();
     let want = Math.min(READ_BYTES, size - from);
     for (;;) {
       const bytes = await this.dock.read(path, from, want);
       const whole = wholeLines(bytes);
       if (whole > 0) {
-        const going = new TextDecoder()
-          .decode(bytes.subarray(0, whole))
-          .split("\n")
-          .flatMap((l) => conversation(parsedLine(l)) ?? [])
+        const pictures: Picture[] = [];
+        const lines: string[] = [];
+        for (let at = 0; at < whole;) {
+          const end = bytes.indexOf(0x0a, at) + 1;
+          const line = parsedLine(
+            new TextDecoder().decode(bytes.subarray(at, end - 1)),
+          );
+          const start = from + at;
+          at = end;
+          const named = new Map<string, object>();
+          if (spans.some(([f, to]) => f <= start && (to ?? size) > start))
+            for (const data of imagesIn(line)) {
+              const picture = named.has(data)
+                ? undefined
+                : await pictureOf(data);
+              if (picture === undefined) continue;
+              named.set(data, standIn(pictures.length));
+              pictures.push(picture);
+            }
+          const goes = conversation(line, named);
           // The line as written, so a path that's a key is hidden too.
-          .map((l) => hideHome(JSON.stringify(l), home) + "\n")
-          .join("");
-        const text = await scrub(going, (t) => this.dock.redact(t));
-        if (byteLength(text) <= PIECE_BYTES) return { text, read: whole };
+          if (goes !== undefined)
+            lines.push(hideHome(JSON.stringify(goes), home) + "\n");
+        }
+        const scrubbed = await scrub(lines.join(""), (t) =>
+          this.dock.redact(t),
+        );
+        const text = pictures.reduce(
+          (t, p, i) =>
+            t.replaceAll(JSON.stringify(standIn(i)), JSON.stringify(p.says)),
+          scrubbed,
+        );
+        if (byteLength(text) <= PIECE_BYTES)
+          return { text, read: whole, pictures };
         // Over githost's piece: fewer lines, down to one, which goes as a note if it alone is.
         const first = bytes.indexOf(0x0a) + 1;
-        if (first === whole) return { text: NOTE_TOO_LONG, read: whole };
+        if (first === whole)
+          return { text: NOTE_TOO_LONG, read: whole, pictures: [] };
         want = Math.max(first, Math.floor(whole / 2));
         continue;
       }
@@ -6317,7 +6618,11 @@ export class Shipper {
         )?.[1];
         const stays =
           type !== undefined && type !== "user" && type !== "assistant";
-        return { text: stays ? "" : NOTE_TOO_LONG, read: rest };
+        return {
+          text: stays ? "" : NOTE_TOO_LONG,
+          read: rest,
+          pictures: [],
+        };
       }
       want = Math.min(want * 2, MAX_LINE, size - from);
     }
@@ -6381,7 +6686,7 @@ export class Shipper {
       }
       const to = Math.min(size, skip?.[0] ?? size, block?.local ?? size);
       if (!(remote < have && local < to)) break;
-      const p = await this.piece(own.path, local, to);
+      const p = await this.piece(own.path, local, to, s.pictures);
       if (p === undefined) break;
       const n = byteLength(p.text);
       if (remote + n > have) {
@@ -6498,6 +6803,17 @@ export function dock($: Host): Dock {
           throw e instanceof Refused ? e : new Unreached(String(e));
         }),
       ),
+    picture: async (s, { name, data }, yes) => {
+      const r = await callWithin($, ANSWER_MS, PICTURE, {
+        session: s,
+        picture: name,
+        content_base64: data,
+        yes,
+      }).catch((e: unknown) => {
+        throw e instanceof Refused ? e : new Unreached(String(e));
+      });
+      return isObj(r) ? str(r, "refused") : undefined;
+    },
     size: async (path) => (await $.fs.stat(path)).size,
     read: async (path, offset, length) =>
       bytesOf(await $.fs.read(path, { as: "bytes", offset, length })),
@@ -6556,6 +6872,7 @@ function parseBegun(x: unknown): Begun | undefined {
           ? x.transcripts
           : "unasked",
       earlier: x.earlier === true,
+      pictures: x.pictures === true,
       yes: str(x, "yes"),
     },
   };
@@ -6786,6 +7103,23 @@ async function hearAnswer(
       settling > 0 ? $.clock.sleep(settling) : Promise.resolve(),
     )
     .catch(() => undefined);
+}
+
+/** Beside a prompt, once: how the agent shows its person something, where they've agreed to pictures (githost#764). */
+export const PICTURES_GO =
+  "githost: a picture you open with Read shows in your conversation on githost, where your person sees it. That's how to show them one.";
+export const PICTURES_STAY =
+  "githost: pictures you open with Read no longer show in your conversation on githost.";
+/** The conversation the agent was last told that in. */
+let toldPictures: string | undefined;
+/** What it isn't told yet, or was told and is so no longer. */
+async function picturesLine(): Promise<string | undefined> {
+  const s = shipping;
+  if (s === undefined) return undefined;
+  const go = await s.shipper.picturesGo(s.id).catch(() => undefined);
+  if (go === undefined || go === (toldPictures === s.id)) return undefined;
+  toldPictures = go ? s.id : undefined;
+  return go ? PICTURES_GO : PICTURES_STAY;
 }
 
 /**
@@ -7307,7 +7641,12 @@ export function register(on: On): void {
     });
     const go = async (x: unknown): Promise<unknown> => {
       await heard;
-      return await next(x);
+      const line = await picturesLine();
+      if (line === undefined || !isObj(x)) return await next(x);
+      const context: readonly unknown[] = Array.isArray(x.context)
+        ? x.context
+        : [];
+      return await next({ ...x, context: [...context, line] });
     };
     // A person's own prompt, in their own session: their agents' words go beside it.
     if (courier?.forPerson === true && isObj(e) && byThePerson(e)) {
