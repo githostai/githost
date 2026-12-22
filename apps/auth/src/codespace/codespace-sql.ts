@@ -446,6 +446,7 @@ function setHeld(
   );
 }
 
+/** What its machine last found unpushed there; null as it comes up, when only the branch it was on is kept. */
 function setUnpushed(
   sql: SqlStorage,
   id: string,
@@ -454,7 +455,7 @@ function setUnpushed(
   const git = unpushed === null ? null : gitOf(unpushed);
   sql.exec(
     "UPDATE Codespace SET seq = seq + (gitAhead IS NOT ?1 OR gitUncommitted IS NOT ?2), gitAhead = ?1, " +
-      "gitUncommitted = ?2, gitRef = ?3, gitBehind = ?4, gitAt = ?5, unpushed = ?6 WHERE id = ?7 AND unpushed IS NOT ?6",
+      "gitUncommitted = ?2, gitRef = CASE WHEN ?6 IS NULL THEN gitRef ELSE ?3 END, gitBehind = ?4, gitAt = ?5, unpushed = ?6 WHERE id = ?7 AND unpushed IS NOT ?6",
     git?.ahead ?? null,
     git === null ? null : git.uncommitted ? 1 : 0,
     git?.ref ?? null,
