@@ -107,7 +107,7 @@ export default async function ({
     page
       .locator('main img[src*="/-/read/picture"]')
       .evaluateAll((all) =>
-        all.map((i) => (i as unknown as { naturalWidth: number }).naturalWidth),
+        all.map((i) => Number(Reflect.get(i, "naturalWidth"))),
       );
   const until = async (ok: () => Promise<boolean>): Promise<boolean> => {
     for (let i = 0; i < 60; i++) {
