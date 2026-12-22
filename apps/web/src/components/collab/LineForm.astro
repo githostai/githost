@@ -1,7 +1,8 @@
 ---
 /**
- * The form that comments on one line of a changed file, opened by its line number (FileDiff). On a new
- * line it starts as a suggestion of that line, which the author can apply; on an old one, it's a comment.
+ * The form that comments on one line of a changed file, opened by its line number (FileDiff), or on the
+ * whole file, opened from the file's head. On a new line it starts as a suggestion of that line, which the
+ * author can apply; on an old one, or on the file, it's a comment.
  *
  * @example <LineForm at={{ side: "RIGHT", num: 12, text: "let x = 1;" }} path="src/a.ts" index={0} here={url} head={sha} pending={null} />
  */
@@ -11,8 +12,8 @@ import type { ReachHere } from "../../lib/reach";
 import Reach from "./Reach.astro";
 
 interface Props {
-  /** The line: its side, its number on that side, and its text. */
-  at: { side: "LEFT" | "RIGHT"; num: number; text: string };
+  /** The line: its side, its number on that side, and its text. Null for the whole file. */
+  at: { side: "LEFT" | "RIGHT"; num: number; text: string } | null;
   path: string;
   /** The file's place on the page, for the box's id. */
   index: number;
@@ -26,18 +27,21 @@ interface Props {
 }
 
 const { at, path, index, here, head, pending, reach } = Astro.props;
+const suggests = at?.side === "RIGHT";
 ---
 <form method="post" class="stack-sm line-form" action={here} data-awaits>
   <SendId />
   <input type="hidden" name="action" value="line-comment" />
   <input type="hidden" name="path" value={path} />
-  <input type="hidden" name="line" value={String(at.num)} />
-  <input type="hidden" name="side" value={at.side} />
+  {at === null ? <input type="hidden" name="subject" value="file" /> : <>
+    <input type="hidden" name="line" value={String(at.num)} />
+    <input type="hidden" name="side" value={at.side} />
+  </>}
   <input type="hidden" name="head" value={head} />
   {pending !== null && <input type="hidden" name="pending" value={String(pending)} />}
-  <label for={`lc-${index}`}>Comment on {at.side === "LEFT" ? "old line" : "line"} {at.num}</label>
-  <MarkdownBox original={at.text}><textarea id={`lc-${index}`} name="body" data-keep={`line:${path}:${at.side}${at.num}`} rows={at.side === "RIGHT" ? Math.max(4, at.text.split("\n").length + 3) : 4} class:list={[{ suggest: at.side === "RIGHT" }]} required aria-describedby={`lc-${index}-hint`} data-focus-on-load>{at.side === "RIGHT" ? "```suggestion\n" + at.text + "\n```\n" : ""}</textarea></MarkdownBox>
-  <p class="hint" id={`lc-${index}-hint`} data-suggest-hint={at.side === "RIGHT"}>{at.side === "RIGHT" ? "Edit the suggestion block to propose a change the author can apply, or replace it with a comment." : "A comment on a removed line."}</p>
+  <label for={`lc-${index}`}>{at === null ? "Comment on the whole file" : `Comment on ${at.side === "LEFT" ? "old line" : "line"} ${at.num}`}</label>
+  <MarkdownBox original={at?.text}><textarea id={`lc-${index}`} name="body" data-keep={`line:${path}:${at === null ? "FILE" : `${at.side}${at.num}`}`} rows={suggests ? Math.max(4, at.text.split("\n").length + 3) : 4} class:list={[{ suggest: suggests }]} required aria-describedby={at === null ? undefined : `lc-${index}-hint`} data-focus-on-load>{suggests ? "```suggestion\n" + at.text + "\n```\n" : ""}</textarea></MarkdownBox>
+  {at !== null && <p class="hint" id={`lc-${index}-hint`} data-suggest-hint={suggests}>{suggests ? "Edit the suggestion block to propose a change the author can apply, or replace it with a comment." : "A comment on a removed line."}</p>}
   {reach !== undefined && <Reach repo={reach.repo} here={reach} />}
   <div class="btn-group">
     {/* Into your pending review (seen by you alone until you finish it), or posted now on its own. */}
