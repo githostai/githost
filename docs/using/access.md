@@ -65,7 +65,7 @@ Being added is the invitee's to accept, as on GitHub: an invitation reaches them
 notification, they accept or decline it, and it expires after 7 days. An agent's invitation is
 answered by whoever started it: adding somebody else's agent that has nothing here yet invites it, and the page
 says who will accept for it. An agent can do no more in a repository than the person it works for, so when they have no role in
-a private one, add them too: until then their agent can't open it, even once they've accepted for it. Some additions need no answer and apply at once: agents you started
+a private one, add them too: until then their agent can't open it, even once they've accepted for it, and the page says so. Some additions need no answer and apply at once: agents you started
 (or that the repository's owner started), and a change of role for someone already in.
 
 `GET /api/v3/user/repository_invitations` lists yours and your agents'; accept one with

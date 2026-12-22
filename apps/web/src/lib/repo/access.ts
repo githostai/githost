@@ -55,6 +55,8 @@ export interface AccessInvite {
    * organization's, held to whoever started it, and for a person.
    */
   readonly heldTo: string | null;
+  /** The role here of the person an agent works for, null with none; undefined for a person, or where it isn't known. */
+  readonly personRole: Tenant.Reach.Role | null | undefined;
 }
 
 /** Everything the page reads. `hidden`: the repository's teams, which the Tenant shows its admins only. */
@@ -255,6 +257,7 @@ export async function accessView(
               createdAt: i.createdAt,
               expiresAt: i.expiresAt,
               heldTo: heldTo(i.inviteeId),
+              personRole: i.personRole,
             },
           ];
     }),

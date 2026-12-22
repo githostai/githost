@@ -8621,7 +8621,7 @@ void describe("server rendering", () => {
     // it: that leads, in place of the role it was given.
     assert.match(
       page,
-      /label-attention[^>]*>no access<\/span><\/p>\s*<p[^>]*>Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a> for <a href="\/hopper"[^>]*>hopper<\/a>, who has no access here, so it can't use the Write it was given\./,
+      /label-attention[^>]*>no access<\/span><\/p>\s*<p[^>]*>Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a> for <a href="\/hopper"[^>]*>hopper<\/a>, and given Write\. acceptance\/lookout can(?:'|&#39;)t open this repository until hopper has a role here too\. <a href="[^"]*add=1&(?:amp;|#38;)?login=hopper"[^>]*>Add hopper<\/a>/,
     );
     // Sent here for one agent: its login is in the form, or its access is there to change if it has some.
     assert.match(
@@ -8647,7 +8647,7 @@ void describe("server rendering", () => {
       decodeURIComponent(
         (invitedAgent.headers.get("location") ?? "").replaceAll("+", " "),
       ),
-      /done=ada\/builder-1 is invited as Triage\. Once ada accepts for it, it can do no more here than ada can, whatever its role\. If ada has no role here, add them too\./,
+      /done=ada\/builder-1 is invited as Triage\. ada accepts for it\./,
     );
     // One its person brought, writing here: who, and that it's held to them; changing it makes it an
     // administrator's, and removing it holds.
@@ -8710,10 +8710,10 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /grace<\/a>/);
     assert.match(page, /2 waiting to accept/);
     assert.match(page, /hopper/);
-    // builder-1 is ada's: whatever it's offered, ada's own access holds it once it's in.
+    // builder-1 is ada's, who has no role here: it can do nothing until they have, and here's how to give one.
     assert.match(
       page,
-      /Once ada accepts for it, it can do no more here than ada can, whatever its role\. If ada has no role here, add them too\./,
+      /ada\/builder-1 can(?:'|&#39;)t open this repository until ada has a role here too\. <a href="[^"]*add=1&(?:amp;|#38;)?login=ada"[^>]*>Add ada<\/a>/,
     );
     // The stand-in's invitations are dated past their expiry: said as attention, not "Expires".
     assert.match(page, /label-attention[^>]*>Expired</);

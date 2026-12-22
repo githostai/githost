@@ -27,6 +27,7 @@ import { PERMISSIONS, parsePaths, parsePatterns, permissionLabel, refLimitWords,
 import ForkAllows from "../../../../components/repo/ForkAllows.astro";
 import { forkAllows } from "../../../../lib/repo/forks";
 import { accessView, cancelInvitation, grantAccess, grantTeam, removeAccess, removeTeam } from "../../../../lib/repo/access";
+import { heldWords } from "../../../../lib/repo/held-words";
 import { leftIn, takeUses, unticked } from "../../../../lib/repo/key-uses";
 import { repoPage } from "../../../../lib/repo/page";
 import { peopleKey } from "../../../../lib/repo/people";
@@ -53,9 +54,6 @@ let formError: string | null = null;
 let failed = "";
 /** Refused because the access isn't what the form showed: the form comes back with what was typed, beside what's stored. */
 let changedMeanwhile = false;
-// An agent does at most what the person it works for may do here, so with no access of theirs it has none, accepted
-// or not. An organization's works for whoever started it (null: the page doesn't know who).
-const heldWords = (person: string | null): string => person === null ? "Once it's accepted, it can do no more here than whoever started it can, whatever its role. If they have no role here, add them too." : `Once ${person} accepts for it, it can do no more here than ${person} can, whatever its role. If ${person} has no role here, add them too.`;
 let typed = { login: "", permission: "push" as Permission, patterns: "", paths: "" };
 if (Astro.request.method === "POST" && manage) {
   const form = await Astro.request.formData();
@@ -78,7 +76,7 @@ if (Astro.request.method === "POST" && manage) {
         const was = form.get("permission_was");
         const seen = typeof was !== "string" ? null : { role: toPermission(was), refs: parsePatterns(String(form.get("patterns_was") ?? "")), paths: parsePaths(String(form.get("paths_was") ?? "")) };
         const how = await grantAccess(services, found, login, permission, limits, action === "change", seen);
-        if (how !== "granted") return Astro.redirect(withQ({ done: login.includes("/") ? `${login} is invited as ${permissionLabel(permission)}. ${heldWords(how.heldTo)}${limits.refs !== null || limits.paths !== null ? " Its pushes are limited from then." : ""}` : `${login} is invited as ${permissionLabel(permission)}. They can reach the repository once they accept.${limits.refs !== null || limits.paths !== null ? " Their pushes are limited from then." : ""}` }), 303);
+        if (how !== "granted") return Astro.redirect(withQ({ done: login.includes("/") ? `${login} is invited as ${permissionLabel(permission)}. ${how.heldTo ?? `An owner of ${login.slice(0, login.indexOf("/"))}`} accepts for it.${limits.refs !== null || limits.paths !== null ? " Its pushes are limited from then." : ""}` : `${login} is invited as ${permissionLabel(permission)}. They can reach the repository once they accept.${limits.refs !== null || limits.paths !== null ? " Their pushes are limited from then." : ""}` }), 303);
         return Astro.redirect(withQ({ done: action === "add" ? `${login} can now reach the repository as ${permissionLabel(permission)}.` : `${login} is now ${permissionLabel(permission)}.` }), 303);
       }
     } else if (action === "cancel-invite") {
@@ -269,13 +267,15 @@ const writes = (p: Permission) => order[p] <= order.push;
                           </p>
                         )}
                         {/* Who answers for an agent, and what that leaves it, in one sentence. */}
-                        {c.limitedBy !== null ? (
-                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, who has {may === null ? "no access" : `only ${permissionLabel(may)}`} here, so it can't use the {permissionLabel(c.permission)} it was given.</p>
+                        {c.limitedBy !== null && may === null ? (
+                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, and given {permissionLabel(c.permission)}. {heldWords({ login: c.login, heldTo: c.limitedBy.login, personRole: null })}{manage && <> <a href={withQ({ add: "1", login: c.limitedBy.login })}>Add {c.limitedBy.login}</a></>}</p>
+                        ) : c.limitedBy !== null && may !== null ? (
+                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, who has only {permissionLabel(may)} here, so it can't use the {permissionLabel(c.permission)} it was given.</p>
                         ) : (c.maker !== null || c.person !== null) && c.broughtBy !== (c.maker ?? c.person)?.login && (
                           <p class="set-row-d"><AgentMaker maker={c.maker} person={c.person} /></p>
                         )}
                         {/* Brought by its person, who writes here: theirs to answer for until an administrator sets its role. */}
-                        {c.broughtBy !== null && <p class="set-row-d">Brought here by <a href={accountPath(c.broughtBy, "User")}>{c.broughtBy}</a>, who can write here. It's held to what they may do here. Its reviews count as {c.broughtBy}'s, so neither's approval counts on the other's work.</p>}
+                        {c.broughtBy !== null && <p class="set-row-d">Brought here by <a href={accountPath(c.broughtBy, "User")}>{c.broughtBy}</a>{c.limitedBy === null && ", who can write here"}. It's held to what they may do here. Its reviews count as {c.broughtBy}'s, so neither's approval counts on the other's work.</p>}
                       </div>
                     </div>
                     {manage && removing !== c && (
@@ -339,7 +339,7 @@ const writes = (p: Permission) => order[p] <= order.push;
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby="invited-h">
             {invites.map((i) => (
-              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.type === "Bot" ? heldWords(i.heldTo) : undefined} />
+              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.type === "Bot" ? heldWords(i) : undefined} noteLink={i.personRole === null && i.heldTo !== null ? { words: `Add ${i.heldTo}`, href: withQ({ add: "1", login: i.heldTo }) } : undefined} />
             ))}
           </ul>
         </div>
