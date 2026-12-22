@@ -462,8 +462,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "Part of a Projects.StatusUpdateSave (updateProjectV2StatusUpdate; its writer's or an admin's; present and null clears a status or a date) → Projects.StatusUpdateVal. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). Then the directory, told the newest (1).",
-    // The Project and the caller's role (12), the update before and after (2); its one row written.
-    rows: { read: 24, written: 2 },
+    // The Project and the caller's role (12), the update before and after (2); written: its row, the
+    // Project's touched, and the mark that the directory is behind, set and cleared (projects-ops.ts tell).
+    rows: { read: 24, written: 4 },
   },
   {
     aspect: "projects",
@@ -473,8 +474,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "A status update deleted (deleteProjectV2StatusUpdate; its writer's or an admin's) → 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). Then the directory, told the newest (1).",
-    // The Project and the caller's role (12), the update (1); its one row deleted.
-    rows: { read: 24, written: 2 },
+    // The Project and the caller's role (12), the update (1); written: as PATCH's, its row deleted.
+    rows: { read: 24, written: 4 },
   },
   {
     aspect: "projects",
