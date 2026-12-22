@@ -410,7 +410,13 @@ function refresh(
 function prune(context: Account.Context, now: number): boolean {
   const { sql } = context;
   let left = PRUNE_TOKENS;
-  const ended = ConnectorSql.selectEnded(sql, now, now - IDLE_MS, PRUNE_GRANTS);
+  const ended = ConnectorSql.selectEnded(
+    sql,
+    context.entity.accountId,
+    now,
+    now - IDLE_MS,
+    PRUNE_GRANTS,
+  );
   for (const id of ended) {
     left -= ConnectorSql.deleteTokensOf(sql, id, left);
     // Its tokens may not all be gone: the next step finishes them, then it.

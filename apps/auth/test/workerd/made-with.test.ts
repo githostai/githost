@@ -2,6 +2,7 @@
 // and its audit entries, and what's made through that app. (A token's own tokens end with it:
 // mint-authority.test.ts.)
 import { NOBODY } from "@githost/lib/audit";
+import { reads } from "@githost/directory/d1";
 import * as AuditSql from "@githost/lib/audit-sql";
 import {
   SELF,
@@ -10,7 +11,8 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { s256 } from "../../src/connector/connector-ops.ts";
+import type { AccountDomain } from "../../src/account/account-domain.ts";
+import { prune, s256 } from "../../src/connector/connector-ops.ts";
 import {
   call,
   made,
@@ -456,6 +458,38 @@ describe("what's made through a connected app", () => {
     expect(await makerOf(token.id)).toMatchObject({ madeWithId: "t-personal" });
     await revoke("t-personal");
     expect(await verifies(token.text)).toBe(401);
+  });
+
+  it("ends below an app that ended first, though ended apps are cleared away before the queue gets there", async () => {
+    await world();
+    const app = await connect(await sealFor(await signedIn()));
+    const seal = await appSeal(app.access);
+    const below = await connect(seal);
+    const last = made(await post("/tokens", await appSeal(below.access), FINE));
+    // A page of tokens that come before that one.
+    for (let i = 0; i < 20; i += 1)
+      expect((await post("/tokens", seal, FINE)).status).toBe(201);
+    await disconnect(app.id);
+    expect(await standing()).toEqual([]);
+    expect(await verifies(last.text)).toBe(200);
+    const kept = await runInDurableObject(
+      stubOf("person"),
+      (instance: AccountDomain, state) => {
+        const context = instance.view(reads(env.directory), reads(env.signin));
+        if (context === undefined) throw new Error("the account isn't open");
+        expect(prune(context, Date.now())).toBe(false);
+        return state.storage.sql
+          .exec<{ id: string }>("SELECT id FROM ConnectorGrant")
+          .toArray()
+          .map((g) => g.id);
+      },
+    );
+    expect(kept).toContain(below.id);
+    for (let i = 0; i < 6; i += 1)
+      await runDurableObjectAlarm(stubOf("person"));
+    expect(await verifies(last.text)).toBe(401);
+    // And then they go.
+    expect(await connections()).toEqual([]);
   });
 
   it("stops the codespace made through it, which says which app that was", async () => {

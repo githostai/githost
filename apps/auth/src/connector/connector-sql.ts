@@ -389,19 +389,29 @@ function ensurePrune(sql: SqlStorage): void {
 
 /**
  * Up to `limit` connections that no longer stand: revoked, past their end, or idle since before
- * `idleSince`, as connector-ops' `stands` judges them. None of these comes back.
+ * `idleSince`, as connector-ops' `stands` judges them. None of these comes back. A revoked one whose
+ * revoke hasn't yet reached all it made isn't among them: the walk down (CredentialSql.MADE_WITH_BELOW)
+ * goes through its row, so what's below would be lost with it. The walk's last page queues the prune again.
  */
 function selectEnded(
   sql: SqlStorage,
+  accountId: number,
   now: number,
   idleSince: number,
   limit: number,
 ): readonly string[] {
   return sql
     .exec<{ id: string }>(
-      "SELECT id FROM ConnectorGrant WHERE NOT (" + STANDS + ") LIMIT ?",
+      "SELECT id FROM ConnectorGrant AS ended WHERE NOT (" +
+        STANDS +
+        ") AND NOT (revokedAt IS NOT NULL AND (" +
+        "EXISTS (SELECT 1 FROM Token t INDEXED BY TokenMadeWithId " +
+        "WHERE t.accountId = ? AND t.madeWithId = ended.id AND t.revokedAt IS NULL) OR " +
+        "EXISTS (SELECT 1 FROM ConnectorGrant g INDEXED BY ConnectorGrantMadeWithId " +
+        "WHERE g.madeWithId = ended.id AND g.revokedAt IS NULL))) LIMIT ?",
       now,
       idleSince,
+      accountId,
       limit,
     )
     .toArray()

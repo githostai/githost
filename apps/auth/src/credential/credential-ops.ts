@@ -2664,6 +2664,8 @@ function madeWithEndStep(
   );
   if (made.more)
     queueMadeWithEnd(context, message.tokenId, message.at, message.act);
+  // The revoked connections it went through were kept until it was done (ConnectorSql.selectEnded).
+  else ConnectorSql.ensurePrune(context.sql);
   if (made.tokens.length === 0) return;
   endWithTokens(context, made.tokens, now);
   scheduleAfterChange(context);
