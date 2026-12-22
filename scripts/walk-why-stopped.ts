@@ -65,6 +65,13 @@ const REASONS: readonly Reason[] = [
   },
 ];
 
+/**
+ * An agent isn't getting its messages once one has waited a minute (apps/repo/src/inbox/wake/wake-ops.ts), and the
+ * list hears of it a little after its page. The seed sends that message last, so a quick machine is here first.
+ */
+const UNHEARD = "harbor/routes-tests";
+const UNHEARD_WITHIN = 4 * 60_000;
+
 /** As many pages of the list as are read to find a row: the seed's agents fill several. */
 const PAGES = 12;
 
@@ -86,21 +93,37 @@ export default async function walk(w: Walk): Promise<void> {
     return words;
   };
 
-  // The list's rows, from its newest page back.
-  const rows = new Map<string, string>();
-  let next: string | null = "/agents";
-  for (let n = 0; n < PAGES && next !== null; n++) {
-    await open(next);
-    if (n === 0) await shot("list", true);
-    for (const row of await page.locator("[data-agent]").all()) {
-      const login = await row.getAttribute("data-agent");
-      if (login !== null && !rows.has(login))
-        rows.set(login, plain(await row.innerText()));
+  /** The list's rows, from its newest page back until each reason's is found. */
+  const listed = async (): Promise<Map<string, string>> => {
+    const rows = new Map<string, string>();
+    let next: string | null = "/agents";
+    for (let n = 0; n < PAGES && next !== null; n++) {
+      await open(next);
+      for (const row of await page.locator("[data-agent]").all()) {
+        const login = await row.getAttribute("data-agent");
+        if (login !== null && !rows.has(login))
+          rows.set(login, plain(await row.innerText()));
+      }
+      if (REASONS.every((r) => rows.has(r.login))) break;
+      const older = page.locator('main a[href*="before="]').last();
+      next =
+        (await older.count()) > 0 ? await older.getAttribute("href") : null;
     }
-    if (REASONS.every((r) => rows.has(r.login))) break;
-    const older = page.locator('main a[href*="before="]').last();
-    next = (await older.count()) > 0 ? await older.getAttribute("href") : null;
+    return rows;
+  };
+  const unheard = REASONS.find((r) => r.login === UNHEARD);
+  const until = Date.now() + UNHEARD_WITHIN;
+  let rows = await listed();
+  while (
+    unheard !== undefined &&
+    !unheard.row.test(rows.get(UNHEARD) ?? "") &&
+    Date.now() < until
+  ) {
+    await page.waitForTimeout(10_000);
+    rows = await listed();
   }
+  await open("/agents");
+  await shot("list", true);
 
   await open("/");
   await shot("home", true);
