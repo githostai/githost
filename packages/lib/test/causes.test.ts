@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { QUESTION_OPEN, waitWords } from "../src/causes.ts";
 
-test("a message behind an open question: the person who may answer hears what it asks, anyone else whom it waits for", () => {
+void test("a message behind an open question: the person who may answer hears what it asks, anyone else whom it waits for", () => {
   assert.equal(
     waitWords(QUESTION_OPEN, "permission prompt"),
     "is asking for your permission: it reads this once you've answered",
