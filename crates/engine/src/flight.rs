@@ -302,11 +302,19 @@ pub(crate) struct GateStatus {
 
 /// A request turned away: it waited [`WAIT_CAP`] and wasn't admitted.
 #[derive(Debug)]
-pub(crate) struct Busy(pub(crate) &'static str, pub(crate) Duration);
+pub(crate) struct Busy(Duration);
+
+impl Busy {
+    /// `gate` is what it waited for, which is the log's to say: a person hears only how long.
+    pub(crate) fn after(gate: &str, waited: Duration) -> Busy {
+        eprintln!("engine: busy: {gate} waited {waited:?}");
+        Busy(waited)
+    }
+}
 
 impl std::fmt::Display for Busy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "githost: the server is busy ({} waited {:?}); try again in a minute", self.0, self.1)
+        write!(f, "githost: the server is busy, and this waited {} s for its turn; try again in a minute", self.0.as_secs())
     }
 }
 
@@ -443,7 +451,7 @@ impl Gate {
                 s.busy += 1;
                 drop(s);
                 self.turn.notify_all();
-                return Err(Busy(self.name, waited));
+                return Err(Busy::after(self.name, waited));
             }
             // Woken by a release; and once a second, for memory freed outside the gate.
             s = self.turn.wait_timeout(s, (cap - waited).min(Duration::from_secs(1))).unwrap_or_else(|e| e.into_inner()).0;
@@ -1180,7 +1188,7 @@ fn follow(flight: Arc<Flight>, cap: Duration) -> Result<Start, Busy> {
     }
     s.readers -= 1;
     s.idle = Some(Instant::now());
-    Err(Busy("builds", t.elapsed()))
+    Err(Busy::after("builds", t.elapsed()))
 }
 
 /// Drop the flights no one reads that are failed, gone from the disk, past [`LINGER`], or (with

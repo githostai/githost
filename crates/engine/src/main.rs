@@ -1361,7 +1361,7 @@ fn fill_stream(until: std::time::Instant) -> Res<FillStream> {
     while *n >= FILL_STREAMS {
         let left = until.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() {
-            return Err(Box::new(flight::Busy("fill streams", started.elapsed())));
+            return Err(Box::new(flight::Busy::after("fill streams", started.elapsed())));
         }
         n = freed.wait_timeout(n, left).unwrap_or_else(|e| e.into_inner()).0;
     }
@@ -2186,7 +2186,7 @@ fn fill_one(cfg: &Cfg, repo: &str, k: &str, until: std::time::Instant, room: &Ro
                 Ok(g) => break g,
                 Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
                 Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() >= until => {
-                    return Err(Box::new(flight::Busy("fills", wait.elapsed())));
+                    return Err(Box::new(flight::Busy::after("fills", wait.elapsed())));
                 }
                 Err(std::sync::TryLockError::WouldBlock) => {
                     thread::sleep(pause);
