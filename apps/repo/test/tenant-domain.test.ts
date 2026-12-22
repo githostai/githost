@@ -9538,7 +9538,7 @@ describe("the audit log, read (GET /audit)", () => {
     expect(all.next).toBeNull();
     const order = all.entries.map((e) => [e.entry.at, e.seq] as const);
     expect(order).toEqual(
-      [...order].sort((a, b) => b[0] - a[0] || b[1] - a[1]),
+      [...order].sort((a, b) => (a[0] === b[0] ? b[1] - a[1] : b[0] - a[0])),
     );
     expect(all.entries.slice(-2).map((e) => e.origin)).toEqual([
       "r902",
