@@ -2674,7 +2674,7 @@ fn shell(
                     break;
                 }
                 if let Some(said) = said {
-                    terminals.tell(&t, window, &said);
+                    terminals.tell_window(&t, window, &said);
                 }
             }
             8 => {

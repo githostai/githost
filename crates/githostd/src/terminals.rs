@@ -852,7 +852,7 @@ impl Terminals {
     }
 
     /// Tell one window something, in its turn among what it's drawn.
-    pub fn tell(&self, t: &Terminal, window: u64, v: &serde_json::Value) {
+    pub fn tell_window(&self, t: &Terminal, window: u64, v: &serde_json::Value) {
         if let Some(w) = hold(&t.state).windows.iter().find(|w| w.id == window) {
             w.say(v);
         }
