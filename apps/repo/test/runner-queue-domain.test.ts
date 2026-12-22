@@ -2247,6 +2247,51 @@ describe("sessions", () => {
     expect(f.said).toHaveLength(3);
   });
 
+  it("tells its owner's Account how many of its places are taken: running, starting and waking, none asleep or held", async () => {
+    const f = await buildWorld();
+    const report = async (): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "s-1", agent: "mona-agent", state: "running" }],
+        folders: [],
+        budgets: true,
+        conditions: [],
+      });
+      await drain();
+    };
+    const move = async (session: string, state: string): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/" + session + "/state", runnerSeal, {
+        state,
+      });
+      await drain();
+    };
+    const said = (): unknown => f.said.at(-1);
+    // Running, with a wake for it in line: one place.
+    await report();
+    expect(said()).toMatchObject({ runner: "rn1", capacity: 2, taken: 1 });
+    // A start takes one from when it's queued, so another word of the runner's meanwhile can't drop it.
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("t-1", 902, "tess"),
+    );
+    await drain();
+    expect(said()).toMatchObject({ taken: 2 });
+    const told = f.said.length;
+    // Taken, and said to be running, it's the same place.
+    const job = await take();
+    const other = job?.session === "t-1" ? job : await take();
+    await ok(RN1, "POST", "/jobs/" + (other?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-2",
+    });
+    await drain();
+    expect(f.said).toHaveLength(told);
+    await move("t-1", "asleep");
+    expect(said()).toMatchObject({ taken: 1 });
+  });
+
   it("takes a computer's capacity from what its config file says, telling its owner once, and a number out of range changes nothing", async () => {
     const f = await buildWorld();
     const report = async (capacity: unknown): Promise<void> => {
@@ -2617,6 +2662,9 @@ describe("a person's own computer's machine door, through its runner's own conne
     const res = await answer;
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ entries: [] });
+    // Which computer answered, so an open page knows when the agent has moved.
+    expect(res.headers.get("x-computer-id")).toBe("rn1");
+    expect(res.headers.get("x-computer-name")).not.toBeNull();
     // Taken once: the same id again, or one nobody asked for, is refused.
     expect((await dialBack(door.id)).status).toBe(404);
     expect((await dialBack("0".repeat(64))).status).toBe(404);
@@ -5171,6 +5219,26 @@ describe("a person's own codespace", () => {
     f.placesFull = false;
     await later(60_000);
     expect(f.boots).toEqual([]);
+  });
+
+  it("goes on saying it's shutting down after its person's Stop, whatever its githostd still says, until they want it back", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const up = { state: "Available", since: 1, idle_timeout_minutes: 30 };
+    await report({ machine: up });
+    expect(states(f).at(-1)).toBe("Available");
+    expect((await enter("down", A.person, A.person)).status).toBe(200);
+    const before = states(f).length;
+    // Saving its disk, it still answers, and says something else that's news.
+    await report({ machine: up, claude_signed_in: false });
+    await report({ machine: up, claude_signed_in: true });
+    expect(new Set(states(f).slice(before))).toEqual(new Set(["ShuttingDown"]));
+    await putOk({ start: true });
+    await report({ machine: up, claude_signed_in: false });
+    expect(states(f).at(-1)).toBe("Available");
   });
 
   it("stays stopped through what its agent had under way, and starts for its person alone (program#474)", async () => {
