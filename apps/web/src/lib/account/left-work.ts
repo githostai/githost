@@ -8,7 +8,9 @@ export interface LeftWork {
   readonly runner: string;
   /** It ran in a container of githost's own, which nobody opens. */
   readonly githosts: boolean;
-  /** A retired agent's work in a codespace, as auth keeps it; null for any other. */
+  /** Its session is still ending in a codespace that hasn't answered, asleep perhaps: nothing is known of the work yet. */
+  readonly ending: boolean;
+  /** What it left there as it was retired or went on somewhere else, as auth keeps it; null for any other. */
   readonly work: Inbound.RetiredWork | null;
   /** Something couldn't be saved. */
   readonly failed: boolean;
@@ -18,9 +20,10 @@ export interface LeftWork {
   readonly saved: boolean;
 }
 
-/** `d`, an ended session as auth lists it. */
+/** `d`, an ended session as auth lists it, or one still ending in a codespace. */
 export function leftWorkOf(d: {
   readonly id: string;
+  readonly state: string;
   readonly runner: string;
   readonly place: string | null;
   readonly retiredWork: Inbound.RetiredWork | null;
@@ -37,11 +40,39 @@ export function leftWorkOf(d: {
     session: d.id,
     runner: d.runner,
     githosts: d.place === "githost",
+    ending: d.state !== "ended",
     work: d.retiredWork,
     failed: failed.length > 0,
     lost: failed.some((k) => k.repo === Inbound.WHOLE_FOLDER),
     saved: kept.some((k) => k.result === null && k.ref !== null),
   };
+}
+
+/**
+ * What a live agent left in codespaces it no longer runs in (`sessions`, newest first), each codespace's newest: what
+ * waits for that codespace to start, or stays there. On githost's own machine it's saved right away. What was saved, or is gone, is its session's page's to say: there
+ * is nothing to do about it. One it has worked in again since has its folder back, so nothing is left there: a
+ * start there that never ran changes nothing.
+ */
+export function leftElsewhere(
+  sessions: readonly (Parameters<typeof leftWorkOf>[0] & {
+    /** Claude's own id for it, once it ran. */
+    readonly nativeId: string | null;
+  })[],
+): readonly LeftWork[] {
+  return sessions
+    .filter(
+      (d, i) =>
+        d.state === "ended" &&
+        (d.retiredWork === "later" || d.retiredWork === "left") &&
+        !sessions
+          .slice(0, i)
+          .some(
+            (newer) => newer.runner === d.runner && newer.nativeId !== null,
+          ),
+    )
+    .map(leftWorkOf)
+    .filter((w) => !(w.githosts && w.work === "later" && !w.failed));
 }
 
 export interface LeftWorkSaid {
@@ -54,54 +85,65 @@ export interface LeftWorkSaid {
 
 /**
  * The sentence, and whether its session's page says more: which repositories, and why. `on`: the computer or
- * codespace by name, where the reader may know it. Null where there's nothing to say.
+ * codespace by name, where the reader may know it. `whose`: whose work it was, where that isn't the agent's last
+ * session. Null where there's nothing to say.
  */
 export function leftWorkWords(
   left: LeftWork,
   on: string | null,
+  whose: "it" | "an earlier session" = "it",
 ): LeftWorkSaid | null {
   const where =
     on ?? (left.githosts ? "githost's own machine" : "where it ran");
   const why = "See what, and why";
+  // True of one that's up and answers in seconds, and of one asleep.
+  if (left.ending)
+    return {
+      line: `What ${whose} hadn't pushed isn't saved yet. If ${on ?? "its codespace"} is asleep, that's done when it next starts.`,
+      more: null,
+      warn: false,
+    };
   if (left.work === "gone")
     return {
-      line: `${on ?? "Its codespace"} was deleted before what it hadn't pushed was saved.`,
+      line: `${on ?? "Its codespace"} was deleted before what ${whose} hadn't pushed was saved.`,
       more: null,
       warn: true,
     };
   if (left.work === "none")
     return {
-      line: "Its folder was gone before what it hadn't pushed could be saved.",
+      line: `Its folder was gone before what ${whose} hadn't pushed could be saved.`,
       more: null,
       warn: true,
     };
   if (left.work === "later")
     return left.failed
       ? {
-          line: `What it hadn't pushed couldn't be saved yet. It's in its folder ${on === null ? "in its codespace" : `on ${on}`}, and githost tries again.`,
+          line: `What ${whose} hadn't pushed couldn't be saved yet. It's in its folder ${on !== null ? `on ${on}` : left.githosts ? "on githost's own machine" : "in its codespace"}, and githost tries again.`,
           more: why,
           warn: true,
         }
       : {
-          line: `What it hadn't pushed is saved when ${on ?? "its codespace"} next starts.`,
+          line: left.githosts
+            ? `What ${whose} hadn't pushed is being saved.`
+            : `What ${whose} hadn't pushed isn't saved until ${on ?? "its codespace"} next starts.`,
           more: null,
           warn: false,
         };
   if (left.lost)
     return {
-      line: "What it hadn't pushed couldn't be saved, and may be lost.",
+      line: `What ${whose} hadn't pushed couldn't be saved, and may be lost.`,
       more: why,
       warn: true,
     };
   if (left.failed || left.work === "left")
     return {
-      line: `What it hadn't pushed couldn't be saved to githost. It's only in its folder ${where === "where it ran" ? where : `on ${where}`}.`,
+      line: `What ${whose} hadn't pushed couldn't be saved to githost. It's only in its folder ${where === "where it ran" ? where : `on ${where}`}.`,
       more: why,
       warn: true,
     };
   if (left.saved)
     return {
-      line: "What it hadn't pushed is saved.",
+      line: `What ${whose} hadn't pushed is saved.`,
       more: "See where",
       warn: false,
     };
