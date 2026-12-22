@@ -215,6 +215,7 @@ async function withAddresses(
   if (!res.ok) return res;
   const door = (await res.json()) as {
     readonly ports: readonly Omit<MachinePort, "address">[];
+    readonly computer?: string;
   };
   const answer: MachinePorts = {
     ports: door.ports.map((p) => ({
@@ -224,6 +225,7 @@ async function withAddresses(
       address: address(p.port),
     })),
     codespace,
+    computer: door.computer ?? null,
   };
   return Response.json(answer);
 }
