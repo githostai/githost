@@ -5298,6 +5298,94 @@ describe("a person's own codespace", () => {
     expect(f.helds).toHaveLength(before + 2);
   });
 
+  it("holds a start asleep for the month's limit before what its person would do there, until it's lifted (githost#163)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    f.minutesRefused = "The month's machine time is used up";
+    f.limited = true;
+    await enqueue("a-1", 901);
+    await later(0);
+    const held = (agentId: number, reason: string): unknown =>
+      expect.objectContaining({
+        agentId,
+        ask: expect.objectContaining({ reason }) as unknown,
+      });
+    // Told once, and for that: nobody can sign in, or type anything, where it can't start.
+    expect(f.helds).toEqual([held(901, "limit")]);
+    expect(f.admits).toEqual([A.person]);
+    expect(f.boots).toEqual([]);
+    // Another start asks nothing more, while the Tenant is to say when it lifts.
+    await enqueue("b-1", 902);
+    await later(60_000);
+    expect(f.helds.slice(1)).toEqual([held(902, "limit")]);
+    expect(f.admits).toHaveLength(1);
+    // Lifted, what its person does there is what it waits for.
+    f.minutesRefused = null;
+    await ok(
+      CS,
+      "POST",
+      "/limit/lifted",
+      { kind: "service", iss: "repo", purpose: "places", for: null },
+      {},
+    );
+    await later(0);
+    expect(f.helds.slice(2)).toHaveLength(2);
+    expect(f.helds.slice(2)).toEqual(
+      expect.arrayContaining([held(901, "runner"), held(902, "runner")]),
+    );
+    // Reached again since: a new start asks, and all of them hear.
+    f.minutesRefused = "The month's machine time is used up";
+    await enqueue("c-1", 903);
+    await later(0);
+    expect(f.admits).toHaveLength(2);
+    expect(f.helds.slice(4)).toHaveLength(3);
+    expect(f.helds.slice(4)).toEqual(
+      expect.arrayContaining([
+        held(901, "limit"),
+        held(902, "limit"),
+        held(903, "limit"),
+      ]),
+    );
+  });
+
+  it("holds it for the limit once its person is refused there, though it wasn't reached as the start was held", async () => {
+    const { spec, ...rest } = job("a-1", 901);
+    for (const press of [
+      () => put({ start: true }),
+      () =>
+        call(CS, "POST", "/jobs", session("machine"), {
+          ...rest,
+          spec: { kind: "open", agent: spec.agent, session: "a-1", by: "mona" },
+        }),
+    ]) {
+      const f = await fresh(CS);
+      await putOk();
+      await enqueue("a-1", 901);
+      await later(0);
+      expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "runner" } });
+      f.minutesRefused = "The month's machine time is used up";
+      f.limited = true;
+      expect((await press()).status).toBe(403);
+      await later(0);
+      expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "limit" } });
+    }
+  });
+
+  it("holds a start for its person where it's up, whatever the limit", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    await report({ claude_signed_in: false });
+    f.minutesRefused = "The month's machine time is used up";
+    f.limited = true;
+    const asked = f.admits.length;
+    await enqueue("a-1", 901);
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ ask: { reason: "runner" } });
+    expect(f.admits).toHaveLength(asked);
+  });
+
   it("clears a held start's ask when the start ends while held, and never tells one it took at once", async () => {
     const f = await fresh(CS);
     await ready();
@@ -5348,6 +5436,37 @@ describe("a person's own codespace", () => {
     await later(0);
     expect(f.boots).toEqual([ASKED]);
     expect(await takeOne()).toMatchObject({ session: "a-1" });
+  });
+
+  it("says whom stopping its agents cut off mid-turn, until they may go on, and no other start that waits there", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ standing: { on: true, choice: 0 } });
+    await enqueue("a-1", 901);
+    await later(0);
+    const id = String(Reflect.get(Object(await takeOne()), "id"));
+    await ok(CS, "POST", `/jobs/${id}/ack`, seal, { ok: true });
+    await putOk({ press: false });
+    // Its githostd stopped the agent in its turn, and its Account asks for it to go on.
+    await report({ sessions: [], folders: [] });
+    const wake = (cut?: string) =>
+      ok(CS, "POST", "/jobs", session("session"), {
+        ...job("a-1", 901),
+        spec: { ...job("a-1", 901).spec, kind: "wake", cut },
+      });
+    await enqueue("b-1", 902);
+    // A message woke it first, saying nothing of the cut.
+    await wake();
+    await later(0);
+    expect(f.holds.at(-1)).toMatchObject({ held: { count: 0 } });
+    await wake("its codespace's agents were stopped");
+    await later(0);
+    expect(f.holds.at(-1)).toMatchObject({
+      held: { count: 1, names: [job("a-1", 901).spec.agent.login] },
+    });
+    await putOk({ press: true });
+    await later(0);
+    expect(f.holds.at(-1)).toMatchObject({ held: { count: 0, names: [] } });
   });
 
   it("keeps what it held when its container couldn't come, and a held start can be stopped", async () => {
@@ -5574,6 +5693,22 @@ describe("a person's own codespace", () => {
     await putOk({ start: true });
     await report({ machine: up, claude_signed_in: false });
     expect(states(f).at(-1)).toBe("Available");
+  });
+
+  it("is up as soon as its person's Start calls off their Stop, before its githostd says anything", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    await report({ machine: { state: "Available", since: 1 } });
+    expect((await enter("down", A.person, A.person)).status).toBe(200);
+    await report();
+    const before = states(f).length;
+    f.booted = { kind: "up", error: null, stays: true };
+    await putOk({ start: true });
+    await later(0);
+    expect(states(f).slice(before)).toEqual(["Available"]);
   });
 
   it("stays stopped through what its agent had under way, and starts for its person alone (program#474)", async () => {

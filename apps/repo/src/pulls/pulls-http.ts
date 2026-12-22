@@ -498,7 +498,7 @@ async function routePulls(
     case "POST /pulls/:number(\\d+)/reviews": {
       const posting = await readBody(request);
       const asked = PullsParse.parseReview(posting);
-      const sending = await SendsOps.sending(posting, [
+      const sending = await SendsOps.sending(access, posting, [
         asked.event,
         asked.body ?? "",
         (asked.comments ?? []).map((c) => c.body),
@@ -773,7 +773,7 @@ async function routePulls(
     case "POST /pulls/:number(\\d+)/comments": {
       const posting = await readBody(request);
       const asked = PullsParse.parseLineComment(posting);
-      const sending = await SendsOps.sending(posting, asked.body);
+      const sending = await SendsOps.sending(access, posting, asked.body);
       const acting = await writerOrJob(access, "pulls:write");
       const teamMentions = await NotifyTeams.expand(
         access.context,

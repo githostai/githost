@@ -34,13 +34,29 @@ const LISTED_USERS = 3;
 /** Where requests on a person's Claude credential already go, by a way of their own: it's a Codespaces secret. */
 const CLAUDE_HOST = "api.anthropic.com";
 
-/** A key's object: the repository that has it. */
-interface KeysRef {
-  readonly repoId: number;
-}
+/**
+ * A key's object: the repository that has it, or the person or organization that does (`a<id>`, beside its
+ * Codespaces secrets). `actions`: an organization's Actions secrets (`o<id>`), which keeps no keys and is named
+ * here only to be emptied.
+ */
+type KeysRef =
+  | { readonly repoId: number }
+  | { readonly accountId: number; readonly actions?: true };
 
 /** Its object's name, which is also the first part of its keys' ids (lib's key-place.ts). */
-const keysName = (ref: KeysRef): string => "r" + String(ref.repoId);
+const keysName = (ref: KeysRef): string =>
+  "repoId" in ref
+    ? "r" + String(ref.repoId)
+    : (ref.actions === true ? "o" : "a") + String(ref.accountId);
+
+/** Most repositories an organization's key is given to. */
+const MAX_REPOS = 100;
+/** Most homes the agents named in one save may have: a call to each. */
+const MAX_SAVE_HOMES = 5;
+/** Most repositories a start asks an organization about, to name the keys a goal there would bring. */
+const MAX_AMONG = 8;
+/** Most repositories said of where one agent used a key. */
+const USED_IN = 3;
 
 interface KeyRef {
   readonly number: number;
@@ -80,7 +96,7 @@ interface UserRef extends KeyRef {
   readonly agentId: number;
   /**
    * 0: given by whoever may give the key (a person, or for a key an agent saved, that agent; `givenBy` says
-   * who). Else the agent that passed its own use on, which nothing does yet.
+   * who). Else the agent that passed its own use on, to an agent below it (keys-ops.ts pass).
    */
   readonly fromId: number;
 }
@@ -106,6 +122,32 @@ interface UserView {
   readonly mayPassOn: boolean;
   /** When it last sent a request with the key; null: never, or not in the record any more. */
   readonly lastUsedAt: number | null;
+  /**
+   * Where it was working as it used an account's key lately, each repository once, the latest first: at most
+   * USED_IN of them. `at` is to the hour, but for the last use of all.
+   */
+  readonly usedIn: readonly UsedIn[];
+}
+
+/** A repository an agent was working in as it used a key, and when. */
+interface UsedIn {
+  readonly repoId: number;
+  readonly at: number;
+}
+
+/** A repository an organization's key was given to: every agent that may write there has it, while it works there. */
+interface RepoView {
+  readonly repoId: number;
+  readonly givenBy: number;
+  readonly givenAt: number;
+  readonly until: number | null;
+}
+
+/** Which agent last sent a request with a key, and the repository it was working in then (null: none). */
+interface LastUse {
+  readonly at: number;
+  readonly agentId: number;
+  readonly repoId: number | null;
 }
 
 /** A key one agent was given, for a list of all it has: where it goes, and who gave it when. */
@@ -142,6 +184,10 @@ interface KeyView {
   /** When anyone last sent a request with it; null: never, or not in the record any more. */
   readonly lastUsedAt: number | null;
   readonly users: readonly UserView[];
+  /** The repositories it was given to: an organization's key only. */
+  readonly repositories: readonly RepoView[];
+  /** The last request an agent sent with it; null: none, or not in the record any more. */
+  readonly lastUse: LastUse | null;
   /** Given to the repository's workflows; null: no CI job may use it. */
   readonly workflows: WorkflowsView | null;
   /** Given to the repository's mirror; null: the mirror may not push with it. */
@@ -162,6 +208,7 @@ interface KeyView {
 interface TakenView {
   readonly who:
     | { readonly kind: "agent"; readonly id: number }
+    | { readonly kind: "repository"; readonly id: number }
     | { readonly kind: "workflows" }
     | { readonly kind: "mirror" };
   readonly by: number | null;
@@ -207,9 +254,14 @@ interface KeyRow {
   /** As a key's view has it: a change by name names it. */
   readonly version: number;
   readonly lastUsedAt: number | null;
-  /** The first LISTED_USERS it was given to, and how many there are in all. */
+  /** The first LISTED_USERS it was given to, those that still have it before any whose time ran out. */
   readonly users: readonly UserView[];
+  /** How many it was given to in all, and how many of those ran out of time (`until`). */
   readonly userCount: number;
+  readonly endedCount: number;
+  /** As a key's view has them: every one, at most MAX_REPOS. */
+  readonly repositories: readonly RepoView[];
+  readonly lastUse: LastUse | null;
   readonly workflows: WorkflowsView | null;
   readonly mirror: MirrorView | null;
 }
@@ -242,7 +294,7 @@ interface MovedBody extends KeysOwner {
 
 /** DELETE /, from Repo's purge, with the act that did it. */
 interface PurgeBody {
-  /** The repository's payer, for an object that never heard it. */
+  /** The repository's payer, for an object that never heard it; an account's own id for its own. */
   readonly tenantId: number;
   readonly cause: Audit.Cause | null;
 }
@@ -270,6 +322,35 @@ interface SaveBody extends KeysWrite {
    * means it (looks-elsewhere). A person's own save isn't asked.
    */
   readonly sure: boolean;
+  /**
+   * Who has it from the start: agents (at most MAX_USERS, of at most MAX_SAVE_HOMES homes) and, for an
+   * organization's, repositories, given in the same write. All of them or nothing is saved. An account's key only.
+   */
+  readonly agents: readonly SaveAgent[];
+  readonly repoIds: readonly number[];
+}
+
+/** An agent a save gives the key to. */
+interface SaveAgent {
+  readonly agentId: number;
+  readonly ownerId: number;
+  readonly until: number | null;
+}
+
+/** PUT /keys/:number/repositories/:repoId, from an organization's Tenant, whose repository it is. */
+interface GiveRepoBody extends KeysWrite {
+  readonly until: number | null;
+}
+
+/**
+ * PUT /keys/:number/passed/:agentId, from the passing agent's home, for the agent the claim is for: its own use, let
+ * to an agent below it. `until` null: for as long as its own.
+ */
+interface PassBody {
+  readonly ownerId: number;
+  readonly passerOwnerId: number;
+  readonly until: number | null;
+  readonly actor: Audit.Actor;
 }
 
 /** PUT /keys/:number, from Repo: what's to be different; null for what isn't. */
@@ -303,6 +384,8 @@ type MirrorBody = KeysWrite;
 interface GiveBody extends KeysWrite {
   readonly ownerId: number;
   readonly until: number | null;
+  /** Whether the agent may let those below it use the key too, for as long as it may itself. */
+  readonly mayPassOn: boolean;
   /** As a change's: a person who administers the repository gives a key whose agent has retired. */
   readonly admin: boolean;
 }
@@ -479,6 +562,8 @@ interface Used {
   readonly lastAt: number;
   readonly lastSentAt: number | null;
   readonly why: string | null;
+  /** The repositories the agent was working in as it used it that hour: one, but where it worked in two. */
+  readonly in: readonly number[];
 }
 
 /** GET /keys/:number/uses: latest first. `after`: ask again with ?after= for the next page; null at the end. */
@@ -511,6 +596,28 @@ const MAX_USES = 32;
 interface UseBody {
   /** 1 to MAX_USES. */
   readonly uses: readonly Use[];
+  /**
+   * An account's keys only. The repository the agent works in, as githost settled it when it started and the engine
+   * kept it: never the agent's word. Null: none.
+   */
+  readonly repoId: number | null;
+  /** The agent's owner, as its own account says: whom to ask of an agent that has the key by a repository alone. */
+  readonly homeId: number | null;
+}
+
+/** GET /held's query, from api. An account's keys only: a repository's object needs none of it. */
+interface HeldQuery {
+  /** The repository the agent works in; null: none. */
+  readonly repoId: number | null;
+  readonly homeId: number | null;
+  /** With no one repository to work in: some it may write in, at most MAX_AMONG, whose keys it's told of by name. */
+  readonly among: readonly number[];
+}
+
+/** A key the agent would have with a goal in `repoId`, and hasn't. */
+interface HeldLeft {
+  readonly name: string;
+  readonly repoId: number;
 }
 
 /** POST /use for a CI job, on the engine's `job-key` claim: whose uses these are, by the job's id. */
@@ -597,7 +704,23 @@ interface KeyHeld {
 interface KeysHeldAnswer {
   readonly keys: readonly KeyHeld[];
   readonly more: boolean;
+  readonly left: readonly HeldLeft[];
 }
+
+/**
+ * What a Tenant says of an agent and the keys here. `own`: one given to it by name is its to use (a repository's,
+ * where it has a role; an account's, while it answers to that person or is that organization's). `there`: one given
+ * to the repository it works in is: that's still the organization's, and the agent may write there.
+ */
+type KeyStands =
+  | {
+      readonly may: true;
+      readonly endedAt: number | null;
+      readonly chain: readonly number[];
+      readonly own: boolean;
+      readonly there: boolean;
+    }
+  | { readonly may: false; readonly why: Reach.KeyRefusal };
 
 interface KeysContext {
   readonly env: Env;
@@ -605,7 +728,7 @@ interface KeysContext {
   readonly sql: SqlStorage;
   readonly ref: KeysRef;
   /** The questions to a Tenant about an agent that are being asked now, one for all who wait. */
-  readonly standings: Shared<Reach.KeyStanding>;
+  readonly standings: Shared<KeyStands>;
 }
 
 interface KeysContextAccess {
@@ -614,6 +737,14 @@ interface KeysContextAccess {
 }
 
 export type {
+  GiveRepoBody,
+  HeldLeft,
+  HeldQuery,
+  KeyStands as Stands,
+  LastUse,
+  PassBody,
+  RepoView,
+  SaveAgent,
   TakenView,
   RunsUsedAnswer,
   UsedRun,
@@ -669,6 +800,7 @@ export type {
   Used,
   UsedAnswer,
   UsedBy,
+  UsedIn,
   UseRecord,
   UserRef,
   UserVal,
@@ -680,11 +812,15 @@ export {
   MAX_ASKS,
   MAX_TOLD,
   KEEP_USED_MS,
+  USED_IN,
   USED_PAGE,
   LISTED_USERS,
   MAX_ABOUT,
   MAX_HELD,
+  MAX_AMONG,
   MAX_KEYS,
+  MAX_REPOS,
+  MAX_SAVE_HOMES,
   MAX_USERS,
   MAX_USES,
   MAX_TAKEN,

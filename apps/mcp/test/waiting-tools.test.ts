@@ -251,6 +251,7 @@ describe("waiting_for_me", () => {
                 reason: "mention",
                 at: 5,
                 by: PERSON.id,
+                read: false,
                 mentions: [
                   { by: PERSON.id, passages: ["@mona 1950 or 1900?"] },
                 ],
@@ -275,6 +276,7 @@ describe("waiting_for_me", () => {
                 reason: "review_requested",
                 at: 6,
                 by: PERSON.id,
+                read: false,
                 mentions: [],
               },
             ],

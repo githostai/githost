@@ -76,6 +76,29 @@ void describe("what's only in an ended agent's folder", () => {
     ]);
   });
 
+  void it("says what's only there before what's saved", () => {
+    const clone = {
+      path: "harbor",
+      repository: "acme/harbor",
+      own: false,
+      branch: "main",
+      commits: 1,
+      behind: 0,
+      files: 2,
+      stashes: 0,
+      unsure: false,
+      saved: "refs/heads/ended/ada/scout/1",
+    };
+    const unpushed =
+      machineUnpushedOf({ ...FOLDER.unpushed, clones: [clone] }) ?? null;
+    const loose = { files: 1, named: ["plan.md"], whole: true };
+    const lines = folderLines({ ...FOLDER, loose, unpushed }, "computer");
+    assert.deepEqual(
+      lines.map((l) => l.includes("plan.md")),
+      [true, false],
+    );
+  });
+
   void it("warns of a retired agent's folder where work was found or nobody could look", () => {
     const one = { files: 1, named: ["a.md"], whole: true };
     assert.equal(mayLoseWork(FOLDER), false);

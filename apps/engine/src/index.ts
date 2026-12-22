@@ -117,6 +117,7 @@ export class ContainerEgress extends WorkerEntrypoint<
           saveDisk: () =>
             this.env.ContainerDomain.getByName(of.runnerId).saveDisk(),
           sleep: () => this.env.ContainerDomain.getByName(of.runnerId).kept(),
+          elsewhere: AgentKeys.answeredElsewhere(this.env, this.env.CLAUDE_API),
           hold: (session, held) =>
             this.env.ContainerDomain.getByName(of.runnerId).hold(session, held),
         });
@@ -223,7 +224,13 @@ export class KeyDoor extends WorkerEntrypoint<
       host,
       standIns,
       opens,
-      ask: (question) => AgentKeys.askUse(githost, caller, question),
+      ask: (question) =>
+        AgentKeys.askUse(
+          githost,
+          caller,
+          question,
+          standIns.find((s) => s.key === question.key)?.repoId ?? null,
+        ),
       send: egressSend,
       sized: (bytes) => new FixedLengthStream(bytes),
     });
