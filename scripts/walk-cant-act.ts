@@ -281,6 +281,40 @@ export default async function walk(w: Walk): Promise<void> {
   const REVIEW = "plover was revoked, so somebody else has to review this";
   const at = (n: number): string => `/${REPO}/pull/${String(n)}`;
   await says("draft", at(draft), [DRAFT], ["still working on it"]);
+  // From there, somebody else takes it on: the menu is open, and an agent assigned it is under Assignees.
+  await page.goto(`${base}${at(draft)}`);
+  await page.getByRole("link", { name: "Assign somebody…" }).click();
+  await page.waitForURL(/assign=1/);
+  const apply = page.getByRole("button", { name: "Apply assignees" }).first();
+  check("the menu is open where she lands", await apply.isVisible());
+  await shot("assign-1440-light");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(`${base}${at(draft)}?assign=1#side-assignees`);
+  await page.waitForTimeout(800);
+  const box = await page.locator("#side-assignees").boundingBox();
+  check(
+    "it's in sight on a phone",
+    box !== null && box.y >= 0 && box.y < 900,
+    box,
+  );
+  await shot("assign-390-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page
+    .locator(`input[name="assignee"][value="${scout.login}"]`)
+    .first()
+    .check();
+  await apply.click();
+  await page.waitForLoadState("load");
+  const given = await send<{ assignees: { login: string }[] }>(
+    "GET",
+    `/repos/${REPO}/issues/${String(draft)}`,
+    seed.token,
+  );
+  check(
+    "scout is assigned it",
+    given.assignees.some((a) => a.login === scout.login),
+    given.assignees,
+  );
   await says("reviewed", at(reviewed), [COMMENTS], ["is addressing"]);
   await says("stopped", at(stopped), [STOPPED], ["still working on it"]);
   await says(

@@ -41,11 +41,15 @@ interface Props {
   canWeighIn?: boolean;
   /** The viewer can merge it: approved, it's their own pull request's next step as much as its approvers'. */
   canMerge?: boolean;
+  /** The viewer may assign it: where its author is gone, they're led to who else could go on with it. */
+  canAssign?: boolean;
+  /** The viewer may ask for reviews: where every reviewer asked is gone, they're led to who else could. */
+  canRequest?: boolean;
   /** Counts the page knows better than the pull's own fields (e.g. after loading the list). */
   commits?: number | null;
   files?: number | null;
 }
-const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, canMerge = false, live } = Astro.props;
+const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, canMerge = false, canAssign = false, canRequest = false, live } = Astro.props;
 // Why someone landed on a pull request they didn't open by hand (Start project on a branch that
 // takes pull requests only): not done, so neutral, never the green of "Done.".
 const proposed = Astro.url.searchParams.get("proposed") ?? "";
@@ -82,6 +86,10 @@ const waitLine = !open || !w || w.kind === "nobody" ? null
 // An agent's move, and it's there to make it: whether it can just now is asked once the page is up.
 const agentsMove = w?.kind === "author" && !gone && pull.user.type === "Bot"
   ? { agent: pull.user.login, shown: sentenceName(pull.user, naming), todo: draft ? DRAFT_TODO : failing ? "fix the failing checks" : authorTodo(pull.base.ref, conflict), repo, says: `${String(waitLine)}.` }
+  : null;
+// Nobody whose move it was can make it: where the viewer hands it to somebody else, that menu open.
+const handOn = gone && canAssign ? { href: `${pullPath(repo, pull.number)}?assign=1#side-assignees`, words: "Assign somebody…" }
+  : w?.kind === "reviewers" && w.logins.length > 0 && able.logins.length === 0 && canRequest ? { href: `${pullPath(repo, pull.number)}?ask=1#side-reviewers`, words: "Ask somebody else…" }
   : null;
 // Provenance: whom the author acts for, and the latest session that says why (from GET pull).
 const owners = ownersOf(pull.provenance, [pull.user]);
@@ -128,6 +136,7 @@ const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restor
         {owed ? <span><strong>Your review is requested.</strong> {agentsMove === null ? `${waitLine}.` : <NextAgent {...agentsMove} />}</span> : wanted ? <span><strong>Ready for review.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <><strong>Your review is requested.</strong>{others.length > 0 && ` Also requested from ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> mark it ready for review when it's done.</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : agentsMove === null ? <span>{waitLine}.</span> : <NextAgent {...agentsMove} />}
         {/* The merge box and review form are on the Conversation tab: there the band needs no second
             button for them; on Commits and Files changed it leads to them. */}
+        {handOn !== null && <a slot="action" class="btn btn-sm" href={handOn.href}>{handOn.words}</a>}
         {mine && tab !== "conversation" && <a slot="action" class="btn btn-sm" href={`${pullPath(repo, n)}${w.kind === "merger" || draft ? "#merge" : "#review"}`}>{draft ? "Ready for review" : w.kind === "merger" ? "Merge" : "Review"}</a>}
       </NextBand>
     )}

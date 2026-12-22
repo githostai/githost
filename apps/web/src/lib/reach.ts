@@ -297,14 +297,14 @@ export function nextPieces(
   if (r.state === "exhausted")
     return [
       {
-        text: `${shown} is out of budget. Once ${r.funder === viewer ? "you fund" : `${own(r.funder)} funds`} it, ${shown} can ${todo}.`,
+        text: `${shown} is out of budget. Once ${r.manage || r.funder === viewer ? "you fund" : `${own(r.funder)} funds`} it, ${shown} can ${todo}.`,
       },
       ...(r.manage ? fundIt(r.login) : []),
     ];
   if (r.halted)
     return [
       {
-        text: `${shown} is stopped. Once ${r.owner === viewer ? "you start" : `${r.owner} starts`} it again, ${shown} can ${todo}.`,
+        text: `${shown} is stopped. Once ${r.manage || r.owner === viewer ? "you start" : `${r.owner} starts`} it again, ${shown} can ${todo}.`,
       },
       ...(r.manage ? startIt(r.login) : []),
     ];

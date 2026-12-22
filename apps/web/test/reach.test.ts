@@ -434,6 +434,11 @@ void test("next: an agent that can't go on for now says what gets it going, and 
     next({ state: "exhausted", manage: true }),
     "builder-7 is out of budget. Once you fund it, builder-7 can finish this draft. Fund it…",
   );
+  // Whoever may fund it is told they can, though another agent's budget made it; nobody else is.
+  assert.equal(
+    next({ state: "exhausted", funder: "ines/lead", manage: true }),
+    "builder-7 is out of budget. Once you fund it, builder-7 can finish this draft. Fund it…",
+  );
   assert.equal(
     next({ state: "exhausted" }, "bo"),
     "builder-7 is out of budget. Once ines funds it, builder-7 can finish this draft.",
