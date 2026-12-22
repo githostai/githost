@@ -8,7 +8,7 @@ import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import type * as Codespace from "../../src/codespace/codespace.ts";
 import * as Credential from "../../src/credential/credential.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
-import { alarmSubrequests } from "../../src/account/account-domain.ts";
+import { ALARM_BUDGETS } from "../../src/routes.ts";
 import * as RelayActor from "../../src/session/relay-actor.ts";
 import * as ShellRelay from "../../src/session/shell-relay.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
@@ -437,7 +437,7 @@ describe("in an agent's machine", () => {
       await page("agent", "/machine/shell", "person", session),
     );
     // Longer than one request's calls would last, at one an asking.
-    for (let i = 0; i < alarmSubrequests() + 10; i++)
+    for (let i = 0; i < ALARM_BUDGETS.AccountDomain + 10; i++)
       await later("agent", MINUTE);
     await isOpen(terminal);
     expect(await asksAgain("agent")).toBe(true);
@@ -620,7 +620,7 @@ describe("the relay itself", () => {
   it("asks about no more at a time than an alarm may, and about the rest at once after", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const cost = RelayActor.policies["relay/ask"].cost;
-    expect(cost).toBeLessThan(alarmSubrequests());
+    expect(cost).toBeLessThan(ALARM_BUDGETS.AccountDomain);
     const asks = Array.from({ length: ShellRelay.ASKED_MOST + 3 }, goesOn);
     for (const [i, ask] of asks.entries()) await relayed(String(i), ask);
     const asked = (): number =>

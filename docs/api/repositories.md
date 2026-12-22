@@ -41,7 +41,7 @@ storage [counts](billing.md#plan-and-usage-plans-a-githost-extension). Then it's
 | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/v3/user/deleted-repos`, `GET /api/v3/orgs/:org/deleted-repos`             | You; an organization's owners. Newest deletion first: `{id, name, full_name, created_at, deleted_at, restorable_until}`. Not a fine-grained token                                                                                                                                                                                                                      |
 | `POST /api/v3/deleted-repos/:id/restore`, `POST /api/v3/repos/:owner/:repo/restore` | Its owner, an owner of its organization (for an agent's repository, the agent's owner), or whoever deleted it, an agent too, while they could still delete it. Anyone else gets 404, another administrator included. `{id, name, full_name}`. 409 for the few seconds a delete takes to settle, 403 with `plan_limit` when the plan has no room for another repository |
-| `DELETE /api/v3/deleted-repos/:id`                                                  | Its owner, or an owner of its organization (for an agent's repository, the agent's owner), themselves: signed in, on their full-access token or in an app they connected. 403 for an agent and a fine-grained token. 202, and nothing brings it back                                                                                                                   |
+| `DELETE /api/v3/deleted-repos/:id`                                                  | Its owner, or an owner of its organization (for an agent's repository, the agent's owner), themselves: signed in or on their full-access token. 403 for an agent and a fine-grained token. 202, and nothing brings it back                                                                                                                                             |
 
 A private repository's [private forks](../using/repositories.md#deleting-a-repository-that-has-forks) are deleted with it, come back with it, and go for good with it. Restoring such a fork while the repository it was forked from is deleted answers 409, type `parent-deleted`.
 
@@ -184,8 +184,8 @@ The ask stands in Notifications for each person told until it's over, however of
 When the repository changes hands, its asks end along with every use.
 
 Every route needs `secrets: write` on the repository. Saving, changing and giving a key also need a person:
-signed in to githost, in an app they connected, or on a token of their own, whether that token names
-`secrets: write` or has full access. Each of those is that person, and they answer for where they put it. An
+signed in to githost, or on a token of their own, whether that token names
+`secrets: write` or has full access. Each is that person, and they answer for where they put it. An
 agent's token carries authority someone delegated, so it can't do these three things. Nobody who delegates
 work to an agent has chosen to let it hand their keys to others or send them somewhere new; an agent may
 save a value it holds and give it below itself, as above. Taking a use away needs only `secrets: write`,

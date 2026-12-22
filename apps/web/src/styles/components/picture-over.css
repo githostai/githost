@@ -1,5 +1,5 @@
 /* ---- A picture whole, over the page (islands/PictureOver.tsx): as wide as the window lets it be, a long one
-   scrolling under its ×. The page behind keeps its place. */
+   scrolling under its ×, and one wider than the window at its full size when asked. The page behind keeps its place. */
 .pic-over {
   position: fixed;
   inset: 0;
@@ -11,8 +11,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  overflow: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
 }
 .pic-over::backdrop {
   background: light-dark(rgb(31 35 40 / 0.92), rgb(1 4 9 / 0.92));
@@ -20,31 +19,41 @@
 html:has(.pic-over[open]) {
   overflow: hidden;
 }
+.pic-over-in {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* spacing: the buttons' own height, so they start clear of the picture. */
+  padding-block-start: calc(2.75rem + 2 * var(--space-inline));
+}
 .pic-over img {
   display: block;
   max-width: 100%;
   height: auto;
   margin: auto;
 }
-.pic-over-x {
-  display: flex;
-  width: fit-content;
-  position: sticky;
+.pic-over-in.full img {
+  max-width: none;
+}
+.pic-over-acts {
+  position: absolute;
   inset-block-start: var(--space-inline);
+  inset-inline-end: var(--space-inline);
   z-index: 1;
-  margin-block: var(--space-inline);
-  margin-inline: auto var(--space-inline);
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+}
+.pic-over-acts > button,
+.pic-over-acts > button:hover {
   color: var(--fg-default);
   background: var(--bg-overlay);
   border: 1px solid var(--border-default);
   box-shadow: var(--shadow-overlay);
 }
-.pic-over-x:hover {
-  background: var(--bg-overlay);
-}
-/* On a phone the picture fills the width, so this is the one way out of it. */
+/* On a phone the picture fills the width, so the × is the one way out of it. */
 @media (pointer: coarse) {
-  .pic-over-x {
+  .pic-over-acts > button {
     min-width: 2.75rem;
     height: 2.75rem;
   }
