@@ -254,7 +254,7 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   if (a.asleep)
     return a.asks !== null
       ? "It's waiting for an answer. This brings it back."
-      : "It's done for now. This brings it back.";
+      : "It's resting. This brings it back.";
   return "It isn't running. It reads this when it next starts.";
 }
 

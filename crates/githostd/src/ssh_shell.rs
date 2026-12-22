@@ -32,11 +32,15 @@ use std::time::{Duration, Instant};
 pub const BY_ENV: &str = "GITHOST_SSH_BY";
 /// Which connection it is (`Connection`), beside that.
 const CONNECTION_ENV: &str = "GITHOST_SSH_CONNECTION";
+/// The home of the githost-runner that answers it here (`serve`). Said, as which one that is depends on whose
+/// machine this is, and a session's environment doesn't have that.
+pub const HOME_ENV: &str = "GITHOST_SSH_HOME";
 /// The session's PATH, which a login shell's own profile would replace (ssh-env.sh).
 const PATH_ENV: &str = "GITHOST_SSH_PATH";
 /// The connection's own, or the login shell's: not the new shell's.
 const NOT_ITS_OWN: &[&str] = &[
     BY_ENV,
+    HOME_ENV,
     CONNECTION_ENV,
     PATH_ENV,
     "GITHOST_SSH_ENV",
@@ -424,17 +428,18 @@ extern "C" fn on_resize(_: libc::c_int) {
 }
 
 /// Show one of the machine's shells in the terminal this runs in, and say how it ended to who started this.
-pub fn show(home: &Path) -> std::io::Result<()> {
+pub fn show() -> std::io::Result<()> {
     use std::os::fd::FromRawFd;
-    let code = open(home)?;
+    let code = open()?;
     // SAFETY: the descriptor the login shell opened for this and nothing here uses; when there's none, writing fails.
     let mut to = unsafe { std::fs::File::from_raw_fd(ENDED_FD) };
     writeln!(to, "{code}")
 }
 
-fn open(home: &Path) -> std::io::Result<i32> {
+fn open() -> std::io::Result<i32> {
     let by = std::env::var(BY_ENV).map_err(std::io::Error::other)?;
-    let s = UnixStream::connect(socket(home))?;
+    let home = std::env::var(HOME_ENV).map_err(std::io::Error::other)?;
+    let s = UnixStream::connect(socket(Path::new(&home)))?;
     s.set_read_timeout(Some(ANSWERS))?;
     let mut r = BufReader::new(s.try_clone()?);
     say(&s, &Hello { by })?;
