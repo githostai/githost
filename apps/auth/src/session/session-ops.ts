@@ -1634,6 +1634,19 @@ async function enqueueWake(
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
   if (Machine.onMachine(session.runner)) return;
   const agent = refreshAgent(context);
+  // Taken over since that conversation began: its wake check begins it afresh (renewTakenOver).
+  if (session.state === "asleep" && beganUnderAnother(context, session)) {
+    const at = Date.now();
+    await context.env.WakeQueue.send({
+      kind: "wake",
+      agentId: agent.accountId,
+      authors: [by.id],
+      ...(asked ? { asked: { by: by.id, at } } : {}),
+      reasons: ["taken-over"],
+      at,
+    } satisfies Inbound.WakeQueueMessage);
+    return;
+  }
   // What its runner had last said of it before this wake is asked.
   const heard = SessionSql.select(context.sql, session)?.lastMoveSeq;
   const queue = await runnerQueueAccess(access, "session");
@@ -1901,6 +1914,35 @@ function beganUnderAnother(
     from <
       ChainSince.sinceOf(AgentsSql.selectSince(sql, entity.accountId), person)
   );
+}
+
+/**
+ * Whose standing githost starts the agent on after `session`: whoever started that session, or, taken over since,
+ * the person who took it over, though whoever started it may still be there (githost#835).
+ */
+function startsFor(context: Account.Context, session: Session.Val): number {
+  const person = chainOf(context).at(-1);
+  return person !== undefined && beganUnderAnother(context, session)
+    ? person
+    : session.startedBy;
+}
+
+/** Who took the agent over, by login, and when: what a start of an agent somebody took over is told (1 call). */
+async function takenOver(
+  context: Account.Context,
+): Promise<{ readonly by: string; readonly at: string } | undefined> {
+  const { sql, entity, directory } = context;
+  const person = chainOf(context).at(-1);
+  if (person === undefined) return undefined;
+  const at = ChainSince.sinceOf(
+    AgentsSql.selectSince(sql, entity.accountId),
+    person,
+  );
+  const { accounts } = await namedByIds(directory, [person]);
+  return {
+    by: accounts.get(person)?.login ?? "somebody else",
+    at: new Date(at).toISOString(),
+  };
 }
 
 /**
@@ -2251,7 +2293,12 @@ async function startAs(
   const last = resumes;
   // Somebody else answers for it now, who may not read that conversation: this one begins afresh, as a renewed
   // one does, and is told nothing the last was (githost#835).
-  const theirs = last !== undefined && beganUnderAnother(context, last);
+  const before = renewed ?? last;
+  const taken =
+    before !== undefined && beganUnderAnother(context, before)
+      ? await takenOver(context)
+      : undefined;
+  const theirs = taken !== undefined;
   if (resumes?.runner !== runner || theirs) resumes = undefined;
   if (body.size !== undefined && container === null)
     throw new HttpError({
@@ -2324,7 +2371,6 @@ async function startAs(
   // A goal's repository says how long the transcript is kept; without one, a renewed or resumed
   // session's setting carries over. A resumed conversation's log holds what was said before, so
   // one that kept none still keeps none.
-  const before = renewed ?? last;
   const carried =
     before === undefined
       ? null
@@ -2375,18 +2421,24 @@ async function startAs(
         ? toldLast.message
         : tellsNotYet || !Goal.isHeld(agentGoal.state)
           ? null
-          : Goal.briefOf(agentGoal.body);
+          : Goal.briefOf(agentGoal.body, context.entity.login);
+  // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
+  // said there.
+  const leftWork =
+    without ??
+    (theirs && last !== undefined && last.runner !== runner ? last : undefined);
   const from =
-    without === undefined
+    leftWork === undefined
       ? undefined
       : {
-          session: without.id,
-          computer: goneComputer(without),
-          ...(TranscriptOps.transcriptOf(context, without.id).bytes > 0
+          session: leftWork.id,
+          computer: goneComputer(leftWork),
+          ...(!theirs &&
+          TranscriptOps.transcriptOf(context, leftWork.id).bytes > 0
             ? { transcript: true as const }
             : {}),
           message: toldBefore ?? undefined,
-          saves: savesOf(without, without.id === lost?.id),
+          saves: savesOf(leftWork, leftWork.id === lost?.id),
         };
   const origin = context.env.PUBLIC_ORIGIN;
   const job: PrepareJob = {
@@ -2410,6 +2462,7 @@ async function startAs(
       goal: goal ?? undefined,
       message: body.message ?? undefined,
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
+      taken_over: taken,
       repos: reposOf(body.repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
       ...(keepDays === 0 ? { transcripts: false as const } : {}),
@@ -2501,7 +2554,7 @@ async function startAs(
         message: Goal.notYetWords(
           notYet.reason,
           resumes === undefined && !theirs
-            ? Goal.briefOf(agentGoal.body)
+            ? Goal.briefOf(agentGoal.body, context.entity.login)
             : null,
         ),
         by: notYet.by,
@@ -8867,6 +8920,8 @@ async function wakeCheck(
       );
     return { wake: false, why: "running" };
   }
+  if (beganUnderAnother(context, live))
+    return await renewTakenOver(access, live, body, budget, now);
   // The consumer queues this wake: the session says who it was for ("Woken by …").
   const by = wokenByOf(body, agent.accountId);
   const from = body.from?.by === by ? body.from : undefined;
@@ -8888,6 +8943,69 @@ async function wakeCheck(
     ownerId: agent.ownerId,
     agent: jobAgentOf(context, agent),
   };
+}
+
+/**
+ * Something wakes an agent that somebody took over while it slept, or was at work: it begins afresh in the same
+ * folder, as Renew… does, since whoever it answers to now can't read the conversation it had (githost#835). It
+ * starts as the person who took it over, whatever woke it. A refusal leaves it asleep, and what waits waits for
+ * the next wake. Calls: that person's login (1) and standing (1), and the start's own.
+ */
+async function renewTakenOver(
+  access: Account.ContextAccess,
+  live: Session.Val,
+  body: Session.WakeCheckBody,
+  budget: Budget.Standing,
+  now: number,
+): Promise<Session.WakeCheck> {
+  const { context } = access;
+  const { accountId } = context.entity;
+  const not = (why: string): Session.WakeCheck => {
+    console.info(
+      "session/wake-check: an agent taken over isn't begun afresh",
+      accountId,
+      why,
+    );
+    return { wake: false, why: "no-session" };
+  };
+  const person = chainOf(context).at(-1);
+  const by = person === undefined ? null : await standingNow(access, person);
+  if (by === null) return not("the person it answers to can't start it");
+  try {
+    const started = await startAs(
+      access,
+      by,
+      {
+        runner: null,
+        goal: null,
+        message: null,
+        fresh: true,
+        resume: false,
+      },
+      { budget, limit: undefined, asked: body.asked?.by === by.id },
+      null,
+      now,
+      undefined,
+      { owner: null },
+    );
+    const woken = wokenByOf(body, accountId);
+    context.storage.transactionSync(() => {
+      SessionSql.markWoken(
+        context.sql,
+        { accountId, id: started.id },
+        woken,
+        now,
+        body.from?.by === woken ? body.from : null,
+        alsoOf(body),
+      );
+    });
+    return { wake: false, why: "started" };
+  } catch (error) {
+    if (!isFinalRefusal(error)) throw error;
+    return not(
+      (error instanceof HttpError ? error.type : undefined) ?? "refused",
+    );
+  }
 }
 
 /**
@@ -8934,11 +9052,10 @@ async function wakeCanceled(
   const budget = await BudgetSpendOps.standing(context, access.rid);
   if (budget.spentAt !== null)
     return not("budget", { wake: false, why: "budget" });
+  const starter = startsFor(context, canceled);
   const by =
-    (await standingNow(access, canceled.startedBy)) ??
-    (asked.by === canceled.startedBy
-      ? null
-      : await standingNow(access, asked.by));
+    (await standingNow(access, starter)) ??
+    (asked.by === starter ? null : await standingNow(access, asked.by));
   if (by === null)
     return not("neither its starter nor whoever asked can start it now");
   const agent = by.rank === "agent";
@@ -9074,7 +9191,7 @@ async function goOnAfterStop(
   };
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };
-  const starter = last.startedBy;
+  const starter = startsFor(context, last);
   const login = await starterLogin(context, starter);
   const agent = isAgentId(starter);
   const [by] =
@@ -9148,7 +9265,7 @@ async function startElsewhere(
   now: number,
 ): Promise<Session.WakeCheck | undefined> {
   const { context } = access;
-  const starter = live.startedBy;
+  const starter = startsFor(context, live);
   const login = await starterLogin(context, starter);
   if (login === undefined) return stays("its starter is gone");
   const agent = isAgentId(starter);
