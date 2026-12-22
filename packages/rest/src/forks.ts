@@ -6,6 +6,7 @@
 
 import { repoByName, reposByIds } from "@githost/directory/read";
 import { readable as readReadable } from "@githost/repo/reads";
+import { permissionsOf } from "@githost/github-shapes/permissions";
 import { repoMinimalShape } from "@githost/github-shapes/repos";
 import { iso } from "@githost/github-shapes/time";
 import type { Account } from "@githost/github-shapes/users";
@@ -122,6 +123,7 @@ function forkShape(
     readonly visibility: "public" | "private" | "internal";
     readonly createdAt: number;
   },
+  opens = true,
 ) {
   return {
     ...repoMinimalShape(f, {
@@ -131,6 +133,8 @@ function forkShape(
     }),
     fork: true,
     created_at: iso(f.createdAt),
+    // Said of one the caller is told of and can't open, so nothing sends them to a 404.
+    ...(opens ? {} : { permissions: permissionsOf(null) }),
   };
 }
 
@@ -138,7 +142,8 @@ export type ForkShape = ReturnType<typeof forkShape>;
 
 /**
  * `GET /repos/:owner/:repo/forks?sort=newest&per_page=`: the parent's direct forks the caller may
- * see (public, or its own), newest first, a page at a time with Link's next. Only `newest` is
+ * see (public, or its own; every one, for a private repository's owner, those they can't open with
+ * `permissions` all false), newest first, a page at a time with Link's next. Only `newest` is
  * kept in order (repo's keyset), so another sort is refused, never approximated. Calls: directory
  * repoByName (1), the parent's GET /forks (1), which of the forks the caller reads (repo's readable, 1) beside the
  * directory's owners and names (1).
@@ -171,11 +176,13 @@ export async function listForks(
   const ids = page.forks.map((f) => f.repoId);
   const [seen, rows] = await Promise.all([
     ids.length === 0
-      ? Promise.resolve({ found: [] })
+      ? Promise.resolve({ found: [], unread: { ids: [] } })
       : readReadable(deps.reads, { names: [], ids }),
     reposByIds(deps.directory, ids),
   ]);
   const reads = new Map(seen.found.map((x) => [x.repo.repoId, x.repo]));
+  // Whose owner didn't answer just now: the caller may well read these.
+  const unread = new Set(seen.unread.ids);
   const items: ForkShape[] = [];
   for (const f of page.forks) {
     const d = rows.get(f.repoId);
@@ -187,6 +194,19 @@ export async function listForks(
           deps,
           { id: d.ownerId, login: d.owner, type: d.ownerType },
           { ...f, name: d.name, visibility: r.visibility },
+        ),
+      );
+      continue;
+    }
+    // The parent's owner is told of each as it is now, wherever it has gone since: it's a copy of theirs. One
+    // that couldn't be asked about isn't said to be shut to them.
+    if (page.every) {
+      items.push(
+        forkShape(
+          deps,
+          { id: d.ownerId, login: d.owner, type: d.ownerType },
+          { ...f, name: d.name },
+          unread.has(f.repoId),
         ),
       );
       continue;

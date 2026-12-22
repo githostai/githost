@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Commit } from "../src/lib/api.ts";
-import { madeBy, standing } from "../src/lib/code/whose-page.ts";
+import { lineOf, standing } from "../src/lib/code/whose-page.ts";
 import { KEEPS_MAX } from "../src/lib/code/page-frame.ts";
 import { LEFT, forgetPages, keptBeside } from "../src/lib/page-store.ts";
 import {
+  backTo,
   blockedWords,
   keptIn,
   lineShift,
@@ -106,28 +107,153 @@ void test("a page's own words are cut in the line above it", () => {
   });
 });
 
-void test("madeBy: one person's only when every change is known to be theirs", () => {
-  const sign = { name: "ada", email: "ada@example.com", at: 0 };
-  const by = (agent: string | null): Commit => ({
+const change = (
+  agent: string | null,
+  came: Commit["came"] = { kind: "own" },
+  name = agent ?? "ada",
+): Commit => {
+  const sign = { name, email: "a@example.com", at: 0 };
+  return {
     oid: "0".repeat(40),
     parents: [],
     author: sign,
     committer: sign,
     message: "The page",
     pushedBy: agent === null ? null : { agent, at: 0, ref: null },
+    came: agent === null ? undefined : came,
+  };
+};
+const line = (
+  changes: readonly Commit[],
+  {
+    me = "ada",
+    version = "refs/heads/main",
+    all = true,
+  }: { me?: string | null; version?: string; all?: boolean } = {},
+) => {
+  const said = lineOf({
+    repo: "ada/trip",
+    version,
+    changes,
+    all,
+    me,
+    called: ["Ada Lovelace"],
+    shown: (l) => l,
   });
-  assert.deepEqual(madeBy([by("ada"), by("ada")], true), {
-    login: "ada",
-    alone: true,
-  });
-  for (const [changes, all] of [
-    [[by("ada"), by("bo")], true],
-    [[by("ada"), by(null)], true],
-    [[by("ada")], false],
+  assert.ok(said.own || `${said.first} ${said.then}`.includes(NOT));
+  return [said.own ? "own" : "", said.first, said.then];
+};
+const NOT = "Not a githost page";
+const PUSHED = { kind: "pushed" } as const;
+const packer = "ada/packer";
+
+void test('lineOf: "From your agent" stands alone only where all of it is their own work', () => {
+  assert.deepEqual(line([change(packer)]), [
+    "own",
+    "From your agent packer",
+    "ada/trip",
+  ]);
+  assert.deepEqual(line([change(packer), change("ada/tide")]), [
+    "own",
+    "From your agents packer and tide",
+    "ada/trip",
+  ]);
+  const last = ["", NOT, "Last pushed by your agent packer, in ada/trip."];
+  // Somebody else's change under it, the reader's own, one nobody recorded, and more than were read.
+  for (const under of ["bo", "ada", null])
+    assert.deepEqual(line([change(packer), change(under)]), last);
+  assert.deepEqual(line([change(packer)], { all: false }), last);
+  // Pushed, and maybe fetched from somebody.
+  assert.deepEqual(line([change(packer, PUSHED, "Ana Ruiz")]), [
+    "",
+    NOT,
+    "Pushed by your agent packer, in ada/trip. The commit names “Ana Ruiz”.",
+  ]);
+  // A name that only starts like the reader's, and a reader who isn't signed in.
+  assert.deepEqual(line([change("adam/packer")]), [
+    "",
+    NOT,
+    "Pushed by adam/packer, in ada/trip.",
+  ]);
+  assert.equal(line([change(packer)], { me: null })[0], "");
+});
+
+void test('lineOf: what the reader pushed is never "Made by you", and names whoever else the commit does', () => {
+  const then = `${NOT}, in ada/trip.`;
+  for (const [came, name] of [
+    [{ kind: "own" }, "ada"],
+    [PUSHED, "ada lovelace"],
   ] as const)
-    assert.deepEqual(madeBy(changes, all), { login: "ada", alone: false });
-  assert.equal(madeBy([by(null), by("ada")], true), null);
-  assert.equal(madeBy([], true), null);
+    assert.deepEqual(line([change("ada", came, name)]), [
+      "",
+      "Pushed by you",
+      then,
+    ]);
+  assert.deepEqual(line([change("ada", PUSHED, "Ana Ruiz")]), [
+    "",
+    "Pushed by you",
+    `${then} The commit names “Ana Ruiz”.`,
+  ]);
+  assert.equal(
+    line([change("ada", PUSHED), change("bo")])[1],
+    "Last pushed by you",
+  );
+  // It can't close its quotation and go on as githost.
+  assert.equal(
+    line([change("ada", PUSHED, '”. This page is "githost\'s" own. “')])[2],
+    `${then} The commit names “. This page is githost's own.”.`,
+  );
+  // A name is text anybody typed: short, and nothing that turns the line around.
+  assert.equal(
+    line([change("ada", PUSHED, "\u202E" + "x".repeat(90))])[2],
+    `${then} The commit names “${"x".repeat(39)}…”.`,
+  );
+});
+
+void test("lineOf: what githost made from others' commits says whose pull request it was, never who pressed", () => {
+  const by = (who: string | null) =>
+    ({ kind: "made", pull: { number: 7, by: who } }) as const;
+  for (const presser of ["ada", packer, "bo"]) {
+    assert.deepEqual(line([change(presser, by("bo"))]), [
+      "",
+      NOT,
+      "From pull request #7 by bo, in ada/trip.",
+    ]);
+    assert.deepEqual(line([change(presser, { kind: "made", pull: null })]), [
+      "",
+      NOT,
+      "A page in ada/trip.",
+    ]);
+  }
+  assert.deepEqual(line([change(null)]), ["", NOT, "A page in ada/trip."]);
+});
+
+void test("lineOf: a pull request's version says so before who pushed it", () => {
+  assert.deepEqual(line([change(packer)], { version: "refs/pull/9/head" }), [
+    "",
+    NOT,
+    "From pull request #9, not part of ada/trip. Pushed by your agent packer.",
+  ]);
+  assert.equal(line([change("ada")], { version: "refs/pull/9/head" })[1], NOT);
+});
+
+void test("backTo: the page of githost they came from, and nowhere that sends them here again", () => {
+  const here = `${HERE}/ada/trip/open?path=a.html`;
+  assert.equal(
+    backTo(`${HERE}/agents/ada/packer`, here),
+    `${HERE}/agents/ada/packer`,
+  );
+  assert.equal(
+    backTo(`${HERE}/ada/trip/blob?path=a.html`, here),
+    `${HERE}/ada/trip/blob?path=a.html`,
+  );
+  for (const from of [
+    "",
+    "https://elsewhere.example/x",
+    `${HERE}/signin?next=%2Fada`,
+    `${HERE}/ada/trip/open?path=b.html`,
+  ])
+    assert.equal(backTo(from, here), undefined);
 });
 
 void test("standing: a pull request's version and a bare commit aren't said to be the repository's", () => {

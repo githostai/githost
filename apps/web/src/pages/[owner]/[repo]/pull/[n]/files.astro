@@ -14,6 +14,7 @@
 // work merged in from the base isn't the pull's own); a closed or merged one's from the base it
 // was opened or merged against. A page draws its patches within the inline budget
 // (lib/diff-budget.ts): a file left out says so, and `?file=<path>` draws it.
+import Opened from "../../../../../components/collab/Opened.astro";
 import { formLeftOut } from "../../../../../lib/mentions";
 import Blankslate from "../../../../../components/Blankslate.astro";
 import BaseGone from "../../../../../components/collab/BaseGone.astro";
@@ -56,6 +57,8 @@ const dv = diffView(Astro.url, (c) => Astro.cookies.get(c)?.value);
 if (dv.redirect !== null && Astro.request.method === "GET") return Astro.redirect(dv.redirect, 302);
 const { me } = Astro.locals;
 const s = Astro.locals.services;
+/** Before the page's first read, so what comes after it stays unread (Opened). */
+const readAt = Date.now();
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
@@ -180,6 +183,7 @@ const [openFile, ...openAt] = (open ?? "").split(":");
 const total = listed.total ?? 0;
 ---
 <Layout title={`Files changed · ${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
+  <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <div class="stack-lg">
     <PullHeader me={Astro.locals.me?.name} canMerge={can.can_merge.ok} canWeighIn={can.can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total ?? null} />
     {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={page.pull.base.oid} />}
