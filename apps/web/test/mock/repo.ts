@@ -5687,6 +5687,9 @@ const TENANTS: Record<
           },
         ],
       });
+    // Which of the person's agents need somebody (githost#157): two of the org's on scout's spent budget, for ada.
+    if (method === "GET" && url.pathname === "/views/needs")
+      return agentsNeeding();
     if (method === "GET" && url.pathname === "/views/sources")
       return json({
         deleted: [],
@@ -6197,6 +6200,32 @@ const FAILING = new Map<string, number>();
  * A Tenant (TENANTS, by the name it's addressed by). A caller with no seal is refused, as a
  * Tenant refuses a stranger its membership.
  */
+/** `GET /views/needs`: what each Tenant last told this person of their agents. */
+function agentsNeeding(): Response {
+  const since = Date.now() - 3 * 3_600_000;
+  const none = { firstUntil: null, lastUntil: null };
+  return json({
+    standings: [
+      {
+        sourceId: 1,
+        agents: [],
+        groups: [
+          {
+            need: "stuck",
+            cause: "budget",
+            count: 2,
+            since,
+            ...none,
+            about: SCOUT,
+            lead: null,
+          },
+        ],
+        more: false,
+      },
+    ],
+  });
+}
+
 /**
  * `GET /agents/home?at=`: what stopped an owner's agents and what they spent (Home's totals). The org
  * has two agents on scout's spent budget; ada's own spent three times what they usually do today.

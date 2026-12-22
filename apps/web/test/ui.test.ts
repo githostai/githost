@@ -620,20 +620,34 @@ void describe("server rendering", () => {
       const html = await res.text();
       return html.split('id="agents-h"')[1]?.split("</section>")[0] ?? "";
     };
-    // One owner's totals failing is said by name, and the answer doesn't say none is stuck.
-    await failRead("t1", "GET", "/agents/home", 503);
-    try {
+    const heading = async () => {
       const res = await fetch(`${base}/`, {
         headers: { cookie: `githost_session=${SESSION}` },
       });
       const html = await res.text();
-      assert.match(
-        html,
-        /acceptance(?:'|&#39;)s agents couldn(?:'|&#39;)t be read just now\./,
+      return (html.split("<h1")[1]?.split("</h1>")[0] ?? "").replace(
+        /<[^>]+>/g,
+        "",
       );
-      assert.doesNotMatch(html, /None of your agents is stuck/);
+    };
+    // Who needs her comes from her own Tenant: an organization that doesn't answer leaves it as it was.
+    await failRead("t1", "GET", "/agents/home", 503);
+    try {
+      assert.match(await heading(), /2 agents are out of budget\./);
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
+    }
+    // And when that read fails, the heading says so and never that none is stuck (githost#157).
+    await failRead("t101", "GET", "/views/needs", 503);
+    try {
+      const says = await heading();
+      assert.match(
+        says,
+        /Home couldn(?:'|&#39;)t read how your agents are doing just now\./,
+      );
+      assert.doesNotMatch(says, /is stuck/);
+    } finally {
+      await failRead("t101", "GET", "/views/needs", null);
     }
     // ada's own Tenant failing to answer her agents' words is a read that failed, not silence.
     await failRead("t101", "GET", "/agents/said", 503);
