@@ -12,6 +12,10 @@ void test("a message behind an open question: the person who may answer hears wh
     "has a question open for you: it reads this once you've answered",
   );
   assert.equal(
+    waitWords(QUESTION_OPEN, "sign-in"),
+    "can't answer until you sign in to Claude on its computer",
+  );
+  assert.equal(
     waitWords(QUESTION_OPEN),
     "is waiting for its person to answer a question: it reads this after that",
   );
