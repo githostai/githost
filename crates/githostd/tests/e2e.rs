@@ -737,6 +737,44 @@ fn leaving_names_the_files_only_this_computer_has() {
     assert!(folder.join("notes/c.txt").exists());
 }
 
+/// githost gives a revoked agent's session no token. With no repository in its folder there was nothing to push,
+/// so `leave` neither stops for it nor says that work was left.
+#[test]
+fn leaving_says_nothing_of_work_where_a_revoked_agent_had_no_repository() {
+    let fake = Fake::start();
+    fake.agent("hal", "unused-until-minted");
+    let mut r = start_runner(&fake, json!({}), json!({}));
+    let folder = r.home.join("agents/hal");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "hal", "name": "Hal", "email": "10+hal@noreply.githost.test" }, "session": "s-hal-1", "message": "Go.", "by": "owner", "repos": [] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/sessions/s-hal-1/state" && c.2["state"] == "asleep"
+    });
+    killed(&mut r, &fake);
+    fake.refuse_tokens();
+    let out = Command::new(program())
+        .args(["leave", "--home"])
+        .arg(&r.home)
+        .env("CLAUDE_CONFIG_DIR", r.home.join("claude"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}{err}");
+    assert!(said.contains("ended hal's session"), "{said}{err}");
+    assert!(!said.contains("wasn't all saved"), "{said}{err}");
+    assert!(!err.contains("isn't saved to githost"), "{said}{err}");
+}
+
 /// `leave` stops when githost won't take an agent's work. Run again, it goes ahead, since that session is over:
 /// it still says where the work is.
 #[test]
