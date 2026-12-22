@@ -72,6 +72,26 @@ void test("a test that names a file runs for it and for all it imports, however 
   ]);
 });
 
+void test("a test that names a folder runs for every file in it, and for none beside it", () => {
+  const read = tree({
+    "packages/lib/package.json": `{"name":"@x/lib"}`,
+    "apps/a/package.json": `{"name":"@x/a"}`,
+    "apps/a/src/pages/one.astro": "",
+    "apps/a/src/styles/base.css": "",
+    "apps/a/public/robots.txt": "",
+    "apps/a/test/tokens.test.ts": `const SRC = new URL("../src/", import.meta.url);`,
+    "apps/a/test/styles.test.ts": `readdirSync(new URL("../src/styles/", import.meta.url));`,
+  });
+  assert.deepEqual(bearing(read, ["apps/a/src/pages/one.astro"]).run, [
+    "apps/a/test/tokens.test.ts",
+  ]);
+  assert.deepEqual(bearing(read, ["apps/a/src/styles/base.css"]).run, [
+    "apps/a/test/styles.test.ts",
+    "apps/a/test/tokens.test.ts",
+  ]);
+  assert.deepEqual(bearing(read, ["apps/a/public/robots.txt"]).run, []);
+});
+
 void test("a test file runs itself; styles, words and a deleted file run none", () => {
   assert.deepEqual(ran("apps/a/test/w1.test.ts"), ["apps/a/test/w1.test.ts"]);
   assert.deepEqual(

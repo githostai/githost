@@ -37,6 +37,7 @@ import * as Listing from "./listing.ts";
 import { noRepository, reads as readsRepo } from "../tools/collab-kit.ts";
 import { diskImage } from "../tools/image-kit.ts";
 import { ALL_TOOLS, callableBy, describe, toolsFor } from "../tools/tools.ts";
+import type { ClientKind } from "../tools/tools.ts";
 import type { ToolResult } from "../tools/tool.ts";
 import {
   badArguments,
@@ -49,8 +50,10 @@ import {
 import { viewAt, viewResources, VIEW_MIME, VIEW_META } from "../ui/ui.ts";
 import {
   CAPS_META,
+  CLIENT_META,
   DRAWS_VIEWS,
   LEGACY,
+  RUNS_PLUGIN,
   SERVER_INFO_META,
   SUPPORTED,
   advertisesUi,
@@ -189,6 +192,20 @@ function drawsViews(call: McpCall): boolean {
     advertisesUi(call.rpc.meta[CAPS_META]) ||
     (call.session?.drawsViews ?? false)
   );
+}
+
+/** Whether githost's plugin may run in this request's client: its 2026 `_meta` names it, or its 2025 session did. */
+function runsPlugin(call: McpCall): boolean {
+  const said = call.rpc.meta[CLIENT_META];
+  const name = isRecord(said) ? said.name : call.session?.clientName;
+  return typeof name === "string" && RUNS_PLUGIN.has(name);
+}
+
+/** What a person's connection's client is, for what it's listed; undefined for an agent, or a person's token. */
+function clientOf(call: McpCall): ClientKind | undefined {
+  return isConnector(call.caller.principal)
+    ? { views: drawsViews(call), plugin: runsPlugin(call) }
+    : undefined;
 }
 
 /**
@@ -335,7 +352,7 @@ function toolContext(call: McpCall, tool: Tool): ToolContext {
       pending.retryAfter ?? MAX_PENDING_WAIT_S,
       MAX_PENDING_WAIT_S,
     );
-    // The only await on a timer in mcp: nothing else of this request runs meanwhile, and the
+    // An await on a timer, as propose_program's looks are: nothing else of this request runs meanwhile, and the
     // isolate serves other requests while it waits (a timer holds no CPU).
     await new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
     return await again();
@@ -464,10 +481,7 @@ async function unreadable(ctx: ToolContext): Promise<ToolResult | undefined> {
 async function callTool(call: McpCall): Promise<Response> {
   const nameRaw = call.rpc.params.name;
   const name = typeof nameRaw === "string" ? nameRaw : "";
-  const connector = isConnector(call.caller.principal);
-  const tool = callableBy(connector, connector && drawsViews(call)).find(
-    (t) => t.name === name,
-  );
+  const tool = callableBy(clientOf(call)).find((t) => t.name === name);
   if (tool === undefined)
     return rpcError(
       200,
@@ -492,7 +506,8 @@ async function callTool(call: McpCall): Promise<Response> {
       if (instead !== undefined) return ok(call, { ...instead });
     }
     const said = tool.tells === true ? sayingLeftOut(result, args) : result;
-    return ok(call, { ...(connector ? sayingNow(said, call.req.now) : said) });
+    const forPerson = isConnector(call.caller.principal);
+    return ok(call, { ...(forPerson ? sayingNow(said, call.req.now) : said) });
   } catch (error) {
     if (error instanceof Reverified)
       return error.outcome.kind === "refused"
@@ -566,13 +581,13 @@ async function dispatch(call: McpCall): Promise<Response> {
       });
     case "ping":
       return ok(call, {});
-    case "tools/list":
+    case "tools/list": {
+      const client = clientOf(call);
       return ok(call, {
-        tools: toolsFor(connector, connector && drawsViews(call)).map((t) =>
-          describe(t, connector && drawsViews(call)),
-        ),
+        tools: toolsFor(client).map((t) => describe(t, client?.views ?? false)),
         ...(call.modern ? { ttlMs: 300_000, cacheScope: "private" } : {}),
       });
+    }
     case LISTEN_METHOD:
       // 2026's alone: a 2025 client hears of changed tools by its session (listing.ts).
       return call.modern

@@ -2757,8 +2757,10 @@ export class Courier {
   private leftUnheard = false;
   /** When the takes began to fail, with none working since. */
   private failingSince: number | undefined;
-  /** Nothing has been taken for DEAF_MS, and it's been said. */
-  private deaf = false;
+  /** The line the person sees, once nothing has been taken for DEAF_MS. */
+  private deaf: string | undefined;
+  /** Why the session couldn't be read, the last time it couldn't. */
+  private unreadFor: unknown;
   /** Said to the model beside its next prompt, once: that messages can't reach it, or do again. */
   private hearing: string | undefined;
   /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
@@ -2768,7 +2770,7 @@ export class Courier {
   /** A take has worked since this copy started, so Claude Code was connected. */
   private took = false;
   /** The runner's been told, and not yet that it's over. */
-  private cutOff = false;
+  private saidCutOff = false;
   /** What githost said this session had acknowledged when it started. */
   private acked: readonly AckedLine[] | undefined;
   /** Rechecks that failed though the take after them worked. */
@@ -2805,7 +2807,8 @@ export class Courier {
         return;
       // Nothing is taken until githost has said whose session this is: a failed read could be a
       // person's. Thrown, so the loop backs off as for any failure.
-      if (this.session === undefined) throw new Unread();
+      if (this.session === undefined)
+        throw new Unread(undefined, { cause: this.unreadFor });
       const missed = !this.rechecked && !(await this.recheck());
       const answer = await this.port.take(WAIT_S, this.live);
       this.failures = 0;
@@ -2823,34 +2826,36 @@ export class Courier {
     } catch (err) {
       // githost isn't reachable, or the session hasn't connected it yet: back
       // off, doubling to a minute, and try again.
+      const cutOff = notConnected(err instanceof Unread ? err.cause : err);
       this.failures++;
       this.skip = Math.min(MAX_BACKOFF_TICKS, 2 ** this.failures);
       if (this.failures === 3)
         this.warn(
           "unreachable",
           "githost can't be reached, so messages and goals for this session wait until it can" +
-            (err instanceof Unread || notConnected(err)
+            (err instanceof Unread || cutOff
               ? ""
               : `; tried again at most a minute apart (${String(err)})`),
         );
       this.failingSince ??= this.now();
       if (
-        !this.cutOff &&
-        notConnected(err) &&
+        cutOff &&
+        !this.saidCutOff &&
         this.now() - this.failingSince >= (this.took ? CUT_OFF_MS : DEAF_MS)
       ) {
-        this.cutOff = true;
+        this.saidCutOff = true;
         this.onCutOff?.({ since: this.now() });
       }
+      // Said again where the reason changes: only one of them is the person's to put right.
+      const line = cutOff ? CUT_OFF_LINE : DEAF_LINE;
       if (
-        !this.deaf &&
+        this.deaf !== line &&
         this.failures >= 3 &&
         this.now() - this.failingSince >= DEAF_MS
       ) {
-        this.deaf = true;
-        const cutOff = notConnected(err);
+        this.deaf = line;
         this.hearing = cutOff ? CUT_OFF_TEXT : DEAF_TEXT;
-        this.onDeaf?.(cutOff ? CUT_OFF_LINE : DEAF_LINE);
+        this.onDeaf?.(line);
       }
     } finally {
       this.busy = false;
@@ -2861,12 +2866,12 @@ export class Courier {
   private hears(): void {
     this.failingSince = undefined;
     this.took = true;
-    if (this.cutOff) {
-      this.cutOff = false;
+    if (this.saidCutOff) {
+      this.saidCutOff = false;
       this.onCutOff?.({ since: null });
     }
-    if (!this.deaf) return;
-    this.deaf = false;
+    if (this.deaf === undefined) return;
+    this.deaf = undefined;
     this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
     this.onDeaf?.(undefined);
     this.port.log("messages reach this session again");
@@ -2974,6 +2979,7 @@ export class Courier {
       if (/unknown tool/i.test(String(err))) return this.person();
       // Not reachable now: deliveries still go, with the session as last read
       // (each delivery reads it again).
+      this.unreadFor = err;
       if (err instanceof Refused)
         this.warn("session", `can't read the session: ${err.message}`);
     }
