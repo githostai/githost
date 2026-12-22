@@ -9945,6 +9945,23 @@ void describe("server rendering", () => {
       // Those signing out everywhere stopped come back, but none starts.
       assert.match(list, /They come back asleep, with agents let in/);
       assert.match(list, />\s*Put them back\s*</);
+      assert.match(list, /aria-label="Put atlas back"/);
+      const put = await fetch(at + "/codespaces", {
+        method: "POST",
+        headers: { cookie: `githost_session=${SESSION}`, origin: at },
+        redirect: "manual",
+        body: new URLSearchParams([
+          ["action", "put-back"],
+          ["name", "atlas-8888888888888888"],
+          ["name", "tern-10101010101010101010101010101010"],
+        ]),
+      });
+      assert.match(
+        decodeURIComponent(
+          (put.headers.get("location") ?? "").replaceAll("+", " "),
+        ),
+        /done=2 codespaces are back, asleep\. They can start once this month's limit lifts\./,
+      );
       const terminals = await (await ask("/codespaces/terminals")).text();
       assert.match(rowOf(terminals, "wren"), /data-standing="asleep"/);
       assert.match(terminals, /1 codespace is waiting for you to sign in/);
