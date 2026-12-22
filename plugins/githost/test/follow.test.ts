@@ -4,6 +4,7 @@
 //
 //   node --test plugins/githost/test/follow.test.ts
 
+import { noTimers } from "./stub.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -81,6 +82,7 @@ void test("a conversation opened with /clear has its own run and transcript, the
     return t;
   };
   const $: Host = {
+    tool: noTimers,
     fs: {
       exists: async () => false,
       write: async () => undefined,

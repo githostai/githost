@@ -1860,6 +1860,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 3, written: 0 },
   },
   {
+    aspect: "timer",
+    method: "PUT",
+    path: "/timers",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 0,
+    // Every timer it has (50 at most) read, and each said or written; an ordinary turn's end writes none.
+    rows: { read: 120, written: 210 },
+    summary:
+      "{process, session? | live?, timers: [{id, words, cron, every, repeats, dueAt}], gone?}: the agent itself, with the timers its Claude Code holds now, by the session a runner started it for or its window's generation: from anywhere but its live session, `moved` is true and nothing is kept. githost keeps them, and says one due while no Claude Code holds it as a message from the agent to itself (timer/look, goal/message). {moved, restore, refused, wakes}: what its Claude Code has lost and should be set again, the ids githost didn't keep, and whether githost can wake it.",
+  },
+  {
     aspect: "goal",
     method: "GET",
     path: "/goal",
@@ -1920,7 +1931,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; wakeAt is when a timer of its own is next due, for whoever reads it (PUT /timers wakes it); at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -2153,8 +2164,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The longest page (MAX_LIST_PAGE): each session with its guide and what renewed it, looked for among
     // those kept and those past (SessionPast).
     summary:
-      "A page of the agent's sessions, newest first, each with its usage and the session that renewed it: who may read GET /session.",
-    rows: { read: 700, written: 0 },
+      "A page of the agent's sessions, newest first, each with its usage and the session that renewed it, and the next of the timers it set itself: who may read GET /session.",
+    rows: { read: 750, written: 0 },
   },
   {
     aspect: "session",
