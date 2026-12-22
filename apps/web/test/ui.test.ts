@@ -1044,7 +1044,7 @@ void describe("server rendering", () => {
     // Its tokens that ada didn't make end with it, by name.
     assert.match(
       asked,
-      /This token ends:<\/strong> deploy-script \(last used <time[\s\S]*?Anything that uses one stops until you give it a new token\./,
+      /This token ends:<\/strong> deploy-script \(last used <time[\s\S]*?Anything that uses (?:one|that token) stops until you give it a new token\./,
     );
     assert.doesNotMatch(asked, /ada-made/);
     const took = await fetch(`${base}${at}`, {

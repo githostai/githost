@@ -912,7 +912,7 @@ const haltRunner = live === undefined ? null : (() => {
             {ends === null
               ? <li>Any token {short} has that you didn't make ends. {comesWith > 0 && <>{belowEnd(short, comesWith, "so")} </>}Anything that uses one stops until you give it a new token.</li>
               : ends.length > 0 ? (
-                <li><strong>{ends.length === 1 ? "This token ends:" : "These tokens end:"}</strong>{" "}{endsNamed.named.map((t, i) => <>{i > 0 && ", "}{t.name} ({t.lastUsedAt === null ? "never used" : <>last used <Time at={t.lastUsedAt} format="words" /></>})</>)}{endsNamed.more > 0 && <>, and {endsNamed.more} more</>}. {comesWith > 0 && <>{belowEnd(short, comesWith, "so")} </>}Anything that uses one stops until you give it a new token.</li>
+                <li><strong>{ends.length === 1 ? "This token ends:" : "These tokens end:"}</strong>{" "}{endsNamed.named.map((t, i) => <>{i > 0 && ", "}{t.name} ({t.lastUsedAt === null ? "never used" : <>last used <Time at={t.lastUsedAt} format="words" /></>})</>)}{endsNamed.more > 0 && <>, and {endsNamed.more} more</>}. {comesWith > 0 && <>{belowEnd(short, comesWith, "so")} </>}Anything that uses {ends.length === 1 && comesWith === 0 ? "that token" : "one"} stops until you give it a new token.</li>
               ) : comesWith > 0 && <li>{belowEnd(short, comesWith, "any")} Anything that uses one stops until you give it a new token.</li>}
             <li><strong>{leftBy}</strong> is told that you took {short} over.</li>
           </Fragment>
