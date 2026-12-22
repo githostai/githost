@@ -1891,7 +1891,10 @@ describe("starting", () => {
       goal: { repo: "mona/site", number: 7 },
     });
     await runDurableObjectAlarm(stubOf("agent"));
-    const from = field((await jobs()).at(-1), "spec", "moved_from");
+    const asked = (await sentTo(env.RunnerQueueDomain, "rr3")).filter(
+      (x) => x.path === "/jobs",
+    );
+    const from = field(asked.at(-1)?.body, "spec", "moved_from");
     expect(from).toMatchObject({ session: first, deleted });
     expect(field(from, "saves")).toBeUndefined();
     expect(
