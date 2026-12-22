@@ -2469,7 +2469,7 @@ async function startAs(
         ? toldLast.message
         : tellsNotYet || !Goal.isHeld(agentGoal.state)
           ? null
-          : Goal.briefOf(agentGoal.body, context.entity.login);
+          : Goal.briefOf(agentGoal.body);
   // Set before this start, its goal says only a sentence by itself: its brief goes too, to a conversation that
   // hasn't been told it, unless it's from before somebody else took the agent over (githost#831).
   const brief =
@@ -2479,7 +2479,7 @@ async function startAs(
     toldBefore !== null ||
     (resumes !== undefined && heardSince(resumes, itsGoal.setAt))
       ? null
-      : Goal.briefOf(itsGoal.body, context.entity.login);
+      : Goal.briefOf(itsGoal.body);
   const tellsBrief = brief !== null && brief !== body.message;
   // As the words of whoever starts it, where they wrote it; else as its goal's, once this start is recorded.
   const message =
@@ -2618,7 +2618,7 @@ async function startAs(
         message: Goal.notYetWords(
           notYet.reason,
           resumes === undefined && !beforeItsPerson(context, agentGoal.setAt)
-            ? Goal.briefOf(agentGoal.body, context.entity.login)
+            ? Goal.briefOf(agentGoal.body)
             : null,
         ),
         by: notYet.by,
@@ -6769,11 +6769,22 @@ function currentOf(
   );
 }
 
-/** The agent's current session for whoami (currentOf), or null. */
+/**
+ * The agent's current session for whoami (currentOf), or null, with its brief whole: what a session is told of a
+ * longer one ends by sending the agent here (Goal.briefOf). Only for such a one is its goal read, a row.
+ */
 function currentSession(context: Account.Context): Session.View | null {
-  if (context.entity.type !== "Bot") return null;
-  const newest = currentOf(context.sql, context.entity.accountId);
-  return newest === undefined ? null : Session.viewOf(newest);
+  const { entity, sql } = context;
+  if (entity.type !== "Bot") return null;
+  const newest = currentOf(sql, entity.accountId);
+  if (newest === undefined) return null;
+  const view = Session.viewOf(newest);
+  if (view.message === null || view.message.length < Session.MAX_MESSAGE)
+    return view;
+  const goal = GoalSql.select(sql, entity.accountId);
+  return goal === undefined
+    ? view
+    : { ...view, message: Goal.whole(view.message, goal.body) };
 }
 
 /** GET /session/list?before=&limit=: a page of its sessions, the one not ended first, then newest first. */
