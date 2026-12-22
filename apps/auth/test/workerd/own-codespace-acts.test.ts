@@ -6,6 +6,8 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
+import { NOBODY } from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type { ImageAsked } from "@githost/lib/devcontainer";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { describe, expect, it } from "vitest";
@@ -643,12 +645,15 @@ describe("held, once the token that made it is revoked", () => {
       revoked: false,
       tokenId: "t-above",
     });
-    await sql((s) => {
-      s.exec(
-        "UPDATE Token SET madeWithId = 't-above', expiresAt = ? WHERE tokenId = ?",
-        Date.now() - 1_000,
-        TOKEN,
-      );
+    await runInDurableObject(stubOf("person"), (_i, { storage }) => {
+      const now = Date.now();
+      AuditSql.act(storage, { actor: NOBODY, now }, () => {
+        storage.sql.exec(
+          "UPDATE Token SET madeWithId = 't-above', expiresAt = ? WHERE tokenId = ?",
+          now - 1_000,
+          TOKEN,
+        );
+      });
     });
     await revoke("t-above");
     expect((await read(c.id))?.held).not.toBeNull();

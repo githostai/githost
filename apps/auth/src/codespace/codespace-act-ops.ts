@@ -333,7 +333,7 @@ function told(context: Account.Context, said: Codespace.Told): void {
     if (
       c !== undefined &&
       Codespace.shutBy(c) === "held" &&
-      (c.standingBy || !(isDown(c) || c.state === "ShuttingDown"))
+      (said.standing.on || !(isDown(c) || c.state === "ShuttingDown"))
     )
       stopHeld(context, c, Date.now());
     CodespaceActor.queueExpiry(sql);
