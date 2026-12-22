@@ -1001,6 +1001,28 @@ describe("locked, once its person signs out everywhere", () => {
     });
   });
 
+  it("is left running where a press meets the limit once it's up", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    await set(tenant(ACCOUNTS.person), { refused: OVER });
+    await set(queueOf(c.id), { overLimit: true });
+    expect(
+      await send("POST", "/codespaces/start", {
+        names: [c.name],
+        evenIfLocked: true,
+        asBefore: true,
+      }),
+    ).toMatchObject({ status: 200, body: [{ name: c.name, done: true }] });
+    await settle();
+    expect(await lastPut(c.id)).toMatchObject({ start: false });
+    expect(await read(c.id)).toMatchObject({
+      state: "Available",
+      expiresAt: null,
+    });
+  });
+
   it("isn't started, nor another made, by a seal from before", async () => {
     await world();
     const c = await makeOne();

@@ -125,7 +125,8 @@ async function start(
           { letGo: how.letGo || before?.stood === true, ...standing },
           now,
         );
-        if (limited) asleep.add(c.name);
+        if (limited && (isDown(c) || c.state === "ShuttingDown"))
+          asleep.add(c.name);
       }
       return undefined;
     }),
@@ -527,7 +528,8 @@ async function hear(context: Account.Context, id: string): Promise<boolean> {
 
 /**
  * A start its month's limit refuses leaves it asleep: its page asks the limit now for why
- * (`GET /machines/limit`). What they pressed stands all the same.
+ * (`GET /machines/limit`). What they pressed stands all the same. Only one that waits for that start (askUp) is
+ * put back to sleep: the queue refuses for one that's up too, or on its way, and its machine says how that is.
  */
 async function putOrSleep(
   context: Account.Context,
@@ -544,7 +546,8 @@ async function putOrSleep(
   } catch (error) {
     if (!(error instanceof HttpError && error.type === "over-limit"))
       throw error;
-    settle(context, c.id, asked, stateNow("Shutdown", Date.now()));
+    if (CodespaceSql.selectById(context.sql, c.id)?.state === "Queued")
+      settle(context, c.id, asked, stateNow("Shutdown", Date.now()));
     // The queue took the press before it refused the start, so it isn't pressed twice.
     await put(context, c, { start: false, press: null });
   }
