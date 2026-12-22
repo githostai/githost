@@ -31,6 +31,7 @@ import {
   logged,
   PIECE_BYTES,
   Shipper,
+  Unreached,
   shipId,
   maskKnown,
   scrub,
@@ -1826,6 +1827,35 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     await ship.ship(N1);
     assert.equal(w.githost(), say("shared") + KEPT_BEFORE + say("after"));
     assert.ok(!w.sent.some((c) => c.text.includes("under no")));
+  });
+
+  void test("githost out of reach is said once in plain words, and again only after something got through", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const logged: string[] = [];
+    w.dock.log = (text) => void logged.push(text);
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    const append = w.dock.append.bind(w.dock);
+    const cut = async (): Promise<void> => {
+      w.dock.append = () =>
+        Promise.reject(
+          new Unreached(
+            'Error: $.mcp.call: no connected MCP tool "append_transcript" on a server named "githost"',
+          ),
+        );
+      w.write(say("cut off"));
+      await ship.ship(N1);
+      await ship.ship(N1);
+    };
+    await cut();
+    const words =
+      "githost: transcript: githost can't be reached, so nothing more of this conversation is sent for now";
+    assert.deepEqual(logged, [words]);
+    w.dock.append = append;
+    await ship.ship(N1);
+    assert.equal(w.githost(), say("cut off"));
+    await cut();
+    assert.deepEqual(logged, [words, words]);
   });
 
   void test("a no and a yes between githost's answer and the text it lets go: the text isn't taken (#657)", async () => {
