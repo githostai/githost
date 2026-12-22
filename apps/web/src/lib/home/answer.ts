@@ -43,8 +43,8 @@ export interface Trouble {
   readonly title: string;
   /** Why, or what happens next by itself; null where the title says it all. */
   readonly detail: string | null;
-  /** When githost starts them again by itself, where that's known. */
-  readonly until: number | null;
+  /** It's a lead that hasn't been heard from: its line says so. */
+  readonly unheard: boolean;
   /** The one agent it happened to, by login, where the incident is about one; else null. */
   readonly agent: string | null;
   /** What a person can do about it: the words, and whom or what it's done to. */
@@ -98,7 +98,11 @@ const OWN: Readonly<Record<string, readonly [string, string]>> = {
 };
 
 /** One incident in a person's words. `viewer` is the reader's login. */
-export function troubleOf(i: Incident, viewer: string | null): Trouble {
+function troubleOf(
+  i: Incident,
+  viewer: string | null,
+  when: (ms: number) => string,
+): Trouble {
   const n = i.agents_count;
   // The one agent it stopped, where it stopped one and the read names it.
   const one = n === 1 ? i.agent : null;
@@ -109,7 +113,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
   const goes = n === 1 ? "goes" : "go";
   const self = n === 1 ? "itself" : "themselves";
   const until = i.until === null ? null : Date.parse(i.until);
-  const base = { incident: i, until: null, agent: one };
+  const base = { incident: i, unheard: false, agent: one };
   const many: Trouble["act"] = { kind: "agents" };
   switch (i.cause) {
     case "budget":
@@ -139,9 +143,8 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
       return i.by_itself
         ? {
             ...base,
-            until,
-            title: `${who} ${n === 1 ? "waits" : "wait"} for ${i.about.type === "User" && i.about.login !== null ? "your" : "a"} Claude limit`,
-            detail: `${cap(it)} ${goes} on by ${self} when it lifts.`,
+            title: `${who} ${n === 1 ? "waits" : "wait"} until ${i.about.type === "User" && i.about.login !== null ? "your" : n === 1 ? "its" : "their"} Claude limit lifts${until === null ? "" : ` ${when(until)}`}`,
+            detail: `${cap(it)} ${goes} on by ${self}.`,
             act: null,
           }
         : {
@@ -272,47 +275,140 @@ function incidentOf(
   };
 }
 
+/** Agents that wait for a lead that can't act now, and how many. */
+interface Under {
+  readonly lead: string;
+  readonly count: number;
+  readonly since: string;
+  /** The one that waits, where it's one and it's named. */
+  readonly one: string | null;
+}
+
+/**
+ * Who waits for whom, by the lead's login. With every agent named (`whole`) each says its lead; past the names, only
+ * the groups that share one do.
+ */
+function underLeads(needs: Needs, whole: boolean): ReadonlyMap<string, Under> {
+  const by = new Map<string, Under>();
+  const waitsFor = (from: {
+    readonly need: string;
+    readonly lead: { readonly login: string | null } | null;
+  }): string | null =>
+    from.need === "stuck" || from.need === "asks"
+      ? (from.lead?.login ?? null)
+      : null;
+  const add = (
+    lead: string | null,
+    count: number,
+    since: string,
+    one: string | null,
+  ): void => {
+    if (lead === null) return;
+    const had = by.get(lead);
+    by.set(
+      lead,
+      had === undefined
+        ? { lead, count, since, one }
+        : {
+            lead,
+            count: had.count + count,
+            since: had.since < since ? had.since : since,
+            one: null,
+          },
+    );
+  };
+  if (whole)
+    for (const a of needs.agents) add(waitsFor(a), 1, a.since, a.agent.login);
+  else
+    for (const g of needs.groups)
+      add(waitsFor(g), g.agents_count, g.since, null);
+  return by;
+}
+
 /**
  * What's the reader's to put right, most agents first, then what goes on by itself: one entry a cause, but the
- * agents that wait for a lead that somebody stopped are one entry about that lead, since starting it is what they need.
+ * agents that wait for a lead that can't act are one entry about that lead, with what's wrong with it, since putting
+ * that right is what they need. `when` says a moment after "lifts": "at 5:00 AM".
  */
-export function troublesOf(needs: Needs, viewer: string | null): Trouble[] {
-  // Every agent is named, so who waits for whom is known; past the names, only the causes are.
+export function troublesOf(
+  needs: Needs,
+  viewer: string | null,
+  when: (ms: number) => string,
+): Trouble[] {
   const whole =
     needs.agents.length ===
     needs.groups.reduce((n, g) => n + g.agents_count, 0);
-  const ill = new Set(needs.agents.map((a) => a.agent.id));
-  const under = new Map<string, Needs["agents"][number][]>();
-  if (whole)
-    for (const a of needs.agents)
-      if (a.need !== "waits" && a.need !== "unheard" && a.lead?.login != null)
-        // A lead that has something wrong itself is an entry of its own, and theirs say their causes.
-        if (!ill.has(a.lead.id))
-          under.set(a.lead.login, [...(under.get(a.lead.login) ?? []), a]);
-  const led = new Set([...under.values()].flat());
-  const causes = needs.groups.flatMap((g): Trouble[] => {
+  const under = underLeads(needs, whole);
+  const groupFor = (a: Needs["agents"][number]) =>
+    needs.groups.find((g) => g.need === a.need && g.why === causeOf(a.why));
+  const troubles = needs.groups.flatMap((g): Trouble[] => {
     if (g.need !== "stuck" && g.need !== "waits") return [];
+    // Those that wait for a lead are on its line, and so is a lead that others wait for.
     const named = needs.agents.filter(
-      (a) => a.need === g.need && causeOf(a.why) === g.why && !led.has(a),
+      (a) =>
+        a.need === g.need &&
+        causeOf(a.why) === g.why &&
+        (a.need !== "stuck" || a.lead?.login == null) &&
+        !under.has(a.agent.login ?? ""),
     );
-    const n = whole ? named.length : g.agents_count;
+    const n = whole
+      ? named.length
+      : g.need === "stuck" && g.lead?.login != null
+        ? 0
+        : g.agents_count;
     if (n === 0) return [];
+    const one = n === 1 && named.length === 1 ? named[0] : undefined;
     return [
       troubleOf(
-        incidentOf(
-          g,
-          n,
-          n === 1 && named.length === 1
-            ? (named[0]?.agent.login ?? null)
-            : null,
-          viewer,
-        ),
+        incidentOf(g, n, one?.agent.login ?? null, viewer),
         viewer,
+        when,
       ),
     ];
   });
-  const leads = [...under].map(([lead, waiting]) => leadTrouble(lead, waiting));
-  return [...leads, ...causes].toSorted((a, b) =>
+  const leads = [...under.values()].map((u): Trouble => {
+    const ill = needs.agents.find((a) => a.agent.login === u.lead);
+    const group = ill === undefined ? undefined : groupFor(ill);
+    const own =
+      group === undefined || ill === undefined || ill.need === "unheard"
+        ? null
+        : troubleOf(incidentOf(group, 1, u.lead, viewer), viewer, when);
+    const it = u.count === 1 ? "waits" : "wait";
+    const who =
+      u.one !== null
+        ? shortOf(u.one)
+        : u.count === 1
+          ? "an agent under it"
+          : `${String(u.count)} agents under it`;
+    const says =
+      own?.title ??
+      `${shortOf(u.lead)} ${
+        ill?.need === "unheard"
+          ? "hasn't been heard from"
+          : // Named or not, it can't act; that somebody stopped it is known only where every agent is named.
+            whole
+            ? "is stopped"
+            : "can't go on"
+      }`;
+    return {
+      incident: {
+        cause: own?.incident.cause ?? null,
+        about: { type: "Bot", login: u.lead },
+        owner: null,
+        since: ill?.since ?? u.since,
+        until: own?.incident.until ?? null,
+        by_itself: own?.incident.by_itself ?? false,
+        agents_count: u.count + 1,
+        agent: u.lead,
+      },
+      title: `${says}, and ${who} ${it} for it`,
+      detail: own?.detail ?? null,
+      agent: u.lead,
+      act: own === null ? { kind: "agents" } : own.act,
+      unheard: ill?.need === "unheard",
+    };
+  });
+  return [...leads, ...troubles].toSorted((a, b) =>
     a.incident.by_itself === b.incident.by_itself
       ? b.incident.agents_count - a.incident.agents_count
       : a.incident.by_itself
@@ -324,35 +420,6 @@ export function troublesOf(needs: Needs, viewer: string | null): Trouble[] {
 /** A group's cause as the read has it: null for one that isn't in lib's table. */
 const causeOf = (why: string | null): string | null =>
   why !== null && isCause(why) ? why : null;
-
-/** A lead somebody stopped, and the agents under it that wait for it. */
-function leadTrouble(
-  lead: string,
-  waiting: readonly Needs["agents"][number][],
-): Trouble {
-  const n = waiting.length;
-  const one = n === 1 ? (waiting[0]?.agent.login ?? null) : null;
-  return {
-    incident: {
-      cause: null,
-      about: { type: "Bot", login: lead },
-      owner: null,
-      since: waiting.reduce(
-        (first, a) => (a.since < first ? a.since : first),
-        waiting[0]?.since ?? "",
-      ),
-      until: null,
-      by_itself: false,
-      agents_count: n,
-      agent: one,
-    },
-    title: `${shortOf(lead)} is stopped, and ${one !== null ? shortOf(one) : n === 1 ? "an agent under it" : `${String(n)} agents under it`} ${n === 1 ? "waits" : "wait"} for it`,
-    detail: `Start ${shortOf(lead)} again, or look after ${n === 1 ? "it" : "them"} yourself.`,
-    until: null,
-    agent: lead,
-    act: { kind: "agents" },
-  };
-}
 
 /** The agents that asked the reader, or say their goal is met, as the needs name them: never one that asked a stopped lead. */
 export const askersOf = (needs: Needs): string[] =>
@@ -455,8 +522,6 @@ export function answerOf(i: {
         readonly whole: boolean;
       }
     | undefined;
-  /** A moment as the reader reads it: "5:00 AM". */
-  readonly when: (ms: number) => string;
 }): Answer {
   const { needs, spend, troubles, anyAgents } = i;
   const usual = spend === null ? null : usualOf(spend);
@@ -478,11 +543,15 @@ export function answerOf(i: {
     .filter((t) => t.incident.by_itself)
     .map(
       (t) =>
-        `${t.title}${t.until === null ? "" : `, which lifts at ${i.when(t.until)}`}. ${t.incident.agents_count === 1 ? "It goes on by itself." : "They go on by themselves."}`,
+        `${t.title}. ${t.incident.agents_count === 1 ? "It goes on by itself." : "They go on by themselves."}`,
     )
     .join(" ");
-  const silent = needs.agents.filter((a) => a.need === "unheard");
-  const quiet = needs.unheard_count;
+  // A lead that isn't heard from has its line, if others wait for it.
+  const leads = troubles.filter((t) => t.unheard).map((t) => t.agent);
+  const silent = needs.agents.filter(
+    (a) => a.need === "unheard" && !leads.includes(a.agent.login),
+  );
+  const quiet = needs.unheard_count - leads.length;
   const [first] = silent;
   const unheard =
     quiet === 0
@@ -520,7 +589,8 @@ export function answerOf(i: {
   // More than are counted, or not everything asked of the viewer was read: it speaks only for those counted.
   const past = needs.more || i.waiting?.whole === false;
   const others =
-    i.waiting?.others !== true
+    // Beside agents that wait for a limit, it would seem to say they aren't waiting.
+    i.waiting?.others !== true || goesOn !== ""
       ? ""
       : past
         ? "None of the others counted here is stuck."

@@ -34,7 +34,6 @@ const checkHref = (f: Failing) =>
 const branchesShown = failing.slice(0, FAILING_SHOWN);
 const branchesMore = failing.length - branchesShown.length;
 const SHOWN = 3;
-const DAY = 86_400_000;
 const nameOf = (login: string) => login.split("/").at(-1) ?? login;
 /** The one thing a person could do: the whole act, and its verb alone for a phone, where the title beside it has said whom. */
 const actOf = (t: Trouble) =>
@@ -85,7 +84,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
             <span class:list={["tr-tile", quiet(t) && "quiet"]}><Icon name={quiet(t) ? "clock" : "alert"} /></span>
             <div class="tr-main">
               <h3>{t.title}</h3>
-              <p class="tr-why"><Time at={Date.parse(t.incident.since)} format="words" />.{t.detail !== null && <>{" "}{t.detail}</>}{t.until !== null && <>{" "}That's <Time at={t.until} format={t.until - Date.now() < DAY ? "clock" : "moment"} />.</>}</p>
+              <p class="tr-why"><Time at={Date.parse(t.incident.since)} format="words" />.{t.detail !== null && <>{" "}{t.detail}</>}</p>
               {t.agent !== null && words !== undefined && (
                 <p class="tr-said ink-links"><a href={agentPath(t.agent)}><IdentityMark name={t.agent} kind="agent" size={16} /> {nameOf(t.agent)}</a> was on: “{words}”</p>
               )}

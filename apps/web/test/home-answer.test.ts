@@ -15,6 +15,7 @@ import {
   type Failing,
 } from "../src/lib/home/failing.ts";
 
+const when = (): string => "at 5:00 AM";
 type Agent = Needs["agents"][number];
 type Group = Needs["groups"][number];
 const SINCE = "2026-12-18T06:00:00Z";
@@ -100,9 +101,8 @@ const say = (
   const a = answerOf({
     needs: n,
     spend: sp,
-    troubles: n === null ? [] : troublesOf(n, "mara"),
+    troubles: n === null ? [] : troublesOf(n, "mara", when),
     anyAgents: true,
-    when: () => "5:00 AM",
     ...over,
   });
   return `${a.lead}|${a.rest}`;
@@ -119,18 +119,19 @@ void test("a spent budget is one thing, however many agents it stopped, with who
     group("budget", 100, { about: bot("harbor/launch-lead") }),
   ]);
   assert.equal(say(lead), "100 agents are out of budget.|");
-  const [t] = troublesOf(lead, "mara");
+  const [t] = troublesOf(lead, "mara", when);
   assert.match(t!.detail!, /^The money comes from launch-lead\. They go on/);
   assert.deepEqual(t!.act, { kind: "fund", agent: "harbor/launch-lead" });
   const [own] = troublesOf(
     one("mara/scout", "budget", { yours: true }),
     "mara",
+    when,
   );
   assert.equal(own!.title, "scout is out of budget");
   assert.match(own!.detail!, /^The money comes from you\. It goes on/);
   assert.deepEqual(own!.act, { kind: "fund", agent: "mara/scout" });
   // Somebody else's money, whom the reader isn't told of: no name, and no Fund.
-  const [theirs] = troublesOf(one("mara/scout", "budget"), "mara");
+  const [theirs] = troublesOf(one("mara/scout", "budget"), "mara", when);
   assert.match(theirs!.detail!, /^It goes on from where it stopped/);
   assert.deepEqual(theirs!.act, { kind: "agents" });
 });
@@ -175,23 +176,42 @@ void test("a stopped lead is one line with the agents that wait for it (githost#
     ],
   );
   assert.deepEqual(
-    troublesOf(three, "mara").map((t) => t.title),
+    troublesOf(three, "mara", when).map((t) => t.title),
     [
       "shop-lead is stopped, and 3 agents under it wait for it",
       "d is out of budget",
     ],
   );
-  // The lead has something wrong itself: that's what's said of it, and theirs is theirs.
-  const ill = needs(
-    [group("budget", 1), group("turn-refused", 1, lead)],
-    [
-      agent("harbor/shop-lead", "budget"),
-      agent("harbor/c", "turn-refused", lead),
-    ],
+  // The lead has something wrong itself: one line, with what's wrong with it and what puts that right.
+  const under = [group("turn-refused", 1, lead)];
+  const c = agent("harbor/c", "turn-refused", lead);
+  const says = (g: Group, l: Agent) => {
+    const all = troublesOf(needs([g, ...under], [l, c]), "mara", when);
+    assert.equal(all.length, 1);
+    return all[0]!;
+  };
+  const broke = says(
+    group("budget", 1, { yours: true }),
+    agent("harbor/shop-lead", "budget"),
   );
-  assert.deepEqual(
-    troublesOf(ill, "mara").map((t) => t.title),
-    ["shop-lead is out of budget", "c stopped: Claude refused its last turn"],
+  assert.equal(broke.title, "shop-lead is out of budget, and c waits for it");
+  assert.deepEqual(broke.act, { kind: "fund", agent: "harbor/shop-lead" });
+  const limited = says(
+    group("limit", 1, { need: "waits", until: SINCE }),
+    agent("harbor/shop-lead", "limit", { need: "waits" }),
+  );
+  assert.equal(
+    limited.title,
+    "shop-lead waits until its Claude limit lifts at 5:00 AM, and c waits for it",
+  );
+  assert.equal(limited.act, null);
+  const silent = needs(
+    [group(null, 1, { need: "unheard" }), ...under],
+    [agent("harbor/shop-lead", null, { need: "unheard" }), c],
+  );
+  assert.equal(
+    say(silent, null),
+    "shop-lead hasn't been heard from, and c waits for it.|",
   );
   // One that asked its stopped lead waits for it too, and isn't said to wait for the reader.
   const asked = needs(
@@ -200,7 +220,7 @@ void test("a stopped lead is one line with the agents that wait for it (githost#
   );
   assert.equal(say(asked), "shop-lead is stopped, and a waits for it.|");
   assert.deepEqual(askersOf(asked), []);
-  // Too many to name them all: who waits for whom isn't known, so the cause is said.
+  // Too many to name them all: who waits for whom isn't known, so it's said only that the lead can't act.
   assert.equal(
     say(
       needs(
@@ -208,7 +228,7 @@ void test("a stopped lead is one line with the agents that wait for it (githost#
         [agent("harbor/a", "harness-failed", lead)],
       ),
     ),
-    "30 agents stopped.|",
+    "shop-lead can't go on, and 30 agents under it wait for it.|",
   );
 });
 
@@ -218,11 +238,10 @@ void test("what goes on by itself is news with its end, asks nothing, and comes 
     until: "2026-12-18T22:00:00Z",
     yours: true,
   });
-  const [t] = troublesOf(needs([limit]), "mara");
+  const [t] = troublesOf(needs([limit]), "mara", when);
   assert.equal(t!.act, null);
-  assert.equal(t!.until, Date.parse("2026-12-18T22:00:00Z"));
   const news =
-    "4 agents wait for your Claude limit, which lifts at 5:00 AM. They go on by themselves.";
+    "4 agents wait until your Claude limit lifts at 5:00 AM. They go on by themselves.";
   assert.equal(say(needs([limit]), null), `${news}|`);
   assert.equal(
     say(needs([limit, group("budget", 2)]), null, waiting(["scout"])),
@@ -231,7 +250,7 @@ void test("what goes on by itself is news with its end, asks nothing, and comes 
   // Whose limit it is isn't always the reader's to know; past its time, it's theirs to look at.
   assert.match(
     say(needs([{ ...limit, yours: false }])),
-    /wait for a Claude limit/,
+    /wait until their Claude limit lifts/,
   );
   assert.equal(
     say(needs([group("limit", 2)]), null),
@@ -241,6 +260,11 @@ void test("what goes on by itself is news with its end, asks nothing, and comes 
     say(needs([group(null, 2, { need: "waits" })]), null),
     /^2 agents wait for room on a machine\. They go on by themselves\.\|$/,
   );
+});
+
+void test("beside agents that wait for a limit, it isn't said that none is stuck (githost#157)", () => {
+  const limit = group("limit", 1, { need: "waits", until: SINCE });
+  assert.doesNotMatch(say(needs([limit]), null, waiting([])), /stuck/);
 });
 
 void test("none is said to be stuck only when all of them were counted and heard from (githost#157)", () => {
@@ -384,7 +408,7 @@ void test("only a failing branch is news: passing and not known yet show nothing
 });
 
 void test("a refused key says what's true of the agents it stopped, and where a new one is saved", () => {
-  const [t] = troublesOf(one("harbor/scout", "key-refused"), "mara");
+  const [t] = troublesOf(one("harbor/scout", "key-refused"), "mara", when);
   assert.equal(t!.title, "Claude refused the key or sign-in of scout");
   assert.match(
     t!.detail!,
@@ -394,6 +418,7 @@ void test("a refused key says what's true of the agents it stopped, and where a 
   const [own] = troublesOf(
     needs([group("key-refused", 3, { owner: "mara" })]),
     "mara",
+    when,
   );
   assert.equal(own!.title, "Claude refused the key or sign-in of 3 agents");
   assert.deepEqual(own!.act, { kind: "key", org: null });
@@ -401,6 +426,7 @@ void test("a refused key says what's true of the agents it stopped, and where a 
   const [both] = troublesOf(
     needs([group("key-refused", 2, { owner: null })]),
     "mara",
+    when,
   );
   assert.deepEqual(both!.act, { kind: "agents" });
 });
