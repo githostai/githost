@@ -112,6 +112,16 @@ export default async function walk(w: Walk): Promise<void> {
   }
   await merge.click();
   await go.waitFor();
+  const card = (await page.locator("#merge").innerText()).replace(/\s+/g, " ");
+  const held = await page.evaluate<string>(
+    "document.activeElement?.textContent?.replace(/\\s+/g, ' ').trim() ?? ''",
+  );
+  check(
+    "the merge is said once, where the focus is",
+    card.split("into main as").length === 2 &&
+      /merged this into main as/.test(held),
+    { card, held },
+  );
   await looks("merged", "#merge");
   await go.click();
   await page.waitForURL(/done=Deleted/);

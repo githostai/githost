@@ -98,6 +98,9 @@ export interface AgentHead {
   readonly mayRetire: boolean;
   readonly personRevoked: boolean;
   readonly mayRestore: boolean;
+  /** They may only as a site administrator: the page asks why, and its owner is told. */
+  readonly revokeAsAdmin: boolean;
+  readonly restoreAsAdmin: boolean;
   readonly goalAt: string | null;
   /** When the state stops being so by itself (Waking, Starting), so an open page reads itself again; null for never. */
   readonly until: number | null;
@@ -289,6 +292,8 @@ export function headerOf(
     // Revoked and not retired: Restore… for its person, an owner of its organization or a site
     // administrator (only an administrator where one revoked it), as auth's own check says.
     mayRestore: !isSelf && !retired && a.revoked && may.restore,
+    revokeAsAdmin: may.revokeAsAdmin,
+    restoreAsAdmin: may.restoreAsAdmin,
     // Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not.
     goalAt:
       a.goal !== null && may.goal && !isSelf

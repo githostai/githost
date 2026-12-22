@@ -32,6 +32,7 @@ import {
 import { waitsForPlace } from "@githost/lib/machine-state";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
+import { readReason } from "@githost/lib/reason";
 import { MAX_MERGED_SKIP, skipParam } from "@githost/lib/page-skip";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
@@ -41,6 +42,7 @@ import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "./audit-acts.ts";
 import * as AuditCopies from "./audit-copies.ts";
+import * as RestoresOps from "./stepped-in/restores-ops.ts";
 import * as AuditNames from "./audit-names.ts";
 import * as AuditRead from "./audit-read.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -962,7 +964,11 @@ class TenantDomain extends DurableObject<Env> {
     // Re-read the entity after the await: another request may have changed it meanwhile.
     const context = this.initContext(directory);
     if (context === undefined) return notFound();
-    const access: Tenant.ContextAccess = { context, opened };
+    const access: Tenant.ContextAccess = {
+      context,
+      opened,
+      reason: readReason(request.headers),
+    };
     // A deleted organization is found by nobody (githost/githost#362): only githost's own objects
     // reach it, which its agents' stopping, its owners' standing and the purge are made of.
     if (context.entity.deletion !== undefined && !TenantAuth.isGithost(access))
@@ -988,7 +994,13 @@ class TenantDomain extends DurableObject<Env> {
       case "audit":
         if (request.method === "GET")
           return json(await AuditRead.list(access, url));
-        AuditCopies.keep(access, await readObject(request), Date.now());
+        if (key === "POST /audit/restores")
+          RestoresOps.asked(
+            access,
+            RestoresOps.parse(await readObject(request)),
+            Date.now(),
+          );
+        else AuditCopies.keep(access, await readObject(request), Date.now());
         return noContent();
       case "directory":
         return this.directory(access, key, url, params, request);

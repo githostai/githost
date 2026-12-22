@@ -1549,7 +1549,10 @@ void describe("server rendering", () => {
       "";
     const cut = await fetch(`${base}/grace`, {
       method: "POST",
-      body: new URLSearchParams({ action: "cut-off" }),
+      body: new URLSearchParams({
+        action: "cut-off",
+        step_in_why: "Her laptop was stolen",
+      }),
       headers: {
         ...as(SESSION),
         origin: base,
@@ -1701,9 +1704,31 @@ void describe("server rendering", () => {
     );
     assert.match(asked, /Revoke grace and 2 agents</);
     assert.match(asked, /A person's account can't be restored/);
+    // She's told why, so it's asked for, and nothing happens until it's said (githost#766).
+    assert.match(
+      asked,
+      /name="step_in_why"[^>]*required[\s\S]*?Grace is told that you did this, and why/,
+    );
+    const unsaid = await fetch(`${base}/grace`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "revoke-person", step_in_why: " " }),
+      headers: {
+        ...as(SESSION),
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.match(
+      unsaid.headers.get("location") ?? "",
+      /confirm=revoke-person&failed=Say\+why\./,
+    );
     const revoke = await fetch(`${base}/grace`, {
       method: "POST",
-      body: new URLSearchParams({ action: "revoke-person" }),
+      body: new URLSearchParams({
+        action: "revoke-person",
+        step_in_why: "Her laptop was stolen",
+      }),
       headers: {
         ...as(SESSION),
         origin: base,
@@ -3347,7 +3372,7 @@ void describe("server rendering", () => {
     assert.ok(line !== undefined, String(theirs.status));
     assert.match(
       line,
-      /From pull request #9, not part of atlas\. Not a githost page\./,
+      /From pull request #9 .*Not a githost page · not part of atlas|Not a githost page · From pull request #9, not part of atlas/,
     );
     // Opened by itself, or framed by another site, it's the file's page.
     for (const other of [
@@ -7119,6 +7144,12 @@ void describe("server rendering", () => {
       /builder-1<[\s\S]*I asked for more budget for ledger-bot\./,
     );
     assert.match(part("ledger-bot"), /Add to its budget…/);
+    // A refused key: a new one wakes it, so the row says where that goes and never offers a restart (githost#470).
+    assert.match(
+      part("tide-reader"),
+      /save a new one, and it goes on by itself[\s\S]*href="\/settings\/codespaces"[^>]*>Save a new key or sign-in/,
+    );
+    assert.doesNotMatch(part("tide-reader"), /Restart…/);
     // Each goal is a line under the words. builder-1 says its goal, which ada set, is done: the
     // question is open, with her two answers. ledger-bot's, set by builder-1, is shut, with her last
     // answer inside, and nothing for her to answer.
@@ -8843,12 +8874,29 @@ void describe("server rendering", () => {
         },
         redirect: "manual",
       });
-    const link = await links({ action: "link", login: "grace", hours: "1" });
+    const link = await links({
+      action: "link",
+      login: "grace",
+      hours: "1",
+      step_in_why: "She lost her phone",
+    });
     assert.equal(link.status, 200);
     assert.match(link.headers.get("cache-control") ?? "", /no-store/);
     assert.match(await link.text(), /signin\/link\?code=onceonly/);
+    // Without why, there's no link: whoever's account it is would be told no reason (githost#766).
+    const unsaid = await (
+      await links({ action: "link", login: "grace", hours: "1" })
+    ).text();
+    assert.doesNotMatch(unsaid, /signin\/link\?code=/);
+    assert.match(unsaid, /Say why\./);
+    assert.match(unsaid, /id="link-login"[^>]*value="grace"/);
     // Refused, the page says why beside the form, with the login as it was typed.
-    const nobody = await links({ action: "link", login: "zed", hours: "24" });
+    const nobody = await links({
+      action: "link",
+      login: "zed",
+      hours: "24",
+      step_in_why: "She lost her phone",
+    });
     assert.equal(nobody.status, 200);
     const refused = await nobody.text();
     assert.match(
@@ -8856,7 +8904,11 @@ void describe("server rendering", () => {
       /<form[^>]*#links[^>]*class="set-add"[^>]*>\s*<div class="flash[^"]*"[\s\S]*No such/,
     );
     assert.match(refused, /id="link-login"[^>]*value="zed"/);
-    const ended = await links({ action: "unlink", login: "grace" });
+    const ended = await links({
+      action: "unlink",
+      login: "grace",
+      step_in_why: "She found her phone",
+    });
     assert.match(ended.headers.get("location") ?? "", /done=Revoked\+the/);
   });
 
@@ -9900,10 +9952,10 @@ void describe("server rendering", () => {
     assert.match(past, /No more organizations\./);
     assert.doesNotMatch(past, /These organizations have no owner/);
     assert.doesNotMatch(past, /page-header-desc/);
-    const name = (login: string) =>
+    const name = (login: string, step_in_why = "Its only owner has left") =>
       fetch(page, {
         method: "POST",
-        body: new URLSearchParams({ org: "orchard", login }),
+        body: new URLSearchParams({ org: "orchard", login, step_in_why }),
         headers: {
           cookie,
           origin: base,
@@ -9911,6 +9963,10 @@ void describe("server rendering", () => {
         },
         redirect: "manual",
       });
+    // It asks why, since the new owner is told (githost#766).
+    const unsaid = await name("grace", "");
+    assert.equal(unsaid.status, 200);
+    assert.match(await unsaid.text(), /Say why\./);
     const done = await name("grace");
     assert.equal(done.status, 303);
     assert.match(
@@ -10345,12 +10401,32 @@ void describe("in a browser", () => {
       // Whose it is stays in sight, and on a phone nothing else of the file's page does.
       assert.match(
         (await page.locator(".rp-who").innerText()).replace(/\s+/g, " "),
-        /^Made by .+ in atlas\. Not a githost page\.$/,
+        /^Made by .+ Not a githost page · atlas$/,
       );
       assert.equal(
         await page.locator("[data-file-bar]").isVisible(),
         width > 767,
       );
+      // Two rows, whatever it's called, when it's the reader's own agent's: only its names are cut.
+      if (width < 768)
+        assert.deepEqual(
+          await page.locator(".rp-who").evaluate((who) => {
+            const strong = who.querySelector("strong");
+            const inside = who.querySelector(".rp-in");
+            who.classList.add("rp-theirs");
+            const before = who.getBoundingClientRect().height;
+            if (strong !== null)
+              strong.textContent = "Made by your agent " + "tide-".repeat(20);
+            if (inside !== null)
+              inside.textContent = " · harbor/" + "tide-".repeat(20);
+            const not = who.querySelector<HTMLElement>(".rp-not");
+            return {
+              taller: who.getBoundingClientRect().height - before,
+              cut: not !== null && not.scrollWidth > not.clientWidth,
+            };
+          }),
+          { taller: 0, cut: false },
+        );
       await page.reload();
       assert.equal(await count(), "2");
 

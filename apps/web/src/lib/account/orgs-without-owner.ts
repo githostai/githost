@@ -35,9 +35,14 @@ const PAGE = 50;
 /** How many Tenants one look asks to tell their owners. */
 const ASKED = 4;
 
-const accountAccess = async (s: Services, on: string | null) => ({
+const accountAccess = async (
+  s: Services,
+  on: string | null,
+  reason: string | undefined,
+) => ({
   AccountDomain: (await s.env()).AccountDomain,
   token: on ?? undefined,
+  reason,
 });
 
 /** auth's word that the viewer is a site administrator; its 403 throws. */
@@ -161,6 +166,7 @@ export async function agentsMadeBy(
 export async function revokePerson(
   s: Services,
   login: string,
+  reason: string | undefined,
 ): Promise<OrgsWithoutOwner & { readonly agents: number }> {
   s.budget.spend("directory account by login");
   const person = await accountByLogin(await s.directory(), login);
@@ -176,7 +182,7 @@ export async function revokePerson(
   );
   const r = await s.withSeal(async (on) => {
     s.budget.spend("auth revoke account");
-    return AgentsClient.revokeAccount(await accountAccess(s, on), {
+    return AgentsClient.revokeAccount(await accountAccess(s, on, reason), {
       accountId: person.id,
     });
   });
@@ -196,6 +202,7 @@ export async function nameOwner(
   s: Services,
   orgLogin: string,
   login: string,
+  reason: string | undefined,
 ): Promise<Named> {
   await requireAdmin(s);
   s.budget.spend("directory accounts by login");
@@ -215,6 +222,7 @@ export async function nameOwner(
       {
         TenantDomain: (await s.env()).TenantDomain,
         token: await s.claim("repo", "admin"),
+        reason,
       },
       { tenantId: org.id },
       person.id,
