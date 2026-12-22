@@ -60,7 +60,8 @@ const rows = agents.flatMap((a) => {
   const asked = ask === null ? null : { since: ask.since, held, at: askedAt, question: ask.on !== null && isQuestion(ask) ? questionLine(a.asleep) : null, on: askedAt === null ? "" : `${askedRepo ?? ""}#${(ask.thing ?? "").split("/")[1] ?? ""}`, message: ask.on === "message", words: on === null || me === null ? null : askWords(there, a.agentId, on, me.name) };
   const question = waitsSince(a) === null && asked === null ? questions.find((q) => q.login === u.login) : undefined;
   return [{ ...a, login: u.login, owner, asked, question, shown: agentShown(u.login, owner), for: ownerObvious(owner, a.said?.issue?.repo, me) ? undefined : owner }];
-});
+  // Those that wait for the reader come first already (lib/home/led.ts), but for one whose question only the Inbox has.
+}).sort((x, y) => Number(waitsSince(y) !== null || y.question !== undefined) - Number(waitsSince(x) !== null || x.question !== undefined));
 ---
 <ul class="sheet">
   {rows.map((r) => (
@@ -70,13 +71,9 @@ const rows = agents.flatMap((a) => {
         <p class="hl-who">
           <a class="hl-name" href={accountPath(r.login, "agent")} title={r.login}>{r.shown}</a><span class="sr-only"> (agent)</span>
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
+          {r.question !== undefined && <span class="hl-asks"><a href={r.question.href}><StateLabel kind="session" state="asking" size="sm" /><span class="sr-only">: answer {r.shown}</span></a></span>}
           {waitsSince(r) !== null && <span class="hl-asks"><a href={answerHref(r.login, r.asksYou, r.asked?.held ?? null)}><StateLabel kind="session" state="asking" size="sm" /><span class="sr-only">: {r.asked !== null && r.asked.held !== null && r.asked.held.at !== null ? `${r.asked.held.at.label} for` : "answer"} {r.shown}</span></a> {(r.asked === null || r.asked.held !== null) && <Time at={waitsSince(r)!} format="lasting" />}</span>}
         </p>
-        {r.question !== undefined && (
-          <div class="hl-asked" data-live-key="question">
-            <p class="ink-links">Waiting for your answer on <a href={r.question.href}>{r.question.title}</a>.</p>
-          </div>
-        )}
         {goals && r.goal !== null && (
           <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && waits(r) !== "done" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
         )}
@@ -86,6 +83,12 @@ const rows = agents.flatMap((a) => {
             {r.asked.held !== null ? r.asked.held.at !== null && <a class="btn btn-sm" data-live-key="open" href={r.asked.held.at.href}>{r.asked.held.at.label}<span class="sr-only"> for {r.shown}</span></a>
               : r.asked.at !== null ? <a class="btn btn-sm" data-live-key={r.asked.at} href={r.asked.at}>Answer there<span class="sr-only"> {r.shown}, on {r.asked.on}</span></a>
               : <a class="btn btn-sm" data-live-key="answer" href={`${accountPath(r.login, "agent")}${r.asked.question !== null && !r.asleep ? "" : "#write-text"}`}>{r.asked.message || r.asked.question !== null ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
+          </div>
+        )}
+        {r.question !== undefined && (
+          <div class="hl-asked" data-live-key="question">
+            <p class="ink-links">Asked you on <a href={r.question.href}>{r.question.title}</a>.</p>
+            <a class="btn btn-sm" data-live-key={r.question.href} href={r.question.href}>Answer there<span class="sr-only"> {r.shown}, on {r.question.title}</span></a>
           </div>
         )}
         {waits(r) === "done" && (

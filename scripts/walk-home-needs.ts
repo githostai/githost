@@ -319,14 +319,14 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const row = page.locator('[data-live-key="harbor/tide-lead"]');
   let asks = "";
-  for (let n = 0; n < 20 && !asks.includes("Waiting for your answer"); n++) {
+  for (let n = 0; n < 20 && !asks.includes("Asked you on"); n++) {
     await page.waitForTimeout(1_500);
     await page.goto(`${base}/`);
     asks = (await row.innerText()).replace(/\s+/g, " ");
   }
   check(
     "an agent with only a token that asked says so on its row",
-    /Waiting for your answer on Feet or meters in the tide tables\./.test(
+    /Waiting for you.*Asked you on Feet or meters in the tide tables\./.test(
       asks,
     ) && !asks.includes("hasn't said anything"),
     asks,
