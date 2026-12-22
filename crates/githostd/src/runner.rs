@@ -890,6 +890,9 @@ pub struct Runner {
     looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
     /// The work here that no remote has, as a codespace at rest found it (`rest`); none while it's up.
     unpushed: Mutex<Option<serde_json::Value>>,
+    /// In a person's codespace, the agents their Stop holds, as githost last said, and its page there.
+    held: Mutex<Vec<String>>,
+    page: Mutex<Option<String>>,
     /// Held through a look and its report, so an older look never replaces a newer one.
     looking: Mutex<()>,
     /// Sessions whose transcript githost refused for good (413: a piece over 4 MiB, which the
@@ -2068,6 +2071,8 @@ impl Runner {
             ran_read: Mutex::default(),
             looked: Mutex::default(),
             unpushed: Mutex::default(),
+            held: Mutex::default(),
+            page: Mutex::default(),
             looking: Mutex::default(),
             transcript_refused: Mutex::default(),
             login: Mutex::new(login),
@@ -3581,6 +3586,7 @@ impl Runner {
         };
         if let Some(opened) = opened {
             self.persons_login.lock().unwrap().clone_from(&opened.login);
+            self.page.lock().unwrap().clone_from(&opened.page);
             if let Some(git) = &opened.git {
                 self.name_commits(git);
             }
@@ -3591,6 +3597,15 @@ impl Runner {
         if live() {
             self.set_up.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// What a person opening a shell here is told of the agents their Stop holds; none when it holds none.
+    #[cfg(any(unix, test))]
+    pub(crate) fn held_line(&self) -> Option<String> {
+        crate::standing_by::held_line(
+            &self.held.lock().unwrap(),
+            self.page.lock().unwrap().as_deref(),
+        )
     }
 
     /// Its setup, begun or gone on with, with the access of `session`'s agent, or its person's with none.
@@ -7318,6 +7333,7 @@ impl Runner {
                 self.heard.store(true, Ordering::SeqCst);
                 *self.last_sent.lock().unwrap() = Some(said);
                 stands = a.standing_by;
+                *self.held.lock().unwrap() = a.held;
                 self.heard_watched(a.watched.clone());
                 self.workflows.take_back(&a.stop_workflows);
                 for sid in a.stop {
@@ -10450,7 +10466,7 @@ mod tests {
                     let _ = tx.send(v);
                 }
                 let _ = rq.respond(tiny_http::Response::from_string(
-                    r#"{"sessions":[],"stop":[],"unknown":[],"standing_by":{"on":true,"choice":1},"codespace":{"name":"harbor","repository":null,"devcontainer":null}}"#,
+                    r#"{"sessions":[],"stop":[],"unknown":[],"standing_by":{"on":true,"choice":1},"held":["mara/scout"],"codespace":{"name":"harbor","page":"https://githost.example/codespaces/harbor-1x","repository":null,"devcontainer":null}}"#,
                 ));
             }
         });
@@ -10474,6 +10490,10 @@ mod tests {
             heard.iter().any(|v| v["setup"]["state"] == "done"),
             "{heard:?}"
         );
+        // What a shell there says of an agent its person's Stop holds, once githost has said so.
+        let line = r.held_line().unwrap_or_default();
+        assert!(line.starts_with("scout was in the middle"), "{line}");
+        assert!(line.ends_with("/codespaces/harbor-1x"), "{line}");
         // On a disk that's set up, nothing waits for githost to say what it's opened on.
         let woken = Runner::new(d.clone(), cfg, "t", None);
         assert!(set_up(&woken));
