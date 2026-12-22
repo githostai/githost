@@ -1132,6 +1132,7 @@ dependencies = [
  "libc",
  "prost",
  "rand",
+ "regex",
  "russh",
  "serde",
  "serde_json",

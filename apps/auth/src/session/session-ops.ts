@@ -327,6 +327,8 @@ function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
     throw invalid("count: a number of lines");
   if (body.asked !== undefined && !Inbound.isWakeAsked(body.asked))
     throw invalid("asked: {by, at}");
+  if (body.newest !== undefined && !isTime(body.newest))
+    throw invalid("newest: a time");
   if (!isTime(body.at)) throw invalid("at: a time");
   return {
     authors,
@@ -334,6 +336,7 @@ function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
     also: body.also,
     count: body.count,
     asked: body.asked,
+    newest: body.newest,
     at: body.at,
   };
 }
@@ -7066,15 +7069,22 @@ async function sessionMoved(
       SessionSql.advanceMoveSeq(context.sql, ref, body.seq);
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
     // The wake it was asked is over, refused as before or not: nothing woke it, so nothing says so.
+    // Whether or not the move wrote its row, as one with a new native id does.
     if (
-      after === undefined &&
       !notRenewed &&
       session.state === "asleep" &&
       body.state === "asleep" &&
       body.why !== null
     ) {
-      SessionSql.clearWoken(context.sql, ref);
-      if (body.why !== session.wakeRefused || cause !== session.stopCause) {
+      SessionSql.clearWoken(
+        context.sql,
+        ref,
+        needsNews({ ...session, wakeRefused: body.why, stopCause: cause }),
+      );
+      if (
+        after === undefined &&
+        (body.why !== session.wakeRefused || cause !== session.stopCause)
+      ) {
         SessionSql.setWakeRefused(context.sql, ref, body.why, cause);
         caught.resaid = true;
       }
@@ -7327,11 +7337,35 @@ function pluginHeard(
   recompact(context);
 }
 
+/** Whether an asleep session was given what waited and never took it (causes.ts needsNews). */
+function needsNews(asleep: Session.Val): boolean {
+  const ending = Ending.endingOf({
+    state: "asleep",
+    endedWhy: null,
+    wakeRefused: asleep.wakeRefused,
+    waitsUntil: asleep.waitsUntil,
+    exhausted: false,
+    by: null,
+    cause: asleep.stopCause,
+  });
+  return ending !== null && causeRow(ending.cause).needsNews === true;
+}
+
+/**
+ * Whether an asleep session gave up on all that waits, whose newest came at `newest`: its Inbox offers
+ * that again as it sleeps, and waking for it would start it over and over.
+ */
+const triedAlready = (live: Session.Val, newest: number | undefined): boolean =>
+  live.state === "asleep" &&
+  newest !== undefined &&
+  newest <= live.since &&
+  needsNews(live);
+
 /**
  * POST /session/wake-check (the wake consumer, auth `inbox/wake` for this agent): something addressed
  * to the agent waits; does it wake, and where does its session run? Whoever caused it, an asleep
- * session wakes, unless the budget it spends from is spent or it's asleep on its owner's Claude
- * limit. What's addressed to it is its Inbox's to say, after its mutes and its grant.
+ * session wakes, unless the budget it spends from is spent, it's asleep on its owner's Claude
+ * limit, or it never took what waits and nothing newer has come (triedAlready). What's addressed to it is its Inbox's to say, after its mutes and its grant.
  * With no live session, one someone canceled may be gone on with (wakeCanceled).
  * Running: nothing takes its deliveries, so it's marked unheard (unless a take came since, and once it's
  * had time to come up), never woken. The budget it spends from says how it stands (1 call, and 1 for each it's passed on to).
@@ -7368,6 +7402,7 @@ async function wakeCheck(
     now < live.waitsUntil
   )
     return { wake: false, why: "waiting" };
+  if (triedAlready(live, body.newest)) return { wake: false, why: "tried" };
   // Asleep on a computer that's offline: its wake is held there, and once it has waited long enough it starts
   // elsewhere if it may.
   if (lostAsleep(live) !== undefined && now < movesAt(live))

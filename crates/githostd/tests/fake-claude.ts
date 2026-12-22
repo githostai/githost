@@ -501,6 +501,13 @@ async function session(id: string): Promise<void> {
   const row = withRoster((rows) => rows.find((r) => r.id === id));
   if (row === undefined) return;
   const tp = transcriptPath(row);
+  // What it did is a message that came as it worked: like a real one, it's sent to githost with the
+  // conversation, and it says nothing of whether the model was asked.
+  const did = (o: object): void =>
+    line({
+      type: "attachment",
+      attachment: { type: "queued_command", prompt: JSON.stringify(o) },
+    });
   const line = (o: object): void => {
     if ((row.runs > 1 || row.copy === true) && knobs.resumeQuiet === true)
       return;
@@ -519,7 +526,10 @@ async function session(id: string): Promise<void> {
     appendFileSync(count, row.sessionId + "\n");
     if (readFileSync(count, "utf8").split("\n").length - 1 <= silent.launches) {
       if (silent.told === true)
-        line({ type: "user", message: row.runs === 1 ? row.prompt : row.next });
+        line({
+          type: "user",
+          message: { content: row.runs === 1 ? row.prompt : row.next },
+        });
       if (silent.readyMs !== undefined)
         for (let i = 0; i < silent.readyMs; i += 500) {
           line({ type: "system", subtype: "getting_ready" });
@@ -542,7 +552,9 @@ async function session(id: string): Promise<void> {
   }
   line({
     type: "user",
-    message: row.runs === 1 ? row.prompt : (row.next ?? "(resumed)"),
+    message: {
+      content: row.runs === 1 ? row.prompt : (row.next ?? "(resumed)"),
+    },
   });
   // Connecting to MCP servers runs each one's headersHelper.
   const connected: { url: string; headers: Record<string, string> }[] = [];
@@ -567,11 +579,11 @@ async function session(id: string): Promise<void> {
         headers = {};
       }
       const auth = typeof headers.Authorization === "string";
-      line({ type: "mcp", server: name, ok: r.status === 0 && auth });
+      did({ type: "mcp", server: name, ok: r.status === 0 && auth });
       if (auth && s.url !== undefined && name === "githost")
         connected.push({ url: s.url, headers });
       if (probing && auth && s.url !== undefined) {
-        line({
+        did({
           type: "mcp_probe",
           server: name,
           status: await probe(s.url, headers),
@@ -598,7 +610,7 @@ async function session(id: string): Promise<void> {
     const d = took?.delivery as { id?: string } | null | undefined;
     if (typeof d?.id === "string")
       await callTool(g.url, g.headers, "ack_delivery", { id: d.id });
-    line({
+    did({
       type: "plugin_take",
       ok: took !== undefined,
       delivery: d?.id ?? null,
@@ -614,7 +626,7 @@ async function session(id: string): Promise<void> {
     mkdirSync(dirname(uncounted), { recursive: true });
     writeFileSync(uncounted + ".part", JSON.stringify(script.uncounted));
     renameSync(uncounted + ".part", uncounted);
-    line({ type: "plugin_uncounted", path: uncounted });
+    did({ type: "plugin_uncounted", path: uncounted });
   }
   for (const [f, content] of Object.entries(script.write ?? {})) {
     writeFileSync(join(row.cwd, f), content);
@@ -623,7 +635,7 @@ async function session(id: string): Promise<void> {
   const network = /\bgit\b.*\b(clone|push|fetch|pull|ls-remote)\b/;
   for (const args of script.git ?? []) {
     if (refused !== undefined && network.test(["git", ...args].join(" "))) {
-      line({
+      did({
         type: "tool",
         tool: "Bash",
         command: ["git", ...args].join(" "),
@@ -633,7 +645,7 @@ async function session(id: string): Promise<void> {
       continue;
     }
     const r = spawnSync("git", args, { cwd: row.cwd, encoding: "utf8" });
-    line({
+    did({
       type: "tool",
       tool: "Bash",
       command: ["git", ...args].join(" "),
@@ -643,7 +655,7 @@ async function session(id: string): Promise<void> {
   }
   for (const command of script.sh ?? []) {
     if (refused !== undefined && network.test(command)) {
-      line({
+      did({
         type: "tool",
         tool: "Bash",
         command,
@@ -656,7 +668,7 @@ async function session(id: string): Promise<void> {
       cwd: row.cwd,
       encoding: "utf8",
     });
-    line({
+    did({
       type: "tool",
       tool: "Bash",
       command,
@@ -674,7 +686,7 @@ async function session(id: string): Promise<void> {
             refused = why;
           });
     const said = { name: c.name, answer: answer ?? null, refused };
-    line({ type: "githost_call", ...said });
+    did({ type: "githost_call", ...said });
     appendFileSync(
       join(row.cwd, ".githost-calls.jsonl"),
       JSON.stringify(said) + "\n",
@@ -692,14 +704,14 @@ async function session(id: string): Promise<void> {
     });
     c.unref();
     recordGroup(c.pid);
-    line({ type: "tool", tool: "Bash", command: leave.join(" "), pid: c.pid });
+    did({ type: "tool", tool: "Bash", command: leave.join(" "), pid: c.pid });
   }
   if (script.busyMs !== undefined) {
     const n = script.busyLines ?? 0;
     const step = script.busyMs / (n + 1);
     for (let i = 0; i < n; i++) {
       sleepMs(step);
-      line({
+      did({
         type: "tool",
         tool: "Bash",
         command: "make",
