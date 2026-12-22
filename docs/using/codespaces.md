@@ -15,7 +15,8 @@ your own that you've chosen it for, whichever of your agents each is for, and th
 organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
 you sign in to Claude there yourself, and a saved one would be used in place of that. An agent there is
 given the ones chosen for it, as it would be on githost, each time it starts or wakes, and is told by name which it
-can't use there: one that's held back, and an organization's unless the codespace is on one of its repositories.
+can't use there: one that's held back, and a repository's or an organization's unless the codespace is on a repository with the same owner. Those of a
+repository of your own, it has in any codespace of yours.
 
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.

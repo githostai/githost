@@ -18,8 +18,9 @@
 // An agent working in one has its own secrets, as in its own container (forAgent): auth says whose it is and what
 // its session is at (POST /codespaces/agent-secrets, 1), and the rest is the container start's. What it can't use
 // there is named in `left`, so githostd tells it: a held-back one, whose stand-in the key door would take from
-// anyone in that codespace, and an organization's other than the one that owns the codespace's repository, since
-// that's where what a codespace was given is kept for the organization's owners. With the runner's own word (1) and
+// anyone in that codespace, and a repository's or an organization's of an owner other than the codespace's
+// repository's: who may write to theirs is that owner's choice, and whose setup runs beside their secret would not
+// be. The person's own repositories' go to any codespace of theirs. With the runner's own word (1) and
 // the session's agent (1): at most 9.
 //
 // GitHub's precedence: a repository's secret over an organization's over a user's, each name once. A secret
@@ -73,7 +74,7 @@ interface StartSecretsAnswer {
 /** A secret chosen for an agent that it isn't given in a person's codespace, and why. */
 interface LeftSecret {
   readonly name: string;
-  readonly why: "held-back" | "other-organization";
+  readonly why: "held-back" | "other-owner";
 }
 
 /** What an agent is given in a person's codespace. */
@@ -315,19 +316,16 @@ async function forAgent(
     agent,
   );
   if (start === null) return undefined;
-  const resolved = await resolveFor(call, await agentsStart(call, start));
-  const ofCodespace = resolved.scopes.some(
-    ({ level, scope }) =>
-      level === "organization" &&
-      scope.kind === "account" &&
-      scope.accountId === start.repoOwnerId,
-  );
+  const of = await agentsStart(call, start);
+  const resolved = await resolveFor(call, of);
+  const owner = of.repo?.ownerId;
+  const theirsToGive = owner === start.personId || owner === start.repoOwnerId;
   const usable: StartSecret[] = [];
   const left: LeftSecret[] = [];
   for (const s of await askLevels(resolved)) {
     if (STANDARD_NAMES.has(s.name)) continue;
-    if (s.level === "organization" && !ofCodespace)
-      left.push({ name: s.name, why: "other-organization" });
+    if (s.level !== "user" && !theirsToGive)
+      left.push({ name: s.name, why: "other-owner" });
     else if (s.standIn !== null) left.push({ name: s.name, why: "held-back" });
     else usable.push(s);
   }

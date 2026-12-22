@@ -2660,11 +2660,11 @@ impl Runner {
 
     /// In a person's codespace, ask githost for the agent's own secrets, at each launch: the machine
     /// wasn't started for it, so they aren't in the runner's environment as they are on its own. One
-    /// that can't be read fails the launch, as a machine of its own wouldn't start. Answers what to
-    /// tell the agent of those it isn't given there, when its conversation hasn't been told.
-    fn agents_secrets(&self, s: &Session) -> Res<Option<String>> {
+    /// that can't be read fails the launch, as a machine of its own wouldn't start. Answers those it
+    /// isn't given there.
+    fn agents_secrets(&self, s: &Session) -> Res<Vec<crate::secrets::Left>> {
         if !self.cfg.codespace() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let answer = self.api.agents_secrets(&s.session)?;
         let given = answer.secrets.into_iter().collect();
@@ -2673,17 +2673,28 @@ impl Runner {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(s.session.clone(), given);
-        let left: Vec<String> = answer.left.iter().map(|l| l.name.clone()).collect();
+        Ok(answer.left)
+    }
+
+    /// `prompt`, with what it isn't given of its secrets when its conversation hasn't been told. Told
+    /// only with something else to say: a launch with no words of its own leaves it for the next.
+    fn telling_left(&self, s: &Session, prompt: String, left: &[crate::secrets::Left]) -> String {
+        if prompt.is_empty() {
+            return prompt;
+        }
+        let names: Vec<String> = left.iter().map(|l| l.name.clone()).collect();
         let new = self.transcript_path(s).is_none();
-        let told = self.with_state(|st| {
+        let before = self.with_state(|st| {
             st.sessions
                 .get_mut(&s.session)
-                .map(|x| std::mem::replace(&mut x.secrets_left, left.clone()))
+                .map(|x| std::mem::replace(&mut x.secrets_left, names.clone()))
         });
-        let known = !new && told.is_some_and(|t| t == left);
-        Ok((!known)
-            .then(|| crate::secrets::left_words(&answer.left))
-            .flatten())
+        match crate::secrets::left_words(left) {
+            Some(words) if new || before.as_ref() != Some(&names) => {
+                format!("{prompt}\n\n{words}")
+            }
+            _ => prompt,
+        }
     }
 
     /// What a shell from the machine door runs with: what Claude Code's session runs with (its
@@ -3282,10 +3293,6 @@ impl Runner {
             }
         }
         let left = self.agents_secrets(s)?;
-        let prompt = match left {
-            Some(left) if !prompt.is_empty() => format!("{prompt}\n\n{left}"),
-            _ => prompt,
-        };
         let (settings, mcp) = self.files(s)?;
         self.mcp_answers(s);
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
@@ -3324,6 +3331,8 @@ impl Runner {
                 json!({ "warning": format!("answering Remote Control's question: {e}") }),
             );
         }
+        // Last, once nothing above can fail: what's marked as told has been.
+        let prompt = self.telling_left(s, prompt, &left);
         Ok(Launch {
             workdir: s.workdir.clone(),
             prompt,

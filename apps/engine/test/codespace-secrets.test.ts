@@ -102,7 +102,7 @@ void describe("CodespaceSecrets.forAgent", () => {
   void it("opens an agent's own, asked for by its session, and names what it isn't given with why", async () => {
     const left = [
       { name: "NPM_TOKEN", why: "held-back" },
-      { name: "ORG", why: "other-organization" },
+      { name: "ORG", why: "other-owner" },
     ];
     const one = await entry("DB_URL", "a101", "postgres://v", "user");
     const wrong = { ...one, name: "MOVED" };

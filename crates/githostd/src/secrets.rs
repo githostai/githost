@@ -113,7 +113,7 @@ pub struct OfAgent {
 }
 
 /// A secret chosen for an agent that it isn't given in a person's codespace, and why, as githost
-/// says it: `held-back` or `other-organization`.
+/// says it: `held-back` or `other-owner`.
 #[derive(serde::Deserialize)]
 pub struct Left {
     pub name: String,
@@ -136,7 +136,7 @@ pub fn left_words(left: &[Left]) -> Option<String> {
     });
     let elsewhere = of(false).map(|names| {
         format!(
-            "Of an organization that doesn't own this codespace's repository, so not given here: {names}."
+            "Of a repository or an organization whose owner isn't this codespace's repository's, so not given here: {names}."
         )
     });
     let said: Vec<String> = held.into_iter().chain(elsewhere).collect();
@@ -178,13 +178,13 @@ mod tests {
         assert_eq!(
             left_words(&[
                 left("NPM_TOKEN", "held-back"),
-                left("ORG", "other-organization"),
+                left("ORG", "other-owner"),
                 left("PYPI", "held-back"),
             ])
             .unwrap(),
             "Some secrets chosen for you aren't set in this codespace. Held back, which agents in a \
-             person's codespace can't use yet: `NPM_TOKEN`, `PYPI`. Of an organization that doesn't own \
-             this codespace's repository, so not given here: `ORG`."
+             person's codespace can't use yet: `NPM_TOKEN`, `PYPI`. Of a repository or an \
+             organization whose owner isn't this codespace's repository's, so not given here: `ORG`."
         );
     }
 

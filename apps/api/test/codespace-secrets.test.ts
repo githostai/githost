@@ -298,21 +298,32 @@ describe("an agent's secrets in a person's own codespace", () => {
     expect(w.subrequests()).toBe(9);
   });
 
-  it("have none of an organization's but the one that owns the codespace's repository, and name them", async () => {
+  it("have none of a repository's or an organization's but the codespace's repository's owner's, and name them", async () => {
     for (const repoOwnerId of [2, null]) {
       const w = there({ repoOwnerId });
       const r = await ask(w);
-      expect(namesOf(r.body)).toEqual(["MINE", "SHARED"]);
+      expect(namesOf(r.body)).toEqual(["MINE"]);
       expect(r.body).toMatchObject({
         left: [
-          { name: "NPM_TOKEN", why: "held-back" },
-          { name: "ORG_ONLY", why: "other-organization" },
+          { name: "NPM_TOKEN", why: "other-owner" },
+          { name: "ORG_ONLY", why: "other-owner" },
+          { name: "SHARED", why: "other-owner" },
         ],
       });
       expect(w.sent.some((s) => s.path === "/codespaces/org-secrets")).toBe(
         false,
       );
     }
+  });
+
+  it("have those of a repository their person owns in any codespace of theirs", async () => {
+    // acceptance/pin's owner (1) as the person, in a codespace on somebody else's repository.
+    const w = there({ personId: 1, repoOwnerId: 2 });
+    const r = await ask(w);
+    expect(namesOf(r.body)).toContain("SHARED");
+    expect(r.body).toMatchObject({
+      left: [{ name: "NPM_TOKEN", why: "held-back" }],
+    });
   });
 
   it("have only its person's where it may not write its repository, and never what Claude Code signs in with", async () => {
