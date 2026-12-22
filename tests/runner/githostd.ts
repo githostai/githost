@@ -1610,20 +1610,25 @@ async function main(): Promise<void> {
         (await now())?.state === "ended" ? true : undefined,
       );
       const said = JSON.stringify(await now());
-      const as: Agent = { login: person.name, token: person.token };
-      for (const [i, one] of two.entries()) {
-        const from = authed(`${BASE}/${one.full_name}.git`, as);
-        const ref =
-          git(tmp, "ls-remote", from, `refs/heads/ended/${login}/*`).split(
-            /\s+/,
-          )[1] ?? "";
+      for (const one of two) {
+        // Through REST: git signs in to a public repository only when asked to, and one that hasn't isn't
+        // listed its ended/ branches.
+        const refs = await ok<{ ref: string }[]>(
+          "GET",
+          `/api/v3/repos/${one.full_name}/git/matching-refs/heads/ended/${login}/`,
+          person.token,
+        );
+        const ref = refs[0]?.ref ?? "";
         must(ref !== "", `no ended branch in ${one.full_name}: ${said}`);
-        const look = join(tmp, `check-retired-${String(i)}`);
-        git(tmp, "clone", "-q", from, look);
-        git(look, "fetch", "-q", "origin", `${ref}:refs/e2e/left`);
+        const file = await ok<{ content: string }>(
+          "GET",
+          `/api/v3/repos/${one.full_name}/contents/unsaved.txt?ref=${encodeURIComponent(ref.replace("refs/heads/", ""))}`,
+          person.token,
+        );
+        const text = Buffer.from(file.content, "base64").toString();
         must(
-          git(look, "show", "refs/e2e/left:unsaved.txt") === "not pushed",
-          `unsaved.txt isn't on ${ref} of ${one.full_name}`,
+          text.trim() === "not pushed",
+          `unsaved.txt on ${ref} of ${one.full_name}: ${text}`,
         );
         await until(`no role in ${one.full_name}`, 60, async () => {
           const people = await ok<{ login: string }[]>(
