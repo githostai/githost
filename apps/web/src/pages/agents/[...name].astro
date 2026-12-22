@@ -85,6 +85,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { leftWorkWords, retiringRevokedWords } from "../../lib/account/left-work";
+import { belowEnd, endedBy, namedOf } from "../../lib/account/takeover-words";
 import { NO_REPOSITORY } from "@githost/lib/inbound";
 import { countUnder } from "../../lib/account/stopped-together";
 import { WHY_MISSING, whyMissing, whyOf } from "../../lib/account/stepping-in";
@@ -764,6 +765,9 @@ const underIt = confirm === "stop" && canAct && a !== null && retired === null &
 // Its person left the organization: the question whether to take it over says how many agents come with it (1).
 const taking = confirm === "take" && a !== null && retired === null && a.stopped?.mayTake === true;
 const comesWith = taking && a !== null ? await countUnder(s, a.agent.id) : 0;
+/** Its tokens that end as the viewer takes it over; null where they couldn't be read. */
+const ends = !taking || a === null || a.tokens === null ? null : endedBy(a.tokens, s.viewerId);
+const endsNamed = namedOf(ends ?? []);
 /** Who that was; an agent's chain ends in a person. */
 const leftBy = agentPerson ?? "The person it worked for";
 // Someone stopped it: the stop panel, at the top of every tab, with its computer's last call.
@@ -902,7 +906,11 @@ const haltRunner = live === undefined ? null : (() => {
             <li><strong>Comes with {short}:</strong> {comes}.</li>
             {comesWith > 0 && <li><strong>{comesWith === 1 ? "The agent" : `The ${comesWith} agents`} below {short}</strong> {comesWith === 1 ? "comes" : "come"} along too. You answer for {comesWith === 1 ? "that agent" : "them"} as well, and for what {comesWith === 1 ? "it spends" : "they spend"}.</li>}
             <li><strong>Conversations:</strong> {short} starts a fresh conversation, on the same goal. You can't open {short}'s earlier conversations on githost, but {short} can still look them up and tell you what was said.</li>
-            <li><strong>Tokens:</strong> those {short} has go on working. If somebody else may hold one, replace it afterward.</li>
+            {ends === null
+              ? <li>Any token {short} has that you didn't make ends. {comesWith > 0 && <>{belowEnd(short, comesWith, "so")} </>}Anything that uses one stops until you give it a new token.</li>
+              : ends.length > 0 ? (
+                <li><strong>{ends.length === 1 ? "This token ends:" : "These tokens end:"}</strong>{" "}{endsNamed.named.map((t, i) => <>{i > 0 && ", "}{t.name} ({t.lastUsedAt === null ? "never used" : <>last used <Time at={t.lastUsedAt} format="words" /></>})</>)}{endsNamed.more > 0 && <>, and {endsNamed.more} more</>}. {comesWith > 0 && <>{belowEnd(short, comesWith, "so")} </>}Anything that uses one stops until you give it a new token.</li>
+              ) : comesWith > 0 && <li>{belowEnd(short, comesWith, "any")} Anything that uses one stops until you give it a new token.</li>}
             <li><strong>{leftBy}</strong> is told that you took {short} over.</li>
           </Fragment>
         </Confirm>

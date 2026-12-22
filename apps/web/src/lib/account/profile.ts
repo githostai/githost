@@ -344,7 +344,13 @@ const liveTokens = (
       (t) =>
         t.revokedAt === null && (t.expiresAt === null || t.expiresAt > now),
     )
-    .map((t) => ({ id: t.tokenId, name: t.name, expiresAt: t.expiresAt }));
+    .map((t) => ({
+      id: t.tokenId,
+      name: t.name,
+      expiresAt: t.expiresAt,
+      madeBy: t.madeBy,
+      lastUsedAt: t.lastUsedAt,
+    }));
 
 /**
  * When an agent's last token ended, when that leaves it paused: its tokens that weren't revoked have
@@ -406,6 +412,9 @@ export interface ShownCredential {
   readonly id: string;
   readonly name: string;
   readonly expiresAt: number | null;
+  /** Who made it, by id; null where nobody is named. */
+  readonly madeBy: number | null;
+  readonly lastUsedAt: number | null;
 }
 
 /** One part of an agent's budget: whose, and what they gave less what went back, in dollars. What it spent isn't taken off. */
