@@ -653,11 +653,17 @@ async function call(
           body.reason,
       });
     const done = body.verdict === "done";
-    // Whoever says it's finished has answered what it had asked them on its issue.
-    if (done && before.issue !== null && !isAgentId(by.id))
+    // Whoever calls it has read what it wrote them on its issue, and by done has answered what it asked.
+    if (before.issue !== null && !isAgentId(by.id))
       QueueSql.enqueue<GoalActor.GoalAnswered>(
         sql,
-        { type: "goal/answered", to: by.id, issue: before.issue, at: now },
+        {
+          type: "goal/answered",
+          to: by.id,
+          issue: before.issue,
+          at: now,
+          ...(done ? {} : { notYet: true as const }),
+        },
         { priority: Queue.PRIORITY_BACKGROUND },
       );
     return SessionOps.followGoal(context, {
@@ -928,10 +934,10 @@ async function tellMessage(
   }
 }
 
-/** How long after a goal was called done its goal/answered tries again on a 404. */
-const ANSWERED_404_MS = 60 * 60_000;
+/** How long after a goal was called its goal/answered tries again on a 404. */
+const JUDGED_404_MS = 60 * 60_000;
 
-/** goal/answered: the issue's repository from the directory (1), then the Inbox of whoever called it done (1). */
+/** goal/answered: the issue's repository from the directory (1), then the Inbox of whoever called it (1). */
 async function tellAnswered(
   context: Account.Context,
   message: GoalActor.GoalAnswered,
@@ -949,7 +955,7 @@ async function tellAnswered(
       acting: { for: message.to },
       rid: crypto.randomUUID(),
     });
-    await InboxClient.answeredOn(
+    await InboxClient.judged(
       { InboxDomain: context.env.InboxDomain, token },
       { accountId: message.to },
       {
@@ -957,6 +963,7 @@ async function tellAnswered(
         number,
         from: context.entity.accountId,
         at: message.at,
+        done: message.notYet !== true,
       },
     );
   } catch (error) {
@@ -964,7 +971,7 @@ async function tellAnswered(
     const settling =
       error instanceof HttpError &&
       error.status === 404 &&
-      Date.now() < message.at + ANSWERED_404_MS;
+      Date.now() < message.at + JUDGED_404_MS;
     tryAgain(context, message, error, settling);
   }
 }

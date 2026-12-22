@@ -25,7 +25,7 @@ const last = clauses.length - 1;
   {rest.kind === "idle" ? <>Its goal is still open, and it waits on nothing{said && <>, <Time at={rest.since} format="lasting" /></>}.</>
   : rest.kind === "stalled" ? <>Stalled on its goal{said && <> <Time at={rest.since} format="lasting" /></>}: asking it to go on got nothing done.</>
   : <>Waiting {clauses.map((c, i) => (
-      <>{i > 0 && (i === last ? (last > 1 ? ", and " : " and ") : ", ")}{c.words}{c.from !== null && <> from <a href={c.from.href}>{c.from.text === viewer ? "you" : c.from.text}</a></>}{c.on !== null && <>{c.pre}<a href={c.on.href}>{c.on.text}</a></>}{c.after}{c.at !== null && <> <Time at={c.at} /></>}</>
+      <>{i > 0 && (i === last ? (last > 1 ? ", and " : " and ") : ", ")}{c.answerAt !== null && c.from?.text === viewer ? <a href={c.answerAt}>{c.words}</a> : c.words}{c.from !== null && <> from <a href={c.from.href}>{c.from.text === viewer ? "you" : c.from.text}</a></>}{c.on !== null && <>{c.pre}<a href={c.on.href}>{c.on.text}</a></>}{c.after}{c.at !== null && <> <Time at={c.at} /></>}</>
     ))}{said && <>, <Time at={rest.since} format="lasting" /></>}.</>}
 </p>
 <style>

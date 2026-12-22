@@ -148,6 +148,7 @@ import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as Keys from "../keys/keys.ts";
 import * as KeysParse from "../keys/keys-parse.ts";
 import * as AccountKeys from "./account-keys/account-keys.ts";
+import * as AccountAsksOps from "./account-keys/account-asks-ops.ts";
 import * as AccountKeysOps from "./account-keys/account-keys-ops.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
@@ -177,6 +178,7 @@ import * as Timeline from "./timeline/timeline.ts";
 import * as ViewsOps from "./views/views-ops.ts";
 import * as ViewsSql from "./views/views-sql.ts";
 import * as Views from "./views/views.ts";
+import type * as Waiting from "./waiting/waiting.ts";
 import * as WaitingOps from "./waiting/waiting-ops.ts";
 import * as WaitingSql from "./waiting/waiting-sql.ts";
 import type * as Usage from "./usage/usage.ts";
@@ -266,6 +268,23 @@ const scopeIn = (raw: unknown): string | null =>
       : contract("scope must be a repository's or an account's: r12, a5");
 
 const isId = (v: unknown): v is number => isInt(v) && v > 0;
+
+/** `PUT /waiting/key`'s body, for `agentId`, the agent its seal is for. */
+function keyWaitIn(
+  agentId: number,
+  { ask, on }: Readonly<Record<string, unknown>>,
+): Waiting.Key {
+  if (typeof ask !== "string" || !/^[ra]\d+\.\d+$/.test(ask))
+    return contract("ask: an ask's whole id, r12.3 or a5.3");
+  if (on === null) return { agentId, ask, on };
+  if (!isObject(on)) return contract("on: who was told, or null");
+  const { account, repoId, at } = on;
+  return (account === null || isId(account)) &&
+    (repoId === null || isId(repoId)) &&
+    isInt(at)
+    ? { agentId, ask, on: { account, repoId, at } }
+    : contract("on: {account, repoId, at}");
+}
 
 const keyQueryOf = (url: URL): Reach.KeyQuery => ({
   repoId: requiredIntParam(url, "repoId"),
@@ -1141,6 +1160,16 @@ class TenantDomain extends DurableObject<Env> {
       case "status":
         return this.status(access, key, url, params, request);
       case "waiting":
+        if (key === "PUT /waiting/key") {
+          WaitingSql.setKey(
+            context.sql,
+            keyWaitIn(
+              TenantAuth.claimedAgentId(access),
+              await readObject(request),
+            ),
+          );
+          return noContent();
+        }
         return json(WaitingOps.waiting(access, Date.now()));
       case "timeline":
         return this.timeline(access, key, url, request);
@@ -2578,6 +2607,35 @@ class TenantDomain extends DurableObject<Env> {
           ),
           201,
         );
+      case "GET /account-keys/asks":
+        return json(await AccountAsksOps.list(access));
+      case "POST /account-keys/asks": {
+        const body = await readObject(request);
+        return json(
+          await AccountAsksOps.ask(access, {
+            ...KeysParse.readAsk(body),
+            workRepoId: KeysParse.readWorkRepo(body),
+          }),
+          201,
+        );
+      }
+      case "GET /account-keys/asks/:id":
+        return json(await AccountAsksOps.view(access, param(params, "id")));
+      case "PUT /account-keys/asks/:id":
+        return json(
+          await AccountAsksOps.answer(
+            access,
+            param(params, "id"),
+            KeysParse.readAnswer(await readObject(request)),
+          ),
+        );
+      case "DELETE /account-keys/asks/:id":
+        await AccountAsksOps.decline(
+          access,
+          param(params, "id"),
+          KeysParse.readDecline(await readOptionalObject(request)),
+        );
+        return noContent();
       case "GET /account-keys/:key":
         return json(await AccountKeysOps.view(access, named));
       case "GET /account-keys/:key/uses":

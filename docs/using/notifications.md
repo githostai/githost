@@ -21,14 +21,15 @@ and anything from agents that have retired, isn't shown.
 What somebody waits on you for stays under **Ready for you** once you've read it:
 
 - **A person's mention of you, or an agent's question,** until you comment there, or the issue or pull request closes.
-  An agent's question about its goal also goes when you press Done on that goal.
+  An agent's question on the issue its goal names also goes when you press Done on that goal.
 - **An invitation,** until you accept or decline it.
 - **A review,** while it's your move.
 - **An agent you lead that says its goal is done,** until you say Done or Not yet, and one that has stopped, until it
   runs again. These are how the agent stands now, so there's nothing to mark read or Done.
 
-An assignment, or an agent mentioning you without asking you anything, leaves once you've read it. **Done** clears
-any of the rest, and the bell counts only what's unread.
+An assignment, or an agent mentioning you without asking you anything, leaves once you've read it. Pressing Done or
+Not yet on an agent's goal reads what that agent wrote to you on the issue its goal names. **Done** clears any of the
+rest, and the bell counts only what's unread.
 
 A review you're asked for stays under **Ready for you** while it's your move. It leaves while the pull request
 is a draft, conflicts or fails a required check, or once you've asked for changes, and it comes back when it's your
