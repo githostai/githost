@@ -110,12 +110,21 @@ const SESSION_ROUTES: readonly Route[] = [
   },
 ];
 
+/** The most calls one alarm of each class makes: a session's end only deletes its own storage. */
+const ALARM_BUDGETS = {
+  SessionDomain: 0,
+} as const satisfies Readonly<Record<string, number>>;
+
 /** mcp's `limits.subrequests`: its worst route. */
 function mcpMaxSubrequests(): number {
-  return maxSubrequests([...MCP_ROUTES, ...SESSION_ROUTES], []);
+  return Math.max(
+    maxSubrequests([...MCP_ROUTES, ...SESSION_ROUTES], []),
+    ...Object.values(ALARM_BUDGETS),
+  );
 }
 
 export {
+  ALARM_BUDGETS,
   MAX_TOOL_BOUND,
   MCP_FIXED_CALLS,
   MCP_ROUTES,

@@ -26,7 +26,7 @@ import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Issues from "../issues/issues.ts";
 import * as PushHooksCalls from "../pushhooks/pushhooks-calls-ops.ts";
-import { actingOf, readerOf } from "../repo/acting.ts";
+import { actingOf, actingWithJob, readerOf } from "../repo/acting.ts";
 import {
   allows,
   type Answer as CanAnswer,
@@ -119,13 +119,15 @@ async function reviewer(
   /**
    * The reviewer's teams in the organization that owns the repository, as can() was answered just
    * now: an approval keeps them, and meets a code-owner set that names one (docs/api/pulls.md "Code
-   * owners"). Empty for anything but a verdict.
+   * owners"). A review by one of a team that was asked answers its request. Empty for a pending one.
    */
   readonly teams: readonly number[];
 }> {
   // A CI job comments, and never approves or asks for changes: its own change would pass its own gate.
-  if (event === "COMMENT")
-    return { acting: await writerOrJob(access, "pulls:write"), teams: [] };
+  if (event === "COMMENT") {
+    const answer = await can(access, "pulls:write");
+    return { acting: actingWithJob(access, answer), teams: answer.teams };
+  }
   if (event !== "APPROVE" && event !== "REQUEST_CHANGES")
     return { acting: await writer(access, "pulls:write"), teams: [] };
   const ref = "refs/heads/" + PullsOps.mustPull(access, number).base.ref;

@@ -29,7 +29,7 @@ A message asked for while it runs goes again afterward, because what it read may
 
 ## Adding a message type
 
-1. **Declare its policy beside it:** its kind (below) and why, the most subrequests one run makes (`cost`), and the rows it reads and writes (`rows`). An alarm runs a message only while its cost still fits the alarm's budget (`ALARM_BUDGETS` in `apps/repo/src/routes.ts`). One that costs more than the whole budget would never run, and `apps/repo/test/alarms.test.ts` fails.
+1. **Declare its policy beside it:** its kind (below) and why, the most subrequests one run makes (`cost`), and the rows it reads and writes (`rows`). An alarm runs a message only while its cost still fits the alarm's budget (`ALARM_BUDGETS` in its Worker's `src/routes.ts`). One that costs more than the whole budget would never run, and a test fails (`apps/repo/test/alarms.test.ts`, and auth's `spend.test.ts`).
 2. **End the handler's `switch` in `default: return unknownMessage(message)`,** so a type left out doesn't compile.
 3. **Ship the handler one deploy before anything queues the message.** For a few minutes after a deploy, objects on the old code [run beside the new](../../ARCHITECTURE.md#old-and-new-code-side-by-side).
 4. **Test that running it twice ends the same as running it once.** A handler's writes commit at each await, and its message is deleted only after it returns, so an object that dies between the two runs it again. Where an effect must happen exactly once, call `QueueSql.finish(sql)` last in the transaction that has the effect, and the message goes with it.

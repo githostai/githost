@@ -3,6 +3,7 @@
 // a repository's ETag and If-None-Match, a renamed repository's 301. @githost/rest answers values
 // and opaque cursors; only this module turns them into URLs and headers.
 import { HttpError, type PlanLimit } from "@githost/lib/http-error";
+import type { AutoClose } from "@githost/repo/projects";
 import { leftOut } from "@githost/rest/bodies";
 import { MAX_LIMIT, type Page, type PageQuery } from "@githost/rest/page";
 import type { BodyMedia } from "@githost/rest/rendered";
@@ -325,11 +326,20 @@ function tellingLeftOut(
   return res;
 }
 
+/**
+ * What a Project's "Auto-close issue" did with a Status just set, as `x-githost-auto-close`: `closed`;
+ * `refused`, the caller may not close issues there; `failed`, its repository didn't answer, so the issue
+ * may still be open. No header where it had nothing to do. The Status is set either way.
+ */
+const autoCloseHeader = (did: AutoClose | null): Record<string, string> =>
+  did === null ? {} : { "x-githost-auto-close": did };
+
 /** The id of the send a request is (githost#787): one sent again with it makes nothing twice. */
 const sentIdOf = (request: Request): string | undefined =>
   request.headers.get("idempotency-key") ?? undefined;
 
 export {
+  autoCloseHeader,
   sentIdOf,
   CACHE_HEADERS,
   tellingLeftOut,
