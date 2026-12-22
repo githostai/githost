@@ -197,7 +197,10 @@ export default async function walk(w: Walk): Promise<void> {
   await says("files", "art/tide.png", "Before 720 × 360 | After 960 × 420");
   await says("files", "art/phone.png", "Added 390 × 3200");
   await says("files", "art/old-pier.png", "Deleted 480 × 270");
-  await says("files", "art/lock.png", "Before 300 × 300 | After 300 × 300");
+  check(
+    "files: a picture that only moved isn't drawn twice",
+    (await section("art/lock.png").innerText()).includes("No content changes."),
+  );
   await says("files", "art/not-one.png", "Added can't be shown as a picture");
   await looks("changed", "art/tide.png");
   await looks("added-tall", "art/phone.png");
@@ -231,9 +234,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says("compare", "art/tide.png", "Before 720 × 360 | After 960 × 420");
 
   // From a fork, whose commits are only here through the pull request.
-  const fork = (await send("POST", `/repos/${REPO}/forks`, {
-    name: "gauges-fork",
-  })) as {
+  const fork = (await send("POST", `/repos/${REPO}/forks`, {})) as {
     readonly full_name: string;
     readonly owner: { readonly login: string };
   };
@@ -246,7 +247,6 @@ export default async function walk(w: Walk): Promise<void> {
   const from = (await send("POST", `/repos/${REPO}/pulls`, {
     title: "Mark the high waters, from a fork",
     head: `${fork.owner.login}:main`,
-    ...(fork.owner.login === "harbor" ? { head_repo: "gauges-fork" } : {}),
     base: "main",
   })) as { readonly number: number };
   await page.goto(`${base}/${REPO}/pull/${String(from.number)}/files`);

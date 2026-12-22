@@ -113,7 +113,7 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
           <p class="panel-pad muted left-out">
             {foldSay(f, parsed[i]?.length ?? 0)} · <a href={load(f.path)} data-load-diff={f.path} data-auto={auto(f, parsed[i]?.length ?? 0) ? "" : undefined}>Load diff<span class="sr-only"> of {f.path}</span></a>
           </p>
-        ) : f.patch === null ? (() => {
+        ) : f.patch === "" ? <p class="panel-pad muted left-out">No content changes.</p> : f.patch === null ? (() => {
           const pictures = picturesIn(f);
           if (pictures !== undefined) return <PictureDiff path={f.path} pictures={pictures} />;
           const why = left(f);

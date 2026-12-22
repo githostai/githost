@@ -2933,6 +2933,25 @@ mod tests {
         assert!(api::diff_paged(&g, Some(tree(a)), tree(b), Some((10, 2)), false, Whitespace::Shown, None).unwrap().files.is_empty());
     }
 
+    /// A picture that only moved has nothing changed in it: said as a moved text is, never as binary data left out.
+    #[test]
+    fn a_moved_binary_is_a_rename_with_nothing_changed() {
+        let r = crate::merge::tests::Repo::new("diff-moved-binary");
+        r.write("tide.png", "\0\x01\x02 a picture");
+        let a = r.commit("seed.txt", "seed\n", "one");
+        r.write("art/notes.md", "Where the pictures are.\n");
+        r.git(&["mv", "tide.png", "art/tide.png"]);
+        let b = r.commit("seed.txt", "seed\nmore\n", "moved");
+        let g = r.open();
+        let tree = |c: ObjectId| g.find_commit(c).unwrap().tree_id().unwrap().detach();
+        let f = changed_files(&g, Some(tree(a)), tree(b), None, Whitespace::Shown, None).unwrap();
+        let moved = f["files"].as_array().unwrap().iter().find(|x| x["path"] == "art/tide.png").unwrap();
+        assert_eq!(
+            (&moved["status"], &moved["oldPath"], &moved["binary"], &moved["omitted"], &moved["patch"]),
+            (&json!("renamed"), &json!("tide.png"), &json!(false), &Value::Null, &json!(""))
+        );
+    }
+
     /// One diff budget for compare, commit and pull files: patches (and `hl`) for the first files
     /// until it runs out, every file's header always, and why a patch is left out.
     #[test]
