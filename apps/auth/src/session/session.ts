@@ -459,9 +459,10 @@ type SessionShort = "offline" | "full";
 
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
- * to finish, a sign-in to Claude, or its person to let agents work there again.
+ * to finish, a sign-in to Claude, or its person: to let agents work there again, or, where they stopped the
+ * codespace, to let this one go on.
  */
-type SessionStartWaits = SessionShort | InCodespaces.Waits;
+type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
