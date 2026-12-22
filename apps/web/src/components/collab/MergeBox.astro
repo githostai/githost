@@ -11,6 +11,7 @@
  */
 import type { CheckRun, CommitStatus } from "../../lib/api";
 import type { Blocker, Can, Pull, PullOverlap, PullReview, RequiredCheck } from "../../lib/collab";
+import { checkingMerge } from "../../lib/checking-merge";
 import { blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentenceName, type PageNaming } from "../../lib/collab";
 import { ordinal } from "../../lib/collab-forms";
 import { checkHref, commitPath, jobPath, pageWhere, pullCommitPath, queuePath, repoSettingsPath, short, treePath } from "../../lib/format";
@@ -122,6 +123,8 @@ const rowOf = (b: Blocker): Row =>
     ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : waitWords(b), names: blockerChecks(b), tail: unreported(b) && !held ? "Nothing has reported it at this head yet." : "" }
     : b.rule === "strict"
       ? { cls: "wait", icon: "alert", lead: "", names: [], tail: pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
+      : b.rule === "unknown" && checkingMerge(pull)
+        ? { cls: "wait", icon: "clock", lead: "Looking for conflicts", names: [], tail: `githost is working out whether it merges cleanly into ${REF}.` }
       : { cls: "wait", icon: "alert", lead: "", names: [], tail: `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}: ${b.hint}.` };
 // What holds it, named in the headline's line rather than counted ("1 requirement not met" left the
 // reader to find which): a few words per blocker, its row below saying what to do.
@@ -183,6 +186,8 @@ const reviewsOk = !changes.length && !reviewBlock.length;
 const reviewCls = reviewsOk ? "ok" : changes.length ? "bad" : "wait";
 // Failing required checks lead after a conflict, as the Next line above says: they're the author's move.
 const failing = !conflict && checksFailing(pull);
+// Only githost's own look at whether it merges is left, for a few seconds after a push: nothing blocks it yet.
+const looking = checkingMerge(pull) && blockers.every((b) => b.rule === "unknown");
 // A draft leads: it can't merge until its author marks it ready, whatever else holds it (the Next
 // line above says the same).
 // Mergeable, but not all well: a check that didn't succeed, or changes asked for, where no rule here
@@ -190,9 +195,9 @@ const failing = !conflict && checksFailing(pull);
 // A fork's run waiting for approval hasn't run: it isn't a check that failed.
 const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled") || statuses.some((x) => x.state === "failure" || x.state === "error");
 const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : null;
-const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changes.length ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : "Merging is blocked";
+const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changes.length ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
 const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changes.length ? "bad" : "wait";
-const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changes.length ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : others.length > 0 ? `${heldBy(others)}.` : "You can't merge this pull request.";
+const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changes.length ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? `${heldBy(others)}.` : "You can't merge this pull request.";
 const branch = headBranch(pull);
 // "Update branch", on the row that says it's behind: a branch of this repository that merges cleanly.
 // A fork's head is updated in the fork, and one from refs/for has no branch. A conflict has its own
