@@ -10,7 +10,7 @@
 import Button from "../Button.astro";
 import type { OwnCodespace } from "../../lib/account/codespaces";
 import { codespacesPath } from "../../lib/format";
-import { goOn, letAgentsWords, letGoWords, startWords } from "../../lib/held-agents";
+import { goOn, letAgentsWords, letGoWords, startLetWords, startWords } from "../../lib/held-agents";
 
 interface Props {
   c: OwnCodespace;
@@ -21,7 +21,7 @@ const up = c.state === "Available";
 const press = c.held.count === 0 || c.accessEnded !== null || c.locked !== null || c.state === "Failed"
   ? null
   : !c.standingBy
-    ? { value: "stand-by", word: letAgentsWords(c.held) }
+    ? { value: "stand-by", word: up ? letAgentsWords(c.held) : startLetWords(c.held) }
     : up || c.state === "Shutdown"
       ? { value: "start", word: up ? letGoWords(c.held) : startWords(c.held) }
       : null;
