@@ -9132,6 +9132,13 @@ void describe("server rendering", () => {
         waits,
         />(?:Failed|Waking)<|<form[^>]*data-wake-on-open|value="wake"/,
       );
+      // The page of a codespace that's open as the minutes run out asks for the same.
+      const heard: unknown = await (
+        await ask("/-/machine/limit?codespace=harbor-2222222222222222")
+      ).json();
+      assert.partialDeepStrictEqual(heard, {
+        limit: { kind: "minutes", mine: true, page: "/settings/billing/plan" },
+      });
       // A form that can't make one counts down nothing beside the note.
       const form = await (await ask("/codespaces/new")).text();
       assert.doesNotMatch(form, /is left\.|data-left=|nobody charges you/);
