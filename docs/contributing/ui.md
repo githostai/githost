@@ -269,7 +269,11 @@ have to reload to learn what became of it, or meet a page still saying what was 
   what was read. Don't tell anybody to reload for that.
 - **Where the page can't tell that anything is on its way,** such as a run that isn't listed until it's queued, the redirect
   carries `pressed()` and the page follows for two minutes at most, or until it's there (`lib/press.ts`).
-- **Each ask is one of its reader's pages for the hour,** so `on` is for what ends. A page that only might change isn't moving.
+- **`on` is for what ends, or for a page somebody decides from.** An open pull request follows for as long as it's open, since
+  agents push to it while a reviewer reads. A signed-in reader's open pages have 20,000 asks an hour of their own, and a quiet
+  one asks under 100 times an hour, and only while it's in front ([Rate limits](../api/rate-limits.md)).
+- **An act on what they read says so when that's no longer the newest.** Approve is kept on the commit the page showed, so
+  after a push its answer is "Approved, but at an earlier commit" and what has come since, never "Approved" alone.
 - **What somebody acts on stays what they read.** A pull request's merge box is named for its head and base, so when somebody
   pushes, the page stops there and `data-live-gone` says why. The box then reads as past (`data-live-past`) with its buttons
   off, and Merge is refused for the older head either way.
