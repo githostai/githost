@@ -19,5 +19,6 @@ export * as Reviews from "./reviews/reviews.ts";
 export * as Status from "./status/status.ts";
 export * as Timeline from "./timeline/timeline.ts";
 export * as Usage from "./usage/usage.ts";
+export * as Needs from "./needs/needs.ts";
 export * as Views from "./views/views.ts";
 export * as Waiting from "./waiting/waiting.ts";

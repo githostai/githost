@@ -302,7 +302,7 @@ function deliverIn(
   }
   // The same holds of one that tells nobody anything.
   if (delivery.quiet === true) {
-    SlotsOps.quiet(context, delivery, t);
+    SlotsOps.quiet(context, delivery);
     return;
   }
   // One push can match several of one principal's watches: each is its own delivery of the event.

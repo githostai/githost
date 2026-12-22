@@ -26,6 +26,11 @@ import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
+import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import * as Needs from "../needs/needs.ts";
+import type * as NeedsActor from "../needs/needs-actor.ts";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
 import * as RetiredSql from "./retired-sql.ts";
@@ -142,6 +147,22 @@ const listingMigrations: readonly Migration[] = [
     name: "index",
     sql: listingStopped0001,
   },
+  // What it needs of somebody, and whom it asked: two more columns, an aspect of their own.
+  {
+    aspect: "listing-needs",
+    version: 1,
+    name: "columns",
+    sql: listingNeeds0001,
+  },
+  // The same worked out for the rows there already, by the rule every write uses, and their people told.
+  {
+    aspect: "listing-needs",
+    version: 2,
+    name: "fill",
+    run: (storage) => {
+      fillNeeds(storage.sql, Date.now());
+    },
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -210,7 +231,7 @@ const COLUMNS =
   "called_at AS calledAt, goal_said AS goalSaid, changed_at AS changedAt, ready, said_at AS saidAt, " +
   "machine_size AS machineSize, machine_state AS machineState, machine_since AS machineSince, " +
   "machine_idle_minutes AS machineIdleMinutes, machine_repo_id AS machineRepoId, " +
-  "machine_login_of AS machineLoginOf";
+  "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho";
 
 type Row = {
   readonly accountId: number;
@@ -278,7 +299,135 @@ type Row = {
   readonly machineIdleMinutes: number | null;
   readonly machineRepoId: number | null;
   readonly machineLoginOf: number | null;
+  readonly needs: string | null;
+  readonly needsWho: number | null;
 };
+
+/** How long a change waits for others like it before a person is told of them all. */
+const TELL_AFTER_MS = 2_000;
+/** The most people told when an agent stops being able to act for those that asked it. */
+const MAX_ASKERS_HEADS = 50;
+
+/** `person` is to be told how their agents here stand: once, however many changes ask it. */
+function tellPerson(sql: SqlStorage, person: number, now: number): void {
+  const message: NeedsActor.Message = { type: "needs/tell", person };
+  QueueSql.ensure(sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+    scheduled: now + TELL_AFTER_MS,
+  });
+}
+
+/** What of a row a person may be told, or that says who's told: its agent, and whom it's for. */
+interface Needing extends Needs.Facts {
+  readonly path: string;
+  readonly headId: number | null;
+  readonly creatorId: number | null;
+  readonly incidentAbout: string | null;
+  readonly incidentSince: number | null;
+  readonly runAsksAt: number | null;
+  readonly claimedAt: number | null;
+  readonly needs: string | null;
+  readonly needsWho: number | null;
+}
+
+/** What a telling says of it, as one word to compare. */
+const toldOf = (r: Needing): string =>
+  r.needs === null
+    ? ""
+    : JSON.stringify([
+        r.needs,
+        r.needsWho,
+        r.headId,
+        r.creatorId,
+        r.incidentCause,
+        r.incidentAbout,
+        r.incidentSince,
+        r.incidentUntil,
+        r.runAsksAt,
+        r.runAsksOn,
+        r.claimedAt,
+      ]);
+
+/**
+ * An agent's row went from `before` to `after` (null: it has none now): whoever would be told something else is
+ * marked. That's the person at the head of its chain and whoever it asked, for what it needs itself; and where it
+ * can act no more, or can again, the people of those whose move it was: its own head, for the agents it made, and
+ * the heads of those that asked it.
+ */
+function needsMoved(
+  sql: SqlStorage,
+  accountId: number,
+  before: Needing,
+  after: Needing | null,
+): void {
+  const people = new Set<number>();
+  // Until its chain is known, a person's own Tenant tells that person: the path starts with its owner.
+  const headOf = (r: Needing): number =>
+    r.headId ?? CreatorPath.idsOf(r.path)[0]!;
+  if (toldOf(before) !== (after === null ? "" : toldOf(after)))
+    for (const r of [before, after]) {
+      if (r === null || r.needs === null) continue;
+      people.add(headOf(r));
+      if (r.needsWho !== null && !isAgentId(r.needsWho)) people.add(r.needsWho);
+    }
+  if (Needs.canAct(before) !== (after !== null && Needs.canAct(after))) {
+    for (const r of [before, after]) if (r !== null) people.add(headOf(r));
+    for (const head of askersHeads(sql, accountId)) people.add(head);
+  }
+  if (people.size === 0) return;
+  const now = Date.now();
+  for (const person of people) tellPerson(sql, person, now);
+}
+
+/** The people at the head of those that asked this agent. */
+const askersHeads = (sql: SqlStorage, accountId: number): number[] =>
+  sql
+    .exec<{ headId: number }>(
+      "SELECT DISTINCT head_id AS headId FROM agent_listing INDEXED BY agent_listing_needs_who " +
+        "WHERE needs_who = ? AND head_id IS NOT NULL LIMIT ?",
+      accountId,
+      MAX_ASKERS_HEADS,
+    )
+    .toArray()
+    .map((r) => r.headId);
+
+/**
+ * What the fill below reads: its own list, never COLUMNS, which will name columns a later migration adds, and
+ * which aren't there yet when this one runs.
+ */
+const FILLED =
+  "account_id AS accountId, head_id AS headId, path, stopped_at AS stoppedAt, revoked_at AS revokedAt, " +
+  "incident_cause AS incidentCause, incident_until AS incidentUntil, run_state AS runState, run_asks AS runAsks, " +
+  "run_asks_on AS runAsksOn, run_asks_thing AS runAsksThing, goal_state AS goalState, goal_set_by AS goalSetBy";
+
+type FilledRow = Pick<Row, keyof Needs.Facts | "accountId" | "headId" | "path">;
+
+/** What each row needs, for a listing kept before it was: only rows with something to say are written. */
+function fillNeeds(sql: SqlStorage, now: number): void {
+  const people = new Set<number>();
+  for (const r of sql
+    .exec<FilledRow>(
+      "SELECT " +
+        FILLED +
+        " FROM agent_listing WHERE stopped_at IS NULL AND revoked_at IS NULL AND (incident_cause IS NOT NULL " +
+        "OR run_asks IS NOT NULL OR goal_state = 'says_done' OR run_state = 'unheard')",
+    )
+    .toArray()) {
+    const { need, who } = Needs.needOf(r);
+    if (need === null) continue;
+    sql
+      .exec(
+        "UPDATE agent_listing SET needs = ?, needs_who = ? WHERE account_id = ? RETURNING account_id",
+        need,
+        who,
+        r.accountId,
+      )
+      .toArray();
+    people.add(r.headId ?? CreatorPath.idsOf(r.path)[0]!);
+    if (who !== null && !isAgentId(who)) people.add(who);
+  }
+  for (const person of people) tellPerson(sql, person, now);
+}
 
 const RUN_STATES: readonly Listing.RunState[] = [
   "starting",
@@ -558,14 +707,8 @@ function setChain(
   chain: readonly number[],
 ): void {
   const held = sql
-    .exec<{
-      creatorId: number | null;
-      headId: number | null;
-      path: string;
-      revokedAt: number | null;
-    }>(
-      "SELECT creator_id AS creatorId, head_id AS headId, path, revoked_at AS revokedAt " +
-        "FROM agent_listing WHERE account_id = ?",
+    .exec<Row>(
+      "SELECT " + COLUMNS + " FROM agent_listing WHERE account_id = ?",
       accountId,
     )
     .toArray()[0];
@@ -580,21 +723,10 @@ function setChain(
     held.path === path
   )
     return;
-  const money = sql
-    .exec<{
-      revokedAt: number | null;
-      spent: number | null;
-      budget: number | null;
-      allotted: number | null;
-    }>(
-      "SELECT revoked_at AS revokedAt, spent, budget, allotted FROM agent_listing WHERE account_id = ?",
-      accountId,
-    )
-    .one();
   SpendSql.moveMoney(
     sql,
-    SpendSql.moneyOf({ ...money, path: held.path }),
-    SpendSql.moneyOf({ ...money, path }),
+    SpendSql.moneyOf(held),
+    SpendSql.moneyOf({ ...held, path }),
   );
   sql
     .exec(
@@ -606,6 +738,7 @@ function setChain(
       accountId,
     )
     .toArray();
+  needsMoved(sql, accountId, held, { ...held, creatorId, headId, path });
   if (held.creatorId === creatorId || held.revokedAt !== null) return;
   if (held.creatorId !== null) bumpCreated(sql, held.creatorId, -1);
   if (creatorId !== null) bumpCreated(sql, creatorId, 1);
@@ -665,6 +798,7 @@ function remove(sql: SqlStorage, accountId: number): void {
   moveCounted(sql, countedOf(gone), NOT_COUNTED);
   IncidentSql.move(sql, IncidentSql.standingOf(gone), null);
   SpendSql.moveMoney(sql, SpendSql.moneyOf(gone), SpendSql.NO_MONEY);
+  needsMoved(sql, accountId, gone, null);
   if (gone.creatorId !== null && gone.revokedAt === null)
     bumpCreated(sql, gone.creatorId, -1);
 }
@@ -692,10 +826,13 @@ function patch(
     )
     .toArray()[0];
   if (held === undefined) return;
-  const set = typeof patchOf === "function" ? patchOf(held) : patchOf;
+  const set = { ...(typeof patchOf === "function" ? patchOf(held) : patchOf) };
   const current: Readonly<Record<string, unknown>> = held;
+  if (Object.keys(set).every((n) => current[camel(n)] === set[n])) return;
+  const needed = Needs.needOf({ ...held, ...byName(set) });
+  if (needed.need !== held.needs) set["needs"] = needed.need;
+  if (needed.who !== held.needsWho) set["needs_who"] = needed.who;
   const names = Object.keys(set);
-  if (names.every((n) => current[camel(n)] === set[n])) return;
   const moved = marks(held);
   const stopped = "stopped_at" in set ? set["stopped_at"] : held.stoppedAt;
   const exhausted =
@@ -726,6 +863,7 @@ function patch(
     IncidentSql.standingOf(after),
   );
   SpendSql.moveMoney(sql, SpendSql.moneyOf(held), SpendSql.moneyOf(after));
+  needsMoved(sql, accountId, held, after);
   if (after.creatorId === null) return;
   if (held.revokedAt === null && after.revokedAt !== null)
     bumpCreated(sql, after.creatorId, -1);
@@ -1072,8 +1210,13 @@ function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
     )
     .toArray();
   // Made again, it runs nothing until it says so; one already listed was left as it is.
-  if (made.length > 0 && held.revokedAt === null)
-    moveCounted(sql, NOT_COUNTED, { ...NOT_COUNTED, agents: 1 });
+  if (made.length === 0 || held.revokedAt !== null) return;
+  moveCounted(sql, NOT_COUNTED, { ...NOT_COUNTED, agents: 1 });
+  // It can act again, so what the agents it made need is its move, and no longer their person's.
+  const now = Date.now();
+  const heads = new Set(askersHeads(sql, accountId));
+  heads.add(last === undefined || isAgentId(last) ? ownerId : last);
+  for (const head of heads) tellPerson(sql, head, now);
 }
 
 /** Every row's count of the live agents it made, once all are in: one pass, about two reads an agent. */

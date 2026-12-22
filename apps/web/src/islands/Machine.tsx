@@ -98,9 +98,17 @@ interface Props {
 }
 
 /** A limit reached for the month, on one's own codespace whose page is open. */
-const LimitNote = ({ words }: { words: LimitWords }): ReactNode => (
+const LimitNote = ({
+  words,
+  asleep,
+}: {
+  words: LimitWords;
+  /** It went to sleep under them: what they were typing is still here. */
+  asleep: boolean;
+}): ReactNode => (
   <p className="mc-note mc-limit">
-    {words.line} {words.who}
+    {words.line} {asleep && "What you typed here is kept. "}
+    {words.who}
     {words.link !== null && <a href={words.link.href}>{words.link.text}</a>}
   </p>
 );
@@ -1411,10 +1419,13 @@ function Open({
         {whose.codespace !== undefined &&
           (kept || up.kind === "up") &&
           (limit !== null && limited?.kind !== "cost" ? (
-            <LimitNote words={reachedWhileOpen(limit.at, limitedAs)} />
+            <LimitNote
+              words={reachedWhileOpen(limit.at, limitedAs)}
+              asleep={kept}
+            />
           ) : (
             limited !== undefined && (
-              <LimitNote words={limitWords(limited, limitedAs)} />
+              <LimitNote words={limitWords(limited, limitedAs)} asleep={kept} />
             )
           ))}
         {limit !== null && whose.codespace === undefined && (
