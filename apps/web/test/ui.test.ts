@@ -8693,6 +8693,11 @@ void describe("server rendering", () => {
         /You have Admin as a member of acceptance\./,
       );
       assert.doesNotMatch(through, /confirm=leave#leave|id="leave"/);
+      // One sentence: the row lays out its children in a column, so its link would be a line of its own.
+      assert.match(
+        through,
+        /class="set-row-main"[^>]*><p[^>]*>You have Read[^<]*<a [^>]*>your place in acceptance<\/a>, so it ends there\.<\/p>/,
+      );
     } finally {
       await yours([{ kind: "org", owns: true, role: "admin" }]);
     }
