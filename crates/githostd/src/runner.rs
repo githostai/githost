@@ -3010,7 +3010,7 @@ impl Runner {
     /// isn't given there.
     fn agents_secrets(&self, s: &Session) -> Res<Vec<crate::secrets::Left>> {
         if !self.cfg.codespace() {
-            return Ok(Vec::new());
+            return Ok(crate::secrets::left());
         }
         let answer = self.api.agents_secrets(&s.session)?;
         let given = answer.secrets.into_iter().collect();
@@ -9235,8 +9235,8 @@ impl Runner {
         }
         crate::warn!(
             "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
-             folders are still under {}. To add it again, make a new code under Settings › \
-             Runners; to take githost-runner off, run {}.",
+             folders are still under {}. To add it again, make a new code with Add a \
+             computer in Settings; to take githost-runner off, run {}.",
             if stopped.is_empty() {
                 String::new()
             } else {
@@ -9991,6 +9991,7 @@ fn left_there(from: &crate::api::MovedFrom, login: &str) -> String {
 
 /// How an agent shows somebody what it made. Asked "show me the app", one took a picture, looked at it,
 /// and then had nowhere it knew of to put it, after downloading a browser its machine already had (#764).
+/// Another made a page and told its person to download it, or to put it on somebody else's hosting (#773).
 /// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
 fn to_show(kept: bool, chrome: bool) -> String {
     let mut p = String::new();
@@ -10002,6 +10003,9 @@ fn to_show(kept: bool, chrome: bool) -> String {
         p += "\nThis machine has Chrome, so there's no browser to download: connect to it over DevTools \
               at $GITHOST_BROWSER (Playwright's `connectOverCDP`, Puppeteer's `connect`).";
     }
+    p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
+          its link on githost opens it running, on a phone too. Link it on its branch, not at a commit. It \
+          can load nothing from elsewhere; `localStorage` works, kept in each reader's own browser.";
     p
 }
 

@@ -1587,6 +1587,7 @@ describe("the outbox", () => {
             remoteControlUrl: null,
             ran: null,
             remoteControlLink: null,
+            asking: null,
             incident: null,
             kept: kept(n),
             until: null,
@@ -1702,6 +1703,44 @@ describe("a session's Remote Control link", () => {
       up,
       down,
       back,
+    ]);
+  });
+});
+
+describe("a question open in a session (githost#760)", () => {
+  it("tells the Account when it opens and when it's gone, once each, and through a sleep that nobody answered it", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    const job = await take();
+    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-a",
+    });
+    const report = (state: string, asking?: unknown): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "a-1", agent: "ann", state, asking }],
+        folders: [],
+      });
+    const open = { for: "permission prompt", since: 1_000 };
+    await report("running");
+    await report("running", open);
+    await report("running", open);
+    await report("asleep", open);
+    await report("running");
+    await report("running");
+    await drain();
+    expect(f.sent.map((m) => [m.state, m.asking])).toEqual([
+      ["running", null],
+      ["running", open],
+      ["asleep", open],
+      ["running", null],
     ]);
   });
 });
@@ -5436,6 +5475,28 @@ describe("a person's own codespace", () => {
     await later(0);
     expect(asked.f.boots).toHaveLength(1);
     expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+
+    // Its agent started somewhere else: its session here ends without the machine, and the wake it held with it.
+    const left = await stopped();
+    await later(0);
+    expect(left.f.helds.at(-1)).toMatchObject({
+      agentId: 901,
+      ask: { reason: "stopped" },
+    });
+    await ok(CS, "POST", "/jobs", session("session"), {
+      ...job("a-1", 901),
+      spec: { ...job("a-1", 901).spec, kind: "stop" },
+    });
+    await later(0);
+    expect(left.f.boots).toEqual([]);
+    expect(left.f.sent.at(-1)).toMatchObject({
+      session: "a-1",
+      state: "ended",
+    });
+    expect(left.f.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
+    await putOk({ start: true, letGo: true });
+    await later(0);
+    expect(await takeOne()).toBeNull();
 
     // Another agent's start there waits too. Their own brings it up, and what else they stopped stays held.
     const another = await stopped();

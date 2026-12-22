@@ -496,7 +496,6 @@ async function verify(
           // opened it (lib's actsAsPerson); an agent's never is.
           {
             siteAdmin: entity.siteAdmin,
-            signedIn: entity.type === "User",
             openedBy: token.openedBy,
           }
         : null,

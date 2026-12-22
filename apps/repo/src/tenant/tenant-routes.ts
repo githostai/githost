@@ -1886,6 +1886,16 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "views",
     method: "GET",
+    path: "/views/writes",
+    accepts: [service(["api"], "codespaces-start")],
+    subrequests: 0,
+    summary:
+      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755).",
+    rows: { read: 2000, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
     path: "/views/public",
     // Web only, for anyone: ids its home last knew were public, which web asks each as nobody.
     accepts: [service(["web"], "public-work")],
