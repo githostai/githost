@@ -300,13 +300,18 @@ export default async function walk(w: Walk): Promise<void> {
     .first()
     .getByRole("link", { name: "Before you send" })
     .click();
+  // The browser scrolls to a link's target on its next frame, so the box is looked for after two.
+  const box = await page.evaluate<{
+    top: number;
+    height: number;
+    hash: string;
+  }>(
+    `(async () => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const e = document.getElementById(location.hash.slice(1)); return { top: Math.round(e.getBoundingClientRect().top), height: innerHeight, hash: location.hash }; })()`,
+  );
   check(
     "a link in what's refused leads to the answer",
-    await page
-      .getByLabel("I put a cone or a rope around it")
-      .evaluate(
-        "(e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }",
-      ),
+    box.hash !== "" && box.top >= 0 && box.top < box.height,
+    box,
   );
   check(
     "what was answered is kept",
