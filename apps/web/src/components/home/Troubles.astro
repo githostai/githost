@@ -55,7 +55,7 @@ const actOf = (t: Trouble) =>
  */
 const alone = troubles.length + failing.length === 1;
 /** Nothing to put right, as far as anybody knows: it goes on by itself, or just isn't getting messages. */
-const quiet = (t: Trouble) => t.act === null || t.kind !== "wrong";
+const quiet = (t: Trouble) => t.act === null || (t.kind !== "wrong" && t.kind !== "idle");
 const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
 ---
 <section class:list={["tr", alone && "tr-alone"]} aria-labelledby="wrong-h">
