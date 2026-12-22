@@ -9625,7 +9625,7 @@ void describe("server rendering", () => {
     );
     const ask = await get(`${at}?folder=ada/indexer`);
     assert.match(ask, /Delete indexer's folder\?/);
-    assert.match(ask, /1\.8 GB in all[\s\S]*?\/home\/ada\/agents\/indexer/);
+    assert.match(ask, /1\.8 GB in all[\s\S]*?\/workspaces\/agents\/indexer/);
     const looked = /name="looked" value="(\d+)"/.exec(ask)?.[1] ?? "";
     const press = (agent: string) =>
       fetch(base + at, {

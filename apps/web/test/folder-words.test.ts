@@ -5,7 +5,7 @@ import { folderLines } from "../src/lib/folder-words.ts";
 
 const FOLDER: AgentFolder = {
   agent: "ada/scout",
-  path: "/home/ada/agents/scout",
+  path: "/workspaces/agents/scout",
   bytes: 1,
   last_used_at: 1,
   looked_at: 2,

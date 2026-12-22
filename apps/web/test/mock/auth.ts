@@ -142,7 +142,7 @@ function ownCodespaces(
   /** What retired agents left: work of each kind, one nobody could look in, one retired since, and one only stopped. */
   const left = (agent: string, more: Record<string, unknown>) => ({
     agent,
-    path: `/home/ada/agents/${agent.split("/")[1] ?? ""}`,
+    path: `/workspaces/agents/${agent.split("/")[1] ?? ""}`,
     bytes: 42_300_000,
     last_used_at: now - 30 * HOUR,
     looked_at: now - HOUR,
