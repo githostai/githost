@@ -10,7 +10,13 @@
 // It asks `/-/machine/ports` by itself (`auto=1`, nobody in it), less and less while nothing changes, and only
 // while the page is in front (usePaced.ts). An agent's app in a walled session isn't seen by the
 // machine, so it isn't here, and nothing says so (program#474, 1407 to 1411).
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { duration } from "../../lib/format";
 import { refusedMs } from "../../lib/live-page";
 import {
@@ -98,6 +104,12 @@ export interface ShowApp {
   /** The agent, as the page says it. */
   readonly short: string;
   readonly ask: () => void;
+}
+
+/** The machine's own address pressed in a terminal, and which press it was: the same one again asks again. */
+export interface PortPressed {
+  readonly port: number;
+  readonly n: number;
 }
 
 const keyOf = (a: StoppedApp): string => `${a.agent} ${String(a.port)}`;
@@ -215,11 +227,13 @@ export function Running({
   whose,
   held,
   showApp,
+  pressed,
 }: {
   whose: Whose;
   /** The agents here, by login, that wait since their person stopped them. */
   held: readonly string[];
   showApp: ShowApp | undefined;
+  pressed: PortPressed | undefined;
 }): ReactNode {
   const [seen, setSeen] = useState<MachinePorts>({
     ports: [],
@@ -253,14 +267,32 @@ export function Running({
     return true;
   }, [whose]);
   usePaced(look, true);
+  const now = useRef(seen);
+  now.current = seen;
+  useEffect(() => {
+    if (pressed === undefined) return;
+    const at = now.current.ports.find((p) => p.port === pressed.port)?.address;
+    if (typeof at === "string")
+      window.open(at, "_blank", "noopener,noreferrer");
+    else {
+      setCopied(false);
+      setOpen(pressed.port);
+    }
+  }, [pressed]);
 
   // Only what the machine can name: an app somebody started here runs as them, so its program is known. A port with
   // none is the machine's own (its ssh, githostd), or on a walk's host, the host's; listed, it read as "an app 22".
   const apps = seen.ports.flatMap((p) =>
     p.program === null ? [] : [{ ...p, program: p.program }],
   );
-  const forwarding = apps.find((p) => p.port === open && p.address === null);
   const gone = seen.stopped.find((a) => a.port === open);
+  // Pressed in a terminal, its address opens the same as its button here. One the machine hasn't told of yet, or can't
+  // name, still has a way to be seen.
+  const forwarding =
+    apps.find((p) => p.port === open && p.address === null) ??
+    (pressed !== undefined && pressed.port === open && gone === undefined
+      ? { port: pressed.port }
+      : undefined);
   const cut = seen.commands.find((c) => keyOfCommand(c) === open);
   const command =
     forwarding === undefined

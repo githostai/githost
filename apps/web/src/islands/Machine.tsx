@@ -18,6 +18,7 @@ import {
 } from "react";
 import {
   agentPath,
+  repoPath,
   treePath,
   ownCodespacePath,
   runnersPath,
@@ -49,6 +50,7 @@ import {
   placeOf,
   type StandIn,
   refusalOf,
+  splitPath,
   type Whose,
 } from "../lib/machine-view";
 import { notLive, paceMs, refusedMs } from "../lib/live-page";
@@ -80,6 +82,8 @@ interface Props {
   mark: { day: string; night: string };
   /** A commit goes out from here as this person: their own codespace, never an agent's machine. */
   pushes?: boolean | undefined;
+  /** One's own codespace: its repository, `owner/name`. */
+  repo?: string | undefined;
   /** A codespace of one's own that isn't running: its files from its repository, shown while it starts. */
   standIn?: StandIn | undefined;
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
@@ -1303,6 +1307,7 @@ function Open({
   lately,
   now,
   pushes,
+  repo,
   imageMissing,
   limited: limitedFirst,
   crashes = [],
@@ -1425,7 +1430,14 @@ function Open({
               ? `on ${on.computer.name}`
               : whose.agent !== undefined
                 ? "Its machine"
-                : "Your codespace"}
+                : repo === undefined
+                  ? "Your codespace"
+                  : "Your codespace on "}
+            {repo !== undefined && (
+              <a className="link" href={repoPath(repo)} title={repo}>
+                {splitPath(repo).name}
+              </a>
+            )}
           </h1>
         ) : (
           // The same file names are in both, so whose folder this is shows at every width.
@@ -1622,6 +1634,7 @@ function Open({
           lately={lately}
           now={now}
           pushes={pushes === true}
+          repo={repo}
           reach={
             stale !== undefined
               ? "unheard"

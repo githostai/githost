@@ -228,12 +228,12 @@ const idle = limit?.kind !== "cost" && whole && waiting < 2 && !page.rows.some((
                       <Menu label={`More for ${c.displayName}`} icon="kebab-horizontal" align="end" summaryClass="icon-btn">
                         <ul class="menu-list">
                           {c.accessEnded === null && c.locked === null && c.state === "Shutdown" && !goes(c) && offeredAt(limit?.kind, c.state).start && (
-                            <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value="start"><Icon name="play" />Start</button></form></li>
+                            <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button class="menu-item" name="action" value="start"><Icon name="play" />Start</button></form></li>
                           )}
                           {([["stop-agents", c.locked === null && c.standingBy, "skip", "Stop agents here"], ["stop", c.state === "Available", "moon", "Put to sleep"]] as const).map(([act, there, icon, words]) => there && (
                             c.agents > 0
                               ? <li><a href={asking(act, c.name)}><Icon name={icon} />{words}…</a></li>
-                              : <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value={act}><Icon name={icon} />{words}</button></form></li>
+                              : <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button class="menu-item" name="action" value={act}><Icon name={icon} />{words}</button></form></li>
                           ))}
                           <li><a href={codespaceSettingsPath(c.name)}><Icon name="gear" />Settings</a></li>
                           <li><a href={asking("delete", c.name)}><Icon name="trash" />Delete…</a></li>

@@ -18,7 +18,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { shutFor } from "../lib/machine-view";
-import { copyOf, linkOf } from "../lib/terminal-copy";
+import { copyOf, linkOf, localPortOf } from "../lib/terminal-copy";
 import { type Typed, typedIn } from "../lib/typed-in";
 
 /** One of the person's terminals on the machine, or the agent's session they've stepped into. */
@@ -86,6 +86,8 @@ interface Props {
   /** Whether what's typed gets there now: not while it opens, after a drop, or once it has ended. */
   onJoined?: ((joined: boolean) => void) | undefined;
   onEnded: (why: string | undefined) => void;
+  /** A press on an address of the machine's own, which this browser can't open: the page shows what's on that port. */
+  onLocal?: ((port: number) => void) | undefined;
 }
 
 /** Bytes drawn between one `ack` and the next: the machine sends 512 KB past the last. */
@@ -186,7 +188,12 @@ function endedWords(why: string | undefined): string {
 const isMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** Opens a link from the terminal in a tab of its own, which can't reach back to this one. */
-function open(text: string): void {
+function open(
+  text: string,
+  onLocal: ((port: number) => void) | undefined,
+): void {
+  const port = localPortOf(text);
+  if (port !== null && onLocal !== undefined) return onLocal(port);
   const url = linkOf(text);
   if (url !== null) window.open(url, "_blank", "noopener,noreferrer");
 }
@@ -205,6 +212,7 @@ export default function TerminalView({
   onList,
   onJoined,
   onEnded,
+  onLocal,
 }: Props): ReactNode {
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
@@ -214,8 +222,8 @@ export default function TerminalView({
   const box = useRef<HTMLDivElement>(null);
   /** The foot, which says how to give the keyboard back: read out as typing begins. */
   const foot = useId();
-  const on = useRef({ onHere, onList, onEnded });
-  on.current = { onHere, onList, onEnded };
+  const on = useRef({ onHere, onList, onEnded, onLocal });
+  on.current = { onHere, onList, onEnded, onLocal };
   /** It has been joined, so there's one there to join again. */
   const [been, setBeen] = useState(false);
   const [state, setState] = useState<"opening" | "open" | "lost" | "ended">(
@@ -255,7 +263,7 @@ export default function TerminalView({
       allowProposedApi: false,
       // Links a program marks itself. Left to itself, xterm asks first, in a browser's warning box.
       linkHandler: {
-        activate: (_, text) => open(text),
+        activate: (_, text) => open(text, on.current.onLocal),
         hover: over,
         leave: away,
       },
@@ -264,7 +272,10 @@ export default function TerminalView({
     t.loadAddon(f);
     // Addresses a program only prints, wrapped or not.
     t.loadAddon(
-      new WebLinksAddon((_, text) => open(text), { hover: over, leave: away }),
+      new WebLinksAddon((_, text) => open(text, on.current.onLocal), {
+        hover: over,
+        leave: away,
+      }),
     );
     t.open(el);
     f.fit();

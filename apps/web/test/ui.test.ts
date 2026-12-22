@@ -10609,7 +10609,7 @@ void describe("server rendering", () => {
       });
       // A form that can't make one counts down nothing beside the note.
       const form = await (await ask("/codespaces/new")).text();
-      assert.doesNotMatch(form, /is left\.|data-left=|nobody charges you/);
+      assert.doesNotMatch(form, /is left\.|data-left=|isn't billed/);
       // A start refused for it comes back to the note, and says nothing failed.
       const start = await ask("/codespaces", {
         action: "start",
