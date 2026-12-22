@@ -620,20 +620,34 @@ void describe("server rendering", () => {
       const html = await res.text();
       return html.split('id="agents-h"')[1]?.split("</section>")[0] ?? "";
     };
-    // One owner's totals failing is said by name, and the answer doesn't say none is stuck.
-    await failRead("t1", "GET", "/agents/home", 503);
-    try {
+    const heading = async () => {
       const res = await fetch(`${base}/`, {
         headers: { cookie: `githost_session=${SESSION}` },
       });
       const html = await res.text();
-      assert.match(
-        html,
-        /acceptance(?:'|&#39;)s agents couldn(?:'|&#39;)t be read just now\./,
+      return (html.split("<h1")[1]?.split("</h1>")[0] ?? "").replace(
+        /<[^>]+>/g,
+        "",
       );
-      assert.doesNotMatch(html, /None of your agents is stuck/);
+    };
+    // Who needs her comes from her own Tenant: an organization that doesn't answer leaves it as it was.
+    await failRead("t1", "GET", "/agents/home", 503);
+    try {
+      assert.match(await heading(), /2 agents are out of budget\./);
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
+    }
+    // And when that read fails, the heading says so and never that none is stuck (githost#157).
+    await failRead("t101", "GET", "/views/needs", 503);
+    try {
+      const says = await heading();
+      assert.match(
+        says,
+        /Home couldn(?:'|&#39;)t read how your agents are doing just now\./,
+      );
+      assert.doesNotMatch(says, /is stuck/);
+    } finally {
+      await failRead("t101", "GET", "/views/needs", null);
     }
     // ada's own Tenant failing to answer her agents' words is a read that failed, not silence.
     await failRead("t101", "GET", "/agents/said", 503);
@@ -4998,6 +5012,31 @@ void describe("server rendering", () => {
       ours("blob", "", "a b#.md"),
     );
     assert.match(await at("blob/%E0%A4%A/x"), /^40[04] /);
+  });
+
+  void test("GitHub's addresses under a pull request lead to ours, and an issue's number to its issue", async () => {
+    const at = async (path: string) => {
+      const r = await fetch(`${base}/acceptance/atlas/pull/${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+        redirect: "manual",
+      });
+      await r.body?.cancel();
+      return `${r.status} ${r.headers.get("location")}`;
+    };
+    const a = "a1".repeat(20);
+    const b = "b2".repeat(20);
+    const ours = (rest: string) => `302 /acceptance/atlas/${rest}`;
+    assert.equal(await at("3/checks"), ours("pull/3#checks"));
+    assert.equal(await at("3/changes?w=1"), ours("pull/3/files?w=1"));
+    for (const tab of ["commits", "files", "changes"])
+      assert.equal(await at(`3/${tab}/${a}`), ours(`commit/${a}?pull=3`), tab);
+    assert.equal(
+      await at(`3/files/${a}..${b}`),
+      ours(`compare?base=${a}&head=${b}`),
+    );
+    assert.equal(await at("5"), "301 /acceptance/atlas/issues/5");
+    for (const none of ["3/nothing", "3/commits/main", `x/commits/${a}`, "99"])
+      assert.match(await at(none), /^404 /, none);
   });
 
   // A permission is a setting, not part of the repository's name (program#393): the
