@@ -17,7 +17,11 @@ import {
   tunnelCall,
   wakeMachine,
 } from "../../../lib/machine";
-import { agentsThere, ownCodespace } from "../../../lib/own-codespace";
+import {
+  agentsThere,
+  ownCodespace,
+  settleHeld,
+} from "../../../lib/own-codespace";
 import { isOwnName } from "@githost/rest/own-codespaces";
 
 const refuse = (status: number, message: string, type?: string): Response =>
@@ -107,6 +111,38 @@ async function agents(
   });
 }
 
+/** An agent held in the viewer's own codespace goes on, or its session ends. Bounds: 4. */
+async function settle(
+  what: "go-on" | "end",
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages ask this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  const name = url.searchParams.get("codespace") ?? "";
+  if (!isOwnName(name)) return refuse(400, "codespace is its name");
+  const c = await ownCodespace(locals.services, name);
+  if (c === undefined) return refuse(404, "Not found");
+  try {
+    await settleHeld(
+      locals.services,
+      c,
+      url.searchParams.get("session") ?? "",
+      what,
+    );
+  } catch (e) {
+    if (e instanceof HttpError && e.status < 500)
+      return refuse(e.status, e.message, e.type);
+    throw e;
+  }
+  return new Response(null, {
+    status: 202,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
 const handle: APIRoute = async ({ params, url, request, locals }) => {
   const op = params.op ?? "";
   if (op === "agents" && request.method === "GET")
@@ -187,9 +223,12 @@ export const PUT = handle;
 
 /**
  * `POST /-/machine/wake?agent=`: its machine up for a visit, the agent left asleep. `?codespace=`: the viewer's own
- * codespace started, as opening it does. 202.
+ * codespace started, as opening it does; with `let_go=1`, as pressing Start does. `POST /-/machine/go-on` and `/end`,
+ * `?codespace=&session=`: what an agent there was in the middle of goes on, or its session ends (settleHeld). 202.
  */
 export const POST: APIRoute = async ({ params, url, request, locals }) => {
+  if (params.op === "go-on" || params.op === "end")
+    return await settle(params.op, url, request, locals);
   if (params.op !== "wake") return refuse(404, "Not found");
   if (!sameOrigin(request, url.origin))
     return refuse(403, "Only githost's own pages wake a machine");
@@ -202,7 +241,12 @@ export const POST: APIRoute = async ({ params, url, request, locals }) => {
     return refuse(400, "codespace is its name");
   try {
     if (codespace === null) await wakeMachine(locals.services, agent);
-    else await startCodespace(locals.services, codespace);
+    else
+      await startCodespace(
+        locals.services,
+        codespace,
+        url.searchParams.get("let_go") === "1",
+      );
     return new Response(null, {
       status: 202,
       headers: { "cache-control": "no-store" },

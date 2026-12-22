@@ -248,6 +248,8 @@ export interface AgentThere {
   readonly name: string;
   /** Its session's, not whether it's in the middle of something, which its place says. */
   readonly state: "starting" | "awake" | "asleep" | "stopping";
+  /** What it was in the middle of waits, since its codespace's person stopped it. */
+  readonly held: boolean;
   /** Its mark, drawn for day and night (lib/critters). */
   readonly mark: { readonly day: string; readonly night: string };
 }
@@ -264,6 +266,8 @@ export function machineUrl(
   whose: Whose,
   op:
     | "agents"
+    | "go-on"
+    | "end"
     | "ls"
     | "file"
     | "draft"

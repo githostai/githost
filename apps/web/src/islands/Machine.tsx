@@ -35,7 +35,8 @@ import {
 } from "../lib/machine-view";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
-import { WhoIsHere } from "./workspace/WhoIsHere.tsx";
+import { HeldLine } from "./workspace/HeldLine.tsx";
+import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
@@ -815,7 +816,7 @@ function useStanding(
   const start = useCallback(() => {
     setUp({ kind: "starting", since: Date.now() });
     void (async () => {
-      const res = await fetch(machineUrl(whose, "wake"), {
+      const res = await fetch(machineUrl(whose, "wake", { let_go: "1" }), {
         method: "POST",
         credentials: "same-origin",
       }).catch(() => null);
@@ -838,6 +839,15 @@ function useStanding(
   };
 }
 
+/** What starting it sets going again: " scout was in the middle of something, and goes on when you start it." */
+function goesOn(held: readonly AgentThere[]): string {
+  const [one] = held;
+  if (one === undefined) return "";
+  return held.length === 1
+    ? ` ${one.name} was in the middle of something, and goes on when you start it.`
+    : ` ${String(held.length)} agents were in the middle of something, and go on when you start it.`;
+}
+
 /**
  * What an open page says once its machine went down under it, with the way to have it back. It promises nothing
  * of the files: after a crash they're as of the last save, up to half an hour earlier (program#474, 1499).
@@ -846,11 +856,14 @@ function WentDown({
   whose,
   short,
   up,
+  held,
   onStart,
 }: {
   whose: Whose;
   short: string;
   up: Exclude<Up, { kind: "up" }>;
+  /** Agents there whose work waits since it was stopped: starting it lets them go on. */
+  held: readonly AgentThere[];
   onStart: () => void;
 }): ReactNode {
   const own = whose.agent === undefined;
@@ -877,6 +890,7 @@ function WentDown({
             </b>{" "}
             What you typed here is kept. Commands that were running have
             stopped.
+            {goesOn(held)}
           </>
         )}
       </p>
@@ -914,6 +928,14 @@ function Open({
     whose,
     limitedAtFirst,
     onEnded,
+  );
+  const here = useWhoIsHere(
+    whose.codespace,
+    agents,
+    `${String(starts)} ${up.kind}`,
+  );
+  const held = here.agents.filter(
+    (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -981,9 +1003,8 @@ function Open({
         {whose.codespace !== undefined && (
           <WhoIsHere
             codespace={whose.codespace}
-            agents={agents}
+            agents={here.agents}
             except={whose.as}
-            starts={starts}
           />
         )}
       </div>
@@ -1003,10 +1024,19 @@ function Open({
             whose={whose}
             short={codespaceName ?? short}
             up={up}
+            held={held}
             onStart={start}
           />
         )}
       </div>
+      {whose.codespace !== undefined && up.kind === "up" && (
+        <HeldLine
+          codespace={whose.codespace}
+          short={codespaceName ?? short}
+          held={held}
+          onDone={here.look}
+        />
+      )}
       {whose.agent === undefined &&
         isOwn(whose) &&
         imageMissing !== undefined && (
