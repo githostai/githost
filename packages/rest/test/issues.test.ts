@@ -1,3 +1,4 @@
+import { sentBefore } from "../src/sent.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { HttpError } from "@githost/lib/http-error";
@@ -187,6 +188,21 @@ void describe("issues", () => {
       createReaction(deps, "mona", "kiosk", "issue", 1, { content: "wave" }),
       status(422),
     );
+  });
+
+  void it("sends the id a comment and an issue came with, so either is made once however often it's sent (githost#787)", async () => {
+    const { deps, collabCalls } = world(mona);
+    const said = { body: "Sent" };
+    await createComment(deps, "mona", "kiosk", 1, said, "box-1");
+    assert.deepEqual(collabCalls.at(-1)?.body, { ...said, sentId: "box-1" });
+    await createIssue(deps, "mona", "kiosk", { title: "Tides" }, "box-2");
+    assert.deepEqual(collabCalls.at(-1)?.body, {
+      title: "Tides",
+      sentId: "box-2",
+    });
+    assert.deepEqual(sentBefore({ sentBefore: { same: false } }), {
+      sent_before: { same: false },
+    });
   });
 
   void it("sends whom a comment @mentions as ids, in the repository's one directory batch", async () => {

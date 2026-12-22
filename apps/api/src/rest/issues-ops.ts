@@ -23,6 +23,7 @@ import {
   pageQueryOf,
   pageResponse,
   tellingLeftOut,
+  sentIdOf,
   bodyMediaOf,
 } from "./rest-http.ts";
 
@@ -53,7 +54,13 @@ async function postIssue(
   name: string,
 ): Promise<Response> {
   const { deps, body } = await writing(call);
-  const issue = await Issues.createIssue(deps, owner, name, body);
+  const issue = await Issues.createIssue(
+    deps,
+    owner,
+    name,
+    body,
+    sentIdOf(call.request),
+  );
   return tellingLeftOut(
     json(issue, 201, { Location: issue.url }),
     owner + "/" + name,
@@ -125,7 +132,14 @@ async function postComment(
 ): Promise<Response> {
   const n = numberOf(number);
   const { deps, body } = await writing(call);
-  const comment = await Issues.createComment(deps, owner, name, n, body);
+  const comment = await Issues.createComment(
+    deps,
+    owner,
+    name,
+    n,
+    body,
+    sentIdOf(call.request),
+  );
   return tellingLeftOut(
     json(comment, 201, { Location: comment.url }),
     owner + "/" + name,

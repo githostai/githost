@@ -1486,6 +1486,13 @@ export default {
         : legacyCode(action, body.params);
     if (body.repo.owner !== "acceptance" || body.repo.name !== "atlas")
       return json({ refused: "not-found", message: "repository not found" });
+    // The test's switch for atlas's code (`__fail` on the object "code"): an answer this many ms late, or a
+    // status under 600 (githost#796).
+    const told = FAILING.get(`code POST /code/${action}`);
+    if (told !== undefined && told >= 600)
+      await new Promise((r) => setTimeout(r, told));
+    else if (told !== undefined)
+      return json({ type: "unavailable", message: "Failing, as asked" }, told);
     if (action === "archive") return archive(body.params);
     return action === "blob" ? blob(body.params) : code(action, body.params);
   },
