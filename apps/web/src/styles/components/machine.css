@@ -907,6 +907,12 @@ tr.ch-del {
   position: relative;
   overflow: auto;
 }
+/* Before anybody opens a terminal: what opening one does, beside the press for it. */
+.mc-idle {
+  margin: var(--space-inline) 0 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
 .mc-xterm-in {
   position: absolute;
   inset: 0;

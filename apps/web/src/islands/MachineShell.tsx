@@ -296,8 +296,7 @@ export default function MachineShell({
           className="mc-shellbox"
           hidden={!shown || (onRun && run !== undefined)}
         >
-          <div className="mc-xterm" />
-          <p className="mc-term-f">
+          <div className="mc-xterm">
             <button
               type="button"
               className="btn btn-sm"
@@ -305,8 +304,10 @@ export default function MachineShell({
             >
               Open a terminal
             </button>
-            {short}'s page will say that you opened its shell.
-          </p>
+            <p className="mc-idle">
+              {short}'s page will say that you opened its shell.
+            </p>
+          </div>
         </div>
       ) : (
         <TerminalView
