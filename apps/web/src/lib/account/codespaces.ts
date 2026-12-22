@@ -257,7 +257,7 @@ export async function ownCodespace(
 
 /** Whether the viewer may make a codespace on a repository now; a no in words, saying who decided. */
 export type MayUse =
-  | { readonly may: true }
+  | Extract<Codespace.Use, { may: true }>
   | {
       readonly may: false;
       readonly said: string;

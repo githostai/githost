@@ -46,7 +46,11 @@ interface AccessSet {
  * `owner` says whether they own it, and so can change that.
  */
 type UseAnswer =
-  | { readonly may: true }
+  | {
+      readonly may: true;
+      /** The repository is this person's own, or an organization's they're a member of. */
+      readonly yours: boolean;
+    }
   | { readonly may: false; readonly why: "no-access" | "original" }
   | {
       readonly may: false;
