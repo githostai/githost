@@ -7119,6 +7119,12 @@ void describe("server rendering", () => {
       /builder-1<[\s\S]*I asked for more budget for ledger-bot\./,
     );
     assert.match(part("ledger-bot"), /Add to its budget…/);
+    // A refused key: a new one wakes it, so the row says where that goes and never offers a restart (githost#470).
+    assert.match(
+      part("tide-reader"),
+      /save a new one, and it goes on by itself[\s\S]*href="\/settings\/codespaces"[^>]*>Save a new key or sign-in/,
+    );
+    assert.doesNotMatch(part("tide-reader"), /Restart…/);
     // Each goal is a line under the words. builder-1 says its goal, which ada set, is done: the
     // question is open, with her two answers. ledger-bot's, set by builder-1, is shut, with her last
     // answer inside, and nothing for her to answer.
