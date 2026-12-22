@@ -15,9 +15,10 @@ import Time from "../../../../../../components/Time.astro";
 import KeyFields from "../../../../../../components/keys/KeyFields.astro";
 import KeyPaste from "../../../../../../components/keys/KeyPaste.astro";
 import KeysFrame from "../../../../../../components/keys/KeysFrame.astro";
+import KeyUntil from "../../../../../../components/keys/KeyUntil.astro";
 import KeyWhy from "../../../../../../components/keys/KeyWhy.astro";
 import { viewerCan } from "../../../../../../lib/can";
-import { dateValue, repoParam, repoSettingsPath } from "../../../../../../lib/format";
+import { repoParam, repoSettingsPath } from "../../../../../../lib/format";
 import { formText } from "../../../../../../lib/form";
 import { PASTE_AGAIN, firstProblem, readKey, readTyped, readUntil, readWhere, refusal, typedOf, type KeyProblems, type KeyTyped } from "../../../../../../lib/keys-form";
 import { answerAsk, declineAsk, keysList } from "../../../../../../lib/repo/keys";
@@ -116,7 +117,7 @@ const hostList = (hosts: readonly string[]) => hosts.join(", ");
           <>
             {!elsewhere && ask.usual !== null && <p class="key-plain">{agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>, which is {ask.usual.service}'s.</p>}
             <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint={`Once it's saved, nobody can read it back here, you included, and ${agent} uses it without having it.`} />
-            <KeyFields typed={typed} problems={problems} focus={focus} ask={{ agent, place: ask.place, known: ask.usual !== null }} />
+            <KeyFields typed={typed} problems={problems} focus={focus} ask={{ agent, place: ask.place, known: ask.usual !== null, until }}><KeyUntil until={until} why={problems.until} /></KeyFields>
             {elsewhereKey !== undefined && (
               <div class="ask-sure" role="alert">
                 <p>{elsewhereKey} Check the address above. The key isn't kept until you save again.</p>
@@ -125,12 +126,7 @@ const hostList = (hosts: readonly string[]) => hosts.join(", ");
             )}
           </>
         )}
-        <div class="field">
-          <label for="key-until">Until</label>
-          <input id="key-until" name="until" type="date" class="input" min={dateValue(now)} value={until} aria-describedby={problems.until === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={problems.until === undefined ? undefined : "true"} />
-          <KeyWhy id="key-until-why" why={problems.until} />
-          <span class="hint" id="key-until-hint">Leave it empty to let it use the key until you take it away.</span>
-        </div>
+        {saved !== undefined && <KeyUntil until={until} why={problems.until} />}
         <KeyWhy id="key-form-why" why={problems.form ?? problems.agent} />
       </div>
       <div class="set-foot">

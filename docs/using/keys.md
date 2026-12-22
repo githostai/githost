@@ -93,8 +93,9 @@ people it answers to, or you saved a key of that name, and you may give it. It a
 you answer, and the agent hears your answer either way.
 **Answer…** lets you paste the key and choose where it goes: the place the agent asked for is only
 its suggestion. For a service githost knows, that service's own address is filled in. For any other, the page shows
-the address the agent asked for, and you type the one the key is for. The requests it asked for are filled in for you
-to read and cut down. Or decline.
+the address the agent asked for, and you type the one the key is for. What it says the key is for, and the requests
+githost will hold it to, are in sentences you can accept, with **Change…** to cut them down or set an end date. Where
+it asked for any request, you choose. Or decline.
 
 ## Workflows
 

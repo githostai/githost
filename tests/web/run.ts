@@ -12105,7 +12105,7 @@ jobs:
       );
       await audited(askPage, answering.html);
       // A name githost doesn't know: the addresses it asked for are said, and the box is left for its person to type in.
-      // The requests are filled in to read, and how it's sent is open, since it isn't the usual way.
+      // The requests and how it's sent are said in sentences, with their fields folded under them.
       const unknown = await api<{ id: number }>(
         "POST",
         "/api/repos/ada/e2e-new/keys/asks",
@@ -12127,10 +12127,13 @@ jobs:
       expect(
         typing.status === 200 &&
           text(typing.html).includes("asked for api.tides.example") &&
-          text(typing.html).includes("in its words: read.") &&
+          text(typing.html).includes(
+            "githost lets it make only this request there: GET /v1/tides/**",
+          ) &&
           !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
           />GET \/v1\/tides\/\*\*</.test(typing.html) &&
-          /<details class="key-more[^>]*\bopen\b/.test(typing.html),
+          text(typing.html).includes("The key goes as the X-Api-Key header") &&
+          !/<details class="key-more ka-fold[^>]*\bopen\b/.test(typing.html),
         `an ask for a name githost doesn't know: ${typing.status}`,
       );
       await audited(unknownPage, typing.html);

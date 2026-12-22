@@ -233,7 +233,13 @@ export default async function walk(w: Walk): Promise<void> {
     "the address is its person's to type",
     (await page.inputValue("#key-hosts")) === "",
   );
+  await says(
+    "whose words are whose",
+    /says it's for this: “read the tides”\. ?githost lets it make only this request there: GET \/v1\/tides\/\*\* ?\./,
+  );
   await four("ask-unknown");
+  await page.getByText("Change…", { exact: true }).click();
+  await four("ask-unknown-open");
   const elsewhere = await asks({
     name: "CLOUDFLARE_API_TOKEN",
     why: "To clear the cache after a deploy.",
@@ -244,12 +250,33 @@ export default async function walk(w: Walk): Promise<void> {
     },
   });
   await open(elsewhere);
-  await says("says which requests it didn't name", /It didn't say which/);
+  await says(
+    "says it asked for any request",
+    /asked to make any request there/,
+  );
   check(
     "the service's own address is filled in",
     (await page.inputValue("#key-hosts")) === "api.cloudflare.com",
   );
   await four("ask-elsewhere");
+  const changing = await asks({
+    name: "NOTICE_BOARD_KEY",
+    why: "To post the storm warning on the notice board.",
+    where: {
+      hosts: ["board.example.com"],
+      headers: bearer,
+      calls: [
+        { name: "read the notices", method: "GET", path: "/v1/notices/**" },
+        { name: "look at the notices", method: "POST", path: "/v1/notices" },
+      ],
+    },
+  });
+  await open(changing);
+  await says(
+    "githost says one can change things, whatever the agent calls it",
+    /One of these requests can change things/,
+  );
+  await four("ask-changes");
   await open(unknown);
   await page.fill("#key-key", "not-a-real-key-5");
   await page.fill("#key-hosts", "api.tides.example");
