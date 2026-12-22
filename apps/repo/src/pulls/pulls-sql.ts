@@ -77,10 +77,22 @@ type PullRow = {
   readonly act: Acts.Id;
 };
 
+/** repo.epoch_base, which a recovery to an earlier moment raises (repo-sql.ts recoverRepo). */
+const EPOCH_BASE = "(SELECT epoch_base FROM repo)";
+
+/**
+ * Whether pull `p`'s author lets maintainers push to its branch: they said so, and not before a recovery.
+ * They may have taken it back since the moment it went back to, and the fork didn't go back with it.
+ */
+const MAINTAINED =
+  "(p.maintainers_act IS NOT NULL AND p.maintainers_base = " + EPOCH_BASE + ")";
+
 const PULL_COLUMNS =
   "p.number, p.head_ref AS headRef, p.head_oid AS headOid, p.head_repo_id AS headRepoId, " +
   "p.head_gone_at AS headGoneAt, p.head_kept_at AS headKeptAt, p.base_ref AS baseRef, p.base_oid AS baseOid, p.draft, " +
-  "p.maintainers_act AS maintainersAct, p.revision, p.decision, p.merged_at AS mergedAt, " +
+  "CASE WHEN " +
+  MAINTAINED +
+  " THEN p.maintainers_act END AS maintainersAct, p.revision, p.decision, p.merged_at AS mergedAt, " +
   "p.merged_by_id AS mergedById, p.merged_by_owner_id AS mergedByOwnerId, p.merged_oid AS mergedOid, " +
   "p.merge_method AS mergeMethod, p.facts_head AS factsHead, p.mergeable, p.rebaseable, p.commits, " +
   "p.additions, p.deletions, p.changed_files AS changedFiles, p.waiting_on AS waitingOn, p.version, p.topic, " +
@@ -385,8 +397,10 @@ function insertPull(sql: SqlStorage, pull: PullInsert): void {
   sql
     .exec(
       "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, draft, " +
-        "maintainers_act, waiting_on, act, topic) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
+        "maintainers_act, maintainers_base, waiting_on, act, topic) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, " +
+        (pull.maintainerCanModify ? EPOCH_BASE : "NULL") +
+        ", ?, ?, ?) RETURNING number",
       pull.number,
       pull.head.ref,
       pull.head.oid,
@@ -479,7 +493,7 @@ function updatePull(sql: SqlStorage, update: PullUpdate): void {
     values.push(update.draft ? 1 : 0);
   }
   if (update.maintainers !== undefined) {
-    columns.push("maintainers_act = ?");
+    columns.push("maintainers_act = ?", "maintainers_base = " + EPOCH_BASE);
     values.push(
       update.maintainers === null ? null : ActsSql.put(sql, update.maintainers),
     );
@@ -779,7 +793,9 @@ function selectMaintained(
   return sql
     .exec<{ number: number; act: number }>(
       "SELECT p.number, p.maintainers_act AS act FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.head_repo_id = ? AND p.head_ref = ? AND i.state = 'open' AND p.maintainers_act IS NOT NULL " +
+        "WHERE p.head_repo_id = ? AND p.head_ref = ? AND i.state = 'open' AND " +
+        MAINTAINED +
+        " " +
         "ORDER BY p.number DESC LIMIT 1",
       headRepoId,
       ref,
@@ -799,8 +815,9 @@ function selectAllowing(
   const rows = sql
     .exec<{ number: number; branch: string; open: number }>(
       "SELECT p.number, p.head_ref AS branch, i.state = 'open' AS open " +
-        "FROM (SELECT number, head_ref FROM pulls WHERE head_repo_id = ? AND maintainers_act IS NOT NULL " +
-        "ORDER BY number DESC LIMIT ?) p JOIN issues i ON i.number = p.number ORDER BY p.number DESC",
+        "FROM (SELECT number, head_ref FROM pulls p WHERE head_repo_id = ? AND " +
+        MAINTAINED +
+        " ORDER BY number DESC LIMIT ?) p JOIN issues i ON i.number = p.number ORDER BY p.number DESC",
       headRepoId,
       most + 1,
     )
@@ -813,13 +830,6 @@ function selectAllowing(
       ),
     more: rows.length > most,
   };
-}
-
-/** No pull lets maintainers push to its branch any more. */
-function forgetMaintainers(sql: SqlStorage): void {
-  sql.exec(
-    "UPDATE pulls SET maintainers_act = NULL WHERE maintainers_act IS NOT NULL",
-  );
 }
 
 /** The newest pull from this repository's branch `ref`, open or not. */
@@ -3079,7 +3089,6 @@ export {
   selectPulls as list,
   selectAllowing,
   selectMaintained,
-  forgetMaintainers,
   selectNewestFrom,
   selectOpenPullsWithHead,
   selectMergedFrom,

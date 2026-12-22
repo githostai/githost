@@ -1009,8 +1009,7 @@ function standing(sql: SqlStorage): Forks.Known {
  * and the pulls elsewhere made since are still there, so it knows them again; and each base with a pull
  * from a branch that stands elsewhere now hears where, as from a push. All are told that it's here, by
  * `seq`: one that had only heard it was deleted, or was still to hear it was restored, would hear no more.
- * No pull lets maintainers push to its fork until its author says so again: they may have taken it back since, and
- * the fork didn't go back. `was`: standing's, just before; null where nobody can say.
+ * `was`: standing's, just before; null where nobody can say.
  */
 function recovered(
   context: Repo.Context,
@@ -1019,7 +1018,6 @@ function recovered(
   now: number,
 ): void {
   const { sql, entity } = context;
-  PullsSql.forgetMaintainers(sql);
   // Its forks may borrow its packs: they're deleted only as the network's ledger says (collect-ops.ts).
   // Where nobody can say whether it had one, it's asked all the same.
   const network = was === null ? entity.repoId : was.network;

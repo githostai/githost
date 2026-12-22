@@ -4,5 +4,9 @@
 -- yes. Nothing reads that column from here; the code this replaces does, so it stays for a later version to drop.
 ALTER TABLE pulls ADD COLUMN maintainers_act INTEGER;
 
+-- repo.epoch_base when they did. A recovery to an earlier moment raises that, so every act from before it
+-- stops counting without a write to each pull. (Not by the act's id: the same act said again is the same row.)
+ALTER TABLE pulls ADD COLUMN maintainers_base INTEGER;
+
 -- A fork's owner is shown each that's open (forks/allowing).
-CREATE INDEX pulls_maintainers ON pulls (head_repo_id, number) WHERE maintainers_act IS NOT NULL;
+CREATE INDEX pulls_maintainers ON pulls (head_repo_id, maintainers_base, number) WHERE maintainers_act IS NOT NULL;

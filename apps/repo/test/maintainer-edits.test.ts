@@ -15,6 +15,7 @@ import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { Action } from "../src/repo/actions.ts";
 import { can, type Answer, type Params } from "../src/repo/can.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import { actOf } from "./fixtures/acts.ts";
@@ -442,6 +443,24 @@ describe("a pull request that lets maintainers push to its branch", () => {
     ).toBeNull();
   });
 
+  it("is found by its index, whatever a recovery turned off", async () => {
+    await inParent(true, (access) => {
+      const plan = access.context.sql
+        .exec<{ detail: string }>(
+          "EXPLAIN QUERY PLAN SELECT number FROM pulls p WHERE head_repo_id = 3003 AND p.maintainers_act IS NOT NULL " +
+            "AND p.maintainers_base = (SELECT epoch_base FROM repo) ORDER BY number DESC LIMIT 101",
+        )
+        .toArray()
+        .map((r) => r.detail);
+      expect(plan).toContainEqual(
+        expect.stringContaining(
+          "pulls_maintainers (head_repo_id=? AND maintainers_base=?)",
+        ),
+      );
+      expect(plan.join()).not.toContain("TEMP B-TREE");
+    });
+  });
+
   it("is listed for the fork while it's open and on", async () => {
     await inParent(true, (access, number) => {
       const list = () => ForksOps.allowed(access.context, 3003);
@@ -457,11 +476,24 @@ describe("a pull request that lets maintainers push to its branch", () => {
 
   it("is off after the parent goes back to an earlier moment, which would undo one taken back since", async () => {
     await inParent(true, (access, number) => {
-      ForksOps.recovered(access.context, null, T0 + 1, T0 + 1);
-      expect(
-        PullsSql.selectRow(access.context.sql, number)?.maintainersAct,
-      ).toBeNull();
+      const { sql } = access.context;
+      const act = () => PullsSql.selectRow(sql, number)?.maintainersAct;
+      const before = act();
+      expect(before).not.toBeNull();
+      RepoSql.recover(
+        sql,
+        { name: "again", epoch: T0 + 1, version: T0 + 1 },
+        T0 + 1,
+      );
+      expect(act()).toBeNull();
+      expect(PullsSql.selectMaintained(sql, 3003, "fix-typo")).toBeUndefined();
       expect(ForksOps.allowed(access.context, 3003).pulls).toEqual([]);
+      // Said again, by the very act that said it before.
+      edit(access, acting(OTHER, "read"), number, {
+        maintainerCanModify: true,
+      });
+      expect(act()).toBe(before);
+      expect(ForksOps.allowed(access.context, 3003).pulls).toHaveLength(1);
     });
   });
 
