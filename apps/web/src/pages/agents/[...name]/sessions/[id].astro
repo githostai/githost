@@ -20,7 +20,7 @@ import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
-import { asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
+import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { placesOf } from "../../../../lib/account/profile";
 import NotPushed from "../../../../components/agents/NotPushed.astro";
@@ -218,16 +218,17 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.wokenBy !== null && s.wokenAt !== null && (
           <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{you(s.wokenBy)}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from <WokenFrom {...s.wokenFrom} /></>}</span></>
         )}
+        {s.overflowed !== null && <span class="ss-fact">On {s.place === "codespace" ? "githost" : "another computer"}, {overflowWords(s.overflowed, s.place !== "codespace")}</span>}
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
         {ranOnWords?.differs != null && <span class="ss-fact ss-differs">{ranOnWords.differs}</span>}
       </p>
       {(asleep || s.queued || latest !== undefined) && (
         <p class="ss-latest ink-links">
           {waitingFor !== null && <span><WaitingWhy {...waitingFor} /></span>}
-          {asleep && !s.queued && (offThere
-            ? <span>{offWords(off ?? "").goesOn}.</span>
+          {asleep && !s.queued && !(inHeader && head.state.lost !== undefined) && (offThere
+            ? <span>{offWords(off ?? "", s.asleepWhy !== null && read.runners.some((r) => r.id === s.runner && r.owner === me?.name)).goesOn}.</span>
             : s.asleepWhy === null && closedThere(s)
-            ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
+            ? <span>{CLOSED_THERE}.</span>
             : s.asleepWhy === null
             // Beside what the header says it waits for, never "nothing to do".
             ? <span>{inHeader && head.resting !== null ? "" : "Nothing for it to do now. "}A comment, a message or an assignment wakes it.</span>

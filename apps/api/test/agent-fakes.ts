@@ -27,6 +27,7 @@ const GOAL: Goal.View = {
     setAt: Date.UTC(2026, 11, 17),
     version: 1,
     claim: null,
+    started: true,
   },
   lastCall: null,
   met: null,

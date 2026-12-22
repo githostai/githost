@@ -78,6 +78,14 @@ const ACTIONS_USE = "githost org actions secret v1";
 const boxContext = (scope: Scope, name: string): string =>
   "codespace-secret " + scopeName(scope) + " " + name;
 
+/**
+ * POST /codespaces/may-write: whether an account may write this repository as it stands, and then whether it's
+ * private, or internal, for an organization's "private" secrets.
+ */
+type MayWrite =
+  | { readonly may: true; readonly private: boolean }
+  | { readonly may: false };
+
 /** GitHub's: every repository, the private ones, or those selected. A repository's own is always "all". */
 type Visibility = "all" | "private" | "selected";
 
@@ -240,6 +248,7 @@ export type {
   StartQuery,
   StartSecret,
   ValueIn,
+  MayWrite,
   Visibility,
   Write,
 };

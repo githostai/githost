@@ -1213,10 +1213,11 @@ function askOf(
   rest: Session.Rest | null,
 ): Ask | null {
   if (rest === null || live?.usage?.activity === "working") return null;
-  const asks = rest.what.flatMap(({ asks, account, on, repoId, thing }) =>
-    asks === true && account !== null
-      ? [{ account, at: rest.at, on, repoId, thing }]
-      : [],
+  const asks = rest.what.flatMap(
+    ({ asks, account, answeredAt, on, repoId, thing }) =>
+      asks === true && account !== null && answeredAt === undefined
+        ? [{ account, at: rest.at, on, repoId, thing }]
+        : [],
   );
   return asks.find((x) => x.account === ctx.principal.id) ?? asks[0] ?? null;
 }

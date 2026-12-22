@@ -72,10 +72,10 @@ const mayWrite = async (
   access: CollabAccess,
   repoId: number,
   body: { readonly ownerId: number | null; readonly chain: readonly number[] },
-): Promise<{ readonly may: boolean }> =>
-  (await callRepo(access, repoId, "POST", "/codespaces/may-write", body)).json<{
-    readonly may: boolean;
-  }>();
+): Promise<Codespaces.MayWrite> =>
+  (
+    await callRepo(access, repoId, "POST", "/codespaces/may-write", body)
+  ).json<Codespaces.MayWrite>();
 
 export type { Put };
 export { get, list, mayWrite, publicKey, put, remove };

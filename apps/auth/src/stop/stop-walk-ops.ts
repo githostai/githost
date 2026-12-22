@@ -566,6 +566,8 @@ function takeOff(
 ): boolean {
   const off = StopOps.liftTree(context, rootId);
   if (off === undefined) return false;
+  // Whether or not it carries on: what a message to it waits for has changed.
+  SessionOps.restop(context);
   if (StopOps.markOf(context) === undefined)
     QueueSql.enqueue(
       context.sql,
