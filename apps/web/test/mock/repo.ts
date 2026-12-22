@@ -5637,6 +5637,20 @@ const TENANTS: Record<
         made: [],
       });
     }
+    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 40)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
+      });
     // ledger-bot's: ada asked, and it answered with what it needs from her.
     if (
       method === "GET" &&
