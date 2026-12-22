@@ -188,6 +188,17 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "audit",
     method: "POST",
+    path: "/audit/restores",
+    accepts: [service(["api"], "admin")],
+    subrequests: 0,
+    summary:
+      "{kind: repository | account | agent, id, to}: a site administrator (whom api has asked auth about) is about to put it back as it was at `to` (epoch ms; null where a bookmark says it). Kept in this log as theirs, with why, and its owners are told (told/stepped-in), before anything goes back.",
+    // The entry and its indexes, the reason, the look at people's codespaces and the telling. Worked out, not measured.
+    rows: { read: 20, written: 16 },
+  },
+  {
+    aspect: "audit",
+    method: "POST",
     path: "/audit/copies",
     // repo's objects (a repository, its keys) and auth's Accounts (audit/audit-actor.ts there).
     accepts: [service(["repo", "auth"], "audit")],

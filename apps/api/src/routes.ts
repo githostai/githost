@@ -134,9 +134,9 @@ const ADMIN_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/admin/pitr",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 9,
+    subrequests: CALLER_CALLS + 11,
     summary:
-      "{object: repo | account, name, at | bookmark}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), the object's POST /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back as it was (3: tried twice). 200 {object, name, bookmark, undo, note?, warning?}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment, or a repository had another owner then; 500 pitr-not-undone, with the command to run, when it couldn't be put back.",
+      "{object: repo | account, name, at | bookmark, reason?}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), a repository's Tenant (1), its owner's Tenant told who asks and why, which tells its owners (1), the object's POST /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back as it was (3: tried twice). 200 {object, name, bookmark, undo, note?, warning?}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment, or a repository had another owner then; 500 pitr-not-undone, with the command to run, when it couldn't be put back.",
   },
   {
     aspect: "admin",
@@ -182,7 +182,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{role, refs?, paths?}: a role on a repository given at once, with no invitation (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/by-admin/access (1). 200 {name, role, refs, paths}. 400 for a malformed grant; 404 for no such repository, user or agent.",
+      "{role, refs?, paths?, reason?}: a role on a repository given at once, with no invitation (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/by-admin/access (1). 200 {name, role, refs, paths}. 400 for a malformed grant; 404 for no such repository, user or agent.",
   },
   // An organization and its people (admin/admin-orgs.ts).
   {
@@ -228,7 +228,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{name, slug}: a team made under that slug. After the caller and auth's site-admin (1): the org (1), the Tenant's POST /reach/teams (1). 201 {slug, name}; 400 for either, 409 for a slug taken.",
+      "{name, slug, reason?}: a team made under that slug. After the caller and auth's site-admin (1): the org (1), the Tenant's POST /reach/teams (1). 201 {slug, name}; 400 for either, 409 for a slug taken.",
   },
   {
     aspect: "admin",
@@ -237,7 +237,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{role?: member|maintainer}: a team's member; no role adds a member, or leaves the one they have. After the caller and auth's site-admin (1): the org and the person (1), the team by slug (1, 404 for none), the Tenant's PUT (1). {slug, login, role}; 422 for someone not the org's member.",
+      "{role?: member|maintainer, reason?}: a team's member; no role adds a member, or leaves the one they have. After the caller and auth's site-admin (1): the org and the person (1), the team by slug (1, 404 for none), the Tenant's PUT (1). {slug, login, role}; 422 for someone not the org's member.",
   },
   {
     aspect: "admin",
@@ -246,7 +246,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{role: read|triage|write|maintain|admin}: a team's role on one of the org's repositories, by its bare name. After the caller and auth's site-admin (1): the repository on the directory's primary (1), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). {slug, role}; 404 for no such repository or team.",
+      "{role: read|triage|write|maintain|admin, reason?}: a team's role on one of the org's repositories, by its bare name. After the caller and auth's site-admin (1): the repository on the directory's primary (1), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). {slug, role}; 404 for no such repository or team.",
   },
   {
     aspect: "admin",
@@ -255,7 +255,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{role: member|owner}: an org's member added at once, with no invitation. After the caller and auth's site-admin (1): the org and the person from the directory's primary (1), the Tenant's PUT /reach/by-admin/members/:id (1, which tells the member's home). 200 {login, role}; 400 for a role; 404 for no such organization or user.",
+      "{role: member|owner, reason?}: an org's member added at once, with no invitation. After the caller and auth's site-admin (1): the org and the person from the directory's primary (1), the Tenant's PUT /reach/by-admin/members/:id (1, which tells the member's home). 200 {login, role}; 400 for a role; 404 for no such organization or user.",
   },
   {
     aspect: "admin",
@@ -318,7 +318,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 1,
     summary:
-      "{login, hours?}: the caller (the limiter, auth's verify on a miss), then auth's POST /service/signin/links with S(api, admin) for the caller (1), which checks they're a site administrator. 201 {login, url, expiresAt}.",
+      "{login, hours?, reason?}: the caller (the limiter, auth's verify on a miss), then auth's POST /service/signin/links with S(api, admin) for the caller (1), which checks they're a site administrator. 201 {login, url, expiresAt}.",
   },
   {
     aspect: "admin",

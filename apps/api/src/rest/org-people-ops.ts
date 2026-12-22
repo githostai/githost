@@ -154,14 +154,16 @@ async function isSiteAdmin(
   }
 }
 
-/** The Tenant on S(api, admin) for administrator `id`. */
+/** The Tenant on S(api, admin) for administrator `id`, who makes a change there for `reason`. */
 async function adminTenant(
   call: RestCall | AdminCall,
   caller: { readonly rid: string; readonly now: number },
   id: number,
+  reason?: string | undefined,
 ): Promise<TenantAccess> {
   return {
     TenantDomain: call.env.TenantDomain,
+    reason,
     token: await serviceClaim(
       call.env.SERVICE_KEYS,
       {

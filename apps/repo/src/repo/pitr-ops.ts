@@ -1,6 +1,7 @@
 // What a repository's own point-in-time recovery has to mind (@githost/lib/pitr): its storage goes back
 // alone, while the directory, its owner's Tenant and everyone it told stay as they are.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import * as Audit from "@githost/lib/audit";
 import type { PitrBarrier } from "@githost/lib/pitr";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -158,7 +159,13 @@ async function recovered(
   return await startOver(context, ended.at - 1, ended, (now, change) => {
     AuditActs.byCaller(
       access,
-      { now, admin: true, from: { act: null, why: "restored" } },
+      {
+        now,
+        // An owner who also runs the site puts back their own.
+        admin:
+          Audit.actorOfClaims(access.claims).by?.id !== context.entity.ownerId,
+        from: { act: null, why: "restored" },
+      },
       change,
     );
   });

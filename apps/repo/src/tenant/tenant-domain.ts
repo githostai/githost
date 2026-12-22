@@ -41,6 +41,7 @@ import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "./audit-acts.ts";
 import * as AuditCopies from "./audit-copies.ts";
+import * as RestoresOps from "./stepped-in/restores-ops.ts";
 import * as AuditNames from "./audit-names.ts";
 import * as AuditRead from "./audit-read.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -989,7 +990,13 @@ class TenantDomain extends DurableObject<Env> {
       case "audit":
         if (request.method === "GET")
           return json(await AuditRead.list(access, url));
-        AuditCopies.keep(access, await readObject(request), Date.now());
+        if (key === "POST /audit/restores")
+          RestoresOps.asked(
+            access,
+            RestoresOps.parse(await readObject(request)),
+            Date.now(),
+          );
+        else AuditCopies.keep(access, await readObject(request), Date.now());
         return noContent();
       case "directory":
         return this.directory(access, key, url, params, request);

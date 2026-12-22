@@ -15,6 +15,7 @@ import {
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
+import type * as RestoresOps from "./stepped-in/restores-ops.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
@@ -221,6 +222,19 @@ async function keepTenantAudit(
   body: Audit.CopiesBody,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/audit/copies", body);
+}
+
+/** `POST /audit/restores` (S(api, admin)): a repository or account is about to be put back as it was (restores-ops.ts). */
+async function noteTenantRestore(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  { on, to }: RestoresOps.Restore,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/audit/restores", {
+    kind: on.kind,
+    id: on.id,
+    to,
+  });
 }
 
 /** `GET /audit`: a page of the audit log, newest first (an owner, or api's `admin`). */
@@ -2525,6 +2539,7 @@ export {
   putBaseByAdmin,
   putMemberByAdmin,
   nameTenantOwner as nameOwner,
+  noteTenantRestore as noteRestore,
   tellTenantOwners as tellOwners,
   putTenantBase as putBase,
   putTenantMember as putMember,

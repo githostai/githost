@@ -95,6 +95,20 @@ const roleOf = (state: Audit.State | null): string =>
 const memberAs = (state: Audit.State | null): string =>
   state?.["role"] === "owner" ? "an owner" : "a member";
 
+const MADE: ReadonlySet<Audit.What> = new Set([
+  "account",
+  "agent",
+  "repository",
+]);
+
+/** A moment in a line, which can't know its reader's zone and so says its own: "Dec 21, 2026, 2:05 PM UTC". */
+const moment = (at: number): string =>
+  new Date(at).toLocaleString("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  }) + " UTC";
+
 /**
  * What the act did, as the line says it after who did it. The acts an administrator makes have words of their own;
  * any other says plainly that something changed and where to read it, so a new one is never silent.
@@ -180,12 +194,27 @@ function did(e: Audit.Entry, tenantId: number, names: Names): string {
       return before === null
         ? "made the repository " + where
         : "changed the repository " + where;
+    case "restore": {
+      const to = after?.["to"];
+      return (
+        "asked to put " +
+        (on.kind === "repository" ? where : account) +
+        " back as it was" +
+        (typeof to === "number" ? " at " + moment(to) : " before")
+      );
+    }
     default:
       return on.kind === "account"
         ? "made a change to " + account
         : "made a change to " + where;
   }
 }
+
+/** What whoever's told should look at after act `e`, where there's something only they can put right; else "". */
+const lookAt = (e: Audit.Entry): string =>
+  e.what === "restore" && e.on.kind !== "repository"
+    ? " Tokens and keys ended since then may work again. Look through them."
+    : "";
 
 /** A reason as the line ends with it: in the administrator's words, or that there were none. */
 const because = (reason: string | null): string =>
@@ -220,6 +249,7 @@ function lineOf(
   }
   const first = entries.find((e) => e.admin);
   if (first === undefined) return null;
+  const reason = AuditSql.reasonFor(sql, act);
   const by =
     first.by === null
       ? "A site administrator "
@@ -227,8 +257,12 @@ function lineOf(
   return (
     by +
     did(first, tenantId, names) +
-    ". " +
-    because(AuditSql.reasonFor(sql, act))
+    "." +
+    // Something made for them needs no reason to be wondered at.
+    (reason === null && first.before === null && MADE.has(first.what)
+      ? ""
+      : " " + because(reason)) +
+    lookAt(first)
   );
 }
 

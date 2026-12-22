@@ -8840,7 +8840,7 @@ describe("a site administrator's step into somebody's own, told to them (githost
     await put(access, outside, write, "  mona asked me to\n let lisa in ");
     expect(await tellAll("org")).toBe(1);
     expect(await lines("person")).toEqual([
-      "chris, a site administrator, gave lisa Write in acme/vault. Their reason: “mona asked me to let lisa in”",
+      "chris, a site administrator, gave lisa Write in octo-org/vault. Their reason: “mona asked me to let lisa in”",
     ]);
     // Not whoever did it, and not whoever it was given to: this line is the owners'.
     expect(await lines("stranger")).toEqual([]);
@@ -8861,7 +8861,7 @@ describe("a site administrator's step into somebody's own, told to them (githost
     await put(access, outside, write);
     await tellAll("org");
     expect(await lines("person")).toEqual([
-      "chris, a site administrator, gave lisa Write in acme/vault. They gave no reason.",
+      "chris, a site administrator, gave lisa Write in octo-org/vault. They gave no reason.",
     ]);
   });
 

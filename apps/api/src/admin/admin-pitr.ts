@@ -1,7 +1,7 @@
 // Point-in-time recovery of one repository's or account's Durable Object
 // (docs/selfhost/data.md, "On a bad day"):
 //
-//   POST /api/admin/pitr {object: "repo" | "account", name, at | bookmark}
+//   POST /api/admin/pitr {object: "repo" | "account", name, at | bookmark, reason?}
 //     → 200 {object, name, bookmark, undo}
 //
 // A repository is `owner/name`; an account is a person's or organization's login, or an agent's
@@ -9,6 +9,9 @@
 // earlier recovery's `undo`, which recovers to just before it. The directory is D1, which recovers
 // with D1's own Time Travel (`wrangler d1 time-travel restore`), outside the host; a Tenant isn't
 // recovered here (its rows are rebuilt from the repositories' and accounts' facts).
+//
+// Before anything goes back, the owner's Tenant writes down who asks, for when and why, and tells the owners
+// (githost#766): what goes back takes its own log with it. Nothing goes back where that can't be written.
 //
 // Checked as main checked: the caller (a site administrator: 401, 403), the object (400), the
 // moment (400), the name (400), then the name on the directory's primary (404 where main would
@@ -22,8 +25,8 @@
 // owner at that moment, or wasn't there, is put back as it was, and the answer is 422; 500 where that
 // failed twice, with the command that does it.
 //
-// Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory's primary (1), the
-// object's /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back (3: tried twice).
+// Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory's primary (1), a
+// repository's Tenant (1), the Tenant's note of it (1), the object's /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back (3: tried twice).
 import {
   endPitr,
   pitrAccount,
@@ -34,10 +37,12 @@ import {
   agentsByLoginsQuery,
   primary,
   repoByNameQuery,
+  repoTenantQuery,
 } from "@githost/directory/read";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import type { PitrAnswer, PitrTarget } from "@githost/lib/pitr";
 import * as RepoClient from "@githost/repo/repo-client";
+import * as TenantClient from "@githost/repo/tenant";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { siteAdmin, type AdminCall } from "./admin-ops.ts";
 
@@ -149,7 +154,7 @@ const BACK =
  * @route POST /api/admin/pitr
  */
 async function postPitr(call: AdminCall): Promise<Response> {
-  const { caller, req } = await siteAdmin(call);
+  const { caller, req, reason } = await siteAdmin(call);
   const ask = await readAsk(call.request);
   const { env, directory } = call;
   const pair = ownerAndName(ask.name);
@@ -178,6 +183,19 @@ async function postPitr(call: AdminCall): Promise<Response> {
       req.now,
     );
 
+  /** Written down and told before it happens: see the top. */
+  const noteBefore = async (
+    tenantId: number,
+    kind: "repository" | "account" | "agent",
+    id: number,
+  ): Promise<void> => {
+    await TenantClient.noteRestore(
+      { TenantDomain: env.TenantDomain, token: await claim("repo"), reason },
+      { tenantId },
+      { on: { kind, id }, to: "at" in ask.to ? ask.to.at : null },
+    );
+  };
+
   let done: PitrAnswer;
   let warning: string | undefined;
   let note: string | undefined;
@@ -186,6 +204,14 @@ async function postPitr(call: AdminCall): Promise<Response> {
     const repo = repos[0] ?? noSuch("repo");
     name = repo.owner + "/" + repo.name;
     const access = { RepoDomain: env.RepoDomain, token: await claim("repo") };
+    const [tenants] = await primary(directory, [
+      repoTenantQuery(repo.id),
+    ] as const);
+    await noteBefore(
+      tenants[0]?.tenant ?? repo.owner_id,
+      "repository",
+      repo.id,
+    );
     const set = await RepoClient.pitr(access, repo.id, ask.to);
     done = set;
     await RepoClient.restart(access, repo.id).catch(() => {});
@@ -229,9 +255,13 @@ async function postPitr(call: AdminCall): Promise<Response> {
     const agent = agents[0];
     const account =
       person !== undefined
-        ? { id: person.id, login: person.login }
+        ? { id: person.id, login: person.login, home: person.id }
         : agent !== undefined
-          ? { id: agent.id, login: agent.owner + "/" + agent.name }
+          ? {
+              id: agent.id,
+              login: agent.owner + "/" + agent.name,
+              home: agent.owner_id,
+            }
           : noSuch("account");
     name = account.login;
     const access = {
@@ -240,6 +270,11 @@ async function postPitr(call: AdminCall): Promise<Response> {
     };
     const ref = { accountId: account.id };
     note = BACK;
+    await noteBefore(
+      account.home,
+      account.id === account.home ? "account" : "agent",
+      account.id,
+    );
     done = await pitrAccount(access, ref, ask.to);
     await restartAccount(access, ref).catch(() => {});
     // The same moment in both, so a second that follows a lost answer changes nothing.
