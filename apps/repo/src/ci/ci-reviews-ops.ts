@@ -143,6 +143,8 @@ function gate(
         env.name +
         " already. Approve or reject some, then re-run this one",
     };
+  // The job's page and its run's say where it would go, and who answered, though nothing ever went.
+  if (same === undefined) CiRunsSql.setEnvironment(sql, jobId, env.name, null);
   const at =
     same ??
     CiReviewsSql.insert(

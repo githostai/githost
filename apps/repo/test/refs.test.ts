@@ -689,6 +689,39 @@ describe("refs", () => {
     expect((await log(28)).map((u) => u.kept)).toEqual([true, false]);
   });
 
+  it("says in the log which pull request of the parent let a push in, and nothing of it for any other", async () => {
+    const stub = await fresh("refs-log-through", "public");
+    const log = await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const own = pushBy(7, 11);
+        const through = { repoId: 42, number: 12 };
+        const push = (old: string, next: string, by: typeof own): void => {
+          RefsSql.apply(
+            state.storage.sql,
+            [{ name: "refs/heads/topic", old, new: next }],
+            by,
+            1,
+            true,
+          );
+        };
+        push(ZERO_OID, A, own);
+        push(A, B, {
+          ...own,
+          act: {
+            ...own.act,
+            credential: { ...own.act.credential, through },
+          },
+        });
+        return RefsSql.selectLog(state.storage.sql, { before: null, limit: 9 });
+      },
+    );
+    expect(log.map((u) => [u.new, u.through])).toEqual([
+      [B, { repoId: 42, number: 12 }],
+      [A, undefined],
+    ]);
+  });
+
   it("lists refs under a prefix by name, page by page, and counts branches and tags", async () => {
     const open = await fresh("refs-list", "public");
     await runInDurableObject(

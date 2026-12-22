@@ -1,6 +1,6 @@
 ---
-// A pull request's changed files with review threads on their lines, line comments (and
-// suggestions) for whoever may comment, and the review form.
+// A pull request's changed files with review threads on their lines or on the whole of a file, both (and
+// suggestions on a line) for whoever may comment, and the review form.
 //
 // The repository (2); the pull's page read, with its reviews, its first threads and the viewer's
 // pending review (1); then, in parallel, a page of PULL_FILES_PAGE changed files with highlighting
@@ -46,7 +46,7 @@ import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pullChanges } from "../../../../../lib/repo/pull-changes";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
-import { laterReplies, threads, withMore, type Thread, withResolved } from "../../../../../lib/threads";
+import { laterReplies, threads, threadsByFile, withMore, type Thread, withResolved } from "../../../../../lib/threads";
 
 const name = repoParam(Astro.params);
 const n = Astro.params.n!;
@@ -154,7 +154,7 @@ const data = await load(Astro, async () => {
 if (data instanceof Response) return data;
 const { page, who } = data;
 const pull = { ...withHeadOwner(pullOf(page.pull, who), page.pull, data.owners), viewer: pullViewerOf(page.viewer, page.pull) };
-const drafted = page.pending === null ? null : pendingOf(page.pending, who, Date.now());
+const drafted = page.pending === null ? null : pendingOf(page.pending, who, Date.now(), page.pull.head.oid);
 // Each comment's Markdown as HTML, as the conversation draws it.
 const withHtml = <T extends { body_html?: string | undefined }>(x: T, h: string | undefined): T => (h === undefined ? x : { ...x, body_html: h });
 const pending = drafted === null ? null : { ...drafted, comments: drafted.comments.map((c, i) => withHtml(c, data.html.drafts[i])) };
@@ -176,7 +176,8 @@ const notesMore = notes ? notes.total_count - notes.annotations.length + notes.d
 // Your pending review's comments sit on their lines with everyone's, labeled (only you get them).
 // Whom each agent here acts for, so its comments read "builder-1 for ada", as on the conversation.
 const owners = ownersOf(undefined, [pull.user, ...comments.map((c) => c.user)]);
-const ts = withResolved(withMore(threads([...comments, ...(pending?.comments ?? [])], pull.head.sha), laterReplies(data.ts.items)), data.ts.items, who);
+const ts = withResolved(withMore(threads([...comments, ...(pending?.comments ?? [])]), laterReplies(data.ts.items)), data.ts.items, who);
+const onFile = threadsByFile(files, ts);
 const draft = pending === null ? null : { id: pending.review.id, comments: pending.comments.length };
 const open = Astro.url.searchParams.get("line");
 const [openFile, ...openAt] = (open ?? "").split(":");
@@ -193,9 +194,9 @@ const total = listed.total ?? 0;
       <Blankslate level={2} icon="file" title="No changed files">{pull.merged ? `Merged: the changes are in ${pull.base.ref}.` : `The head changes nothing against ${pull.base.ref}.`}</Blankslate>
     ) : (
       <div class="files-layout">
-        <FileTree files={files.map((f) => ({ path: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, threads: ts.filter((t) => t.path === f.filename).length }))} total={total} note={listed.last > 1 ? ` · page ${pageNo} of ${listed.last}` : ""}>
+        <FileTree files={files.map((f) => ({ path: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, threads: onFile.get(f.filename)?.length ?? 0 }))} total={total} note={listed.last > 1 ? ` · page ${pageNo} of ${listed.last}` : ""}>
           {ts.length > 0 && <> · {plural(ts.length, "thread")}</>}{notes && notes.total_count + notes.dropped > 0 && <> · {plural(notes.total_count + notes.dropped, "check annotation")}</>}
-          {threadsPaged && <p slot="more" class="ftree-sum">Line comments on their lines{pagedThreads.newer !== undefined && <> · <a href={pagedThreads.newer}>Earlier</a></>}{pagedThreads.older !== undefined && <> · <a href={pagedThreads.older}>Later</a></>}</p>}
+          {threadsPaged && <p slot="more" class="ftree-sum">Comments on lines and files{pagedThreads.newer !== undefined && <> · <a href={pagedThreads.newer}>Earlier</a></>}{pagedThreads.older !== undefined && <> · <a href={pagedThreads.older}>Later</a></>}</p>}
           {notesMore > 0 && <p slot="more" class="ftree-sum">{plural(notesMore, "more annotation")} not shown here: <a href={`${pullPath(name, n)}#checks`}>see the checks</a></p>}
         </FileTree>
         <section class="files" aria-labelledby="files-h">
@@ -203,7 +204,7 @@ const total = listed.total ?? 0;
           <DiffOptions choice={dv} back={here} />
           <Pagination label="Changed file pages" page={pageNo} last={listed.last} href={filesPage}>
             {files.map((f, i) => (
-              <FileDiff split={dv.split} reach={{ kind: "pull", repo: name, number: pull.number }} change={lineChange} file={f} index={i} threads={ts.filter((t) => t.path === f.filename)} here={here} can={can} head={pull.head.sha} author={pull.user.login} open={openFile === String(i) ? openAt.join(":") : null} annotations={notesOf(f.filename)} pending={draft?.id ?? null} owners={owners} load={`${view(f.filename)}#f${i}`} moreOf={replies ? undefined : withReplies} />
+              <FileDiff split={dv.split} reach={{ kind: "pull", repo: name, number: pull.number }} change={lineChange} file={f} index={i} threads={onFile.get(f.filename) ?? []} here={here} can={can} head={pull.head.sha} author={pull.user.login} open={openFile === String(i) ? openAt.join(":") : null} annotations={notesOf(f.filename)} pending={draft?.id ?? null} owners={owners} load={`${view(f.filename)}#f${i}`} moreOf={replies ? undefined : withReplies} />
             ))}
           </Pagination>
           <ReviewForm pull={pull} can={can} counts={viewerCan(repo, "pulls:review")} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />

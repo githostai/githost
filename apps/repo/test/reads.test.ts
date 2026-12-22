@@ -15,6 +15,7 @@ import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
 import * as Merge from "../src/reads/reads-merge.ts";
+import * as Position from "../src/reads/reads-position.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
@@ -901,7 +902,14 @@ describe("the merged reads", () => {
     };
     expect(tail).not.toBeNull();
     const quiet = await readTail(tail ?? "");
-    expect(quiet).toEqual({ events: [], cursor: null, tail });
+    // The tail stands where it did, sealed again.
+    const at = (t: string | null): Promise<string | null> =>
+      Position.open(env.DATA_KEYS, A.member, t);
+    expect({ ...quiet, tail: await at(quiet.tail) }).toEqual({
+      events: [],
+      cursor: null,
+      tail: await at(tail),
+    });
     await deliver(A.org, { kind: "repo", id: REPOS.orgRepo }, [
       feed(6, 700),
       feed(7, 650),
@@ -919,7 +927,7 @@ describe("the merged reads", () => {
     const started = Date.now();
     const waited = await readTail(rest.tail ?? "", "&wait=2");
     expect(waited.events).toEqual([]);
-    expect(waited.tail).toBe(rest.tail);
+    expect(await at(waited.tail)).toBe(await at(rest.tail));
     expect(Date.now() - started).toBeGreaterThanOrEqual(1500);
   });
 
@@ -960,6 +968,10 @@ describe("the merged reads", () => {
       return res.json<Reads.EventsAnswer>();
     };
     const inNotes = await read("repoId=601");
+    const outside = await readsClaim("person");
+    const inNotesOutside = await (
+      await service("GET", "/reads/events?repoId=601", outside)
+    ).json<Reads.EventsAnswer>();
     expect(inNotes.events.map((e) => [e.tenantId, e.at])).toEqual([
       [A.member, 200],
     ]);
@@ -996,7 +1008,6 @@ describe("the merged reads", () => {
       const a = await res.json<Reads.EventsAnswer>();
       return a.events.map((e) => [e.tenantId, e.at]);
     };
-    const outside = await readsClaim("person");
     const nobody = await testSeal({
       iss: "api",
       key: TEST_KEYS.apiPrivate,
@@ -1012,7 +1023,7 @@ describe("the merged reads", () => {
     expect(
       await inNotesBy(
         outside,
-        "repoId=601&after=" + encodeURIComponent(inNotes.tail ?? ""),
+        "repoId=601&after=" + encodeURIComponent(inNotesOutside.tail ?? ""),
       ),
     ).toEqual([
       [A.member, 400],
@@ -1097,8 +1108,15 @@ describe("the merged reads", () => {
     ]);
     const claim = await readsClaim("member");
     // A cursor from before the org was one of the member's sources.
-    const old = Merge.encodeCursor(new Map([[A.member, "0"]])) ?? "";
-    const joined = await eventsOf(claim, "after=" + encodeURIComponent(old));
+    const old = await Position.given(env.DATA_KEYS, A.member, {
+      events: [],
+      cursor: null,
+      tail: Merge.encodeCursor(new Map([[A.member, "0"]])),
+    });
+    const joined = await eventsOf(
+      claim,
+      "after=" + encodeURIComponent(old.tail ?? ""),
+    );
     expect([ats(joined), joined.joined]).toEqual([[], [A.org]]);
     await deliver(A.org, { kind: "repo", id: REPOS.orgRepo }, [
       opened(3, 200, REPOS.orgRepo),
@@ -1138,6 +1156,67 @@ describe("the merged reads", () => {
       nobody,
     );
     expect(all.status).toBe(401);
+  });
+
+  it("gives a public repository's events the ids and cursors that are its own", async () => {
+    await addRepo(A.org, 603, "notes", "public");
+    const nobody = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: { kind: "service", purpose: "reads", anonymous: true },
+    });
+    const q = "repoId=603";
+    const from = (a: Reads.EventsAnswer): string =>
+      q + "&after=" + encodeURIComponent(a.tail ?? "");
+    // A cursor is another each time, so its shape is what's compared: how long it is, and its prefix.
+    const shape = (a: Reads.EventsAnswer): unknown => ({
+      ...a,
+      tail: a.tail?.replace(/^(c1\.).*/, "$1") + String(a.tail?.length),
+    });
+    await deliver(A.org, { kind: "repo", id: 603 }, [opened(2, 100, 603)]);
+    const page = await eventsOf(nobody, q);
+    const quiet = await eventsOf(nobody, from(page));
+    expect(page.events).toHaveLength(1);
+    expect(() => Merge.decodeCursor(page.tail)).toThrow();
+    // Another repository's events don't change them.
+    await deliver(
+      A.org,
+      { kind: "repo", id: REPOS.orgRepo },
+      Array.from({ length: 12 }, (_, i) =>
+        opened(2 + i, 110 + i, REPOS.orgRepo),
+      ),
+    );
+    expect(shape(await eventsOf(nobody, q))).toEqual(shape(page));
+    expect(shape(await eventsOf(nobody, from(page)))).toEqual(shape(quiet));
+
+    // Following from it finds what's next, and once.
+    await deliver(A.org, { kind: "repo", id: 603 }, [opened(3, 300, 603)]);
+    const next = await eventsOf(nobody, from(page));
+    expect(ats(next)).toEqual([300]);
+    expect(ats(await eventsOf(nobody, from(next)))).toEqual([]);
+    // Every reader has the same id for an event, and it's no order.
+    const ids = (a: Reads.EventsAnswer): number[] => a.events.map((e) => e.seq);
+    const seen = ids(await eventsOf(nobody, q));
+    expect(seen).toEqual(ids(await eventsOf(await readsClaim("member"), q)));
+    expect(seen).toEqual([...ids(next), ...ids(page)]);
+    expect(seen.every(Number.isSafeInteger)).toBe(true);
+    // The merge's own cursor, another reader's and one changed are none this feed gave: start again.
+    const own = Merge.encodeCursor(new Map([[A.org, "1"]])) ?? "";
+    const tail = page.tail ?? "";
+    for (const [claim, name, c] of [
+      [nobody, "after", own],
+      [nobody, "cursor", own],
+      [await readsClaim("member"), "after", tail],
+      [nobody, "after", tail.slice(0, -4) + "AAAA"],
+    ] as const) {
+      const res = await service(
+        "GET",
+        "/reads/events?" + q + "&" + name + "=" + encodeURIComponent(c),
+        claim,
+      );
+      expect(res.status).toBe(410);
+      expect(await res.json()).toMatchObject({ type: "cursor-gone" });
+    }
   });
 
   it("shows a narrowed token only the events its permissions open, says what's left out, and a public repository's whole", async () => {
@@ -1305,10 +1384,13 @@ describe("the merged reads", () => {
       q + "&after=" + encodeURIComponent(start),
     );
     expect(ats(quiet)).toEqual([]);
-    expect(
-      Merge.tailSeq(Merge.decodeCursor(quiet.tail).get(A.member)) -
-        Merge.tailSeq(Merge.decodeCursor(start).get(A.member)),
-    ).toBe(2);
+    const at = async (tail: string | null): Promise<number> =>
+      Merge.tailSeq(
+        Merge.decodeCursor(
+          await Position.open(env.DATA_KEYS, A.member, tail),
+        ).get(A.member),
+      );
+    expect((await at(quiet.tail)) - (await at(start))).toBe(2);
     await deliver(A.member, { kind: "repo", id: 601 }, [
       opened(4, 300, 601, A.member),
     ]);
@@ -1702,6 +1784,7 @@ describe("the merged reads", () => {
   });
 
   it("orders a search by how names meet the words, then pushed, across sources; narrows and counts", async () => {
+    await addAccount(env.directory, { id: A.org, login: LOGINS.org });
     await addRepo(A.member, 611, "ledger-notes", "public");
     await addRepo(A.org, 612, "old-ledger", "private");
     await addRepo(A.org, 613, "ledgerly", "private");
@@ -1788,6 +1871,126 @@ describe("the merged reads", () => {
           )
         ).status,
       ).toBe(400);
+  });
+
+  it("searches an owner's repositories for someone outside it, and shows and counts only what they read", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await addAccount(env.directory, { id: A.org, login: LOGINS.org });
+    await addRepo(A.person, 621, "atlas", "public");
+    await addRepo(A.person, 622, "secret-plans", "private");
+    await addRepo(A.person, 623, "inside-notes", "internal");
+    const search = async (
+      token: string,
+      query: string,
+    ): Promise<{
+      repos: [number, string | null][];
+      total: Reads.SearchAnswer["total"];
+      cursor: string | null;
+    }> => {
+      const res = await service("GET", "/reads/search?" + query, token);
+      expect(res.status).toBe(200);
+      const a = await res.json<Reads.SearchAnswer>();
+      return {
+        repos: a.repos
+          .map((r): [number, string | null] => [r.repoId, r.role])
+          .toSorted((x, y) => x[0] - y[0]),
+        total: a.total,
+        cursor: a.cursor,
+      };
+    };
+    const ofPerson = "q=&count=1&rank=bm25&owner=" + LOGINS.person;
+    const open = {
+      repos: [
+        [REPOS.personRepo, "read"],
+        [621, "read"],
+      ].toSorted((x, y) => Number(x[0]) - Number(y[0])),
+      total: { count: 2, capped: false },
+      cursor: null,
+    };
+    const outsider = await readsClaim("member");
+    expect(await search(outsider, ofPerson)).toEqual(open);
+    expect(await search(outsider, ofPerson.replace("mona", "MONA"))).toEqual(
+      open,
+    );
+    // The owner reads them all: the others are there to be hidden.
+    expect((await search(await readsClaim("person"), ofPerson)).total).toEqual({
+      count: 4,
+      capped: false,
+    });
+    // A page at a time, no place in the cursor for what isn't shown.
+    const seen: number[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 5; i++) {
+      const page = await search(
+        outsider,
+        "q=&limit=1&rank=bm25&owner=" +
+          LOGINS.person +
+          (cursor === null ? "" : "&cursor=" + cursor),
+      );
+      seen.push(...page.repos.map(([id]) => id));
+      cursor = page.cursor;
+      if (cursor === null) break;
+    }
+    expect(cursor).toBeNull();
+    expect(seen).toHaveLength(2);
+    expect(new Set(seen)).toEqual(new Set(open.repos.map(([id]) => id)));
+    // Named, a hidden one is as one that isn't there.
+    expect(
+      await search(outsider, "q=secret&count=1&owner=" + LOGINS.person),
+    ).toEqual({ repos: [], total: { count: 0, capped: false }, cursor: null });
+    // Without an owner, a search with nothing to rank stays the reader's own.
+    expect(
+      (await search(outsider, "q=&rank=bm25")).repos.map(([id]) => id),
+    ).toEqual([REPOS.orgRepo]);
+    // An owner nobody has: nothing, not the reader's own.
+    expect(await search(outsider, "q=&count=1&owner=nobody")).toEqual({
+      repos: [],
+      total: { count: 0, capped: false },
+      cursor: null,
+    });
+  });
+
+  it("searches an owner's public repositories for a token held to others, as a visitor", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await addRepo(A.person, 621, "atlas", "public");
+    await addRepo(A.person, 622, "secret-plans", "private");
+    const claim = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: {
+        kind: "service",
+        purpose: "reads",
+        on: await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: {
+            ...user("person"),
+            token: {
+              id: "t1",
+              scopes: { metadata: "read" },
+              repos: [621],
+              refs: null,
+              paths: null,
+              expiresAt: null,
+              agentsOrg: null,
+            },
+          },
+        }),
+      },
+    });
+    const res = await service(
+      "GET",
+      "/reads/search?q=&count=1&owner=" + LOGINS.person,
+      claim,
+    );
+    const a = await res.json<Reads.SearchAnswer>();
+    expect(new Map(a.repos.map((r) => [r.repoId, r.role]))).toEqual(
+      new Map([
+        [621, "admin"],
+        [REPOS.personRepo, null],
+      ]),
+    );
+    expect(a.total).toEqual({ count: 2, capped: false });
   });
 
   it("reads for a connector as its person, and as far as the person reads", async () => {
@@ -1964,6 +2167,13 @@ describe("a reader who doesn't read every repository here", () => {
     oldest: { narrow: { order: "updated-asc" } },
     "first made in one": { ...inOpen, narrow: { order: "created-asc" } },
     "a time": { narrow: { updated: { min: T, max: T + 9_000 } } },
+    "an owner's": { narrow: { ownerId: A.org } },
+    "an owner's, a word": { q: "harbor", narrow: { ownerId: A.org } },
+    "an owner's waiting": {
+      sort: "waiting",
+      state: "open",
+      narrow: { ownerId: A.org },
+    },
   };
 
   /** The org's Tenant, on its own storage: the reads below ask its list as its routes do. */
@@ -2149,6 +2359,58 @@ describe("a reader who doesn't read every repository here", () => {
       expect((after["all"] ?? []).flatMap((p) => p.reviews)).toHaveLength(1310);
     },
   );
+
+  it("finds an owner's public entries for anyone who names it, with their own role there or none", async () => {
+    await setUp();
+    const found = (reader: Directory.Reader, ownerId: number) =>
+      inOrg((context) => {
+        const a = ReviewsOps.list(context, reader, {
+          ...ALL,
+          narrow: { ownerId, count: true },
+        });
+        return {
+          total: a.total,
+          roles: new Map(a.reviews.map((x) => [x.repoId, x.role])),
+        };
+      });
+    // Past 1,000 walked, a count says "at least".
+    const total = { count: 1000, capped: true };
+    const [person, scout, held] = [
+      READERS["somebody outside"] ?? MEMBER,
+      READERS["an agent with a role on one"] ?? MEMBER,
+      READERS["a token held to one repository"] ?? MEMBER,
+    ];
+    expect(await found(person, A.org)).toEqual({
+      total,
+      roles: new Map([[OPEN, "read"]]),
+    });
+    // An agent's own lists are what it has a role on; an owner's are what it reads there.
+    expect((await found(scout, A.org)).total).toEqual(total);
+    // A token's own repositories, and the public ones as a visitor reads them. The newest are the open one's.
+    expect((await found(held, A.org)).roles).toEqual(new Map([[OPEN, null]]));
+    expect((await found(person, 12345)).roles.size).toBe(0);
+
+    // The whole way, from someone whose home has never heard of the owner.
+    const outsider = await readsClaim("member");
+    await addRepo(A.person, 621, "atlas", "public");
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(A.person)),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const few = { word: "harbor", said: 1, most: false, shift: 0 } as const;
+        put(state.storage.sql, 621, 3, { ...few, kind: "issue" });
+        put(state.storage.sql, REPOS.personRepo, 2, { ...few, kind: "issue" });
+      },
+    );
+    const whole = await service(
+      "GET",
+      "/reads/reviews?state=all&count=1&ownerId=" + String(A.person),
+      outsider,
+    );
+    expect(whole.status).toBe(200);
+    const answer = await whole.json<Reads.ReviewsAnswer>();
+    expect(answer.reviews).toHaveLength(5);
+    expect(answer.total).toEqual({ count: 5, capped: false });
+  });
 
   it("reads a bounded number of rows however much there is and however many repositories", async () => {
     await setUp();

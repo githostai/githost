@@ -513,7 +513,7 @@ const imported = a?.imported === true;
 // page weighs what the agent is doing.
 // What takes a person: an agent looking here is refused it, so the page offers it none.
 const asPerson = me.kind === "user";
-const mayRaw = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, revokeAsAdmin: false, restore: false, restoreAsAdmin: false, retire: false, manages: false, startSwitch: false };
+const mayRaw = a?.may ?? { goal: false, bio: false, start: false, startAsAdmin: false, wake: false, stop: false, fund: false, give: false, revoke: false, revokeAsAdmin: false, restore: false, restoreAsAdmin: false, retire: false, manages: false, startSwitch: false };
 const may = { ...mayRaw, goal: mayRaw.goal && asPerson };
 /** Who's told when a site administrator steps in here: whose agent it is. */
 const toldOf = a === null ? login : a.agent.ownerType === "Organization" ? `${a.agent.owner}'s owners` : a.agent.owner;

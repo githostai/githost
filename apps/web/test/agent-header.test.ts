@@ -44,6 +44,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   machineHeld: null,
   lost: null,
   neverRan: false,
+  unbegun: false,
   sessions: null,
   ...over,
 });
@@ -555,4 +556,52 @@ void test("with a goal and never a session, it hasn't started, and says so (gith
   );
   // Its sessions let go since, it did run.
   assert.equal(seen({ goal: {}, sessions }).state.label, undefined);
+});
+
+void test("writing to an agent that has never been at work starts it, and the box says so before it's sent (githost#813)", () => {
+  const sessions: HeaderFacts["sessions"] = {
+    sessions: [],
+    compact: { state: "none", since: null, session: null },
+    live: undefined,
+    budget: null,
+    yourLogin: false,
+  };
+  const mine = { ...may, start: true, startAsAdmin: false };
+  const said = (over: Partial<HeaderFacts>) =>
+    waitsFor(
+      headerOf(
+        facts({ neverRan: true, unbegun: true, may: mine, sessions, ...over }),
+        { id: 1, login: "ada" },
+        { fundedAt: null, now: 9 },
+        [],
+      ),
+    );
+  assert.equal(said({}), "scout hasn't started yet. Sending this starts it.");
+  // Who may not start it, and an administrator, whose message starts nothing.
+  const waits = "scout hasn't started yet. It reads this once it's started.";
+  assert.equal(said({ may: { ...mine, start: false } }), waits);
+  assert.equal(said({ may: { ...mine, startAsAdmin: true } }), waits);
+  // Where the start would be refused, it isn't promised.
+  assert.equal(
+    said({
+      sessions: {
+        ...sessions,
+        budget: {
+          budget: 1,
+          spent: 1,
+          allotted: 0,
+          headroom: 0,
+          exhausted: true,
+          exhaustedAt: 5,
+          unpriced: [],
+          low: null,
+        },
+      },
+    }),
+    "scout hasn't started yet, and its budget is spent. It reads this once it's funded and started.",
+  );
+  assert.equal(
+    said({ halt: { at: 5, by: "ada" } }),
+    "scout reads it when it's started again.",
+  );
 });

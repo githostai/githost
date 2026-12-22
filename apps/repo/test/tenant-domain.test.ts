@@ -95,7 +95,6 @@ import * as ReviewsSql from "../src/tenant/reviews/reviews-sql.ts";
 import * as RetentionOps from "../src/tenant/retention/retention-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
-import type * as Usage from "../src/tenant/usage/usage.ts";
 import * as Stops from "../src/tenant/stops/stops.ts";
 import * as ViewsActor from "../src/tenant/views/views-actor.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
@@ -323,18 +322,6 @@ async function grantByInvitation(
   await ok(object, "POST", "/reach/invitations/" + id + "/accept", as(who));
 }
 
-const limits: Usage.Limits = {
-  unlimited: false,
-  plan: "free",
-  label: "Free",
-  account: "mona",
-  page: "https://githost.test/settings/billing",
-  grace: 1.1,
-  storageBytes: 1_000_000_000,
-  repoCount: 100,
-  ciSeconds: 120_000,
-};
-
 /** auth's account/standing: whether the agent may act, at `version`. */
 function standingEvent(
   seq: number,
@@ -435,7 +422,6 @@ async function buildWorld(): Promise<void> {
       at: 0,
       accountId: A.person,
       assigned: "free",
-      limits,
     },
   ]);
   await deliver(t101, { kind: "account", id: A.agent }, [
@@ -11758,6 +11744,14 @@ describe("the feed and reviews, as a reader sees them", () => {
       several: false,
     });
     expect(await ask([])).toMatchObject({ among: [], first: [HERE, THERE] });
+    // auth asks too, as a repository it has a role on is deleted (githost#628).
+    expect(
+      await ok(home, "GET", "/views/writes?among=", {
+        ...api,
+        iss: "auth",
+        purpose: "repo-stands",
+      }),
+    ).toMatchObject({ first: [HERE, THERE], several: false });
     // "All of" counts as several, however many there are.
     await at((sql) =>
       sql.exec(
@@ -15847,8 +15841,8 @@ describe("the feed and reviews, as a reader sees them", () => {
         (_i: TenantDomain, state: DurableObjectState) =>
           state.storage.sql
             .exec<{ path: string }>(
-              "SELECT w.path FROM wiki_text_fts f JOIN wiki_text w ON w.id = f.rowid " +
-                "WHERE wiki_text_fts MATCH ? ORDER BY w.path",
+              "SELECT w.path FROM wiki_words f JOIN wiki_text w ON w.id = f.rowid " +
+                "WHERE wiki_words MATCH ? ORDER BY w.path",
               q,
             )
             .toArray()

@@ -43,6 +43,7 @@ import type * as Places from "./places/places.ts";
 import type * as Usage from "./usage/usage.ts";
 import type * as Stops from "./stops/stops.ts";
 import type * as Timeline from "./timeline/timeline.ts";
+import type * as Needs from "./needs/needs.ts";
 import type * as Views from "./views/views.ts";
 import type * as Waiting from "./waiting/waiting.ts";
 
@@ -1553,7 +1554,7 @@ async function newestTenantStatus(
   ).json<Status.Newest>();
 }
 
-/** `GET /views/writes` (api `codespaces-start`, for the agent), at its home: where it may write, to be asked. */
+/** `GET /views/writes` (api `codespaces-start` or auth `repo-stands`, for the agent), at its home: where it may write. */
 async function tenantAgentWrites(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -2272,6 +2273,16 @@ async function tenantViewSources(
   ).json<Views.SourcesAnswer>();
 }
 
+/** `GET /views/needs` (a principal), at their own Tenant: how their agents stand, wherever they are. */
+async function tenantViewNeeds(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Needs.Answer> {
+  return (
+    await callTenant(access, ref, "GET", "/views/needs")
+  ).json<Needs.Answer>();
+}
+
 /** `PUT /views/sources/:sourceId` (a principal). */
 async function putTenantViewSource(
   access: Tenant.DomainAccess,
@@ -2945,6 +2956,7 @@ export {
   writersBring,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
+  tenantViewNeeds as viewNeeds,
   tenantHeld as held,
   unlistTenantRepo as unlist,
   keepTenantAudit as audit,

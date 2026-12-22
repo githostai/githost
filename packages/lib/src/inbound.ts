@@ -500,12 +500,64 @@ interface InboundClaudeSavedMessage {
 }
 
 /**
+ * An agent was given a saved key (repo's key-given-actor.ts, githost#757). Its Account has the key set in its machine
+ * where that's running, and tells an agent that asked for it.
+ */
+interface InboundKeyGivenMessage {
+  readonly kind: "key/given";
+  readonly agentId: number;
+  /** The key's id (`r12.7`, `a5.7`), and the variable it's set as. */
+  readonly key: string;
+  readonly name: string;
+  /** The agent asked for it, so it waits to hear. */
+  readonly asked: boolean;
+}
+
+/** Why a key given to an agent at work isn't set in its machine; "next-start": its next start sets it. */
+const KEY_NOT_SET = [
+  "next-start",
+  "name-taken",
+  "no-room",
+  "no-host",
+  "not-given",
+] as const;
+type InboundKeyNotSet = (typeof KEY_NOT_SET)[number];
+
+/** A key's hosts as its machine says them: most, and longest, as a saved key's are; anything else is left out. */
+const keyHostsOf = (v: unknown): readonly string[] =>
+  Array.isArray(v)
+    ? v
+        .filter((host) => typeof host === "string")
+        .filter((host) => /^[a-z0-9.-]{1,253}$/i.test(host))
+        .slice(0, 32)
+    : [];
+
+const keyNotSetOf = (v: unknown): InboundKeyNotSet | undefined =>
+  KEY_NOT_SET.find((why) => why === v);
+
+/** What became of a key given to an agent at work, from its machine (RunnerQueue's answer-actor.ts). */
+interface InboundRunnerKeyMessage {
+  readonly kind: "runner/key";
+  readonly agentId: number;
+  /** The job's id: a message told twice is one answer. */
+  readonly job: string;
+  readonly name: string;
+  readonly asked: boolean;
+  /** null: it's set there. */
+  readonly notSet: InboundKeyNotSet | null;
+  /** Set there, the hosts the real key goes to in its stand-in's place; empty when its machine didn't say. */
+  readonly hosts: readonly string[];
+}
+
+/**
  * A repository an agent has a role on was deleted, or restored (repo's repo-stands-actor.ts, githost#628). The
  * agent's Account decides whether that ends its session, or brings back the one it ended.
  */
 interface InboundRepoStandsMessage {
   readonly kind: "repo/stands";
   readonly agentId: number;
+  /** Its role there lets it write. Absent: it only reads, so it's working there only where its goal or its start says. */
+  readonly writes?: true | undefined;
   /** `name` as owner/name. */
   readonly repo: { readonly id: number; readonly name: string };
   readonly deleted: boolean;
@@ -533,12 +585,13 @@ interface InboundRunnerHeldAsk {
   readonly on: "codespace" | "computer";
   /**
    * Of a codespace the first three and `stopped`; of a computer the rest; of either, `full`, which asks nothing of
-   * them. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
+   * them, as `setup` doesn't: it's still being set up. `limit`: their cloud machines are past a limit for the month, so it can't start whatever they do there.
    */
   readonly reason:
     | "runner"
     | "sign-in"
     | "limit"
+    | "setup"
     | "offline"
     | "stopped"
     | "full"
@@ -939,6 +992,45 @@ function isAssignStartMessage(v: unknown): v is InboundAssignStartMessage {
   );
 }
 
+/**
+ * Someone wrote to an agent that has never called its Inbox (githost#813), on a credential that could start one
+ * by hand. auth starts it as them if nothing shows that it has ever been at work, here or anywhere else, and
+ * they could have pressed Start. The words stay in its Inbox, where its session reads them. Same queue as
+ * mod-start; answered once per `key`, to no one.
+ *
+ * Changing it: as InboundModStartMessage says, a changed shape is a new `kind`.
+ */
+interface InboundMessageStartMessage {
+  readonly kind: "message-start";
+  /** `m<message id>`: the same start however often it's sent. */
+  readonly key: string;
+  readonly agentId: number;
+  /** The message, as its Inbox knows it. */
+  readonly message: string;
+  /** Who wrote it: the start goes as them. */
+  readonly by: InboundModStartPerson;
+  /** Their owner, when they're an agent; null for a person. */
+  readonly byOwner: number | null;
+  /** The Inbox's clock when it was written. */
+  readonly at: number;
+}
+
+/** Is `v` a message-start auth's `githost-mod-start` consumer accepts? */
+function isMessageStartMessage(v: unknown): v is InboundMessageStartMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "message-start" &&
+    typeof v["key"] === "string" &&
+    v["key"].length <= 100 &&
+    isId(v["agentId"]) &&
+    typeof v["message"] === "string" &&
+    v["message"].length <= 64 &&
+    isPerson(v["by"]) &&
+    (v["byOwner"] === null || isId(v["byOwner"])) &&
+    isTime(v["at"])
+  );
+}
+
 const isBytes = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
@@ -1093,12 +1185,40 @@ function isClaudeSavedMessage(v: unknown): v is InboundClaudeSavedMessage {
   );
 }
 
+/** Is `v` a key given to an agent, which auth's `githost-session-moved` consumer accepts too? */
+function isKeyGivenMessage(v: unknown): v is InboundKeyGivenMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "key/given" &&
+    isId(v["agentId"]) &&
+    typeof v["key"] === "string" &&
+    typeof v["name"] === "string" &&
+    typeof v["asked"] === "boolean"
+  );
+}
+
+/** Is `v` what became of a key given to an agent at work, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerKeyMessage(v: unknown): v is InboundRunnerKeyMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/key" &&
+    isId(v["agentId"]) &&
+    typeof v["job"] === "string" &&
+    typeof v["name"] === "string" &&
+    typeof v["asked"] === "boolean" &&
+    (v["notSet"] === null || keyNotSetOf(v["notSet"]) !== undefined) &&
+    Array.isArray(v["hosts"]) &&
+    v["hosts"].every((host) => typeof host === "string")
+  );
+}
+
 /** Is `v` a repository's deletion or restore, told to an agent, which auth's `githost-session-moved` consumer accepts too? */
 function isRepoStandsMessage(v: unknown): v is InboundRepoStandsMessage {
   return (
     isRecord(v) &&
     v["kind"] === "repo/stands" &&
     isId(v["agentId"]) &&
+    (v["writes"] === undefined || v["writes"] === true) &&
     isRecord(v["repo"]) &&
     isId(v["repo"]["id"]) &&
     typeof v["repo"]["name"] === "string" &&
@@ -1134,6 +1254,7 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
         (reason === "runner" ||
           reason === "sign-in" ||
           reason === "limit" ||
+          reason === "setup" ||
           reason === "stopped" ||
           reason === "full")))
   );
@@ -1269,6 +1390,9 @@ export type {
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundClaudeSavedMessage as ClaudeSavedMessage,
   InboundRepoStandsMessage as RepoStandsMessage,
+  InboundKeyGivenMessage as KeyGivenMessage,
+  InboundKeyNotSet as KeyNotSet,
+  InboundRunnerKeyMessage as RunnerKeyMessage,
   InboundRunnerHeldMessage as RunnerHeldMessage,
   InboundRunnerHeldAsk as RunnerHeldAsk,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
@@ -1282,6 +1406,7 @@ export type {
   InboundModStartMessage as ModStartMessage,
   InboundModStartPerson as ModStartPerson,
   InboundAssignStartMessage as AssignStartMessage,
+  InboundMessageStartMessage as MessageStartMessage,
 };
 export {
   HELD_NAMES,
@@ -1321,6 +1446,10 @@ export {
   isRunnerSaidMessage,
   isRunnerBackMessage,
   isClaudeSavedMessage,
+  isKeyGivenMessage,
+  isRunnerKeyMessage,
+  keyHostsOf,
+  keyNotSetOf,
   isRepoStandsMessage,
   isRunnerHeldMessage,
   isRunnerRemovedMessage,
@@ -1330,4 +1459,5 @@ export {
   isUsageNoticeMessage,
   isModStartMessage,
   isAssignStartMessage,
+  isMessageStartMessage,
 };

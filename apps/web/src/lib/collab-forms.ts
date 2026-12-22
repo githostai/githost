@@ -97,7 +97,8 @@ export type Verdict = "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
 export interface LineComment {
   body: string;
   path: string;
-  line: number;
+  /** The line it's on, or null for the whole file. */
+  line: number | null;
   side: "LEFT" | "RIGHT";
   /** The head it was written against, when the form says. */
   head?: string | undefined;
@@ -156,7 +157,8 @@ export interface PullWrites {
   editLine(comment: string, body: string, was?: string): Promise<void>;
   deleteLine(comment: string): Promise<void>;
   editReview(review: string, body: string, was?: string): Promise<void>;
-  applySuggestion(comment: string): Promise<{ sha: string }>;
+  /** `inFork`: the commit is in the fork the head is in, and the pull request follows it in a moment. */
+  applySuggestion(comment: string): Promise<{ sha: string; inFork: boolean }>;
   /** Resolve or unresolve the thread `comment` is in. */
   resolve(comment: string, resolved: boolean): Promise<void>;
   merge(m: {
@@ -182,12 +184,16 @@ export interface PullWrites {
   updateBranch(u: {
     method: "merge" | "rebase";
     head?: string | undefined;
-  }): Promise<void>;
+  }): Promise<{ inFork: boolean }>;
   /** Out of the queue (`queued`), or auto-merge off. */
   dequeue(queued: boolean): Promise<void>;
   /** Deletes the merged pull's head branch, by name; refused when it isn't done with (Merge.MergeBox.doneWith). */
   deleteHead(): Promise<string>;
 }
+
+/** Said after a commit to a fork's branch: the fork tells the pull request of it after the write. */
+const FOLLOWS =
+  "The pull request takes it in a moment: reload if this page doesn't show it yet.";
 
 /**
  * Close or reopen, after the comment sent with it was posted: a refusal then says the comment is
@@ -621,12 +627,16 @@ export async function pullAction(
     }
     case "update-branch": {
       const method = formText(form, "method") === "rebase" ? "rebase" : "merge";
-      await w.updateBranch({ method, head: formText(form, "head") });
+      const { inFork } = await w.updateBranch({
+        method,
+        head: formText(form, "head"),
+      });
       return {
         done:
-          method === "rebase"
+          (method === "rebase"
             ? "Branch updated: its commits are rebased onto the base branch."
-            : "Branch updated: the base branch is merged into it.",
+            : "Branch updated: the base branch is merged into it.") +
+          (inFork ? " " + FOLLOWS : ""),
         anchor: "merge",
       };
     }
@@ -650,12 +660,14 @@ export async function pullAction(
     case "line-comment": {
       if (body === "") throw new ApiError(422, "A comment needs some text.");
       const path = formText(form, "path");
-      const line = Number(form.get("line"));
+      const whole = formText(form, "subject") === "file";
+      const line = whole ? null : Number(form.get("line"));
       const side = formText(form, "side") === "LEFT" ? "LEFT" : "RIGHT";
-      if (path === "" || !(line > 0))
-        throw new ApiError(422, "Choose a line to comment on.");
+      if (path === "" || (line !== null && !(line > 0)))
+        throw new ApiError(422, "Choose a line or a file to comment on.");
       // Its name is enough: the notice is on the page that shows where it is.
       const file = path.slice(path.lastIndexOf("/") + 1);
+      const on = line === null ? file : `${file}:${line}`;
       const one: LineComment = {
         body,
         path,
@@ -669,13 +681,13 @@ export async function pullAction(
         const draft = Number(form.get("pending"));
         await w.addPending(draft > 0 ? draft : 0, one);
         return {
-          done: `Added to your review: ${file}:${line}. Only you see it until you finish your review.`,
+          done: `Added to your review: ${on}. Only you see it until you finish your review.`,
           anchor: "review",
         };
       }
       const c = await w.lineComment(one, sendIdOf(form));
       return {
-        done: `Commented on ${file}:${line}.`,
+        done: `Commented on ${on}.`,
         anchor: `discussion_r${c.id}`,
       };
     }
@@ -744,7 +756,11 @@ export async function pullAction(
       const id = formText(form, "comment");
       const r = await w.applySuggestion(id);
       return {
-        done: `Suggestion applied as ${r.sha.slice(0, 8)}: the pull request has a new head.`,
+        done:
+          `Suggestion applied as ${r.sha.slice(0, 8)}` +
+          (r.inFork
+            ? `, in the fork. ${FOLLOWS}`
+            : ": the pull request has a new head."),
       };
     }
     default:

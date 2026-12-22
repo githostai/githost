@@ -1187,6 +1187,14 @@ const CALLS = {
     f: Fixture<Inbound.ClaudeSavedMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.claudeSaved(account(f, sent), refOf(f), f.body),
+  "POST /session/key-given": (
+    f: Fixture<Inbound.KeyGivenMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.keyGiven(account(f, sent), refOf(f), f.body),
+  "POST /session/runner-key": (
+    f: Fixture<Inbound.RunnerKeyMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.runnerKey(account(f, sent), refOf(f), f.body),
   "POST /remove": (
     f: Fixture<{ readonly path: string }, unknown>,
     sent: Sent[],
@@ -1224,6 +1232,14 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return SessionClient.startByAssign(access, ref, f.body);
+  },
+  "POST /session/first": (
+    f: Fixture<Inbound.MessageStartMessage, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return SessionClient.startByMessage(access, ref, f.body);
   },
   "POST /session/heard": (
     f: Fixture<Session.HeardBody, unknown>,

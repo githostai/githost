@@ -110,7 +110,10 @@ interface EventsQuery {
   readonly actorId: number | null;
 }
 
-/** An event in the merge, with the Tenant whose feed it's from (the merge orders by at, tenant, seq). */
+/**
+ * An event in the merge, with the Tenant whose feed it's from (the merge orders by at, tenant, seq).
+ * In an answer, `seq` is the event's id: the same for every reader, and no order (reads-position.ts).
+ */
 interface MergedEvent extends Feed.Item {
   readonly tenantId: number;
 }
@@ -223,7 +226,10 @@ interface WikisAnswer {
   readonly withheld?: readonly string[];
   /** Owners past the 16 a read asks, whose wikis that aren't public weren't searched. */
   readonly omitted?: number;
-  /** A store or an owner's Tenant didn't answer, so pages may be missing. */
+  /**
+   * A store or an owner's Tenant didn't answer, or a Tenant's search stopped before the last of the
+   * pages the reader reads: more may match.
+   */
   readonly incomplete?: true;
 }
 

@@ -284,6 +284,13 @@ const JOB_KINDS = [
   "retire",
   "resume",
   "remove",
+  /** A saved key given to the agent while its machine runs (githost#757): set there, with no session started or moved. */
+  "key",
+  /**
+   * What an agent left on a machine githost runs as it went on somewhere else (githost#780): its session there has
+   * ended, and what it hadn't pushed is saved to ended/. Its folder stays.
+   */
+  "save",
   /**
    * A person's visit to an asleep agent's machine (program#394, "Wake its machine"): the container up, its
    * folder restored and githostd's machine door served, with no Claude started. The session stays asleep.
@@ -363,6 +370,19 @@ interface JobMovedFrom {
   readonly transcript?: true | undefined;
   /** What that session was started with. */
   readonly message?: string | undefined;
+  /**
+   * What it hadn't pushed there may be only in its folder, which githost saves and tells it of: now, or when that
+   * codespace next starts. Absent where its session's end saved it.
+   */
+  readonly saves?: "now" | "next-start" | undefined;
+}
+
+/** A saved key given to an agent whose machine runs: its id (`r12.7`), and the variable it's set as. */
+interface JobKey {
+  readonly id: string;
+  readonly name: string;
+  /** The agent asked for it, so it's told what became of it even while it sleeps. */
+  readonly asked: boolean;
 }
 
 /** A job as the runner takes it (the runner's wire). */
@@ -391,6 +411,8 @@ interface Job {
   readonly path?: string | undefined;
   /** A remove's: the account of whoever asked, who hears its answer. */
   readonly by_id?: number | undefined;
+  /** A `key` job's: which one. */
+  readonly key?: JobKey | undefined;
   readonly transcripts?: false | undefined;
   /** A wake's: how its container stopped in the middle of its work, in words (boot/cut-ops.ts). */
   readonly cut?: string | undefined;
@@ -463,7 +485,11 @@ type EnqueueRefusal =
   | "no-session"
   | "session-exists"
   | "ended"
-  | "no-plugin";
+  | "no-plugin"
+  /** A key: the machine isn't running, so its next start sets it. */
+  | "not-up"
+  /** A key: this is a person's own computer, where none is set. */
+  | "no-keys-here";
 
 /** 201 `{ jobId }`; a refusal is 409 with its type. */
 interface EnqueueAnswer {
@@ -525,6 +551,10 @@ interface JobResult {
     | undefined;
   /** A remove's: whether its saved home was saved again without the folder; false says `why`. */
   readonly saved?: boolean | undefined;
+  /** A key's: set there, or there already as its session started; not ok, why not. */
+  readonly key?: "set" | "already" | Inbound.KeyNotSet | undefined;
+  /** A key's, once set: the hosts it's for. */
+  readonly hosts?: readonly string[] | undefined;
   /** A retire's: what became of the agent's work (Inbound.RetiredWork); absent from a githostd older than it. */
   readonly work?: Inbound.RetiredWork | undefined;
   /**
@@ -865,6 +895,7 @@ export type {
   JobKind,
   Goal,
   JobAgent,
+  JobKey,
   JobKit,
   KeptWork,
   Job,

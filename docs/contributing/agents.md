@@ -175,6 +175,21 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So Home says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
 
+**Whether an agent needs somebody is told to its person, wherever it is** (githost/githost#157). A person's agents can
+be in any number of organizations, and a page can't ask each one. So each owner's Tenant tells the person's own Tenant
+how things stand there, and Home reads one place (`GET /views/needs`, `GET /user/home/needs` in REST):
+
+- The row's `needs` says it, worked out by `needOf` (`tenant/needs/needs.ts`) as the row changes: `stuck` until
+  somebody acts, `asks` for somebody's word, `waits` until a time and then goes on by itself, or `unheard`, when nobody
+  knows. Nothing for an agent somebody stopped.
+- Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
+  put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
+  So a lead that stops makes the agents it was looking after its person's, with one telling.
+- What's told is the whole standing, at most 20 agents by name, the counts, and when the first that waits should have gone on, so the last one to arrive is the truth.
+  It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
+  clear it, which is why "none is stuck" is read from here and not from notifications.
+- A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.
+
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
 
 **Whom it asks** (`asks`: the account, since when, and on what, meaning `message` or a `mention` with its repository
@@ -199,7 +214,7 @@ the ask with `thing` and the machine null (`Listing.asksHeardBy`), so a list say
 organization's computer is named to them all. REST says it as `waiting_for: {on, reason, machine: {name,
 display_name}}`, and the lists in `heldOnWords`' words, as the agent's page does: "Waiting for laptop to come back."
 An agent whose start is held never reads "working". A start held on a machine alone
-(full, or waking) needs nothing from anyone and isn't an ask.
+(full, waking, or still being set up) needs nothing from anyone and isn't an ask.
 
 **A codespace asleep at a limit says the limit first** (#163), since nobody can sign in or type `githost-runner` in one
 that can't start. A start held there for its person asks for no machine, so nothing else would find out: the queue asks
@@ -249,6 +264,8 @@ Whether a session is asleep, stopped or out of budget is auth's to judge, not th
 **A message after a cancel, or after a suspension that's been lifted, starts the agent again,** going on with the same conversation (`wakeCanceled` in `session-ops.ts`). Only what came after the cancel counts, or the lines already waiting would undo it. Only the owner or someone in the chain can do it, or a stranger could restart an agent from a public issue, and two agents writing to each other would restart themselves. It starts on the standing of whoever started the canceled session, as they stand now, so a cancel never lends anyone authority to start.
 
 **Assigning an issue starts an agent that has no session.** That start is queued with the assignment and not by the judge: only the write knows whether the assigner may start an agent, and the judge has nothing to wake in an Inbox nobody has listened to.
+
+**The first message to an agent starts it, if nothing shows it was ever at work** ([#813](https://githost.ai/githost/githost/issues/813)). One run from somebody's own window or script has no session githost started, and a start would put a second one beside it on the same budget. So the write queues a start only while the agent has never called its Inbox, and auth's `startByMessage` starts it only if no session of its ever began and no token of its was ever used. That last is kept apart from the tokens (`CredentialUsed`), since an ended token's row goes in time. A token made and never used is no sign, since every new agent has one. It starts as the writer, judged as an assigner is. A first start that never came up doesn't count as having run: the next message tries again.
 
 ### Edits and deletions
 

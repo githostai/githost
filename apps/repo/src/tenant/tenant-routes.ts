@@ -2112,10 +2112,13 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "views",
     method: "GET",
     path: "/views/writes",
-    accepts: [service(["api"], "codespaces-start")],
+    accepts: [
+      service(["api"], "codespaces-start"),
+      service(["auth"], "repo-stands"),
+    ],
     subrequests: 0,
     summary:
-      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755).",
+      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755). And to auth, as a repository it has a role on is deleted: whether it has another to work in (githost#628).",
     rows: { read: 2000, written: 0 },
   },
   {
@@ -2150,6 +2153,17 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "At a person's home, for auth to remove an account nobody used: how many other Tenants give them a role, and the invitations waiting for them, oldest first, at most 100: {tenants, invitations: [{tenantId, inviteId}]}. 404 where it isn't their home.",
     rows: { read: 210, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
+    path: "/views/needs",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "How the reader's agents stand wherever they are (githost#157): the last word of each Tenant that lists some that need somebody, {standings: [{sourceId, agents, counts, more}]}. None for a Tenant with nothing to say.",
+    // One row a Tenant that has something to say, by its key's range.
+    rows: { read: 40, written: 0 },
   },
   {
     aspect: "views",

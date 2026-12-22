@@ -446,6 +446,8 @@ const lineComment = (
   commitOid: BASE,
   originalCommitOid: BASE,
   originalLine: 12,
+  subject: "line",
+  outdated: false,
   originalStartLine: null,
   diffHunk: "@@ -1 +1 @@",
   inReplyTo: commentId === 1 ? null : 1,
@@ -742,6 +744,7 @@ function accountAnswer(s: Sent): Answer {
         next: null,
         chosen: { model: null, effort: null },
         yourLogin: false,
+        begun: true,
         held: null,
         lost: null,
       } satisfies Session.List,
@@ -3074,6 +3077,72 @@ describe("the issue tools", () => {
     });
   });
 
+  it("issue answers from a comment on, without the body its reader has (githost#98)", async () => {
+    // 60 comments, 101 to 160: the page carries its first and last 20.
+    const comments = (from: number, to: number): unknown[] => {
+      const page = repoAnswer({
+        to: "repo",
+        name: "r501",
+        method: "GET",
+        path: "/issues/7/page",
+      } as Sent).body;
+      const one: unknown = at(page, "timeline", "head", 0);
+      const comment: unknown = at(one, "comment");
+      return Array.from({ length: to - from + 1 }, (_, i) => ({
+        ...(one as object),
+        comment: { ...(comment as object), commentId: from + i },
+      }));
+    };
+    const long = (s: Sent): Answer => {
+      const a = repoAnswer(s);
+      const page: unknown = a.body;
+      return typeof page === "object" && page !== null && "timeline" in page
+        ? {
+            ...a,
+            body: {
+              ...page,
+              timeline: {
+                total: 60,
+                head: comments(101, 120),
+                headNext: null,
+                middle: null,
+                tailFrom: 40,
+                tail: comments(141, 160),
+              },
+            },
+          }
+        : a;
+    };
+    const read = async (args: object): Promise<unknown> => {
+      const w = fakeWorld({ repo: long });
+      const r = await callTool(w, w.accounts.person.token, "issue", {
+        repo: "mona/kiosk",
+        number: 7,
+        ...args,
+      });
+      return at(r.body, "result", "structuredContent");
+    };
+    const ids = (out: unknown): unknown[] =>
+      (at(out, "timeline", "items") as unknown[]).map((i) => at(i, "id"));
+    const whole = await read({});
+    expect(at(whole, "issue")).toHaveProperty("body");
+    const late = await read({ from_comment: 158 });
+    expect(ids(late)).toEqual([158, 159, 160]);
+    expect(at(late, "timeline", "from")).toBe(57);
+    expect(at(late, "timeline")).not.toHaveProperty("omitted");
+    expect(at(late, "issue")).not.toHaveProperty("body");
+    // Among the first: what's between them and the last is said to be left out.
+    const early = await read({ from_comment: 119 });
+    expect(ids(early).slice(0, 3)).toEqual([119, 120, 141]);
+    expect(at(early, "timeline", "omitted")).toEqual({ from: 20, to: 40 });
+    // Between them, or not on this issue: the whole answer, as without it.
+    expect(await read({ from_comment: 130 })).toEqual(whole);
+    expect(await read({ from: 40 })).not.toHaveProperty("issue.body");
+    expect(at(await read({ from: 40, from_comment: 158 }), "error")).toBe(
+      "Pass from or from_comment, not both",
+    );
+  });
+
   it("issue says why a locked conversation was locked, as GitHub's active_lock_reason", async () => {
     const locked = (s: Sent): Answer => {
       const a = repoAnswer(s);
@@ -3561,7 +3630,7 @@ describe("the issue tools", () => {
     // The directory, the issue, its parent, its blockers, the issues like it: a Project adds the
     // other two of its bound (the open_issue into a Project test counts them all).
     expect(w.repoCalls()).toHaveLength(
-      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 2,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 3,
     );
 
     const down = fakeWorld({
@@ -3857,6 +3926,128 @@ describe("the issue tools", () => {
       expect(at(refused.body, "result", "isError")).toBe(true);
     }
     expect(repoWork(w)).toHaveLength(1);
+  });
+
+  it("comment, open_issue and review_pull_request send again with the same id when the repository doesn't answer, and say how to try later without posting twice (githost#787)", async () => {
+    const at7 = { repo: "mona/kiosk", number: 7 };
+    for (const [tool, args, path] of [
+      ["comment", { ...at7, markdown: "Hello" }, "/issues/7/comments"],
+      [
+        "comment",
+        { ...at7, markdown: "Hello", in_reply_to: 31 },
+        "/pulls/7/comments",
+      ],
+      ["open_issue", { repo: "mona/kiosk", title: "Tides" }, "/issues"],
+      [
+        "review_pull_request",
+        { ...at7, event: "COMMENT", body: "Hello" },
+        "/pulls/7/reviews",
+      ],
+    ] as const) {
+      const run = async (
+        fails: number,
+        extra: Readonly<Record<string, string>> = {},
+      ) => {
+        let left = fails;
+        const ids: unknown[] = [];
+        const w = fakeWorld({
+          repo: (sent) => {
+            // A silent repository can't say who reads it either.
+            if (sent.path === "/" && fails > 1)
+              return { status: 503, body: { type: "unavailable" } };
+            if (sent.path !== path || sent.method !== "POST")
+              return repoAnswer(sent);
+            ids.push(at(sent.body, "sentId"));
+            if (left-- > 0)
+              return {
+                status: 503,
+                body: { type: "unavailable", message: "https://repo/x: gone" },
+              };
+            const made = repoAnswer(sent);
+            return ids.length > 1 || extra["sent_id"] !== undefined
+              ? {
+                  ...made,
+                  body: {
+                    ...(made.body as object),
+                    sentBefore: { same: true },
+                  },
+                }
+              : made;
+          },
+        });
+        const r = await callTool(w, w.accounts.agent.token, tool, {
+          ...args,
+          ...extra,
+        });
+        return { ids, r, text: JSON.stringify(at(r.body, "result")) };
+      };
+      const once = await run(1);
+      expect(once.ids).toHaveLength(2);
+      expect(once.ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(once.ids[1]).toBe(once.ids[0]);
+      expect(at(once.r.body, "result", "isError")).toBeUndefined();
+      const twice = await run(5);
+      expect(twice.ids).toHaveLength(2);
+      expect(at(twice.r.body, "result", "isError")).toBe(true);
+      expect(twice.text).toContain("mona/kiosk isn't answering");
+      expect(twice.text).toContain(String(twice.ids[0]));
+      expect(twice.text).not.toContain("https://repo");
+      const later = await run(0, { sent_id: "the-one-before" });
+      expect(later.ids).toEqual(["the-one-before"]);
+      expect(at(later.r.body, "result", "structuredContent")).toMatchObject({
+        sent_before: { same: true },
+      });
+    }
+  });
+
+  it("comment sent again with images says it had been posted, and never that its words differ: they went up again under new ids (githost#787)", async () => {
+    const run = async (extra: Readonly<Record<string, unknown>>) => {
+      const w = fakeWorld({
+        repo: (sent) => {
+          const made = repoAnswer(sent);
+          return sent.method === "POST"
+            ? {
+                ...made,
+                body: { ...(made.body as object), sentBefore: { same: false } },
+              }
+            : made;
+        },
+        reads: (s) =>
+          s.path.endsWith("/images") && s.method === "POST"
+            ? {
+                status: 201,
+                body: {
+                  imageId: crypto.randomUUID(),
+                  type: "image/png",
+                  bytes: 8,
+                },
+              }
+            : { status: 404, body: { message: "Not Found" } },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "comment", {
+        repo: "mona/kiosk",
+        number: 7,
+        markdown: "Look",
+        sent_id: "the-one-before",
+        ...extra,
+      });
+      return {
+        sent: at(r.body, "result", "structuredContent", "sent_before"),
+        text: JSON.stringify(at(r.body, "result", "content")),
+      };
+    };
+    const png = btoa(
+      String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10),
+    );
+    const images = [{ content_base64: png, alt: "The page" }];
+    for (const where of [{}, { in_reply_to: 31 }]) {
+      const pictured = await run({ ...where, images });
+      expect(pictured.sent).toEqual({});
+      expect(pictured.text).toContain("had been posted the first time");
+      const plain = await run(where);
+      expect(plain.sent).toEqual({ same: false });
+      expect(plain.text).toContain("with other words");
+    }
   });
 
   it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
@@ -4510,6 +4701,7 @@ describe("comments on a pull request's lines", () => {
         commit_id: HEAD,
         comments: [
           { path: "src/a.ts", line: 4, body: "Off by one." },
+          { path: "src/c.ts", whole_file: true, body: "Belongs in lib." },
           {
             path: "src/b.ts",
             line: 9,
@@ -4521,13 +4713,15 @@ describe("comments on a pull request's lines", () => {
       },
     );
     expect(at(r.body, "result", "isError")).toBeUndefined();
-    expect(at(r.body, "result", "structuredContent", "line_comments")).toBe(2);
+    expect(at(r.body, "result", "structuredContent", "line_comments")).toBe(3);
     const sent = w.repoCalls().find((s) => s.path === "/pulls/7/reviews");
     expect(sent?.body).toEqual({
       event: "REQUEST_CHANGES",
       commitOid: HEAD,
+      sentId: expect.any(String) as unknown,
       comments: [
         { path: "src/a.ts", line: 4, side: "RIGHT", body: "Off by one." },
+        { path: "src/c.ts", line: null, body: "Belongs in lib." },
         {
           path: "src/b.ts",
           line: 9,
@@ -4771,6 +4965,7 @@ describe("comments on a pull request's lines", () => {
         "[1]",
       ],
       [[{ path: "a", line: 0, body: "x" }], "[0]"],
+      [[{ path: "a", line: 1, whole_file: true, body: "x" }], "not both"],
       [[{ path: "a", line: 1, body: "x", side: "BOTH" }], "side"],
       [[{ line: 1, body: "x" }], "path"],
       ["a.ts:4", "list"],
@@ -5534,6 +5729,7 @@ describe("the supervisor tools", () => {
                 next: null,
                 chosen: { model: null, effort: null },
                 yourLogin: false,
+                begun: true,
                 held: null,
                 lost: null,
               } satisfies Session.List,
@@ -5612,6 +5808,7 @@ describe("the supervisor tools", () => {
                   next: null,
                   chosen: { model: null, effort: null },
                   yourLogin: false,
+                  begun: true,
                   held: null,
                   lost: null,
                 } satisfies Session.List,
@@ -5678,6 +5875,7 @@ describe("the supervisor tools", () => {
                   next: null,
                   chosen: { model: null, effort: null },
                   yourLogin: false,
+                  begun: true,
                   held,
                   lost: null,
                 } satisfies Session.List,
@@ -5703,6 +5901,9 @@ describe("the supervisor tools", () => {
     });
     expect(yours.text).toContain(
       "It hasn't started: you haven't signed in to Claude in your codespace garden yet.",
+    );
+    expect(yours.text).toMatch(
+      /terminal is on its page: \S+\/codespaces\/garden-x1/,
     );
     expect(yours.held).toEqual({
       person: "mona",
@@ -6600,6 +6801,26 @@ describe("send", () => {
       text: "hi",
     });
     expect(at(many.body, "result", "isError")).toBe(true);
+  });
+
+  it("says a message sent on a fine-grained token goes only up, and not that the token's other acts are refused", async () => {
+    const held: Inbox.Held = {
+      state: "narrowed",
+      why: "it's on a fine-grained token, which can message only whoever answers for it",
+    };
+    const w = fakeWorld({
+      inbox: () => ({
+        status: 201,
+        body: { messageId: "m-1", held } satisfies Inbox.MessageAnswer,
+      }),
+    });
+    const r = await callTool(w, w.accounts.agent.token, "send", {
+      to: "mona",
+      text: "stuck: I can't push",
+    });
+    expect(at(r.body, "result", "structuredContent", "says")).toBe(
+      "sent to mona. On your fine-grained token you may message only your person and the agents above you; each message says so",
+    );
   });
 
   it("says when a message went through though the agent's other acts are refused, and keeps one whose version is on its way home to one recipient's refusal", async () => {
@@ -9280,8 +9501,9 @@ describe("the Projects tools", () => {
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     // Its most calls, each once: no Project read grows with anything.
+    // One fewer than its bound: the issue isn't sent again.
     expect(w.repoCalls()).toHaveLength(
-      ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 1,
     );
     const posted = w.sent.filter((c) => c.to === "project");
     expect(posted.map((c) => [c.method, c.path])).toEqual([
