@@ -4650,20 +4650,19 @@ function stopEnded(
  */
 function endOthersLogin(
   context: Account.Context,
-  by: {
-    readonly id: number | undefined;
-    readonly login: string | undefined;
-  },
+  /** Who adopted it, by login; undefined for one below the agent that was adopted. */
+  by: string | undefined,
   now: number,
 ): number | undefined {
   const { sql, entity } = context;
   const loginOf = SessionSql.selectRemoteControlBy(sql, entity.accountId);
-  if (loginOf === undefined || loginOf === loginPersonOf(context))
-    return undefined;
+  const person = loginPersonOf(context);
+  if (loginOf === undefined || loginOf === person) return undefined;
   SessionSql.setRemoteControl(sql, entity.accountId, undefined);
   const open = SessionSql.selectOpen(sql, entity.accountId);
   if (open?.place === "githost" && open.state !== "asleep")
-    stopEnded(context, by, now);
+    // By the new person, so a message starts it again as after any stop (goesOnAfter).
+    stopEnded(context, { id: person, login: by }, now);
   return loginOf;
 }
 

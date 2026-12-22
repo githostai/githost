@@ -721,11 +721,7 @@ async function rechain(
     );
     OwedOps.makerMoved(context);
     // One above it was adopted by another person: whose Claude sign-in it may use changed with that.
-    SessionOps.endOthersLogin(
-      context,
-      { id: undefined, login: undefined },
-      now,
-    );
+    SessionOps.endOthersLogin(context, undefined, now);
     if (from === body.to)
       BudgetMoneyOps.followChain(context, body.to, body.chain, now);
     else
@@ -904,7 +900,11 @@ async function adopt(
       AgentsOps.bumpVersion(context, now);
       SessionOps.restop(context);
     }
-    const loginOf = SessionOps.endOthersLogin(context, enderOf(access), now);
+    const loginOf = SessionOps.endOthersLogin(
+      context,
+      enderOf(access).login,
+      now,
+    );
     if (was !== principal.id) {
       auditMove(context, was, principal.id);
       for (const notice of adoptedNotices(

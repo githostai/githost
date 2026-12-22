@@ -2017,5 +2017,12 @@ describe("an adopted agent's Remote Control", () => {
     await moved.body?.cancel();
     expect(moved.status).toBeLessThan(300);
     expect(await now(below)).toEqual([undefined, "stopping"]);
+    // By the new person, so a message starts it again (goesOnAfter).
+    expect(
+      await runInDurableObject(
+        agentStub(below),
+        (_i, st) => SessionSql.selectOpen(st.storage.sql, below)?.endedBy,
+      ),
+    ).toBe(ACCOUNTS.person);
   });
 });

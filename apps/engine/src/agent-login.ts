@@ -481,8 +481,14 @@ async function login(
       if (kind !== "given") return notHere();
       const given = await opened(egress, answer);
       // Noted before it goes in. Not in a machine somebody else has been in, or that holds somebody else's: githostd
-      // ends this one, and asks again in the next.
-      if (!(await egress.holdsLoginOf(personOf(answer)))) {
+      // ends this one, and asks again in the next. Nor where that couldn't be noted: a start asks only once.
+      const noted = await egress
+        .holdsLoginOf(personOf(answer))
+        .catch((error: unknown) => {
+          console.error("agent-login: noting whose", of.agentId, error);
+          return false;
+        });
+      if (!noted) {
         await letGo(egress);
         return json({ message: "It's given in the next start" }, 421);
       }
