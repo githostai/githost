@@ -52,7 +52,7 @@ Retiring and handing on are one saga at the agent's object (`tree-ops.ts`), a pa
 - The agents it made move up to its creator. Its issues, pull requests and review requests are handed back, each with an event that names the agent they came from. What can't be handed to anyone is counted and said (`HandBack`), so the notice never claims more than happened.
 - **Its creator hears what it left them even when they retired it themselves.** Notifications skip their own actor, so a hand-back is told to the account it names. When it left a person nothing to do, one who retired it themselves is told nothing, and one whose agent retired it finds the line already read.
 - **Its scheduled workflows go on.** A schedule belongs to the repository and uses the repository's token, so stopping it would surprise whoever relies on it and keep nothing from the agent.
-- **An organization's agent whose person leaves is stopped by the organization,** since nobody answers for it. Adopting it, or one above it, lifts that stop.
+- **An organization's agent whose person leaves is stopped by the organization,** since nobody answers for it. Adopting it, or one above it, lifts that stop. **Take over…** on its page adopts it ([#835](https://githost.ai/githost/githost/issues/835)). Its next start begins a new conversation, on the same goal and in the same folder, because the new person may not read the earlier ones: they'd answer for a session they can't see. The agent can still look those up, and the page says so. The test is when the person at the top of the chain came to be there (`beganUnderAnother`), so handing an agent from one agent to another of the same person's changes nothing.
 
 ## The goal
 
@@ -183,14 +183,16 @@ be in any number of organizations, and a page can't ask each one. So each owner'
 how things stand there, and Home reads one place (`GET /views/needs`, `GET /user/home/needs` in REST):
 
 - The row's `needs` says it, worked out by `needOf` (`tenant/needs/needs.ts`) as the row changes: `stuck` until
-  somebody acts, `asks` for somebody's word, `waits` until a time and then goes on by itself, or `unheard`, when nobody
-  knows. Nothing for an agent somebody stopped.
+  somebody acts, `asks` for somebody's word, `waits` until a time and then goes on by itself, or `unheard`, when
+  it's running but takes no messages. Home says that as the other pages do, "isn't getting messages", since the agent
+  may well be at work. Nothing for an agent somebody stopped.
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
   So a lead that stops makes the agents it was looking after its person's, with one telling.
 - What's told is the whole standing, so the last one to arrive is the truth: at most 20 agents by name, and all of them
   in groups, one for each need and cause, with how many and when those that wait go on. So "100 agents are out of
-  budget" is one line, however many are named. A group says who can put it right only where that's the person told or
+  budget" is one line, however many are named. Those that wait for a lead that can't act are a group for each lead,
+  so they never hide that the rest are the person's own to put right. A group says who can put it right only where that's the person told or
   the agent that made them. Anybody else who funds an agent isn't named.
   It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
   clear it, which is why "none is stuck" is read from here and not from notifications.
@@ -267,7 +269,7 @@ Whether a session is asleep, stopped or out of budget is auth's to judge, not th
 
 **Nor does a session githost calls asleep, unless its runner's queue says it runs** ([#229](https://githost.ai/githost/githost/issues/229)). Only a wake hands an asleep session new work, and the runner queue marks the session running when its runner takes the wake job, before githostd resumes Claude Code. So whatever takes deliveries on an asleep session's credential is an orphan: a Claude Code left running after githost-runner died. auth's `/asleep` names the session's runner, and the Inbox keeps the one asleep session with it (`asleep_session`, one row). A take, channel or acknowledgment from that session asks the runner's queue for its state (`GET /sessions/:id/state`, one subrequest, made only then). If it's running or starting, it's served and the mark goes, unless a newer `/asleep` came while it was asked. If it's asleep, stopping, ended or unknown, it's answered as an ended session is. If there's no answer, it's a 503 to try again, never "moved", so a hiccup can't stop a woken session. A late `/asleep`, arriving after the wake, costs one more ask and nothing else. Beside it, a moved session's token may only save its work.
 
-**A message after a cancel, or after a suspension that's been lifted, starts the agent again,** going on with the same conversation (`wakeCanceled` in `session-ops.ts`). Only what came after the cancel counts, or the lines already waiting would undo it. Only the owner or someone in the chain can do it, or a stranger could restart an agent from a public issue, and two agents writing to each other would restart themselves. It starts on the standing of whoever started the canceled session, as they stand now, so a cancel never lends anyone authority to start.
+**A message after a cancel, or after a suspension that's been lifted, starts the agent again,** going on with the same conversation (`wakeCanceled` in `session-ops.ts`). Only what came after the cancel counts, or the lines already waiting would undo it. Only the owner or someone in the chain can do it, or a stranger could restart an agent from a public issue, and two agents writing to each other would restart themselves. It starts on the standing of whoever started the canceled session, as they stand now, so a cancel never lends anyone authority to start. Where that person can't start it anymore, as when they've left the organization and an owner took the agent over, it starts as whoever wrote, on their own standing ([#835](https://githost.ai/githost/githost/issues/835)). What they wrote before the agent answered to them doesn't count, so taking it over never starts it.
 
 **Assigning an issue starts an agent that has no session.** That start is queued with the assignment and not by the judge: only the write knows whether the assigner may start an agent, and the judge has nothing to wake in an Inbox nobody has listened to.
 

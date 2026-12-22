@@ -422,7 +422,7 @@ function goalOf(a: ToolArgs): Session.Goal | null | undefined | string {
     return "goal.repo is owner/name";
   if (typeof number === "number" && Number.isInteger(number) && number >= 1)
     return { repo, number, ...words };
-  return "goal names an issue's number";
+  return "goal.repo goes with an issue's number (goal.number); for a goal in words, give goal.text without goal.repo";
 }
 
 /** The message argument: undefined when absent, or the message why it isn't one. */

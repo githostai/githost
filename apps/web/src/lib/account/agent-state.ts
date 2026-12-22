@@ -292,6 +292,10 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
  * one (the "On" card, the stream), so they agree.
  */
 export function notHeard(st: AgentState): string {
+  // Neither starts again by itself, and nothing sent to it since arrives (githost#200).
+  if (st.label === "Retired") return "Not read before it retired";
+  if (st.label === "Revoked")
+    return "Not read. It's revoked, so it reads this only if it's restored and started.";
   if (st.unbegun === true)
     return "Not read yet. It reads this once it's started.";
   if (st.windowEnded === true)
