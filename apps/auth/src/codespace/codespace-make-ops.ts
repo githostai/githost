@@ -14,8 +14,8 @@ import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
+import * as ConnectorOps from "../connector/connector-ops.ts";
 import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
-import * as CredentialSql from "../credential/credential-sql.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
@@ -194,14 +194,9 @@ async function make(
     // it should be found by.
     const maker = AuditActs.makerOf(AuditActs.actorOf(access));
     const { madeWithId } = maker;
-    const { accountId } = context.entity;
     if (
       madeWithId !== null &&
-      CredentialSql.isEnded(
-        context.sql,
-        { accountId, tokenId: madeWithId },
-        now,
-      )
+      ConnectorOps.makerEnded(context, madeWithId, now)
     )
       throw refused(401, "bad_credentials", "Bad credentials");
     return Codespace.displayNames(
