@@ -419,8 +419,9 @@ try {
   await sleep(11_000);
   const after = await byHand();
   check(
-    "once its session has ended, its stand-in is refused, by name",
-    after.includes("[403]") && after.includes(secretOf("fern")),
+    "once its session has ended, its stand-in is refused, and says why",
+    after.includes("[403]") &&
+      after.includes("only for an agent's session while it works"),
     after,
   );
 
