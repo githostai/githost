@@ -1517,7 +1517,7 @@ void describe("server rendering", () => {
     assert.match(graceCreds, /href="\/grace\?confirm=cut-off#credentials"/);
     assert.match(
       await (await get("/grace?confirm=cut-off")).text(),
-      /Every token, web session and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
+      /grace is signed out of every browser, and every token and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
     );
     // Where auth won't list the tokens, the card says so and both ways to act stay (githost#457).
     const hopper = await (await get("/hopper")).text();
@@ -1545,7 +1545,7 @@ void describe("server rendering", () => {
     assert.equal(cut.status, 303);
     assert.match(
       new URL(cut.headers.get("location")!, base).searchParams.get("done")!,
-      /grace is signed out everywhere: every token, web session and connected app of grace's ends within a minute/,
+      /grace is signed out of every browser, and every token and connected app of grace's ends, within a minute/,
     );
     // The answer leads to the agents she made, which only an administrator may list: triage, and
     // courier, which triage made, for an organization.
@@ -1619,7 +1619,10 @@ void describe("server rendering", () => {
     const asks = await (
       await get("/settings/sign-in?confirm=sign-out-everywhere")
     ).text();
-    assert.match(asks, /this one too[\s\S]*?Your agents keep working/);
+    assert.match(
+      asks,
+      /this one too[\s\S]*?Your 10 codespaces stop, and the 4 agents there can(?:'|&#39;)t work until you start them again\. Their files stay\.[\s\S]*?Your agents elsewhere keep working/,
+    );
     // Their one linked account can't be unlinked, so nothing asks them to.
     assert.doesNotMatch(asks, /Unlink any account/);
     // Her one linked account is GitHub, which this instance no longer offers, so nothing would let her
@@ -1654,7 +1657,7 @@ void describe("server rendering", () => {
           headers: { cookie: stampOf(out) },
         })
       ).text(),
-      /You(?:'|&#39;)re signed out everywhere[\s\S]*?end within a minute\. Your agents keep working[\s\S]*?your agents<\/strong>, to revoke/,
+      /You(?:'|&#39;)re signed out everywhere[\s\S]*?end within a minute, and any codespaces of yours stop\. Your agents elsewhere keep working[\s\S]*?your agents<\/strong>, to revoke/,
     );
     assert.match(
       await (await get("/settings/agents?check=1")).text(),
@@ -9497,6 +9500,45 @@ void describe("server rendering", () => {
       await press(["action", "start"]),
       /failed=Choose at least one/,
     );
+    // Those signing out everywhere stopped are above the rest, with when each was made, and go back together or one by one.
+    const out = list.slice(
+      list.indexOf("Stopped when you were signed out everywhere"),
+      list.indexOf("Other codespaces"),
+    );
+    assert.match(
+      out,
+      /name="name" value="atlas-8{16}"[\s\S]*?name="name" value="tern-(?:10){8}"[\s\S]*?value="put-back"[^>]*>Put them back as they were</,
+    );
+    assert.match(
+      out,
+      /The one that was running starts, and the rest stay asleep, with agents let in where they were before\. If someone else got into your account, first delete any you didn't make\./,
+    );
+    assert.equal(out.match(/>Made </g)?.length, 2);
+    assert.match(out, /aria-label="Put atlas back as it was"/);
+    assert.match(out, /ask=delete&(?:amp;|#38;)?name=atlas-8{16}/);
+    // One stopped for a revoked token isn't among them: it says so on its own row.
+    assert.doesNotMatch(out, /probe/);
+    assert.match(
+      list,
+      /It's stopped, because the token that made it, <strong[^>]*>laptop scripts<\/strong>, was revoked/,
+    );
+    assert.match(
+      await press(
+        ["action", "put-back"],
+        ["name", `atlas-${"8".repeat(16)}`],
+        ["name", `tern-${"10".repeat(8)}`],
+      ),
+      /done=2 codespaces are back\. Those that were running are starting again\./,
+    );
+    assert.match(
+      await press(
+        ["action", "put-back"],
+        ["name", `atlas-${"8".repeat(16)}`],
+        ["said", "atlas"],
+      ),
+      /done=atlas is back, asleep as it was\./,
+    );
+    // Choosing several, they're in the one list with the rest.
     // Several at once: a box beside each, and what a delete takes from each before it's done.
     const many = await text(send(`${C}?select=1`));
     assert.match(

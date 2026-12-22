@@ -79,8 +79,11 @@ interface Props {
   standIn?: StandIn | undefined;
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
   ended?: boolean | undefined;
-  /** One's own codespace that's stopped until they start it: since when, and the name of the token that made it. */
-  locked?: { readonly at: number; readonly token: string } | undefined;
+  /** One's own codespace that's stopped until they start it: since when, and what did that. */
+  locked?:
+    | { readonly at: number; readonly why: "signed-out" }
+    | { readonly at: number; readonly why: "token"; readonly token: string }
+    | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
   /** One's own codespace: the limit its account had reached as the page was read. */
@@ -725,13 +728,19 @@ export default function Machine(props: Props): ReactNode {
         <>
           <h1 id="mc-refused-h">{props.codespaceName ?? short} is stopped</h1>
           <p>
-            The token that made it
-            {locked !== undefined && locked.token !== "" && (
+            {locked?.why === "signed-out" ? (
+              "You were signed out everywhere"
+            ) : (
               <>
-                , <strong>{locked.token}</strong>,
+                The token that made it
+                {locked !== undefined && locked.token !== "" && (
+                  <>
+                    , <strong>{locked.token}</strong>,
+                  </>
+                )}{" "}
+                was revoked
               </>
-            )}{" "}
-            was revoked
+            )}
             {locked !== undefined && (
               <>
                 {" "}
@@ -739,7 +748,8 @@ export default function Machine(props: Props): ReactNode {
               </>
             )}
             , so it was stopped with everything running in it. Its files are as
-            they were, and nothing runs there until you start it.
+            they were, and nothing runs there until you start it. Your agents
+            there stay stopped until you let them work again.
           </p>
           <div className="mc-acts">
             <button

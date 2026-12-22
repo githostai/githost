@@ -63,7 +63,7 @@ export default async function walk({
   await page.waitForURL((url) => url.pathname === "/settings/codespaces");
   check(
     "the list says where it goes",
-    /never see it; githost puts it in only on requests to api\.example\.com/.test(
+    /never sees it\. githost puts it in only on requests to api\.example\.com/.test(
       await main(),
     ),
     await main(),
