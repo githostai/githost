@@ -48,7 +48,7 @@ const admin = viewerCan(repo, "administration:write");
     <Steps>
       <Step n={1} title="Make a token">
         <p>{SIGN_IN_AS_YOU} If you joined with GitHub, Google or single sign-on, you have none yet: make one under Settings › Tokens, with Contents read and write. It's shown once.</p>
-        <Button slot="action" href={`${settingsPath("tokens")}?new=1#new`} icon="key">New token</Button>
+        <Button slot="action" href={`${settingsPath("tokens")}?new=1#new`} icon="id-badge">New token</Button>
       </Step>
       <Step n={2} title="Push the first commit">
         <p>From a repository of your own with a commit in it:</p>
