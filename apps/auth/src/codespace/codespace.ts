@@ -16,6 +16,7 @@ import {
   type JobDevcontainer,
 } from "@githost/lib/devcontainer";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
+import { machineCrashOf, type MachineCrash } from "@githost/lib/machine-crash";
 import {
   machineUnpushedOf,
   type MachineUnpushed,
@@ -310,6 +311,8 @@ interface CodespaceVal extends CodespaceSettings {
   readonly unpushed: MachineUnpushed | null;
   /** Whom its person's Stop holds there, until they let them go on; null: nobody. */
   readonly held: Inbound.CodespaceHeldBy | null;
+  /** The times it stopped with nobody asking that its person hasn't put away, oldest first. */
+  readonly crashes: readonly MachineCrash[];
 }
 
 /**
@@ -337,6 +340,8 @@ interface CodespaceMake {
 interface CodespaceChange extends Partial<CodespaceSettings> {
   /** Said once they were told that keeping it for less time deletes it now. */
   readonly evenIfDue: boolean;
+  /** They've been told of its crashes up to this one's `at`, which go. */
+  readonly crashesSeen?: number | undefined;
 }
 
 /**
@@ -551,6 +556,7 @@ type CodespaceRow = {
   readonly setup: string | null;
   readonly unpushed: string | null;
   readonly held: string | null;
+  readonly crashes: string;
 };
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
@@ -641,6 +647,9 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
       row.held === null
         ? null
         : (Inbound.codespaceHeldByOf(JSON.parse(row.held)) ?? null),
+    crashes: (JSON.parse(row.crashes) as unknown[])
+      .map(machineCrashOf)
+      .filter((c) => c !== undefined),
   };
 }
 

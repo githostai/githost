@@ -1,18 +1,18 @@
 // What's listening in the machine, beside its terminals (program#489, #474): each app a command started, named as
 // people know it (`node vite`, lib/machine.ts portsCall). Where this githost serves apps, it opens in a tab of its own
 // at its private address. Where it doesn't, pressing it says how to forward it with `gh`, with the command to copy.
-// It asks `/-/machine/ports` by itself (`auto=1`, nobody in it) every few seconds, and only while the page is in
-// front: a page left in a tab behind others asks nothing. An agent's app in a walled session isn't seen by the
+// It asks `/-/machine/ports` by itself (`auto=1`, nobody in it), less and less while nothing changes, and only
+// while the page is in front (usePaced.ts). An agent's app in a walled session isn't seen by the
 // machine, so it isn't here, and nothing says so (program#474, 1407 to 1411).
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
+import { refusedMs } from "../../lib/live-page";
 import {
   machineUrl,
   type MachinePort,
   type MachinePorts,
   type Whose,
 } from "../../lib/machine-view";
-
-const EVERY_MS = 5_000;
+import { usePaced, type Looked } from "./usePaced.ts";
 
 /** The door's answer, read once at this boundary: anything not shaped as `MachinePorts` is nothing listening. */
 function portsOf(v: unknown): MachinePorts {
@@ -41,48 +41,28 @@ function portsOf(v: unknown): MachinePorts {
   return { ports, codespace: typeof codespace === "string" ? codespace : "" };
 }
 
-/** The same answer as last time, so nothing redraws: it's small, and asked every few seconds. */
-const same = (a: MachinePorts, b: MachinePorts): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
-
 export function Running({ whose }: { whose: Whose }): ReactNode {
   const [seen, setSeen] = useState<MachinePorts>({ ports: [], codespace: "" });
   /** The port whose way to forward is open. */
   const [open, setOpen] = useState<number>();
   const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    let timer: number | undefined;
-    const stop = new AbortController();
-    const look = async (): Promise<void> => {
-      if (document.visibilityState === "visible") {
-        try {
-          const res = await fetch(machineUrl(whose, "ports", { auto: "1" }), {
-            signal: stop.signal,
-          });
-          if (res.ok) {
-            const next = portsOf(await res.json());
-            setSeen((had) => (same(had, next) ? had : next));
-          }
-        } catch {
-          // Asked again shortly; a machine waking or a dropped connection says so elsewhere.
-        }
-      }
-      if (!stop.signal.aborted)
-        timer = window.setTimeout(() => void look(), EVERY_MS);
-    };
-    const back = (): void => {
-      if (document.visibilityState !== "visible") return;
-      window.clearTimeout(timer);
-      void look();
-    };
-    void look();
-    document.addEventListener("visibilitychange", back);
-    return () => {
-      stop.abort();
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", back);
-    };
+  const last = useRef("");
+  const look = useCallback(async (): Promise<Looked> => {
+    // Asked again shortly; a machine waking or a dropped connection says so elsewhere.
+    const res = await fetch(machineUrl(whose, "ports", { auto: "1" })).catch(
+      () => null,
+    );
+    if (res?.status === 429)
+      return { refusedMs: refusedMs(res.headers.get("retry-after")) };
+    if (res?.ok !== true) return false;
+    const next = portsOf(await res.json());
+    const said = JSON.stringify(next);
+    if (said === last.current) return false;
+    last.current = said;
+    setSeen(next);
+    return true;
   }, [whose]);
+  usePaced(look, true);
 
   // Only what the machine can name: an app somebody started here runs as them, so its program is known. A port with
   // none is the machine's own (its ssh, githostd), or on a walk's host, the host's; listed, it read as "an app 22".

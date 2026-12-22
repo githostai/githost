@@ -21,6 +21,7 @@ import {
 } from "../lib/workspace/follow";
 import { Pace, type Sight } from "../lib/workspace/pace";
 import { placeOf, travel } from "../lib/workspace/travel";
+import { WriteToIt } from "./workspace/WriteToIt.tsx";
 import type { AgentRun } from "./MachineShell.tsx";
 import type { Beside, WorkspaceHandle } from "./workspace/Workspace.tsx";
 
@@ -84,12 +85,15 @@ export interface Following {
 export function useFollowing({
   whose,
   short,
+  to,
   mark,
   workspace,
   root,
 }: {
   whose: Whose;
   short: string;
+  /** The agent, `owner/name`: undefined in one's own files, and for one that has left. */
+  to: string | undefined;
   mark: ReactNode;
   workspace: RefObject<WorkspaceHandle | null>;
   root: RefObject<HTMLElement | null>;
@@ -349,6 +353,16 @@ export function useFollowing({
           {firstSentence(latest.text)}
         </button>
       )}
+      {latest === undefined && to !== undefined && (
+        <button
+          type="button"
+          className="btn btn-sm fl-write"
+          aria-expanded={talk}
+          onClick={() => setTalk((t) => !t)}
+        >
+          Write to {short}
+        </button>
+      )}
       {/* Only once it's been seen at work: before that there's nobody to follow (a person's own codespace). */}
       {!following && face !== undefined && (
         <button
@@ -386,11 +400,12 @@ export function useFollowing({
             ),
           },
     following,
-    // Nothing said yet takes no room: an empty column beside the files reads as something missing.
+    // With nothing said and nobody to write to it takes no room: an empty column reads as something missing.
     words:
-      said.length === 0 ? undefined : (
+      said.length === 0 && to === undefined ? undefined : (
         <WordsSaid
           said={said}
+          to={to}
           short={short}
           open={talk}
           onClose={() => setTalk(false)}
@@ -518,21 +533,32 @@ function RunPanel({
 /** What it said and what was written to it, newest last, beside its files. */
 function WordsSaid({
   said,
+  to,
   short,
   open,
   onClose,
 }: {
   said: readonly Said[];
+  /** The agent, `owner/name`, where the reader can write to it from here. */
+  to: string | undefined;
   short: string;
   /** Over the view, on a phone. */
   open: boolean;
   onClose: () => void;
 }): ReactNode {
   const list = useRef<HTMLOListElement>(null);
+  /** Sent from here and not yet heard: one asleep hears it once it's up, and it's shown as said then. */
+  const [sent, setSent] = useState<
+    readonly { readonly text: string; readonly words: string }[]
+  >([]);
+  const waiting = sent.filter(
+    (m) =>
+      !said.some((w) => w.by !== "agent" && w.text.trim() === m.text.trim()),
+  );
   useLayoutEffect(() => {
     const el = list.current;
     if (el !== null) el.scrollTop = el.scrollHeight;
-  }, [said]);
+  }, [said, sent]);
   return (
     <aside
       className={open ? "fw open" : "fw"}
@@ -550,7 +576,27 @@ function WordsSaid({
             <p className="fw-t">{w.text.trim()}</p>
           </li>
         ))}
+        {waiting.map((m, i) => (
+          <li key={`sent-${String(i)}`} className="fw-to">
+            <p className="fw-t">{m.text.trim()}</p>
+            <p className="fw-who" role="status">
+              {m.words}
+            </p>
+          </li>
+        ))}
+        {said.length === 0 && waiting.length === 0 && (
+          <li className="fw-who">
+            What {short} says while you're here shows here.
+          </li>
+        )}
       </ol>
+      {to !== undefined && (
+        <WriteToIt
+          to={to}
+          short={short}
+          onSent={(text, words) => setSent((had) => [...had, { text, words }])}
+        />
+      )}
     </aside>
   );
 }
