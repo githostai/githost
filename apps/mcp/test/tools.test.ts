@@ -709,6 +709,7 @@ function accountAnswer(s: Sent): Answer {
       body: {
         back: false,
         held: { place: "computer", state: "working", since: 0 },
+        endedBy: null,
       },
     };
   if (s.method === "PUT" && s.path.startsWith("/transcripts/"))

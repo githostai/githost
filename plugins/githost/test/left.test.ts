@@ -10,6 +10,7 @@ import {
   backText,
   type Host,
   heldWhere,
+  endedText,
   leftText,
   register,
 } from "../hooks/register.ts";
@@ -37,8 +38,16 @@ void test("a left window asks once a turn whether anything else holds the agent,
   // The agent's session was ended or replaced from githost, which no take can say (its Inbox knows of
   // later windows alone): only a turn's end does.
   let endedThere = false;
+  // Who ended this window's own session there, which it doesn't undo by itself.
+  let endedBy: string | undefined;
   const answer = (tool: string): unknown => {
     if (tool === "begin_session" || tool === "come_back") {
+      if (tool === "come_back" && endedBy !== undefined)
+        return {
+          back: false,
+          held: { place: null, state: "ended", since: Date.now() },
+          ended_by: endedBy,
+        };
       if (tool === "come_back" && elsewhere)
         return {
           back: false,
@@ -280,4 +289,23 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await tick();
   assert.equal(takes().at(-1), live, "it's live here again");
   assert.notEqual(live, now);
+
+  // Somebody ends this window's session on githost: it stays left, and the model hears who ended it.
+  endedThere = true;
+  endedBy = "pia";
+  await fire("turn.start");
+  await fire("classic.Stop", {});
+  await fire("turn.complete");
+  await settle();
+  const said = await turn();
+  assert.ok(
+    said.some((c) =>
+      c.includes(JSON.stringify(endedText("builder-7", "pia")).slice(1, -1)),
+    ),
+    "the model hears who ended it",
+  );
+  const taken = takes().length;
+  await turn();
+  await tick();
+  assert.equal(takes().length, taken, "it takes nothing, however many turns");
 });

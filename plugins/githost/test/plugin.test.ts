@@ -1288,7 +1288,7 @@ void describe("delivery, against githost's wire", () => {
     await c.tick();
     assert.equal(c.moved, true);
     assert.deepEqual(logged, [
-      "githost: builder-7 is in another window now. Type here to bring it back.",
+      "githost: builder-7 isn't live in this window any more. Type here to bring it back.",
     ]);
     // The model hears it too, once, beside its next prompt (githost#725), and nothing that waited.
     const left = await c.beside();

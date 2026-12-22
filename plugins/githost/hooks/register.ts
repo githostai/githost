@@ -2647,7 +2647,7 @@ export const PERSON_SAID =
 
 /** What a window the agent left says, once (githost#315). */
 export function movedText(name: string): string {
-  return `githost: ${name} is in another window now. Type here to bring it back.`;
+  return `githost: ${name} isn't live in this window any more. Type here to bring it back.`;
 }
 
 /**
@@ -2661,6 +2661,14 @@ export function leftText(name: string, where?: string): string {
       ? "Another window or session holds you now"
       : `${where[0]?.toUpperCase() ?? ""}${where.slice(1)} holds you now`;
   return `githost: ${name}'s live session is no longer this window. ${holds}, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, as when that session is ended from your page on githost, and you'll be told.`;
+}
+
+/**
+ * The same where somebody ended this window's session on githost (githost#818): it doesn't come back by
+ * itself, and what it's asked here it can still do, as a program's agent is by whoever runs it.
+ */
+export function endedText(name: string, by: string): string {
+  return `githost: ${by} ended ${name}'s session in this window, on githost. Messages, deliveries and goal changes for you don't come here now, and your page doesn't show what you do here. Begin nothing new on your own. Do what you're asked in this window. Once its person types here, your session begins again, and you'll be told.`;
 }
 
 /** Where come_back's `held` says the agent is held, in words: "a session in a codespace (asleep for 3 hours)". */
@@ -2883,7 +2891,7 @@ export class Courier {
         this.rechecked = true;
       if (isMoved(answer)) return this.leave();
       // Left while this waited, as a turn's end said: it's the window's the agent is in now.
-      if (this.moved) return;
+      if (this.isLeft()) return;
       // Not in a window the agent has left: what it couldn't ask is still owed there if it comes back.
       void this.onHeard?.().catch(() => undefined);
       const d = parseDelivery(answer);
@@ -3373,6 +3381,11 @@ export class Courier {
     this.onLeft?.();
   }
 
+  /** `moved` as it is now, asked again after a wait. */
+  private isLeft(): boolean {
+    return this.moved;
+  }
+
   /** Asked once the agent is left: whether it can come back at once, and if not, where it's held. */
   onLeft: (() => void) | undefined;
 
@@ -3380,6 +3393,12 @@ export class Courier {
   heldAt(where: string | undefined): void {
     if (this.moved && this.leftUnheard)
       this.notice = leftText(this.name, where);
+  }
+
+  /** Somebody ended this window's session on githost: said to the model in place of where it's held. */
+  endedBy(login: string): void {
+    if (this.moved && this.leftUnheard)
+      this.notice = endedText(this.name, login);
   }
 
   /**
@@ -7882,7 +7901,9 @@ async function returnIfFree($: Host): Promise<void> {
     );
     if (!isObj(answer) || open !== start) return;
     if (answer.back !== true) {
-      courier.heldAt(heldWhere(answer.held, Date.now()));
+      const by = str(answer, "ended_by");
+      if (by === undefined) courier.heldAt(heldWhere(answer.held, Date.now()));
+      else courier.endedBy(by);
       return;
     }
     await shipFrom($, start, true, answer);

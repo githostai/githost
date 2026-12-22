@@ -62,7 +62,12 @@ interface MachineHeld {
 /** POST /session/machine/back's answer: begun again here, or still held elsewhere, and by what. */
 type MachineBack =
   | ({ readonly back: true } & MachineBegun)
-  | { readonly back: false; readonly held: MachineHeld };
+  | {
+      readonly back: false;
+      readonly held: MachineHeld;
+      /** Who ended this window's own session on githost: it stays left until its person types there. */
+      readonly endedBy: number | null;
+    };
 
 /** Its answer: the run, and whether its transcript may go up now, and from where. */
 interface MachineBegun {
