@@ -797,7 +797,8 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
   Past either, the push is refused naming the hooks, or a reaction's run fails. _Running locally (`pnpm serve:system`),
   the CPU limit isn't enforced: a hook stuck in a loop hangs the push that runs it._
 - **Memory:** 128 MB, Cloudflare's own limit, shared by every push of the repository being judged at that moment.
-  Past it, those pushes are refused, saying the hooks ran out of memory. Other repositories' pushes aren't touched.
+  Cloudflare may let a hook go past it for a moment. When it stops one, the pushes it was judging are refused, most
+  often saying the hooks ran out of memory. Other repositories' pushes go on as usual.
 - **What a hook sees:** at most 1,000 changed paths a push; with `content: true`, text of at most
   64 KiB per side and 1 MiB in all. A side that isn't text comes as `binary: true` with no text.
 - **Nothing is cut silently.** If a hook can't see all of what it matched (a file over 64 KiB, the
