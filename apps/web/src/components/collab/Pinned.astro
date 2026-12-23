@@ -1,0 +1,61 @@
+---
+/**
+ * The comments pinned to the top of a conversation, under its description: what was decided, oldest first, so somebody
+ * coming back needn't read the rest to find it. Each says who wrote it and when, a link to its place in the
+ * conversation, and its first words; pressing them opens the rest. One of a line or two shows whole.
+ *
+ * Decisions change, and an old one read as if it held is worse than none. So where a later pinned comment links to an
+ * earlier one, the earlier quotes it: the reader sees what changed without pressing, and githost claims nothing it can't
+ * know.
+ *
+ * @example <Pinned rows={pinnedRows(page.pinned, comment, held, placed)} owners={owners} />
+ */
+import { type PinnedRow, withoutIds } from "../../lib/pinned";
+import { kindOf } from "../../lib/collab";
+import Icon from "../Icon.astro";
+import Time from "../Time.astro";
+import Who from "../Who.astro";
+import Body from "./Body.astro";
+interface Props {
+  rows: readonly PinnedRow[];
+  /** Whom each agent acts for (lib/collab.ts ownersOf). */
+  owners: ReadonlyMap<string, string>;
+}
+const { rows, owners } = Astro.props;
+---
+{rows.length > 0 && (
+  <section class="pinned" id="pinned" aria-labelledby="pinned-h">
+    <h3 id="pinned-h" class="pinned-h"><Icon name="pin" />Pinned</h3>
+    <ol class="pinned-list">
+      {rows.map(({ c, at, first, href, later }) => (
+        <li id={`pinned-${String(c.id)}`} class="pinned-one">
+          <p class="pinned-by"><Who name={c.user.login} kind={kindOf(c.user)} showKind forWhom={owners.get(c.user.login)} /> <a href={href}>{at === null ? "in the conversation" : <Time at={at} />}</a></p>
+          {first === undefined ? <Body text={c.body} html={withoutIds(c.body_html)} /> : (
+            <details class="pinned-more">
+              <summary><span class="pinned-first">{first}</span><span class="pinned-less">Show less</span></summary>
+              <Body text={c.body} html={withoutIds(c.body_html)} />
+            </details>
+          )}
+          {later !== undefined && <p class="pinned-later"><span class="pinned-refers">A later pin refers to this:</span> <a href={`#pinned-${String(later.c.id)}`}>“{later.says}”</a></p>}
+        </li>
+      ))}
+    </ol>
+  </section>
+)}
+<style>
+  /* One sheet under the description's and as wide, past the gutter its mark is in: a quiet head, then the rows. */
+  .pinned { position: relative; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); scroll-margin-top: var(--space-5); }
+  .pinned-h { display: flex; align-items: center; gap: var(--space-pair); margin: 0; padding: var(--space-inline) var(--pad-inline); border-bottom: 1px solid var(--border-muted); color: var(--fg-muted); font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .pinned-list { list-style: none; margin: 0; padding: 0; }
+  .pinned-one { display: flex; flex-direction: column; gap: var(--space-pair); padding: var(--space-inline) var(--pad-inline); scroll-margin-top: var(--space-5); }
+  .pinned-one + .pinned-one { border-top: 1px solid var(--border-muted); }
+  .pinned-one:target { background: var(--bg-selected); }
+  .pinned-by, .pinned-later { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .pinned-by > a { color: inherit; }
+  .pinned-refers { color: var(--fg-attention); }
+  .pinned-more > summary { cursor: pointer; }
+  .pinned-more[open] > summary { color: var(--fg-muted); font-size: var(--text-sm); }
+  .pinned-more[open] .pinned-first, .pinned-more:not([open]) .pinned-less { display: none; }
+  @media (min-width: 48rem) { .pinned { margin-inline-start: calc(2rem + var(--gap-rows)); /* spacing: past the gutter, a 32px mark and its gap, to line up with the comments */ } }
+  .pinned-more[open] > :global(.body-text) { margin-top: var(--space-inline); }
+</style>

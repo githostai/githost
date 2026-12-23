@@ -161,6 +161,11 @@ const S = {
     minimum: 1,
     description: "The comment's id, from `issue`.",
   },
+  pin: {
+    type: "boolean",
+    description:
+      "True pins it to the top. Whoever comes back to the issue or pull request reads it first there, so it's for what was decided, said so it stands alone, not for a report. If it changes what an earlier pinned comment says, link that one and say what changes, and take the earlier one down (edit_comment, `pin: false`) once nothing in it still holds. For someone with triage, or whoever opened the issue if they have a role in the repository.",
+  },
   logins: (what: string) => ({
     type: "array",
     items: { type: "string" },
