@@ -14,19 +14,25 @@ import {
   accountPath,
   agentNamed,
   commitPath,
+  currentZone,
+  dayHeading,
+  dayOf,
   describeUpdate,
   isZero,
   issuePath,
+  longDate,
   middleRef,
   moment,
   orgPath,
   pullPath,
-  relative,
+  repoActivityPath,
   repoPath,
   short,
+  timeOfDay,
 } from "../lib/format";
 import { shown } from "../lib/feed";
 import {
+  byDay,
   excerpt,
   feedRows,
   ownersIn,
@@ -49,6 +55,8 @@ interface Props {
   label?: string | undefined;
   /** What an empty feed says. */
   empty?: string | undefined;
+  /** The zone the server wrote the page in, whose days its rows are under until the browser's own are known. */
+  zone: string | undefined;
   /** Who's reading: whom their own agents act for goes unsaid (lib/format.ts agentNamed). */
   viewer?: { readonly name: string; readonly kind: string } | null | undefined;
 }
@@ -61,10 +69,10 @@ const when = (at: number) => (
   <time
     dateTime={new Date(at).toISOString()}
     title={moment(at)}
-    data-f="relative"
+    data-f="time"
     suppressHydrationWarning
   >
-    {relative(at)}
+    {timeOfDay(at)}
   </time>
 );
 /** A phrase with its names in backticks (repo's bypassParts), each name set as code, as the pull request's page sets it. */
@@ -94,12 +102,27 @@ function Mark({ name, kind }: { name: string; kind?: string | undefined }) {
   );
 }
 
-/** A ref as a chip, middle-shortened, full in its title. */
-const Chip = ({ name, full }: { name: string; full: string }) => (
-  <span className="ref" title={full}>
-    <span className="ref-t">{middleRef(name)}</span>
-  </span>
-);
+/** A ref as a chip, middle-shortened, full in its title; `href`: what else happened to it. */
+const Chip = ({
+  name,
+  full,
+  href,
+}: {
+  name: string;
+  full: string;
+  href?: string | undefined;
+}) => {
+  const words = <span className="ref-t">{middleRef(name)}</span>;
+  return href === undefined ? (
+    <span className="ref" title={full}>
+      {words}
+    </span>
+  ) : (
+    <a className="ref" title={full} href={href}>
+      {words}
+    </a>
+  );
+};
 
 /**
  * An oid change: "at <new>", "was <old>", or "<old> → <new>". An id is null where the repository
@@ -147,7 +170,9 @@ function Change({
 function refAct(e: RefUpdate, times?: number): React.ReactNode {
   const r = refWords(e.ref);
   const how = describeUpdate(e.old, e.new);
-  const chip = <Chip name={r.name} full={e.ref} />;
+  const chip = (
+    <Chip name={r.name} full={e.ref} href={repoActivityPath(e.repo, e.ref)} />
+  );
   const n = times !== undefined && times !== 0 ? ` ${times} times` : "";
   const past =
     e.bypassed === true ? (
@@ -501,6 +526,8 @@ function Row({
       )}
       <div className="fe-main">
         <p className="fe-line">
+          {/* First, so it floats to the end of the first line: one column to look down, on a phone too. */}
+          <span className="fe-when">{when(e.at)}</span>{" "}
           {showWho && (
             <>
               {/* Named the same on every row (format.ts agentNamed): the page's reader decides, never the row. */}
@@ -526,7 +553,10 @@ function Row({
         {meta.length > 0 && <p className="fe-meta">{meta}</p>}
         {run !== undefined && (
           <details className="fe-run">
-            <summary>Each of the {run.length} updates</summary>
+            <summary>
+              Each of the {run.length} updates, the first at{" "}
+              {when(run.at(-1)?.at ?? e.at)}
+            </summary>
             <ol className="run-list">
               {run.map((u) => (
                 <li key={key(u)}>
@@ -538,7 +568,6 @@ function Row({
           </details>
         )}
       </div>
-      <span className="fe-when">{when(e.at)}</span>
     </li>
   );
 }
@@ -584,6 +613,7 @@ export default function ActivityFeed({
   src,
   label = "Events, newest first",
   empty = "No activity yet.",
+  zone: written,
   viewer,
 }: Props) {
   const [events, setEvents] = useState<GitEvent[]>(() =>
@@ -594,9 +624,14 @@ export default function ActivityFeed({
   const [status, setStatus] = useState<"live" | "paused" | "retrying">("live");
   const [announce, setAnnounce] = useState("");
   const cursor = useRef(start);
+  const id = useId();
   const [, tick] = useState(0);
 
-  // Re-render relative times once a minute.
+  // The server's zone until the browser's own is known, so both draw the same days first.
+  const [zone, setZone] = useState(written);
+  useEffect(() => setZone(currentZone()), []);
+
+  // Drawn again once a minute: "Today" ends at midnight.
   useEffect(() => {
     if (!live) return;
     const t = setInterval(() => tick((n) => n + 1), 60_000);
@@ -687,6 +722,7 @@ export default function ActivityFeed({
   const owners = ownersIn(events);
   const showWho = agent === undefined || agent === "";
   const showRepo = repo === undefined || repo === "";
+  const dayIn = (at: number) => dayOf(at, zone);
   return (
     <div className="feed">
       {live && (
@@ -717,33 +753,47 @@ export default function ActivityFeed({
       {events.length === 0 ? (
         <p className="feed-empty">{empty}</p>
       ) : (
-        <ol className="feed-list" aria-label={label}>
-          {feedRows(events).map((r) =>
-            "one" in r ? (
-              <Row
-                key={key(r.one)}
-                e={r.one}
-                at={r.at}
-                fresh={fresh.has(key(r.one))}
-                showWho={showWho}
-                showRepo={showRepo}
-                owner={owners.get(r.one.agent)}
-                viewer={viewer ?? null}
-              />
-            ) : (
-              <Row
-                key={key(r.run.at(-1)!)}
-                e={r.run[0]!}
-                run={r.run}
-                fresh={r.run.some((e) => fresh.has(key(e)))}
-                showWho={showWho}
-                showRepo={showRepo}
-                owner={owners.get(r.run[0]!.agent)}
-                viewer={viewer ?? null}
-              />
-            ),
-          )}
-        </ol>
+        byDay(feedRows(events, dayIn), dayIn).map(({ day, at, rows }, i) => (
+          <section key={day} className="fe-day" aria-labelledby={`${id}-${i}`}>
+            <h3 id={`${id}-${i}`} className="fe-day-h">
+              <time
+                dateTime={new Date(at).toISOString()}
+                title={longDate(at)}
+                data-f="day"
+                suppressHydrationWarning
+              >
+                {dayHeading(at)}
+              </time>
+            </h3>
+            <ol className="feed-list" aria-label={label}>
+              {rows.map((r) =>
+                "one" in r ? (
+                  <Row
+                    key={key(r.one)}
+                    e={r.one}
+                    at={r.at}
+                    fresh={fresh.has(key(r.one))}
+                    showWho={showWho}
+                    showRepo={showRepo}
+                    owner={owners.get(r.one.agent)}
+                    viewer={viewer ?? null}
+                  />
+                ) : (
+                  <Row
+                    key={key(r.run.at(-1)!)}
+                    e={r.run[0]!}
+                    run={r.run}
+                    fresh={r.run.some((e) => fresh.has(key(e)))}
+                    showWho={showWho}
+                    showRepo={showRepo}
+                    owner={owners.get(r.run[0]!.agent)}
+                    viewer={viewer ?? null}
+                  />
+                ),
+              )}
+            </ol>
+          </section>
+        ))
       )}
     </div>
   );

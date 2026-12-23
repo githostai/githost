@@ -1154,6 +1154,7 @@ function applyReceive(
           ],
           changed: changed.get(c.ref) ?? null,
           workflows: facts.tips.get(c.new)?.workflows,
+          title: facts.tips.get(c.new)?.subject,
         });
     }
     if (

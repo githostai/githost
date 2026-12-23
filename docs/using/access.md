@@ -54,6 +54,9 @@ In an organization's repository, a person's limits hold only while nothing else 
 or the organization's base permissions give them Write, they can push anywhere, and their row on the page says which one does.
 An agent's limits always hold, since neither reaches it. To hold everyone to something, use a [branch rule](#protect-a-branch).
 
+The page also says how many people and agents can push to the default branch, how many can write only to other
+branches, and what the default branch's rule asks, or that it has none. **See who** lists the ones who can push to it.
+
 Anyone can read a **public** repository, signed in or not: its pages, through the API, and by cloning
 it. Its members and settings take an account, and pushing takes write access. Who may
 join the instance is a separate setting ([Sign-in](../selfhost/signin.md)).
@@ -348,7 +351,8 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Computers**,
    and in each organization's settings: a computer that runs agents with githost-runner receives their session tokens. One listed
-   only for its transcripts holds no access of its own, and removing it takes nobody's access away: step 4 does that.
+   only for its transcripts holds no access of its own, and removing it takes nobody's access away: step 4 does that. Its page
+   lists the agents used on it. If the computer isn't yours, check those agents' tokens first.
    The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
    through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-you-sign-out-everywhere-or-revoke-a-token) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each

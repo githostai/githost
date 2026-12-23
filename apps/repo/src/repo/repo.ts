@@ -326,6 +326,11 @@ interface RepoRefUpdate {
    * had no role ("Allow edits by maintainers"); absent for everyone else.
    */
   readonly through?: { readonly repoId: number; readonly number: number };
+  /**
+   * The first line of the message of the commit it moved to, where the update's writer knew it; absent where it
+   * didn't, where `new` is null, and once a commit here was removed for good.
+   */
+  readonly title?: string | undefined;
   /** The newest pull request whose head is or was `new`; absent for none (GET /log newest first). */
   readonly pull?: number;
 }

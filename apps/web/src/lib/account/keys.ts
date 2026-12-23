@@ -318,8 +318,9 @@ export async function accountKey(
       k.changedBy,
       ...(taken === null || taken.by === null ? [] : [taken.by]),
       ...(taken?.who.kind === "agent" ? [taken.who.id] : []),
+      ...(taken?.all?.agents ?? []),
     ],
-    repoIdsOf(k),
+    [...repoIdsOf(k), ...(taken?.all?.repositories ?? [])],
   );
   const act = (by: number, at: number): KeyAct => ({
     by: n.login(by),
@@ -354,6 +355,15 @@ export async function accountKey(
             byViewer: taken.by === s.viewerId,
             at: taken.at,
             transferred: false,
+            all:
+              taken.all != null
+                ? {
+                    agents: taken.all.agents.map((id) => n.login(id)),
+                    repositories: taken.all.repositories.map((id) =>
+                      n.repo(id),
+                    ),
+                  }
+                : null,
           },
     restored: k.restored,
   };
