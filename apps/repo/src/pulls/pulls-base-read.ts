@@ -9,13 +9,12 @@ import { HttpError } from "@githost/lib/http-error";
 import { codeGrant } from "../code/code-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as PullsBaseDiffers from "./pulls-base-differs.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import type * as Pulls from "./pulls.ts";
 
 /** How long a refusal waits to say what differs, before it says that it can't. */
 const DIFFERENCE_WAIT_MS = 4000;
-/** The files a refusal names. */
-const NAMED_FILES = 5;
 
 /** An approval refused since its reviewer may have read another change. */
 class BaseUnread extends HttpError {
@@ -115,27 +114,6 @@ function telling<T>(
   }
 }
 
-/** What merging it does now that it didn't when they read it, in a sentence or two. */
-function differs(
-  row: PullsSql.PullRow,
-  was: Pulls.BaseSince,
-  now: CodeActions["compare"]["answer"],
-): string {
-  const { baseRef } = row;
-  const why = now.since?.why;
-  if (now.since?.carried !== true || now.files === null)
-    return `githost can't tell what merging it does differently now, because ${why === "conflict" ? `it conflicts with ${baseRef}` : why === "large" ? "it's too large to compare" : `it shares no history with ${baseRef}`}: read the whole change.`;
-  const commits = was.read === row.headOid ? "Its commits are the same" : "";
-  if (now.totalFiles === 0)
-    return commits === ""
-      ? "Merging it changes exactly what it did before."
-      : `${commits}, and merging it changes exactly what it did before.`;
-  const names = now.files.slice(0, NAMED_FILES).map((f) => f.path);
-  const more = now.totalFiles - names.length;
-  const files = `${String(now.totalFiles)}${now.totalFilesCapped === true ? " or more files" : now.totalFiles === 1 ? " file" : " files"}: ${names.join(", ")}${more > 0 ? `, and ${String(more)} more` : ""}`;
-  return `${commits === "" ? "Merging" : `${commits}, but merging`} it now does something else in ${files}.${now.since.fromStart === true ? ` It conflicts with ${baseRef}, so some of that may be there already.` : ""}`;
-}
-
 /** What `review` answers; a BaseUnread it throws says what differs, or that githost can't tell. At most 2 calls, and DIFFERENCE_WAIT_MS. */
 async function explained<T>(
   access: Repo.ContextAccess,
@@ -176,7 +154,10 @@ async function difference(
     });
     // An engine from before `wasOnto` answers something else: nothing is said of it.
     return answer.ok && answer.value.since?.fromStart !== undefined
-      ? differs(row, was, answer.value)
+      ? PullsBaseDiffers.differs(answer.value, {
+          onto: row.baseRef,
+          sameCommits: read === row.headOid,
+        }).text
       : undefined;
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -190,7 +171,7 @@ async function difference(
     console.error(`pulls/base: #${String(number)} not compared:`, error);
     return undefined;
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

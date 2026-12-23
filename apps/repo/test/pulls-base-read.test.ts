@@ -347,7 +347,7 @@ describe("what the reader is told of a base that changed", () => {
           }).access,
         ),
       ).toBe(
-        `${lead}. githost can't tell what merging it does differently now, because it conflicts with next: read the whole change. ${again}`,
+        `${lead}. githost can't tell what merging it does differently now, because it conflicts with next. ${again}`,
       );
       expect(await refusal(plain)).toBe(
         `${lead}, so it may change something else. ${again}`,
