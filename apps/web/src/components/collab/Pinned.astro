@@ -5,7 +5,8 @@
  * conversation, and its first words; pressing them opens the rest. One of a line or two shows whole.
  *
  * Decisions change, and an old one read as if it held is worse than none. So where a later pinned comment links to an
- * earlier one, the earlier says so.
+ * earlier one, the earlier quotes it: the reader sees what changed without pressing, and githost claims nothing it can't
+ * know.
  *
  * @example <Pinned rows={pinnedRows(page.pinned, comment, held, placed)} owners={owners} />
  */
@@ -35,7 +36,7 @@ const { rows, owners } = Astro.props;
               <Body text={c.body} html={withoutIds(c.body_html)} />
             </details>
           )}
-          {later !== undefined && <p class="pinned-later">A later one refers to this: <a href={`#pinned-${String(later.id)}`}>{later.user.login}{later.created_at !== null && <>, <Time at={ms(later.created_at)} /></>}</a></p>}
+          {later !== undefined && <p class="pinned-later"><span class="pinned-refers">A later pin refers to this:</span> <a href={`#pinned-${String(later.c.id)}`}>“{later.says}”</a></p>}
         </li>
       ))}
     </ol>
@@ -51,7 +52,7 @@ const { rows, owners } = Astro.props;
   .pinned-one:target { background: var(--bg-selected); }
   .pinned-by, .pinned-later { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .pinned-by > a { color: inherit; }
-  .pinned-later { color: var(--fg-attention); }
+  .pinned-refers { color: var(--fg-attention); }
   .pinned-more > summary { cursor: pointer; }
   .pinned-more[open] > summary { color: var(--fg-muted); font-size: var(--text-sm); }
   .pinned-more[open] .pinned-first, .pinned-more:not([open]) .pinned-less { display: none; }

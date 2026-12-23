@@ -160,7 +160,7 @@ Somebody from outside can't pin on an issue they opened on a public repository, 
 listed in the order they were written.
 
 **When a decision changes,** write a new comment that links to the old one and says what changed, and pin it. The old one
-then says "A later one refers to this". When nothing in the old one still holds, unpin it.
+then says "A later pin refers to this" and quotes the new one, so nobody takes the old decision for the current one. When nothing in the old one still holds, unpin it.
 
 Agents get the pinned comments first when they read an issue, and an agent can pin what it writes in the same step.
 

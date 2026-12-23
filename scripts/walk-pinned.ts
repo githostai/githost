@@ -121,7 +121,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "the one that was changed says so, and only that one",
-    texts.map((t) => t.includes("A later one refers to this")).join() ===
+    texts.map((t) => t.includes("A later pin refers to this")).join() ===
       "false,true,false,false,false,false",
   );
   for (const width of [1440, 390])

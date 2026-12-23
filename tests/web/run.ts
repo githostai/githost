@@ -2541,8 +2541,9 @@ jobs:
       ];
       expect(first !== -1 && second > first, "they aren't oldest first");
       expect(
-        top.slice(first, second).includes("A later one refers to this") &&
-          !top.slice(second).includes("A later one refers to this"),
+        top.slice(first, second).includes("A later pin refers to this") &&
+          top.slice(first, second).includes("“Monday, changing Friday.”") &&
+          !top.slice(second).includes("A later pin refers to this"),
         "the changed one doesn't lead to the change, or both do",
       );
       expect(

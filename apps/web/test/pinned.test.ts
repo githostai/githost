@@ -1,7 +1,7 @@
 // The comments pinned to the top of a conversation, as the page lists them (lib/pinned.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pinnedRows, withoutIds } from "../src/lib/pinned.ts";
+import { pinnedRows, saysOf, withoutIds } from "../src/lib/pinned.ts";
 
 const rows = (bodies: readonly string[], held: readonly number[] = []) =>
   pinnedRows(
@@ -45,9 +45,30 @@ void test("an earlier one names the last later one that links to it, and never t
     `Tuesday, changing ${at(1)}, and see ${at(22)}.`,
   ]);
   assert.deepEqual(
-    got.map((r) => r.later?.id),
+    got.map((r) => r.later?.c.id),
     [3, undefined, undefined],
   );
+});
+
+void test("the earlier one quotes what the later one says where it links", () => {
+  const link = "[what I said](https://x.test/a/b/issues/1#issuecomment-1)";
+  assert.equal(
+    saysOf(
+      `Thanks, all.\n\nWe ship on Monday. This changes ${link}.\n\nMore.`,
+      1,
+    ),
+    "We ship on Monday. This changes what I said.",
+  );
+  const before = "It reads well at every width we tried it at. ".repeat(6);
+  assert.equal(
+    saysOf(`${before}We ship on Monday. This changes ${link}.`, 1),
+    "We ship on Monday. This changes what I said.",
+  );
+  assert.equal(
+    saysOf(`Decided today\n- The count stays.\n- Monday, not ${link}.`, 1),
+    "Decided today The count stays. Monday, not what I said.",
+  );
+  assert.ok(saysOf(`Monday, not ${link}. ${before}`, 1).length <= 141);
 });
 
 void test("a pinned copy loses its ids and nothing else", () => {
