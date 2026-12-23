@@ -19,6 +19,7 @@ import {
   confirmRemoval as confirmRepoRemoval,
   removalState,
 } from "@githost/repo/removal-client";
+import { remove as removeRepoFile } from "@githost/repo/lfs-client";
 import type * as Removal from "@githost/repo/removal";
 import type * as Refs from "@githost/repo/refs";
 import type * as Repo from "@githost/repo/repo";
@@ -45,6 +46,7 @@ export const BOUNDS = {
   askRemoval: 3,
   removalOf: 3,
   confirmRemoval: 3,
+  removeLfsFile: 2,
 } as const;
 
 export type { Body } from "./body.ts";
@@ -418,6 +420,22 @@ export async function confirmRemoval(
     deps,
     await confirmRepoRemoval(deps.collab, d.id, n),
   );
+}
+
+/**
+ * `DELETE /repos/:owner/:repo/lfs/files/:oid`: an administrator removes the contents of a file kept in
+ * Git LFS, named by its SHA-256, for good; 404 for one that isn't here. Calls: directory repoByName (1),
+ * the Repo's delete (1).
+ */
+export async function removeLfsFile(
+  deps: Deps,
+  owner: string,
+  name: string,
+  oid: string,
+): Promise<void> {
+  if (!/^[0-9a-f]{64}$/.test(oid)) throw notFound();
+  const d = await repoNamed(deps, owner, name);
+  await removeRepoFile(deps.collab, d.id, oid);
 }
 
 /**

@@ -3,6 +3,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/lfs/0001-tables.sql";
 import migration0002 from "../../migrations/lfs/0002-forks.sql";
+import migration0003 from "../../migrations/lfs/0003-removed.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Repo from "../repo/repo.ts";
 import type * as Lfs from "./lfs.ts";
@@ -10,6 +11,7 @@ import type * as Lfs from "./lfs.ts";
 const lfsMigrations: readonly Migration[] = [
   { aspect: "lfs", version: 1, name: "tables", sql: migration0001 },
   { aspect: "lfs", version: 2, name: "forks", sql: migration0002 },
+  { aspect: "lfs", version: 3, name: "removed", sql: migration0003 },
 ];
 
 type LfsRow = {
@@ -292,6 +294,29 @@ function setFollowed(sql: SqlStorage, source: number, at: number): void {
   );
 }
 
+/** `file` was removed by `by`; removed before and sent again, this is the time that counts. */
+function insertRemoved(
+  sql: SqlStorage,
+  file: Pick<Lfs.Val, "oid" | "bytes">,
+  by: Repo.Actor,
+  now: number,
+): void {
+  sql.exec(
+    "INSERT OR REPLACE INTO lfs_removed (oid, bytes, at, by_id, by_owner_id) VALUES (?, ?, ?, ?, ?)",
+    file.oid,
+    file.bytes,
+    now,
+    by.accountId,
+    by.ownerId,
+  );
+}
+
+/** When the file `oid` was removed; undefined when nobody has removed it. */
+const selectRemoved = (sql: SqlStorage, oid: string): number | undefined =>
+  sql
+    .exec<{ at: number }>("SELECT at FROM lfs_removed WHERE oid = ?", oid)
+    .toArray()[0]?.at;
+
 /** The most missing files counted: past it, only that there are more. */
 const MISSING_COUNTED = 10_000;
 
@@ -411,6 +436,7 @@ export {
   forgetGone,
   insertBorrowed,
   insertGone,
+  insertRemoved,
   isMissing,
   isPurged,
   markHere,
@@ -429,6 +455,7 @@ export {
   selectOverdue,
   selectPage,
   selectPurged,
+  selectRemoved,
   selectSince,
   selectSought,
   setAsked,

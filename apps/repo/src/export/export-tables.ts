@@ -213,6 +213,11 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   push_hook_registration: {},
   push_hook_runs: {},
 
+  // Files kept in Git LFS: which SHA-256 is which object under lfs/. A fork's row may name one of the
+  // repository it was forked from, which is in that one's export.
+  lfs_objects: { uploader_id: "account", uploader_owner_id: "account" },
+  lfs_removed: { by_id: "account", by_owner_id: "account" },
+
   // Watches: who watches which paths, and prior versions.
   watches: { account_id: "account" },
   watches_versions: { actor: "account" },
@@ -292,8 +297,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "a deletion in progress: how far its purge has deleted its objects",
   repo_restore: "a restore of a deleted repository in progress",
   repo_transfer: "a transfer in progress",
-  lfs_objects:
-    "which files kept in Git LFS are here, whose contents the export leaves out",
   lfs_missing:
     "which files kept in Git LFS a push named and nobody has sent here",
   lfs_purge:

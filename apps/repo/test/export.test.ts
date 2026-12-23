@@ -385,6 +385,7 @@ describe("RepoService /export", () => {
         "ci/{key}/logs/",
         "releases/{id}/",
         "images/{id}/",
+        "lfs/{key}/",
         "{key}/events/",
       ],
     });

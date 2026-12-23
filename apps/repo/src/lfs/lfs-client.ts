@@ -14,6 +14,7 @@ import type {
   RepoName,
   SurfaceAccess,
 } from "../packs/packs.ts";
+import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Lfs from "./lfs.ts";
 
 const ORIGIN = "https://repo.local";
@@ -112,4 +113,13 @@ async function write(
   return await response.json<{ readonly stored: true } | Refused>();
 }
 
-export { batch, read, verify, write };
+/** `DELETE /lfs/files/:oid` on the repository's object: a file removed for good, by an administrator. */
+async function remove(
+  access: CollabAccess,
+  repoId: number,
+  oid: string,
+): Promise<void> {
+  await callRepo(access, repoId, "DELETE", "/lfs/files/" + oid);
+}
+
+export { batch, read, remove, verify, write };

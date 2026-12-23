@@ -411,6 +411,42 @@ describe("files kept in Git LFS", () => {
     });
   });
 
+  it("removes a file for good for an administrator alone, and says so to whoever asks for it", async () => {
+    const w = await repo();
+    const [file, other] = [await push(w, "a secret"), await push(w, "kept")];
+    const access = async (who: number) => ({
+      RepoDomain: env.RepoDomain,
+      token: await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: person(who),
+      }),
+    });
+    const remove = async (who: number) =>
+      LfsClient.remove(await access(who), w.repoId, file.oid);
+    await expect(remove(WRITER)).rejects.toMatchObject({ status: 403 });
+    expect(await text(w, file)).toBe("a secret");
+    await remove(OWNER);
+    const told = await download(w, READER, [file, other]);
+    expect(said(told)).toEqual(["missing", "here"]);
+    const first = "files" in told ? told.files[0] : undefined;
+    expect(first?.is === "missing" && first.removed !== undefined).toBe(true);
+    await expect(
+      LfsClient.read(await as(READER, "fetch"), w.name, file),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(await stored(w)).toBe(other.bytes);
+    expect(await inside(w, ({ sql }) => recounted(sql))).toBe(other.bytes);
+    expect(await inside(w, ({ sql }) => LfsSql.countMissing(sql).files)).toBe(
+      1,
+    );
+    await expect(remove(OWNER)).rejects.toMatchObject({ status: 404 });
+    // Its bytes go once no address signed for it works, and the other's stay.
+    await later(w, EXPECTED_MS + 60_000);
+    expect(await keysIn(w)).toHaveLength(1);
+    // Whoever still has it may send it again.
+    expect(said(await upload(w, WRITER, [file]))).toEqual(["wanted"]);
+  });
+
   it("refuses whoever git would, in git's words", async () => {
     const open = await repo();
     const closed = await repo("private");

@@ -96,11 +96,13 @@ async function batch(
     most: mostBytes(access.context),
     files: once(asked.files).map((file) => {
       const held = LfsSql.select(sql, file.oid);
-      return answerOf(
-        file,
-        held?.state === "here" ? held : undefined,
-        Number.MAX_SAFE_INTEGER,
-      );
+      return held?.state === "here"
+        ? answerOf(file, held, Number.MAX_SAFE_INTEGER)
+        : {
+            ...file,
+            is: "missing",
+            removed: LfsSql.selectRemoved(sql, file.oid),
+          };
     }),
   };
 }
@@ -169,4 +171,33 @@ async function write(
     : notHere();
 }
 
-export { NO_FILE, batch, read, verify, write };
+/**
+ * `DELETE /lfs/files/:oid`: an administrator removes a file for good, whoever sent it. The pointers in
+ * the history stay, so it's missing from now, until somebody sends it again.
+ */
+async function remove(
+  access: Repo.ContextAccess,
+  oid: string,
+  now: number,
+): Promise<void> {
+  const { accountId, ownerId } = (await can(access, "members:admin")).subject;
+  if (accountId === null)
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "Removing a file is recorded with who did it: act as an account, not a service",
+    });
+  const { context } = access;
+  const { sql } = context;
+  context.storage.transactionSync(() => {
+    const held = LfsSql.select(sql, oid);
+    if (held?.state !== "here") return notHere();
+    LfsActor.letGo(context, [held], now);
+    LfsSql.insertRemoved(sql, held, { accountId, ownerId }, now);
+    if (held.standing !== "pull")
+      LfsSql.noteMissing(sql, [[held.oid, held.bytes]]);
+  });
+}
+
+export { NO_FILE, batch, read, remove, verify, write };

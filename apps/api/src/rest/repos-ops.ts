@@ -650,6 +650,18 @@ async function postRemovalConfirm(
   return json(await Archived.confirmRemoval(deps, owner, name, id), 202);
 }
 
+/** @route DELETE /api/v3/repos/:owner/:repo/lfs/files/:oid */
+async function deleteLfsFile(
+  call: RestCall,
+  owner: string,
+  name: string,
+  oid: string,
+): Promise<Response> {
+  const deps = await writer(call);
+  await Archived.removeLfsFile(deps, owner, name, oid);
+  return new Response(null, { status: 204 });
+}
+
 /** @route POST /api/v3/repos/:owner/:repo/archived-refs/restore */
 async function postRestoreArchived(
   call: RestCall,
@@ -695,6 +707,7 @@ export {
   postRemoval,
   getRemoval,
   postRemovalConfirm,
+  deleteLfsFile,
   getCollaborators,
   getForks,
   getGitignore,

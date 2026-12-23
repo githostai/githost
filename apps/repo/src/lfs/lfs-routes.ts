@@ -3,7 +3,12 @@
 // calls to show a file. A caller is
 // who git's own requests are (git-service.ts): the claims, the refusals and what a missing repository
 // answers are the same, so git-lfs can learn nothing here that git couldn't.
-import { FRONTS, service, type Route } from "@githost/lib/route-table";
+import {
+  FRONTS,
+  principal,
+  service,
+  type Route,
+} from "@githost/lib/route-table";
 
 /** The most files one batch may name; past it, 413, on which git-lfs asks for fewer (it asks for 100). */
 const MAX_BATCH = 500;
@@ -21,9 +26,25 @@ const CODE = service(FRONTS, "code");
 /** repo's own call from another repository in a fork network. */
 const FORK = service(["repo"], "fork");
 
+/** A front calling for the caller on its seal. */
+const COLLAB = service(FRONTS, "collab");
+
 const REFUSED = " A refusal is an answer, as git's are (Refused).";
 
+/** A file's path within the object, by its SHA-256. */
+const FILE_PATH = "/lfs/files/:oid";
+
 const LFS_ROUTES: readonly Route[] = [
+  {
+    aspect: "lfs",
+    method: "DELETE",
+    path: FILE_PATH,
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "An administrator removes a file for good (members:admin), recorded with who: 204, and nothing here answers with it from now. Its bytes are uncounted at once, and deleted from R2 once no address signed for it works, within a day, except while a fork still has it. 404 for one that isn't here.",
+    rows: { read: 20, written: 15 },
+  },
   {
     aspect: "lfs",
     method: "POST",
@@ -132,4 +153,11 @@ const LFS_SERVICE_ROUTES: readonly Route[] = [
   },
 ];
 
-export { LFS_ROUTES, LFS_SERVICE_ROUTES, MAX_BATCH, MAX_NAMED, MAX_LENT };
+export {
+  FILE_PATH,
+  LFS_ROUTES,
+  LFS_SERVICE_ROUTES,
+  MAX_BATCH,
+  MAX_NAMED,
+  MAX_LENT,
+};

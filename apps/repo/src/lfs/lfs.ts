@@ -52,7 +52,8 @@ type LfsAnswer = LfsAsked &
     | { readonly is: "here"; readonly key: string }
     /** To be sent to `key`. */
     | { readonly is: "wanted"; readonly key: string }
-    | { readonly is: "missing" }
+    /** `removed`: when an administrator removed it, if one did. */
+    | { readonly is: "missing"; readonly removed?: number | undefined }
     /** Over the most one file may be here (LfsBatched.most). */
     | { readonly is: "too-large" }
     /** Here with another size, `held`: the pointer that names this one is wrong. */
@@ -121,7 +122,8 @@ type LfsTold = LfsAsked &
   (
     | { readonly is: "here"; readonly from: LfsAddress }
     | { readonly is: "wanted"; readonly to: LfsAddress }
-    | { readonly is: "missing" | "too-large" }
+    | { readonly is: "missing"; readonly removed?: number | undefined }
+    | { readonly is: "too-large" }
     | { readonly is: "other-size"; readonly held: number }
   );
 
