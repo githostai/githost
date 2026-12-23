@@ -3072,7 +3072,12 @@ fn a_finished_agent_gives_its_place_to_one_that_waits() {
     });
     fake.state.0.lock().unwrap().wants_room = false;
     std::thread::sleep(std::time::Duration::from_secs(12));
-    assert!(!slept("ivy") && !slept("wren"));
+    assert!(
+        !slept("ivy") && !slept("wren"),
+        "{:?}\n{}",
+        fake.calls("/api/runner/sessions/"),
+        std::fs::read_to_string(r.home.join("records.jsonl")).unwrap_or_default()
+    );
 }
 
 /// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
@@ -3516,6 +3521,41 @@ fn roster(r: &Runner) -> String {
     std::fs::read_to_string(r.home.join("claude/fake/roster.json")).unwrap()
 }
 
+/// githost/githost#938: started with only a message, and no repository githost could choose, it took its empty folder
+/// for the code and reported on that.
+#[test]
+fn an_agent_started_with_no_repository_is_told_its_folder_isnt_one() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    fake.agent("finch", "x");
+    let code = fake.repo("work");
+    let r = start_runner(&fake, json!({}), json!({}));
+    fake.push_job(
+        json!({ "id": "n1", "kind": "start", "agent": { "login": "wren" }, "session": "s-wren-1",
+        "message": "What does this code do?" }),
+    );
+    let a = ack_of(&fake, "n1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let told = roster(&r);
+    assert!(
+        told.contains("This start named no repository") && told.contains("/<owner>/<name>.git"),
+        "{told}"
+    );
+    assert!(!told.contains("are cloned there"), "{told}");
+    fake.push_job(
+        json!({ "id": "n2", "kind": "start", "agent": { "login": "finch" }, "session": "s-finch-1",
+        "message": "What does this code do?", "repos": [{ "url": code }] }),
+    );
+    let a = ack_of(&fake, "n2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let told = roster(&r);
+    assert_eq!(
+        told.matches("This start named no repository").count(),
+        1,
+        "{told}"
+    );
+}
+
 /// githost/program#477: the wiki comes beside the code without holding the start up, the agent hears of it in its
 /// first words, and a page it never pushed is kept in the wiki's own repository, published nowhere.
 #[test]
@@ -3693,6 +3733,77 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
     std::fs::remove_dir_all(&work).unwrap();
     let native = resume("b5", "s-wren-3", "s-wren-2", &native);
     assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
+    stop("b6", "s-wren-3");
+
+    // The clone is back, made behind it. Its files are a stranger's by now: not in there, whatever it did before.
+    assert!(work.join(".git").exists());
+    let mut again = |id: &str, session: &str, begins: serde_json::Value| {
+        fake.push_job(
+            json!({ "id": id, "kind": "start", "agent": agent, "session": session,
+            "repos": [{ "url": code }], "begins_in": begins }),
+        );
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        a["native_id"].clone()
+    };
+    let native = again(
+        "b7",
+        "s-wren-4",
+        json!({ "url": code, "stranger": "other" }),
+    );
+    assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
+    stop("b8", "s-wren-4");
+    // Another repository in a folder of the same name isn't the one githost said yes for.
+    git(&work, &["remote", "set-url", "origin", &other]);
+    let native = again("b9", "s-wren-5", json!({ "url": code }));
+    assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
+}
+
+/// Somebody who left an organization since: githost says no at the resume, and the conversation goes on outside (#942).
+#[test]
+fn a_resume_hears_that_the_settings_are_a_strangers_now() {
+    let fake = Fake::start();
+    let code = fake.repo("work");
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    let mut job = json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren-1",
+        "repos": [{ "url": code }], "begins_in": { "url": code } });
+    fake.push_job(job.clone());
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.push_job(
+        json!({ "id": "b2", "kind": "stop", "agent": agent, "session": "s-wren-1", "by": "owner" }),
+    );
+    assert_eq!(ack_of(&fake, "b2", 60)["ok"], true);
+    for (k, v) in [
+        ("id", json!("b3")),
+        ("kind", json!("resume")),
+        ("session", json!("s-wren-2")),
+        ("resumes", json!("s-wren-1")),
+        ("native_id", a["native_id"].clone()),
+        ("begins_in", json!({ "url": code, "stranger": "other" })),
+    ] {
+        job[k] = v;
+    }
+    fake.push_job(job);
+    let b = ack_of(&fake, "b3", 60);
+    assert_eq!(b["resumed"], true, "{b}");
+    let rows = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    let rows: serde_json::Value = serde_json::from_str(&rows).unwrap();
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["sessionId"] == b["native_id"])
+        .unwrap()
+        .clone();
+    assert_eq!(
+        row["cwd"],
+        json!(c.folder("wren").canonicalize().unwrap()),
+        "{row}"
+    );
 }
 
 /// In a repository of somebody its owner hasn't accepted, the session begins in the agent's own folder, and is told why
@@ -4103,7 +4214,7 @@ fn a_wake_after_a_copy_that_wrote_nothing_resumes_the_conversation_it_copied() {
     std::fs::create_dir_all(r.home.join("agents/cz")).unwrap();
     std::fs::write(
         r.home.join("agents/cz/.fake-claude.json"),
-        json!({ "idleMs": 800 }).to_string(),
+        json!({ "idleMs": 4_000 }).to_string(),
     )
     .unwrap();
     fake.push_job(
@@ -4113,7 +4224,8 @@ fn a_wake_after_a_copy_that_wrote_nothing_resumes_the_conversation_it_copied() {
     assert_eq!(a["ok"], true, "{a}");
     let first = a["native_id"].as_str().unwrap().to_string();
     let asleep = |n: usize| {
-        for _ in 0..300 {
+        // A copy that says nothing and is gone before it's ever listed counts as coming up for a minute.
+        for _ in 0..900 {
             let told = fake
                 .calls("/api/runner/sessions/s-cz-1/state")
                 .iter()
@@ -5599,14 +5711,24 @@ fn what_a_revoked_agent_left_is_its_persons_to_download_once_its_retired() {
 /// person downloads it, whether anything else was saved there, and whether its session was stopped there first.
 #[test]
 fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired() {
-    for (stopped, clean) in [(false, false), (true, false), (false, true), (true, true)] {
+    for (stopped, clean, committed) in [
+        (false, false, false),
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
         let fake = Fake::start();
         let mut script = if clean {
             json!({ "waitFor": ["work"], "idleMs": 500 })
         } else {
             unpushed()
         };
-        script["sh"] = json!(["dd if=/dev/zero of=work/video.raw bs=1000000 count=60"]);
+        // Past what a push takes of one file.
+        let mut sh = String::from("dd if=/dev/urandom of=work/video.raw bs=1000000 count=95");
+        if committed {
+            sh += " && git -C work add video.raw && git -C work -c user.name=ivy -c user.email=i@t commit -qm Film";
+        }
+        script["sh"] = json!([sh]);
         let person = asleep_with_its_home_saved(&fake, "ivy", once(script));
         let agent = json!({ "login": "ivy", "name": "ivy" });
         if stopped {
@@ -5618,7 +5740,10 @@ fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired
         }
         fake.push_job(json!({ "id": "j3", "kind": "retire", "agent": agent, "session": "s-ivy", "by": "owner" }));
         let a = ack_of(&fake, "j3", 60);
-        assert_eq!(a["ok"], false, "stopped {stopped}, clean {clean}: {a}");
+        assert_eq!(
+            a["ok"], false,
+            "stopped {stopped}, clean {clean}, committed {committed}: {a}"
+        );
         let k = &a["kept"][0];
         assert_eq!(
             (&k["repo"], &k["result"]),
@@ -5626,20 +5751,26 @@ fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired
             "{a}"
         );
         assert!(k["notes"][0].as_str().unwrap().contains("video.raw"), "{a}");
-        assert_eq!(k["download"]["files"], 1, "{a}");
-        let name = k["download"]["name"].as_str().unwrap();
-        assert!(
-            fake.state.0.lock().unwrap().disk.contains_key(name),
-            "{name} is in its saved folder"
-        );
+        let name = k["download"]["name"].as_str().unwrap_or_default();
+        let zip = fake.state.0.lock().unwrap().disk.get(name).cloned();
+        let (zip, _) = zip.unwrap_or_else(|| panic!("{name:?} isn't there to download: {a}"));
+        let has = |what: &str| zip.windows(what.len()).any(|w| w == what.as_bytes());
+        assert!(has("video.raw"), "{a}");
+        // Where it was committed, with the commit it was in.
+        assert_eq!(has("commits.bundle"), committed, "{a}");
+        if !committed {
+            assert_eq!(k["download"]["files"], 1, "{a}");
+        }
         // The rest of it is on githost all the same, and the answer still names its branch.
         let branch = a["kept"]
             .as_array()
             .unwrap()
             .iter()
             .find(|k| k["result"] == "kept");
-        assert_eq!(branch.is_some_and(|k| k["ref"].is_string()), !clean, "{a}");
-        assert_eq!(ended_in(&fake, "work").is_empty(), clean, "{a}");
+        // A commit goes without the file.
+        let some = !clean || committed;
+        assert_eq!(branch.is_some_and(|k| k["ref"].is_string()), some, "{a}");
+        assert_eq!(ended_in(&fake, "work").is_empty(), !some, "{a}");
         drop(c);
     }
 }

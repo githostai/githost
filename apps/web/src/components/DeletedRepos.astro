@@ -12,6 +12,7 @@
  */
 import Button from "./Button.astro";
 import Confirm from "./Confirm.astro";
+import TypeName from "./TypeName.astro";
 import Icon from "./Icon.astro";
 import Time from "./Time.astro";
 import { goingAlso, goingWords, type DeletedRow, type Going, type Returning } from "../lib/account/deleted";
@@ -61,16 +62,12 @@ const { owner, rows, here, confirming, going = null, returning = null } = Astro.
               )}
             </div>
             {confirming?.id === r.id && confirming.action === "purge" && (
-              <Confirm id="purge" title={`Delete ${owner}/${r.name} for good?`} action={here} value="purge" confirm={`Delete ${owner}/${r.name} for good`} cancel={here}>
+              <Confirm id="purge" title={`Delete ${owner}/${r.name} for good?`} action={here} value="purge" confirm={`Delete ${owner}/${r.name} for good`} cancel={here} focus={confirming.typed === null}>
                 Nobody can read or restore it after this: its branches, tags, pull requests, issues and runs are deleted now, not in 90 days. Backups keep it for up to 30 more days. Its storage stops counting, and its name is free for anyone within moments. Clones elsewhere keep their copies.{going !== null && going.count > 0 && <> <strong>{goingWords(going)}</strong> {goingAlso(going)}</>}
                 <Fragment slot="fields">
                   <input type="hidden" name="id" value={String(r.id)} />
                   <input type="hidden" name="name" value={r.name} />
-                  <div class="dr-verify">
-                    <label for="purge-verify">To confirm, type <strong class="mono">{owner}/{r.name}</strong></label>
-                    <input id="purge-verify" name="verify" type="text" class="mono" required autocomplete="off" spellcheck="false" autocapitalize="off" value={confirming.typed ?? undefined} aria-invalid={confirming.typed !== null ? "true" : undefined} aria-describedby={confirming.typed !== null ? "purge-wrong" : undefined} />
-                    {confirming.typed !== null && <p id="purge-wrong" class="dr-wrong">That isn't its name. Type {owner}/{r.name} exactly.</p>}
-                  </div>
+                  <TypeName id="purge-verify" name={`${owner}/${r.name}`} typed={confirming.typed} nothing="Nothing was deleted." mono />
                 </Fragment>
               </Confirm>
             )}
@@ -90,6 +87,4 @@ const { owner, rows, here, confirming, going = null, returning = null } = Astro.
 </section>
 <style>
   .dr-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
-  .dr-verify { display: flex; flex-direction: column; gap: var(--space-pair); }
-  .dr-wrong { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); }
 </style>

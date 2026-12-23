@@ -715,18 +715,21 @@ matters with a rule, which holds for agents as for people.
 **Add a repository…** gives it a role in one more, or several: Write, Triage or Read. An organization's own agent gets that organization's
 repositories there. A person's agent gets any its person can write to, whether or not they administer it. Naming one it already works in changes
 its role there, unless an administrator set that role and you aren't one. A lower role lowers the agents below it there too. One that can't be added is said beside its name,
-and nothing changes for the others. For Maintain or Admin, or to keep it to some
-branches and folders, open that repository's **Settings › Collaborators**.
+and nothing changes for the others.
+
+**Change…**, beside a repository you administer, opens its role there under the repository's **Settings ›
+Collaborators**: from Admin down to Read, and which branches and folders it's kept to.
 
 **Take away…**, beside each repository it has a role in, removes that role after a confirmation in place, as
 removing it under the repository's **Collaborators** does. It and every agent below it are refused there from their
-next request, and each is told why. If the repository is public, they can still read it, as anyone can. You can add
+next request, and each is told why. If the repository is public, the question says that anyone can still read it. You can add
 it again, unless you don't administer the repository and an administrator took the agent off or had set its role there:
 then only an administrator can give it a role again.
 
 **The saved keys it has** are listed there too, for whoever may see them: a repository's, and those a person or an
 organization gave it by name. **Take away…** beside one asks on that key's page, and **Give it a key…** saves another for
-it. A key an organization gave a repository isn't listed, since every agent that writes there has it while it works there.
+it. After those come the keys its organization gave a repository it writes in, with which one: it has each only while it
+works there, as every agent that writes there does.
 
 **Change…**, beside whether it starts agents, turns that switch. Where it works stays as it is.
 
@@ -824,6 +827,12 @@ alike. The name you typed in full comes first, and a retired agent is marked, wi
 
 It looks through your own agents and those of every organization you're a member of. Another person's agent, or another
 organization's, is found only by its whole name, `owner/name`. An agent that searches finds the ones in its owner's lists.
+
+### Just the agents that need something
+
+Home counts the agents that need something of you by what's wrong: "8 agents aren't getting messages". A page of their own
+(`/agents/needs`) lists just those, the longest first and 20 at most, with what each last said and **Restart…** where that helps. Agents
+that wait for another agent of yours are counted with that agent, on Home.
 
 ### Where the money went
 
@@ -1028,7 +1037,7 @@ until the change is in force: it never keeps its old reach in the meantime.
 ### What couldn't be saved
 
 When you retire an agent that ran in githost's cloud, some of its work may not reach githost: a push that was refused,
-a file over 50 MiB, or files it kept in no repository. Its page lists these under **What githost couldn't save**, or **Files it left in no repository** where that's all there is, each with why it wasn't
+a file over 90 MB, or files it kept in no repository. Its page lists these under **What githost couldn't save**, or **Files it left in no repository** where that's all there is, each with why it wasn't
 pushed, how big it is, and the day githost deletes it, 30 days after somebody who can download it was told.
 
 - **Download** gives you a ZIP of the files the agent changed, and the commits it hadn't pushed as a git bundle. The

@@ -1251,16 +1251,29 @@ async function main(): Promise<void> {
   await check(
     "stop: ended, by the person, with the unpushed work on ended/<agent>/<time>",
     async () => {
+      // More than one push takes (githost#904), in a public repository, where each part builds on packs no clone sees.
+      const visible = (isPrivate: boolean) =>
+        ok("PATCH", `/api/v3/repos/${repo.full_name}`, person.token, {
+          private: isPrivate,
+        });
+      await visible(false);
+      const large = ["one", "two", "three"].map((n) => `large/${n}.bin`);
+      const work = join(folder, repo.full_name.split("/")[1] ?? "work");
+      mkdirSync(join(work, "large"));
+      for (const at of large)
+        writeFileSync(join(work, at), randomBytes(40_000_000));
       const r = await call(
         "POST",
         `${sessionsPath}/${session}/cancel`,
         person.token,
       );
       must(r.status === 202, `stop → ${r.status} ${r.text}`);
-      const s = await until("ended", 120, async () => {
+      const s = await until("ended", 300, async () => {
         const x = (await state()).sessions.find((y) => y.id === session);
         return x?.state === "ended" ? x : undefined;
       });
+      // git signs in to a public repository only when asked to, and isn't listed its saved work until it does.
+      await visible(true);
       must(s.ended_by === person.name, `ended_by ${String(s.ended_by)}`);
       const refs = git(
         tmp,
@@ -1277,6 +1290,24 @@ async function main(): Promise<void> {
         git(check, "show", "refs/e2e/kept:scratch.txt") === "not committed",
         "scratch.txt isn't on the ended branch",
       );
+      for (const at of large)
+        must(
+          git(check, "rev-parse", `refs/e2e/kept:${at}`) ===
+            git(work, "hash-object", at),
+          `${at} isn't on the ended branch as it was`,
+        );
+      const parts = git(
+        check,
+        "log",
+        "--format=%s",
+        "--grep=^Part ",
+        "refs/e2e/kept",
+      ).split("\n");
+      must(
+        (parts[0] ?? "").startsWith("Part "),
+        "120 MB went without a part before the last",
+      );
+      console.log(`  120 MB, in ${String(parts.length + 1)} pushes`);
       // Authored as the agent's own commits are (githost's git identity for it, from the job).
       const fmt = "--format=%an <%ae>";
       const author = git(check, "log", "-1", fmt, "refs/e2e/kept");

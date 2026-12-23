@@ -838,6 +838,63 @@ function selectLastReplaced(sql: SqlStorage, ref: string): number {
   );
 }
 
+/** How many of the default branch's latest earlier tips a push is told of, before they thin out. */
+const EARLIER_LATEST = 16;
+
+/**
+ * Earlier tips of `ref` that its tip still holds, newest first, for a push to be told of (`.have`).
+ * git sends whatever it can't tell the server has, and it can tell only from the tips it's told: a
+ * clone a few pushes behind holds none of today's, so without these a small new branch went up with
+ * the repository's whole history (githost#920). The latest are all named. Past them each is twice as
+ * far back as the one before, so a clone however far behind finds one at most about as far again
+ * behind its own, and a long log answers some thirty. None from before the ref's last replacement
+ * (selectHeldTips' rule): those commits may be gone, and git would leave out what isn't here.
+ */
+function selectEarlierTips(sql: SqlStorage, ref: string): string[] {
+  const from = selectLastReplaced(sql, ref);
+  const latest = sql
+    .exec<{ seq: number; oid: string }>(
+      "SELECT seq, new AS oid FROM ref_log WHERE ref = ? AND seq >= ? ORDER BY seq DESC LIMIT ?",
+      ref,
+      from,
+      EARLIER_LATEST + 1,
+    )
+    .toArray();
+  const top = latest[0];
+  const last = latest.at(-1);
+  if (top === undefined || last === undefined) return [];
+  const oids = new Set(latest.map((r) => r.oid));
+  if (latest.length > EARLIER_LATEST) {
+    for (
+      let back = 2 * (top.seq - last.seq);
+      top.seq - back > from;
+      back *= 2
+    ) {
+      const older = sql
+        .exec<{ oid: string }>(
+          "SELECT new AS oid FROM ref_log WHERE ref = ? AND seq >= ? AND seq <= ? ORDER BY seq DESC LIMIT 1",
+          ref,
+          from,
+          top.seq - back,
+        )
+        .toArray()[0];
+      if (older === undefined) break;
+      oids.add(older.oid);
+    }
+    const first = sql
+      .exec<{ oid: string }>(
+        "SELECT new AS oid FROM ref_log WHERE ref = ? AND seq >= ? ORDER BY seq LIMIT 1",
+        ref,
+        from,
+      )
+      .toArray()[0];
+    if (first !== undefined) oids.add(first.oid);
+  }
+  oids.delete(top.oid);
+  oids.delete(ZERO_OID);
+  return [...oids];
+}
+
 /** The most updates `hasHeld` reads: the first that set the commit, which a branch cut from it follows. */
 const HELD_READ = 50;
 
@@ -967,6 +1024,19 @@ function selectPushAct(
     .toArray()[0];
   return row === undefined ? undefined : ActsSql.select(sql, row.act);
 }
+
+/** When `ref` was last made, as its log says, and by whom (null: no account); null: never logged. Its moves since, by ref_log_ref. */
+const made = (
+  sql: SqlStorage,
+  ref: string,
+): { readonly at: number; readonly agentId: number | null } | null =>
+  sql
+    .exec<{ at: number; agentId: number | null }>(
+      "SELECT at, agent_id AS agentId FROM ref_log WHERE ref = ? AND +old = ? ORDER BY seq DESC LIMIT 1",
+      ref,
+      ZERO_OID,
+    )
+    .toArray()[0] ?? null;
 
 /** `ref`'s last move, as its log says: when, and by whom (null: no account). One seek of ref_log_ref; null: never logged. */
 function lastMove(
@@ -1672,6 +1742,7 @@ export {
   insertKeptRemoval,
   selectKeptRemovals,
   hasHeld,
+  selectEarlierTips,
   selectLastReplaced,
   isTip,
   selectLastTip,
@@ -1683,6 +1754,7 @@ export {
   lastLogSeq,
   lastMover,
   lastMove,
+  made,
   movedFromAt,
   selectKept,
   selectKeptMany,

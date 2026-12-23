@@ -11,17 +11,14 @@ const answering = (answer: unknown) => ({
   getByName: () => ({ fetch: () => Promise.resolve(Response.json(answer)) }),
 });
 
+/** A Tenant that does. */
+const tenant = (answer: unknown) => ({
+  TenantDomain: answering(answer),
+  token: undefined,
+});
+
 const home = (answer: unknown) =>
-  TenantClient.home(
-    {
-      TenantDomain: answering(answer),
-      token: undefined,
-    },
-    { tenantId: 1 },
-    [0],
-    [0],
-    0,
-  );
+  TenantClient.home(tenant(answer), { tenantId: 1 }, [0], [0], 0);
 
 describe("a Tenant on the version before", () => {
   it("has no month's days, and no machines' cost", async () => {
@@ -37,6 +34,41 @@ describe("a Tenant on the version before", () => {
     });
   });
 
+  it("doesn't know what an audited key is called", async () => {
+    const page = await TenantClient.auditLog(
+      tenant({ entries: [{ seq: 2 }, { seq: 1, key: "CI" }], next: null }),
+      { tenantId: 1 },
+      { before: null, limit: 30, what: null, why: null },
+    );
+    expect(page.entries).toEqual([
+      { seq: 2, key: null },
+      { seq: 1, key: "CI" },
+    ]);
+  });
+
+  it("hasn't said which keys an agent has through its repositories", async () => {
+    const uses = { accounts: [], moreAccounts: false, repos: [], next: null };
+    const read = (answer: unknown) =>
+      TenantClient.agentKeyUses(tenant(answer), { tenantId: 1 }, 2);
+    expect(await read(uses)).toEqual({ ...uses, through: null });
+    const said = { ...uses, through: { keys: [], more: false } };
+    expect(await read(said)).toEqual(said);
+  });
+
+  it("hasn't said which of an agent's repositories are public, or where its role may be changed", async () => {
+    const read = (repos: readonly unknown[]) =>
+      TenantClient.agentRepos(
+        tenant({ every: null, repos, next: null }),
+        { tenantId: 1 },
+        { accountId: 2, after: null, limit: 30 },
+      );
+    const said = { repoId: 2, isPublic: true, mayChange: true };
+    expect((await read([{ repoId: 1 }, said])).repos).toEqual([
+      { repoId: 1, isPublic: false, mayChange: false },
+      said,
+    ]);
+  });
+
   it("isn't read for one day's spend, which it answers for every day", async () => {
     const answer = (days: readonly number[]) => ({
       team: { microUsd: 3, days: [1, 2] },
@@ -45,19 +77,7 @@ describe("a Tenant on the version before", () => {
       goals: [],
     });
     const read = (days: readonly number[], of?: number) =>
-      TenantClient.spent(
-        {
-          TenantDomain: {
-            getByName: () => ({
-              fetch: () => Promise.resolve(Response.json(answer(days))),
-            }),
-          },
-          token: undefined,
-        },
-        { tenantId: 1 },
-        [0, 1, 2],
-        of,
-      );
+      TenantClient.spent(tenant(answer(days)), { tenantId: 1 }, [0, 1, 2], of);
     await expect(read([1, 2], 1)).rejects.toMatchObject({ status: 503 });
     expect(await read([2], 1)).toEqual(answer([2]));
     expect(await read([1, 2])).toEqual(answer([1, 2]));

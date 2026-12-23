@@ -588,6 +588,15 @@ void describe("server rendering", () => {
       text(section("spend-h")),
       /\$12\.50 left in your agents' budgets/,
     );
+    // Its own line, each amount linked to the Usage page it's from.
+    assert.match(
+      text(section("spend-h")),
+      /On cloud machines this month: \$4\.20 of your own and \$12\.40 for acceptance\./,
+    );
+    assert.match(
+      section("spend-h"),
+      /href="\/orgs\/acceptance\/settings\/billing#machines"/,
+    );
     // What a merge got done (githost#218), newest first, each issue with its repository and pull
     // request; one in a repository the viewer doesn't read isn't there, title and all.
     const done = section("done-h");
@@ -1178,7 +1187,7 @@ void describe("server rendering", () => {
     assert.match(may, /Works in the repositories below\./);
     assert.match(
       may,
-      />acceptance\/atlas<\/a>[\s\S]*?Reads<[\s\S]*?aria-label="Take away… acceptance\/atlas from builder-1"/,
+      />acceptance\/atlas<\/a>[\s\S]*?Read<[\s\S]*?aria-label="Take away… acceptance\/atlas from builder-1"/,
     );
     assert.match(may, /Can make agents, and start and steer them/);
     assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
@@ -5754,6 +5763,12 @@ void describe("server rendering", () => {
     const page = await get("/acceptance/atlas/issues/5");
     const side = page.split('id="side-assignees"')[1]?.split("</section>")[0];
     assert.match(side ?? "", /It was last at work here 4 days ago\./);
+    // And in the line that stands for the sidebar on a phone.
+    const facts = page.split("facts-line issue-facts")[1]?.split("</p>")[0];
+    assert.match(
+      facts ?? "",
+      /Assigned to [^<]* \(last at work here 4 days ago\)/,
+    );
     const list = await get("/acceptance/atlas/issues?state=all");
     const rows = list.split('class="lr ').slice(1);
     assert.equal(rows.filter((r) => said.test(r)).length, 1);
@@ -6453,6 +6468,18 @@ void describe("server rendering", () => {
       laptop,
       /<a href="\/settings\/tokens\?for=ada%2Fbuilder-1"[^>]*>(?:<span>)?See its tokens</,
     );
+    assert.match(
+      laptop,
+      /<a href="\/agents\/ada\/builder-1\?confirm=revoke#revoke"[^>]*>(?:<span>)?Revoke…</,
+    );
+    // One whose only agent is revoked: that it's over, and nothing left to press but removing it.
+    const studio = await get("/settings/runners/computers/studio-0001");
+    assert.match(
+      studio,
+      /The agent used on it can(?:&#39;|')t do anything anymore,/,
+    );
+    assert.match(studio, /ada\/old-bot[\s\S]*?>Revoked</);
+    assert.doesNotMatch(studio, /See its tokens|somebody may have/);
     // One no agent has used since githost kept when: only when it was first.
     const desktop = await get("/settings/runners/computers/desktop-0001");
     assert.match(desktop, /First used/);
@@ -8257,7 +8284,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       there,
-      /<a[^>]*href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Choose whether it comes to githost<\/a>/,
+      /<a[^>]*href="\/settings\/runners\/computers\/laptop-0001#transcripts"[^>]*>Choose whether it comes to githost<\/a>/,
     );
     // Nothing has come, so there's nothing to delete.
     assert.doesNotMatch(there, /Delete this transcript/);
@@ -9213,14 +9240,15 @@ void describe("server rendering", () => {
       where(await post("/ada/notes/settings", { action: "visibility" })),
       /done=ada\/notes is now public\./,
     );
+    // Another name comes back to the same question, holding what was typed, with why beside it.
+    const slip = await post("/ada/notes/settings", {
+      action: "delete",
+      verify: "ada/note",
+    });
+    assert.match(where(slip), /confirm=delete&typed=ada\/note#/);
     assert.match(
-      where(
-        await post("/ada/notes/settings", {
-          action: "delete",
-          verify: "ada/note",
-        }),
-      ),
-      /confirm=delete&failed=Type ada\/notes exactly/,
+      await landed(slip),
+      /value="ada\/note" aria-invalid="true"[\s\S]*That isn.t its name\.[\s\S]*Nothing was deleted\./,
     );
     const gone = await post("/ada/notes/settings", {
       action: "delete",
@@ -9449,7 +9477,7 @@ void describe("server rendering", () => {
       await get(
         "/settings/repositories?confirm=purge&id=11&typed=ada%2Fold-note",
       ),
-      /value="ada\/old-note" aria-invalid="true" aria-describedby="purge-wrong"[\s\S]*id="purge-wrong"[^>]*>That isn.t its name\./,
+      /value="ada\/old-note" aria-invalid="true" aria-describedby="purge-verify-wrong"[\s\S]*id="purge-verify-wrong"[^>]*>That isn.t its name\./,
     );
     const gone = await purge("ada/old-notes");
     assert.equal(where(gone), "/settings/repositories?purged=ada/old-notes");
@@ -10707,7 +10735,10 @@ void describe("server rendering", () => {
     const page = `${base}/settings/runners/computers/laptop-0001`;
     const cookie = `githost_session=${SESSION}`;
     const html = await (await fetch(page, { headers: { cookie } })).text();
-    assert.match(html, /Keep transcripts from Ada.s laptop on githost\?/);
+    assert.match(
+      html,
+      /Keep transcripts from Ada(?:&#39;|')s laptop on githost\?/,
+    );
     assert.match(html, /Until you choose, they stay on the computer\./);
     // One agent's own answer can have sent some already, so it never says none was.
     assert.match(html, /An agent you.ve chosen for by itself/);
@@ -11465,7 +11496,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       ledger,
-      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\./,
+      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\.<\/p>\s*<p[^>]*>2 files were too large to save: model\.bin and tides\/all\.csv\./,
     );
     assert.doesNotMatch(
       ledger,
@@ -11476,11 +11507,11 @@ void describe("server rendering", () => {
     const ledgerSettings = `${C}/ledger-5555555555555555/settings`;
     assert.match(
       await text(send(ledgerSettings)),
-      /<strong[^>]*>Saved nowhere else: what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
+      /<strong[^>]*>Saved nowhere else: what(?:'|&#39;)s in grace\/scratch-notes, and files too large to save \(model\.bin and tides\/all\.csv\)\.<\/strong> Deleting it loses that for good/,
     );
     assert.match(
       await text(send(`${ledgerSettings}?confirm=delete`)),
-      /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes\. Deleting loses it for good\./,
+      /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes, and files too large to save \(model\.bin and tides\/all\.csv\)\. Deleting loses it for good\./,
     );
     // Deleting names each repository's work, says what githost couldn't look at, and "nothing" only on a whole look.
     const weeksAsk = await text(send(`${C}/${WEEKS}/settings?confirm=delete`));
@@ -12411,10 +12442,12 @@ void describe("in a browser", () => {
             e.textContent = "Waiting for you";
           });
       await page.goto(`${base}/`);
-      await old(".hl-back");
-      await page
-        .locator(".hl-back", { hasText: "You wrote back" })
-        .waitFor({ timeout: 20_000 });
+      // builder-1's question: whoever asked her is in the one list of what waits, not among those at work.
+      const asked = page.locator(".wt-quote", { hasText: "I kept one format" });
+      await asked.evaluate((e) => {
+        e.textContent = "As it was";
+      });
+      await asked.waitFor({ timeout: 20_000 });
       await page.goto(`${base}/agents`);
       await page.locator("[data-write-open]").first().click();
       const box = page.locator("[data-row-box]");

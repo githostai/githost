@@ -996,6 +996,7 @@ describe("rows a start's reads cost (#220)", () => {
     "/starts/guide?role=worker&owner=" + String(OWNER),
     "/starts/guide/check?role=worker",
     "/starts/unasked?owner=" + String(OWNER) + "&chain=",
+    "/starts/devcontainer?owner=" + String(OWNER) + "&chain=",
   ];
   const measured = (branches: number) =>
     withCollab(async (plain) => {

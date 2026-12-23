@@ -44,8 +44,17 @@ const seal = (as: Named): Promise<string> => principalSeal(as, "session");
 
 /** A start on a text goal cloning `repos`, where mona/site has a devcontainer.json: the job it queued. */
 async function startCloning(
-  repos: string[],
-  stranger: Stranger | null = null,
+  repos: string[] | undefined,
+  /** What the agent's home says of the one repository it works in, and whether it may read mona/site, and whose files those are to it. */
+  home: {
+    readonly only: number | null;
+    readonly hidden?: boolean;
+    readonly stranger?: Stranger;
+    readonly older?: boolean;
+  } = {
+    only: null,
+  },
+  goal: { readonly text: string } | null = { text: "Say who you are" },
 ): Promise<{
   sent: unknown;
   made: Awaited<ReturnType<typeof devcontainerStart>>;
@@ -67,7 +76,17 @@ async function startCloning(
   await runInDurableObject(
     env.RepoDomain.getByName("r" + String(SITE)),
     async (_instance, state) =>
-      state.storage.put({ devcontainer: made, stranger }),
+      state.storage.put({
+        devcontainer: made,
+        stranger: home.stranger ?? null,
+        hidden: home.hidden === true,
+        older: home.older === true,
+      }),
+  );
+  await runInDurableObject(
+    env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
+    async (_instance, state) =>
+      state.storage.put("writes", { only: home.only }),
   );
   await keeps(ACCOUNTS.person);
   const started = await call(
@@ -76,12 +95,12 @@ async function startCloning(
     "POST",
     "/session",
     {
-      goal: { text: "Say who you are" },
-      message: null,
+      goal,
+      message: goal === null ? "What does this code do?" : null,
       runner: null,
       fresh: false,
       resume: false,
-      repos,
+      ...(repos === undefined ? {} : { repos }),
     },
   );
   expect(started.status).toBe(202);
@@ -434,6 +453,14 @@ describe("a start's pick", () => {
         },
       },
     ]);
+    // What the codespaces API and the lists say its machine is (#945).
+    expect(
+      await runInDurableObject(stubOf("agent"), (_instance, state) =>
+        state.storage.sql
+          .exec("SELECT machineSize FROM SessionState")
+          .toArray(),
+      ),
+    ).toEqual([{ machineSize: "standard-3" }]);
     // Read as the agent that starts may, with its owner and its chain as auth's tree has them.
     await runInDurableObject(
       env.RepoDomain.getByName("r" + String(SITE)),
@@ -453,10 +480,18 @@ describe("a start's pick", () => {
   });
 
   it("says which clone a session begins in, and whose its settings are, where it clones one repository (#942)", async () => {
-    const begins = async (repos: string[], stranger: Stranger | null = null) =>
+    const begins = async (repos: string[], stranger?: Stranger) =>
       field(
         field(
-          field((await startCloning(repos, stranger)).sent, "body"),
+          field(
+            (
+              await startCloning(repos, {
+                only: null,
+                ...(stranger === undefined ? {} : { stranger }),
+              })
+            ).sent,
+            "body",
+          ),
           "spec",
         ),
         "begins_in",
@@ -468,6 +503,49 @@ describe("a start's pick", () => {
       stranger: "fork",
     });
     expect(await begins(["mona/site", "mona/other"])).toBeUndefined();
+  });
+
+  it("starts with its setup, and in no clone, while the repository is still on the last release (#942)", async () => {
+    const { sent, made } = await startCloning(["mona/site"], {
+      only: null,
+      older: true,
+    });
+    const spec = field(field(sent, "body"), "spec");
+    expect(field(spec, "devcontainer")).toEqual(made.devcontainer);
+    expect(field(spec, "begins_in")).toBeUndefined();
+  });
+
+  it.each([
+    ["only a message", null],
+    ["a goal in words", { text: "Say who you are" }],
+  ])(
+    "clones the one repository its agent works in, with its setup, for a start on %s (githost#938)",
+    async (_, goal) => {
+      const { sent, made } = await startCloning(undefined, { only: 902 }, goal);
+      expect(sent).toMatchObject({
+        body: {
+          spec: {
+            repos: [
+              { url: expect.stringMatching(/\/mona\/site\.git$/) as string },
+            ],
+            devcontainer: made.devcontainer,
+          },
+        },
+      });
+    },
+  );
+
+  it.each([
+    ["its home names no one repository", undefined, { only: null }],
+    ["it may not read it now", undefined, { only: 902, hidden: true }],
+    ["the repository is gone", undefined, { only: 999_902 }],
+    ["the start asked for none", [], { only: 902 }],
+  ])("clones nothing where %s", async (_, repos, home) => {
+    const { sent } = await startCloning(repos, home, null);
+    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
+    const { spec } = (sent as { body: { spec: { repos?: unknown[] } } }).body;
+    expect(spec.repos ?? []).toEqual([]);
+    expect(spec).not.toHaveProperty("devcontainer");
   });
 
   /** A start on mona/site, whose wiki (repository 903) holds `stored`: the job it queued, and how long that took. */

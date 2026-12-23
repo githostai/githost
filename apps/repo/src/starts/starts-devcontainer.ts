@@ -82,7 +82,7 @@ async function folderAt(
 }
 
 /**
- * GET /starts/devcontainer?path=: what a codespace's start takes from the repository's devcontainer.json,
+ * GET /starts/unasked?path=: what a codespace's start takes from the repository's devcontainer.json,
  * at the default branch's tip; null when it has none (or no commits). `path` names one, as `gh codespace
  * create --devcontainer-path` does: 422 when it isn't where Codespaces looks, or isn't there. `at`: that
  * commit, in place of the tip.

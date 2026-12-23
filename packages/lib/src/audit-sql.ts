@@ -418,9 +418,7 @@ function selectAuditPage(
       (q.what === undefined || entry.what === q.what) &&
       (q.why === undefined || entry.from?.why === q.why)
     ) {
-      // The one it's on, or the one a secret of an account's is selected for: no entry names two.
-      const named = [entry.on, entry.who].find((x) => x?.kind === "repository");
-      const repoId = named?.id;
+      const repoId = auditRepoId(entry);
       entries.push({
         seq: r.seq,
         origin: r.origin,
@@ -434,6 +432,7 @@ function selectAuditPage(
             ? null
             : selectAuditName(sql, "repository", repoId, entry.at),
         signIn: signInNamed(sql, entry)?.name ?? null,
+        key: keyNamed(sql, entry)?.name ?? null,
         reason: entry.admin ? selectReason(sql, entry.act) : null,
       });
     }
@@ -470,6 +469,27 @@ function signInNamed(
   if (typeof id !== "string") return undefined;
   const name = selectAuditName(sql, "sign-in", id, entry.at);
   return name === null ? undefined : { id, name };
+}
+
+/** What the key `entry` is on is called, where that's known. */
+function keyNamed(
+  sql: SqlStorage,
+  entry: Audit.Entry,
+): Audit.NamedKey | undefined {
+  if (entry.on.kind !== "key") return undefined;
+  const id = String(entry.on.id);
+  const name = selectAuditName(sql, "key", id, entry.at);
+  return name === null ? undefined : { id, name };
+}
+
+/**
+ * The repository an entry names: the one it's on, the one a secret of an account's is selected for, or the one
+ * whose key it's on, from the key's id (`r12.3`). No entry names two.
+ */
+function auditRepoId(entry: Audit.Entry): number | string | undefined {
+  const named = [entry.on, entry.who].find((x) => x?.kind === "repository");
+  if (named !== undefined || entry.on.kind !== "key") return named?.id;
+  return /^r(\d+)\./.exec(String(entry.on.id))?.[1];
 }
 
 /** The accounts an entry names: who did it, whose access, and an account or agent it's on. */
@@ -538,6 +558,7 @@ function selectAuditOut(sql: SqlStorage, limit: number): Audit.Copy[] {
         ...r,
         names: accountsNamed(sql, entry).names,
         signIn: signInNamed(sql, entry),
+        key: keyNamed(sql, entry),
         reason: entry.admin
           ? (selectReason(sql, entry.act) ?? undefined)
           : undefined,
@@ -624,6 +645,9 @@ function insertAuditCopies(
   for (const { signIn } of copies)
     if (signIn !== undefined && !selectAuditNamed(sql, "sign-in", signIn.id))
       noteAuditName(sql, "sign-in", signIn.id, signIn.name, now);
+  for (const { key } of copies)
+    if (key !== undefined && !selectAuditNamed(sql, "key", key.id))
+      noteAuditName(sql, "key", key.id, key.name, now);
   for (const { reason, entry } of copies)
     if (reason !== undefined)
       noteReason(sql, (JSON.parse(entry) as Audit.Entry).act, reason, now);

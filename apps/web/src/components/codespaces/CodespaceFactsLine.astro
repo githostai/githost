@@ -8,6 +8,7 @@
  * @example <CodespaceFactsLine c={codespace} lock={false} />  where what stopped it is said above it, once for several
  * @example <CodespaceFactsLine c={codespace} why={false} />  where the reason it couldn't start is said above it, once for several
  */
+import { leftNames } from "@githost/auth/codespace";
 import { machineOf } from "@githost/lib/codespace-machines";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
@@ -54,6 +55,7 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
     )}
     {c.savedAs === null && c.saveFailed && <p class="cs-note">githost couldn't save what you hadn't pushed there, and keeps trying.</p>}
     {c.unkept.length > 0 && <p class="cs-note">What's in {listed(c.unkept)} isn't saved, because githost can't push there for you.</p>}
+    {c.left !== null && <p class="cs-note">{c.left.files === 1 ? "A file was" : `${String(c.left.files)} files were`} too large to save: {leftNames(c.left)}.</p>}
   </div>
 )}
 {ended === null && c.locked === null && wentOn === undefined && waits !== undefined && <p class="cs-note">{waits}.</p>}

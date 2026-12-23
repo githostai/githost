@@ -32,7 +32,7 @@ import { mineAnswer } from "../lib/home/mine-words";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
-import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, pullsPath, repoPath, searchPath, dayAndTime, timeOfDay } from "../lib/format";
+import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, pullsPath, repoPath, soonAt, searchPath } from "../lib/format";
 import { flash } from "../lib/page";
 import { STUCK_PAGE } from "../lib/stuck";
 import { STUCK_SAYS } from "@githost/lib/stuck-words";
@@ -138,7 +138,7 @@ const reposLead = mine !== null && mine !== UNREAD && waiting.length === 0 && !h
 // The answer, from what stopped the agents they answer for and what those spent. An agent's own Home,
 // or a stranger's, has neither: then it's the page's name.
 const totals = home.totals === UNREAD ? null : home.totals;
-const troubles = needs === null ? [] : troublesOf(needs, me?.name ?? null, soon);
+const troubles = needs === null ? [] : troublesOf(needs, me?.name ?? null, soonAt);
 /** The repositories the work is in whose default branch is failing (lib/home/failing.ts). */
 const failing = home.failing === UNREAD ? [] : home.failing;
 /** Every agent they have, where githost has started none of them yet: a newcomer's first. */
@@ -172,11 +172,6 @@ const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false },
     });
   return parts.map((p) => ({ ...p, words: p.words.trim() })).filter((p) => p.words !== "");
 });
-/** When a limit lifts, after "lifts": "at 5:00 AM", "on Dec 24 at 5:00 AM", or "in 3 hr" where their zone isn't known. */
-function soon(ms: number): string {
-  if (currentZone() === undefined) return timeOfDay(ms);
-  return ms - Date.now() < 86_400_000 ? `at ${timeOfDay(ms)}` : `on ${dayAndTime(ms)}`;
-}
 /** What one agent last said, for the entry about it: what it was on when it stopped. */
 const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, statusWords(r.said.text)] as const])));
 /** Owners past the last one Home reads: their agents are on their own pages, so this says which. */
@@ -363,7 +358,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         </section>
       )}
 
-      {mine === null && totals !== null && <Spend spend={totals.spend} />}
+      {mine === null && totals !== null && <Spend spend={totals.spend} machines={totals.machines} />}
 
       {mine === null && !goalsFirst && (
         <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">
