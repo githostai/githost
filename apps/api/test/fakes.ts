@@ -5676,6 +5676,8 @@ interface FakeReach {
   readonly sees?: readonly number[] | undefined;
   /** acceptance/pin is public: anyone reads it. */
   readonly open?: boolean | undefined;
+  /** scout's object still runs the version before this one, which doesn't send all of it. */
+  readonly older?: boolean | undefined;
   /** The branches a direct grant keeps an account's writes to; one not named has no limit. */
   readonly refs?: Readonly<Record<number, readonly string[]>> | undefined;
 }
@@ -5702,23 +5704,23 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
     acting !== null && acting.kind === "on" && "id" in acting.claims
       ? acting.claims.id
       : null;
-  return {
-    status: 200,
-    body: {
-      ownerId: 101,
-      creatorId: reach.above?.[0] ?? 101,
-      chain: [...(reach.above ?? []), 101],
-      session: reach.session,
-      halted: false,
-      held: null,
-      limitedUntil: null,
-      unheardAt: null,
-      asks: false,
-      exhausted: reach.exhausted,
-      manage: viewer === 101,
-      sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,
-    } satisfies Session.Reach,
-  };
+  const whole = {
+    ownerId: 101,
+    creatorId: reach.above?.[0] ?? 101,
+    chain: [...(reach.above ?? []), 101],
+    session: reach.session,
+    halted: false,
+    held: null,
+    limitedUntil: null,
+    unheardAt: null,
+    asks: false,
+    exhausted: reach.exhausted,
+    manage: viewer === 101,
+    sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,
+  } satisfies Session.Reach;
+  if (reach.older !== true) return { status: 200, body: whole };
+  const { unheardAt: _unsent, ...older } = whole;
+  return { status: 200, body: older };
 }
 
 /**
