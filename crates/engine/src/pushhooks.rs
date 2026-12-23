@@ -1,5 +1,5 @@
-//! Push hooks (docs/contributing/mods.md): what a repository's `.githost/register.ts`
-//! hooks see of a push, computed inside the receive-pack call the gateway makes anyway, so a push
+//! Push hooks (docs/contributing/mods.md): what the hooks of a repository's mods
+//! (`.githost/mods/*.ts`) see of a push, computed inside the receive-pack call the gateway makes anyway, so a push
 //! gains no request. Named `pushhooks` because `hooks` is githost's webhooks.
 //!
 //! Two answers, each absent when there is nothing to say, so a push to a repository without hooks
@@ -12,7 +12,7 @@
 //!   paths were left out is named in `cut`, so the gateway can refuse rather than pass what it
 //!   couldn't see (fail closed, design.md).
 //! - **`.githost/` on the default branch**, on every push that moves it: whether the push changes
-//!   `.githost/`, whether it changes anything else, and if so the new `register.ts` (its TypeScript;
+//!   `.githost/`, whether it changes anything else, and if so its mods now (each file's TypeScript;
 //!   the gateway strips it) and the parsed `config`. That's how a registration is made, before the push's CAS.
 use std::collections::HashMap;
 
@@ -39,8 +39,11 @@ pub const GLOBS: usize = 32;
 /// Steps of glob matching per push (owners.rs's budgeted matcher), over every matcher; past it,
 /// every matcher is cut.
 const GLOB_STEPS: u64 = 2_000_000;
-/// `.githost/register.ts`'s size, at most.
-pub const REGISTER_MAX: u64 = 128 * 1024;
+/// A mod's file's size, at most.
+pub const MOD_MAX: u64 = 128 * 1024;
+/// Mods whose source is answered, at most: past it a file is named without, and the gateway refuses the push
+/// (it holds the limit on mods; this bounds the answer).
+pub const MODS: usize = 16;
 
 /// The matchers, as the gateway sends them (`x-githost-hooks`, URI-encoded JSON).
 #[derive(Deserialize, Debug, Default)]
@@ -152,22 +155,33 @@ pub struct Githost {
     /// Whether the push changes anything outside `.githost/` too (a `.githost/`-only push by an
     /// admin skips today's hooks: the way out of a broken one).
     pub outside: bool,
+    /// The mods in `.githost/mods/`, by name: always there, so an answer without it is another engine's.
+    pub mods: Vec<ModFile>,
+    /// `.githost/register.ts`, where a repository's mods were before `.githost/mods/` (githost#573): `same`, as it
+    /// was before the push, or `changed` by it. Absent: there's none. Goes once every repository has moved its own.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub register: Option<Register>,
+    pub register: Option<&'static str>,
     /// `.githost/config`, parsed (config.rs); absent: no config file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, Debug, Default, PartialEq)]
-pub struct Register {
-    /// `.githost/register.ts`'s blob id.
+pub struct ModFile {
+    /// Its name in `.githost/mods/`: `triage.ts`.
+    pub name: String,
     pub oid: String,
     /// Its source (TypeScript); absent with `error`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+/// Whether a file of this name in `.githost/mods/` is a mod: TypeScript, but no test and no declarations,
+/// which people keep beside one.
+fn is_mod(name: &[u8]) -> bool {
+    name.ends_with(b".ts") && name.len() > 3 && !name.ends_with(b".test.ts") && !name.ends_with(b".d.ts")
 }
 
 /// A database that answers objects and their headers (sizes without inflating).
@@ -523,12 +537,20 @@ pub fn githost(db: impl Db, name: &str, old: Option<ObjectId>, new: Option<Objec
     let outside = rest(&o) != rest(&n);
     let mut out = Githost { name: name.to_owned(), tree: nd.map(|t| t.to_string()), outside, ..Default::default() };
     let Some(nd) = nd else { return Some(out) };
-    let Ok(t) = db.find_tree(&nd, &mut buf) else { return Some(out) };
-    let entries: Vec<Entry> = t.entries.iter().map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned())).collect();
-    let blob = |name: &str| entries.iter().find(|e| e.0 == name && e.1.is_blob()).map(|e| e.2);
-    if let Some(id) = blob("register.ts") {
-        out.register = Some(register(db, id));
+    let mut entries = |t: ObjectId| -> Vec<Entry> {
+        let Ok(t) = db.find_tree(&t, &mut buf) else { return Vec::new() };
+        t.entries.iter().map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned())).collect()
+    };
+    let (was, now) = (od.map(&mut entries).unwrap_or_default(), entries(nd));
+    let blob_in = |t: &[Entry], name: &str| t.iter().find(|e| e.0 == name && e.1.is_blob()).map(|e| e.2);
+    if let Some(id) = blob_in(&now, "register.ts") {
+        out.register = Some(if blob_in(&was, "register.ts") == Some(id) { "same" } else { "changed" });
     }
+    if let Some(dir) = now.iter().find(|e| e.0 == "mods" && e.1.is_tree()) {
+        let files = entries(dir.2).into_iter().filter(|e| e.1.is_blob() && is_mod(&e.0));
+        out.mods = files.enumerate().map(|(i, e)| mod_file(db, &e.0, e.2, i < MODS)).collect();
+    }
+    let blob = |name: &str| blob_in(&now, name);
     if let Some(id) = blob("config") {
         let mut b = Vec::new();
         out.config = Some(match db.find_blob(&id, &mut b) {
@@ -543,15 +565,18 @@ pub fn githost(db: impl Db, name: &str, old: Option<ObjectId>, new: Option<Objec
     Some(out)
 }
 
-fn register(db: impl Db, id: ObjectId) -> Register {
-    let mut r = Register { oid: id.to_string(), ..Default::default() };
+fn mod_file(db: impl Db, name: &BString, id: ObjectId, whole: bool) -> ModFile {
+    let mut r = ModFile { name: name.to_str_lossy().into_owned(), oid: id.to_string(), ..Default::default() };
+    if !whole {
+        return r;
+    }
     let size = db.try_header(&id).ok().flatten().map(|h| h.size);
-    if size.is_none_or(|s| s > REGISTER_MAX) {
-        r.error = Some(format!("register.ts is over {} KiB; keep it to one file within that", REGISTER_MAX / 1024));
+    if size.is_none_or(|s| s > MOD_MAX) {
+        r.error = Some(format!("it's over {} KiB; keep each mod within that", MOD_MAX / 1024));
         return r;
     }
     let mut buf = Vec::new();
-    match db.find_blob(&id, &mut buf).map_err(|e| e.to_string()).and_then(|b| String::from_utf8(b.data.to_vec()).map_err(|_| "register.ts is not UTF-8 text".to_owned())) {
+    match db.find_blob(&id, &mut buf).map_err(|e| e.to_string()).and_then(|b| String::from_utf8(b.data.to_vec()).map_err(|_| "it isn't UTF-8 text".to_owned())) {
         Ok(src) => r.source = Some(src),
         Err(e) => r.error = Some(e),
     }
@@ -685,7 +710,7 @@ mod tests {
         // The matchers share one budget: past it none saw the whole push, so each says so.
         let r = Repo::new("pushhooks-glob-budget");
         let base = r.commit("README.md", "hi", "base");
-        let fix = r.commit(".githost/register.ts", "export function register(on) {}", "fix");
+        let fix = r.commit(".githost/mods/a.ts", "export function register(on) {}", "fix");
         let hostile: Vec<String> = (0..GLOBS).map(|i| format!("{}Z{i}", "**?".repeat(10))).collect();
         let hostile: Vec<&str> = hostile.iter().map(|s| s.as_str()).collect();
         let s = spec(&[(&hostile, false), (&["**/issues/**"], false)]);
@@ -701,22 +726,38 @@ mod tests {
         let r = Repo::new("pushhooks-githost");
         let base = r.commit("a.md", "a", "base");
         r.write(".githost/config", "transcripts_days: 7\n");
-        let only = r.commit(".githost/register.ts", "export function register(on: any): void { on(\"push\", (_$: unknown, e: { ref: string }) => undefined); }\n", "hooks");
+        r.write(".githost/mods/one.test.ts", "a test");
+        r.write(".githost/mods/githost.d.ts", "types");
+        r.write(".githost/mods/lib/helper.ts", "deeper");
+        let only = r.commit(".githost/mods/one.ts", "export function register(on: any): void { on(\"push\", (_$: unknown, e: { ref: string }) => undefined); }\n", "hooks");
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
         let db = Both { live: &live, new: None };
         let g = githost(db, "refs/heads/main", Some(base), Some(only)).unwrap();
         assert!(!g.outside);
-        let reg = g.register.unwrap();
-        assert!(reg.error.is_none(), "{:?}", reg.error);
-        assert!(reg.source.unwrap().starts_with("export function register(on: any)"));
+        assert_eq!(g.mods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["one.ts"]);
+        assert!(g.mods[0].error.is_none(), "{:?}", g.mods[0].error);
+        assert!(g.mods[0].source.as_ref().unwrap().starts_with("export function register(on: any)"));
+        assert_eq!(g.register, None);
         assert_eq!(g.config.unwrap()["keys"]["transcripts_days"], "7");
         let both = r.commit("b.md", "b", "other");
         assert!(githost(db, "refs/heads/main", Some(only), Some(both)).is_none(), "unchanged .githost/: nothing");
-        r.write(".githost/register.ts", &"x".repeat(REGISTER_MAX as usize + 1));
+        r.write(".githost/mods/big.ts", &"x".repeat(MOD_MAX as usize + 1));
         let big = r.commit("c.md", "c", "too big");
         let g = githost(db, "refs/heads/main", Some(both), Some(big)).unwrap();
         assert!(g.outside);
-        assert!(g.register.unwrap().error.unwrap().contains("register.ts is over 128 KiB"));
+        assert_eq!(g.mods.iter().map(|m| (m.name.as_str(), m.source.is_some())).collect::<Vec<_>>(), [("big.ts", false), ("one.ts", true)]);
+        assert!(g.mods[0].error.as_ref().unwrap().contains("over 128 KiB"));
+        // Where mods were before: told apart from one this push puts there or changes.
+        let old = r.commit(".githost/register.ts", "a", "the old place");
+        assert_eq!(githost(db, "refs/heads/main", Some(big), Some(old)).unwrap().register, Some("changed"));
+        let beside = r.commit(".githost/mods/two.ts", "b", "beside it");
+        assert_eq!(githost(db, "refs/heads/main", Some(old), Some(beside)).unwrap().register, Some("same"));
+        for i in 0..MODS {
+            r.write(&format!(".githost/mods/m{i:02}.ts"), "m");
+        }
+        let many = r.commit("d.md", "d", "many");
+        let g = githost(db, "refs/heads/main", Some(beside), Some(many)).unwrap();
+        assert_eq!((g.mods.len(), g.mods.iter().filter(|m| m.source.is_some()).count()), (MODS + 3, MODS - 1), "big.ts has an error in place of its source");
     }
 
     #[test]
