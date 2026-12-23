@@ -634,9 +634,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
             )
               CodespaceOps.ready(context, now);
             const standing = StandingBy.standing(context);
-            return standing === undefined
-              ? taken
-              : { ...taken, standing_by: standing };
+            return {
+              ...taken,
+              ...(standing === undefined ? {} : { standing_by: standing }),
+              ...(HeldOps.waitsForRoom(context, true)
+                ? { wants_room: true }
+                : {}),
+            };
           }),
         );
       }
@@ -730,6 +734,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json({
           ...out.answer,
           ...(stopping.length === 0 ? {} : { stop_workflows: stopping }),
+          ...(HeldOps.waitsForRoom(context, true) ? { wants_room: true } : {}),
           ...(standing === undefined
             ? {}
             : {

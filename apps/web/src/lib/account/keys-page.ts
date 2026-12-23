@@ -379,7 +379,7 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
     case "took-all":
       return {
         title: "Taken from everyone.",
-        text: "The next use of it fails, wherever it is.",
+        text: "The next use of it fails, wherever it is. If somebody may have the key itself, end it at the service too.",
       };
     case "took":
       return { title: "Taken away.", text: "The next use of it there fails." };
@@ -439,9 +439,10 @@ async function keyView(
 
   if (posted !== undefined) {
     const held = key;
-    const done = (did: string, more: Record<string, string> = {}, at = "") =>
+    // At the top, where the page says what was done: at a heading further down, that would be off the screen (githost#902).
+    const done = (did: string, more: Record<string, string> = {}) =>
       Astro.redirect(
-        `${list}/${String(number)}?${new URLSearchParams({ did, ...more }).toString()}${at}`,
+        `${list}/${String(number)}?${new URLSearchParams({ did, ...more }).toString()}`,
         303,
       );
     const action = formText(posted, "action");
@@ -454,7 +455,7 @@ async function keyView(
     }
     if (action === "take-all") {
       await takeFromEveryone(services, p, number);
-      return done("took-all", {}, "#who");
+      return done("took-all");
     }
     if (action === "take") {
       const [agent] = idsIn(posted, "agent");
@@ -502,10 +503,10 @@ async function keyView(
                 to.slice(IN.length),
                 ends.until,
               );
-              return done("gave", { repo: String(id) }, "#who");
+              return done("gave", { repo: String(id) });
             }
             const id = await giveToAgent(services, p, number, to, ends.until);
-            return done("gave", { agent: String(id) }, "#who");
+            return done("gave", { agent: String(id) });
           }
           if (edit === "about")
             await changeAccountKey(services, p, number, { version, about });

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { keepTrue } from "../src/lib/local-times.ts";
+import { keepTrue, localizeAll, regroup } from "../src/lib/local-times.ts";
 
 // The slice of jsdom this test uses (the package ships no types here).
 const { JSDOM } = createRequire(import.meta.url)("jsdom") as {
@@ -71,4 +71,48 @@ void test("how long something has run so far counts each second, never below zer
   assert.equal(text(), "9 s");
   t.mock.timers.tick(56_000);
   assert.equal(text(), "1 m 05 s");
+});
+
+void test("a list made in no zone has its rows put under the reader's own days", (t) => {
+  // UTC's midnight is 4 PM the day before where this browser is.
+  const now = Date.UTC(2026, 11, 23, 15);
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const zone = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+    Reflect.deleteProperty(globalThis, "document");
+  });
+  const row = (day: number, hour: number): string =>
+    `<li><time datetime="${new Date(Date.UTC(2026, 11, day, hour)).toISOString()}" data-f="time"></time></li>`;
+  const under = (day: number, hour: number): string =>
+    `<li data-day><time datetime="${new Date(Date.UTC(2026, 11, day, hour)).toISOString()}" data-f="day"></time></li>`;
+  const { window } = new JSDOM(
+    `<ul>${under(23, 10)}${row(23, 10)}${row(23, 2)}${under(22, 23)}${row(22, 23)}${row(21, 20)}</ul>`,
+  );
+  const { document } = window;
+  Object.assign(globalThis, {
+    document,
+    HTMLTimeElement: window.HTMLTimeElement,
+    Element: document.defaultView?.Element,
+  });
+  regroup(document);
+  localizeAll(document);
+  const lines = [...document.querySelectorAll("li")].map((li) =>
+    li.textContent.replaceAll("\u202f", " "),
+  );
+  const want = [
+    "Today",
+    "2:00 AM",
+    "Yesterday",
+    "6:00 PM",
+    "3:00 PM",
+    "Dec 21",
+    "12:00 PM",
+  ];
+  assert.deepEqual(lines, want);
+  // Nothing moves the second time.
+  regroup(document);
+  assert.equal(document.querySelectorAll("li").length, want.length);
 });

@@ -51,7 +51,7 @@ import * as PushHooksStartable from "../pushhooks/pushhooks-startable.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import type * as Refs from "../refs/refs.ts";
-import { isRefName, ZERO_OID } from "../refs/refs.ts";
+import { isRefName, titleOf, ZERO_OID } from "../refs/refs.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
@@ -726,6 +726,7 @@ async function commitFiles(
           // The edited paths, whole (≤ MAX_EDITS), each with its blob before and after, so a
           // watch hears an edit set back as nothing, as it does a push's (watches-ops facets).
           changed: changedOf(out.changed),
+          title: titleOf(req.message),
         };
         const [result] = RefsOps.apply(access, [command], write, at, true);
         if (result?.ok !== true) {

@@ -8,8 +8,11 @@ const { keepAnswer, tellLead } =
   await import("../src/lib/account/program-started.ts");
 type Now = Parameters<typeof keepAnswer>[1];
 
-/** The writes the repository was asked for; `refuses` is what it answers an edit of the issue with a 403. */
-function repository(refuses = false) {
+/**
+ * The writes the repository was asked for. `refuses`: it answers an edit of the issue with a 403. `same: false`: it says
+ * the comment was posted before, in other words.
+ */
+function repository(refuses = false, same = true) {
   const asked: { readonly what: string; readonly body: unknown }[] = [];
   const stub = {
     fetch: (url: string, init: { method: string; body: string }) => {
@@ -21,7 +24,11 @@ function repository(refuses = false) {
               { type: "forbidden", message: "Not yours" },
               { status: 403 },
             )
-          : Response.json({ commentId: 52, number: 1 }),
+          : Response.json({
+              commentId: 52,
+              number: 1,
+              ...(same ? {} : { sentBefore: { same } }),
+            }),
       );
     },
   };
@@ -100,6 +107,15 @@ void describe("Done and the issue a program was started on", () => {
         [COMMENT],
       );
     });
+
+  void it("says its words weren't kept where the same answer was sent before in others", async () => {
+    const { s, asked } = repository(false, false);
+    assert.equal(
+      await keepAnswer(s, program(open, "says_done"), 7, "done", "It works"),
+      false,
+    );
+    assert.equal(asked.at(-1)?.what, EDIT);
+  });
 
   void it("keeps the words where the issue can't be closed", async () => {
     const { s, asked } = repository(true);

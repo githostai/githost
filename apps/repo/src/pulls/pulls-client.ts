@@ -381,6 +381,8 @@ async function submitPending(
   submit: {
     readonly event: Pulls.ReviewVerdict;
     readonly body?: string;
+    /** The base branch the reviewer's page showed. */
+    readonly base?: string;
     /** Whom the whole review mentions, and how they hear it. */
     readonly mentions?: readonly number[];
     readonly mentionedTeams?: readonly string[];
