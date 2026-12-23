@@ -410,14 +410,10 @@ export default async function walk(w: Walk): Promise<void> {
       throw new Error("no reader without pull requests");
     const narrow = await browser.newContext({
       viewport: { width: 1440, height: 900 },
+      extraHTTPHeaders: { authorization: `Bearer ${token.token}` },
     });
     try {
       const theirs = await narrow.newPage();
-      await theirs.goto(base + "/signin");
-      await theirs.fill("#name", "mara");
-      await theirs.fill("#token", token.token);
-      await theirs.locator("form:has(#token) button[type=submit]").click();
-      await theirs.waitForURL((url) => url.pathname !== "/signin");
       await theirs.goto(here);
       check(
         "without reading pull requests, it says how many are still open there",
