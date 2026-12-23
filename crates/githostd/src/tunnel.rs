@@ -564,8 +564,13 @@ async fn run(door: Arc<Door>, stream: TcpStream, read: Vec<u8>, mut env: Vec<(St
     };
     let telling = tokio::spawn(tell_of_new(state.clone()));
     let _held = door.hold();
-    // Whichever ends first ends the tunnel: the socket, or SSH.
+    let leaving = async {
+        let why = door.left().await;
+        state.end(&connection, why).await;
+    };
+    // Whichever ends first ends the tunnel: the socket, SSH, or the machine.
     tokio::select! {
+        () = leaving => {}
         _ = async { tokio::join!(inbound, outbound) } => {}
         _ = ssh => {}
     }

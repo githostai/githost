@@ -801,6 +801,19 @@ const usageDays = {
   match: [],
 } satisfies Fixture<null, Session.Days>;
 
+const answers = {
+  name: "an agent's person asks what it answered, and nothing is kept of that message",
+  method: "GET",
+  route: "/answers",
+  path: "/answers?of=s1.0a1b2c3d",
+  account: "agent",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 200,
+  answer: { answers: [] },
+  match: ["answers"],
+} satisfies Fixture<null, Session.Answers>;
+
 const transcriptCheck = {
   name: "a runner asks where a transcript part starts",
   method: "PUT",
@@ -1323,6 +1336,7 @@ const SESSION_FIXTURES = {
   usageGoals,
   usageGoalsStranger,
   usageDays,
+  answers,
   transcriptCheck,
   fund,
   budgetView,

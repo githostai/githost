@@ -1313,6 +1313,8 @@ describe("the Inbox's edge", () => {
         id: sent.messageId,
         accountId: A.agent,
         session: "s-7",
+        // As the session's conversation names it, where its answer is found (githost#874).
+        delivery: taken.delivery.deliveryId.slice(0, 8),
       },
     ]);
   });
