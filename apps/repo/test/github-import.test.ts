@@ -248,7 +248,7 @@ const PULLS: World = {
   reviews: {
     1: [
       review(401, { state: "CHANGES_REQUESTED" }),
-      review(402, { user: MONA }),
+      review(402, { user: MONA, body: "" }),
       review(403, { state: "APPROVED", user: null }),
     ],
     3: [
@@ -963,6 +963,24 @@ describe("copying a GitHub repository's pull requests", () => {
       ).toMatchObject([{ author: outsider(HUBOT), state: "APPROVED" }]);
       expect(PullsSql.selectLatestVerdicts(context.sql, 3, 10)).toEqual([]);
       expect(pullAt(context, 3)?.reviewState).not.toBe("approved");
+    });
+  });
+
+  it("shows each review where it was given, but not the empty one a reply makes", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      expect(
+        context.sql
+          .exec(
+            "SELECT r.github_id AS id, e.actor_outside AS by, e.at FROM issue_events e " +
+              "JOIN reviews r ON r.review_id = json_extract(e.data, '$.reviewId') WHERE e.event = 'reviewed' ORDER BY r.github_id",
+          )
+          .toArray(),
+      ).toEqual([
+        { id: 401, by: "github:2:hubot", at: ms(12) },
+        { id: 403, by: "github:10137:ghost", at: ms(12) },
+        { id: 404, by: "github:2:hubot", at: ms(12) },
+      ]);
     });
   });
 

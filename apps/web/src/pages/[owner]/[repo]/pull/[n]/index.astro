@@ -193,7 +193,7 @@ const data = await load(Astro, async () => {
         ...overlapIds(overlaps),
         ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
       ]),
-      bodies(s, place, [bodyBy(page.pull.issue.author, page.pull.issue.body), ...comments.map((c) => bodyBy(c.author, c.body)), ...page.reviews.map((r) => r.body), ...lineComments.map((c) => c.body)]),
+      bodies(s, place, [bodyBy(page.pull.issue.author, page.pull.issue.body), ...comments.map((c) => bodyBy(c.author, c.body)), ...page.reviews.map((r) => bodyBy(r.author, r.body)), ...lineComments.map((c) => bodyBy(c.author, c.body))]),
       readableNames(s, linkRepoIds(page.timeline, found.repoId)),
       sourcesNow(s, page.timeline, found.repoId),
       headOwners(s, page.pull),
@@ -462,6 +462,9 @@ const askedTeams = new Set(pull.requested_teams.map((t) => t.id));
 const teamChoices = [...new Map([...assignees.teams.filter((t) => t.named?.name.toLowerCase().includes(reviewersQ.toLowerCase()) === true), ...pull.requested_teams].map((t) => [t.id, t])).values()];
 // Reviewers who only commented (no verdict that still counts), listed once each, as GitHub does.
 const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENTED" && r.user.login !== pull.user.login && !latest.has(r.user.login)).map((r) => [r.user.login, r.user])).values()].filter((u) => !requested.some((q) => q.login === u.login));
+// Who reviewed it on GitHub, each by what they said last, of the reviews shown here. None counts toward merging.
+const onGithub = [...new Map(reviews.items.filter((r) => r.user.outside !== undefined && r.user.login !== pull.user.login).map((r) => [r.user.login, r])).values()];
+const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requested", COMMENTED: "commented", DISMISSED: "dismissed" } as const;
 ---
 <Layout title={`${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
@@ -546,7 +549,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         )}
         <section class="side-sec" aria-labelledby="side-reviewers" data-live-part="reviewers">
           <h2 id="side-reviewers" class="side-h">Reviewers</h2>
-          {latest.size === 0 && requested.length === 0 && commenters.length === 0 && pull.requested_teams.length === 0 ? <p class="muted small">No reviews</p> : (
+          {latest.size === 0 && requested.length === 0 && commenters.length === 0 && pull.requested_teams.length === 0 && onGithub.length === 0 ? <p class="muted small">No reviews</p> : (
             <ul class="side-list">
               {[...latest.values()].map((r) => (
                 <li class="side-pair"><Who name={r.user.login} kind={kindOf(r.user)} showKind />
@@ -557,6 +560,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                   {reviewLineOf(r.user.login).map((x) => <Assigned agent={x.login} at={x.event?.at} repo={name} number={pull.number} pull review />)}
                 </li>
               ))}
+              {onGithub.map((r) => <li class="side-pair"><Who name={r.user.login} kind={kindOf(r.user)} /><span class="rv-state"><span class="state label-default state-sm" title="Given on GitHub, so it doesn't count toward merging here"><Icon name={r.state === "APPROVED" ? "check" : "comment"} size={12} />{GITHUB_SAID[r.state]}<span class="sr-only">, on GitHub: it doesn't count toward merging here</span></span></span></li>)}
               {commenters.map((u) => <li class="side-pair"><Who name={u.login} kind={kindOf(u)} showKind /><StateLabel kind="review" state="commented" size="sm" /></li>)}
               {requested.map((u) => (
                 <li class="side-pair"><Who name={u.login} kind={kindOf(u)} showKind />

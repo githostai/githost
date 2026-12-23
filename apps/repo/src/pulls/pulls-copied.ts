@@ -10,6 +10,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import * as Acts from "../acts/acts.ts";
 import type * as GithubRead from "../github-import/github-read.ts";
 import * as IssuesCopied from "../issues/issues-copied.ts";
+import type * as Issues from "../issues/issues.ts";
 import { NOBODY } from "../issues/issues.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -167,6 +168,33 @@ function putReview(
     id,
     review.id,
   );
+  // Its place in the timeline, which reads the review by this id. GitHub makes an empty review of every reply
+  // on a line too: that one has nothing of its own to show, and the reply is in its thread.
+  const empty =
+    review.state === "COMMENTED" &&
+    review.body === "" &&
+    sql
+      .exec(
+        "SELECT 1 FROM review_comments WHERE review_id = ? AND in_reply_to IS NULL LIMIT 1",
+        id,
+      )
+      .toArray().length === 0;
+  if (!empty) {
+    const data: Issues.EventData = {
+      event: "reviewed",
+      reviewId: id,
+      state: review.state,
+    };
+    sql.exec(
+      "INSERT INTO issue_events (number, event, actor_id, actor_outside, at, data) VALUES (?, ?, ?, ?, ?, ?)",
+      number,
+      data.event,
+      NOBODY,
+      IssuesCopied.outside(review.author ?? IssuesCopied.GHOST),
+      review.submittedAt,
+      JSON.stringify(data),
+    );
+  }
   return true;
 }
 

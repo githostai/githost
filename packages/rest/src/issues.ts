@@ -697,7 +697,7 @@ export async function pinComment(
     await shapingAfter(deps, repo, [...commentIds(c), ...viewerIds(deps, [c])]),
     c,
   );
-  return await withOneBody(deps, repo, shaped, c.body, media);
+  return await withOneBody(deps, repo, shaped, bodyBy(c.author, c.body), media);
 }
 
 /** `DELETE /repos/:owner/:repo/issues/comments/:id/pin`. 2 calls. */

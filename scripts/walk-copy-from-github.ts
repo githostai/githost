@@ -120,7 +120,7 @@ const REVIEWS: Readonly<Record<string, readonly object[]>> = {
 };
 const lines = [
   { id: 1, by: 1, body: "Could this be read once, outside the loop?" },
-  { id: 2, by: 2, reply: 1, body: "Yes. Done, and @hubot was right." },
+  { id: 2, by: 2, reply: 1, body: "Yes. Done, and @hubot was right, @mara." },
 ].map((c) => ({
   id: c.id,
   pull_request_url: "https://api.github.com/repos/tides/reader/pulls/6",
@@ -299,7 +299,11 @@ export default async function walk(w: Walk): Promise<void> {
     const list = (await (
       await ask("GET", `/api/v3/repos${repo}/issues?state=all&per_page=100`)
     ).json()) as { user: { login: string; type: string } }[];
-    check("every issue came once", list.length === 39, list.length);
+    check(
+      "every issue and pull request came once",
+      list.length === 45,
+      list.length,
+    );
     check(
       "each by somebody on GitHub",
       list.every(
@@ -344,6 +348,20 @@ export default async function walk(w: Walk): Promise<void> {
       "and isn't offered to be reopened",
       (await page.getByRole("button", { name: /Reopen/ }).count()) === 0,
     );
+    check(
+      "its reviews show",
+      (await page.getByText("this reads the zone twice").isVisible()) &&
+        (await page.locator(".side-list").getByText("approved").count()) > 0,
+    );
+    const said = await page.evaluate<string[]>(
+      "[...document.querySelectorAll('a.user-mention')].map((a) => a.href)",
+    );
+    check(
+      "names in its reviews and line comments lead to GitHub",
+      said.some((h) => h.endsWith("/hubot")) &&
+        said.every((h) => h.startsWith("https://github.com/")),
+      said,
+    );
     await both("13-merged");
     await page.goto(`${base}${repo}/pull/6/files`);
     await heading(/files aren't here/);
@@ -358,6 +376,7 @@ export default async function walk(w: Walk): Promise<void> {
     await page.goto(`${base}${repo}/pull/12`);
     await both("15-closed");
     await page.goto(`${base}${repo}/pull/42`);
+    await page.getByText("No conflicts").waitFor({ timeout: 60_000 });
     await both("16-open");
     await page.goto(`${base}${repo}/pull/42/files`);
     await both("17-open-files");

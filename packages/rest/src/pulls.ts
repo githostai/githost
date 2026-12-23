@@ -529,7 +529,10 @@ export async function getPull(
 ) {
   const d = await repoNamed(deps, owner, name);
   const pull = await pullNow(deps, d, number);
-  return await withOneBody(deps, d, pull, pull.body, media);
+  // Somebody on GitHub wrote it: its names are theirs.
+  const body =
+    pull.user.type === "Mannequin" ? { github: pull.body ?? "" } : pull.body;
+  return await withOneBody(deps, d, pull, body, media);
 }
 
 /** getPull's answer in a repository already looked up. One call fewer. */

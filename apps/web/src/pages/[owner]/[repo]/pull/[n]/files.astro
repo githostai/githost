@@ -27,6 +27,7 @@ import DiffOptions from "../../../../../components/DiffOptions.astro";
 import FileTree from "../../../../../components/FileTree.astro";
 import Pagination from "../../../../../components/Pagination.astro";
 import Layout from "../../../../../layouts/Layout.astro";
+import { bodyBy } from "@githost/rest/bodies";
 import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -150,7 +151,7 @@ const data = await load(Astro, async () => {
     const drafts = pending?.comments ?? [];
     const [who, html, owners, teams] = await Promise.all([
       named(s, [...pullIds(page.pull), ...reviewIds(page.reviews, ts.items, page.pending)]),
-      bodies(s, place, [...lines.map((c) => c.body), ...drafts.map((c) => c.body)]),
+      bodies(s, place, [...lines.map((c) => bodyBy(c.author, c.body)), ...drafts.map((c) => c.body)]),
       // Whose fork the head is in, for the header's owner:branch (none from this repository).
       headOwners(s, page.pull),
       // The teams asked to review it, for whose move it is (1, only where one was asked).
