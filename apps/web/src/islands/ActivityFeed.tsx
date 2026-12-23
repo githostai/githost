@@ -526,6 +526,8 @@ function Row({
       )}
       <div className="fe-main">
         <p className="fe-line">
+          {/* First, so it floats to the end of the first line: one column to look down, on a phone too. */}
+          <span className="fe-when">{when(e.at)}</span>{" "}
           {showWho && (
             <>
               {/* Named the same on every row (format.ts agentNamed): the page's reader decides, never the row. */}
@@ -566,7 +568,6 @@ function Row({
           </details>
         )}
       </div>
-      <span className="fe-when">{when(e.at)}</span>
     </li>
   );
 }
