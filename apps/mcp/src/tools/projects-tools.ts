@@ -1103,8 +1103,9 @@ const projectChangeField: Tool = {
   ),
   annotations: { title: "Change a Project field", ...EDIT },
   purpose: PROJECTS_PURPOSE,
-  // The directory (1), the Project's fields read for the names (1), its write (1).
-  bound: 3,
+  // The directory (1), the Project's fields read for the names (1), its write (1); a delete first asks whether
+  // it could be restored (1, or 2 when it can't yet).
+  bound: 5,
   write: true,
   async handler(a, ctx) {
     const named = str(a, "field");
