@@ -544,7 +544,7 @@ export function timerOf(
 /**
  * When it reads what's written to it now, or what that waits for: said by its box, before anyone expects an
  * answer, in the words a list's box has (spoke-words.ts whenRead). Null where the page doesn't know, or says
- * why it isn't working beside it.
+ * why it isn't working beside it. `canMove` false: waiting for its computer, there's nowhere else it could go.
  */
 export function waitsFor(
   h: Pick<
@@ -561,6 +561,7 @@ export function waitsFor(
     | "offline"
     | "wroteBack"
   >,
+  canMove = true,
 ): string | null {
   if (h.personLeft)
     return `${h.short} reads this once somebody has taken ${h.short} over and started it.`;
@@ -596,7 +597,7 @@ export function waitsFor(
     // Waiting for a sign-in, it asked nobody anything: what's written waits for the sign-in too (githost#639).
     return `${h.short} reads this once ${h.state.question.signIn ? (h.state.question.mine ? "you've signed in to Claude on its computer" : "somebody has signed in to Claude on its computer") : h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
-    return `${h.short} reads this when ${h.state.lost.computer} is back, or when it starts somewhere else.`;
+    return `${h.short} reads this when ${h.state.lost.computer} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
   // What's sent has githost try sooner than it was going to.
   if (h.state.trying === true)
     return `Once you send this, githost tries to start ${h.short} again, within a minute or so.`;

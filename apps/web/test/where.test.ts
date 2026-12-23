@@ -5,6 +5,7 @@ import type * as Place from "@githost/auth/place";
 import {
   choiceOf,
   heldIn,
+  mayGoElsewhere,
   markedIn,
   overflowWords,
   placeWords,
@@ -759,4 +760,42 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
       false,
     );
   });
+});
+
+void it("an agent whose computer is offline may go elsewhere only where something could take it (githost#944)", () => {
+  const none = claude({ state: "none" });
+  const may = (
+    held: Place.Choice | null,
+    runners: readonly WhereRunner[],
+    here: ClaudeHere | null = none,
+    codespaces: readonly WhereCodespace[] = [],
+  ) => mayGoElsewhere(held, studio.id, { runners, codespaces, claude: here });
+  // One computer, and nothing on githost: it only waits.
+  assert.equal(may(null, [studio]), false);
+  assert.equal(may(null, [studio, laptop]), true);
+  assert.equal(may(null, [studio, { ...laptop, online: false }]), false);
+  assert.equal(
+    may(null, [studio, { ...laptop, cannotStart: "claude-missing" }]),
+    false,
+  );
+  assert.equal(may(null, [studio], kept), true);
+  assert.equal(may(null, [studio], none, [wren]), true);
+  assert.equal(
+    may(null, [studio], none, [{ ...wren, standingBy: false }]),
+    false,
+  );
+  // Whether githost could isn't known: the press finds out.
+  assert.equal(may(null, [studio], null), true);
+  // Kept to that computer, whatever else is on.
+  const here: Place.Choice = { place: "computer", runner: studio.id };
+  assert.equal(may(here, [studio, laptop], kept, [wren]), false);
+  assert.equal(may({ place: "computer", runner: null }, [studio], kept), false);
+  assert.equal(
+    may({ place: "computer-or-githost", runner: studio.id }, [studio], kept),
+    true,
+  );
+  assert.equal(
+    may({ place: "codespaces", runner: null }, [studio, laptop], kept),
+    false,
+  );
 });

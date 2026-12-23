@@ -81,6 +81,7 @@ import { codeGrant } from "../code/code-ops.ts";
 import type * as Events from "../events/events.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Issues from "../issues/issues.ts";
+import { outsiderOf } from "../issues/outside.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -768,7 +769,10 @@ function deletedRelease(
     body: null,
     draft: was["draft"] === true,
     prerelease: was["prerelease"] === true,
-    author: { accountId: authorId, ownerId: null },
+    author: outsiderOf(text(was, "authorOutside") ?? null) ?? {
+      accountId: authorId,
+      ownerId: null,
+    },
     assets: [],
     createdAt,
     publishedAt: num(was, "publishedAt") ?? null,

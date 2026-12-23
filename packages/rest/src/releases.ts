@@ -7,7 +7,7 @@
 // R2 multipart upload's id, and each part streamed through RepoService the same way.
 
 import { repoByName, type DirectoryRepo } from "@githost/directory/read";
-import type { Shaping } from "@githost/github-shapes/people";
+import { authorIds, type Shaping } from "@githost/github-shapes/people";
 import { assetShape, releaseShape } from "@githost/github-shapes/releases";
 import type { Account } from "@githost/github-shapes/users";
 import { HttpError } from "@githost/lib/http-error";
@@ -24,7 +24,7 @@ import {
   updateRelease as updateReleaseAt,
 } from "@githost/repo/releases-client";
 import type * as Releases from "@githost/repo/releases";
-import { BOUNDS as BODIES } from "./bodies.ts";
+import { BOUNDS as BODIES, bodyBy } from "./bodies.ts";
 import { type BodyMedia, type Rendered, withBodies } from "./rendered.ts";
 import { notesFor, NOTES_CALLS } from "./release-notes.ts";
 import { count, flag, invalid, oneOf, text, type Body } from "./body.ts";
@@ -122,7 +122,7 @@ function shapingOf(deps: Deps, d: DirectoryRepo, names: Names): Shaping {
 
 /** Everyone a release names: its author, and each asset's uploader. */
 const peopleOf = (r: Releases.Val): number[] => [
-  r.author.accountId,
+  ...authorIds(r.author),
   ...r.assets.map((a) => a.uploader.accountId),
 ];
 
@@ -144,7 +144,7 @@ async function withNotes(
     deps,
     d,
     shaped,
-    releases.map((r) => r.body),
+    releases.map((r) => (r.body === null ? null : bodyBy(r.author, r.body))),
     media,
   );
 }
