@@ -57,6 +57,7 @@ import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as MergeOps from "./merge-ops.ts";
 import * as MergeReviewers from "./merge-reviewers.ts";
+import * as MergeSql from "./merge-sql.ts";
 import { actingOf } from "../repo/acting.ts";
 import { canStill } from "../repo/can.ts";
 import type * as QueuePath from "../merge-queue/merge-queue-path.ts";
@@ -75,6 +76,8 @@ interface MergeAs {
   readonly acting: Issues.Acting;
   readonly bypass: boolean;
   readonly paths: PathGate;
+  /** Auto-merge's: it merges only while auto-merge is on, as it still is when the merge is written. */
+  readonly auto?: true;
 }
 
 /** The base and head a merge judged, and the gate it passed. */
@@ -607,6 +610,11 @@ function apply(
       return end(
         refused(405, "not-mergeable", "Pull Request is not mergeable"),
         "already merged",
+      );
+    if (as.auto === true && MergeSql.selectAutoMerge(sql, number) === null)
+      return end(
+        refused(409, "conflict", "auto-merge was turned off"),
+        "auto-merge turned off",
       );
     const tip = RefsSql.select(sql, fullRef(pre.baseRef))?.oid ?? null;
     if (tip !== pre.tip)

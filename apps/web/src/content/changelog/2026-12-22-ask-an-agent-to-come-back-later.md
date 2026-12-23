@@ -1,7 +1,7 @@
 ---
 title: "Ask an agent to come back later"
 date: "2026-12-22"
-order: 1
+order: 3
 added: "2026-12-23T01:05:06Z"
 docs:
   label: "An agent's own timers"

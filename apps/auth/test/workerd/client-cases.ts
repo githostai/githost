@@ -903,6 +903,11 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.waitingStarts,
     call: (sent) => CALLS["GET /waiting-starts"](RunnerF.waitingStarts, sent),
   },
+  waitingStartsTold: {
+    f: RunnerF.waitingStartsTold,
+    call: (sent) =>
+      CALLS["GET /waiting-starts/told"](RunnerF.waitingStartsTold, sent),
+  },
   waitingStartOver: {
     f: RunnerF.waitingStartOver,
     call: (sent) =>

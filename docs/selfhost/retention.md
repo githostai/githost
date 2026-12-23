@@ -16,11 +16,12 @@ What githost keeps, for how long, and what happens to what you delete. One rule 
 
 ## What you delete or replace
 
-| What                                              | What happens                                                                                                                                                                              |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A repository                                      | It's gone for everyone at once. For 90 days you can restore it, from **Settings › Repositories** or the organization's settings, and its name stays taken. After that it's gone for good. |
-| A branch or tag, deleted or force-pushed          | The old tip is kept for 90 days, and anyone who can push the branch can put it back ([Kept tips](../api/archived-refs.md)).                                                               |
-| A comment, or an earlier version of an edited one | Kept for 90 days, then deleted.                                                                                                                                                           |
+| What                                              | What happens                                                                                                                                                                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A repository                                      | It's gone for everyone at once. For 90 days you can restore it, from **Settings › Repositories** or the organization's settings, and its name stays taken. After that it's gone for good.                                                  |
+| An organization                                   | It's gone for everyone at once. For 90 days an owner can restore it, and its name stays taken. After that its repositories, Projects, agents and secrets are deleted for good, and then its name is free ([Accounts](../api/accounts.md)). |
+| A branch or tag, deleted or force-pushed          | The old tip is kept for 90 days, and anyone who can push the branch can put it back ([Kept tips](../api/archived-refs.md)).                                                                                                                |
+| A comment, or an earlier version of an edited one | Kept for 90 days, then deleted.                                                                                                                                                                                                            |
 
 ### When a deletion doesn't finish
 

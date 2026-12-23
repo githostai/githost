@@ -14,6 +14,7 @@ import {
 import * as Parse from "../issues/issues-parse.ts";
 import { MAX_TITLE } from "../issues/issues.ts";
 import * as MergeArranged from "../merge-queue/merge-arranged.ts";
+import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import { actingOf, readerOf } from "../repo/acting.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -183,9 +184,16 @@ async function routeMerge(
     case "DELETE /pulls/:number(\\d+)/auto-merge": {
       const acting = await writer(access, "pulls:write");
       // Not theirs to turn off: they must be able to merge into the base (can() refuses, 403).
-      const mayMerge = !MergeOps.autoMergeIsTheirs(access, acting, number);
+      const mayMerge = !MergeQueueOps.autoMergeIsTheirs(access, acting, number);
       if (mayMerge) await can(access, "pulls:merge", { ref });
-      MergeOps.disableAutoMerge(access, acting, number, null, now, mayMerge);
+      MergeQueueOps.autoMergeOff(
+        access,
+        MergeQueuePath.domainPath,
+        acting,
+        number,
+        now,
+        mayMerge,
+      );
       return noContent();
     }
     default:

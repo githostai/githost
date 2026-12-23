@@ -885,6 +885,8 @@ const CALLS = {
   ) => PlaceClient.set(account(f, sent), refOf(f), Number(arg(f, 0)), f.body),
   "GET /waiting-starts": (f: AnyFixture, sent: Sent[]) =>
     WaitingStartClient.list(account(f, sent), refOf(f)),
+  "GET /waiting-starts/told": (f: AnyFixture, sent: Sent[]) =>
+    WaitingStartClient.told(account(f, sent), refOf(f)),
   "DELETE /waiting-starts/:agentId": (f: AnyFixture, sent: Sent[]) =>
     WaitingStartClient.end(
       account(f, sent),

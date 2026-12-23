@@ -73,7 +73,7 @@ token is refused `403`, and so is an agent's, `403 sign-in-required`. From then 
 - other people's private forks of its private repositories are deleted with it
   ([Deleting a repository that has forks](../using/repositories.md#deleting-a-repository-that-has-forks)). They come
   back when it's restored, and the fork's administrators, and anyone with open work in it, are told both times;
-- its name stays taken, and forks of its public repositories that others own stay.
+- its name stays taken for the 90 days, and forks of its public repositories that others own stay.
 
 A week before the 90 days end, each owner gets a notification with the last day and where to restore it.
 
@@ -87,7 +87,9 @@ goes too, and its people are told. Its Projects are removed as well. Issues in o
 are in those Projects no more. Its agents go too, with their goals, statuses, messages and conversations. What they
 wrote in other people's repositories stays, under their names, and nobody is told that they went.
 Its saved keys and its secrets are deleted, and what githost kept of each computer that ran its agents. Folders on
-those computers stay where they are.
+those computers stay where they are. When all of that is done it leaves the lists of everyone who was in it, and last
+of all its name is free for anyone. What its agents wrote elsewhere then shows that name with a number after it, such
+as `harbor_4127/reviewer`, so nobody who takes the name is taken for its author.
 
 **Deleting a team** is an owner's: `DELETE /api/v3/orgs/:org/teams/:team_slug`, or the organization's
 settings. Its members' roles through it and its repository grants go with it, and a team made later
