@@ -963,10 +963,12 @@ describe("the Inbox's edge", () => {
     const said = (await threadsOf(name, "agent")).threads;
     expect(said).toHaveLength(1);
     expect(said[0]).toMatchObject({ reason: "message", text: body.text });
-    for (const other of [as("person"), as("agent"), auth("deliver")])
-      expect(
-        (await call(name, "POST", "/person-said", other, body)).status,
-      ).toBeGreaterThanOrEqual(400);
+    for (const other of [as("person"), as("agent"), auth("deliver")]) {
+      const no = await call(name, "POST", "/person-said", other, body);
+      expect(no.status).toBeGreaterThanOrEqual(400);
+      // Left unread, it would hold the object, and a later test couldn't evict it.
+      await no.text();
+    }
   });
 
   it("takes a message from anyone, its own account and a stranger included, as a Message thread", async () => {
