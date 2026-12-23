@@ -1,5 +1,6 @@
 // What an agent asked the reader in a comment, in its own words, from what the reader's Inbox holds. Pure.
 import { anchorOf, passageFor } from "@githost/github-shapes/notifications";
+import { questionIn } from "@githost/lib/question";
 
 /** An issue or pull request an agent asked on, as the Inbox keys it. */
 export interface On {
@@ -127,12 +128,7 @@ export function askInMessage(text: string): string {
   const whole = text.trim();
   if (whole.length <= ASK_SHOWN) return whole;
   const parts = whole.split(/\n\s*\n/);
-  return (
-    parts.findLast((p) => /\?["”')*_]*\s*$/.test(p)) ??
-    parts.findLast((p) => p.includes("?")) ??
-    parts[0] ??
-    whole
-  );
+  return questionIn(parts) ?? parts[0] ?? whole;
 }
 
 /** About how much of a question a row shows: the rest is where it was asked. */
