@@ -5,8 +5,15 @@
 // organization, signed in or with a token, takes it with them when they leave or stop owning it. Each
 // ending goes through revokeRow, as DELETE /runners/:id does, so its queue's revoke (runner/removed),
 // which closes the socket and ends the sessions on it, is queued with it.
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { reads } from "@githost/directory/d1";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as RunnerOps from "../../src/runner/runner-ops.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import type * as Runner from "../../src/runner/runner.ts";
 import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
@@ -22,9 +29,11 @@ import {
   makeWorld,
   principalSeal,
   serviceSeal,
+  setMembers,
   storeToken,
   stubOf,
 } from "./replay.ts";
+import { expectWithin, spentBy } from "./rows-spent.ts";
 
 const HOUR = 3_600_000;
 
@@ -599,6 +608,59 @@ describe("a computer added to an organization", () => {
       });
       expect(await verifies("org", token)).toBe(401);
     }
+  });
+});
+
+describe("a deleted organization's computers", () => {
+  it("are removed as it's deleted, whoever added them, and a restore adds none back (githost#862)", async () => {
+    await world();
+    await setMembers("org", ["person"], []);
+    const signedIn = await joinComputer("org", "person", "office");
+    const byToken = await joinComputer("org", "person", "rack", "full");
+    const elsewhere = await joinComputer("person", "person", "laptop");
+    const deletion = async (method: string): Promise<number> =>
+      (
+        await atObject(
+          "org",
+          await principalSeal("person", "session"),
+          method,
+          "/deletion",
+        )
+      ).status;
+    expect(await deletion("PUT")).toBe(200);
+    // As its queue does, and what that reads and writes.
+    const spent = await runInDurableObject(stubOf("org"), (instance) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      return spentBy(context, (c) => {
+        RunnerOps.endWithOrgStep(c, Date.now());
+      });
+    });
+    expectWithin("runner/org-gone", spent);
+    await settle("org");
+    for (const { id, token } of [signedIn, byToken]) {
+      const ended: Runner.Val | undefined = await runner("org", id);
+      expect(ended?.revokedBy).toBe("org");
+      expect((await entries("org", id))[1]).toMatchObject({
+        before: { removedAs: "org" },
+        from: { why: "org-deleted" },
+      });
+      expect(await verifies("org", token)).toBe(401);
+    }
+    // A person's own is theirs, and stays.
+    expect((await runner("person", elsewhere.id))?.revokedAt).toBeNull();
+    expect(await deletion("DELETE")).toBe(200);
+    await settle("org");
+    expect(await verifies("org", signedIn.token)).toBe(401);
+    // One added after the restore stays.
+    const again = await joinComputer("org", "person", "office");
+    await settle("org");
+    expect(await verifies("org", again.token)).toBe(200);
   });
 });
 

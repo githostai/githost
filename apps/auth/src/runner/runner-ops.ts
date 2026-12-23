@@ -34,6 +34,7 @@ import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as DeletionSql from "../deletion/deletion-sql.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
@@ -628,22 +629,29 @@ function applyEnd(
   });
 }
 
+/** Why nobody's act removed a computer, for its owner's audit log. */
+const ENDED_WHY = {
+  token: "token-ended",
+  adder: "adder-gone",
+  org: "org-deleted",
+} as const;
+
 /**
- * Remove a computer as its token's end or its adder's leaving says, through revokeRow, under an act of
- * nobody's that says which: it follows from that, which the token's or the organization's log has.
+ * Remove a computer as its token's end, its adder's leaving or its organization's deletion says, through revokeRow,
+ * under an act of nobody's that says which: it follows from that, which the token's or the organization's log has.
  */
 function endRow(
   context: Account.Context,
   ref: Runner.Ref,
   now: number,
-  by: "token" | "adder",
+  by: keyof typeof ENDED_WHY,
 ): void {
   AuditActs.act(
     context,
     {
       actor: Audit.NOBODY,
       now,
-      from: { act: null, why: by === "token" ? "token-ended" : "adder-gone" },
+      from: { act: null, why: ENDED_WHY[by] },
     },
     () => revokeRow(context, ref, now, by),
   );
@@ -739,6 +747,31 @@ function endAddedByStep(
   });
 }
 
+/**
+ * In the act that deletes the organization: its computers are removed (`org`), a page a step (runner/org-gone), so none
+ * waits for work that can't come, or keeps a credential that works again after a restore. Each stops its agents and
+ * keeps their folders. A restore adds none back: somebody at each computer says yes to it again (githost#862).
+ */
+function endWithOrg(context: Account.Context): void {
+  const message: RunnerActor.OrgGoneMessage = { type: "runner/org-gone" };
+  QueueSql.ensure(context.sql, message, {
+    priority: Queue.PRIORITY_FOREGROUND,
+    scheduled: Date.now(),
+  });
+}
+
+/** The runner/org-gone message: a page, and the next queued while there may be more. Restored meanwhile: nothing. */
+function endWithOrgStep(context: Account.Context, now: number): void {
+  const { sql, storage, entity } = context;
+  const { accountId } = entity;
+  if (DeletionSql.selectMark(sql, accountId) === undefined) return;
+  storage.transactionSync(() => {
+    const ids = RunnerSql.listLiveIds(sql, accountId, Runner.ENDED_PAGE);
+    for (const id of ids) endRow(context, { accountId, id }, now, "org");
+    if (ids.length === Runner.ENDED_PAGE) endWithOrg(context);
+  });
+}
+
 /** Queue a removed runner's queue revoke, now or after `scheduled`. */
 function queueRemoved(
   context: Account.Context,
@@ -755,6 +788,7 @@ function queueRemoved(
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_FOREGROUND,
     scheduled,
+    failing: attempt === undefined ? undefined : true,
   });
 }
 
@@ -850,6 +884,7 @@ function adderGoneLater(
     again: false,
   },
   scheduled?: number,
+  failing?: true,
 ): void {
   const message: RunnerActor.AdderGoneMessage = {
     type: "runner/adder-gone",
@@ -860,6 +895,7 @@ function adderGoneLater(
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled,
+    failing,
   });
 }
 
@@ -903,6 +939,7 @@ function adderGoneOrgLater(
       scheduled:
         Date.now() +
         Math.max(ADDER_GONE_RETRY_MS, Runner.removedRetryMs(message.attempt)),
+      failing: true,
     },
   );
 }
@@ -960,6 +997,7 @@ async function adderGoneStep(
         at,
         { after: told, again },
         Date.now() + ADDER_GONE_RETRY_MS,
+        true,
       ),
     );
   }
@@ -2129,6 +2167,8 @@ export {
   endAddedByLater,
   endAddedByStep,
   endIfDue,
+  endWithOrg,
+  endWithOrgStep,
   queueEnds,
   listAllowed,
   takes,

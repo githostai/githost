@@ -54,6 +54,7 @@ interface ReadMessage {
 
 const readPolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "tidying",
   why:
     "Someone marked everything read: what one request didn't reach would stay unread with nothing to " +
     "mark it later. Queued because it's a page at a time; it can throw only on a bug.",
@@ -119,6 +120,7 @@ const START_TRIES = 11;
 
 const startPolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "waiting",
   why:
     "Lost, an agent that has never run would leave what was written to it unread until somebody pressed Start. " +
     "Queued so that sending never waits on, or fails for, the start. Schedules its own retry; never throws.",

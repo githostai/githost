@@ -33,6 +33,7 @@ type ViewsMessage =
 const viewsPolicies: Queue.Policies<ViewsMessage> = {
   "views/deliver": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "The items wait in views_out until acked, and nothing else delivers them if this is lost: a home would keep reading an org its account left. The receiver never throws: a failed call queues its own successor with backoff.",
     cost: 1,
     // Its own queue row and the retry's look (the queue's), then each item it sends read once and
@@ -46,6 +47,7 @@ const viewsPolicies: Queue.Policies<ViewsMessage> = {
   },
   "views/deletion": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Queued with the mark it tells of: lost, its members' Home would go on asking a deleted organization, or never ask a restored one again. It makes no call, and queues its own successor.",
     cost: 0,
     // A full page: DELETION_PAGE (50) accounts, each its login row, its standing and its home read, an
@@ -54,6 +56,7 @@ const viewsPolicies: Queue.Policies<ViewsMessage> = {
   },
   "views/agent-reach": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "The marks wait in agent_reach_marks until written, and only this writes them: lost, an agent's count on the administrators' list stays stale until its next grant change. The receiver never throws: a failed write marks them again and queues its own successor a minute on.",
     cost: 1,
     // A full page by construction (the wiki's What-githost-may-cost, rule 1: a use over a list is priced per page): REACH_PAGE

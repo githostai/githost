@@ -56,12 +56,14 @@ async function receiveStoredMessage(
 const storedPolicies: Queue.Policies<StoredMessage> = {
   "stored/left": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "A wiki's old payer drops what it counted for it: lost, that payer is charged for good for what isn't theirs. Queued so the change of owner makes no call.",
     cost: 1,
     rows: { read: 10, written: 4 },
   },
   "stored/settle": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "The payer's storage is the last total each repository told it: a lost one leaves the payer's wrong until the repository changes again. Queued so writes coalesce into one call, and ordered after the transaction that counted them.",
     cost: 1,
     rows: { read: 20, written: 7 },

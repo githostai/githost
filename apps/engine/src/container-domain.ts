@@ -573,6 +573,12 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     return this.bring(person);
   }
 
+  /** Whose Claude sign-in may be in this machine: whoever it opens for alone. Undefined when it holds nobody's. */
+  loginOf(): number | undefined {
+    const person = this.ctx.storage.kv.get<unknown>(SECRETS_OF);
+    return typeof person === "number" ? person : undefined;
+  }
+
   /** Somebody has come into this machine, where they can leave something running (`bring`). */
   private enter(by: string | null): void {
     const { kv } = this.ctx.storage;

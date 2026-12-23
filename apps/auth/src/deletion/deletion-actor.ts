@@ -19,6 +19,7 @@ type DeletionMessage = DeletionToldMessage | DeletionAgentsMessage;
 const deletionPolicies: Queue.Policies<DeletionMessage> = {
   "deletion/told": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "Queued with the mark's act: a directory write the request lost would leave the organization's login and repositories found while it's deleted, or not found once restored. It writes the mark as it stands, so a late one never undoes a newer act, and throws to be tried again.",
     cost: 1,
     // The mark's one row.
@@ -26,6 +27,7 @@ const deletionPolicies: Queue.Policies<DeletionMessage> = {
   },
   "deletion/agents": {
     kind: "must-not-be-lost",
+    ifStuck: "running",
     why: "Queued with the act: nothing else stops a deleted organization's agents, or gives back a restored one's. OrgDeletionWalk keeps the cursor; the receiver never throws, and queues its own successor while agents are left.",
     cost: DeletionOps.STEP_COST,
     // Measured on a full page (deletion.test.ts): 20 read and 9 written at most, a restore's.

@@ -640,6 +640,11 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.rechainAgent(access, ref, f.body);
   },
+  "POST /tree/below": (f: Fixture<Agents.BelowBody, unknown>, sent: Sent[]) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AgentsClient.stoppedBelow(access, ref, f.body);
+  },
   "POST /tree/children/:id/reassign": (
     f: Fixture<Agents.ReassignBody, unknown>,
     sent: Sent[],

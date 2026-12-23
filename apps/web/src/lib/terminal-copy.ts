@@ -29,3 +29,20 @@ export function linkOf(text: string): string | null {
     return null;
   }
 }
+
+/**
+ * The port of an address that means the machine it's printed on, `http://localhost:3000`: a browser elsewhere would open
+ * its own computer's. 0.0.0.0 is how a server says it listens on every address there.
+ */
+export function localPortOf(text: string): number | null {
+  const url = linkOf(text);
+  if (url === null) return null;
+  const { hostname, port, protocol } = new URL(url);
+  if (
+    !/^(?:(?:.+\.)?localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1?\])$/.test(
+      hostname,
+    )
+  )
+    return null;
+  return port !== "" ? Number(port) : protocol === "https:" ? 443 : 80;
+}

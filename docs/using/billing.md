@@ -26,7 +26,8 @@ margin), it refuses what would cost more:
 - **Storage:** pushes and uploads are refused.
 
 Clones, fetches, the API and the pages keep working, and nothing is ever deleted. Each refusal says what's
-over and what to do.
+over and what to do. Once there's room again, because you freed some, changed plan or a new month began, the
+notification says how it stands now, and leaves [Ready for you](notifications.md) by itself.
 
 **Repositories and agents** are counted exactly. When the plan's number is reached, the row says no more can
 be made, and making one is refused until you delete a repository or retire an agent, or change plan. A plan
@@ -53,8 +54,13 @@ until there's room or you upgrade again.
 ## When a plan ends
 
 Canceled in Stripe, a plan stays until the end of the period you've paid for, and the Billing page says the
-date. Until then, Manage billing is where you keep it. After it, the account is on the free plan, with
+date. Until then, **Keep the plan** is where you keep it. After it, the account is on the free plan, with
 nothing deleted, as above.
+
+**When you delete an organization,** its plan isn't renewed, so you don't pay for another period. Restored before the end of
+the period you've paid for, the organization has its plan until then. Restored later, it's on the free plan, and
+an owner can choose one again on its Billing page. If its last payment had failed, the plan is canceled at once and
+Stripe stops trying the card.
 
 For the limits that hold whatever the plan, see [Limits](limits.md). The API's side is
 [Billing](../api/billing.md).

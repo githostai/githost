@@ -26,6 +26,7 @@ const PAGE = 50;
 const claudeSavedPolicies: Queue.Policies<ClaudeSavedMessage> = {
   "claude/saved": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Agents stopped for want of a Claude secret go on by themselves once their person saves one, and nothing else starts them. Queued because any number may wait, and the save shouldn't wait for them. A send that fails throws, and the drain tries it again.",
     cost: 1,
     // A page off the partial index, each with its row, and the next page's message.

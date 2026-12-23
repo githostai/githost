@@ -82,7 +82,7 @@ export type RestoreResult = { redirect: string } | { refusal: Refusal };
 export interface RestoreApi {
   restoreArchived(
     r: string,
-    body: { archive: string; ref?: string },
+    body: { archive: string; ref?: string; absent?: boolean },
   ): Promise<{ ref: string; sha: string }>;
   branchExists(r: string, branch: string): Promise<boolean>;
 }
@@ -112,19 +112,25 @@ export async function restoreAction(
         field: true,
       },
     };
+  // Asked of a deleted branch: if somebody has made it again since, theirs stays.
+  const wasGone = formText(form, "deleted") === "1";
   const target = toNew ? `refs/heads/${typed}` : kept.ref;
   const b = refName(target);
   try {
     const r = await api.restoreArchived(
       repo,
-      toNew ? { archive, ref: target } : { archive },
+      toNew
+        ? { archive, ref: target }
+        : wasGone
+          ? { archive, absent: true }
+          : { archive },
     );
     return {
       redirect: done(
         r.ref,
         toNew
           ? `Restored to a new branch: ${refName(r.ref)} points at ${short(r.sha)}.`
-          : formText(form, "deleted") === "1"
+          : wasGone
             ? `Restored. ${refName(r.ref)} is back, at ${short(r.sha)}.`
             : `Restored. ${refName(r.ref)} points at ${short(r.sha)} again. The tip it replaced is kept for ${RESTORE_WINDOW_DAYS} days, so this can be undone the same way.`,
       ),
@@ -188,6 +194,16 @@ export async function restoreAction(
       case 404:
         return { refusal: gone(archive) };
       case 409:
+        // On the branches page a name in use isn't among the deleted, so the words say where it's kept.
+        // Any other 409 (its push hooks changed meanwhile) says nothing about the name.
+        if (wasGone && /exists again|moved while/.test(e.message))
+          return {
+            refusal: {
+              status: 409,
+              text: `The name ${b} is in use again, so it was left as it is. What it held before is still kept: restore it to a new branch, from Activity.`,
+              offer,
+            },
+          };
         return {
           refusal: {
             status: 409,

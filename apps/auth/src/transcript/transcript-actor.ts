@@ -34,6 +34,7 @@ type TranscriptMessage =
 const transcriptPolicies: Queue.Policies<TranscriptMessage> = {
   "transcript/retention": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "Scheduled for when transcripts or their parts fall due. Its mark stays until its work is done, so one that was dropped would hold off every later pass, and R2 would keep the bytes of a transcript somebody deleted for good. A failed delete in R2 only sets its next pass, so it throws only when the object's own storage fails.",
     cost: 1,
     // Its items are the keys it moves to the gone list and the keys it deletes. Past those it reads the
@@ -66,6 +67,7 @@ const transcriptPolicies: Queue.Policies<TranscriptMessage> = {
   },
   "transcript/leaked": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Another account's credentials found in an append, past the append's MAX_REVOKE_NOW calls (transcript-leaks.ts): they're redacted already, and this ends them at their account. Nothing else would. It throws to be retried while that account doesn't answer.",
     cost: 1,
     // The message itself: the credentials are ended at their own account.

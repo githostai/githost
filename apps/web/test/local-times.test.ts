@@ -51,3 +51,24 @@ void test("a page left open says how long ago things are now, and doesn't read t
   );
   assert.equal(texts()[0], "1 hour ago");
 });
+
+void test("how long something has run so far counts each second, never below zero", (t) => {
+  const start = Date.UTC(2026, 11, 22, 20);
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: start - 2_000 });
+  const { window } = new JSDOM(
+    `<time datetime="${new Date(start).toISOString()}" data-f="running" data-v="Started">4 s</time>`,
+  );
+  Object.assign(globalThis, { HTMLTimeElement: window.HTMLTimeElement });
+  const { document } = window;
+  Object.defineProperty(document, "hidden", { get: () => false });
+  const text = (): string | undefined =>
+    document.querySelector("time")?.textContent;
+  keepTrue(document);
+  // This browser's clock is behind githost's.
+  t.mock.timers.tick(1_000);
+  assert.equal(text(), "0 s");
+  t.mock.timers.tick(10_000);
+  assert.equal(text(), "9 s");
+  t.mock.timers.tick(56_000);
+  assert.equal(text(), "1 m 05 s");
+});

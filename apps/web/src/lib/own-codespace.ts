@@ -1,7 +1,7 @@
 // The viewer's own codespace, for its page (pages/codespaces/[name].astro). auth answers 404 to anyone but its
 // person, admins and the organization's owners included, so the page is a 404 to them too.
 //
-// Bounds, in subrequests: ownCodespace 1; standInOf 2, and none for one that's running or has no repository;
+// Bounds, in subrequests: ownCodespace 1; repoOf 2, and none for one with no repository; standInOf none;
 // agentsThere 2, 3 in an agent's place, and 1 when nobody is there.
 import { nothingUnpushed } from "@githost/lib/machine-unpushed";
 import type * as Codespace from "@githost/auth/codespace";
@@ -43,28 +43,37 @@ export async function ownCodespace(
   }
 }
 
-/**
- * What `c` shows while it starts, and until its repository is cloned there: that repository at its branch, as far as
- * the viewer reads it now. Undefined for one that's up with its repository, made with no repository, or on one they can't read any more.
- */
-export async function standInOf(
+/** Its repository, `owner/name`: undefined where it has none, or its person can't read it now. */
+export async function repoOf(
   s: Services,
   c: Codespace.Val,
-): Promise<StandIn | undefined> {
+): Promise<string | undefined> {
   const on = c.on;
   if (on === null) return undefined;
-  // Up, and its machine hasn't said its repository is there.
-  const cloning = c.setup === null || c.setup.state === "cloning";
-  if (c.state === "Available" && !cloning) return undefined;
   const repo = await s.withSeal(async (seal) => {
     s.budget.spend("directory repositories by id");
     s.budget.spend("repo reads readable");
     return (await reposWith(await s.rest(seal), [on.repoId])).get(on.repoId);
   });
-  if (repo === undefined) return undefined;
+  return repo === undefined ? undefined : `${repo.owner}/${repo.name}`;
+}
+
+/**
+ * What `c` shows while it starts, and until its repository is cloned there: that repository at its branch, as far as
+ * the viewer reads it now. Undefined for one that's up with its repository, made with no repository, or on one they can't read any more.
+ */
+export function standInOf(
+  c: Codespace.Val,
+  repo: string | undefined,
+): StandIn | undefined {
+  const on = c.on;
+  if (on === null || repo === undefined) return undefined;
+  // Up, and its machine hasn't said its repository is there.
+  const cloning = c.setup === null || c.setup.state === "cloning";
+  if (c.state === "Available" && !cloning) return undefined;
   const git = c.git;
   return {
-    repo: `${repo.owner}/${repo.name}`,
+    repo,
     ref: git?.ref ?? on.ref,
     unpushed: c.unpushed === null || !nothingUnpushed(c.unpushed),
   };

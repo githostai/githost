@@ -41,6 +41,7 @@ const PATIENT = { attempts: 16, baseMs: 5_000, capMs: 3600_000 } as const;
 const leftPolicies: Queue.Policies<LeftMessage> = {
   "left/tell": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Work nobody was told of is never deleted, and never found either. Queued a row at a time, since who may read each repository is asked of its own object. Asked again, it finds the row told and does nothing.",
     // The directory and the organization's Tenant, two people's objects, then the directory again and an owner's.
     cost: 6,
@@ -49,6 +50,7 @@ const leftPolicies: Queue.Policies<LeftMessage> = {
   },
   "left/line": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "The agent's people hear in their notifications of work that isn't saved only through this. Queued once every row is settled, so it's one line for them all. Each delivery is idempotent by its event.",
     // The directory, the organization's Tenant, and an Inbox each.
     cost: 4,
@@ -57,6 +59,7 @@ const leftPolicies: Queue.Policies<LeftMessage> = {
   },
   "left/drop": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "Nothing else deletes work whose 30 days are over, or the agent's saved folder after it. Asked again, it deletes what's still there.",
     cost: 2,
     retry: PATIENT,
@@ -64,6 +67,7 @@ const leftPolicies: Queue.Policies<LeftMessage> = {
   },
   "left/forget": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "Nothing else deletes the saved folder of an agent that never ran, whose machine didn't say it was done. Asked again, it's the same.",
     cost: 1,
     retry: PATIENT,

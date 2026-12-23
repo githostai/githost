@@ -23,6 +23,7 @@ import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as DeletionSql from "../deletion/deletion-sql.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import * as TokenRunnersOps from "../credential/token-runners-ops.ts";
@@ -406,6 +407,9 @@ async function collect(
     const { accountId } = RunnerOps.requireLiveOwner(context);
     const row = find(context, id, now);
     if (row === undefined || row.refusedAt !== null) throw noJoin();
+    // Deleted while the computer was being added: its computers are removed, and none is added.
+    if (DeletionSql.selectMark(context.sql, accountId) !== undefined)
+      throw noJoin();
     const runner = RunnerSql.select(context.sql, { accountId, id: runnerId });
     if (runner === undefined) {
       RunnerOps.requireRoom(context);

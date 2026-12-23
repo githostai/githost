@@ -18,6 +18,7 @@ async function receiveTemplatesMessage(
 const templatesPolicies: Queue.Policies<TemplatesMessage> = {
   "templates/copy": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "A repository started from a template: lost, it says its files are on their way for good. Queued so the create answers at once, however large the template. Its maker's right to write here, ≤2; the template's loan, 1; the payer's reserve, 1; the engine's copy, 1; the reserve of what it made, 1; its hooks read and registered, ≤2. A failure schedules its own retry.",
     cost: 8,
     // Its items are the branches: a ref, its log and facts, and its commit's writer. Measured 93 R

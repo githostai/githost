@@ -8,6 +8,7 @@ type RepoStandsMessage = RepoStandsOps.ResumeMessage;
 const repoStandsPolicies: Queue.Policies<RepoStandsMessage> = {
   "repo-stands/resume": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "An agent that stopped with its repository would stay stopped after a restore, with nobody told. Queued because its old session may still be ending, and a start makes several calls. The receiver never throws: a failure queues its own successor with backoff, and after the last its maker is told.",
     // A start on someone's behalf, as stop/resume makes, and its maker told of a refusal.
     cost: 16,

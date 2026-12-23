@@ -57,6 +57,7 @@ function receiveProvenanceMessage(
 const provenancePolicies: Queue.Policies<ProvenanceMessage> = {
   "provenance/pull-sessions": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Provenance a pull shows: an attach's session on every open pull its commits head, past the first page the attach did itself. Local rows only.",
     cost: 0,
     // Each pull of the page gains the session and keeps its newest. Finding the page reads every open

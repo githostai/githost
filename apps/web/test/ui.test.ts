@@ -1171,6 +1171,11 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
+    // The timer it set itself brings it back, with what it's to do then (githost#861).
+    assert.match(
+      ledger.replace(/<[^>]+>/g, ""),
+      /Wakes (?:at|on) [^:]+:\d\d [AP]M: Check whether the nightly build passed/,
+    );
     // It said it can't go on without her answer: that's its state, never "Resting", with its words under
     // it, and her box to answer in; whole below, drawn as it wrote them (#653).
     assert.match(
@@ -7468,6 +7473,16 @@ void describe("server rendering", () => {
       ),
       /failed=That didn't work: no billing account yet/,
     );
+    // And each of its computers, which a restore doesn't add back.
+    assert.match(
+      await get("/orgs/acceptance/settings?confirm=delete"),
+      /<strong>Disconnected now:<\/strong> [\s\S]*?adds it again\./,
+    );
+    // Before it's deleted, its owner reads what becomes of what it pays for (githost#862).
+    assert.match(
+      await get("/orgs/acceptance/settings?confirm=delete"),
+      /<strong>What it pays for:<\/strong> The Team plan isn(?:'|&#39;)t renewed, so you don(?:'|&#39;)t pay for another period\. If you restore the organization before (?:December 31, 2026|January 1, 2027), it has the plan until then\./,
+    );
     // The org's: Team, subscribed, on its own Billing and plans page; a checkout says so in words.
     const org = await get("/orgs/acceptance/settings/billing");
     assert.match(org, /Team plan/);
@@ -10613,7 +10628,7 @@ void describe("server rendering", () => {
       });
       // A form that can't make one counts down nothing beside the note.
       const form = await (await ask("/codespaces/new")).text();
-      assert.doesNotMatch(form, /is left\.|data-left=|nobody charges you/);
+      assert.doesNotMatch(form, /is left\.|data-left=|isn't billed/);
       // A start refused for it comes back to the note, and says nothing failed.
       const start = await ask("/codespaces", {
         action: "start",

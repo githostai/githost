@@ -22,6 +22,7 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 import { FOUND_RETRIES } from "@githost/directory/d1";
+import { TELL_STUCK_COST } from "@githost/directory/stuck";
 
 /** The Account Domain's routes. */
 const ACCOUNT_ROUTES: readonly Route[] = [
@@ -756,6 +757,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 60560, written: 45535 },
     summary:
       "At a child, auth acting for its creator: it moves up to {to, chain} when that creator retired, or takes its creator's new chain when the creator was adopted or moved (to: the creator itself); a repeat is a no-op (204). Its owner's list hears, and its own agents' chains follow, from its own `tree/step`. Another person at the top, while it works on somebody's computer: its owner is asked whether that computer takes them (1), and it stops there if not. Its personal tokens end then but those that person made.",
+  },
+  {
+    aspect: "tree",
+    method: "POST",
+    path: "/tree/below",
+    accepts: [service(["auth"], "tree")],
+    subrequests: 0,
+    rows: { read: 10, written: 6 },
+    summary:
+      "At an agent somebody took over: the one auth acts for, below it, says its session stopped or its Remote Control went off as its chain came to be headed by another person ({to, login, stopped, remote, at}). Kept until `to`, who headed it before, is told of them all in one notice (204).",
   },
   {
     aspect: "tree",
@@ -1921,8 +1932,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{nudged?: {usedTool}, live?}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. With `live`, the generation of the window that asks, `moved` is true when the agent's live session isn't that window's, and no goal is said. A nudge is counted on its live session. A goal it's idle on stays so.",
-    rows: { read: 10, written: 1 },
+      "{nudged?: {usedTool}, live?}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. With `live`, the generation of the window that asks, `moved` is true when the agent's live session isn't that window's, and no goal is said. A nudge is counted on its live session. A goal it's idle on stays so, unless this turn, ten minutes long or more, took it up again.",
+    // Written past 1 only where an idle goal is taken up again: its state, and its home told.
+    rows: { read: 20, written: 3 },
   },
   {
     aspect: "goal",
@@ -3019,7 +3031,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 3 read and 5 written past the floor.
     rows: { read: 20, written: 9 },
     summary:
-      "At the payer: it crossed 80% or 100% of its plan's CI minutes (the githost-usage-notice consumer). Recorded once per metric, level and period; its queue delivers it to the account's people.",
+      "At the payer: it crossed 80% or 100% of its plan's storage or CI minutes, or of its limit on machine time, or what was said of one is no longer true (the githost-usage-notice consumer). Recorded once, unless something newer was said of that metric; its queue delivers it to the account's people, on one line a metric.",
   },
   {
     aspect: "notice",
@@ -3261,7 +3273,7 @@ const CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 1,
     summary:
-      "A payer crossed 80% or 100% of its plan's CI minutes: its Account records the notice once and queues it to its people.",
+      "A payer crossed 80% or 100% of a limit, or is under it again: its Account records the notice once and queues it to its people.",
   },
 ];
 
@@ -3691,9 +3703,9 @@ const ALARM_BUDGETS = {
   /**
    * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 41), and the one
    * found() retry each message is also charged. The tests hold it to every message's cost: one that costs more
-   * would never run.
+   * would never run. And what it has stuck, told to the directory once the drain is over.
    */
-  AccountDomain: 41 + FOUND_RETRIES,
+  AccountDomain: 41 + FOUND_RETRIES + TELL_STUCK_COST,
   /** It only deletes its own storage. */
   LimitDomain: 0,
 } as const satisfies Readonly<Record<string, number>>;

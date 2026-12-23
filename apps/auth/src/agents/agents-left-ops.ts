@@ -57,6 +57,23 @@ function queueStep(
   );
 }
 
+/** A call failed: the step again in MEMBER_LEFT_RETRY_MS, and an administrator told if it goes on. */
+function retryStep(
+  context: Account.Context,
+  lost: Agents.StandingLost,
+  memberId: number,
+): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: STEP[lost], memberId },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: Date.now() + MEMBER_LEFT_RETRY_MS,
+      failing: true,
+    },
+  );
+}
+
 /**
  * POST /agents/member-left and /agents/owner-demoted: at `at`, `memberId` left this organization, or
  * went from an owner of it to a member (the githost-member-left consumer, under `S(auth, member-left)`). The walk starts, or
@@ -175,7 +192,7 @@ async function step(
       await noticeStopped(context, memberId, walk.at);
     } catch (error) {
       console.error("member-left: the owners' notice", memberId, error);
-      queueStep(context, lost, memberId, Date.now() + MEMBER_LEFT_RETRY_MS);
+      retryStep(context, lost, memberId);
       return;
     }
   }
@@ -198,7 +215,7 @@ async function step(
     } catch (error) {
       console.error("member-left: an agent didn't answer", accountId, error);
       AgentsSql.advanceMemberLeft(context.sql, lost, memberId, walk.at, after);
-      queueStep(context, lost, memberId, Date.now() + MEMBER_LEFT_RETRY_MS);
+      retryStep(context, lost, memberId);
       return;
     }
     // It has more of their tokens than one ask ends: the next step begins with it again.
