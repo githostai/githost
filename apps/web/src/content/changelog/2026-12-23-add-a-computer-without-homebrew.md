@@ -9,5 +9,5 @@ docs:
 ---
 
 You can now set up a Mac or a Linux computer to run your agents without installing Homebrew first. Choose
-**Add a computer** under **Settings › Computers**, open **Without Homebrew, on a Mac or Linux**, and run the command
-there. It needs no administrator.
+**Add a computer** under **Settings › Computers**, copy the command that works without Homebrew, and run it on the
+computer. It needs no administrator.
