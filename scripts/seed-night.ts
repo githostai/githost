@@ -129,7 +129,9 @@ export function nightActs(): readonly NightAct[] {
       who,
       push: "own",
       title: title ?? "Tidy up",
-      files: { [`notes/${who}.md`]: `# ${who}\n\nStep ${String(n)}.\n` },
+      files: {
+        [`notes/${who}-${String(n)}.md`]: `# ${title ?? who}\n\nWritten down first, to agree on it before the change.\n`,
+      },
     });
   }
   return acts.sort((a, b) => a.after - b.after);
