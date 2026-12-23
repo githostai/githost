@@ -2592,7 +2592,7 @@ function settleAnswered(
   );
 }
 
-/** An agent's latest word here to each account it mentions says whether it can't go on until they answer. */
+/** An agent said it can't go on until each account it mentions here answers, or (`asks` false) that it can. */
 function setAsked(
   sql: SqlStorage,
   number: number,
@@ -2617,6 +2617,25 @@ function setAsked(
       asker,
       ids,
     );
+}
+
+/** Whether an agent other than `but` can't go on until `account` answers here. */
+function asksStill(
+  sql: SqlStorage,
+  number: number,
+  account: Repo.AccountId,
+  but: Repo.AccountId,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM issue_asks WHERE number = ? AND account_id = ? AND answered = 0 AND asker_id <> ? LIMIT 1",
+        number,
+        account,
+        but,
+      )
+      .toArray().length > 0
+  );
 }
 
 /**
@@ -5109,6 +5128,7 @@ export {
   insertMentions,
   setAsked,
   answerAskers,
+  asksStill,
   settleAnswered,
   insertComment,
   selectCommentRow,

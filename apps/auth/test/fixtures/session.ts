@@ -253,6 +253,7 @@ const disk = {
   },
   body: {
     kind: "runner/disk",
+    says: "low",
     agentId: ACCOUNTS.agent,
     runner: "r1",
     free: 1_000_000_000,

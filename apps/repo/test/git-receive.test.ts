@@ -4907,11 +4907,12 @@ describe("push hooks on a push", () => {
       },
     ]);
     expect(
-      calls.map((c) =>
-        (c.body.mods[0]?.input as { refs: { ref: string }[] }).refs.map(
-          (x) => x.ref,
-        ),
-      ),
+      calls.map((c) => {
+        const judged = c.body.mods[0]?.input as
+          | { refs: { ref: string }[] }
+          | undefined;
+        return judged?.refs.map((x) => x.ref);
+      }),
     ).toEqual([["refs/heads/topic"]]);
     // Push protection still reads a save: a githost token in one refuses it.
     const spy = vi

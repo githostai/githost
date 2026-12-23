@@ -17,7 +17,9 @@ import WorkWhere from "../../components/agents/WorkWhere.astro";
 import WriteBox from "../../components/agents/WriteBox.astro";
 import OnCard from "../../components/agents/OnCard.astro";
 import AgentStatus from "../../components/agents/AgentStatus.astro";
+import AgentGoal from "../../components/agents/AgentGoal.astro";
 import AgentHeader from "../../components/agents/AgentHeader.astro";
+import AgentRuns from "../../components/agents/AgentRuns.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import { headerOf, restoreGives, tokenMaker, waitsFor } from "../../lib/account/agent-header";
@@ -57,11 +59,9 @@ import { goalWaitsOn } from "../../lib/account/spoke-words";
 import ProfileLayout from "../../layouts/ProfileLayout.astro";
 import SessionItem from "../../components/sessions/SessionItem.astro";
 import StopPanel from "../../components/sessions/StopPanel.astro";
-import GoalLine from "../../components/agents/GoalLine.astro";
 import RoleLine from "../../components/agents/RoleLine.astro";
 import LeftWork from "../../components/agents/LeftWork.astro";
 import WhatItsFor from "../../components/agents/WhatItsFor.astro";
-import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
 import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
@@ -567,6 +567,7 @@ const toldOf = a === null ? login : a.agent.ownerType === "Organization" ? `${a.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
 const now = Date.now();
+const soonest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.min(a, b));
 // The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
 const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
 const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
@@ -633,6 +634,12 @@ const LEDGER_UNNAMED: Record<string, string> = { allot: "Given away", release: "
 // Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not; the
 // Sessions tab's form stays for a session whose goal auth hasn't told.
 const goalHere = head !== null && head.goalAt !== null;
+const goalChanging = tab === "overview" && Astro.url.searchParams.get("goal") === "1";
+// A goal that waits for the viewer, or that they're changing, stands before what the agent last said (githost#893).
+const goalWaitsHere = a !== null && a.goal !== null && goalWaitsOn(a.goal, a.creator, me.name);
+const goalFirst = goalWaitsHere || goalChanging;
+// The header has Answer, the one act that stands out, so Send beside it is plain.
+const headAnswers = head !== null && me.name !== null && (head.asksNow?.login === me.name || (head.state.state === "asking" && head.state.label === "Waiting for you"));
 const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (startRefused !== null || Astro.url.searchParams.get("start") !== null ? "start" : Astro.url.searchParams.get("goal") !== null && live !== undefined ? "goal" : Astro.url.searchParams.get("where") !== null ? "where" : null) : null;
 // The start form (StartForm): whether its owner keeps a Claude credential for it, read only when it's open (1), and for
 // an organization's agent it has none for, whether the viewer is an owner who may set one.
@@ -826,6 +833,8 @@ const wrote = (() => {
 })();
 // Its state, said once in the header; the "On" card says why it isn't working (lib/account/agent-state.ts).
 const st: AgentState = (noWay && head !== null ? { ...head.state, noWay } : head?.state) ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
+// Claude refused an organization's key: whether the reader is the owner who saves a new one, asked only then.
+const keyMine = tab === "overview" && st.keyRefused === true && canAct && asPerson && startOwner?.org === true && (await readOrg(s, startOwner.login))?.viewerRole === "owner";
 // Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then; a
 // stopped one reads what its stop put down instead, never both).
 const waitingFor = st.waiting === true && a !== null && halt === null && confirm !== "stop" ? {
@@ -879,7 +888,7 @@ const haltRunner = live === undefined ? null : (() => {
 })();
 ---
 <ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} bio={person !== null && person.bio !== "" ? person.bio : null} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported} keepsUp={sess !== null}>
-  {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} until={head.until} answers={a?.stream?.unsettled} />}
+  {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} until={soonest(head.until, a?.stream?.unsettled.until ?? null)} answers={a?.stream?.unsettled} />}
   <Fragment slot="facts">
     {since !== undefined && <><dt>{a !== null ? "Created" : "Joined"}</dt><dd><Time at={since} format="long" /></dd></>}
     {(everywhere || (repoTally !== null && repoTally.n > 0)) && <><dt>Repositories</dt><dd>{everywhere ? "all" : repoCount}</dd></>}
@@ -888,7 +897,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} liveOn={liveOn} app={app} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} timeUsed={a?.timeUsed ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} liveOn={liveOn} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant="primary" icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1067,24 +1076,13 @@ const haltRunner = live === undefined ? null : (() => {
       )}
       {left !== null && left.left.length > 0 && <LeftWork page={left} short={short} here={here} confirm={confirm === "left" ? Astro.url.searchParams.get("of") : null} />}
       <SinceLooked agent={login} />
-      <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
-      <div class="live-bit" id="goal" data-live-part="goal">
-      {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} acted={goalActed} />}
-      {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
-        <div class="pf-goal-acts">
-          <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />
-        </div>
-      )}
-      </div>
-      <div class="live-bit" data-live-part="where">
-        {where !== null && <WorkWhere where={where} all={tabPath("activity")} />}
-      </div>
-      {a.role !== null && <RoleLine role={a.role} />}
+      {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
+      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       {on !== null && (
-        <OnCard status={on.latest} under={on.rest.under} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner !== null ? (startOwner.org ? startOwner.login : startOwner.mine ? null : undefined) : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
+        <OnCard status={on.latest} under={on.rest.under} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner !== null ? (startOwner.org ? startOwner.login : startOwner.mine ? null : undefined) : undefined} keyMine={keyMine} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
-          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={idleNew} inCard saidHere />}
+          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={idleNew || headAnswers} inCard saidHere />}
         </OnCard>
       )}
       {/* Its stream is its chain's alone. Refused to someone in it (its person included), it's a read
@@ -1113,6 +1111,16 @@ const haltRunner = live === undefined ? null : (() => {
           <SaidToYou asks={asks} labelledby="asks-h" />
         </section>
       )}
+      {/* What it's for, asked for, made of and running: one set of rows. */}
+      <div class="pf-rows">
+      <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
+      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
+      <div class="live-bit" data-live-part="where">
+        {where !== null && <WorkWhere where={where} all={tabPath("activity")} />}
+      </div>
+      {a.role !== null && <RoleLine role={a.role} />}
+      {head !== null && <div class="live-bit" data-live-part="runs"><AgentRuns login={login} viewer={head.viewer} creator={head.creator} newest={head.newest} person={head.person} org={head.org} app={app} tasks={head.tasks} timer={head.timer} uses={head.uses ?? null} timeUsed={a.timeUsed} revoked={head.revoked} retired={head.retired} /></div>}
+      </div>
       {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
@@ -1587,8 +1595,9 @@ const haltRunner = live === undefined ? null : (() => {
   /* With a sheet or without one (a section with nothing in it), so the page keeps one edge throughout. */
   /* What the open page writes again (KeepsUp), with no box of its own: empty, it takes no gap. */
   .live-bit { display: contents; }
-  .pf-goal-acts { margin-top: calc(var(--space-inline) - var(--gap-section)); }
-  .pf > .live-bit > .pf-goal-acts, .pf > .pf-quiet, .pf-sec > .pf-head, .pf-sec > .pf-quiet, .pf-sec > .pf-links, .pf-rest > summary { padding-inline: var(--head-inset); }
+  /* Its rows stand close, whichever of them there are: what each sets by the page's gap follows this one. */
+  .pf-rows { --gap-section: var(--space-inline); display: flex; flex-direction: column; gap: var(--gap-section); }
+  .pf > .pf-quiet, .pf-sec > .pf-head, .pf-sec > .pf-quiet, .pf-sec > .pf-links, .pf-rest > summary { padding-inline: var(--head-inset); }
   .pf-rest > summary { width: max-content; padding-block: var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); cursor: pointer; }
   .pf-links { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .pf-links a { color: var(--fg-muted); }
@@ -1621,7 +1630,7 @@ const haltRunner = live === undefined ? null : (() => {
   }
   .where-now { margin: 0; }
   .pf-where { margin: 0 0 var(--space-parts); padding: 0 var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
-  .retired-line { margin: 0 0 var(--gap-rows); color: var(--fg-muted); }
+  .retired-line { margin: 0; color: var(--fg-muted); }
   .work-left { display: flex; align-items: flex-start; gap: var(--space-inline); color: var(--fg-default); }
   .work-mark { display: flex; flex: none; align-items: center; height: 1lh; color: var(--fg-attention); }
   .pf-sub { font-size: var(--text-meta); color: var(--fg-muted); margin-right: auto; }

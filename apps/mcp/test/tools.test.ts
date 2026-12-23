@@ -4023,10 +4023,39 @@ describe("the issue tools", () => {
               thing: "issue/7",
             },
           ],
+          asks: true,
           at: expect.any(Number) as unknown,
         },
       },
     ]);
+    // The answer says how a question ends that's answered where githost doesn't hear it.
+    expect(JSON.stringify(at(r.body, "result", "content"))).toContain(
+      "If they answer in your own session instead, or you find the answer, take it back",
+    );
+    // Taking it back says so in the answer too, so that nobody's question ends unnoticed (githost#886).
+    const gone = fakeWorld({ repo: repoAnswer });
+    const back = await callTool(gone, gone.accounts.agent.token, "comment", {
+      repo: "mona/kiosk",
+      number: 7,
+      markdown: "@mona, I found it: meters.",
+      asks: false,
+    });
+    expect(repoWork(gone).map((s) => s.body)).toMatchObject([{ asks: false }]);
+    expect(goalCalls(gone)).toMatchObject([
+      { path: "/goal/asked", body: { asks: false } },
+    ]);
+    expect(JSON.stringify(at(back.body, "result", "content"))).toContain(
+      "Anything you had asked them here is taken back",
+    );
+    // A report says nothing of it, to its reader or its account.
+    const report = fakeWorld({ repo: repoAnswer });
+    await callTool(report, report.accounts.agent.token, "comment", {
+      repo: "mona/kiosk",
+      number: 7,
+      markdown: "@mona, half of it is done.",
+    });
+    expect(at(repoWork(report)[0]?.body, "asks")).toBeUndefined();
+    expect(goalCalls(report)).toEqual([]);
     // Asking nobody, or in a line's thread, is refused before anything is written.
     for (const more of [
       { markdown: "May I have write here?" },
@@ -7052,11 +7081,14 @@ describe("send", () => {
     // Its account hears at once whom it asked (githost#157): not whoever refused, nor itself.
     expect(goalCalls(w)).toEqual([]);
     const asks = fakeWorld({ inbox: answerFor });
-    await callTool(asks, asks.accounts.agent.token, "send", {
+    const stands = await callTool(asks, asks.accounts.agent.token, "send", {
       to: ["mona", "mona/scout"],
       text: "Feet or meters?",
       asks: true,
     });
+    expect(
+      String(at(stands.body, "result", "structuredContent", "says")),
+    ).toContain("Your question stands until they answer on githost");
     expect(goalCalls(asks)).toEqual([
       {
         path: "/goal/asked",
@@ -7064,10 +7096,24 @@ describe("send", () => {
           what: [
             { on: "message", account: PERSON.id, repoId: null, thing: null },
           ],
+          asks: true,
           at: expect.any(Number) as unknown,
         },
       },
     ]);
+    // Taken back, the answer says so too (githost#886).
+    const gone = fakeWorld({ inbox: answerFor });
+    const back = await callTool(gone, gone.accounts.agent.token, "send", {
+      to: "mona",
+      text: "I found it: meters.",
+      asks: false,
+    });
+    expect(goalCalls(gone)).toMatchObject([
+      { path: "/goal/asked", body: { asks: false } },
+    ]);
+    expect(at(back.body, "result", "structuredContent", "says")).toBe(
+      "sent to mona. Anything you had asked them here is taken back; if you still need the answer, ask again with asks: true",
+    );
     // A retired agent's went to who stands in for it, and the answer says who.
     const passed = fakeWorld({
       inbox: () => ({

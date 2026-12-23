@@ -1998,7 +1998,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{what: [{on, account, repoId, thing}], at}: the agent itself, as it asks somebody with its turn going on: kept from `at` beside what it last said it waits on (GET /goal's rest), and its home told (account/run). 204, also with no session.",
+      "{what: [{on, account, repoId, thing}], asks, at}: the agent itself, as it asks somebody with its turn going on, or (`asks` false) takes that back: kept from `at` beside what it last said it waits on (GET /goal's rest), and its home told (account/run). 204, also with no session.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -2017,8 +2017,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/goal/calls",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,
-    // Measured in auth's own tests (rows-from-units.ts): at most 39 read and 19 written past the floor.
-    rows: { read: 60, written: 26 },
+    // Measured at 59 read and 23 written: called done, with its money running low, which that settles.
+    rows: { read: 70, written: 28 },
     summary:
       "{verdict: done | not_yet, reason, version?}: whoever set the goal, or someone above them, calls it (mayRun, 2; 403 for anyone under). Done, the agent has no goal; not yet, it keeps it, and an asleep session gets RunnerQueue's wake (1). Over a call that stands it overrules it. 201.",
   },
@@ -2446,7 +2446,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
     rows: { read: 10, written: 0 },
     summary:
-      "The agent's container's disk dropped past a mark (githost-session-moved's runner/disk): the agent is told (1), and whoever made it (1).",
+      "What the agent's container's disk came to (githost-session-moved's runner/disk). Filling: the agent is told (1). Full, or still low a while later: whoever made it (1). Room again: that's taken back.",
   },
   {
     aspect: "session",

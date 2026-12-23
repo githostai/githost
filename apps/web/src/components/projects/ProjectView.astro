@@ -14,6 +14,7 @@ import Blankslate from "../Blankslate.astro";
 import Icon from "../Icon.astro";
 import Label from "../Label.astro";
 import Menu from "../Menu.astro";
+import Who from "../Who.astro";
 import BoardLayout from "./BoardLayout.astro";
 import TableLayout from "./TableLayout.astro";
 import RoadmapLayout from "./RoadmapLayout.astro";
@@ -81,6 +82,7 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
       </div>
       </div>
       {project.shortDescription !== null && project.shortDescription !== "" && <p class="pj-desc muted">{project.shortDescription}</p>}
+      {project.creator.type === "Bot" && <p class="pj-maker small muted">Made by <Who name={project.creator.login} kind="agent" size={16} /></p>}
       {readme !== undefined && (
         <details class="pj-readme">
           <summary>README</summary>
@@ -185,7 +187,7 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
     .pj-title-text[role="button"] { cursor: pointer; }
     .pj-title-text[data-whole="true"] { display: block; -webkit-line-clamp: none; line-clamp: none; }
   }
-  .pj-desc { margin: 0; }
+  .pj-desc, .pj-maker { margin: 0; }
   .pj-readme { font-size: var(--text-sm); }
   .pj-readme summary { cursor: pointer; width: fit-content; color: var(--fg-muted); font-weight: var(--fw-medium); }
   .pj-readme-text { max-width: 48rem; margin-top: var(--space-inline); padding: var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); }

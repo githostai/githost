@@ -520,7 +520,7 @@ void describe("mods on serve:system, from docs/using/mods.md", () => {
     const anas = await clone("several", ana);
     const cys = await clone("several", cy);
     const releases = (word: string): string => `export function register(on) {
-  on("schedule", { every: "week", at: "07:00", on: ["mon"] }, function monday($) { $.log("Monday"); });
+  on("schedule", { every: "week", at: "07:00" }, function monday($) { $.log("Monday"); });
   on("pre-receive", { paths: ["docs/**"] }, function docs($, e, next) {
     return e.changes.some((c) => c.path === "docs/${word}.md") ? { refuse: "docs: no ${word}" } : next(e);
   });
@@ -530,7 +530,7 @@ void describe("mods on serve:system, from docs/using/mods.md", () => {
       said: string,
     ): string => `export const permissions = { issues: "write" };
 export function register(on) {
-  on("issues.opened", function greet($, e) { $.comment(e.issue, "${said}"); });
+  on("issues.opened", { from: "anyone" }, function greet($, e) { $.comment({ issue: e.issue.number }, "${said}"); });
   on("pre-receive", { paths: ["docs/**"] }, function docs($, e, next) {
     return e.changes.some((c) => c.path === "docs/two.md") ? { refuse: "triage: no two" } : next(e);
   });

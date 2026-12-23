@@ -100,6 +100,10 @@ const pickWhat = here?.group ?? short;
     </div>
   </div>
 </Layout>
+<script>
+  import { stopAtUnsaved } from "../lib/unsaved-parts";
+  stopAtUnsaved();
+</script>
 <style>
   /* An org's settings: whose they are, then the org's tabs, as on its other pages. */
   .settings-org {
