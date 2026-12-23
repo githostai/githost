@@ -14670,6 +14670,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       waits: true,
       goal: null,
       stopped: null,
+      offline: null,
     });
     // The old session ended unasked; the new one waits on a limit, then is back.
     const first = await deliver(home, agentStream, [
@@ -24151,6 +24152,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             },
             null,
             null,
+            null,
             1,
           );
           if (spent !== null || budget !== null)
@@ -24199,6 +24201,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             machine: null,
             machineName: null,
           },
+          null,
           null,
           null,
           2,

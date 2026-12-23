@@ -1,7 +1,7 @@
 ---
 /**
  * A list of what was spent, the most first, on pages/agents/spend.astro: its first rows, the others folded under how
- * many there are, and what the ones not named came to (last under the fold), so that it always adds up to the total. Its child draws
+ * many there are ("The next 17 agents" where not all are named), and what the ones not named came to (last under the fold), so that it always adds up to the total. Its child draws
  * the rows from one index to another; how a row looks is here.
  *
  * @example <SpendRows label="Which agents" rows={agents.length} noun="agent" total={9} rest={1} restWords="Other agents, which spent less each">
@@ -31,7 +31,7 @@ const [top, more] = [await Astro.slots.render("default", [0, first]), first < ro
   <ol class="sheet-rows" aria-label={label}><Fragment set:html={top} /></ol>
   {more !== null && (
     <details>
-      <summary>{plural(rows - first, `more ${noun}`)}</summary>
+      <summary>{shows(rest) ? `The next ${plural(rows - first, noun)}` : plural(rows - first, `more ${noun}`)}</summary>
       <ol class="sheet-rows" start={first + 1} aria-label={`${label}, the rest`}><Fragment set:html={more} /></ol>
       {shows(rest) && <div class="item-row sp-row"><div class="sp-line"><span class="muted">{restWords}</span><span class="sp-amt">{usdRow(rest)} <span>{shareWords(rest, total)}</span></span></div></div>}
     </details>
