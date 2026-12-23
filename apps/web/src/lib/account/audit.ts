@@ -209,7 +209,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "withdrawn-above": "as access above it was taken back",
   "revoked-above": "as access above it was taken back",
   "access-set": "as its access was written down",
-  "made-by-agent": "as an agent made it",
+  "made-by-agent": "as the agent was made",
   "program-started": "as a program was started",
   granted: "as its grant names them",
   "key-deleted": "as the key was deleted",

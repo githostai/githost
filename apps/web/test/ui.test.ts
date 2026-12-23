@@ -7631,7 +7631,7 @@ void describe("server rendering", () => {
     const nobodys = await get(
       "/orgs/acceptance/settings/audit-log?by=no-such-person",
     );
-    assert.match(nobodys, /Nobody goes by no-such-person\./);
+    assert.match(nobodys, /Nobody goes by no-such-person,/);
     assert.doesNotMatch(nobodys, /took team core/);
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {

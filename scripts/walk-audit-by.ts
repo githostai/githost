@@ -58,6 +58,14 @@ export default async function walk(w: Walk): Promise<void> {
     if (!/left-behind/.test(mine)) await page.waitForTimeout(2000);
   }
   check("the agent it made is in it", /left-behind/.test(mine), mine);
+  // Its role reaches the log from a queue, a moment after the agent does.
+  const role = /harbor\/lead gave harbor\/left-behind Read on harbor\/host/;
+  for (let i = 0; i < 15 && !role.test(mine); i++) {
+    await page.waitForTimeout(2000);
+    await page.reload();
+    mine = await text();
+  }
+  check("the role it gave it is too", role.test(mine), mine);
   check("nothing mara did is", !/\bYou\b/.test(mine), mine);
   await four("one-agent");
 
@@ -77,7 +85,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}${log}?by=harbor/no-such-agent`);
   check(
     "a name nobody has says so",
-    (await text()).includes("Nobody goes by harbor/no-such-agent."),
+    (await text()).includes("Nobody goes by harbor/no-such-agent,"),
     await text(),
   );
   await four("nobody");

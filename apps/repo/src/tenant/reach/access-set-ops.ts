@@ -5,6 +5,7 @@
 // clears the mark.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { agentLineage, isAgentId } from "@githost/directory/read";
+import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Given } from "@githost/lib/agent-roles";
 import { creatorPath, idsOf, MAX_PATH_DEPTH } from "@githost/lib/creator-path";
@@ -1087,6 +1088,10 @@ function keepExceptions(
  */
 const COPY_ALL = Number.MAX_SAFE_INTEGER;
 
+/** Whoever made an agent, as the cause of what it's given for that: known here by id alone. */
+const byMaker = (id: number): Audit.Cause =>
+  AuditActs.causeBy({ kind: "account", id, owner: null, chain: [] });
+
 /** Give `agentId` a collaborator row at `role`, unless it has one there or is kept out of it. */
 function giveNew(
   context: Tenant.Context,
@@ -1122,7 +1127,7 @@ function copyPage(
   now: number,
 ): number | null {
   const { sql } = context;
-  return AuditActs.following(context, now, "made-by-agent", () => {
+  const copy = (): number | null => {
     if (after === COPY_ALL)
       return copyAll(context, agentId, makerId, path, cap, now);
     const page =
@@ -1141,7 +1146,14 @@ function copyPage(
     const last = page.at(-1);
     if (page.length === COPY_PAGE && last !== undefined) return last;
     return repos === null ? COPY_ALL : null;
-  });
+  };
+  return AuditActs.following(
+    context,
+    now,
+    "made-by-agent",
+    copy,
+    byMaker(makerId),
+  );
 }
 
 /**
@@ -1180,13 +1192,14 @@ function copyAll(
 function madeRows(
   context: Tenant.Context,
   m: MadeCopyMessage,
+  makerId: number,
   path: string,
   repos: CopyRepos,
   now: number,
 ): void {
   const { sql } = context;
   const { role } = m;
-  AuditActs.following(context, now, "granted", () => {
+  const give = (): void => {
     if (repos === null) {
       if (AccessSetSql.selectAgentAll(sql, m.agentId) === undefined)
         AccessSetSql.putAgentAll(
@@ -1202,7 +1215,8 @@ function madeRows(
         if (ReachSql.repoHere(sql, repoId))
           giveNew(context, repoId, m.agentId, role, path, now);
     ViewsOps.standingChanged(context, m.agentId, now);
-  });
+  };
+  AuditActs.following(context, now, "granted", give, byMaker(makerId));
 }
 
 /** `reach/made-copy`: one step of an agent's copy of its maker's rows (MadeCopyMessage). */
@@ -1263,7 +1277,7 @@ async function copyStep(
     // An organization's agent a person made: what they named is what it's given. A person's own is given
     // its rows on their own credential instead (giveNamed).
     if (context.entity.kind !== "Organization") return;
-    madeRows(context, m, path, repos, now);
+    madeRows(context, m, makerId, path, repos, now);
     return;
   }
   const after = copyPage(
