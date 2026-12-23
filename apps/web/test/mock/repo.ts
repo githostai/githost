@@ -7187,6 +7187,7 @@ export class InboxDomain {
                 },
                 reason: "transcript_ask",
                 by: null,
+                step: null,
                 mentions: [],
                 read: false,
                 asks: false,
@@ -7212,6 +7213,7 @@ export class InboxDomain {
                 by: BUILDER,
                 read: true,
                 asks: true,
+                step: null,
                 mentions: [
                   {
                     by: BUILDER,

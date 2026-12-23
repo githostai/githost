@@ -65,8 +65,9 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
                 {r.since !== null && <span class="wt-since">{r.going ? "working, asked " : "waiting "}<Time at={r.since} format={r.going ? "words" : "lasting"} /></span>}
               </p>
               {r.quote !== null && <p class="wt-quote">“{askShown(statusWords(r.quote))}”</p>}
+              {r.step !== undefined && <p class="wt-quote"><code>{r.step}</code></p>}
               {(r.words !== "" || (r.who !== null && r.on !== null)) && (
-                <p class:list={["ink-links", r.quote !== null ? "wt-on" : "wt-words"]}>{r.words}{r.who !== null && r.on !== null && <>{" "}<a href={r.on.href}>{r.on.title}</a></>}{r.repo !== null && !(r.on?.title ?? "").startsWith(`${r.repo}#`) && <>{r.who === null || r.on === null ? " In " : " in "}<a href={repoPath(r.repo)}>{r.repo}</a></>}{(r.who !== null && r.on !== null) || r.repo !== null ? "." : ""}</p>
+                <p class:list={["ink-links", r.quote !== null || r.step !== undefined ? "wt-on" : "wt-words"]}>{r.words}{r.who !== null && r.on !== null && <>{" "}<a href={r.on.href}>{r.on.title}</a></>}{r.repo !== null && !(r.on?.title ?? "").startsWith(`${r.repo}#`) && <>{r.who === null || r.on === null ? " In " : " in "}<a href={repoPath(r.repo)}>{r.repo}</a></>}{(r.who !== null && r.on !== null) || r.repo !== null ? "." : ""}</p>
               )}
               {r.act !== null && (
                 <div class="wt-act">

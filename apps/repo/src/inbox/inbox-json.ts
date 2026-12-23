@@ -32,6 +32,7 @@ const SUBJECT_TYPES: readonly Inbox.SubjectType[] = [
   "Hook",
   "KeyAsk",
   "TranscriptAsk",
+  "PermissionAsk",
 ];
 
 const VISIBILITIES: readonly Inbox.RepoRef["visibility"][] = [

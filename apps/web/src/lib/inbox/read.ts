@@ -91,6 +91,8 @@ export function pageOf(
   if (t.subject.type === "AccountNotice") return localOf(t.subject.html_url);
   // A computer's question about its transcripts opens on the computer's own page, where it's answered.
   if (t.subject.type === "TranscriptAsk") return localOf(t.subject.html_url);
+  // An agent's step is allowed or not on the agent's own page.
+  if (t.subject.type === "PermissionAsk") return localOf(t.subject.html_url);
   // GitHub's URL for accepting or declining (lib/format.ts has the page's address).
   if (t.subject.type === "RepositoryInvitation")
     return `${repoPath(r)}/invitations`;
