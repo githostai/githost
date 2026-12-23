@@ -12,6 +12,9 @@ import { MAX_BATCH, MAX_NAMED, MAX_LENT } from "./lfs-routes.ts";
 
 type LfsState = "expected" | "here";
 
+/** Whose a file is, for the storage it counts in: only its `own` count here (0002-forks.sql). */
+type LfsStanding = "own" | "above" | "pull";
+
 interface LfsVal {
   readonly oid: string;
   readonly bytes: number;
@@ -19,8 +22,7 @@ interface LfsVal {
   readonly key: string;
   readonly uploader: Repo.Actor;
   readonly at: number;
-  /** It counts in this repository's storage (0002-forks.sql). */
-  readonly counted: boolean;
+  readonly standing: LfsStanding;
 }
 
 /** One file git-lfs names in a batch. */
@@ -166,6 +168,7 @@ export type {
   LfsMissing as Missing,
   LfsPlace as Place,
   LfsSince as Since,
+  LfsStanding as Standing,
   LfsState as State,
   LfsThrough as Through,
   LfsTold as Told,

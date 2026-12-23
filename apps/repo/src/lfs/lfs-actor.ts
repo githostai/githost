@@ -4,6 +4,7 @@
 //   other's row and bytes go. One list a step, for the files one batch asked for together.
 // - lfs/sweep: the keys no row names any longer, a page a step. In a fork network, the ledger says
 //   which of them no other repository's row names (network-sql.ts), and only those are deleted.
+// - lfs/copy: a template's files, for a repository started from it (lfs-copy.ts).
 // - lfs/fetch, lfs/follow and lfs/merged: a fork network's files (lfs-borrow.ts).
 import type { R2Object } from "@cloudflare/workers-types";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -14,6 +15,8 @@ import { MAX_LEDGER_KEYS } from "../network/network.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
 import * as LfsBorrow from "./lfs-borrow.ts";
+import * as LfsCopy from "./lfs-copy.ts";
+import { ensureExpire, ensureSweep } from "./lfs-due.ts";
 import * as LfsSql from "./lfs-sql.ts";
 import type * as Lfs from "./lfs.ts";
 import {
@@ -30,7 +33,11 @@ interface LfsExpireMessage {
 interface LfsSweepMessage {
   readonly type: "lfs/sweep";
 }
-type LfsMessage = LfsExpireMessage | LfsSweepMessage | LfsBorrow.Message;
+type LfsMessage =
+  | LfsExpireMessage
+  | LfsSweepMessage
+  | LfsBorrow.Message
+  | LfsCopy.Message;
 
 /** How long after a failed step it's tried again. */
 const RETRY_MS = 3600_000;
@@ -55,34 +62,6 @@ function isFile(object: R2Object, file: Lfs.Asked): boolean {
   );
 }
 
-/** Queue the clean-up for when the file longest expected has been waited for long enough. */
-function ensureExpire(context: Repo.Context, now: number): void {
-  const oldest = LfsSql.selectOldest(context.sql);
-  if (oldest === undefined) return;
-  QueueSql.ensure(
-    context.sql,
-    { type: "lfs/expire" },
-    {
-      priority: Queue.PRIORITY_BACKGROUND,
-      scheduled: Math.max(now, oldest + EXPECTED_MS),
-    },
-  );
-}
-
-/** Queue the next sweep for when the first key may be deleted. */
-function ensureSweep(context: Repo.Context, now: number): void {
-  const next = LfsSql.selectGone(context.sql, 1)[0];
-  if (next === undefined) return;
-  QueueSql.ensure(
-    context.sql,
-    { type: "lfs/sweep" },
-    {
-      priority: Queue.PRIORITY_BACKGROUND,
-      scheduled: Math.max(now, next.after),
-    },
-  );
-}
-
 /**
  * Let go of `files`, in the caller's transaction: their rows deleted, their bytes uncounted where they
  * count here, and their keys left for the sweep, until no address signed for one works any longer.
@@ -101,7 +80,7 @@ function letGo(
       // An address signed just before a file was found here still writes to it, so both wait.
       Math.max(now + READ_GRACE_MS, file.at + EXPECTED_MS),
     );
-    if (file.counted) freed += file.bytes;
+    if (file.standing === "own") freed += file.bytes;
   }
   StoredSql.addStoredBytes(context.sql, -freed);
   ensureSweep(context, now);
@@ -133,7 +112,13 @@ async function expire(context: Repo.Context): Promise<void> {
         LfsSql.markHere(sql, held, now);
       else gone.push(held);
     }
-    if (gone.length > 0) letGo(context, gone, now);
+    if (gone.length > 0) {
+      letGo(context, gone, now);
+      LfsBorrow.askAgain(
+        sql,
+        gone.map((f) => f.oid),
+      );
+    }
     ensureExpire(context, now);
   });
 }
@@ -234,6 +219,9 @@ async function receiveLfsMessage(
       case "lfs/merged":
         LfsBorrow.mergedStep(context, message);
         break;
+      case "lfs/copy":
+        await LfsCopy.copyStep(context, message);
+        break;
       default:
         Queue.unknownMessage(message);
     }
@@ -288,6 +276,17 @@ const lfsPolicies: Queue.Policies<LfsMessage> = {
       each: { read: 9, written: 7, most: MAX_LENT },
     },
   },
+  "lfs/copy": {
+    kind: "must-not-be-lost",
+    ifStuck: "unfinished",
+    why: "The Git LFS files of a repository started from a template: lost, it has the template's commits' files and only pointers to these. The template's answer of which it has (1), the payer's reserve (1), and each file read and written in R2 (2).",
+    cost: 2 + 2 * LfsCopy.COPIED,
+    rows: {
+      read: 40,
+      written: 14,
+      each: { read: 12, written: 8, most: LfsCopy.COPIED },
+    },
+  },
   "lfs/merged": {
     kind: "must-not-be-lost",
     ifStuck: "stored",
@@ -296,7 +295,7 @@ const lfsPolicies: Queue.Policies<LfsMessage> = {
     rows: {
       read: 30,
       written: 10,
-      each: { read: 5, written: 4, most: 2 * MAX_LENT },
+      each: { read: 12, written: 9, most: MAX_LENT },
     },
   },
 };
@@ -304,7 +303,6 @@ const lfsPolicies: Queue.Policies<LfsMessage> = {
 export type { LfsMessage as Message };
 export {
   PAGE,
-  ensureExpire,
   isFile,
   letGo,
   lfsPolicies as policies,

@@ -21,6 +21,7 @@ import { REACH } from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
+import { ensureSweep } from "./lfs-due.ts";
 import * as LfsSql from "./lfs-sql.ts";
 import type * as Lfs from "./lfs.ts";
 import { MAX_LENT } from "./lfs.ts";
@@ -38,16 +39,17 @@ interface LfsFollowMessage {
   /** Where the last page ended; null: from where the last time did. */
   readonly after: Lfs.Since | null;
 }
-/** Pull request `pull` is merged: what it brought is this repository's own. */
+/** Pull request `pull` is merged: what it names is this repository's own. */
 interface LfsMergedMessage {
   readonly type: "lfs/merged";
   readonly pull: number;
-  /** Its head's repository. */
-  readonly from: number;
 }
 type LfsBorrowMessage = LfsFetchMessage | LfsFollowMessage | LfsMergedMessage;
 
 const BACKGROUND = { priority: Queue.PRIORITY_BACKGROUND } as const;
+
+/** Repositories asked again for one file whose upload here never came. */
+const MAX_ASKED = 3;
 
 /**
  * How far before the last file taken the next time starts: a file that came in the same moment, after
@@ -55,7 +57,7 @@ const BACKGROUND = { priority: Queue.PRIORITY_BACKGROUND } as const;
  */
 const OVERLAP_MS = 1000;
 
-/** Ask `from` for what's missing here that its commits name, in the caller's transaction. */
+/** Ask `from` for what its commits name and isn't here, in the caller's transaction. */
 function askFor(sql: SqlStorage, from: number): void {
   if (LfsSql.selectSought(sql, from, "", 1).length > 0)
     QueueSql.enqueue<LfsFetchMessage>(
@@ -63,6 +65,15 @@ function askFor(sql: SqlStorage, from: number): void {
       { type: "lfs/fetch", from, after: "" },
       BACKGROUND,
     );
+}
+
+/**
+ * Commits of this repository's own name these files, in the caller's transaction: what isn't here is
+ * missing, and what came for a pull request counts from now.
+ */
+function noteOwn(sql: SqlStorage, named: LfsSql.Named): void {
+  LfsSql.noteMissing(sql, named);
+  StoredSql.addStoredBytes(sql, LfsSql.own(sql, named));
 }
 
 /**
@@ -77,7 +88,8 @@ function note(
   if (told !== undefined) {
     // Each is one of the caller's items: its `each`, ≤ MAX_NAMED.
     countItems(told.named.length);
-    LfsSql.noteMissing(sql, told.named, from);
+    LfsSql.noteNamed(sql, told.named, from);
+    if (from.pull === null) noteOwn(sql, told.named);
   }
   askFor(sql, from.repoId);
 }
@@ -91,12 +103,12 @@ function follow(sql: SqlStorage, from: number): void {
   );
 }
 
-/** Pull request `number`, from repository `from`, was merged, in that transaction. */
-function merged(sql: SqlStorage, number: number, from: number): void {
-  if (LfsSql.isBrought(sql, number))
+/** Pull request `number` was merged, in that transaction. */
+function merged(sql: SqlStorage, number: number): void {
+  if (LfsSql.selectByPull(sql, number, 1).length > 0)
     QueueSql.enqueue<LfsMergedMessage>(
       sql,
-      { type: "lfs/merged", pull: number, from },
+      { type: "lfs/merged", pull: number },
       BACKGROUND,
     );
 }
@@ -124,21 +136,13 @@ function lend(context: Repo.Context, loan: Lfs.Loan): readonly Lfs.Lent[] {
       type: "not-found",
       message: "this repository was deleted",
     });
+  const { ask } = loan;
   const files =
-    "since" in loan.ask
-      ? LfsSql.selectSince(sql, loan.ask.since, MAX_LENT)
-      : loan.ask.named.flatMap((oid) => {
-          const held = LfsSql.select(sql, oid);
-          return held?.state === "here" ? [held] : [];
-        });
-  countItems("since" in loan.ask ? files.length : loan.ask.named.length);
-  return files.map(({ oid, bytes, key, uploader, at }) => ({
-    oid,
-    bytes,
-    key,
-    uploader,
-    at,
-  }));
+    "since" in ask
+      ? LfsSql.selectSince(sql, ask.since, MAX_LENT)
+      : LfsSql.selectLent(sql, ask.named);
+  countItems("since" in ask ? files.length : ask.named.length);
+  return files;
 }
 
 /** Whether `repoId` is what this repository was forked from, or its network started from. */
@@ -172,7 +176,7 @@ async function take(
       if (LfsSql.select(sql, file.oid) === undefined) insert(file, now);
       else if (LfsSql.select(sql, file.oid)?.key !== file.key) {
         LfsSql.insertGone(sql, file.key, now);
-        QueueSql.ensure(sql, { type: "lfs/sweep" }, BACKGROUND);
+        ensureSweep(context, now);
       }
     then();
   });
@@ -197,19 +201,26 @@ async function fetchStep(
   });
   // Gone, or not to be read as widely as this one: what it had stays missing.
   if (lent === "gone") return;
-  const bytes = new Map(sought.map((s) => [s.oid, s.bytes]));
   await take(
     context,
     networkId,
-    lent.filter((f) => bytes.get(f.oid) === f.bytes),
+    lent.filter((f) =>
+      sought.some((s) => s.oid === f.oid && s.bytes === f.bytes),
+    ),
     (file, now) => {
-      // Read again: the pull request may have merged while the lender was asked.
-      const pull = LfsSql.selectMissing(sql, file.oid)?.pull ?? null;
-      const counted = pull === null && !isAbove(context, from);
-      LfsSql.insertBorrowed(sql, file, counted, pull, now);
-      if (counted) StoredSql.addStoredBytes(sql, file.bytes);
+      // Missing from this repository's own commits too, a merge while the lender was asked included.
+      const standing = isAbove(context, from)
+        ? "above"
+        : LfsSql.isMissing(sql, file.oid)
+          ? "own"
+          : "pull";
+      LfsSql.insertBorrowed(sql, file, standing, now);
+      if (standing === "own") StoredSql.addStoredBytes(sql, file.bytes);
     },
     () => {
+      for (const { oid } of sought)
+        if (LfsSql.select(sql, oid)?.state === "here")
+          LfsSql.setAsked(sql, from, oid);
       if (sought.length === MAX_LENT)
         QueueSql.enqueue<LfsFetchMessage>(
           sql,
@@ -245,7 +256,7 @@ async function followStep(
     networkId,
     lent,
     (file, now) => {
-      LfsSql.insertBorrowed(sql, file, false, null, now);
+      LfsSql.insertBorrowed(sql, file, "above", now);
     },
     () => {
       if (lent.length === MAX_LENT)
@@ -259,19 +270,35 @@ async function followStep(
   );
 }
 
-/** lfs/merged: a page of what the pull request brought, counted here from now. No call. */
+/** lfs/merged: a page of what the pull request names, this repository's own from now. No call. */
 function mergedStep(context: Repo.Context, message: LfsMergedMessage): void {
   const { sql } = context;
-  const { pull, from } = message;
-  const counted = !isAbove(context, from);
   context.storage.transactionSync(() => {
-    const files = LfsSql.takeBrought(sql, pull, counted, MAX_LENT);
-    const missing = LfsSql.takeMissing(sql, pull, MAX_LENT);
-    countItems(files.files + missing);
-    StoredSql.addStoredBytes(sql, files.bytes);
-    merged(sql, pull, from);
+    const named = LfsSql.selectByPull(sql, message.pull, MAX_LENT);
+    for (const { oid, bytes, from } of named) {
+      LfsSql.removeNamed(sql, oid, message.pull);
+      note(sql, { named: [[oid, bytes]] }, { repoId: from, pull: null });
+    }
+    merged(sql, message.pull);
   });
 }
 
+/** Files let go of here that another repository's commits name: it's asked for them again. */
+function askAgain(sql: SqlStorage, oids: readonly string[]): void {
+  for (const oid of oids)
+    for (const from of LfsSql.selectAskable(sql, oid, MAX_ASKED))
+      askFor(sql, from);
+}
+
 export type { LfsBorrowMessage as Message };
-export { fetchStep, follow, followStep, lend, mergedStep, merged, note };
+export {
+  askAgain,
+  fetchStep,
+  follow,
+  followStep,
+  lend,
+  mergedStep,
+  merged,
+  note,
+  noteOwn,
+};

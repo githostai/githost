@@ -853,26 +853,38 @@ function planPort(env: Env): PlanPort.Port {
 
 /** A template's loan to a repository started from it (templates-port.ts). */
 function templatesPort(env: Env): TemplatesPort.Port {
-  return {
-    async lend(source, loan) {
-      const token = await mintRepoSeal(env.SERVICE_KEYS, {
-        sub: { kind: "service", purpose: "fork", anonymous: true },
-        rid: crypto.randomUUID(),
-      });
-      const res = await env.RepoDomain.getByName(storageKey(source)).fetch(
-        "https://repo/template/lend",
-        {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + token,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(loan),
+  const ask = async (
+    source: number,
+    path: string,
+    body: unknown,
+  ): Promise<Response> => {
+    const token = await mintRepoSeal(env.SERVICE_KEYS, {
+      sub: { kind: "service", purpose: "fork", anonymous: true },
+      rid: crypto.randomUUID(),
+    });
+    const res = await env.RepoDomain.getByName(storageKey(source)).fetch(
+      "https://repo" + path,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
         },
-      );
-      if (!res.ok) throw await fromHttpErrorResponse(res);
-      return await res.json<Templates.Lent>();
-    },
+        body: JSON.stringify(body),
+      },
+    );
+    if (!res.ok) throw await fromHttpErrorResponse(res);
+    return res;
+  };
+  return {
+    lend: async (source, loan) =>
+      await (await ask(source, "/template/lend", loan)).json<Templates.Lent>(),
+    files: async (source, asked) =>
+      (
+        await (
+          await ask(source, "/template/files", asked)
+        ).json<{ files: readonly Lfs.Lent[] }>()
+      ).files,
   };
 }
 

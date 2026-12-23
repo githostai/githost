@@ -20,11 +20,11 @@ type LfsRow = {
   readonly uploaderId: number;
   readonly uploaderOwnerId: number | null;
   readonly at: number;
-  readonly counted: number;
+  readonly standing: Lfs.Standing;
 };
 
 const COLUMNS =
-  "oid, bytes, state, key, uploader_id AS uploaderId, uploader_owner_id AS uploaderOwnerId, at, counted";
+  "oid, bytes, state, key, uploader_id AS uploaderId, uploader_owner_id AS uploaderOwnerId, at, standing";
 
 const fromRow = (r: LfsRow): Lfs.Val => ({
   oid: r.oid,
@@ -33,7 +33,7 @@ const fromRow = (r: LfsRow): Lfs.Val => ({
   key: r.key,
   uploader: { accountId: r.uploaderId, ownerId: r.uploaderOwnerId },
   at: r.at,
-  counted: r.counted === 1,
+  standing: r.standing,
 });
 
 function select(sql: SqlStorage, oid: string): Lfs.Val | undefined {
@@ -93,45 +93,67 @@ function markHere(
 /** Files that pointers name, each its SHA-256 and size. */
 type Named = readonly (readonly [oid: string, bytes: number])[];
 
-/** Whose commits name files here: another repository in the network, through a pull request or a sync. */
-interface From {
-  readonly repoId: number;
-  /** The pull request, while it isn't merged. */
-  readonly pull: number | null;
-}
-
-/**
- * The files that pointers new here name: those that aren't here are missing, and are to be asked of
- * `from`, where their commits came from another repository. One a push here named too is this
- * repository's own to miss, whatever else names it.
- */
-function noteMissing(
-  sql: SqlStorage,
-  named: Named,
-  from: From | undefined,
-): void {
+/** The files that commits of this repository's own name: those that aren't here are missing. */
+function noteMissing(sql: SqlStorage, named: Named): void {
   for (const [oid, bytes] of named)
     sql.exec(
-      "INSERT INTO lfs_missing (oid, bytes, from_id, pull) SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS " +
-        "(SELECT 1 FROM lfs_objects WHERE oid = ?1 AND state = 'here') ON CONFLICT (oid) DO UPDATE SET " +
-        "bytes = excluded.bytes, from_id = COALESCE(excluded.from_id, from_id), " +
-        "pull = CASE WHEN pull IS NULL THEN NULL ELSE excluded.pull END " +
-        "WHERE excluded.from_id IS NOT from_id OR excluded.pull IS NOT pull",
+      "INSERT OR IGNORE INTO lfs_missing (oid, bytes) SELECT ?1, ?2 WHERE NOT EXISTS " +
+        "(SELECT 1 FROM lfs_objects WHERE oid = ?1 AND state = 'here')",
       oid,
       bytes,
-      from?.repoId ?? null,
-      from?.pull ?? null,
     );
 }
 
-/** A file to ask another repository for, as the pointer here names it. */
-interface Sought {
-  readonly oid: string;
-  readonly bytes: number;
+const isMissing = (sql: SqlStorage, oid: string): boolean =>
+  sql.exec("SELECT 1 FROM lfs_missing WHERE oid = ?", oid).toArray().length > 0;
+
+/**
+ * This repository's own commits name these: any that came for a pull request is its own from now.
+ * Answers the bytes it newly counts.
+ */
+function own(sql: SqlStorage, named: Named): number {
+  let bytes = 0;
+  for (const [oid] of named)
+    for (const row of sql.exec<{ bytes: number }>(
+      "UPDATE lfs_objects SET standing = 'own' WHERE oid = ? AND standing = 'pull' RETURNING bytes",
+      oid,
+    ))
+      bytes += row.bytes;
+  return bytes;
+}
+
+/** Whose commits name files here: another repository in the network, through a pull request or a sync. */
+interface From {
+  readonly repoId: number;
+  /** The pull request, while it isn't merged; null: these are this repository's own commits now. */
   readonly pull: number | null;
 }
 
-/** Up to `limit` files to ask repository `from` for, after `after`. */
+/** The files `from`'s commits name that aren't this repository's own yet: those not here wait for it. */
+function noteNamed(sql: SqlStorage, named: Named, from: From): void {
+  for (const [oid, bytes] of named) {
+    const held = select(sql, oid);
+    const here = held?.state === "here";
+    if (here && (held.standing !== "pull" || from.pull === null)) continue;
+    sql.exec(
+      "INSERT INTO lfs_named (oid, from_id, pull, bytes, waiting) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT DO UPDATE SET bytes = excluded.bytes, waiting = excluded.waiting",
+      oid,
+      from.repoId,
+      from.pull ?? 0,
+      bytes,
+      here ? 0 : 1,
+    );
+  }
+}
+
+/** A file to ask another repository for, as a pointer from there names it. */
+interface Sought {
+  readonly oid: string;
+  readonly bytes: number;
+}
+
+/** Up to `limit` files to ask repository `from` for, after `after`; one may be named with several sizes. */
 function selectSought(
   sql: SqlStorage,
   from: number,
@@ -139,8 +161,8 @@ function selectSought(
   limit: number,
 ): Sought[] {
   return sql
-    .exec<{ oid: string; bytes: number; pull: number | null }>(
-      "SELECT oid, bytes, pull FROM lfs_missing WHERE from_id = ? AND oid > ? ORDER BY oid LIMIT ?",
+    .exec<{ oid: string; bytes: number }>(
+      "SELECT oid, bytes FROM lfs_named WHERE from_id = ? AND waiting = 1 AND oid > ? ORDER BY oid LIMIT ?",
       from,
       after,
       limit,
@@ -148,44 +170,96 @@ function selectSought(
     .toArray();
 }
 
-const selectMissing = (sql: SqlStorage, oid: string): Sought | undefined =>
+/** The repositories still to be asked for the file `oid`, up to `limit`. */
+const selectAskable = (sql: SqlStorage, oid: string, limit: number): number[] =>
   sql
-    .exec<{ oid: string; bytes: number; pull: number | null }>(
-      "SELECT oid, bytes, pull FROM lfs_missing WHERE oid = ?",
+    .exec<{ from_id: number }>(
+      "SELECT DISTINCT from_id FROM lfs_named WHERE oid = ? AND waiting = 1 LIMIT ?",
       oid,
+      limit,
     )
-    .toArray()[0];
+    .toArray()
+    .map((r) => r.from_id);
+
+/**
+ * The file `oid` is here, so repository `from` needn't be asked for it: only what an unmerged pull
+ * request of its names is still to be known.
+ */
+function setAsked(sql: SqlStorage, from: number, oid: string): void {
+  sql.exec(
+    "DELETE FROM lfs_named WHERE oid = ? AND from_id = ? AND pull = 0",
+    oid,
+    from,
+  );
+  sql.exec(
+    "UPDATE lfs_named SET waiting = 0 WHERE oid = ? AND from_id = ? AND waiting = 1",
+    oid,
+    from,
+  );
+}
 
 /** A file another repository in the network holds, taken here with the ledger's borrow of its key. */
 function insertBorrowed(
   sql: SqlStorage,
   file: Lfs.Lent,
-  counted: boolean,
-  pull: number | null,
+  standing: Lfs.Standing,
   now: number,
 ): void {
   sql.exec(
-    "INSERT INTO lfs_objects (oid, bytes, state, key, uploader_id, uploader_owner_id, at, counted, pull) " +
-      "VALUES (?, ?, 'here', ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO lfs_objects (oid, bytes, state, key, uploader_id, uploader_owner_id, at, standing) " +
+      "VALUES (?, ?, 'here', ?, ?, ?, ?, ?)",
     file.oid,
     file.bytes,
     file.key,
     file.uploader.accountId,
     file.uploader.ownerId,
     now,
-    counted ? 1 : 0,
-    pull,
+    standing,
   );
   sql.exec("DELETE FROM lfs_missing WHERE oid = ?", file.oid);
   sql.exec("DELETE FROM lfs_gone WHERE key = ?", file.key);
 }
+
+/** Up to `limit` files that unmerged pull request `pull` names, each with where it came from. */
+const selectByPull = (
+  sql: SqlStorage,
+  pull: number,
+  limit: number,
+): (Sought & { readonly from: number })[] =>
+  sql
+    .exec<{ oid: string; bytes: number; from: number }>(
+      'SELECT oid, bytes, from_id AS "from" FROM lfs_named WHERE pull = ? ORDER BY oid LIMIT ?',
+      pull,
+      limit,
+    )
+    .toArray();
+
+const removeNamed = (sql: SqlStorage, oid: string, pull: number): void => {
+  sql.exec("DELETE FROM lfs_named WHERE oid = ? AND pull = ?", oid, pull);
+};
+
+/** What of a file another repository is lent. */
+const lentOf = ({ oid, bytes, key, uploader, at }: Lfs.Val): Lfs.Lent => ({
+  oid,
+  bytes,
+  key,
+  uploader,
+  at,
+});
+
+/** Those of the files `named` that are here, for another repository to take. */
+const selectLent = (sql: SqlStorage, named: readonly string[]): Lfs.Lent[] =>
+  named.flatMap((oid) => {
+    const held = select(sql, oid);
+    return held?.state === "here" ? [lentOf(held)] : [];
+  });
 
 /** Up to `limit` files that are here and came after `since`, in the order they came. */
 function selectSince(
   sql: SqlStorage,
   since: Lfs.Since,
   limit: number,
-): Lfs.Val[] {
+): Lfs.Lent[] {
   return sql
     .exec<LfsRow>(
       "SELECT " +
@@ -196,7 +270,7 @@ function selectSince(
       limit,
     )
     .toArray()
-    .map(fromRow);
+    .map((row) => lentOf(fromRow(row)));
 }
 
 /** How far this fork has taken the files of repository `source`: from the first, before it has. */
@@ -216,65 +290,17 @@ function setFollowed(sql: SqlStorage, source: number, at: number): void {
   );
 }
 
-/** Whether pull request `pull` brought a file, or names one that's missing. */
-const isBrought = (sql: SqlStorage, pull: number): boolean =>
-  sql
-    .exec(
-      "SELECT 1 FROM lfs_objects WHERE pull = ?1 UNION ALL SELECT 1 FROM lfs_missing WHERE pull = ?1 LIMIT 1",
-      pull,
-    )
-    .toArray().length > 0;
-
-/**
- * Pull request `pull` is merged: up to `limit` of the files it brought become the repository's own,
- * counted from now where `counted`. Answers how many there were, and the bytes newly counted.
- */
-function takeBrought(
-  sql: SqlStorage,
-  pull: number,
-  counted: boolean,
-  limit: number,
-): { readonly files: number; readonly bytes: number } {
-  const rows = sql
-    .exec<LfsRow>(
-      "SELECT " + COLUMNS + " FROM lfs_objects WHERE pull = ? LIMIT ?",
-      pull,
-      limit,
-    )
-    .toArray();
-  let bytes = 0;
-  for (const row of rows) {
-    if (counted && row.counted === 0) bytes += row.bytes;
-    sql.exec(
-      "UPDATE lfs_objects SET pull = NULL, counted = MAX(counted, ?) WHERE oid = ?",
-      counted ? 1 : 0,
-      row.oid,
-    );
-  }
-  return { files: rows.length, bytes };
-}
-
-/** The same for up to `limit` it names that are missing; answers how many there were. */
-const takeMissing = (sql: SqlStorage, pull: number, limit: number): number =>
-  sql
-    .exec(
-      "UPDATE lfs_missing SET pull = NULL WHERE oid IN (SELECT oid FROM lfs_missing WHERE pull = ? LIMIT ?) RETURNING oid",
-      pull,
-      limit,
-    )
-    .toArray().length;
-
 /** The most missing files counted: past it, only that there are more. */
 const MISSING_COUNTED = 10_000;
 
 /**
  * How many files are missing, and their bytes together, of the first MISSING_COUNTED; `more`: there are
- * others. Not what only an unmerged pull request names, which anybody can open.
+ * others. What only an unmerged pull request names isn't among them: anybody can open one.
  */
 function countMissing(sql: SqlStorage): Lfs.Missing {
   const { files, bytes } = sql
     .exec<{ files: number; bytes: number }>(
-      "SELECT COUNT(*) AS files, COALESCE(SUM(bytes), 0) AS bytes FROM (SELECT bytes FROM lfs_missing WHERE pull IS NULL LIMIT ?)",
+      "SELECT COUNT(*) AS files, COALESCE(SUM(bytes), 0) AS bytes FROM (SELECT bytes FROM lfs_missing LIMIT ?)",
       MISSING_COUNTED + 1,
     )
     .one();
@@ -383,23 +409,27 @@ export {
   forgetGone,
   insertBorrowed,
   insertGone,
-  isBrought,
+  isMissing,
   isPurged,
   markHere,
   noteMissing,
+  noteNamed,
+  own,
   remove,
+  removeNamed,
   select,
+  selectAskable,
+  selectByPull,
   selectFollowed,
   selectGone,
-  selectMissing,
+  selectLent,
   selectOldest,
   selectOverdue,
   selectPage,
   selectPurged,
   selectSince,
   selectSought,
+  setAsked,
   setFollowed,
   setPurged,
-  takeBrought,
-  takeMissing,
 };

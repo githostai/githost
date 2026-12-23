@@ -59,7 +59,7 @@ function recount(sql: SqlStorage): Stored.Val {
         " + COALESCE((SELECT SUM(bytes) FROM ci_artifacts WHERE state = 'ready'), 0)" +
         " + COALESCE((SELECT SUM(size) FROM ci_caches WHERE status = 'ready'), 0)" +
         " + COALESCE((SELECT SUM(bytes) FROM images WHERE payer_id IS NULL AND gone_at IS NULL), 0)" +
-        " + COALESCE((SELECT SUM(bytes) FROM lfs_objects WHERE counted = 1), 0)" +
+        " + COALESCE((SELECT SUM(bytes) FROM lfs_objects WHERE standing = 'own'), 0)" +
         " + COALESCE((SELECT SUM(bytes) FROM issues_versions), 0)" +
         " + COALESCE((SELECT SUM(bytes) FROM pulls_versions), 0)" +
         " + COALESCE((SELECT SUM(bytes) FROM merge_versions), 0)" +

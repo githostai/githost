@@ -12,9 +12,12 @@ import type {
 import { describe, expect, it } from "vitest";
 import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
+import * as Acts from "../src/acts/acts.ts";
+import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as LfsActor from "../src/lfs/lfs-actor.ts";
 import * as LfsBorrow from "../src/lfs/lfs-borrow.ts";
 import * as LfsClient from "../src/lfs/lfs-client.ts";
+import * as LfsCopy from "../src/lfs/lfs-copy.ts";
 import * as LfsSql from "../src/lfs/lfs-sql.ts";
 import type * as Lfs from "../src/lfs/lfs.ts";
 import { EXPECTED_MS, MAX_BATCH, MAX_LENT } from "../src/lfs/lfs.ts";
@@ -306,6 +309,34 @@ const inNetwork = (root: World, w: World): Promise<void> =>
   inside(w, ({ sql }) => {
     ForksSql.setNetwork(sql, root.repoId);
   });
+
+/** `w` started from `template` by account `by`, its commits naming `files`. */
+async function startFrom(
+  w: World,
+  template: World,
+  files: readonly Lfs.Asked[],
+  by: number,
+): Promise<void> {
+  await inside(w, (context) => {
+    context.storage.transactionSync(() => {
+      const act = ActsSql.put(context.sql, {
+        ...Acts.nobody,
+        accountId: by,
+        credential: {
+          ...Acts.nobody.credential,
+          kind: "signed-in",
+          scopes: null,
+        },
+      });
+      LfsCopy.start(
+        context.sql,
+        { named: files.map((f) => [f.oid, f.bytes] as const) },
+        { from: template.repoId, reader: act, maker: act },
+      );
+    });
+  });
+  await later(w, 0);
+}
 
 /** What the repository counts, summed again from its rows. */
 const recounted = (sql: Repo.Context["sql"]): number =>
@@ -622,7 +653,7 @@ describe("files kept in Git LFS", () => {
 
     await inside(base, (context) => {
       context.storage.transactionSync(() => {
-        LfsBorrow.merged(context.sql, 7, fork.repoId);
+        LfsBorrow.merged(context.sql, 7);
       });
     });
     await later(base, 0);
@@ -654,6 +685,82 @@ describe("files kept in Git LFS", () => {
     expect(await stored(base)).toBe(0);
   });
 
+  it("lets no other pull request change where a missing file is asked for, or what counts", async () => {
+    const [base, one, two] = [await repo(), await repo(), await repo()];
+    for (const w of [base, one, two]) await inNetwork(base, w);
+    const file = await fileOf("named by both");
+    /** A copy of pull request `pull`'s commits from `from`, naming `f`. */
+    const copy = async (
+      from: World,
+      pull: number,
+      f: Lfs.Asked,
+    ): Promise<void> => {
+      await inside(base, (context) => {
+        context.storage.transactionSync(() => {
+          LfsBorrow.note(
+            context.sql,
+            { named: [[f.oid, f.bytes]] },
+            { repoId: from.repoId, pull },
+          );
+        });
+      });
+      await later(base, 0);
+    };
+    const merge = async (pull: number): Promise<void> => {
+      await inside(base, (context) => {
+        context.storage.transactionSync(() => {
+          LfsBorrow.merged(context.sql, pull);
+        });
+      });
+      await later(base, 0);
+    };
+    // The first is merged before its author sent the file; a stranger's then names it with another size.
+    await copy(one, 1, file);
+    await merge(1);
+    await copy(two, 2, { ...file, bytes: 1 });
+    await push(one, "named by both");
+    await copy(one, 3, await fileOf("something else"));
+    expect(said(await download(base, READER, [file]))).toEqual(["here"]);
+    expect(await stored(base)).toBe(file.bytes);
+
+    // Brought by one that's closed, and merged with another: it counts, once.
+    const shared = await push(one, "brought and closed");
+    await copy(one, 4, shared);
+    await copy(two, 5, shared);
+    expect(await stored(base)).toBe(file.bytes);
+    await merge(5);
+    await merge(4);
+    expect(await stored(base)).toBe(file.bytes + shared.bytes);
+    // And so it does when a push here names it.
+    const pushed = await push(one, "brought and pushed");
+    await copy(one, 6, pushed);
+    await inside(base, ({ sql }) => {
+      LfsBorrow.noteOwn(sql, [[pushed.oid, pushed.bytes]]);
+    });
+    const all = file.bytes + shared.bytes + pushed.bytes;
+    expect(await stored(base)).toBe(all);
+    expect(await inside(base, ({ sql }) => recounted(sql))).toBe(all);
+  });
+
+  it("asks a fork again once an upload that hid its file never came", async () => {
+    const [base, fork] = [await repo(), await repo()];
+    for (const w of [base, fork]) await inNetwork(base, w);
+    const file = await push(fork, "begun here, whole there");
+    await upload(base, WRITER, [file]);
+    await inside(base, ({ sql }) => {
+      LfsBorrow.note(
+        sql,
+        { named: [[file.oid, file.bytes]] },
+        { repoId: fork.repoId, pull: 1 },
+      );
+    });
+    await later(base, 0);
+    expect(said(await download(base, READER, [file]))).toEqual(["missing"]);
+    await later(base, EXPECTED_MS + 1000);
+    expect(said(await download(base, READER, [file]))).toEqual(["here"]);
+    expect(await stored(base)).toBe(0);
+  });
+
   it("lends to nobody outside the network, nor to a repository more people read", async () => {
     const [secret, open, stranger] = [
       await repo("private"),
@@ -676,6 +783,47 @@ describe("files kept in Git LFS", () => {
       );
     expect(await ask(open, open, secret.repoId)).toBe("gone");
     expect(await ask(stranger, stranger, stranger.repoId)).toBe("gone");
+  });
+
+  it("copies a template's files into a repository started from it, where there's room", async () => {
+    const template = await repo("private");
+    const names = ["one", "two", "three", "four", "five"];
+    const files: Lfs.Asked[] = [];
+    for (const name of names) files.push(await push(template, name));
+    const bytes = files.reduce((sum, f) => sum + f.bytes, 0);
+    const never = await fileOf("the template never had this");
+    const w = await repo("private");
+    await startFrom(w, template, [...files, never], READER);
+    expect(said(await download(w, READER, [...files, never]))).toEqual([
+      ...names.map(() => "here"),
+      "missing",
+    ]);
+    expect(w.reserved.reduce((sum, b) => sum + b, 0)).toBe(bytes);
+    expect(await stored(w)).toBe(bytes);
+    // Its own copies: the template's going takes nothing with it.
+    expect(await keysIn(w)).toHaveLength(names.length);
+    await inside(template, LfsActor.purgeStep);
+    await later(template, EXPECTED_MS);
+    await purge(template);
+    expect(await keysIn(template)).toEqual([]);
+    expect(await text(w, files[4] ?? never)).toBe("five");
+  });
+
+  it("copies none of a template's files for someone who can't read it, or without room", async () => {
+    const template = await repo("private");
+    const file = await push(template, "the template's");
+    for (const [by, full] of [
+      [STRANGER, false],
+      [READER, true],
+    ] as const) {
+      const w = await repo("private");
+      w.full = full;
+      await startFrom(w, template, [file], by);
+      expect(said(await download(w, READER, [file]))).toEqual(["missing"]);
+      expect(
+        await inside(w, ({ sql }) => LfsSql.countMissing(sql)),
+      ).toMatchObject({ files: 1 });
+    }
   });
 
   it("borrows a full page within its declared rows", async () => {
@@ -719,11 +867,10 @@ describe("files kept in Git LFS", () => {
     const merged = await step({
       type: "lfs/merged",
       pull: 3,
-      from: parent.repoId,
     });
     console.log("LFS merged", JSON.stringify(merged));
-    expect(merged.read).toBeLessThanOrEqual(30 + 5 * MAX_LENT);
-    expect(merged.written).toBeLessThanOrEqual(10 + 4 * MAX_LENT);
+    expect(merged.read).toBeLessThanOrEqual(30 + each.read * MAX_LENT);
+    expect(merged.written).toBeLessThanOrEqual(10 + each.written * MAX_LENT);
   });
 
   it("costs a few rows for each file of a full batch", async () => {

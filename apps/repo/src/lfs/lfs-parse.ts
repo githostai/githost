@@ -74,6 +74,13 @@ function sinceOf(v: unknown): Lfs.Since {
     : Parse.contract("since takes {at, oid}");
 }
 
+/** Files asked for by name, by their SHA-256s. */
+function parseNamed(v: unknown): readonly string[] {
+  return Array.isArray(v) && v.length <= MAX_LENT
+    ? v.map(oidOf)
+    : Parse.contract("named must be at most " + String(MAX_LENT) + " files");
+}
+
 function parseLoan(body: unknown): Lfs.Loan {
   const b = Parse.record(body);
   const { networkId } = b;
@@ -87,9 +94,7 @@ function parseLoan(body: unknown): Lfs.Loan {
   const borrower = { repoId, visibility };
   if (named === undefined)
     return { networkId, borrower, ask: { since: sinceOf(ask["since"]) } };
-  return Array.isArray(named) && named.length <= MAX_LENT
-    ? { networkId, borrower, ask: { named: named.map(oidOf) } }
-    : Parse.contract("named must be at most " + String(MAX_LENT) + " files");
+  return { networkId, borrower, ask: { named: parseNamed(named) } };
 }
 
 /** The repository a service body names. */
@@ -98,4 +103,12 @@ function parseRepo(body: unknown): RepoName {
   return repoOf(repo["owner"], repo["name"]);
 }
 
-export { parseBatch, parseLoan, parseRepo, parseThrough, parseVerify, repoOf };
+export {
+  parseBatch,
+  parseLoan,
+  parseNamed,
+  parseRepo,
+  parseThrough,
+  parseVerify,
+  repoOf,
+};

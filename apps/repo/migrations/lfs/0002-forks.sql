@@ -1,19 +1,28 @@
--- Files borrowed within a fork network (githost/githost#601): a fork's row, or a base's for a file a
+-- Files shared within a fork network (githost/githost#601): a fork's row, or a base's for a file a
 -- pull request brings, names a key under the other repository's id.
 
--- Whether a file counts in this repository's storage: not one a fork took from what it was forked
--- from, and one a pull request brought only once that's merged.
-ALTER TABLE lfs_objects ADD COLUMN counted INTEGER NOT NULL DEFAULT 1 CHECK (counted IN (0, 1));
--- The pull request that brought it, until that's merged.
-ALTER TABLE lfs_objects ADD COLUMN pull INTEGER;
-CREATE INDEX lfs_objects_by_pull ON lfs_objects (pull, oid) WHERE pull IS NOT NULL;
+-- Whose the file is, for the storage it counts in: `own` counts here; `above` a fork took from what it
+-- was forked from, and never does; `pull` came for a pull request, and is `own` once one that names it
+-- is merged, or a push here names it.
+ALTER TABLE lfs_objects ADD COLUMN standing TEXT NOT NULL DEFAULT 'own'
+  CHECK (standing IN ('own', 'above', 'pull'));
 
--- The repository to ask for it, whose commits named it here; null: whoever pushed it has yet to send it.
-ALTER TABLE lfs_missing ADD COLUMN from_id INTEGER;
--- The pull request whose commits alone name it, until that's merged.
-ALTER TABLE lfs_missing ADD COLUMN pull INTEGER;
-CREATE INDEX lfs_missing_by_from ON lfs_missing (from_id, oid) WHERE from_id IS NOT NULL;
-CREATE INDEX lfs_missing_by_pull ON lfs_missing (pull, oid) WHERE pull IS NOT NULL;
+-- Each time another repository's commits, taken in here, name a file that isn't this repository's own:
+-- a row for each repository and pull request, so nobody's changes what another's says.
+CREATE TABLE lfs_named (
+  oid TEXT NOT NULL,
+  -- The repository the commits came from, which is asked for the file.
+  from_id INTEGER NOT NULL,
+  -- The pull request they came by; 0 once it's merged, and for commits that came by none.
+  pull INTEGER NOT NULL,
+  -- As that pointer says.
+  bytes INTEGER NOT NULL,
+  -- The file isn't here, as far as is known: from_id is still to be asked.
+  waiting INTEGER NOT NULL CHECK (waiting IN (0, 1)),
+  PRIMARY KEY (oid, from_id, pull)
+) WITHOUT ROWID;
+CREATE INDEX lfs_named_waiting ON lfs_named (from_id, oid) WHERE waiting = 1;
+CREATE INDEX lfs_named_by_pull ON lfs_named (pull, oid) WHERE pull > 0;
 
 -- For a fork: how far it has taken the files of the repository `source_id`, by when each came there.
 CREATE TABLE lfs_followed (

@@ -1339,7 +1339,7 @@ function recordMerged(
   );
   refreshWaiting(access, number);
   PullsCommits.want(access.context.sql);
-  LfsBorrow.merged(access.context.sql, number, row.headRepoId);
+  LfsBorrow.merged(access.context.sql, number);
 }
 
 // ---- reviewers ----
