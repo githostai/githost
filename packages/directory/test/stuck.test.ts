@@ -26,7 +26,7 @@ const read = async (d1: SqliteD1, now: number): Promise<string[]> =>
 
 void describe("steps that are stuck", () => {
   void it("are what each object last said, the longest first, in place of what it said before", async () => {
-    assert.equal(DIRECTORY_MIGRATIONS.at(-1), "0026-stuck-steps.sql");
+    assert.ok(DIRECTORY_MIGRATIONS.includes("0026-stuck-steps.sql"));
     const d1 = fresh();
     const until = 10 * HOUR_MS;
     await tellStuck(

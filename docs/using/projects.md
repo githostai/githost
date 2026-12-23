@@ -320,9 +320,15 @@ Somebody blocked can use a Project only as a stranger can, until they're unblock
 
 ## Change its name, close it or delete it
 
-Choose **Settings** in the Project's **⋯** menu. There you can rename it, describe it, write a README that shows at the top of its page, make it public or private, close it, open it
-again, or delete it. Closing keeps everything and moves it to the **Closed** list. Deleting removes the Project and its
-drafts for good. Its issues and pull requests stay in their repositories.
+Choose **Settings** in the Project's **⋯** menu. There you can rename it, describe it, write a README that shows at
+the top of its page, make it public or private, close it, open it again, or delete it. Closing keeps everything and
+moves it to the **Closed** list. Its issues and pull requests stay in their repositories whatever you do.
+
+A deleted Project can be restored for 90 days, whole: its views, fields, values, drafts, status updates and who has
+access. While it's deleted, nobody can open it. Its address shows the Project's admins who deleted it, with **Restore**, and
+**Settings › Repositories**, yours or an organization's, lists the deleted ones for the owner. What happens to its issues
+in the meantime is in it when it's back. **Delete for good…**, on the same page, ends it at once. Only a person who is its
+admin can do that, never an agent.
 
 ## Start from one you have
 

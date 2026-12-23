@@ -33,44 +33,6 @@ export async function claimProject(
   return made;
 }
 
-/**
- * A restored Project's row, under the number it had: private, and closed to nobody's list until its
- * object says the rest (setProject). The owner's numbers go on from past it. Undefined, and nothing
- * made, when the owner has a Project by that number already. One subrequest.
- */
-export async function claimProjectNumber(
-  w: Writer,
-  c: {
-    readonly ownerId: number;
-    readonly number: number;
-    readonly title: string;
-    readonly createdAt: number;
-  },
-): Promise<{ readonly id: number } | undefined> {
-  const [, [made]] = await write(w, [
-    statement<{ last: number }[]>({
-      sql:
-        "INSERT INTO project_numbers (owner_id, last) VALUES (?, ?) " +
-        "ON CONFLICT (owner_id) DO UPDATE SET last = max(last, excluded.last) RETURNING last",
-      params: [c.ownerId, c.number],
-    }),
-    statement<{ id: number }[]>({
-      sql:
-        "INSERT INTO projects (owner_id, number, title, title_lc, created_at, updated_at) " +
-        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (owner_id, number) DO NOTHING RETURNING id",
-      params: [
-        c.ownerId,
-        c.number,
-        c.title,
-        c.title.toLowerCase(),
-        c.createdAt,
-        c.createdAt,
-      ],
-    }),
-  ] as const);
-  return made;
-}
-
 /** What the index shows of a Project, as its object last wrote it. */
 export interface ProjectFacts {
   readonly title: string;
@@ -142,7 +104,7 @@ export async function setStatus(
   ] as const);
 }
 
-/** The Project and its links leave the index; its number stays used. One subrequest. */
+/** The Project and its links leave the index for good, deleted or not; its number stays used. One subrequest. */
 export async function releaseProject(w: Writer, id: number): Promise<void> {
   await write(w, [
     statement<{ repo_id: number }[]>({
@@ -152,6 +114,47 @@ export async function releaseProject(w: Writer, id: number): Promise<void> {
     statement<{ team_id: number }[]>({
       sql: "DELETE FROM project_teams WHERE project_id = ? RETURNING team_id",
       params: [id],
+    }),
+    statement<{ id: number }[]>({
+      sql: "DELETE FROM projects WHERE id = ? RETURNING id",
+      params: [id],
+    }),
+    statement<{ id: number }[]>({
+      sql: "DELETE FROM deleted_projects WHERE id = ? RETURNING id",
+      params: [id],
+    }),
+  ] as const);
+}
+
+/** A Project's deletion, as its object has it. */
+export interface ProjectDeletion {
+  readonly title: string;
+  readonly deletedAt: number;
+  /** Who deleted it, by account id. */
+  readonly deletedBy: number;
+}
+
+/**
+ * The Project is deleted, and kept for a restore: its row moves out of every list (deleted_projects). Its
+ * links and its teams stay, since whatever lists them joins `projects`. Told again it changes nothing, and
+ * one the index has let go for good stays gone. One subrequest.
+ */
+export async function setDeleted(
+  w: Writer,
+  id: number,
+  d: ProjectDeletion,
+): Promise<void> {
+  await write(w, [
+    statement<{ id: number }[]>({
+      sql:
+        "INSERT OR IGNORE INTO deleted_projects (id, owner_id, number, title, created_at, deleted_at, deleted_by)" +
+        " SELECT id, owner_id, number, title, created_at, ?, ? FROM projects WHERE id = ? RETURNING id",
+      params: [d.deletedAt, d.deletedBy, id],
+    }),
+    // One the index hadn't heard was restored, deleted again: as it was deleted last.
+    statement<{ id: number }[]>({
+      sql: "UPDATE deleted_projects SET title = ?, deleted_at = ?, deleted_by = ? WHERE id = ? RETURNING id",
+      params: [d.title, d.deletedAt, d.deletedBy, id],
     }),
     statement<{ id: number }[]>({
       sql: "DELETE FROM projects WHERE id = ? RETURNING id",
@@ -230,7 +233,8 @@ export interface ProjectListing extends ProjectFacts, StatusFacts {
 
 /**
  * The Project's whole row and its teams, as its object has them now: what a telling that failed left
- * behind, put right in one. A Project the index has let go stays gone. One subrequest.
+ * behind, put right in one. One restored comes back under its number (setDeleted). A
+ * Project the index has let go for good stays gone. One subrequest.
  */
 export async function setListing(
   w: Writer,
@@ -239,6 +243,16 @@ export async function setListing(
   l: ProjectListing,
 ): Promise<void> {
   await write(w, [
+    statement<{ id: number }[]>({
+      sql:
+        "INSERT OR IGNORE INTO projects (id, owner_id, number, title, title_lc, created_at, updated_at)" +
+        " SELECT id, owner_id, number, title, title, created_at, created_at FROM deleted_projects WHERE id = ? RETURNING id",
+      params: [id],
+    }),
+    statement<{ id: number }[]>({
+      sql: "DELETE FROM deleted_projects WHERE id = ? RETURNING id",
+      params: [id],
+    }),
     statement<{ id: number }[]>({
       sql:
         "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?," +

@@ -3,6 +3,7 @@
 // description and README, then visibility, close and delete (lib/projects/project-settings.ts).
 // Its forms post here and redirect back, or to the owner's Projects list once the Project is deleted.
 import ProjectSettings from "../../../../../components/projects/ProjectSettings.astro";
+import { deletedPath } from "../../../../../lib/projects/deleted-projects";
 import { settingsPage, settingsWrite, type RefusedSave } from "../../../../../lib/projects/project-settings";
 
 const route = { kind: "users" as const, owner: Astro.params.user ?? "", number: Astro.params.n ?? "" };
@@ -15,6 +16,10 @@ if (Astro.request.method === "POST") {
   Astro.response.status = to.status;
 }
 const page = await settingsPage(Astro.locals.services, route, refused);
-if (page === undefined) return Astro.rewrite("/404");
+if (page === undefined) {
+  // Deleted, its admins are shown how to bring it back.
+  const deleted = await deletedPath(Astro.locals.services, route);
+  return deleted === undefined ? Astro.rewrite("/404") : Astro.redirect(deleted, 302);
+}
 ---
 <ProjectSettings page={page} url={Astro.url} refused={refused} />
