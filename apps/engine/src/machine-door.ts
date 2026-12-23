@@ -228,7 +228,8 @@ const PASSED = [
   "author_name",
   "author_email",
   "asked",
-  // Which app `view` shows, how large and how sharp (crates/githostd/src/app_view.rs).
+  // Which app `view` shows, how large and how sharp, and the page's name for the view (crates/githostd/src/app_view.rs).
+  "view",
   "port",
   "width",
   "height",

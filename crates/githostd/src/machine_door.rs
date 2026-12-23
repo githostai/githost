@@ -89,7 +89,7 @@
 //!   WebSocket's too, but with nothing of githost's in its head, and its final head saying
 //!   `Connection: close`. The page's own `Origin` comes as `x-githost-app-origin`, since a request with an
 //!   `Origin` is refused here.
-//! - `GET /view?port=&path=&width=&height=&scale=&dark=`: a WebSocket that shows an app here as pictures and takes
+//! - `GET /view?view=&port=&path=&width=&height=&scale=&dark=`: a WebSocket that shows an app here as pictures and takes
 //!   what a person does on them (app_view.rs). Opening one is an act when `asked=1` says somebody pressed for it.
 //!   After that only what's done in it is: neither a picture nor holding it is any use of the machine.
 //! - `GET /shell?terminal=&as=&cols=&rows=`: a WebSocket that joins one of this person's terminals
@@ -1948,7 +1948,11 @@ fn view(
         return w.write_all(&plain(400, "say which port the app is on"));
     };
     let number = |name: &str| h.param(name).and_then(|v| v.parse().ok());
+    let Some(name) = h.param("view").filter(|v| !v.is_empty()) else {
+        return w.write_all(&plain(400, "name the view, to join it again"));
+    };
     let asked = crate::app_view::Asked {
+        view: name.to_string(),
         port,
         path: h.param("path").unwrap_or("/").to_string(),
         size: crate::app_view::Size::new(

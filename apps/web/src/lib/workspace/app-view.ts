@@ -1,0 +1,152 @@
+// What a person does on an app's picture, as githostd's view takes it (crates/githostd/src/app_view.rs says each
+// message): keys, and when a thing was done by the machine's clock. The picture itself is islands/workspace/AppView.tsx.
+
+/** What the view says, one or more of these at a time. */
+export interface FromView {
+  readonly at?: string;
+  readonly away?: string;
+  readonly nothing?: true;
+  readonly odd?: true;
+  readonly kept?: string;
+  readonly said?: string;
+  readonly asks?: {
+    readonly kind: "confirm" | "prompt";
+    readonly words: string;
+    readonly with?: string | null;
+  };
+  readonly now?: number;
+  readonly late?: number;
+  readonly types?: boolean;
+  readonly copied?: string;
+  readonly ended?: string;
+}
+
+/** DevTools' sum of the keys held. */
+const ALT = 1;
+const CONTROL = 2;
+const META = 4;
+const SHIFT = 8;
+
+export interface Held {
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+}
+
+/** The keys held, for the app: ⌘ on a Mac is the Control its Chrome, on Linux, goes by. */
+export const modsOf = (e: Held, mac: boolean): number =>
+  (e.altKey ? ALT : 0) +
+  (e.ctrlKey || (mac && e.metaKey) ? CONTROL : 0) +
+  (!mac && e.metaKey ? META : 0) +
+  (e.shiftKey ? SHIFT : 0);
+
+export interface Pressed extends Held {
+  readonly key: string;
+  readonly code: string;
+  readonly keyCode: number;
+  readonly isComposing: boolean;
+}
+
+/** A key as the view takes it. */
+export interface Key {
+  readonly down: boolean;
+  readonly key: string;
+  readonly code: string;
+  readonly number: number;
+  readonly text: string;
+  readonly mods: number;
+}
+
+/** Those letters that do something in a page with Control: the rest, such as closing the tab, stay the browser's. */
+const PAGES_OWN = new Set(["a", "b", "i", "k", "s", "u", "y", "z"]);
+
+/**
+ * What to do with a key pressed over the picture: send it, copy or cut what's selected, let go of the keyboard, or
+ * leave it to the browser (undefined), which then says what was written, pasted or composed.
+ */
+export function keyFor(
+  e: Pressed,
+  mac: boolean,
+): Key | "copy" | "cut" | "leave" | undefined {
+  // The terminal's way out as well: Tab is the app's.
+  if (e.key === "F6") return "leave";
+  // Being composed (an accent, a word in Japanese), or a phone's keyboard, which names no key: it comes as words.
+  if (e.isComposing || e.key === "Dead" || e.key === "Unidentified")
+    return undefined;
+  const command = mac ? e.metaKey : e.ctrlKey;
+  const letter = e.key.toLowerCase();
+  // One character, though it may take two units.
+  const one = /^.$/u.test(e.key);
+  if (command && one) {
+    if (!e.shiftKey && letter === "c") return "copy";
+    if (!e.shiftKey && letter === "x") return "cut";
+    if (!PAGES_OWN.has(letter)) return undefined;
+  }
+  // The browser's own: its functions (F5, F12) but the app's few, and the keys held by themselves.
+  if (/^F\d+$/.test(e.key)) return undefined;
+  if (e.key === "Meta" || e.key === "CapsLock") return undefined;
+  const text =
+    command || e.ctrlKey ? "" : e.key === "Enter" ? "\r" : one ? e.key : "";
+  return {
+    down: true,
+    key: e.key,
+    code: e.code,
+    number: e.keyCode,
+    text,
+    // On a Mac, Option writes a letter of its own, so it isn't held as far as the app knows.
+    mods:
+      one && text !== ""
+        ? modsOf({ ...e, altKey: false }, mac)
+        : modsOf(e, mac),
+  };
+}
+
+/**
+ * The machine's clock as this page can tell it: what it said, and how long ago by this page's own count. The two clocks
+ * are never compared. Behind a picture on a slow line what it says arrives old, which only ever makes this one slow, so
+ * the furthest ahead is the best there has been. Undefined until it has said, when nothing can be done yet.
+ */
+export class MachineClock {
+  #ahead: number | undefined;
+
+  heard(now: number, here: number): void {
+    this.#ahead = Math.max(this.#ahead ?? -Infinity, now - here);
+  }
+
+  at(here: number): number | undefined {
+    return this.#ahead === undefined
+      ? undefined
+      : Math.round(this.#ahead + here);
+  }
+
+  forget(): void {
+    this.#ahead = undefined;
+  }
+}
+
+/** How wide the app is told its page is. `fit`: as wide as it shows here. */
+export type Width = "fit" | "phone" | "desktop";
+
+/**
+ * The app's page in a space of `width` by `height`: its own size, and how many of the screen's pixels each of its is,
+ * so the picture is as sharp as the screen and never larger than it shows.
+ */
+export function sizeFor(
+  space: { readonly width: number; readonly height: number },
+  wants: Width,
+  ratio: number,
+): readonly [number, number, number] {
+  const wide =
+    wants === "desktop"
+      ? Math.max(1280, space.width)
+      : wants === "phone"
+        ? Math.min(390, space.width)
+        : space.width;
+  const shown = Math.min(1, space.width / wide);
+  return [
+    Math.round(wide),
+    Math.round(space.height / shown),
+    Math.min(2, Math.max(1, Math.round(ratio * shown * 100) / 100)),
+  ];
+}

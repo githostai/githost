@@ -1197,3 +1197,258 @@
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
 }
+
+/* An app that runs here, beside the files that make it (islands/workspace/AppView.tsx). On a phone it's the one thing
+   that shows, while it's in front. */
+.ws-with-app {
+  grid-template-columns: 17rem minmax(0, 1fr) minmax(20rem, 0.9fr);
+}
+.ws-with-app.ws-terminal {
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 0.9fr);
+}
+.ws-appv {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-inline-start: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+}
+.ws-appv-h {
+  display: flex;
+  align-items: center;
+  gap: var(--space-pair);
+  padding: var(--space-inline);
+}
+.ws-appv-h .mc-ico {
+  flex: none;
+}
+.ws-appv-h .mc-ico:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ws-appv-h .mc-ico[aria-pressed="true"] {
+  background: var(--bg-active);
+  color: var(--fg-default);
+}
+.ws-appv-h form {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: var(--control-md);
+  padding: 0 var(--space-inline);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.ws-appv-h form:focus-within {
+  outline: 2px solid var(--fg-accent);
+  outline-offset: -1px;
+}
+.ws-appv-h form > span {
+  color: var(--fg-muted);
+}
+.ws-appv-h input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  font: inherit;
+  color: var(--fg-default);
+}
+.ws-appv-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  border-block: 1px solid var(--border-default);
+}
+.ws-appv[data-width="phone"] .ws-appv-stage {
+  background: var(--bg-inset);
+}
+.ws-appv canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.ws-appv[data-width="phone"] canvas {
+  width: min(100%, 390px);
+  margin-inline: auto;
+}
+.ws-appv canvas[data-dim] {
+  opacity: 0.3;
+}
+/* What it last drew is Chrome's own page about it. */
+.ws-appv[data-is="nothing"] canvas,
+.ws-appv[data-is="odd"] canvas {
+  visibility: hidden;
+}
+.ws-appv-stage:has(> .ws-appv-keys:focus)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--fg-accent);
+  pointer-events: none;
+}
+/* What takes the keys: in the picture's place, so a phone brings no other part of the page into view for it. */
+.ws-appv-keys {
+  position: absolute;
+  inset: auto auto 0 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  /* Safari zooms into a field whose letters are smaller than this. */
+  font-size: 1rem;
+  pointer-events: none;
+}
+/* On a card of its own: the app as it last was shows faintly behind it. */
+.ws-appv-say {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-inline);
+  width: fit-content;
+  height: fit-content;
+  max-width: calc(100% - 2 * var(--space-parts));
+  margin: auto;
+  padding: var(--space-parts);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-container);
+  background: var(--bg-canvas);
+  text-align: center;
+  font-size: var(--text-sm);
+}
+.ws-appv-say p {
+  margin: 0;
+  max-width: 24rem;
+}
+.ws-appv-asks {
+  position: absolute;
+  inset: var(--space-parts) var(--space-parts) auto;
+  display: grid;
+  gap: var(--space-inline);
+  max-width: 24rem;
+  margin-inline: auto;
+  padding: var(--space-parts);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-container);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--text-sm);
+}
+.ws-appv-asks p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ws-appv-asks input {
+  min-height: var(--control-md);
+  padding: 0 var(--space-inline);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+  color: var(--fg-default);
+  font: inherit;
+}
+.ws-appv-asks > div {
+  display: flex;
+  gap: var(--space-inline);
+}
+.ws-appv-said {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: start;
+  gap: var(--space-inline);
+  padding: var(--space-inline);
+  font-size: var(--text-sm);
+  background: var(--bg-attention-subtle);
+}
+.ws-appv-said p {
+  flex: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ws-appv-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-inline);
+  /* As tall with its button as without, or the app would change its size as it's pressed. */
+  min-height: calc(var(--control-sm) + 2 * var(--space-inline));
+  padding: 0 var(--space-inline);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.ws-appv-foot details {
+  margin-inline-start: auto;
+}
+.ws-appv-foot details[open] {
+  flex-basis: 100%;
+  margin: 0;
+}
+.ws-appv-foot summary {
+  cursor: pointer;
+}
+.ws-appv-foot p {
+  margin: var(--space-inline) 0 var(--space-pair);
+}
+/* How to have the keyboard back, while the app has it. */
+.ws-appv:not(:has(.ws-appv-keys:focus)) .ws-appv-out,
+.ws-appv:has(.ws-appv-keys:focus) .ws-appv-type {
+  display: none;
+}
+@media (hover: none) {
+  .ws-appv .ws-appv-out {
+    display: none;
+  }
+}
+.ws-appv-type[data-now] {
+  border-color: var(--fg-accent);
+}
+@media (max-width: 47.99rem) {
+  .ws-with-app,
+  .ws-with-app.ws-terminal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ws-with-app:not(.ws-app-front) .ws-appv,
+  .ws-app-front :is(.ws-side, .ws-main) {
+    display: none;
+  }
+  .ws.ws-app-front:not(.ws-reading, .ws-terminal) .ws-main {
+    display: none;
+  }
+  .ws-appv {
+    border: 0;
+  }
+  .ws-appv-h .mc-ico {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  /* It's that wide already. */
+  .ws-appv-h .ws-appv-phone {
+    display: none;
+  }
+  .ws-appv-h form {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+  .ws-appv-foot {
+    min-height: calc(2.75rem + 2 * var(--space-inline));
+  }
+  .ws-appv-foot :is(.btn, summary) {
+    min-height: 2.75rem;
+    align-content: center;
+  }
+}

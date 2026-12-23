@@ -3,8 +3,10 @@
 //! as its person's browser would on their own computer, and what it draws goes to the page as pictures. What the
 //! person does on the picture comes back and is done in that Chrome.
 //!
-//! One WebSocket, one Chrome: it's started for the view and ends with it, so a machine nobody is looking at runs
-//! none. Chrome sends a picture only when something in the page changed, and the next one only once the page has
+//! A view has a Chrome of its own, started for it, and the page names its view with an id it makes up. When a
+//! connection is lost the Chrome stays a few minutes for the page to join again, since a phone lets go of one each time
+//! it's locked, and whoever had signed in to their app or half filled a form would lose that. Closed on purpose it ends
+//! at once, so a machine nobody is looking at soon runs none. Chrome sends a picture only when something in the page changed, and the next one only once the page has
 //! drawn those before (`drawn`), so a slow line gets fewer pictures and never old ones.
 //!
 //! Only what a person does in the view is use of the machine. A picture isn't: an app with a clock in it would keep
@@ -12,21 +14,26 @@
 //!
 //! - Binary frames to the page: a picture each, a JPEG of the whole view.
 //! - Text frames to the page: `{"at":"/path"}`, where the app is now, with `"away":"https://…"` in its place when a
-//!   link led to another site; `{"nothing":true}`, nothing answers on the port; `{"said":text}`, the app put up a
+//!   link led to another site; `{"nothing":true}`, nothing answers on the port, which is
+//!   tried again by itself; `{"said":text}`, the app put up a
 //!   message box, which is answered at once so the app goes on;
 //!   `{"asks":{kind,words,with}}`, a question of the app's (`confirm` or `prompt`), which waits for `answer`; `{"ended":why}`, there's no view: `no-browser`,
 //!   this image has no Chrome, `githosts`, the port is githost's own, `elsewhere`, newer views took its place, or
 //!   `failed`.
-//!   `{"now":ms}`, this machine's clock, now and then; `{"late":n}`, what the person did came too late and wasn't
+//!   `{"now":ms}`, this machine's clock, now and then, which the page answers
+//!   `{"here":true}`: a WebSocket's own ping is answered on the way and says nothing of the page. `{"late":n,"now":ms}`,
+//!   what the person did came too late and wasn't
 //!   done, nor is anything after it until the page says `{"heard":n}`; `{"types":bool}`, after a press, whether
-//!   what's typed goes into something; `{"copied":words}`.
-//! - Text frames from the page: `{"drawn":true}` for each picture; `{"size":[width,height,scale]}`; `{"show":bool}`,
+//!   what's typed goes into something; `{"copied":words}`;
+//!   `{"odd":true}`, something takes the port's connections, but no page comes of it; `{"kept":name}`, a download, which
+//!   isn't made.
+//! - Text frames from the page: `{"bye":true}`, the person closed it; `{"drawn":true}` for each picture; `{"size":[width,height,scale]}`; `{"show":bool}`,
 //!   whether anybody can see it; `{"dark":bool}`; `{"go":"/path"}`; `{"reload":true}`; `{"back":true}`; `{"copy":true}`;
 //!   `{"answer":{yes,words}}`;
 //!   `{"mouse":{do,x,y,button,buttons,clicks,mods}}`, `do` being `down`, `up` or `move`;
 //!   `{"wheel":{x,y,dx,dy,mods}}`; `{"key":{down,key,code,number,text,mods}}`; `{"text":words}`. Places are in the
 //!   app's own pixels, and `mods` is DevTools' sum: 1 Alt, 2 Control, 4 Meta, 8 Shift. What a person does carries
-//!   `at`: the last `now` the page was told, and how long ago that was by its own count, added.
+//!   `at`: a `now` the page was told, and how long ago that was by its own count, added.
 //!
 //! **What's late isn't done.** A connection that stalls, or a machine that slept, delivers everything at once when
 //! it's back, and a press on "Delete" meant for a page two minutes gone is worse than one that's lost. So each thing
@@ -35,18 +42,20 @@
 
 use std::collections::VecDeque;
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
 use crate::machine_door::{Door, Use};
+use crate::terminals::clock;
 
 /// Where the image's Chrome is asked for (browsers.ts).
 const BROWSER_ENV: &str = "GITHOST_BROWSER";
@@ -59,20 +68,28 @@ const QUALITY: u8 = 80;
 /// The most views at once, a Chrome each: another ends the oldest. A person has one in front of them, and perhaps
 /// one on their phone, and the smallest machine's memory is their app's and their agents' first.
 const MOST: usize = 2;
-/// How often the page is asked whether it's there, and how long it may go without a word: a connection can be lost
-/// without closing, and its Chrome would stay.
-const PING: Duration = Duration::from_secs(20);
+/// How long a Chrome waits for its page to join again.
+const KEPT: Duration = Duration::from_secs(180);
+/// The longest between two tellings of the time. The first come quickly, one after another: behind a picture on a slow
+/// line one arrives old, and the page goes by the best it's had.
+const TELL: Duration = Duration::from_secs(20);
 /// How often a port nothing answers on is tried, while its person looks.
 const AGAIN: Duration = Duration::from_secs(1);
+/// How long a page may say nothing, when it answers each telling: a connection can be lost without closing.
 const SILENT: Duration = Duration::from_secs(70);
+/// How many times something that takes connections is tried for a page before that's said.
+const TRIES: u8 = 3;
+/// How long the last words to a page have to go: it may have gone itself.
+const LAST: Duration = Duration::from_secs(5);
 /// How old something a person did may be and still be done.
-const FRESH_MS: i64 = 5_000;
+const FRESH_MS: u64 = 5_000;
 /// The ids of the calls whose answers are read.
 const TAB: u64 = 1;
 const ATTACH: u64 = 2;
 const OPEN: u64 = 3;
 const TYPES: u64 = 4;
 const COPY: u64 = 5;
+const TELLS: u64 = 6;
 /// What's selected in the app, as its own Copy would take it: never what's in a password's field.
 const SELECTED: &str = "(() => { const e = document.activeElement; \
     if (e && e.type === 'password') return ''; \
@@ -86,7 +103,10 @@ const TAKES_WORDS: &str = "(() => { let e = document.activeElement; \
     return e.tagName === 'INPUT' && !/^(button|checkbox|color|file|image|radio|range|reset|submit)$/.test(e.type); })()";
 
 /// What the page asked for as it opened the view.
+#[derive(Clone)]
 pub struct Asked {
+    /// The page's own name for this view.
+    pub view: String,
     pub port: u16,
     pub path: String,
     pub size: Size,
@@ -158,14 +178,15 @@ enum Does {
     Show(bool),
     Dark(bool),
     /// The person asked for what's selected.
-    Copy,
+    Copy(Option<u64>),
     /// The page heard of this refusal.
     Heard(u64),
     /// Something a person did, as a call to Chrome, and when.
-    Act(&'static str, Value, Option<i64>),
+    Act(&'static str, Value, Option<u64>),
     /// A move, or letting go of something: done however late, and nothing by itself.
     Follow(&'static str, Value),
-    Go(String),
+    Go(String, Option<u64>),
+    Bye,
 }
 
 /// DevTools' names for a mouse's buttons, and no others.
@@ -180,7 +201,7 @@ fn button(v: &Value) -> &'static str {
 
 fn read(text: &str) -> Option<Does> {
     let v: Value = serde_json::from_str(text).ok()?;
-    let at = v["at"].as_i64();
+    let at = v["at"].as_u64();
     let (what, v) = v.as_object()?.iter().find(|(what, _)| *what != "at")?;
     let number = |name: &str| v[name].as_f64().unwrap_or(0.0);
     let count = |name: &str| v[name].as_u64().unwrap_or(0);
@@ -193,14 +214,15 @@ fn read(text: &str) -> Option<Does> {
         )),
         "show" => Does::Show(v.as_bool()?),
         "dark" => Does::Dark(v.as_bool()?),
-        "copy" => Does::Copy,
+        "copy" => Does::Copy(at),
+        "bye" => Does::Bye,
         "answer" => Does::Act(
             "Page.handleJavaScriptDialog",
             json!({ "accept": v["yes"].as_bool()?, "promptText": v["words"].as_str().unwrap_or("") }),
             at,
         ),
         "heard" => Does::Heard(v.as_u64()?),
-        "go" => Does::Go(v.as_str()?.to_string()),
+        "go" => Does::Go(v.as_str()?.to_string(), at),
         "reload" => Does::Act("Page.reload", json!({}), at),
         "back" => Does::Act(
             "Runtime.evaluate",
@@ -284,16 +306,17 @@ struct View {
     begun: bool,
     /// Nothing answered on the port when it was last opened.
     nothing: bool,
+    /// How many times since then something took a connection there, and no page came.
+    tries: u8,
+    /// Where its page was last told the app is: `{at}` or `{away}`.
+    place: Value,
+    /// A question of the app's that waits for its person.
+    asking: Option<Value>,
+    /// The person closed it.
+    over: bool,
     /// The refusal the page hasn't said it heard, and how many there have been.
     refusing: Option<u64>,
     refusals: u64,
-}
-
-/// This machine's clock, as the page is told it.
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 impl View {
@@ -302,8 +325,12 @@ impl View {
             asked,
             tab: None,
             frame: String::new(),
-            calls: COPY,
+            calls: TELLS,
             nothing: false,
+            tries: 0,
+            place: json!({ "at": "/" }),
+            asking: None,
+            over: false,
             refusing: None,
             refusals: 0,
             shown: true,
@@ -403,6 +430,50 @@ impl View {
         self.call_as(out, OPEN, "Page.navigate", json!({ "url": url }));
     }
 
+    /// A page is here for it, the first or the same one again: it's told where the app is, and drawn for anew.
+    fn joined(&mut self, asked: Asked) -> Out {
+        let mut out = Out::default();
+        (self.asked.size, self.asked.dark) = (asked.size, asked.dark);
+        self.shown = true;
+        self.refusing = None;
+        if self.tab.is_some() {
+            self.call(&mut out, "Emulation.setEmulatedMedia", scheme(asked.dark));
+            self.sized(&mut out);
+            out.page.push(told(&if self.nothing {
+                json!({ "nothing": true })
+            } else {
+                self.place.clone()
+            }));
+            out.page.extend(self.asking.as_ref().map(told));
+        }
+        out
+    }
+
+    /// Nobody is here for it for now.
+    fn left(&mut self) -> Out {
+        let mut out = Out::default();
+        self.shown = false;
+        if self.tab.is_some() {
+            self.pictures(&mut out);
+        }
+        out
+    }
+
+    /// Whether what a person did `at` is done: not while there's no app yet, nor when it's late.
+    fn may(&mut self, out: &mut Out, at: Option<u64>) -> bool {
+        if self.tab.is_none() {
+            return false;
+        }
+        let now = clock();
+        if self.refusing.is_none() && at.is_none_or(|at| now.saturating_sub(at) > FRESH_MS) {
+            self.refusals += 1;
+            self.refusing = Some(self.refusals);
+            out.page
+                .push(told(&json!({ "late": self.refusals, "now": now })));
+        }
+        self.refusing.is_none()
+    }
+
     /// What the page said. The answer's second half: whether a person did something.
     fn page_says(&mut self, text: &str) -> (Out, bool) {
         let mut out = Out::default();
@@ -426,13 +497,17 @@ impl View {
                 }
                 false
             }
-            Some(Does::Go(path)) => {
-                if self.tab.is_some() {
+            Some(Does::Go(path, at)) => {
+                let may = self.may(&mut out, at);
+                if may {
+                    self.tries = 0;
                     self.open(&mut out, &path);
-                } else {
-                    self.asked.path = path;
                 }
-                true
+                may
+            }
+            Some(Does::Bye) => {
+                self.over = true;
+                false
             }
             Some(Does::Drawn) => {
                 if let Some(number) = self.undrawn.pop_front() {
@@ -451,9 +526,12 @@ impl View {
                 }
                 false
             }
-            Some(Does::Copy) => {
-                self.ask(&mut out, COPY, SELECTED);
-                true
+            Some(Does::Copy(at)) => {
+                let may = self.may(&mut out, at);
+                if may {
+                    self.ask(&mut out, COPY, SELECTED);
+                }
+                may
             }
             Some(Does::Heard(n)) => {
                 if self.refusing == Some(n) {
@@ -462,16 +540,14 @@ impl View {
                 false
             }
             Some(Does::Act(method, params, at)) => {
-                if self.refusing.is_none() && at.is_none_or(|at| now() - at > FRESH_MS) {
-                    self.refusals += 1;
-                    self.refusing = Some(self.refusals);
-                    out.page.push(told(&json!({ "late": self.refusals })));
-                }
-                let done = self.refusing.is_none();
-                if done {
+                let may = self.may(&mut out, at);
+                if may {
+                    if method == "Page.handleJavaScriptDialog" {
+                        self.asking = None;
+                    }
                     self.act(&mut out, method, params);
                 }
-                done
+                may
             }
             Some(Does::Follow(method, params)) => {
                 let up = params["type"] == "mouseReleased";
@@ -505,7 +581,7 @@ impl View {
                 self.call(
                     &mut out,
                     "Browser.setDownloadBehavior",
-                    json!({ "behavior": "deny" }),
+                    json!({ "behavior": "deny", "eventsEnabled": true }),
                 );
                 self.call(
                     &mut out,
@@ -516,13 +592,17 @@ impl View {
             }
             Some(ATTACH) => {
                 self.tab = Some(v["result"]["sessionId"].as_str().ok_or(())?.to_string());
-                self.call(&mut out, "Page.enable", json!({}));
+                self.call_as(&mut out, TELLS, "Page.enable", json!({}));
                 self.call(
                     &mut out,
                     "Emulation.setEmulatedMedia",
                     scheme(self.asked.dark),
                 );
                 self.sized(&mut out);
+                return Ok(out);
+            }
+            // Opened before Chrome tells of its pages, it can be there without a word of where.
+            Some(TELLS) => {
                 let path = self.asked.path.clone();
                 self.open(&mut out, &path);
                 return Ok(out);
@@ -559,28 +639,38 @@ impl View {
                     self.asked.port,
                     failed.or(p["frame"]["url"].as_str()).unwrap_or(""),
                 );
-                self.nothing = failed.is_some() && at.get("at").is_some();
-                if let Some(path) = at["at"].as_str() {
-                    self.asked.path = path.to_string();
+                let here = at["at"].as_str().map(str::to_string);
+                self.asking = None;
+                self.nothing = failed.is_some() && here.is_some();
+                if let Some(path) = here {
+                    self.asked.path = path;
                 }
-                out.page.push(told(&if self.nothing {
+                out.page.push(told(&if self.nothing && self.tries >= TRIES {
+                    self.nothing = false;
+                    json!({ "odd": true })
+                } else if self.nothing {
                     json!({ "nothing": true })
                 } else {
+                    self.tries = 0;
+                    self.place = at.clone();
                     at
                 }));
             }
             Some("Page.navigatedWithinDocument") if p["frameId"] == self.frame.as_str() => {
                 let url = p["url"].as_str().unwrap_or("");
-                out.page.push(told(&place(self.asked.port, url)));
+                self.place = place(self.asked.port, url);
+                out.page.push(told(&self.place));
             }
             Some("Page.javascriptDialogOpening") => {
                 // Until it's answered the app is stopped. A question waits for the person; what only tells them
                 // something needn't, and leaving a page is what they asked for.
                 let kind = p["type"].as_str().unwrap_or("");
                 if kind == "confirm" || kind == "prompt" {
-                    out.page.push(told(&json!({ "asks": {
+                    let asks = json!({ "asks": {
                         "kind": kind, "words": p["message"], "with": p["defaultPrompt"],
-                    } })));
+                    } });
+                    out.page.push(told(&asks));
+                    self.asking = Some(asks);
                 } else {
                     let yes = json!({ "accept": true });
                     self.call(&mut out, "Page.handleJavaScriptDialog", yes);
@@ -603,6 +693,10 @@ impl View {
                 let id = p["targetInfo"]["targetId"].clone();
                 self.call(&mut out, "Target.closeTarget", json!({ "targetId": id }));
             }
+            Some("Browser.downloadWillBegin") => {
+                out.page
+                    .push(told(&json!({ "kept": p["suggestedFilename"] })));
+            }
             Some("Inspector.targetCrashed") => return Err(()),
             _ => {}
         }
@@ -610,41 +704,62 @@ impl View {
     }
 }
 
-/// The views open now, oldest first, and how each is told that it's over.
-static OPEN_VIEWS: Mutex<VecDeque<(u64, oneshot::Sender<()>)>> = Mutex::new(VecDeque::new());
-
-/// A view's place among those open, given up when it's dropped.
-struct Place(u64);
-
-impl Place {
-    fn take() -> (Self, oneshot::Receiver<()>) {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let (end, ended) = oneshot::channel();
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let mut open = OPEN_VIEWS.lock().unwrap_or_else(|e| e.into_inner());
-        while open.len() >= MOST {
-            if let Some((_, oldest)) = open.pop_front() {
-                let _ = oldest.send(());
-            }
-        }
-        open.push_back((id, end));
-        (Self(id), ended)
-    }
-}
-
-impl Drop for Place {
-    fn drop(&mut self) {
-        let mut open = OPEN_VIEWS.lock().unwrap_or_else(|e| e.into_inner());
-        open.retain(|(id, _)| *id != self.0);
-    }
-}
-
 fn told(v: &Value) -> Message {
     Message::Text(v.to_string().into())
 }
 
-/// Serve a view on `stream`, which the door has answered 101 on; `read` is what the door read of it past the
-/// request's head. Returns when the page leaves or Chrome ends.
+/// A page's end of a view: what's to be told it, and what it says, until it's gone.
+struct Page {
+    asked: Asked,
+    /// What's to go waits here while a slow line takes a picture, so what the person does isn't held up behind it.
+    /// Chrome keeps it short: it sends no more until those are drawn.
+    tell: mpsc::UnboundedSender<Message>,
+    says: mpsc::UnboundedReceiver<String>,
+}
+
+/// A view whose Chrome runs, by the page's own name for it.
+struct Open {
+    view: String,
+    /// Where its page comes back to.
+    join: mpsc::UnboundedSender<Page>,
+    /// Whether a page is there now.
+    here: Arc<AtomicBool>,
+}
+
+/// The views whose Chrome runs, oldest first.
+static VIEWS: Mutex<Vec<Open>> = Mutex::new(Vec::new());
+
+/// Give `page` its view: the one it had, or a new one, whose way in for the page is answered to be served. A new one
+/// past `MOST` ends one nobody is at, else the oldest: dropped from the list, it hears so and stops.
+fn enter(page: Page) -> Option<(mpsc::UnboundedReceiver<Page>, Arc<AtomicBool>)> {
+    let mut views = VIEWS.lock().unwrap_or_else(|e| e.into_inner());
+    let page = match views.iter().find(|v| v.view == page.asked.view) {
+        Some(had) => match had.join.send(page) {
+            Ok(()) => return None,
+            // It ended this moment.
+            Err(mpsc::error::SendError(page)) => page,
+        },
+        None => page,
+    };
+    views.retain(|v| !v.join.is_closed());
+    while views.len() >= MOST {
+        let away = views.iter().position(|v| !v.here.load(Ordering::Relaxed));
+        views.remove(away.unwrap_or(0));
+    }
+    let (join, joins) = mpsc::unbounded_channel();
+    let here = Arc::new(AtomicBool::new(true));
+    let view = page.asked.view.clone();
+    let _ = join.send(page);
+    views.push(Open {
+        view,
+        join,
+        here: here.clone(),
+    });
+    Some((joins, here))
+}
+
+/// Serve a page its view on `stream`, which the door has answered 101 on; `read` is what the door read of it past the
+/// request's head. Returns when the page leaves or the view ends.
 pub fn serve(door: &Arc<Door>, stream: TcpStream, read: Vec<u8>, asked: Asked) {
     crate::tunnel::runtime().block_on(run(door, stream, read, asked));
 }
@@ -668,84 +783,134 @@ async fn run(door: &Arc<Door>, stream: TcpStream, read: Vec<u8>, asked: Asked) {
     )
     .await;
     let (mut to_page, mut from_page) = page.split();
-    let why = match std::env::var(BROWSER_ENV) {
-        _ if crate::ports::is_githosts(asked.port) => Some("githosts"),
-        Err(_) => Some("no-browser"),
+    let (tell, mut telling) = mpsc::unbounded_channel::<Message>();
+    let (say, says) = mpsc::unbounded_channel::<String>();
+    let ended = |why: &str| told(&json!({ "ended": why }));
+    match std::env::var(BROWSER_ENV) {
+        _ if crate::ports::is_githosts(asked.port) => drop(tell.send(ended("githosts"))),
+        Err(_) => drop(tell.send(ended("no-browser"))),
         Ok(browser) => {
-            // What's to go to the page waits here while a slow line takes a picture, so what the person does isn't
-            // held up behind it. Chrome keeps it short: it sends no more until those are drawn.
-            let (tell, mut telling) = tokio::sync::mpsc::unbounded_channel::<Message>();
-            let writing = async {
-                while let Some(m) = telling.recv().await {
-                    if to_page.send(m).await.is_err() {
-                        break;
-                    }
-                }
-            };
-            let (_place, newer) = Place::take();
-            tokio::select! {
-                () = writing => None,
-                _ = newer => Some("elsewhere"),
-                why = look(door, &browser, &mut from_page, &tell, View::new(asked)) => why,
+            let page = Page { asked, tell, says };
+            if let Some((joins, here)) = enter(page) {
+                tokio::spawn(keep(door.clone(), browser, joins, here));
+            }
+        }
+    }
+    // Until the view has no more to tell it, for good or for another page of its own.
+    let writing = async {
+        while let Some(m) = telling.recv().await {
+            if to_page.send(m).await.is_err() {
+                return;
             }
         }
     };
-    if let Some(why) = why {
-        let _ = to_page.send(told(&json!({ "ended": why }))).await;
+    let reading = async {
+        let mut heard = Instant::now();
+        while let Ok(Some(Ok(m))) =
+            tokio::time::timeout(SILENT.saturating_sub(heard.elapsed()), from_page.next()).await
+        {
+            match m {
+                Message::Text(t) => {
+                    heard = Instant::now();
+                    if say.send(t.to_string()).is_err() {
+                        // The view is over: what it said last goes yet.
+                        std::future::pending::<()>().await;
+                    }
+                }
+                Message::Close(_) => return,
+                _ => {}
+            }
+        }
+    };
+    tokio::select! {
+        () = writing => {}
+        () = reading => {}
     }
-    let _ = to_page.close().await;
+    let _ = tokio::time::timeout(LAST, to_page.close()).await;
 }
 
-/// Carry both ways until either end leaves: why there's no view, or nothing when it was the page that left.
-async fn look<P>(
+type Chrome =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Keep a view for its page, and a while without it, until it ends.
+async fn keep(
+    door: Arc<Door>,
+    browser: String,
+    mut joins: mpsc::UnboundedReceiver<Page>,
+    here: Arc<AtomicBool>,
+) {
+    let Some(first) = joins.recv().await else {
+        return;
+    };
+    let mut page = Some(first);
+    let why = look(&door, &browser, &mut joins, &here, &mut page).await;
+    if let (Some(why), Some(page)) = (why, page) {
+        let _ = page.tell.send(told(&json!({ "ended": why })));
+    }
+}
+
+/// What a page said, or for ever while there's none. None: it's gone.
+async fn heard(page: &mut Option<Page>) -> Option<String> {
+    match page {
+        Some(page) => page.says.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Carry both ways, in Chrome and to whichever page is there: why the view is over, where that's to be told.
+async fn look(
     door: &Arc<Door>,
     browser: &str,
-    from_page: &mut P,
-    tell: &tokio::sync::mpsc::UnboundedSender<Message>,
-    mut view: View,
-) -> Option<&'static str>
-where
-    P: StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
-{
+    joins: &mut mpsc::UnboundedReceiver<Page>,
+    here: &AtomicBool,
+    page: &mut Option<Page>,
+) -> Option<&'static str> {
     const FAILED: Option<&str> = Some("failed");
+    let mut view = View::new(page.as_ref()?.asked.clone());
     let mut starting = Box::pin(tokio::time::timeout(
         START,
         tokio_tungstenite::connect_async(browser),
     ));
-    // The page may leave, or change its size, while Chrome starts.
-    let chrome = loop {
-        tokio::select! {
-            started = &mut starting => match started {
-                Ok(Ok((chrome, _))) => break chrome,
-                _ => return FAILED,
-            },
-            m = from_page.next() => match m {
-                Some(Ok(Message::Text(t))) => {
-                    view.page_says(&t);
-                }
-                Some(Ok(Message::Close(_)) | Err(_)) | None => return None,
-                Some(Ok(_)) => {}
-            },
-        }
-    };
-    let (mut to_chrome, mut from_chrome) = chrome.split();
-    let mut out = view.start();
-    let mut ping = tokio::time::interval(PING);
+    let mut to_chrome: Option<SplitSink<Chrome, Message>> = None;
+    let mut from_chrome: Option<SplitStream<Chrome>> = None;
     let mut again = tokio::time::interval(AGAIN);
-    let mut heard = Instant::now();
+    let far = || tokio::time::Instant::now() + Duration::from_secs(1 << 30);
+    // The time told, at once and then less and less often; and when a Chrome with no page has waited long enough.
+    let mut tell_in = Duration::ZERO;
+    let mut tell_at = tokio::time::Instant::now();
+    let mut end_at = far();
+    let mut out = Out::default();
     loop {
-        for call in out.chrome.drain(..) {
-            if to_chrome.send(told(&call)).await.is_err() {
-                return FAILED;
+        if let Some(to) = to_chrome.as_mut() {
+            for call in out.chrome.drain(..) {
+                if to.send(told(&call)).await.is_err() {
+                    return FAILED;
+                }
             }
         }
-        for m in out.page.drain(..) {
-            if tell.send(m).is_err() {
-                return None;
+        if let Some(page) = page.as_ref() {
+            for m in out.page.drain(..) {
+                let _ = page.tell.send(m);
             }
+        }
+        if view.over {
+            return None;
         }
         out = tokio::select! {
-            m = from_chrome.next() => match m {
+            started = &mut starting, if from_chrome.is_none() => match started {
+                Ok(Ok((chrome, _))) => {
+                    let (to, from) = chrome.split();
+                    (to_chrome, from_chrome) = (Some(to), Some(from));
+                    view.start()
+                }
+                _ => return FAILED,
+            },
+            m = async {
+                match from_chrome.as_mut() {
+                    Some(from) => from.next().await,
+                    None => std::future::pending().await,
+                }
+            } => match m {
                 Some(Ok(Message::Text(t))) => match view.chrome_says(&t) {
                     Ok(out) => out,
                     Err(()) => return FAILED,
@@ -753,41 +918,51 @@ where
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return FAILED,
                 Some(Ok(_)) => Out::default(),
             },
-            // A server that stopped is mostly being started again: the app shows as soon as it answers.
-            _ = again.tick(), if view.nothing && view.shown => {
-                let mut out = Out::default();
-                if tokio::net::TcpStream::connect(("localhost", view.asked.port)).await.is_ok() {
-                    view.nothing = false;
-                    let path = view.asked.path.clone();
-                    view.open(&mut out, &path);
-                }
-                out
-            }
-            _ = ping.tick() => {
-                if heard.elapsed() > SILENT {
-                    return None;
-                }
-                Out {
-                    page: vec![Message::Ping(Vec::new().into()), told(&json!({ "now": now() }))],
-                    ..Out::default()
-                }
-            }
-            m = from_page.next() => match m {
-                Some(Ok(Message::Text(t))) => {
-                    heard = Instant::now();
+            said = heard(page) => match said {
+                Some(t) => {
                     let (out, act) = view.page_says(&t);
                     if act {
                         door.note(Use::Act);
                     }
                     out
                 }
-                Some(Ok(Message::Close(_)) | Err(_)) | None => return None,
-                // A pong, most often.
-                Some(Ok(_)) => {
-                    heard = Instant::now();
-                    Out::default()
+                None => {
+                    *page = None;
+                    here.store(false, Ordering::Relaxed);
+                    end_at = tokio::time::Instant::now() + KEPT;
+                    view.left()
                 }
             },
+            next = joins.recv() => match next {
+                // Its page again, or that page's own later connection, before the end of the one before was seen.
+                Some(next) => {
+                    let out = view.joined(next.asked.clone());
+                    *page = Some(next);
+                    here.store(true, Ordering::Relaxed);
+                    end_at = far();
+                    (tell_in, tell_at) = (Duration::ZERO, tokio::time::Instant::now());
+                    out
+                }
+                // Newer views took its place.
+                None => return Some("elsewhere"),
+            },
+            () = tokio::time::sleep_until(tell_at), if page.is_some() => {
+                tell_in = (tell_in * 2).clamp(Duration::from_secs(1), TELL);
+                tell_at = tokio::time::Instant::now() + tell_in;
+                Out { page: vec![told(&json!({ "now": clock() }))], ..Out::default() }
+            }
+            () = tokio::time::sleep_until(end_at), if page.is_none() => return None,
+            // A server that stopped is mostly being started again: the app shows as soon as it answers.
+            _ = again.tick(), if view.nothing && view.shown => {
+                let mut out = Out::default();
+                if tokio::net::TcpStream::connect(("localhost", view.asked.port)).await.is_ok() {
+                    view.nothing = false;
+                    view.tries += 1;
+                    let path = view.asked.path.clone();
+                    view.open(&mut out, &path);
+                }
+                out
+            }
         };
     }
 }
@@ -798,6 +973,7 @@ mod tests {
 
     fn view() -> View {
         let mut v = View::new(Asked {
+            view: "v".into(),
             port: 3000,
             path: "/".into(),
             size: Size::new(700.0, 600.0, 2.0),
@@ -825,8 +1001,8 @@ mod tests {
     }
 
     /// A key typed `ago` ms before now.
-    fn key(k: &str, ago: i64) -> String {
-        json!({ "key": { "down": true, "key": k, "text": k }, "at": now() - ago }).to_string()
+    fn key(k: &str, ago: u64) -> String {
+        json!({ "key": { "down": true, "key": k, "text": k }, "at": clock() - ago }).to_string()
     }
 
     #[test]
@@ -878,13 +1054,14 @@ mod tests {
             assert!(!v.page_says(quiet).1, "{quiet}");
         }
         assert!(v.page_says(&key("a", 0)).1);
-        assert!(v.page_says(r#"{"go":"/two"}"#).1);
+        let go = json!({ "go": "/two", "at": clock() });
+        assert!(v.page_says(&go.to_string()).1);
     }
 
     #[test]
     fn a_press_lands_where_the_person_saw_it() {
         let mut v = view();
-        let press = json!({ "mouse": { "do": "down", "x": 10, "y": 20.5, "button": "left", "clicks": 1 }, "at": now() });
+        let press = json!({ "mouse": { "do": "down", "x": 10, "y": 20.5, "button": "left", "clicks": 1 }, "at": clock() });
         let (out, _) = v.page_says(&press.to_string());
         assert_eq!(out.chrome[0]["params"]["x"], 20.0);
         assert_eq!(out.chrome[0]["params"]["y"], 41.0);
@@ -900,7 +1077,7 @@ mod tests {
         );
         let (out, act) = v.page_says(&key("b", FRESH_MS + 1000));
         assert!(out.chrome.is_empty() && !act);
-        assert_eq!(said(&out), [json!({ "late": 1 })]);
+        assert_eq!(said(&out)[0]["late"], 1);
         // Fresh again, but typed before the page heard: it would go in without what was before it.
         let (out, act) = v.page_says(&key("c", 0));
         assert!(out.chrome.is_empty() && said(&out).is_empty() && !act);
@@ -919,10 +1096,7 @@ mod tests {
             ["Input.dispatchKeyEvent"]
         );
         // One that doesn't say when is late too.
-        assert_eq!(
-            said(&v.page_says(r#"{"text":"x"}"#).0),
-            [json!({ "late": 2 })]
-        );
+        assert_eq!(said(&v.page_says(r#"{"go":"/x"}"#).0)[0]["late"], 2);
     }
 
     #[test]
@@ -939,7 +1113,7 @@ mod tests {
         let out = opens("confirm");
         assert!(out.chrome.is_empty());
         assert_eq!(said(&out)[0]["asks"]["kind"], "confirm");
-        let yes = json!({ "answer": { "yes": true }, "at": now() }).to_string();
+        let yes = json!({ "answer": { "yes": true }, "at": clock() }).to_string();
         assert_eq!(v.page_says(&yes).0.chrome[0]["params"]["accept"], true);
     }
 
@@ -964,14 +1138,84 @@ mod tests {
     }
 
     #[test]
-    fn a_third_view_ends_the_oldest() {
-        let (_a, mut first) = Place::take();
-        let (b, mut second) = Place::take();
-        let (_c, _third) = Place::take();
-        assert!(first.try_recv().is_ok());
-        assert!(second.try_recv().is_err());
-        drop(b);
-        let (_d, _) = Place::take();
-        assert_eq!(OPEN_VIEWS.lock().unwrap().len(), 2);
+    fn whats_done_before_the_app_is_there_is_nothing_and_blocks_nothing() {
+        let mut v = View::new(view().asked);
+        let (out, act) = v.page_says(r#"{"text":"x"}"#);
+        assert!(!act && out.page.is_empty() && out.chrome.is_empty());
+        v.chrome_says(r#"{"id":1,"result":{"targetId":"T"}}"#)
+            .unwrap();
+        v.chrome_says(r#"{"id":2,"result":{"sessionId":"S"}}"#)
+            .unwrap();
+        assert!(v.page_says(&key("a", 0)).1);
+    }
+
+    #[test]
+    fn a_page_that_joins_again_finds_the_app_as_it_was() {
+        let mut v = view();
+        let at = r#"{"method":"Page.navigatedWithinDocument","params":{"frameId":"T","url":"http://localhost:3000/form"}}"#;
+        v.chrome_says(at).unwrap();
+        let asks = r#"{"method":"Page.javascriptDialogOpening","params":{"type":"confirm","message":"Sure?"}}"#;
+        v.chrome_says(asks).unwrap();
+        v.page_says(&key("late", FRESH_MS + 1000));
+        assert!(!methods(&v.left()).contains(&"Page.startScreencast"));
+        let mut asked = v.asked.clone();
+        asked.path = "/".into();
+        let out = v.joined(asked);
+        assert_eq!(said(&out)[0], json!({ "at": "/form" }));
+        assert_eq!(said(&out)[1]["asks"]["words"], "Sure?");
+        assert!(methods(&out).contains(&"Page.startScreencast"));
+        assert!(!methods(&out).contains(&"Page.navigate"));
+        assert!(v.page_says(&key("a", 0)).1);
+    }
+
+    #[test]
+    fn something_that_answers_with_no_page_is_said_and_left_alone() {
+        let mut v = view();
+        let fails = r#"{"method":"Page.frameNavigated","params":{"frame":{"unreachableUrl":"http://localhost:3000/"}}}"#;
+        for tries in 0..TRIES {
+            v.tries = tries;
+            assert_eq!(
+                said(&v.chrome_says(fails).unwrap()),
+                [json!({ "nothing": true })]
+            );
+        }
+        v.tries = TRIES;
+        assert_eq!(
+            said(&v.chrome_says(fails).unwrap()),
+            [json!({ "odd": true })]
+        );
+        assert!(!v.nothing);
+    }
+
+    #[test]
+    fn a_third_view_ends_one_nobody_is_at_before_the_oldest_and_a_page_joins_its_own() {
+        let page = |view: &str| {
+            let (tell, telling) = mpsc::unbounded_channel();
+            let (_, says) = mpsc::unbounded_channel();
+            let mut asked = super::tests::view().asked;
+            asked.view = view.into();
+            (Page { asked, tell, says }, telling)
+        };
+        let names = || {
+            let views = VIEWS.lock().unwrap();
+            views.iter().map(|v| v.view.clone()).collect::<Vec<_>>()
+        };
+        let (mut desktop, _) = enter(page("desktop").0).unwrap();
+        let (mut phone, phone_here) = enter(page("phone").0).unwrap();
+        desktop.try_recv().unwrap();
+        phone.try_recv().unwrap();
+        // The phone again, before its old connection is known to be gone: its own view, and nobody else's end.
+        assert!(enter(page("phone").0).is_none());
+        assert!(phone.try_recv().is_ok());
+        assert_eq!(names(), ["desktop", "phone"]);
+        phone_here.store(false, Ordering::Relaxed);
+        let (_third, _) = enter(page("third").0).unwrap();
+        assert_eq!(names(), ["desktop", "third"]);
+        assert!(matches!(
+            phone.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
+        let (_fourth, _) = enter(page("fourth").0).unwrap();
+        assert_eq!(names(), ["third", "fourth"]);
     }
 }
