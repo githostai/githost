@@ -11044,6 +11044,16 @@ void describe("server rendering", () => {
       ),
       /done=atlas is back, asleep as it was\./,
     );
+    // One that was up says which it was, so its row answers before its queue has heard.
+    assert.match(
+      await press(
+        ["action", "put-back"],
+        ["name", `atlas-${"8".repeat(16)}`],
+        ["said", "atlas"],
+        ["up", "1"],
+      ),
+      /back=atlas-8{16}/,
+    );
     // Choosing several, they're in the one list with the rest.
     // Several at once: a box beside each, and what a delete takes from each before it's done.
     const many = await text(send(`${C}?select=1`));

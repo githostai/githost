@@ -62,6 +62,8 @@ To retire a type, stop queuing it first, and remove its handler a deploy later w
 
 These go through Cloudflare's Queues, such as a session's move, which repo sends auth. A deploy replaces the Workers one after another, so for some seconds one can be sent a message it can't read yet. **A consumer retries what it can't read, and never acknowledges it.** The new version takes it up a moment later. One that nobody ever reads ends in `githost-dead`, which logs it.
 
+**Work that ends somebody's access is never given up on:** ending a leaked token, or what follows when somebody leaves an organization, is made a member of it, or may no longer use a codespace. auth tries it for about three days. Then `githost-dead` logs it and puts it back on its own queue, marked `again`, for three days more. Such a message can be very late, so it carries the time of the change, and a token made since is left alone.
+
 ## An operation with several parts
 
 It's one message pointing at a row that records which parts are done, as retiring an agent is (`apps/auth/src/tree`). As separate messages, one part could be dropped while the others went on, and nothing could undo the whole. If a part fails for good, the handler undoes what was done or, where that's impossible, drives the rest to the end.

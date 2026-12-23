@@ -21,6 +21,7 @@ import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
+import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import { anonymous, principal } from "@githost/lib/route-table";
 import * as ProjectsOps from "../src/projects/projects-ops.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
@@ -8362,6 +8363,78 @@ describe("its items follow their issues", () => {
     );
     expect(none.autoAdds).toEqual([]);
     expect(await listening()).toBe(0);
+  });
+
+  it("offers an issue again when the Project didn't answer, and not once the repository stopped offering (githost#858)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Auto-add, later");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const R = repoOf(repo.id);
+    await ok(
+      call(P, owner, "POST", "/workflows/auto-add", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        filter: "is:issue",
+        enabled: true,
+      }),
+    );
+    const open = (title: string) =>
+      ok(call(R, owner, "POST", "/issues", { title, body: "" }));
+    let offers = 0;
+    /** From here on the Project answers an offer, or it doesn't. */
+    const answering = (answers: boolean) =>
+      runInDurableObject(R, (o: RepoDomain) => {
+        offers = 0;
+        o.ports = undefined; // else portsOf answers with the last stand-in
+        const ports = o.portsOf(reads(env.directory));
+        o.ports = {
+          ...ports,
+          projectFacts: {
+            ...ports.projectFacts,
+            offer: (projectId, told) => {
+              offers++;
+              return answers
+                ? ports.projectFacts.offer(projectId, told)
+                : Promise.reject(new Error("the Project is away"));
+            },
+          },
+        };
+      });
+    /** What waits is tried now; how many offers were made since the Project last changed. */
+    const tried = async (): Promise<number> => {
+      await runInDurableObject(R, async (o: RepoDomain, state) => {
+        state.storage.sql.exec(
+          "UPDATE actor_queue SET scheduled = 0, heldUntil = NULL",
+        );
+        await o.alarm();
+      });
+      return offers;
+    };
+    const held = async (): Promise<string[]> =>
+      (
+        await ok(call<Projects.FramedItems>(P, owner, "GET", "/items"))
+      ).page.rows.map((i) =>
+        "facts" in i.content ? i.content.facts.title : "",
+      );
+    await answering(false);
+    await open("Joins late");
+    expect(await tried()).toBeGreaterThan(0);
+    expect(await held()).toEqual([]);
+    await answering(true);
+    expect(await tried()).toBe(1);
+    expect(await held()).toEqual(["Joins late"]);
+
+    await answering(false);
+    await open("Never offered again");
+    expect(await tried()).toBeGreaterThan(0);
+    await ok(
+      call(P, owner, "PATCH", "/workflows/auto-add/1", { enabled: false }),
+    );
+    await answering(true);
+    expect(await tried()).toBe(0);
+    expect(await held()).toEqual(["Joins late"]);
   });
 
   it("sets an auto-add only for an admin who reads the repository, and names it only to its readers", async () => {

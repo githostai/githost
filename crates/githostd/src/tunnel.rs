@@ -131,14 +131,40 @@ enum Passes {
 }
 
 impl State {
-    /// End it for `why`, which each shell on it says. Then every connection through it closes, so ssh and gh end by
-    /// themselves: a tunnel that's only cut leaves gh waiting for a key.
+    /// End it for `why`, which whatever is shown on it says: a person's shell by itself (ssh_shell.rs), which goes on
+    /// in the machine, and a command here, which is hung up as when a terminal goes. ssh ends when sshd says what ran
+    /// has ended, and gh with it. A connection that only closes ends neither: gh passes that on to ssh when ssh next
+    /// sends something, and one showing a command sends nothing.
     async fn end(&self, connection: &crate::ssh_shell::Connection, why: &str) {
-        if self.door.end_ssh(connection, why) {
-            self.passes.send_replace(Passes::Ssh);
+        let shell = self.door.end_ssh(connection, why);
+        self.passes.send_replace(Passes::Ssh);
+        if shell {
             tokio::time::sleep(SAYS_WHY).await;
         }
+        self.hang_up(why).await;
         self.passes.send_replace(Passes::Nothing);
+        tokio::time::sleep(CLOSES).await;
+    }
+
+    async fn hang_up(&self, why: &str) {
+        let running = || -> Vec<u32> {
+            let sshds = self.sshds.lock().unwrap();
+            sshds.iter().flat_map(Sshd::running).collect()
+        };
+        let commands = running();
+        if commands.is_empty() {
+            return;
+        }
+        for pid in &commands {
+            crate::tunnel_sshd::say(*pid, why);
+            crate::tunnel_sshd::signal(*pid, libc::SIGHUP);
+        }
+        tokio::time::sleep(HANGS_UP).await;
+        // One that goes on through a hangup would leave ssh showing it.
+        for pid in running() {
+            crate::tunnel_sshd::signal(pid, libc::SIGKILL);
+        }
+        // sshd's word of it is still on its way.
         tokio::time::sleep(CLOSES).await;
     }
 
@@ -562,6 +588,8 @@ fn ending(text: &str) -> Option<String> {
 
 /// How long a shell has to say why it ends. githost closes the tunnel two seconds after it asks.
 const SAYS_WHY: Duration = Duration::from_secs(1);
+/// How long a command has to end once it's hung up.
+const HANGS_UP: Duration = Duration::from_millis(200);
 /// How long the end of each connection has to reach gh.
 const CLOSES: Duration = Duration::from_millis(300);
 

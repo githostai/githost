@@ -22,6 +22,7 @@ import migration0016 from "../../migrations/codespace/0016-save.sql";
 import migration0017 from "../../migrations/codespace/0017-folders.sql";
 import migration0018 from "../../migrations/codespace/0018-unused.sql";
 import migration0019 from "../../migrations/codespace/0019-look.sql";
+import migration0020 from "../../migrations/codespace/0020-kept-stop.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -70,6 +71,7 @@ const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 17, name: "folders", sql: migration0017 },
   { aspect: "codespace", version: 18, name: "unused", sql: migration0018 },
   { aspect: "codespace", version: 19, name: "look", sql: migration0019 },
+  { aspect: "codespace", version: 20, name: "kept-stop", sql: migration0020 },
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
@@ -762,19 +764,21 @@ function remove(sql: SqlStorage, id: string): void {
 function ask(
   sql: SqlStorage,
   id: string,
-  of: Partial<Pick<Codespace.Ask, "up" | "standing" | "letGo">>,
+  of: Partial<Pick<Codespace.Ask, "up" | "standing" | "letGo" | "kept">>,
   now: number,
 ): void {
   const flag = (value: boolean | null | undefined): number | null =>
     value === undefined || value === null ? null : value ? 1 : 0;
   sql.exec(
-    "INSERT INTO CodespaceAsk (id, up, standing, letGo, asks) VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET " +
+    "INSERT INTO CodespaceAsk (id, up, standing, letGo, kept, asks) VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET " +
       "letGo = CASE WHEN excluded.up = 0 THEN 0 ELSE max(letGo, excluded.letGo) END, " +
+      "kept = CASE WHEN excluded.up IS NULL THEN kept ELSE excluded.kept END, " +
       "up = coalesce(excluded.up, up), standing = coalesce(excluded.standing, standing), asks = asks + 1",
     id,
     flag(of.up),
     flag(of.standing),
     of.letGo === true ? 1 : 0,
+    of.kept === true ? 1 : 0,
   );
   if (of.up !== undefined && of.up !== null)
     sql.exec(
@@ -811,8 +815,12 @@ function selectAsk(sql: SqlStorage, id: string): Codespace.Ask | undefined {
       up: number | null;
       standing: number | null;
       letGo: number;
+      kept: number;
       asks: number;
-    }>("SELECT up, standing, letGo, asks FROM CodespaceAsk WHERE id = ?", id)
+    }>(
+      "SELECT up, standing, letGo, kept, asks FROM CodespaceAsk WHERE id = ?",
+      id,
+    )
     .toArray()[0];
   return row === undefined
     ? undefined
@@ -820,6 +828,7 @@ function selectAsk(sql: SqlStorage, id: string): Codespace.Ask | undefined {
         up: row.up === null ? null : row.up === 1,
         standing: row.standing === null ? null : row.standing === 1,
         letGo: row.letGo === 1,
+        kept: row.kept === 1,
         asks: row.asks,
       };
 }

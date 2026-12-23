@@ -33,38 +33,42 @@ function selectChain(sql: SqlStorage): Inbox.Chain | undefined {
   };
 }
 
-/** The agent called with this chain: kept when it isn't the one held, or an older one. */
-function hearChain(sql: SqlStorage, c: Inbox.Chain): void {
-  sql
-    .exec(
-      "INSERT INTO chain (id, owner, chain, version) VALUES (1, ?, ?, ?) " +
-        "ON CONFLICT (id) DO UPDATE SET owner = excluded.owner, chain = excluded.chain, version = excluded.version " +
-        "WHERE excluded.version >= chain.version AND (excluded.owner != chain.owner OR excluded.chain != chain.chain) RETURNING id",
-      c.owner,
-      JSON.stringify(c.chain),
-      c.version,
-    )
-    .toArray();
+/** The agent called with this chain: kept when it isn't the one held, or an older one. Whether it was. */
+function hearChain(sql: SqlStorage, c: Inbox.Chain): boolean {
+  return (
+    sql
+      .exec(
+        "INSERT INTO chain (id, owner, chain, version) VALUES (1, ?, ?, ?) " +
+          "ON CONFLICT (id) DO UPDATE SET owner = excluded.owner, chain = excluded.chain, version = excluded.version " +
+          "WHERE excluded.version >= chain.version AND (excluded.owner != chain.owner OR excluded.chain != chain.chain) RETURNING id",
+        c.owner,
+        JSON.stringify(c.chain),
+        c.version,
+      )
+      .toArray().length > 0
+  );
 }
 
 /**
  * auth says who the agent answers to now: the chain held is put right, and none is made. An agent that has never called
- * holds none, which is what lets a message begin it (threads-ops.ts, githost#813).
+ * holds none, which is what lets a message begin it (threads-ops.ts, githost#813). Whether it changed.
  */
-function correctChain(sql: SqlStorage, c: Inbox.Chain): void {
+function correctChain(sql: SqlStorage, c: Inbox.Chain): boolean {
   const chain = JSON.stringify(c.chain);
-  sql
-    .exec(
-      "UPDATE chain SET owner = ?, chain = ?, version = ? " +
-        "WHERE id = 1 AND version <= ? AND (owner != ? OR chain != ?) RETURNING id",
-      c.owner,
-      chain,
-      c.version,
-      c.version,
-      c.owner,
-      chain,
-    )
-    .toArray();
+  return (
+    sql
+      .exec(
+        "UPDATE chain SET owner = ?, chain = ?, version = ? " +
+          "WHERE id = 1 AND version <= ? AND (owner != ? OR chain != ?) RETURNING id",
+        c.owner,
+        chain,
+        c.version,
+        c.version,
+        c.owner,
+        chain,
+      )
+      .toArray().length > 0
+  );
 }
 
 /** The chain as the Tenant's roles take it: everyone above the agent, its owner last. */

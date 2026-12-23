@@ -27,6 +27,8 @@ import {
   type StoppedCommand,
   type Whose,
 } from "../../lib/machine-view";
+import { VERSION_HEADER } from "../../lib/newer";
+import { heardVersion } from "../../lib/renew";
 import { newSendId } from "../../lib/sent.ts";
 import { reason } from "./machine-calls.ts";
 import { usePaced, type Looked } from "./usePaced.ts";
@@ -256,6 +258,7 @@ export function Running({
     if (res?.status === 429)
       return { refusedMs: refusedMs(res.headers.get("retry-after")) };
     if (res?.ok !== true) return false;
+    heardVersion(res.headers.get(VERSION_HEADER));
     const next = portsOf(await res.json());
     const said = JSON.stringify(next);
     if (said === last.current) return false;

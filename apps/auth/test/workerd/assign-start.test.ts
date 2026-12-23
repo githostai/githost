@@ -9,6 +9,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import * as OwedOps from "../../src/session/owed-ops.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as ModStartQueue from "../../src/session/mod-start-queue.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
@@ -74,8 +75,24 @@ async function jobs(): Promise<unknown[]> {
     .map((s) => s.body);
 }
 
+/** What the agent's queue holds to tell people (owed-ops.ts), told. */
+async function owedSent(): Promise<void> {
+  await Money.inAccount(AGENT, async (context) => {
+    const held = context.sql
+      .exec<{ payload: string }>(
+        "DELETE FROM actor_queue WHERE type = 'session/owed' RETURNING payload",
+      )
+      .toArray();
+    for (const { payload } of held) {
+      const { to } = JSON.parse(payload) as { readonly to: number };
+      await OwedOps.tell(context, to, 0);
+    }
+  });
+}
+
 /** What `id` has been told: each delivery's body, whose subject has the title and link. */
 async function told(id: number): Promise<unknown[]> {
+  await owedSent();
   return (await sentTo(env.InboxDomain, "i" + String(id)))
     .filter((s) => s.path === "/deliver")
     .map((s) => s.body);
@@ -376,6 +393,25 @@ describe("an assignment's start", () => {
       },
     ]);
     expect(await newest()).toMatchObject({ startedBy: LEAD });
+  });
+
+  it("tells the assigner once that the agent is retired or revoked, though nothing is left to settle (githost#821)", async () => {
+    await world();
+    await budget(false);
+    await Money.inAccount(AGENT, ({ sql }) => {
+      sql.exec("UPDATE Account SET revokedAt = 1 WHERE accountId = ?", AGENT);
+    });
+    await ModStartQueue.assignStartOne(env, message());
+    const said = await told(ACCOUNTS.person);
+    expect(said).toMatchObject([
+      {
+        subject: {
+          title:
+            "mona/scout wasn't started on mona/site#7: mona/scout is retired or revoked",
+        },
+      },
+    ]);
+    expect(said[0]).not.toHaveProperty("subject.id");
   });
 
   it("tells the assigner when the agent has nothing left of its budget", async () => {

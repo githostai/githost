@@ -158,6 +158,8 @@ interface BudgetRaisedMessage {
   readonly after: number;
   /** Failures on this page before this one. */
   readonly tries?: number | undefined;
+  /** Those of the page that didn't answer, once the rest have heard and the next page is queued. */
+  readonly only?: readonly number[] | undefined;
   /** When its first page was told: the same for every page and try. Not yet, where it's left out. */
   readonly at?: number | undefined;
 }

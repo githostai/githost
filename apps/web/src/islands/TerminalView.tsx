@@ -18,6 +18,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { shutFor } from "../lib/machine-view";
+import { RENEWING } from "../lib/newer";
 import { copyOf, linkOf, localPortOf } from "../lib/terminal-copy";
 import { type Typed, typedIn } from "../lib/typed-in";
 
@@ -533,6 +534,16 @@ export default function TerminalView({
     tell.current?.(state === "open");
   }, [state]);
 
+  // The page doesn't read itself again under a terminal (lib/renew.ts): it would come back at Open a terminal, and
+  // without what it says of typing that didn't go in.
+  useEffect(() => {
+    const hold = (e: Event): void => {
+      e.preventDefault();
+    };
+    document.addEventListener(RENEWING, hold);
+    return () => document.removeEventListener(RENEWING, hold);
+  }, []);
+
   // Said once it's joined, and again if the connection dropped before it was heard.
   useEffect(() => {
     if (end && state === "open") sock.current?.send('{"end":true}');
@@ -554,7 +565,11 @@ export default function TerminalView({
     state === "open" && !silent && typed !== "unsent" && typed !== "unsure";
 
   return (
-    <div className="mc-shellbox" hidden={!shown}>
+    <div
+      className="mc-shellbox"
+      hidden={!shown}
+      data-renew-keeps="What's running in a terminal here carries on."
+    >
       {/* Named, since on a touch screen giving the keyboard back lands here. */}
       <div
         ref={box}
