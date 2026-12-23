@@ -11,6 +11,8 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import * as Spent from "../spent/spent.ts";
+import * as SpentOps from "../spent/spent-ops.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
@@ -30,11 +32,16 @@ const ADDED_ROWS = STEP_ROWS * (CreatorPath.MAX_PATH_DEPTH + 1) + 1;
 /**
  * The most one step reads and writes: the listing rows; each row it adds to or rolls, read and written
  * with its two index entries moved (its sum's and its day's); each listing row cleared with its pending
- * entry; and whether the team spent in the days kept.
+ * entry; whether the team spent in the days kept; and what each agent spent itself, by what for
+ * (spent-ops.ts).
  */
 const STEP_MOST = {
-  read: STEP_ROWS + ADDED_ROWS + ROLL_ROWS + 1,
-  written: 5 * (ADDED_ROWS + ROLL_ROWS) + 2 * STEP_ROWS,
+  read:
+    STEP_ROWS + ADDED_ROWS + ROLL_ROWS + 1 + SpentOps.stepRows(STEP_ROWS).read,
+  written:
+    5 * (ADDED_ROWS + ROLL_ROWS) +
+    2 * STEP_ROWS +
+    SpentOps.stepRows(STEP_ROWS).written,
 };
 /** Leads one read answers: with the team's row, ≤ 20 rows read. */
 const MAX_LEADS = 15;
@@ -88,13 +95,23 @@ function step(context: Tenant.Context, now: number): void {
     }
     for (const [id, microUsd] of sums) SpendSql.add(sql, id, microUsd, now);
     if (team > 0) SpendSql.addToTeam(sql, team, now);
+    SpentOps.heard(
+      sql,
+      pending.map((p) => ({
+        accountId: p.accountId,
+        microUsd: p.pending,
+        on: Spent.onOf(p.on),
+      })),
+      now,
+    );
+    const more = SpentOps.prune(sql, now);
     SpendSql.clearPending(
       sql,
       pending.map((p) => p.accountId),
     );
     const day = SpendSql.dayOf(now);
     const rolled = SpendSql.roll(sql, day, ROLL_ROWS);
-    if (pending.length === STEP_ROWS || rolled === ROLL_ROWS)
+    if (pending.length === STEP_ROWS || rolled === ROLL_ROWS || more)
       QueueSql.ensure<SpendStepMessage>(
         sql,
         { type: "listing/spend" },

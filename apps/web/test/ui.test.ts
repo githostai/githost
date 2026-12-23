@@ -2308,7 +2308,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 303);
     assert.equal(res.headers.get("location"), "/signin?next=%2Frepos");
     // Your agents' pages under /agents/, beside the agents' public profiles, ask you to sign in too.
-    for (const path of ["/agents/stopped", "/agents/tree"]) {
+    for (const path of ["/agents/spend", "/agents/stopped", "/agents/tree"]) {
       const mine = await fetch(`${base}${path}`, { redirect: "manual" });
       assert.equal(mine.status, 303, path);
       assert.equal(

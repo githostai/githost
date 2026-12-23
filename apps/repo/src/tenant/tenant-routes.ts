@@ -2075,6 +2075,17 @@ const TENANT_ROUTES: readonly Route[] = [
       "Home, read 2: ?at=<2 to 9 rising instants on quarter hours>: the team's spend in each day between them, its last hour, the money left of its agents' budgets and how many made by a person have none, since when it's counted, and the leads (the agents a person made that spent most in the nine days kept, or where only one of them spent, those right below it; ≤15), each with its days. One row for the team and one for each lead, its listing row, whatever the team's size. Whoever reads the Tenant's people.",
   },
   {
+    aspect: "spent",
+    method: "GET",
+    path: "/agents/spent",
+    accepts: [principal],
+    subrequests: 1,
+    // SpentOps.READ_ROWS, where 25 agents each spent on more goals than are looked at (spent.test.ts).
+    rows: { read: 745, written: 0 },
+    summary:
+      "Where the money went: ?at=<2 to 32 rising instants on quarter hours, within the last 32 days>: the team's spend in each day between them, since when it's counted, the 25 agents that spent most themselves, each with its days and the 3 things it spent most on, and the 25 things most was spent on over the whole team. What the rest spent is the team's less theirs. The Tenant's owners.",
+  },
+  {
     aspect: "listing",
     method: "POST",
     path: "/agents/startable",

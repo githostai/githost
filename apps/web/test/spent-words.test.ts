@@ -1,0 +1,68 @@
+// The words of where the money went (lib/account/spent-words.ts, githost/githost#388).
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  onWords,
+  periodOf,
+  refsIn,
+  shareWords,
+  whenWords,
+} from "../src/lib/account/spent-words.ts";
+
+const DATES = ["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"];
+
+void describe("where the money went, in words", () => {
+  void it("says which days it was spent in", () => {
+    assert.equal(whenWords(DATES, [0, 0, 0, 0]), null);
+    assert.equal(whenWords(DATES, [0, 0, 0, 2]), "today");
+    assert.equal(whenWords(DATES, [0, 1, 0, 2]), "since Dec 18");
+    assert.equal(whenWords(DATES, [0, 1, 0, 0]), "Dec 18");
+    assert.equal(whenWords(DATES, [1, 0, 3, 0]), "Dec 17 to Dec 19");
+  });
+
+  void it("takes a week where the address names no period, and says a share", () => {
+    assert.equal(periodOf(null).days, 7);
+    assert.equal(periodOf("30").days, 30);
+    assert.equal(periodOf("400").days, 7);
+    assert.equal(shareWords(5, 12), "42%");
+    assert.equal(shareWords(0.01, 12), "<1%");
+  });
+
+  void it("names an issue by its title only where the reader may see it", () => {
+    const on = {
+      kind: "issue",
+      repository: "ada/tides",
+      number: 4,
+    } as const;
+    const now = {
+      repo: "ada/tides",
+      title: "Read the tide tables",
+      isPull: false,
+      state: "open",
+    } as const;
+    assert.deepEqual(onWords(on, new Map([["ada/tides#4", now]])), {
+      text: "Read the tide tables",
+      href: "/ada/tides/issues/4",
+      short: "ada/tides#4",
+    });
+    assert.deepEqual(onWords(on, new Map([["ada/tides#4", null]])), {
+      text: "ada/tides#4",
+    });
+    // Its title couldn't be read: linked by its name.
+    assert.deepEqual(onWords(on, new Map()), {
+      text: "ada/tides#4",
+      href: "/ada/tides/issues/4",
+    });
+    assert.equal(onWords({ kind: "none" }, new Map()).text, "No goal set");
+    assert.deepEqual(
+      refsIn({
+        agents: [],
+        goals: [
+          { on: { kind: "none" }, usd: 9, days: [] },
+          { on, usd: 1, days: [] },
+        ],
+      }),
+      [{ repo: "ada/tides", number: 4 }],
+    );
+  });
+});

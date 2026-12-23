@@ -259,6 +259,7 @@ describe("the owner's listing row", () => {
         exhaustedAt: null,
         own: 1_500_000,
         ownSince: null,
+        on: [],
       },
     ]);
     await deliver(CHILD, [
@@ -379,6 +380,7 @@ describe("the owner's listing row", () => {
         exhaustedAt: null,
         own: 1_600_000,
         ownSince: null,
+        on: [],
       },
     ]);
     expect(await ok("GET", "/agents/listing?sort=changed", seal)).toMatchObject(
@@ -401,6 +403,7 @@ describe("the owner's listing row", () => {
         exhaustedAt: 40,
         own: 4_000_000,
         ownSince: null,
+        on: [],
       },
     ]);
     expect(
@@ -505,6 +508,7 @@ describe("the owner's listing row", () => {
         exhaustedAt: null,
         own: n,
         ownSince: null,
+        on: [],
       });
       // The first starts its count, once; every one after it is a tick.
       ListingSql.setSpend(raw, id, spent(1), 4);
@@ -799,6 +803,7 @@ describe("the owner's listing row", () => {
       exhaustedAt: null,
       own,
       ownSince: null,
+      on: [],
     });
     await deliver(lead, [
       {
@@ -948,6 +953,7 @@ describe("the owner's listing row", () => {
               exhaustedAt: null,
               own,
               ownSince: null,
+              on: [],
             },
             at,
           );
@@ -1022,6 +1028,7 @@ describe("the owner's listing row", () => {
               exhaustedAt: null,
               own,
               ownSince: null,
+              on: [],
             },
             at,
           );
@@ -1073,6 +1080,7 @@ describe("the owner's listing row", () => {
       exhaustedAt: null,
       own,
       ownSince,
+      on: [],
     });
     const at = 100 * 3_600_000;
     const pending = await within((sql) => {
@@ -1175,6 +1183,7 @@ describe("the owner's listing row", () => {
                 exhaustedAt: null,
                 own: (9 - d) * 1_000,
                 ownSince: null,
+                on: [],
               },
               5,
             );
@@ -2070,6 +2079,7 @@ describe("the owner's listing row", () => {
             exhaustedAt: null,
             own: 1_000,
             ownSince: null,
+            on: [],
           },
           Date.now(),
         );
@@ -4035,6 +4045,7 @@ describe("POST /agents/startable", () => {
     exhaustedAt,
     own: 1_000_000,
     ownSince: null,
+    on: [],
   });
   const READY = AGENT;
   const STOPPED = AGENT + 10;
