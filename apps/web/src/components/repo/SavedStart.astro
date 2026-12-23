@@ -43,7 +43,7 @@ const writer = viewerCan(repo, "contents:write");
   {saved.length > SHOWN && <p class="small"><a href={branchesPath(name)}>All {saved.length} saved branches</a></p>}
 </section>
 <style>
-  .saved { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
+  .saved { margin-bottom: var(--gap-section); padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
   .saved h2 { margin: 0; font-size: var(--text-lg); }
   .saved-lede { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .saved ul { list-style: none; margin: var(--space-inline) 0 0; padding: 0; }

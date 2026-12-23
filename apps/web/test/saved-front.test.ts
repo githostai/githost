@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ApiError } from "../src/lib/api-error.ts";
+import { orNone } from "../src/lib/repo/front.ts";
 import { onlySaved } from "../src/lib/repo/saved.ts";
 
 const refs = (...names: string[]): { name: string }[] =>
@@ -27,4 +29,19 @@ test("a branch somebody pushed, or one that may be past those read, and it isn't
   assert.deepEqual(onlySaved(refs(EARLIER, "refs/heads/draft"), undefined), []);
   assert.deepEqual(onlySaved(refs(EARLIER), { branches: true }), []);
   assert.deepEqual(onlySaved([], undefined), []);
+});
+
+test("a stranger's front page goes on without a README only where no branch is shown to them", async () => {
+  const missing = new ApiError(404, "unknown ref main");
+  const read = () => Promise.reject(missing);
+  assert.equal(await orNone(read(), async () => false), null);
+  await assert.rejects(
+    orNone(read(), async () => true),
+    missing,
+  );
+  const broken = new ApiError(503, "try again");
+  await assert.rejects(
+    orNone(Promise.reject(broken), async () => false),
+    broken,
+  );
 });

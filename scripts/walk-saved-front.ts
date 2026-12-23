@@ -166,5 +166,12 @@ export default async function walk(w: Walk): Promise<void> {
     seen,
   );
   await four("stranger", stranger);
+  await stranger.goto(`${base}/harbor/tide-public/tree`);
+  const theirs = await words(stranger);
+  check(
+    "Code says a stranger the same",
+    /No commits yet/.test(theirs) && !/saved|harbor\/lead/i.test(theirs),
+    theirs,
+  );
   await out.close();
 }

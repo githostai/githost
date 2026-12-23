@@ -33,7 +33,7 @@ import { recentPushes } from "../../../lib/propose";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
 import { forkOf, forkShown } from "../../../lib/repo/forks";
-import { LATE, readmeOrLate, readFront } from "../../../lib/repo/front";
+import { LATE, orNone, readmeOrLate, readFront } from "../../../lib/repo/front";
 import { proposedTips } from "../../../lib/repo/ref-log";
 import { onlySaved } from "../../../lib/repo/saved";
 
@@ -48,13 +48,15 @@ const code = await s.code();
 const front = empty ? null : readFront(code, name);
 // One fixed set of reads, side by side: refs, the ref log, open pull requests and the README. Signed
 // in, the page doesn't wait long for its README; an island answers nobody else, so a stranger's does.
-const reads = await loadFound(Astro, "This repository's front page", () =>
-  Promise.all([
-    sideReads(s, found),
-    front === null || Astro.locals.me === null ? front : readmeOrLate(front),
+const reads = await loadFound(Astro, "This repository's front page", () => {
+  const side = sideReads(s, found);
+  const branches = async () => (await side).refs.some((r) => r.name.startsWith("refs/heads/"));
+  return Promise.all([
+    side,
+    front === null ? null : Astro.locals.me === null ? orNone(front, branches) : readmeOrLate(front),
     forkOf(s, found, repo.defaultBranch === null ? null : refName(repo.defaultBranch)),
-  ]),
-);
+  ]);
+});
 if (reads instanceof Response) return reads;
 const [sideRead, lead, fork] = reads;
 const header = fork === null ? repo : { ...repo, forked_from: fork.parent };
