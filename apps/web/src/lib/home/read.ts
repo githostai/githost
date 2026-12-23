@@ -66,6 +66,8 @@ export interface Home {
   readonly waiting: readonly WaitingRow[];
   /** More may wait than those: the rest are on Notifications. */
   readonly waitingMore: boolean;
+  /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait for an answer. */
+  readonly mentioned: number;
   /** Everything asked of them was read, so nobody who waits is missing. */
   readonly waitingWhole: boolean;
   /** The logins of the accounts the viewer answers for: their own and the organizations they own. Their agents are the viewer's. */
@@ -300,6 +302,7 @@ export async function readHome(
       reader: viewer ?? "",
     }),
     waitingMore: ready !== UNREAD && ready.more,
+    mentioned: ready === UNREAD ? 0 : ready.mentioned,
     waitingWhole: ready !== UNREAD && ready.whole,
     owners: owners.map((id) => who(id).login),
     waitingUnread: ready === UNREAD || ready.partial,

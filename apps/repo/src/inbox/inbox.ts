@@ -1100,6 +1100,11 @@ interface ReadyGroup {
 interface ReadyAnswer {
   readonly groups: readonly ReadyGroup[];
   readonly more: boolean;
+  /**
+   * With `waiting`: the repository of each unread mention it left out, since whoever wrote it doesn't say that they
+   * wait. A list of what waits says how many there are, and doesn't guess which of them ask something (githost#388).
+   */
+  readonly mentioned?: readonly number[] | undefined;
 }
 
 /** An issue or pull request someone asked the owner on, as `GET /asked` takes it. */

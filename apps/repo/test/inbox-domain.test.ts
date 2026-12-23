@@ -10102,6 +10102,9 @@ describe("what's ready (GET /ready)", () => {
       "mention:1",
     ]);
     expect([waiting.more, waiting.groups[0]?.more]).toEqual([false, false]);
+    // The others are counted, by where they are, and only there: nobody can tell which of them ask something.
+    expect(waiting.mentioned).toEqual(Array(4).fill(REPOS.personRepo));
+    expect((await ready(name)).mentioned).toBeUndefined();
     // Past the limit, it says that more wait.
     const two = await ready(name, "?waiting=1&limit=2");
     expect(kinds(two)).toEqual(["mention:4", "mention:3"]);

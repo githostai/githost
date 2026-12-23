@@ -94,8 +94,8 @@ function onItsPage(
     case "codespace":
     case "computer":
       return {
-        words: `It can't start on your ${why} until you do something there.`,
-        label: "See what",
+        words: `It hasn't started: the ${why} it's to run on isn't ready for it. Its page says what to do.`,
+        label: "Open its page",
         at: "",
       };
     default:
@@ -181,14 +181,15 @@ function onIts(
   };
 }
 
-/** What holds its start, in the words the Agents list has. */
+/** What holds its start, in the words the Agents list has; its own page where nothing else is the reader's to open. */
 const heldRow = (
   held: HeldAsk,
+  login: string,
 ): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> => ({
   quote: null,
   words: held.line,
   on: null,
-  act: held.at,
+  act: held.at ?? { label: "Open its page", href: accountPath(login, "agent") },
   closes: undefined,
 });
 
@@ -213,7 +214,7 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
   const { ask } = a;
   if (ask === null) return itsPage(null);
   const held = heldAsk(ask, ask.id);
-  if (held !== null) return { ...row, ...heldRow(held) };
+  if (held !== null) return { ...row, ...heldRow(held, a.login) };
   if (isQuestion(ask))
     return {
       ...itsPage("session"),
@@ -238,6 +239,10 @@ function needsRow(
   const since = Date.parse(a.since);
   const on = onNeeds(a);
   if (on !== null && overOn(from.asked, on, since) !== null) return null;
+  // Held on their organization's computer, which asks nobody by name: the list of those they lead says which and why.
+  const ask = from.led.find((l) => l.login === login)?.ask ?? null;
+  const held =
+    ask === null || ask.machine === null ? null : heldAsk(ask, from.self);
   return {
     key: login,
     who: login,
@@ -245,7 +250,9 @@ function needsRow(
     since,
     going: a.working === true,
     repo: null,
-    ...(askedIn(from, { id, login }, on) ?? onIts(from, login, a.why)),
+    ...(held !== null
+      ? heldRow(held, login)
+      : (askedIn(from, { id, login }, on) ?? onIts(from, login, a.why))),
   };
 }
 

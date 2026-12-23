@@ -93,6 +93,8 @@ export interface Question {
 export interface Ready {
   readonly lines: readonly ReadyLine[];
   readonly more: boolean;
+  /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait for an answer. */
+  readonly mentioned: number;
   /** An ask's repository couldn't be checked just now, so it has no title and isn't a line: Home says so. */
   readonly partial: boolean;
   /**
@@ -110,7 +112,14 @@ export async function readReady(
   viewer: string | null,
 ): Promise<Ready> {
   if (s.viewerId === null)
-    return { lines: [], more: false, partial: false, asking: [], whole: true };
+    return {
+      lines: [],
+      more: false,
+      mentioned: 0,
+      partial: false,
+      asking: [],
+      whole: true,
+    };
   return s.withSeal(async (on) => {
     s.budget.spend("inbox ready");
     s.budget.spend("repo reads readable");
@@ -238,6 +247,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
       more,
     ),
     more,
+    mentioned: answer.mentioned ?? 0,
     partial,
     asking: asking.filter(
       (q, k) => asking.findIndex((x) => x.login === q.login) === k,

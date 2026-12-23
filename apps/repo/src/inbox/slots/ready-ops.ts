@@ -243,6 +243,7 @@ function ready(
       more: boolean;
     }
   >();
+  const mentioned: number[] = [];
   let taken = 0;
   let opened = 0;
   for (const c of candidates) {
@@ -261,7 +262,10 @@ function ready(
     }
     const ask = askShown(sql, c, scope);
     if (ask === undefined) continue;
-    if (q.waiting && ask.kind === "mention" && !ask.asks) continue;
+    if (q.waiting && ask.kind === "mention" && !ask.asks) {
+      if (repoId !== null) mentioned.push(repoId);
+      continue;
+    }
     if (
       group !== undefined &&
       ((!q.waiting && group.asks.length === GROUP) || taken === limit)
@@ -275,7 +279,11 @@ function ready(
       taken += 1;
     }
   }
-  return { groups: [...groups.values()], more };
+  return {
+    groups: [...groups.values()],
+    more,
+    ...(q.waiting ? { mentioned } : {}),
+  };
 }
 
 export { MAX_READY, asked, ready };

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { HttpError } from "@githost/lib/http-error";
-import { BOUNDS, listReady } from "../src/ready.ts";
+import { BOUNDS, listReady, readyThrough } from "../src/ready.ts";
+import { readable } from "@githost/repo/reads";
 import { ORIGIN, mona, within, world } from "./fakes.ts";
 
 const status =
@@ -75,6 +76,33 @@ void describe("listReady", () => {
     assert.equal(ready.groups[4].asks[0].asks, false);
     assert.equal(ready.groups[2]?.repository?.archived, true);
     within(counts, BOUNDS.listReady, 3);
+  });
+
+  void it("counts the mentions nobody waits on, where the caller still reads and nothing is archived", async () => {
+    const { deps } = world(mona);
+    const seen = await listReady(deps, {});
+    const repoOf = (name: string): number =>
+      seen.groups.find((g) => g.repository?.full_name === name)?.repository
+        ?.id ?? 0;
+    const [kiosk, old] = [repoOf("mona/kiosk"), repoOf("mona/old")];
+    const answer = await readyThrough(
+      ORIGIN,
+      {
+        ready: () =>
+          Promise.resolve({
+            groups: [],
+            more: false,
+            mentioned: [kiosk, kiosk, old, 99_999],
+          }),
+        readable: (ids) => readable(deps.reads, { names: [], ids }),
+        accountId: 1,
+        names: undefined,
+      },
+      { waiting: true },
+    );
+    assert.equal(answer.mentioned, 2);
+    // A caller who asked for everything is told of each, so there's no count.
+    assert.equal(seen.mentioned, undefined);
   });
 
   void it("passes kinds, limit and since to the Inbox, and refuses ones it doesn't have before any call", async () => {

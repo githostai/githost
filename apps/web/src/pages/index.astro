@@ -59,8 +59,8 @@ const seenRead = home.seen !== UNREAD;
 const far = backOf(Astro.url.searchParams.get("since"));
 const lastVisit = home.seen === UNREAD ? undefined : home.seen;
 const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
-// What a merge closed since then, newest first (githost#218): as far back as the owners' Tenants keep it, 9 days.
-const doneHeading = far === "today" ? "Done today" : far === "week" ? "Done in the last 7 days" : lastVisit === undefined ? "Done lately" : "Done since you last looked";
+// The issues a merge closed since then (a merge that closed none isn't here, so the heading says issues), newest first (githost#218): as far back as the owners' Tenants keep it, 9 days.
+const doneHeading = far === "today" ? "Issues done today" : far === "week" ? "Issues done in the last 7 days" : lastVisit === undefined ? "Issues done lately" : "Issues done since you last looked";
 const views = [
   { label: lastVisit === undefined ? "Latest" : "Since you last looked", href: "/", current: far === null },
   { label: "Today", href: "/?since=today", current: far === "today" },
@@ -234,7 +234,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
       <div class="hm-col">
       {/* Always there, so what comes to wait, or stops waiting, changes an open Home. */}
       <div class="hm-live" data-live-part="waiting">
-      {(home.waitingUnread || waiting.length > 0) && <Waiting rows={waiting} more={home.waitingMore} unread={home.waitingUnread} />}
+      {(home.waitingUnread || waiting.length > 0 || home.mentioned > 0) && <Waiting rows={waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} />}
       </div>
       {/* Somebody who has stopped for them comes before something to enjoy; that comes before the agents at work. */}
       {home.toTry.length > 0 && <ToTry items={home.toTry} place="under" />}

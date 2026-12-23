@@ -3,7 +3,7 @@
  * Everything that waits for the reader, on Home, in one list (lib/home/waiting.ts): who, for how long, the question in
  * their own words, and the one way to do it. The heading says that they're waiting, so no row does.
  *
- * @example <Waiting rows={home.waiting} more={home.waitingMore} unread={home.waitingUnread} />
+ * @example <Waiting rows={home.waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} />
  */
 import { WAITING_SHOWN, type WaitingRow } from "../../lib/home/waiting";
 import { askShown } from "../../lib/account/ask-words";
@@ -21,8 +21,10 @@ interface Props {
   more: boolean;
   /** Some of it couldn't be read. */
   unread: boolean;
+  /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait: counted, since only the reader can tell a question among them. */
+  mentioned: number;
 }
-const { rows, more, unread } = Astro.props;
+const { rows, more, unread, mentioned } = Astro.props;
 const isAgent = (login: string) => login.includes("/");
 const pageOf = (login: string) => accountPath(login, isAgent(login) ? "agent" : "user");
 const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? login);
@@ -41,6 +43,10 @@ const also = [
 ];
 const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.length > 2 ? ", and " : " and ");
 ---
+{rows.length === 0 && !unread ? (
+  /* Nobody says that they wait, so nothing here is headed as if somebody did. */
+  mentioned > 0 && <p class="hint">You're mentioned in <a href="/notifications">{plural(mentioned, "place")}</a> you haven't read.</p>
+) : (
 <section aria-labelledby="waiting-h" class="wt">
   <div class="sec-head"><h2 id="waiting-h">Waiting for you</h2>{more && things === 0 && <a class="see-all" href="/notifications#g-ready">More in Notifications</a>}</div>
   {unread && <CouldntRead what="everything that's waiting for you" />}
@@ -80,7 +86,9 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
       )}
     </ul>
   )}
+  {mentioned > 0 && <p class="hint">You're also mentioned in <a href="/notifications">{plural(mentioned, "place")}</a> you haven't read.</p>}
 </section>
+)}
 <style>
   .wt { display: flex; flex-direction: column; gap: var(--space-parts); }
   .wt-row.item-row { grid-template-columns: 2rem minmax(0, 1fr); }

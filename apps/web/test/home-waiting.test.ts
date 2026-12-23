@@ -266,3 +266,33 @@ void test("a long message is quoted from where it asks", () => {
   );
   assert.equal(askInMessage(`${long}\n\nTell me which.`), long);
 });
+
+void test("an agent held on its organization's computer says which one and what it waits for", () => {
+  const login = "harbor/reef-build";
+  const held = {
+    id: 3,
+    since: T0,
+    on: "computer",
+    repoId: null,
+    thing: "offline",
+    machine: { name: "r1", displayName: "Harbor laptop" },
+  };
+  const need = asks(login, { why: "computer", asked_on: null });
+  const [row] = waitingOf(
+    from({
+      led: [led(login, { asksYou: null, ask: held })],
+      needs: needs(need),
+    }),
+  );
+  assert.match(row?.words ?? "", /^Waiting for Harbor laptop to come back\./);
+  assert.deepEqual(row?.act, {
+    label: "Open its page",
+    href: "/agents/harbor/reef-build",
+  });
+  // With no word of which, it says where that's said, and doesn't call the computer the reader's.
+  const [plain] = waitingOf(from({ needs: needs(need) }));
+  assert.equal(
+    plain?.words,
+    "It hasn't started: the computer it's to run on isn't ready for it. Its page says what to do.",
+  );
+});

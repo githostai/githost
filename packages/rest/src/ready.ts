@@ -169,6 +169,8 @@ export interface ReadyShape {
   readonly groups: readonly ReadyGroupShape[];
   /** Groups past these weren't read. Never a count. */
   readonly more: boolean;
+  /** With `waiting`: how many issues and pull requests the caller reads mention them, unread, where nobody says they wait. */
+  readonly mentioned?: number | undefined;
 }
 
 /** The repositories the caller reads now, by id; and which couldn't be asked. */
@@ -251,9 +253,10 @@ export async function readyThrough(
     waiting: q.waiting,
   });
   const ids = [
-    ...new Set(
-      answer.groups.flatMap((g) => (g.repoId === null ? [] : [g.repoId])),
-    ),
+    ...new Set([
+      ...answer.groups.flatMap((g) => (g.repoId === null ? [] : [g.repoId])),
+      ...(answer.mentioned ?? []),
+    ]),
   ];
   const people = answer.groups.flatMap((g) =>
     g.asks.flatMap((a) => [
@@ -329,5 +332,15 @@ export async function readyThrough(
       },
     ];
   });
-  return { groups, more: answer.more };
+  return {
+    groups,
+    more: answer.more,
+    ...(answer.mentioned === undefined
+      ? {}
+      : {
+          mentioned: answer.mentioned.filter(
+            (id) => found.get(id)?.archived === false,
+          ).length,
+        }),
+  };
 }
