@@ -20,7 +20,7 @@
 // the merge's answer carried none). ≤12.
 import * as Acts from "../acts/acts.ts";
 import * as Leaked from "../repo/leaked.ts";
-import type { CodeActions } from "@githost/engine/contract";
+import type { CodeActions, LfsTold } from "@githost/engine/contract";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -30,6 +30,7 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import type * as Issues from "../issues/issues.ts";
+import * as LfsBorrow from "../lfs/lfs-borrow.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as AuditBypass from "../audit/audit-bypass.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
@@ -96,6 +97,8 @@ interface Prepared {
 interface MadePack {
   readonly objects: number;
   readonly bytes: number;
+  /** The files its Git LFS pointers stand for. */
+  readonly lfs: LfsTold | undefined;
 }
 
 /** What the engine (or a fast-forward) made: the base's new tip, and the pack to record. */
@@ -443,6 +446,7 @@ const packOf = (
 ): MadePack => ({
   objects: pack.objects,
   bytes: pack.bytes,
+  lfs: pack.lfs,
 });
 
 /**
@@ -736,6 +740,12 @@ function apply(
       );
       JobsOps.noteInsert(sql, now);
       PacksActor.enqueueSettle(context, receive);
+      // What the head's commits carried here name in Git LFS, which its repository has.
+      if (pre.fork)
+        LfsBorrow.note(sql, made.pack.lfs, {
+          repoId: pull.headRepoId,
+          pull: number,
+        });
     }
     const merged: Pulls.Merged = {
       at: now,
@@ -959,6 +969,11 @@ async function queueGroup(
       );
       JobsOps.noteInsert(sql, at);
       PacksActor.enqueueSettle(context, receive);
+      if (fork)
+        LfsBorrow.note(sql, pack.lfs, {
+          repoId: pull.headRepoId,
+          pull: ask.number,
+        });
     }
     // The runs are the base's push hooks for this merge, recorded with the group they judged.
     PushHooksWrite.commitWrite(

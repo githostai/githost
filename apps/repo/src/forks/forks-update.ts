@@ -96,7 +96,14 @@ async function updateFromBase(
     ours,
     theirs,
     method: asked.method,
-    borrowed: await takePacks(context, networkId, borrower, lent, now),
+    borrowed: await takePacks(
+      context,
+      networkId,
+      borrower,
+      { ...lent, repoId: asked.base.repoId },
+      now,
+    ),
+    from: asked.base.repoId,
     judgeBase: true,
     // Who pushed the base's branch isn't known here, so only the parent's branch this fork's default one
     // follows counts as the repository's own, as syncing it does. The same name in any other

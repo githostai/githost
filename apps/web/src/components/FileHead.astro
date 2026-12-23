@@ -26,14 +26,14 @@ interface Props {
   meta?: string | undefined;
   /** It has lines to blame: false leaves Blame out, for a binary file, or one too large to show. */
   blame?: boolean;
-  /** What Raw is called, for a file whose raw bytes aren't its contents (a Git LFS pointer). */
-  raw?: string | undefined;
+  /** What stands in Raw's place, for a file kept in Git LFS: its download, or its pointer. */
+  raw?: { readonly name: string; readonly href: string } | undefined;
   /** Show History here: the box has no latest commit row (LatestCommit) that links it. */
   history?: boolean;
   /** The document's Outline id: its button goes at the bar's end. */
   outline?: string | undefined;
 }
-const { repo, ref, path, view, previews = false, blame = true, meta, raw = "Raw", history = false, outline } = Astro.props;
+const { repo, ref, path, view, previews = false, blame = true, meta, raw = { name: "Raw", href: rawPath(repo, ref, path) }, history = false, outline } = Astro.props;
 const file = path.split("/").at(-1) ?? path;
 const codeHref = previews ? `${blobPath(repo, ref, path)}&plain=1` : blobPath(repo, ref, path);
 ---
@@ -49,7 +49,7 @@ const codeHref = previews ? `${blobPath(repo, ref, path)}&plain=1` : blobPath(re
   {meta && <p class="fh-meta"><span>{meta}</span></p>}
   <div class="fh-actions">
     {history && <a class="btn btn-sm" href={commitsPath(repo, { ref: ref || null, path })}><Icon name="history" />History</a>}
-    <a class="btn btn-sm" href={rawPath(repo, ref, path)}>{raw}</a>
+    <a class="btn btn-sm" href={raw.href}>{raw.name}</a>
     <slot />
     {outline !== undefined && <OutlineButton for={outline} />}
   </div>

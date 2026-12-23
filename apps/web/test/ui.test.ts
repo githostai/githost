@@ -3714,6 +3714,28 @@ void describe("server rendering", () => {
     }
   });
 
+  void test("a file kept in Git LFS that's here is shown, or given to download (githost#601)", async () => {
+    const get = (path: string) =>
+      fetch(`${base}/acceptance/atlas/${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+    const photo = await (await get("blob?path=assets%2Fphoto.png")).text();
+    assert.match(photo, /<img src="[^"]*\/raw\?path=assets%2Fphoto\.png"/);
+    assert.match(photo, />Download</);
+    assert.doesNotMatch(photo, /aren.{1,6}t on githost/);
+    assert.ok(!photo.includes("5e0c91b3"), "the pointer's text isn't shown");
+    const data = await (await get("blob?path=assets%2Fset.csv")).text();
+    assert.match(data, />Download it</);
+    const picture = await get("raw?path=assets%2Fphoto.png");
+    assert.equal(picture.headers.get("content-type"), "image/png");
+    assert.equal(await picture.text(), "the picture");
+    const missing = await get("raw?path=assets%2Ffilm.md");
+    assert.equal(missing.status, 404);
+    assert.match(await missing.text(), /aren't on githost/);
+    const pointer = await get("raw?path=assets%2Ffilm.md&pointer=1");
+    assert.match(await pointer.text(), /^version https:/);
+  });
+
   void test("a web page runs only in githost's own frame (githost#773)", async () => {
     const cookie = `githost_session=${SESSION}`;
     const frame = "/acceptance/atlas/frame?path=tally.html";
