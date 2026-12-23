@@ -1,6 +1,7 @@
 // The issues aspect's request parsing: bodies and query strings read once at the edge into the
 // types the ops take. A body this deploy can't read is a 400 contract error, never a guess; unknown
 // fields are ignored (tolerant readers). The pulls aspect reuses the field readers.
+import { isBuiltinBot } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_MENTIONS_HEARD } from "./issues-routes.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
@@ -163,6 +164,14 @@ function queryInt(url: URL, name: string): number | undefined {
   return Number.isSafeInteger(n) && n >= 0
     ? n
     : contract(name + " must be a non-negative integer");
+}
+
+/** `author`: an account's id, or a built-in bot's, whose ids are below zero (directory's JOB_ID). */
+function queryAuthor(url: URL): number | undefined {
+  const raw = url.searchParams.get("author");
+  return raw !== null && isBuiltinBot(Number(raw))
+    ? Number(raw)
+    : queryInt(url, "author");
 }
 
 /** `limit`: at most MAX_PAGE (a larger one is refused, not cut), `fallback` when absent. */
@@ -692,7 +701,7 @@ function parseIssueQuery(url: URL): Issues.Query {
         : assignee === "none" || assignee === "any"
           ? assignee
           : id(Number(assignee), "assignee"),
-    author: queryInt(url, "author"),
+    author: queryAuthor(url),
     mentioned: queryInt(url, "mentioned"),
     milestone:
       milestone === null

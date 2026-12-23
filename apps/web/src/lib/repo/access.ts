@@ -84,6 +84,8 @@ export interface AccessView {
   readonly teams: RepoTeam[];
   /** The org's teams not granted it yet, for the add menu; null when the owner isn't an org. */
   readonly orgTeams: { slug: string; name: string }[] | null;
+  /** The organization that owns it; null when a person does. */
+  readonly orgId: number | null;
   readonly orgTeamsMore: boolean;
   /** The viewer owns the org: only its owners grant its teams. */
   readonly orgOwner: boolean;
@@ -280,6 +282,7 @@ export async function accessView(
         : orgTeams.teams
             .filter((t) => !granted.has(t.slug))
             .map((t) => ({ slug: t.slug, name: t.name })),
+    orgId: orgTeams === null ? null : tenantOf(r).tenantId,
     orgTeamsMore: orgTeams !== null && orgTeams.next !== null,
     orgOwner:
       orgTeams !== null &&

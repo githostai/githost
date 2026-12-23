@@ -63,6 +63,14 @@ interface Place {
 /** Tries, a second apart and then longer, before a view that never began is given up. */
 const NEVER = 3;
 
+/** How long an app has, after a file is saved, to show it. */
+const CHANGES_MS = 3000;
+/** The app may have changed already as the page hears that the file is saved. */
+const ANSWER_MS = 700;
+
+/** Nothing drawn for this long, and nothing moves there any more. */
+const STILL_MS = 2500;
+
 const LATE: Readonly<Record<string, string>> = {
   press: "your press wasn't done",
   typed: "the last of what you typed didn't go in",
@@ -75,11 +83,17 @@ export function AppView({
   whose,
   app,
   reach,
+  started,
+  saved,
   onClose,
 }: {
   whose: Whose;
   app: AppHere;
   reach: Reach;
+  /** When the app's program started, once the machine has said. */
+  started: number | undefined;
+  /** The last file the person saved on this page, and how many they have. */
+  saved: { readonly path: string; readonly n: number };
   onClose: () => void;
 }): ReactNode {
   const { port } = app;
@@ -89,6 +103,10 @@ export function AppView({
   const [asks, setAsks] = useState<FromView["asks"]>();
   const [types, setTypes] = useState(false);
   const [width, setWidth] = useState<Width>("fit");
+  /** What moves there by itself is shown twice a second now. */
+  const [slowed, setSlowed] = useState(false);
+  const still = useRef(0);
+  const lastPicture = useRef(0);
   /** Counts up each time the person asks for it again. */
   const [pressed, setPressed] = useState(0);
   const stage = useRef<HTMLDivElement>(null);
@@ -122,6 +140,7 @@ export function AppView({
   /** They're doing something there, so it moves smoothly, and what comes of it shows at once. */
   const acted = useCallback((): void => {
     pace.current.acted(performance.now());
+    setSlowed(false);
     for (const [timer, drawn] of owed.current) {
       window.clearTimeout(timer);
       drawn();
@@ -219,6 +238,7 @@ export function AppView({
             if (el.width !== picture.width) el.width = picture.width;
             if (el.height !== picture.height) el.height = picture.height;
             el.getContext("2d")?.drawImage(picture, 0, 0);
+            lastPicture.current = performance.now();
           }
           picture.close();
         } catch {
@@ -228,6 +248,11 @@ export function AppView({
           if (ws.readyState === WebSocket.OPEN) ws.send('{"drawn":true}');
         };
         const later = pace.current.drawn(performance.now());
+        setSlowed(later > 0);
+        // It says so only while something moves: with nothing more to draw, nothing is slow.
+        window.clearTimeout(still.current);
+        if (later > 0)
+          still.current = window.setTimeout(() => setSlowed(false), STILL_MS);
         if (later === 0) drawn();
         else {
           const timer = window.setTimeout(() => {
@@ -393,6 +418,7 @@ export function AppView({
       window.clearTimeout(again);
       window.clearTimeout(away);
       window.clearTimeout(silent);
+      window.clearTimeout(still.current);
       document.removeEventListener("visibilitychange", looked);
       window.removeEventListener("online", looked);
       dark.removeEventListener("change", scheme);
@@ -544,6 +570,39 @@ export function AppView({
     };
   }, [acted, does, goesOn, send]);
 
+  const isOpen = useRef(false);
+  isOpen.current = state.is === "open";
+  // Started again, it's another program, and what shows is the last one's.
+  const wasStarted = useRef(started);
+  const saidSo = useRef(false);
+  useEffect(() => {
+    if (started === undefined || started === wasStarted.current) return;
+    const first = wasStarted.current === undefined;
+    wasStarted.current = started;
+    if (first) return;
+    saidSo.current = false;
+    setSaid(undefined);
+    if (isOpen.current) does({ reload: true });
+  }, [started, does]);
+  // A file is saved and nothing in the app moves: many servers read their files only as they start. Said once for each
+  // start, and never of a README or while the app is out of sight, where no picture comes whatever it does.
+  const savedBefore = useRef(saved.n);
+  useEffect(() => {
+    if (saved.n === savedBefore.current) return;
+    savedBefore.current = saved.n;
+    if (saidSo.current || /\.(md|markdown|txt)$/i.test(saved.path)) return;
+    const from = performance.now() - ANSWER_MS;
+    const t = window.setTimeout(() => {
+      if (!isOpen.current || lastPicture.current > from) return;
+      if (document.hidden || stage.current?.clientWidth === 0) return;
+      saidSo.current = true;
+      setSaid(
+        `${saved.path.slice(saved.path.lastIndexOf("/") + 1)} is saved, and the app looks the same. If it should have changed, start the app again: Ctrl C in its terminal, then run it once more.`,
+      );
+    }, CHANGES_MS);
+    return () => window.clearTimeout(t);
+  }, [saved]);
+
   /** The keys down in the app, let go of when the keyboard leaves it. */
   const held = useRef(new Map<string, object>());
   const copy = (): void => {
@@ -575,6 +634,7 @@ export function AppView({
       data-width={width}
       data-is={state.is}
       data-stopped={stopped ? "" : undefined}
+      data-slowed={slowed && showsPicture ? "" : undefined}
       onKeyDown={(e) => {
         // What's pressed here is the app's, and none of the workspace's own keys.
         if (e.target === keys.current) e.stopPropagation();
@@ -816,6 +876,26 @@ export function AppView({
         <span className="ws-appv-out">
           <kbd>F6</kbd> gives the keyboard back
         </span>
+        {slowed && showsPicture && (
+          <span className="ws-appv-slowed">
+            <span>
+              Slowed down <span>to save data</span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              title="For a minute"
+              // The app keeps the keyboard.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                pace.current.smooth(performance.now());
+                acted();
+              }}
+            >
+              Play smoothly
+            </button>
+          </span>
+        )}
         <details open={state.is === "ended" && !state.again ? true : undefined}>
           <summary>See it in your own browser</summary>
           <Forward port={port} codespace={app.codespace} />

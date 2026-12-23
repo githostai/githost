@@ -15,6 +15,7 @@ import Count from "../../../components/Count.astro";
 import Flash from "../../../components/Flash.astro";
 import IdentityMark from "../../../components/IdentityMark.astro";
 import InvitedRow from "../../../components/InvitedRow.astro";
+import LoginBox from "../../../components/LoginBox.astro";
 import Label from "../../../components/Label.astro";
 import Pagination from "../../../components/Pagination.astro";
 import LeavingKeys from "../../../components/keys/LeavingKeys.astro";
@@ -251,7 +252,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
       <form method="post" action={here} class="set-sheet set-add">
         <div class="field">
           <label for="member-login">Login</label>
-          <input id="member-login" name="login" type="text" class="mono" autocomplete="off" spellcheck="false" aria-describedby="member-login-d" />
+          <LoginBox id="member-login" describedby="member-login-d" org={o} />
         </div>
         <div class="field">
           <label for="member-role">Role</label>

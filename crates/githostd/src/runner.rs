@@ -10253,19 +10253,20 @@ impl Runner {
                 }
             });
         }
-        // A long turn someone is watching goes up every 30 s while it grows: the run page's live
-        // view. An unwatched one waits for its turn's end.
+        // A long turn someone is watching goes up at most every 30 s: the run page's live view. An unwatched
+        // one waits for its turn's end.
         let watched = self
             .watched
             .lock()
             .unwrap()
             .as_ref()
             .is_none_or(|w| w.contains(&s.session));
-        let live_tail =
-            watched && in_turn && size != last_size && now() - last_sent >= LIVE_TAIL_SECS;
-        // Somebody may be waiting on the page they wrote on for what the agent answered (githost#874).
-        let last_in = !in_turn && quiet(file.modified().ok(), SystemTime::now());
-        if size > sent && (turn_ended || last_in || live_tail) {
+        let goes = match in_turn {
+            true => watched && tail_due(last_sent, now()),
+            // Somebody may be waiting on the page they wrote on for what the agent answered (githost#874).
+            false => turn_ended || quiet(file.modified().ok(), SystemTime::now()),
+        };
+        if size > sent && goes {
             self.upload_transcript(s, false);
         }
         if turn_ended && self.ran_read.lock().unwrap().get(&s.session) != Some(&size) {
@@ -12098,6 +12099,13 @@ fn turn_goes_on(busy: bool, conversation: Option<&Path>) -> bool {
     busy && conversation.is_none_or(crate::harness::mid_turn)
 }
 
+/// Whether what a running turn's conversation has unsent goes up, `last_sent` being when some last did. Whether or
+/// not the file grew since the last look: an agent that said something and then waits on a long command writes no
+/// more until the command is done (githost#874).
+const fn tail_due(last_sent: i64, now: i64) -> bool {
+    now - last_sent >= LIVE_TAIL_SECS
+}
+
 /// How long a conversation's file is left alone once a turn's last records are in it: Claude Code writes them
 /// together.
 const QUIET: Duration = Duration::from_secs(1);
@@ -12120,6 +12128,12 @@ fn file_of(path: &Path) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_running_turn_goes_up_every_30_seconds() {
+        assert!(!tail_due(100, 129));
+        assert!(tail_due(100, 130));
+    }
 
     #[test]
     fn a_file_is_quiet_a_second_after_it_was_written() {

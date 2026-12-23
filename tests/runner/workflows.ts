@@ -2,7 +2,9 @@
 // a real githost-runner, a served githost, and builds people offer a computer for. On a Mac that's a Rust
 // crate from crates.io with the person's own toolchain, and an Xcode build, signed ad hoc and tested.
 //
-//   GITHOST_PREBUILT=<dir> GITHOSTD=<githost-runner> node tests/runner/workflows.ts
+//   GITHOST_PREBUILT=<dir> [GITHOSTD=<githost-runner>] node tests/runner/workflows.ts
+//
+// Every full run has it on Linux (scripts/gate.ts, runner-jobs); the Mac's half is computers.yml's.
 //
 // With WALK_SHOTS=<dir>, its pages are pictured there as they stood, wide and at a phone's width.
 //
@@ -38,13 +40,22 @@ import {
 } from "../signin/claim.ts";
 import { joinComputer, writeRunnerHome } from "./join.ts";
 
-if (process.env["GITHUB_ACTIONS"] !== "true")
-  throw new Error(
-    "workflows.ts runs jobs as whoever runs it: GitHub's machines only",
+if (process.env["GITHUB_ACTIONS"] !== "true") {
+  console.log(
+    "workflows: not checked here. It runs jobs as whoever runs it, so only on GitHub's machines (away.ts, and main's own runs)",
   );
-const githostRunner = process.env["GITHOSTD"];
-if (githostRunner === undefined) throw new Error("GITHOSTD names no program");
+  process.exit(0);
+}
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+// The one GITHOSTD names (computers.yml), or else built here.
+const installed = process.env["GITHOSTD"];
+if (installed === undefined)
+  execFileSync("cargo", ["build", "--offline", "-q", "-p", "githostd"], {
+    cwd: root,
+    stdio: "inherit",
+  });
+const githostRunner =
+  installed ?? join(root, "target", "debug", "githost-runner");
 const mac = process.platform === "darwin";
 const tmp = mkdtempSync(join(tmpdir(), "computer-walk-"));
 const home = join(tmp, "runner-home");
@@ -332,7 +343,7 @@ async function walk(): Promise<void> {
     // What GitHub's own machine sets would pass for the job's: a person's computer has none of it.
     for (const k of Object.keys(env))
       if (/^(GITHUB_|RUNNER_|ACTIONS_|CI$)/.test(k)) delete env[k];
-    const c = spawn(githostRunner as string, ["--home", home], {
+    const c = spawn(githostRunner, ["--home", home], {
       env,
       stdio: ["ignore", "pipe", "pipe"],
     });

@@ -45,8 +45,14 @@ function refused(
   login: string,
   by: string,
   runner: string | null,
+  /** The codespace of `by`'s where signing in to Claude would start it, when it waits for that (githost#870). */
+  signInAt?: string,
 ): HttpError {
-  const { type, message } = wordsOf(pick, login, by, runner);
+  const { type, message: why } = wordsOf(pick, login, by, runner);
+  const message =
+    signInAt === undefined
+      ? why
+      : `${login} needs you to sign in to Claude in ${signInAt} before it can start. Your own computer or an Anthropic API key will do too`;
   return new HttpError({ status: 422, type, message });
 }
 
