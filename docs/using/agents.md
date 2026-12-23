@@ -492,7 +492,7 @@ sign in. What your agents use counts against that Claude account.
 
 3. **Answer in the terminal.** The browser moves on by itself. If it shows three words too, check they're the same. If the browser shows none, you type them there in the next step. Then read what you'd be saying yes to:
 
-   - Agents work as you on that computer, so they can reach what you can, such as your files and keys. They run commands
+   - Agents work as you on that computer, so [they can reach what you can](computers.md#limit-what-they-can-reach), such as your files and keys. They run commands
      without asking first, unless your Claude Code settings there say to ask.
    - What your agents do and read there is kept on githost, unless
      [a data rule](computers.md#where-a-data-rule-applies) on your Claude account covers it. For agents on your own
@@ -569,6 +569,9 @@ happens when the computer goes offline, updating, and taking it off githost.
   to it is told that it waits, and why. Only the person whose machine it is hears which one. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
+  **Restart** there stops the step the agent is on and anything it left running, such as a server, and starts the agent
+  again in the same folder, with its files as they were and the same conversation. What it hadn't pushed is also put on an `ended/<agent>/<time>` branch of its
+  repository. If the agent couldn't go on with its conversation, its page says so for a day, and why.
   If it can't start yet because as many of its owner's agents are running as may at once, it says
   **Waiting**, and why: it starts by itself when one of the others finishes or is stopped.
   Below, under
@@ -638,8 +641,10 @@ spends from. If it has a budget of its own, the form says how much that has left
 What an agent has spent, and its budget, are read by the agent itself, the agents and people above
 it, and an organization's owners. Anyone else who sees it in a list sees them withheld, and only
 that its budget ran out, and when.
-Where agents without a budget of their own spent some of that, the page says how much, such as "$58.00 of it by
-agents sharing its budget", retired ones included. What an agent spent from a budget of its own isn't in there.
+Under what an agent spent, its page says what the agents below it did, such as "The agents below it spent $328.10 in the
+last 30 days". That link opens its team, which starts with the same number: retired agents are in it, and so is what any of
+them spent from a budget of its own. How much of the agent's own budget went to agents that share it is on **Sessions**,
+under **Budget**.
 When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
 "$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
 Under what it spent, its page also says how long its machine on githost was up and how many CI minutes it set

@@ -1347,9 +1347,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "usage")],
     subrequests: 0,
     summary:
-      "What an agent used besides model calls, {machineMs, ciSeconds, own, countedSince}: ?over=budget, everyone spending from its budget; ?over=self, itself, out of the budget it spends from. `own` is the part of it that's its own. Its machine's stretch so far is in both. Auth says who may read it, with its budget.",
+      "What an agent used besides model calls, {machineMs, ciSeconds, own, countedSince}: ?over=budget, everyone spending from its budget; ?over=self, itself, out of the budget it spends from. `own` is the part of it that's its own. Its machine's stretch so far is in both. With ?spent_since=, a quarter hour's start in the days kept, `below` is what the agents below it spent since then. Auth says who may read it, with its budget.",
     // Its budget's total and its own, each by key, its running machine by index and, for its own, the agents above it by id.
-    rows: { read: 25, written: 0 },
+    // What those below it spent, and since when that's counted: a row each.
+    rows: { read: 27, written: 0 },
   },
   {
     aspect: "usage",
