@@ -4984,12 +4984,12 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /<td class="num muted"[^>]*>15<\/td>/);
     assert.match(
       page,
-      /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>\s*Every ref\s*</,
+      /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>(?:<span[^>]*>)?Every ref</,
     );
     // What reached the default branch is one press away, by its short name.
     assert.match(
       page,
-      /href="\/acceptance\/atlas\/activity\?ref=refs(?:%2F|\/)heads(?:%2F|\/)main"[^>]*>\s*Only main\s*</,
+      /href="\/acceptance\/atlas\/activity\?ref=refs(?:%2F|\/)heads(?:%2F|\/)main"[^>]*>(?:<span[^>]*>)?Only main</,
     );
     assert.match(page, /topic\/000/);
     // One push came through a pull request in a repository this page can't name, so it isn't named.
@@ -5031,7 +5031,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       every,
-      /href="\/acceptance\/atlas\/activity"[^>]*>\s*Every branch and tag\s*</,
+      /href="\/acceptance\/atlas\/activity"[^>]*>(?:<span[^>]*>)?Every branch and tag</,
     );
     // One branch's history: its updates only.
     const one = await (
