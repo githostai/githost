@@ -1062,17 +1062,30 @@ const overSince = (run: {
 /**
  * When it last did something, now that `run` is told `at`: a turn's end is when it ended, and a turn's
  * beginning is now. Anything else about its run (it fell asleep after a rest, or stopped
- * taking messages) is nothing it did.
+ * taking messages) is nothing it did. Where its computer went offline in the turn, githost ends the turn
+ * some minutes later, and it did nothing after its computer went.
  */
-function actedBy(held: Row, run: Listing.Run, at: number): number | null {
+function actedBy(
+  held: Row,
+  run: Listing.Run,
+  offline: Ingest.AgentOffline | null,
+  at: number,
+): number | null {
   const was = {
     state: held.runState,
     since: held.runSince,
     resting: held.runResting,
   };
   const inTurn = run.state === "running" && run.resting === null;
-  if (was.state === "running" && was.resting === null)
-    return later(held.actedAt, overSince(run));
+  if (was.state === "running" && was.resting === null) {
+    const over = overSince(run);
+    return later(
+      held.actedAt,
+      over !== null && offline !== null && offline.since < over
+        ? offline.since
+        : over,
+    );
+  }
   return inTurn && was.state !== "unheard" ? at : held.actedAt;
 }
 
@@ -1147,7 +1160,7 @@ function setRun(
         incident_until: stopped?.until ?? null,
         run_offline: offline?.computer ?? null,
         run_offline_since: offline?.since ?? null,
-        acted_at: actedBy(held, run, at),
+        acted_at: actedBy(held, run, offline, at),
         // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
         // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
         // Only when it moves: setting an indexed column, even to itself, writes its index.

@@ -3049,6 +3049,7 @@ describe("the owner's listing row", () => {
       state: "running" | "asleep" | "unheard",
       since: number,
       resting: number | null = null,
+      offline: Ingest.AgentOffline | null = null,
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq: ++seq,
@@ -3072,7 +3073,7 @@ describe("the owner's listing row", () => {
       waits: true,
       goal: null,
       stopped: null,
-      offline: null,
+      offline,
     });
     const spend = (at: number, own: number, usedAt?: number) =>
       ({
@@ -3135,6 +3136,10 @@ describe("the owner's listing row", () => {
     expect(await after(run(140, "running", 140))).toBe(120);
     // Straight from work to asleep: its turn ended then.
     expect(await after(run(150, "asleep", 150))).toBe(150);
+    // Its computer goes offline in a turn, and githost ends the turn later: it did nothing after that.
+    expect(await after(run(152, "running", 152))).toBe(152);
+    const gone = { computer: "MacBook", since: 154 };
+    expect(await after(run(158, "asleep", 158, null, gone))).toBe(154);
     // Its words, cut to what a row of a list shows, and when they were said.
     const words = "Reading the logs. ".repeat(40);
     await within((sql) => {
