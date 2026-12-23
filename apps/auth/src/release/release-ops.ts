@@ -257,7 +257,7 @@ async function readStanding(
     readonly deployedAt: number | null;
     readonly release: string | undefined;
   },
-): Promise<Service.InstanceVersion> {
+): Promise<Omit<Service.InstanceVersion, "stuck">> {
   const rows = await query(signin, SignInD1.settingsQuery());
   const known = knownFrom(rows);
   const newer: readonly NewerRelease[] = newerThan(OWN, known?.published ?? []);

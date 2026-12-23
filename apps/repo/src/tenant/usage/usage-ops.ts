@@ -85,7 +85,7 @@ interface CiNotice {
 
 /** Stored bytes that just crossed a level of the plan, as the notice says them. */
 interface StorageCrossing {
-  readonly level: 80 | 100;
+  readonly level: 0 | 80 | 100;
   readonly used: number;
   readonly included: number;
   readonly plan: string;
@@ -696,7 +696,10 @@ function countImages(
   );
 }
 
-/** The notice to send when stored bytes went from `before` to `used`: the level just crossed. */
+/**
+ * The notice to send when stored bytes went from `before` to `used`: the level just crossed, or 0 when
+ * they went back under one, so what its people were told is settled.
+ */
 function crossing(
   sql: SqlStorage,
   before: number,
@@ -705,9 +708,63 @@ function crossing(
   const limits = limitsOf(sql);
   if (limits.unlimited) return null;
   const level = levelOf(used, limits.storageBytes);
-  return level !== 0 && level > levelOf(before, limits.storageBytes)
-    ? { level, used, included: limits.storageBytes, plan: limits.label }
-    : null;
+  const was = levelOf(before, limits.storageBytes);
+  if (level === was) return null;
+  return {
+    level: level > was ? level : 0,
+    used,
+    included: limits.storageBytes,
+    plan: limits.label,
+  };
+}
+
+/** What a plan's numbers became, where they ease what its people were told. */
+interface Eased {
+  readonly metric: "storage" | "ci";
+  readonly period: string;
+  readonly used: number;
+  readonly included: number | null;
+  readonly plan: string;
+}
+
+/**
+ * The payer's limits were `before` and just changed: the storage, and this month's CI minutes, that are
+ * now under a level they were past, so what its people were told of them is settled. A CI level it's
+ * under now is told again if it's crossed again. In the caller's transaction.
+ */
+function eased(sql: SqlStorage, before: Usage.Limits, now: number): Eased[] {
+  const limits = limitsOf(sql);
+  const period = periodOf(now);
+  const plan = limits.unlimited ? limits.plan : limits.label;
+  // A plan may limit one and not the other.
+  const included = (of: number): number | null =>
+    of === PlanConfig.NO_LIMIT ? null : of;
+  const out: Eased[] = [];
+  const { storageBytes } = UsageSql.selectTotals(sql);
+  const stored = (l: Usage.Limits): number =>
+    l.unlimited ? 0 : levelOf(storageBytes, l.storageBytes);
+  if (stored(limits) < stored(before))
+    out.push({
+      metric: "storage",
+      period,
+      used: storageBytes,
+      included: limits.unlimited ? null : included(limits.storageBytes),
+      plan,
+    });
+  const { ciSeconds } = UsageSql.selectPeriod(sql, period);
+  const level = limits.unlimited ? 0 : levelOf(ciSeconds, limits.ciSeconds);
+  if (UsageSql.deleteNoticesAbove(sql, period, level))
+    out.push({
+      metric: "ci",
+      period,
+      used: Math.ceil(ciSeconds / 60),
+      included:
+        limits.unlimited || included(limits.ciSeconds) === null
+          ? null
+          : Math.ceil(limits.ciSeconds / 60),
+      plan,
+    });
+  return out;
 }
 
 /**
@@ -725,10 +782,15 @@ function told(
   return crossing(sql, before, UsageSql.addTotals(sql, bytes, 0).storageBytes);
 }
 
-/** A repository left this payer's list for good (another owner's now, or purged): it counts nothing here. */
-function forget(sql: SqlStorage, repoId: number): void {
+/**
+ * A repository left this payer's list for good (another owner's now, or purged): it counts nothing here.
+ * Answers the notice to send, as settle does.
+ */
+function forget(sql: SqlStorage, repoId: number): StorageCrossing | null {
   const bytes = UsageSql.deleteRepoBytes(sql, repoId);
-  if (bytes !== 0) UsageSql.addTotals(sql, -bytes, 0);
+  if (bytes === 0) return null;
+  const before = UsageSql.selectTotals(sql).storageBytes;
+  return crossing(sql, before, UsageSql.addTotals(sql, -bytes, 0).storageBytes);
 }
 
 /** The payer's largest repositories by stored bytes, for the directory to name. */
@@ -958,6 +1020,7 @@ export {
   payerOf,
   followPlan,
   assignPlan,
+  eased,
   reserve,
   countImages,
   settle,

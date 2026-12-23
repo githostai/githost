@@ -104,6 +104,10 @@ all.
   doesn't know says nothing, since nothing is better than a guess. The overview names and links the pull request, run or
   repository it waits on, for a reader who can read that repository; for anyone else it's left out, so the page never says
   that a private one exists. Its session and messages pages don't name them.
+- **Its own next timer** has a line in the header: "Wakes at 5:00 PM: “Check the build.”", with "every hour" where it
+  repeats and how many more it has (`agent-header.ts` `timerOf`, from the session list's `timer`, so at no extra call). At
+  work, or in a Claude Code window on somebody's computer, where githost can't wake it, the line says only that a timer is
+  set. A reader who may not read its conversation sees when and not what for. It replaces "to wake itself" in why it's resting.
 - **What it wrote to you last**, with nothing back from you since, is in the header too, linked to the whole message below.
   Under "Waiting for you" it stays until you answer. Under "Resting" it goes once you've read it, which the page
   takes an earlier visit to be (`SinceLooked.astro`, by browser).

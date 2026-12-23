@@ -151,7 +151,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/codespaces/menu.astro": 7, // the repository (2), the viewer's codespaces on it (1) and whether they may make one, with the name of who said no (2), plus the session's
   "[owner]/[repo]/open.astro": 9, // a web page filling the window: the repository (2), its refs and the file's newest changes, plus the shell's fixed calls; the page itself is frame.ts's
   "[owner]/[repo]/preview.astro": 8, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's fixed calls
-  "[owner]/[repo]/activity.astro": 9, // 5; a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
+  "[owner]/[repo]/activity.astro": 10, // 5; asking to restore a deleted name +1 (whether it's in use again); a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
   "[owner]/[repo]/activity/removals/index.astro": 6, // the shell's 2, the repository (2), and on a POST the ask (1) before the redirect
   "[owner]/[repo]/activity/removals/[id].astro": 7, // the shell's 2, the repository (2), then a GET's removal and its commit (2), or a POST's confirm (1)
   "[owner]/[repo]/pull/[n]/[...rest].ts": 2, // a redirect: the shell's
@@ -380,6 +380,8 @@ export const CEILINGS: Record<string, number> = {
   "settings/instance/organizations.astro": 14,
   // The shell's 2 and the sign-in info, then auth's one answer.
   "settings/instance/version.astro": 4,
+  // The same, with auth's list, and whose the steps are.
+  "settings/instance/stuck.astro": 5,
   // The shell's 2, the person's identities, the enabled providers, the browsers they're signed in on;
   // and signing out everywhere with no linked account, whether they're a stand-in;
   // and their codespaces, which it stops.

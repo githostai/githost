@@ -154,7 +154,11 @@ function queueAsk(
       id,
       ...(attempt === undefined ? {} : { attempt }),
     },
-    { priority: Queue.PRIORITY_FOREGROUND, scheduled },
+    {
+      priority: Queue.PRIORITY_FOREGROUND,
+      scheduled,
+      failing: attempt === undefined ? undefined : true,
+    },
   );
 }
 
@@ -197,18 +201,22 @@ function queueSaveNotice(
       notice,
       ...(attempt === undefined ? {} : { attempt }),
     },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled,
+      failing: attempt === undefined ? undefined : true,
+    },
   );
 }
 
 /** Wake for the next to be deleted or told of, if one is asleep. One waiting for a later time is brought forward. */
-function queueExpiry(sql: SqlStorage): void {
+function queueExpiry(sql: SqlStorage, failing?: true): void {
   const scheduled = CodespaceSql.nextExpiry(sql);
   if (scheduled !== null)
     QueueSql.ensure<CodespaceMessage>(
       sql,
       { type: "codespace/expire" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled, failing },
     );
 }
 
@@ -239,10 +247,12 @@ function queueRound(
   sql: SqlStorage,
   message: CodespaceTellMessage,
   scheduled: number,
+  failing?: true | "still",
 ): void {
   QueueSql.ensure<CodespaceMessage>(sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled,
+    failing,
   });
 }
 
@@ -270,12 +280,14 @@ async function tellNext(
       sql,
       { type: "codespace/tell", after, ...(failed ? { failed } : {}) },
       Date.now(),
+      failed ? true : "still",
     );
   else if (CodespaceSql.selectUntold(sql, 1).length > 0)
     queueRound(
       sql,
       { type: "codespace/tell" },
       Date.now() + (failed ? TELL_AGAIN_MS : 0),
+      failed,
     );
 }
 

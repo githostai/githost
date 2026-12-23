@@ -733,6 +733,7 @@ async function tell(context: Account.Context, message: Told): Promise<void> {
         {
           priority: Queue.PRIORITY_BACKGROUND,
           scheduled: Date.now() + retryMs(attempt),
+          failing: true,
         },
       );
     });

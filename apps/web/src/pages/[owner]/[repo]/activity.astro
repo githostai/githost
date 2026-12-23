@@ -10,12 +10,13 @@
  * tip gone for good, for a secret in the commits it holds; and Remove a commit…, for a commit
  * wherever it's kept (activity/removals). Pages go back by `?before=`, the seq repo's log pages below.
  *
- * Subrequests, at most (besides the middleware's): a GET 6, the repository (2), one page of the
+ * Subrequests, at most (besides the middleware's): a GET 7, the repository (2), one page of the
  * log (refs-client logBefore, 1), the people it names (one directory batch, 1) and, in a fork where
- * a pull request let somebody push, the parent's name (forkOf, 2). A restore
- * that goes through 3: the repository (2) and the restore (1), then the redirect; a refused one 8:
+ * a pull request let somebody push, the parent's name (forkOf, 2); and asking about a deleted
+ * branch or tag, whether its name is in use again (nameInUse, 1). A restore
+ * that goes through 3: the repository (2) and the restore (1), then the redirect; a refused one 9:
  * the repository (2), the restore (1), a free branch name to suggest (1, only after "already
- * exists"), then the log, its people and the parent (4). A removal is the repository (2) and the removal (1).
+ * exists"), then the log, its people, the parent and the deleted name (5). A removal is the repository (2) and the removal (1).
  */
 import Blankslate from "../../../components/Blankslate.astro";
 import Confirm from "../../../components/Confirm.astro";
@@ -31,7 +32,7 @@ import { formText } from "../../../lib/form";
 import { flash, loadFound } from "../../../lib/page";
 import { people } from "../../../lib/repo/collab";
 import { forkOf } from "../../../lib/repo/forks";
-import { removeKeptTip, repoRestore } from "../../../lib/repo/kept";
+import { nameInUse, removeKeptTip, repoRestore } from "../../../lib/repo/kept";
 import { repoPage } from "../../../lib/repo/page";
 import { removalsPath } from "../../../lib/repo/removal";
 import { logEntryOf, logIds, readLogPage } from "../../../lib/repo/ref-log";
@@ -96,6 +97,9 @@ const restoring = refusal?.offer?.archive ?? (refusal === null && q.get("confirm
 const row = restoring ? log.find((l) => l.archived === restoring) : undefined;
 const kept = restoring ? keptTip(restoring) : null;
 const confirming = canWrite && row !== undefined && /^refs\/(heads|tags)\//.test(row.ref) && kept !== null && kept.until > Date.now() ? row : undefined;
+const deletion = confirming?.new !== undefined && confirming.new !== null && /^0+$/.test(confirming.new);
+// Unread, the question is asked as usual: a restore leaves a name in use alone whatever the page said.
+const inUse = deletion && confirming !== undefined && (await nameInUse(s, found.repoId, confirming.ref).catch(() => false));
 const b = ref ? refName(ref) : null;
 ---
 <Layout title={b ? `Activity · ${b} · ${name}` : `Activity · ${name}`} repo={{ name, tab: "code", code: "activity", detail: repo, openPulls: found.openPulls }}>
@@ -124,7 +128,8 @@ const b = ref ? refName(ref) : null;
         archive={confirming.archived}
         sha={confirming.old}
         who={{ name: confirming.agent, kind: confirming.kind, owner: confirming.on_behalf_of?.login }}
-        deleted={/^0+$/.test(confirming.new)}
+        deleted={deletion}
+        inUse={inUse}
         action={here}
         cancel={here}
         newBranch={refusal?.offer?.branch}

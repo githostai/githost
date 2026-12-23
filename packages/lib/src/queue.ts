@@ -142,7 +142,7 @@ type QueueKind = "may-be-dropped" | "must-not-be-lost";
 const QUEUE_IF_STUCK = [
   /** Access that somebody ended may still work. */
   "access",
-  /** An agent that was stopped may still be running. */
+  /** An agent that was stopped may still be running, or one started again still stopped. */
   "running",
   /** Something that was deleted may still be stored. */
   "stored",

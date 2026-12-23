@@ -191,7 +191,7 @@ export interface RemovedRunner {
    * Who removed it: its owner, itself, the end of the token it was added with, or its adder no longer
    * being able to add one (they left the organization, aren't its owner, or their account ended).
    */
-  readonly by: "owner" | "self" | "token" | "adder";
+  readonly by: "owner" | "self" | "token" | "adder" | "org";
 }
 
 /**

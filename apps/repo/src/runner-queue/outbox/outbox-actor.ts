@@ -66,12 +66,21 @@ const FIRST_MS = 2_000;
 const MAX_MS = 600_000;
 
 /** Queue a send unless one is queued already (the mark), in the caller's transaction. */
-function queueSend(context: Ctx.Context, now: number, delayMs = 0): void {
+function queueSend(
+  context: Ctx.Context,
+  now: number,
+  delayMs = 0,
+  failing?: true,
+): void {
   if (OutboxSql.markSend(context.sql))
     QueueSql.enqueue<OutboxMessage>(
       context.sql,
       { type: "outbox/send" },
-      { priority: Queue.PRIORITY_FOREGROUND, scheduled: now + delayMs },
+      {
+        priority: Queue.PRIORITY_FOREGROUND,
+        scheduled: now + delayMs,
+        failing,
+      },
     );
 }
 
@@ -149,6 +158,7 @@ async function receiveSend(context: Ctx.Context): Promise<void> {
       context,
       Date.now(),
       Math.min(MAX_MS, FIRST_MS * 2 ** (failures - 1)),
+      true,
     );
     return;
   }

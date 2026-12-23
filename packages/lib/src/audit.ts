@@ -93,6 +93,8 @@ type AuditWhy =
   | "maker-not-admin"
   /** A computer whose adder may no longer add one there: they left, aren't an owner, or ended (githost#549). */
   | "adder-gone"
+  /** A computer of an organization that was deleted; the deletion is the organization's own entry (githost#862). */
+  | "org-deleted"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
   | "adopted-above"
   /** An agent above it was stopped with everyone under it, or started again with them; `act` is that press's. */
@@ -102,6 +104,8 @@ type AuditWhy =
   | "team-deleted"
   /** An agent its person brought, gone after the organization said no to them from the queue; `act` is the no's. */
   | "writers-said-no"
+  /** A role on a deleted repository of somebody who was blocked, gone after it from the queue; `act` is the block's. */
+  | "blocked"
   /** An invitation of an account a site administrator removed, which nobody had ever used (githost#320). */
   | "account-removed"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */

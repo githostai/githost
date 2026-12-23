@@ -207,6 +207,7 @@ const PAGES: readonly (readonly [
   ["/settings/instance/sign-in?claimed=1", "Instance sign-in"],
   ["/settings/instance/organizations", "Organizations with no owner"],
   ["/settings/instance/version", "Version"],
+  ["/settings/instance/stuck", "What's stuck"],
   // Home's heading is its answer: how the work is going (lib/home/answer.ts).
   ["/", "out of budget"],
   ["/repos", "Repositories"],
@@ -1170,6 +1171,11 @@ void describe("server rendering", () => {
     assert.match(
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
+    );
+    // The timer it set itself brings it back, with what it's to do then (githost#861).
+    assert.match(
+      ledger.replace(/<[^>]+>/g, ""),
+      /Wakes (?:at|on) [^:]+:\d\d [AP]M: Check whether the nightly build passed/,
     );
     // It said it can't go on without her answer: that's its state, never "Resting", with its words under
     // it, and her box to answer in; whole below, drawn as it wrote them (#653).
@@ -7477,6 +7483,11 @@ void describe("server rendering", () => {
       ),
       /failed=That didn't work: no billing account yet/,
     );
+    // And each of its computers, which a restore doesn't add back.
+    assert.match(
+      await get("/orgs/acceptance/settings?confirm=delete"),
+      /<strong>Disconnected now:<\/strong> [\s\S]*?adds it again\./,
+    );
     // Before it's deleted, its owner reads what becomes of what it pays for (githost#862).
     assert.match(
       await get("/orgs/acceptance/settings?confirm=delete"),
@@ -9385,7 +9396,7 @@ void describe("server rendering", () => {
           paths: "",
         }),
       ),
-      /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then\./,
+      /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then, while nothing else lets them write here\./,
     );
     // An organization's own agent is given a role as anyone else is.
     const lookout = {
@@ -11405,6 +11416,47 @@ void describe("server rendering", () => {
       /hasn(?:'|&#39;)t been able to read the list of releases from GitHub since <time[^>]*>[^<]+<\/time>, so there may be a newer version\./,
     );
     assert.doesNotMatch(stale, /Nothing newer|Not looking for newer/);
+  });
+
+  void test("an administrator reads what's stuck, the worst first, and Home says what it may mean; nobody else does", async () => {
+    const as = async (path: string, session: string) => {
+      const r = await fetch(`${base}${path}`, {
+        headers: { cookie: `githost_session=${session}` },
+      });
+      // Its words alone, as they're read.
+      const words = (await r.text())
+        .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/g, "")
+        .replace(/<\/(?:p|h2)>/g, " ")
+        .replace(/<[^>]+>/g, "")
+        .replaceAll("&#39;", "'")
+        .replace(/\s+/g, " ");
+      return { status: r.status, words };
+    };
+    const access =
+      "Access that somebody ended, such as a leaked token's, may still work.";
+    const page = "/settings/instance/stuck";
+    assert.equal((await as(page, AGENT_SESSION)).status, 404);
+    const { words } = await as(page, SESSION);
+    const [first, second, last] = [
+      words.indexOf(access),
+      words.indexOf("What somebody used or paid for may be counted wrong."),
+      words.indexOf("A list or a count may be out of date."),
+    ];
+    assert.ok(first !== -1 && first < second && second < last, words);
+    // A repository by its number alone, and an account that's gone by its own.
+    assert.match(words, /In repository 41 Failing since/);
+    assert.match(
+      words,
+      /In ada's work, .*, account 999001's work, .* and 1 other place Failing since .*The step is reach\/cut\./,
+    );
+    assert.match(words, /In ada's computers/);
+    assert.match(
+      words,
+      /What this page can't see yet .*Something that was deleted may still be stored\. The step is packs\/reclaim\./,
+    );
+    const said = `${access} githost keeps trying. See what's stuck`;
+    assert.ok((await as("/", SESSION)).words.includes(said));
+    assert.ok(!(await as("/", AGENT_SESSION)).words.includes(access));
   });
 
   void test("an administrator names an owner of an organization nobody can run", async () => {

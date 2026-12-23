@@ -816,22 +816,22 @@ function rootsBody(sql: SqlStorage): ReadableStream<Uint8Array> {
  * Mark reclaim due by `at`: earlier than a mark already set moves it, and sends packs/reclaim for
  * the new time (one waiting for later is brought forward).
  */
-function markReclaim(sql: SqlStorage, at: number): void {
+function markReclaim(sql: SqlStorage, at: number, failing?: true): void {
   const due = PacksSql.selectWork(sql, "reclaim");
   if (due !== undefined && due <= at) return;
   PacksSql.setWork(sql, "reclaim", at);
-  stepAt(sql, at);
+  stepAt(sql, at, failing);
 }
 
 /**
  * Have a packs/reclaim run by `at`. One waiting is brought forward, so a step can run before its mark
  * is due (the mark moved later since): it queues itself here for then, or nothing would come back.
  */
-function stepAt(sql: SqlStorage, at: number): void {
+function stepAt(sql: SqlStorage, at: number, failing?: true): void {
   QueueSql.ensure<ReclaimMessage>(
     sql,
     { type: "packs/reclaim" },
-    { priority: stepPriority(sql), scheduled: at },
+    { priority: stepPriority(sql), scheduled: at, failing },
   );
 }
 
@@ -1304,7 +1304,7 @@ async function reclaim(context: Repo.Context): Promise<void> {
         `packs: ${def.kind} ${def.jobId} of r${String(context.entity.repoId)} not started: ${message}`,
       );
       PacksSql.endJob(sql, def.jobId, "refused", "not started: " + message);
-      markReclaim(sql, at + RECLAIM_RETRY_MS);
+      markReclaim(sql, at + RECLAIM_RETRY_MS, true);
       // A build or a removal's look that found this job running goes now.
       SearchOps.afterJob(sql, at);
       RemovalOps.afterJob(sql, at);

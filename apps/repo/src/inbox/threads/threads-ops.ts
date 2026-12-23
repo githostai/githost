@@ -154,6 +154,7 @@ async function askStart(
           priority: PRIORITY_BACKGROUND,
           scheduled:
             ports.now() + Math.min(60_000 * 2 ** (m.attempt - 1), 1_800_000),
+          failing: true,
         },
       );
     else

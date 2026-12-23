@@ -93,6 +93,7 @@ async function receiveForgetMessage(
   QueueSql.enqueue<ForgetMessage>(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: Date.now() + AGAIN_MS,
+    failing: true,
   });
 }
 
