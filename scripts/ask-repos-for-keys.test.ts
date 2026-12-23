@@ -66,7 +66,7 @@ async function round(
   }
 }
 
-test("asks every repository that's there, and says which didn't answer", async () => {
+await test("asks every repository that's there, and says which didn't answer", async () => {
   const { code, out, asked } = await round([]);
   assert.equal(code, 0);
   assert.equal(new Set(asked).size, 207);
@@ -80,7 +80,7 @@ test("asks every repository that's there, and says which didn't answer", async (
   });
 });
 
-test("stops where githost keeps failing, and carries on from the last one asked", async () => {
+await test("stops where githost keeps failing, and carries on from the last one asked", async () => {
   const stopped = await round([], 125);
   assert.equal(stopped.code, 1);
   assert.equal(stopped.out["over"], false);
