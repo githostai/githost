@@ -4629,7 +4629,7 @@ function fakePulls(s: Sent): Answer | undefined {
   const entry: MergeQueue.EntryVal = {
     number: 5,
     title: pull.issue.title,
-    author: pull.issue.author,
+    author: person,
     base: "refs/heads/main",
     position: 1,
     state: "QUEUED",

@@ -17,12 +17,14 @@
 // Interleaving: a step awaits the token's opening, can() and GitHub. Meanwhile somebody may stop it, start it
 // again (another run) or open an issue here. Every write names the run and the place, and each number is
 // looked at as it's written.
+import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import * as IssuesCopied from "../issues/issues-copied.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { canStill } from "../repo/can.ts";
@@ -210,6 +212,15 @@ async function start(
       now,
     );
     queueStep(context, run, now);
+    AuditActs.byAct(sql, act, now, (repoId) => {
+      AuditSql.entry(sql, {
+        what: "github-import",
+        who: null,
+        on: { kind: "repository", id: repoId },
+        before: null,
+        after: { from: before?.repository ?? full },
+      });
+    });
     const made = view(context);
     if (made === null) throw new Error("the import's row is missing");
     return made;
