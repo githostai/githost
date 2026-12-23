@@ -9,6 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 pub fn tmp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
@@ -155,7 +156,15 @@ impl Fake {
 
     /// Listening at `bind`, and reached at `url`, or there.
     pub fn start_at(bind: &str, url: Option<String>) -> Fake {
-        let server = Arc::new(tiny_http::Server::http(bind).unwrap());
+        // A port named may still be held by the one before it, on its way out.
+        let until = Instant::now() + Duration::from_secs(20);
+        let server = loop {
+            match tiny_http::Server::http(bind) {
+                Ok(s) => break Arc::new(s),
+                Err(e) if Instant::now() > until => panic!("{bind}: {e}"),
+                Err(_) => std::thread::sleep(Duration::from_millis(200)),
+            }
+        };
         let url = url.unwrap_or_else(|| {
             format!(
                 "http://127.0.0.1:{}",
