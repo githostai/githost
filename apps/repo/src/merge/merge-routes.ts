@@ -3,7 +3,7 @@
 // issues-routes.ts: can() once (1), then the gate over the Domain's own rows and one transaction.
 //
 // PUT /pulls/:number/merge is MergePath (merge-path.ts): the engine's merge and the ref update.
-import { MAX_NAMED } from "../lfs/lfs.ts";
+import { MAX_NAMED } from "../lfs/lfs-routes.ts";
 import {
   anonymous,
   FRONTS,

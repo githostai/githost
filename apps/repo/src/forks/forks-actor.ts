@@ -5,7 +5,7 @@
 // `forks/head-gone`, this repository's deletion told to them; `forks/tell-forks`, told to its forks, which
 // go with it when they're private; and `forks/with-parent`, in a fork, what that asks of it.
 import * as Queue from "@githost/lib/queue";
-import { MAX_NAMED } from "../lfs/lfs.ts";
+import { MAX_NAMED } from "../lfs/lfs-routes.ts";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import { MAX_LENT_PACKS, MAX_REFS_PAGE } from "./forks.ts";
 import type * as Repo from "../repo/repo.ts";

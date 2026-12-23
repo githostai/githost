@@ -11,7 +11,7 @@
 // step time is past the stall), and a tick's mark is cleared as it runs, so the next change arms
 // another.
 import * as Queue from "@githost/lib/queue";
-import { MAX_NAMED } from "../lfs/lfs.ts";
+import { MAX_NAMED } from "../lfs/lfs-routes.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as MergeQueueOps from "./merge-queue-ops.ts";
 import * as Path from "./merge-queue-path.ts";
