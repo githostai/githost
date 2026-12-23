@@ -4,10 +4,12 @@ import { AGENT_IDS } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
   BOUNDS,
+  listDeletedProjects,
   listDeletedRepos,
   purgeDeletedRepo,
   restoreDeletedRepo,
   restoreRepoNamed,
+  viewerDeletedProjects,
   viewerDeletedRepos,
 } from "../src/deleted.ts";
 import {
@@ -144,5 +146,55 @@ void describe("listDeletedRepos", () => {
     );
     for (const act of [restoreDeletedRepo, purgeDeletedRepo])
       await assert.rejects(act(world().deps, 1), (e) => status(e) === 401);
+  });
+});
+
+void describe("deleted Projects (githost#885)", () => {
+  void it("are listed to their owner, a person or an organization's owner, newest deletion first", async () => {
+    const own = world(mona);
+    assert.deepEqual((await viewerDeletedProjects(own.deps, {})).items, [
+      {
+        id: 41,
+        number: 3,
+        title: "Site plan",
+        owner: "mona",
+        created_at: "1970-01-01T00:00:00Z",
+        deleted_at: "1970-01-01T00:00:01Z",
+        deleted_by: "mona",
+        restorable_until: "1970-04-01T00:00:01Z",
+      },
+    ]);
+    assert.equal(total(own.counts), BOUNDS.viewerDeletedProjects);
+    const org = world(mona);
+    const first = await listDeletedProjects(org.deps, "octo-org", { limit: 1 });
+    assert.deepEqual(
+      first.items.map((p) => p.title),
+      ["Launch"],
+    );
+    assert.equal(total(org.counts), BOUNDS.deletedProjects);
+    const { items, next } = await listDeletedProjects(org.deps, "octo-org", {
+      limit: 1,
+      cursor: first.next ?? undefined,
+    });
+    assert.deepEqual([items.map((p) => p.title), next], [["Old"], null]);
+  });
+
+  void it("are nobody else's: 404 for a stranger, a site administrator and a member who isn't an owner", async () => {
+    for (const [viewer, login] of [
+      [stranger, "mona"],
+      [stranger, "octo-org"],
+      [admin, "mona"],
+      [{ accountId: HUBOT }, "octo-org"],
+    ] as const)
+      await assert.rejects(
+        listDeletedProjects(world(viewer).deps, login, {}),
+        (e) => status(e) === 404,
+      );
+    await assert.rejects(
+      listDeletedProjects(world().deps, "mona", {}),
+      (e) => status(e) === 401,
+    );
+    const bot = world({ accountId: AGENT_IDS + 7, ownerId: mona.accountId });
+    assert.deepEqual((await viewerDeletedProjects(bot.deps, {})).items, []);
   });
 });
