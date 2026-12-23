@@ -360,7 +360,7 @@ async function takenOut(
   await env.directory.batch([
     env.directory
       .prepare(
-        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'fresh', 'fresh')",
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, maker_id) VALUES (?1, ?2, 'fresh', 'fresh', ?2)",
       )
       .bind(NEW, home),
   ]);
