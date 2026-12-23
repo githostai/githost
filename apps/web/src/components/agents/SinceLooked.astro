@@ -78,7 +78,7 @@ const { agent } = Astro.props;
       const line = parts.length === 0 ? `Nothing new since you looked ${ago}.` : `Since you looked ${ago}: ${parts.join(", ")}.`;
       if (box.textContent !== line) box.textContent = line;
       // "Nothing new" above what waits for this reader would say the opposite of the page (githost/githost#936).
-      box.hidden = parts.length === 0 && document.querySelector("[data-waits-on-you]") !== null;
+      box.hidden = parts.length === 0 && document.querySelector("[data-waits-on-you], [data-question][data-awaits]") !== null;
     };
     if (was !== null) {
       mark(was);

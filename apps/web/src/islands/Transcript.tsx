@@ -1542,6 +1542,9 @@ export default function Transcript(p: Props) {
   if (next.current === null || stoppedAt !== null) markHere();
 
   const look = lookOf(state, "session");
+  /** The last of it says that what's said there stays on its computer: no promise of new words under that. */
+  const newest = rows.at(-1);
+  const staysThere = newest?.kind === "note" && newest.held === true;
   const status =
     complete || !live
       ? !live
@@ -1562,10 +1565,13 @@ export default function Transcript(p: Props) {
               ? notLive(notLiveUntil)
               : stoppedAt !== null
                 ? "Still going, past what this page holds."
-                : p.noMore && state === "running"
+                : (p.noMore || staysThere) && state === "running"
                   ? ""
                   : hydrated
-                    ? (STATE_WORDS[state] ?? STATE_WORDS.running)
+                    ? // Up and between turns, nothing is being said: as when it's asleep.
+                      (STATE_WORDS[
+                        resting && state === "running" ? "asleep" : state
+                      ] ?? STATE_WORDS.running)
                     : state === "running"
                       ? "Still going. Reload for more of it."
                       : "Reload for anything after this.";

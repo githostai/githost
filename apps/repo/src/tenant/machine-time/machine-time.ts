@@ -60,8 +60,8 @@ interface MachineTimeState {
 /** Why no machine of the payer's may start now: the sentence, and what a page says it from. */
 interface MachineRefused {
   readonly message: string;
-  /** A limit for the month always lifts as it turns. */
-  readonly limit: PlanLimit & { readonly until: number };
+  /** It lifts as the month turns, but for one of $0, which is still reached then: its `until` is null. */
+  readonly limit: PlanLimit;
 }
 
 /** `GET /usage/machines`: the month, and whether a start would be refused now; null: it wouldn't. */

@@ -744,11 +744,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/restore",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 4,
+    subrequests: 5,
     // Measured in auth's own tests (rows-from-units.ts): at most 56 read and 43 written past the floor.
     rows: { read: 80, written: 56 },
     summary:
-      "Restore a revoked agent, that agent only: its person owner or an owner of its organization (1), with a new token shown once, or a site administrator (1), with none; as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
+      "Restore a revoked agent, that agent only: its person owner or an owner of its organization (1), with a new token shown once, or a site administrator (1), with none; as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Where its owner restores it, the owner's Account says it has a place for it first (1), and refuses it otherwise. Its version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
   },
   {
     aspect: "tree",
@@ -805,6 +805,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // A move to another creator writes the most: the row and its creator and path index entries, both
     // creators' counts, and the agents/repath message for those below. Measured in the API suite: 12.
     rows: { read: 10, written: 14 },
+  },
+  {
+    aspect: "tree",
+    method: "GET",
+    path: "/tree/room",
+    accepts: [service(["auth"], "tree")],
+    subrequests: 0,
+    summary:
+      "At the owner, before a revoked agent comes back (POST /restore): 204 where it has a place for one more that can work; 422 `too_many_agents` at this githost's limit, 403 `agents_limit` at its plan's. Nothing is held for it.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "tree",
@@ -1443,11 +1453,41 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespaces/keep/:id",
     accepts: [runner],
-    subrequests: 0,
+    subrequests: 2,
     // Read from the code: the keep, its codespace, the person, and the notice; its expiry and savedAs.
-    rows: { read: 20, written: 10 },
+    rows: { read: 220, written: 420 },
     summary:
-      "A codespace's githostd's answer to its `keep` job, for that codespace's own runner alone (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, failed}]}, each kept ref under `ended/`: this keep's, or an earlier save's for a clone unchanged since. Every clone kept or with nothing to keep: its credential is good no more, where it was kept is its `savedAs`, it may be deleted 7 days after its person's access ended, and they're told once. One failed: it's asked again later, its disk kept. 204; 404 for any other runner or keep; 422 for a body that isn't one.",
+      "A codespace's githostd's answer to its `keep` job, for that codespace's own runner alone (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, failed}]}, each kept ref under `ended/`: this keep's, or an earlier save's for a clone unchanged since. Every clone kept or with nothing to keep: its credential is good no more, where it was kept is its `savedAs`, it may be deleted 7 days after its person's access ended, and they're told once. One failed: it's asked again later, its disk kept. Or, before it is deleted for its age (codespace-last-ops.ts), {downloads: [{name, bytes, files, commits, missing, path?, agent?, repository?}], failed?}, what was sent of what only it had: their repositories are found by name (1), and the owners of those that aren't (1), and its person is told once. 204; 404 for any other runner or keep; 422 for a body that isn't one.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/downloads",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 110, written: 0 },
+    summary:
+      "What this person's codespaces had that was never pushed, saved before each was deleted for its age (codespace-last-ops.ts), to 100, each for 30 days. 404 to anyone but the person, by a full credential.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/downloads/:id",
+    accepts: [principal],
+    subrequests: 4,
+    rows: { read: 10, written: 0 },
+    summary:
+      "One of them, a ZIP, as it comes (1). A repository's work takes that the person may read that repository now (1); where it's deleted (1), that it was theirs, or that they're still in its organization (1). 404 otherwise, and to anyone but the person, by a full credential.",
+  },
+  {
+    aspect: "codespace",
+    method: "DELETE",
+    path: "/codespaces/downloads/:id",
+    accepts: [principal],
+    subrequests: 4,
+    rows: { read: 10, written: 4 },
+    summary:
+      "One of them is deleted for good, by whoever may open it, asked the same way. 204.",
   },
   {
     aspect: "codespace",
@@ -3628,6 +3668,15 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
  * asks the caller's Account whether it is one (1 subrequest), unless auth is the caller.
  */
 const SERVICE_ROUTES: readonly Route[] = [
+  {
+    aspect: "github",
+    method: "POST",
+    path: "/service/github/page",
+    accepts: [service(["repo"], "github-page")],
+    subrequests: 4,
+    summary:
+      "{url}: a page of a public repository on GitHub, asked for as githost's own app, for a copy that was given no token. The account the claim is for and then the app are charged for it (2), then GitHub (1) and, where it says to stop, the app closed (1). 200 with GitHub's own status in `x-github-status`, and the body where that's 200; its 429 where githost has stopped asking. 404 no-app where nobody signs in here with an app at github.com, 422 for an address no copy reads, 502 github-down.",
+  },
   {
     aspect: "join",
     method: "POST",

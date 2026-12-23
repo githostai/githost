@@ -108,6 +108,8 @@ export interface Home {
   readonly done: readonly Done[];
   /** More got done than these, or than each owner's Tenant shows. */
   readonly doneMore: boolean;
+  /** How much got done since, what's ready to try included, and whether there's more than was read. */
+  readonly finished: { readonly count: number; readonly more: boolean };
   /** The newest release fixing a security fault this githost has, for a site administrator; null for anyone else, or none, or unread. */
   readonly fix: string | null;
   /** The worst that a step stuck in this githost may mean to people, for a site administrator; null as `fix` is. */
@@ -334,6 +336,13 @@ export async function readHome(
     failing: readable === UNREAD ? UNREAD : readable.failing,
     toTry,
     done: doneToo.slice(0, DONE_SHOWN),
+    finished: {
+      count: toTry.length + doneToo.length,
+      more:
+        totals !== null &&
+        totals !== UNREAD &&
+        (totals.done.more || totals.to_try.more),
+    },
     doneMore:
       doneToo.length > DONE_SHOWN ||
       (totals !== null && totals !== UNREAD && totals.done.more),
