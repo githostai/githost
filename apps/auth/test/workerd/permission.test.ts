@@ -395,7 +395,7 @@ describe("a yes that waits", () => {
       c.sql.exec("DELETE FROM Token WHERE tokenId = 't-full'"),
     );
     expect(await use()).toBeNull();
-    expect(await kept(id)).toMatchObject({ ended: "left", input: null });
+    expect(await kept(id)).toMatchObject({ ended: "signed_out", input: null });
     const next = await allowed();
     await inAgent((c) => {
       SessionSql.setRemoteControl(c.sql, AGENT, {
@@ -404,7 +404,7 @@ describe("a yes that waits", () => {
       });
     });
     expect(await use()).toBeNull();
-    expect(await kept(next)).toMatchObject({ ended: "left" });
+    expect(await kept(next)).toMatchObject({ ended: "no_access" });
   });
 
   it("ends for good as the agent is suspended, and lifting that doesn't bring it back", async () => {
@@ -413,7 +413,7 @@ describe("a yes that waits", () => {
       why: "Wait",
     });
     expect(stopped.status, JSON.stringify(stopped)).toBeLessThan(300);
-    expect(await kept(id)).toMatchObject({ ended: "left" });
+    expect(await kept(id)).toMatchObject({ ended: "suspended" });
     // It can still ask, and a yes waits until it's lifted.
     const next = await inAgent((c) => {
       c.sql.exec(
