@@ -280,6 +280,8 @@ async function readyInbox(
     readonly times?: boolean | undefined;
     /** Only these kinds (Home leaves out what it says went wrong). */
     readonly kinds?: readonly Inbox.AskKind[] | undefined;
+    /** Only what somebody waits on them for, every one up to `limit` (Home's one list). */
+    readonly waiting?: true | undefined;
   } = {},
 ): Promise<Inbox.ReadyAnswer> {
   const p = new URLSearchParams();
@@ -287,6 +289,7 @@ async function readyInbox(
   if (q.since !== undefined) p.set("since", String(q.since));
   if (q.times === true) p.set("times", "1");
   if (q.kinds !== undefined) p.set("kinds", q.kinds.join(","));
+  if (q.waiting === true) p.set("waiting", "1");
   const query = p.size === 0 ? "" : "?" + p.toString();
   return (
     await callInbox(access, ref, "GET", "/ready" + query)

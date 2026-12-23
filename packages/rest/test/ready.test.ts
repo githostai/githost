@@ -80,9 +80,13 @@ void describe("listReady", () => {
   void it("passes kinds, limit and since to the Inbox, and refuses ones it doesn't have before any call", async () => {
     const { deps, inboxCalls } = world(mona);
     await listReady(deps, { kinds: ["review", "mention"], limit: 7, since: 5 });
+    await listReady(deps, { waiting: true });
     assert.deepEqual(
       inboxCalls.map((c) => c.path),
-      ["/ready?limit=7&since=5&times=1&kinds=review%2Cmention"],
+      [
+        "/ready?limit=7&since=5&times=1&kinds=review%2Cmention",
+        "/ready?limit=20&times=1&waiting=1",
+      ],
     );
     const fresh = world(mona);
     await assert.rejects(

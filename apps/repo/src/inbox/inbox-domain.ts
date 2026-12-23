@@ -909,6 +909,7 @@ class InboxDomain extends DurableObject<Env> {
                 since: optionalInt(url, "since"),
                 times: url.searchParams.get("times") === "1",
                 kinds: askKindsParam(url),
+                waiting: url.searchParams.get("waiting") === "1",
               },
               scope,
             ),

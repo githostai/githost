@@ -182,23 +182,21 @@ void test("computers with one name are one line that says how many, where the fi
   const g = group("transcripts", ["c/1", "c/2", "c/3"]);
   const named = (i: number) =>
     `Transcripts from ${i === 1 ? "Ada's desktop" : "Ada's laptop"}`;
-  const { lines, more } = readyOf(
-    {
-      groups: [
-        {
-          ...g,
-          asks: g.asks.map((a, i) => ({
-            ...a,
-            subject: { ...a.subject, title: named(i) },
-          })),
-        },
-        // Two reviews of one title are two pull requests, so they stay two.
-        group("review", ["pull/3", "pull/3"]),
-      ],
-      more: false,
-    },
-    "ada",
-  );
+  const answer = {
+    groups: [
+      {
+        ...g,
+        asks: g.asks.map((a, i) => ({
+          ...a,
+          subject: { ...a.subject, title: named(i) },
+        })),
+      },
+      // Two reviews of one title are two pull requests, so they stay two.
+      group("review", ["pull/3", "pull/3"]),
+    ],
+    more: false,
+  };
+  const { lines, more } = readyOf(answer, "ada");
   assert.deepEqual(
     lines.map((l) => l.title),
     [named(0), named(1), "About pull/3", "About pull/3"],
@@ -207,6 +205,11 @@ void test("computers with one name are one line that says how many, where the fi
   assert.equal(lines[0]!.href, "/acme/shop/c/1");
   assert.equal(lines[1]!.words, transcriptsWords(named(1)));
   assert.equal(more, false);
+  // Not all of them read, there's no number to say.
+  assert.match(
+    readyOf({ ...answer, more: true }, "ada").lines[0]!.words,
+    /^Several computers have this name\./,
+  );
 });
 
 void test("the agents that wait for an answer are named from what they asked, shown or not, once each (githost#157)", () => {

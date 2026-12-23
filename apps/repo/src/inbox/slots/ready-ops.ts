@@ -175,6 +175,8 @@ function askShown(
 /**
  * What's ready, the newest asked first, at most `limit` asks; a group comes where its
  * newest does. `since`: only what became ready after it. `times`: each ask says since when.
+ * `waiting`: without the mentions nobody waits on the owner for, and with every ask of a group up to `limit`: a list of
+ * all that waits would otherwise lose an old question behind three newer mentions that ask nothing (githost#388).
  */
 function ready(
   context: Ctx.Context,
@@ -184,6 +186,7 @@ function ready(
     readonly times: boolean;
     /** Only these kinds; null: all. */
     readonly kinds: ReadonlySet<Inbox.AskKind> | null;
+    readonly waiting: boolean;
   },
   scope: Inbox.Scope | null,
 ): Inbox.ReadyAnswer {
@@ -242,7 +245,11 @@ function ready(
     }
     const ask = askShown(sql, c, scope);
     if (ask === undefined) continue;
-    if (group !== undefined && (group.asks.length === GROUP || taken === limit))
+    if (q.waiting && ask.kind === "mention" && !ask.asks) continue;
+    if (
+      group !== undefined &&
+      ((!q.waiting && group.asks.length === GROUP) || taken === limit)
+    )
       group.more = true;
     else {
       const said = q.times ? { ...ask, at: c.at } : ask;

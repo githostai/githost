@@ -9947,6 +9947,42 @@ describe("what's ready (GET /ready)", () => {
     expect(await over()).toMatchObject({ answered: false });
   });
 
+  it("gives a list of what waits every question there, however many newer mentions ask nothing (githost#388)", async () => {
+    const name = await fresh("person");
+    // Four questions, then four mentions that nobody waits on.
+    for (let n = 1; n <= 8; n++) {
+      const asks = n <= 4;
+      await deliver(name, {
+        ...on(
+          REPOS.personRepo,
+          n,
+          10 + n,
+          "mention",
+          { mention: "c-1", ...(asks ? { answer: "e-1" } : {}) },
+          { mention: "", ...(asks ? { answer: "" } : {}) },
+        ),
+        actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+      });
+    }
+    expect(kinds(await ready(name))).toEqual([
+      "mention:8",
+      "mention:7",
+      "mention:6",
+    ]);
+    const waiting = await ready(name, "?waiting=1");
+    expect(kinds(waiting)).toEqual([
+      "mention:4",
+      "mention:3",
+      "mention:2",
+      "mention:1",
+    ]);
+    expect([waiting.more, waiting.groups[0]?.more]).toEqual([false, false]);
+    // Past the limit, it says that more wait.
+    const two = await ready(name, "?waiting=1&limit=2");
+    expect(kinds(two)).toEqual(["mention:4", "mention:3"]);
+    expect(two.groups[0]?.more).toBe(true);
+  });
+
   it("closes what agents asked them on an issue when they press Done on it, and nothing where nobody waits (githost#886)", async () => {
     const name = await fresh("person");
     for (const [number, asks] of [

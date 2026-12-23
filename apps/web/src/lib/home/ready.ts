@@ -13,7 +13,7 @@ import { localOf } from "../inbox/subject.ts";
 import { withoutMention } from "../account/ask-words.ts";
 import type { Services } from "../services/request";
 
-/** The asks read. The calls are the same however many they are. */
+/** The asks read, the newest; past them Home says that more wait. The calls are the same however many they are. */
 const READY_READ = 20;
 
 /** Each kind asked by name: what it says beside its title when nobody is known to have asked, and its one act. */
@@ -119,6 +119,7 @@ export async function readReady(
       await listReady(await s.rest(on), {
         limit: READY_READ,
         kinds: Object.keys(ASKED),
+        waiting: true,
       }),
       viewer,
     );
@@ -154,9 +155,10 @@ export function transcriptsWords(title: string): string {
 
 /**
  * Several computers with one name ask the same thing in the same words, so they're one line, where the first of them
- * stood: it says how many, and opens that first one. Answered, the line counts one fewer.
+ * stood: it says how many, and opens that first one. Answered, the line counts one fewer. Where not all were read
+ * (`more`), it says several (githost#481).
  */
-function folded(lines: readonly ReadyLine[]): ReadyLine[] {
+function folded(lines: readonly ReadyLine[], more: boolean): ReadyLine[] {
   const alike = new Map<string, number>();
   for (const l of lines)
     if (l.kind === "transcripts")
@@ -170,7 +172,7 @@ function folded(lines: readonly ReadyLine[]): ReadyLine[] {
     return [
       {
         ...l,
-        words: `${String(n)} computers have this name. Agents' transcripts stay on each until you choose whether they come to githost.`,
+        words: `${more ? "Several" : String(n)} computers have this name. Agents' transcripts stay on each until you choose whether they come to githost.`,
       },
     ];
   });
@@ -231,13 +233,11 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
   const partial = lines.some((l) => l.title === "");
   const more = answer.more || answer.groups.some((g) => g.more);
   return {
-    lines: folded(lines.filter((l) => l.title !== "")),
-    // Past three mentions that wait for nobody, others like them say nothing of what waits.
-    more:
-      answer.more ||
-      answer.groups.some(
-        (g) => g.more && (g.kind !== "mention" || g.asks.some((a) => a.asks)),
-      ),
+    lines: folded(
+      lines.filter((l) => l.title !== ""),
+      more,
+    ),
+    more,
     partial,
     asking: asking.filter(
       (q, k) => asking.findIndex((x) => x.login === q.login) === k,

@@ -52,6 +52,8 @@ export interface ReadyQuery {
   readonly kinds?: readonly string[] | undefined;
   /** Only what became ready after it. */
   readonly since?: number | undefined;
+  /** Only what somebody waits on the caller for, every one up to `limit`: Home's, which the public API doesn't take. */
+  readonly waiting?: true | undefined;
 }
 
 /** Kinds as the Inbox has them; 422 for one it doesn't, rather than an empty list. */
@@ -182,6 +184,7 @@ export interface ReadyPort {
     readonly since: number | undefined;
     readonly times: true;
     readonly kinds: readonly AskKind[] | undefined;
+    readonly waiting: true | undefined;
   }) => Promise<ReadyAnswer>;
   readonly readable: (ids: readonly number[]) => Promise<ReadableAnswer>;
   /** The caller. */
@@ -245,6 +248,7 @@ export async function readyThrough(
     since: q.since,
     times: true,
     kinds,
+    waiting: q.waiting,
   });
   const ids = [
     ...new Set(
