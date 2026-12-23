@@ -437,6 +437,8 @@ interface Job {
   readonly transcripts?: false | undefined;
   /** A wake's: how its container stopped in the middle of its work, in words (boot/cut-ops.ts). */
   readonly cut?: string | undefined;
+  /** A wake's: somebody asked for it just now (Wake, or Start it again), rather than githost by itself (githost#844). */
+  readonly pressed?: true | undefined;
   /** A start's, renew's or resume's in a role whose program gives one. */
   readonly kit?: JobKit | undefined;
   /**

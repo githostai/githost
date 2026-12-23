@@ -23,6 +23,7 @@ import { PASTE_AGAIN, firstProblem, readKey, readTyped, readUntil, readWhere, re
 import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyPushers, keyUses, removeKey, takeKey, takeMirror, takeWorkflows, type KeyUser } from "../../../../../lib/repo/keys";
 import Icon from "../../../../../components/Icon.astro";
 import Time from "../../../../../components/Time.astro";
+import { ownedBy } from "../../../../../lib/people-box/login-text";
 import { notSetText, type KeyTaken } from "../../../../../lib/keys-held";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pageAt } from "../../../../../lib/caught-page";
@@ -33,6 +34,7 @@ if (number === undefined) return Astro.rewrite("/404");
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
 const repo = found.detail.name;
+const owner = repo.split("/")[0] ?? "";
 const list = repoSettingsPath(repo, "keys");
 const here = `${list}/${String(number)}`;
 if (!viewerCan(found.detail, "secrets:write")) return Astro.rewrite(list);
@@ -58,7 +60,7 @@ let open: Open = (asked === "where" || asked === "key" || asked === "about" || a
 let typed = typedOf(key.where);
 let about = key.about;
 // Give it opened for one agent (?give=1&to=owner/name: Save a key from that agent's page): its field starts filled in.
-let agent = open === "give" ? (q.get("to") ?? "") : "";
+let agent = open === "give" ? ownedBy(owner, q.get("to") ?? "") : "";
 let until = open === "give" ? (q.get("until") ?? "") : "";
 let problems: KeyProblems = {};
 let stale = false;
@@ -122,7 +124,7 @@ if (posted !== undefined) {
     if (action === "where") typed = readTyped(posted);
     if (action === "about") about = formText(posted, "about").trim();
     if (action === "give") {
-      agent = formText(posted, "to").trim();
+      agent = ownedBy(owner, formText(posted, "to"));
       until = formText(posted, "until");
     }
     const where = action === "where" ? readWhere(typed, held.where) : undefined;
@@ -328,7 +330,7 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
         {open === "give" ? (choices.length === 0 && !may.more ? (
           <div class="set-add"><p class="key-plain">{may.logins.length === 0 ? `No agent has access to ${repo} yet.` : `Every agent with access to ${repo} may use it already.`} <a href={`${repoSettingsPath(repo, "access")}?add=1#grant`}>Give one access</a> first.</p></div>
         ) : (
-          <KeyGive here={here} name={key.name} any={where.calls === null} agents={choices} more={may.more} agent={agent} until={until} problems={problems} steers={steers} fix={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
+          <KeyGive here={here} name={key.name} any={where.calls === null} agents={{ in: repo, readers: true }} having={[...has].filter((l) => l !== undefined)} agent={agent} until={until} problems={problems} steers={steers} fix={noAccess ? { href: `${repoSettingsPath(repo, "access")}?add=1#grant`, text: "Give it access" } : undefined} />
         )) : <div class="set-foot key-foot"><Button size="sm" href={`${here}?give=1#give`}>Let an agent use it</Button></div>}
       </div>
       <p class="key-meta">Agents can use keys while they run on githost or in a codespace, not on somebody's own computer.</p>

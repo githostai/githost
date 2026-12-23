@@ -109,13 +109,22 @@ export const refuseJoin = (
     JoinClient.refuse(a, { accountId }, id),
   );
 
-/** Installing githost-runner, and taking it off again: Homebrew on a Mac or Linux, install.ps1 in Windows' PowerShell,
- * which lists it under Installed apps to uninstall there. */
+/** Installing githost-runner, and taking it off again: Homebrew on a Mac or Linux, or install.sh where there's none,
+ * and install.ps1 in Windows' PowerShell, which lists it under Installed apps to uninstall there. */
 export const INSTALL = "brew install githostai/tap/githost-runner";
+export const INSTALL_SCRIPT =
+  "curl -fsSL https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.sh | sh";
 export const INSTALL_WINDOWS =
   "irm https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.ps1 | iex";
 export const UNINSTALL =
   "githost-runner leave && brew uninstall githost-runner";
+
+/** What installs githost-runner, and what runs it straight after: install.sh's folder may not be on the PATH yet. */
+const INSTALLERS = {
+  homebrew: `${INSTALL} && githost-runner`,
+  script: `${INSTALL_SCRIPT} && ~/.local/bin/githost-runner`,
+  powershell: `${INSTALL_WINDOWS}; githost-runner`,
+} as const;
 
 /**
  * The command a person types on the computer: githost-runner installed, then joined with the code; `--host`
@@ -124,9 +133,9 @@ export const UNINSTALL =
 export const joinCommand = (
   origin: string,
   code: string,
-  windows = false,
+  by: keyof typeof INSTALLERS = "homebrew",
 ): string =>
-  `${windows ? `${INSTALL_WINDOWS}; ` : `${INSTALL} && `}githost-runner join ${origin === "https://githost.ai" ? "" : `--host ${origin} `}${code}`;
+  `${INSTALLERS[by]} join ${origin === "https://githost.ai" ? "" : `--host ${origin} `}${code}`;
 
 /** A form's text field, "" for none or a file. */
 const text = (form: FormData, name: string): string => {
