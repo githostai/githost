@@ -597,8 +597,20 @@ void describe("server rendering", () => {
     );
     assert.match(
       text(done),
-      /Parse quoted newlines.*acceptance\/atlas.*Merged in #9, the pull request.*Read a header row.*Merged in #11, the pull request/s,
+      /Parse quoted newlines.*acceptance\/atlas.*Merged in #9, the pull request/s,
     );
+    // What an agent offers to try is its own sentence, with a button that says which site it opens (githost#716). That
+    // issue isn't listed again as done, and one in a repository she can't read isn't named.
+    assert.match(
+      text(section("try-h")),
+      /Ready to try ?You can read a file by its columns(?:'|&#39;) names\. ?Open on atlas\.example.*builder-1.*acceptance\/atlas#6/,
+    );
+    assert.match(
+      section("try-h"),
+      /class="btn btn-sm" href="https:\/\/www\.atlas\.example\/try"[\s\S]*?<img src="\/acceptance\/atlas\/images\/header"/,
+    );
+    assert.doesNotMatch(done, /Read a header row/);
+    assert.doesNotMatch(html, /open the vault/);
     assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
     // The title goes to the issue, "#9" to the pull request, and its name says so, after the words it shows.
     assert.match(

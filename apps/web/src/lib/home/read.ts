@@ -32,6 +32,7 @@ import { currentZone } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
+import { toTryOf, type ToTry } from "./to-try.ts";
 import { placesAsked, waitingOf, type WaitingRow } from "./waiting.ts";
 import type { Services } from "../services/request";
 
@@ -92,6 +93,8 @@ export interface Home {
   readonly orders: Orders | Unread;
   /** The repositories the work is in whose default branch is failing (./failing.ts); UNREAD where it failed. */
   readonly failing: readonly Failing[] | Unread;
+  /** What the viewer's agents finished since that they can use now (./to-try.ts), a few. */
+  readonly toTry: readonly ToTry[];
   /** What a merge got done since, newest first, in repositories the viewer reads now: a few (doneOf). */
   readonly done: readonly Done[];
   /** More got done than these, or than each owner's Tenant shows. */
@@ -214,6 +217,8 @@ export async function readHome(
   const owners =
     answering === null ? [] : [...answering.ids, ...answering.past];
   const lines = ready === UNREAD ? [] : ready.lines;
+  const offers =
+    totals === null || totals === UNREAD ? [] : totals.to_try.offers;
   // Where their agents asked them in a comment: those they lead, and those that somebody else started.
   const places = [
     ...saying.led.agents.flatMap(
@@ -231,7 +236,11 @@ export async function readHome(
   );
   const [orders, who, readable, asked] = await Promise.all([
     orUnread(readOrders(s, named)),
-    people(s, [...owners, ...told.map((a) => a.agentId)]),
+    people(s, [
+      ...owners,
+      ...told.map((a) => a.agentId),
+      ...offers.map((o) => o.author_id),
+    ]),
     // The repositories the work is in: those the agents' words name, then those of what's ready. One
     // read says which the viewer reads, and whether each one's default
     // branch passes.
@@ -246,6 +255,7 @@ export async function readHome(
           ...(totals === null || totals === UNREAD
             ? []
             : totals.done.closed.map((c) => c.repository_id)),
+          ...offers.map((o) => o.repository_id),
         ]),
       ]),
     ),
@@ -261,6 +271,11 @@ export async function readHome(
     totals === null || totals === UNREAD
       ? []
       : doneOf(totals.done.closed, names);
+  const toTry = toTryOf(offers, names, (id) => who(id).login);
+  // What's there to try is said there, and not again as an issue that got done.
+  const doneToo = done.filter(
+    (d) => !toTry.some((t) => t.repo === d.repo && t.number === d.number),
+  );
   const led = issuesReadable(saying.led.agents, names).map((a) =>
     ledAsLeft(a, asked, s.viewerId),
   );
@@ -291,9 +306,10 @@ export async function readHome(
     readBackTo: saying.readBackTo,
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
-    done: done.slice(0, DONE_SHOWN),
+    toTry,
+    done: doneToo.slice(0, DONE_SHOWN),
     doneMore:
-      done.length > DONE_SHOWN ||
+      doneToo.length > DONE_SHOWN ||
       (totals !== null && totals !== UNREAD && totals.done.more),
     fix:
       version === null || version === UNREAD

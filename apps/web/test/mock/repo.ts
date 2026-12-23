@@ -6438,7 +6438,36 @@ function agentsHome(url: URL, org: boolean): Response {
     .slice(1)
     .map((_, i, all) => (i === all.length - 1 ? 6_300_000 : 2_000_000));
   return json({
-    toTry: { offers: [], more: false },
+    toTry: {
+      offers: org
+        ? [
+            // One that a merge got done too, which Home says once, and one in a repository nobody here reads.
+            {
+              repoId: 7,
+              issue: 6,
+              title: "Read a header row",
+              closedAt: Date.now() - 26 * 3_600_000,
+              openedBy: 1,
+              authorId: BUILDER,
+              words: "You can read a file by its columns' names.",
+              href: "https://www.atlas.example/try",
+              image: { src: "/acceptance/atlas/images/header", alt: "A table" },
+            },
+            {
+              repoId: 999,
+              issue: 4,
+              title: "Rotate the signing keys",
+              closedAt: Date.now() - 600_000,
+              openedBy: 1,
+              authorId: BUILDER,
+              words: "You can open the vault.",
+              href: "/acceptance/vault/wiki",
+              image: null,
+            },
+          ]
+        : [],
+      more: false,
+    },
     done: {
       closed: org
         ? [
