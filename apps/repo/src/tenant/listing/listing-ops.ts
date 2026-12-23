@@ -252,7 +252,7 @@ function withMeOf(
   // What it asked, where it waits for the reader: a third seek, for those rows only.
   const sent =
     asksReader && p.token === null
-      ? TimelineSql.selectLastTo(sql, accountId, p.id, Listing.MAX_SAID)
+      ? TimelineSql.selectQuestionTo(sql, accountId, p.id, Listing.MAX_SAID)
       : undefined;
   const asked = sent === undefined ? null : { ...messageOf(sent), id: sent.id };
   if (last === undefined) return { chain, last: null, next: null, asked };
@@ -336,6 +336,7 @@ async function listedOf(
         : null,
       wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
+      offline: told ? row.offline : null,
       readyForYou: told && row.readyForYou,
       unavailable,
       machine: machineListed(row.machine, reads, reader),

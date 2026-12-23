@@ -1514,6 +1514,7 @@ type SessionRow = {
   readonly setup: string | null;
   readonly failedTurn: string | null;
   readonly questionSince: number | null;
+  readonly offlineAt: number | null;
   readonly activity: string | null;
   readonly activitySince: number | null;
   readonly activityAt: number | null;
@@ -1555,6 +1556,8 @@ interface SessionVal extends SessionView {
   readonly stopsBy: number | null;
   /** Since when its agent has gone on somewhere else than this, its last on a machine githost runs; null otherwise. */
   readonly leftAt: number | null;
+  /** When the computer it sleeps on for being offline left, where `wakeRefused` says that's why; null: not said. */
+  readonly offlineAt: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
   readonly doing: SessionDoing | null;
   /** githost's own door counts its calls to Claude. */
@@ -1800,6 +1803,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     lastMoveSeq: row.lastMoveSeq,
     stopsBy: row.stopsBy,
     leftAt: row.leftAt,
+    offlineAt: row.offlineAt,
     doing:
       (row.activity === "working" || row.activity === "idle") &&
       row.activitySince !== null &&

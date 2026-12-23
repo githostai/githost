@@ -384,6 +384,16 @@ function insertLost(sql: SqlStorage, leftAt: number, agentId: number): void {
   );
 }
 
+/** Whether `agentId` was told that the computer left at `leftAt` (1 R). */
+const isLost = (sql: SqlStorage, leftAt: number, agentId: number): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM link_lost WHERE left_at = ? AND agent_id = ?",
+      leftAt,
+      agentId,
+    )
+    .toArray().length > 0;
+
 /** The first `limit` agents its going stopped, oldest leaving first. */
 function selectLost(
   sql: SqlStorage,
@@ -455,6 +465,7 @@ export {
   setFolders,
   deleteLostThrough,
   insertLost,
+  isLost,
   selectLost,
   selectLostAt,
   runnerMigrations as migrations,

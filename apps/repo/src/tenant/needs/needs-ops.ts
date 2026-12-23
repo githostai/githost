@@ -84,7 +84,7 @@ function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
   };
 }
 
-/** The message `person` has of what `agent` asks them, by its id: at most one index seek. */
+/** The message `person` has of what `agent` asks them, by its id: at most a fixed number of its newest questions read. */
 function messageOf(
   sql: SqlStorage,
   agent: Needs.Agent,
@@ -94,7 +94,7 @@ function messageOf(
   if (agent.why === Needs.GOAL)
     return goalMessageId(agent.agentId, agent.since);
   return agent.why === "message"
-    ? (TimelineSql.selectLastTo(sql, agent.agentId, person, 0)?.id ?? null)
+    ? (TimelineSql.selectQuestionTo(sql, agent.agentId, person, 0)?.id ?? null)
     : null;
 }
 
