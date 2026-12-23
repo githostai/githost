@@ -58,6 +58,79 @@ export function ruleInShort(rule: Protection.Rule): string {
   return rule.blockCreations ? `${how}. New branches are refused` : how;
 }
 
+/** "a, b and c". */
+const listed = (xs: readonly string[]): string =>
+  xs.length < 2
+    ? xs.join("")
+    : `${xs.slice(0, -1).join(", ")} and ${xs.slice(-1).join("")}`;
+
+/** What ruleInShort leaves out, for the administrators' list: what else the rule asks, what it lets through, and who may skip it. */
+export function ruleAlso(rule: Protection.Rule): string[] {
+  const asks = [
+    ...(rule.reviews?.codeOwners === true ? ["code owners' approval"] : []),
+    ...(rule.reviews?.lastPush === true ? ["approval of the last push"] : []),
+    ...(rule.conversationResolution ? ["resolved conversations"] : []),
+    ...(rule.linearHistory ? ["no merge commits"] : []),
+  ];
+  const lets = [
+    ...(rule.forcePushes ? ["force pushes"] : []),
+    ...(rule.deletions ? ["deleting the branch"] : []),
+  ];
+  const others = rule.bypass.length + rule.bypassTeams.length;
+  const admins = !rule.enforceAdmins;
+  return [
+    ...(asks.length > 0 ? [`Also asks for ${listed(asks)}.`] : []),
+    ...(lets.length > 0 ? [`Allows ${listed(lets)}.`] : []),
+    ...(admins || others > 0
+      ? [
+          `${admins ? "Administrators" : ""}${admins && others > 0 ? " and " : ""}${others > 0 ? `${String(others)} ${admins ? (others === 1 ? "other" : "others") : others === 1 ? "person or team" : "people or teams"}` : ""} can skip it.`,
+        ]
+      : []),
+  ];
+}
+
+/**
+ * What anyone who can write could do once `rule` is gone and no other rule covers `pattern`, in a sentence:
+ * what somebody agrees to by deleting it. `isDefault`: it's the default branch, which nobody can delete.
+ */
+export function onceDeleted(
+  rule: Protection.Rule,
+  pattern: string,
+  isDefault: boolean,
+): string {
+  const many = pattern.includes("*");
+  const branch = many ? `any branch that ${pattern} covers` : pattern;
+  const checks = (rule.checks?.contexts.length ?? 0) > 0;
+  const without = [
+    ...(rule.reviews !== null
+      ? ["a pull request", ...(rule.reviews.count > 0 ? ["an approval"] : [])]
+      : []),
+    ...(checks ? ["a passing check"] : []),
+  ];
+  const can = [
+    ...(rule.lock || rule.reviews !== null
+      ? [
+          `push straight to ${branch}${without.length === 0 ? "" : `, without ${listed(without).replace(" and ", " or ")}`}`,
+        ]
+      : checks
+        ? [`merge into ${branch} while its checks fail`]
+        : []),
+    ...(rule.reviews === null && rule.mergeQueue !== null
+      ? ["merge without the merge queue"]
+      : []),
+    ...(rule.forcePushes
+      ? []
+      : ["replace the commits there with a force push"]),
+    ...(rule.deletions || isDefault
+      ? []
+      : [many ? "delete such a branch" : `delete ${pattern}`]),
+    ...(rule.blockCreations && many ? ["start a new one"] : []),
+  ];
+  return can.length === 0
+    ? `Anyone who can write here can then change ${branch} freely.`
+    : `Anyone who can write here, agents included, can then ${can.length === 1 ? can.join("") : `${can.slice(0, -1).join("; ")}; and ${can.slice(-1).join("")}`}.`;
+}
+
 /** The line of ruleWords that the rule's check names follow. */
 export const beforeChecks = (line: string): boolean =>
   line.startsWith("These checks have to pass");
