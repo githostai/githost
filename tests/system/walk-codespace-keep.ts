@@ -571,8 +571,8 @@ try {
         `the person's notice doesn't say "${w}": ${told.last.slice(0, 600)}`,
       );
 
-  // The repository's owner hears only of work of its own that couldn't be saved, and what they can do.
-  const about = "'s access to a repository of acme ended";
+  // The repository's owner hears where its own work was saved, or that it couldn't be and what they can do.
+  const about = "cal's access to acme/vault ended";
   const heard = async (): Promise<string> =>
     JSON.stringify(await call(bob, "GET", "/api/v3/user/notices?all=true"));
   if (REFUSED) {
@@ -591,8 +591,13 @@ try {
     const still = await call(cal, "GET", `/api/v3/user/codespaces/${name}`);
     if (still.status !== 200)
       fail(`the codespace is gone with its work: ${String(still.status)}`);
-  } else if ((await heard()).includes(about))
-    fail("the organization's owner was told of work that was saved");
+  } else
+    await until(
+      "the organization's owner wasn't told where its work was saved",
+      2,
+      heard,
+      (v) => v.includes(about) && v.includes("was saved to it at ended/cal/"),
+    );
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 } finally {
