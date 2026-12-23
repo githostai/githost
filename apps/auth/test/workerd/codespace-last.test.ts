@@ -12,6 +12,7 @@ import { reads } from "@githost/directory/d1";
 import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as CodespaceActOps from "../../src/codespace/codespace-act-ops.ts";
+import * as CodespaceActor from "../../src/codespace/codespace-actor.ts";
 import * as CodespaceLastSql from "../../src/codespace/codespace-last-sql.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
@@ -401,6 +402,27 @@ describe("a codespace nobody uses", () => {
     await says("Shutdown");
     await pass(4.1 * DAY);
     expect(await asks()).toHaveLength(2);
+  });
+
+  it("has nothing to save when access came back after its disk went, and is saved like any other once it's used again", async () => {
+    await inPerson((c) => {
+      c.sql.exec(
+        "UPDATE Codespace SET upAt = ?1, backAt = ?2",
+        Date.now() - 35 * DAY,
+        Date.now(),
+      );
+      expect(CodespaceSql.cameBackLate(c.sql, ID)).toBe(true);
+      // Due to be saved, whatever its times made of that.
+      c.sql.exec("UPDATE Codespace SET lastAt = 1");
+      CodespaceActor.queueExpiry(c.sql);
+    });
+    await settle();
+    expect(await asks()).toEqual([]);
+    await says("Starting");
+    await says("Available");
+    await says("Shutdown");
+    await pass(4.1 * DAY);
+    expect(await asks()).toMatchObject([{ downloads: "harbor" }]);
   });
 
   it("isn't deleted while they can't be saved: asked again after longer each time, its person told once, and 30 days at most", async () => {
