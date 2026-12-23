@@ -4,9 +4,11 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import type { Principal } from "@githost/lib/claims";
+import * as CreatorPath from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import tables from "../migrations/agent-spent/0001-tables.sql";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
+import type * as Listing from "../src/tenant/listing/listing.ts";
 import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
 import * as Spent from "../src/tenant/spent/spent.ts";
 import * as SpentOps from "../src/tenant/spent/spent-ops.ts";
@@ -142,6 +144,113 @@ describe("where the money went", () => {
     await made(HELPER, "helper", [LEAD, A.person]);
   });
 
+  it("counts all an agent spent, though it's retired before the next step and tells the rest after", async () => {
+    const now = Date.now();
+    const issue = "mona/site#12";
+    await spent(LEAD, 3, 1_000, [{ goal: "", microUsd: 1_000 }]);
+    await spent(HELPER, 3, 5_000, [{ goal: issue, microUsd: 5_000 }]);
+    await step(now);
+    // It spends again, is retired while that waits for the step, and its session tells what it came to once it ends.
+    await spent(HELPER, 4, 5_800, [{ goal: issue, microUsd: 800 }]);
+    await deliver(HELPER, [
+      { type: "account/retired", seq: 5, at: 5, accountId: HELPER, by: null },
+    ]);
+    const last = [
+      { goal: issue, microUsd: 60 },
+      { goal: '"Save my work"', microUsd: 5 },
+    ];
+    await spent(HELPER, 6, 5_865, last);
+    // Told again, as a delivery whose answer was lost is: once is all it counts.
+    await spent(HELPER, 6, 5_865, last);
+    // One from an account that doesn't say what for yet has no amount to add.
+    await spent(HELPER, 7, 5_865, undefined);
+    await step(now);
+    const read = async <T>(route: string): Promise<T> => {
+      const res = await send(
+        person(A.person),
+        "GET",
+        route + "?at=" + daysTo(now, 1).join(","),
+      );
+      expect(res.status).toBe(200);
+      return res.json<T>();
+    };
+    const went = await read<Spent.Val>("/agents/spent");
+    expect(went.team.microUsd).toBe(6_865);
+    expect(went.agents.map((a) => [a.accountId, a.microUsd])).toEqual([
+      [HELPER, 5_865],
+      [LEAD, 1_000],
+    ]);
+    expect(sums(went.goals)).toEqual([
+      [issue, 5_860],
+      ["", 1_000],
+      ['"Save my work"', 5],
+    ]);
+    // Home's day, and its maker's with everyone below it, say the same.
+    const home = await read<Listing.Spending>("/agents/spend");
+    expect(home.days).toEqual([6_865]);
+    expect(home.leads.map((l) => [l.accountId, l.days])).toEqual([
+      [LEAD, [6_865]],
+    ]);
+  });
+
+  it("adds up a retired agent's spend within the rows a delivery says, as deep and on as much as may be", async () => {
+    const now = Date.now();
+    // Each made by the one before it, as deep as a chain goes: all of them are added to.
+    const ids = Array.from(
+      { length: CreatorPath.MAX_PATH_DEPTH },
+      (_, i) => LEAD + 100 + i,
+    );
+    for (const [i, id] of ids.entries())
+      await made(id, "deep-" + String(i), [
+        ...ids.slice(0, i).toReversed(),
+        A.person,
+      ]);
+    const last = ids.at(-1) ?? 0;
+    const on = (from: number) =>
+      Array.from({ length: Spent.MAX_TOLD }, (_, i) => ({
+        goal: "mona/site#" + String(from + i),
+        microUsd: 10,
+      }));
+    const total = 10 * Spent.MAX_TOLD;
+    await spent(last, 3, total, on(1));
+    await step(now);
+    await spent(last, 4, 2 * total, on(100));
+    const retired = await rowsOf(tenant(), () =>
+      send(
+        { kind: "service", purpose: "replication", anonymous: true },
+        "POST",
+        "/replication/deliver",
+        {
+          stream: { kind: "account", id: last },
+          events: [
+            {
+              type: "account/retired",
+              seq: 5,
+              at: 5,
+              accountId: last,
+              by: null,
+            },
+          ],
+        },
+      ),
+    );
+    const late = await rowsOf(tenant(), () =>
+      spent(last, 6, 3 * total, on(200)),
+    );
+    console.log("RETIRED ROWS", JSON.stringify({ retired, late }));
+    const most = declared(TENANT_ROUTES, "POST", "/replication/deliver");
+    for (const used of [retired, late]) {
+      expect(used.read).toBeLessThanOrEqual(most.read);
+      expect(used.written).toBeLessThanOrEqual(most.written);
+    }
+    const res = await send(
+      person(A.person),
+      "GET",
+      "/agents/spent?at=" + daysTo(now, 1).join(","),
+    );
+    expect((await res.json<Spent.Val>()).team.microUsd).toBe(3 * total);
+  });
+
   it("answers each agent's own spend and what for, and the team's, over the days asked", async () => {
     const now = Date.now();
     const issue = "mona/site#12";
@@ -264,11 +373,22 @@ describe("where the money went", () => {
       });
       const before = rows();
       sql.exec(
-        "DROP TABLE agent_spent; DROP TABLE agent_spent_on; ALTER TABLE agent_listing DROP COLUMN spend_pending_on",
+        "DROP TABLE agent_spent; DROP TABLE agent_spent_on; ALTER TABLE agent_listing DROP COLUMN spend_pending_on; " +
+          "ALTER TABLE agent_spend_total DROP COLUMN spent_since",
       );
+      // Counting began long before the nine days that are left to fill from.
+      sql.exec("UPDATE agent_spend_total SET since = ?", now - 20 * DAY);
       sql.exec(tables);
       return [before, rows()];
     });
+    const res = await send(
+      person(A.person),
+      "GET",
+      "/agents/spent?at=" + daysTo(now, 30).join(","),
+    );
+    expect((await res.json<Spent.Val>()).since).toBe(
+      (Math.floor(now / DAY) - 8) * DAY,
+    );
     expect(kept.spent).toHaveLength(3);
     expect(filled).toEqual(kept);
   });
