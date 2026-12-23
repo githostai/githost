@@ -18,7 +18,7 @@
 // only new code does are for whoever writes and reads the change.
 //
 // It's in this package for TypeScript 6, whose compiler can be asked for types; 7's can't yet.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -488,6 +488,18 @@ export function compared(
 
 /** The newest release's branch, as live-ops names each: origin/deploy/58, then 58.1. */
 function lastRelease(root: string): string | undefined {
+  // A clone that hasn't heard of the newest would name what that release already sends. CI's clone is shallow, and has none.
+  if ((process.env.CI ?? "") === "")
+    spawnSync(
+      "git",
+      [
+        "fetch",
+        "-q",
+        "origin",
+        "+refs/heads/deploy/*:refs/remotes/origin/deploy/*",
+      ],
+      { cwd: root, timeout: 20_000 },
+    );
   const [newest] = execFileSync(
     "git",
     [
