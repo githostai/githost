@@ -162,7 +162,7 @@ This is what githost's does:
 
 - **It never answers "may this run?" for you. It can pass on the answer you give on githost.** Claude Code still
   asks, by your own settings, and you can always answer where it asked
-  ([Answer from githost](#answer-claude-codes-question-from-githost)).
+  ([Answer from your phone](#answer-from-your-phone)).
 - **It adds to calls to a few of githost's own tools.** When a `comment` names a picture on your computer, Claude
   Code's question names the file. In auto mode, Claude Code may allow the comment and the picture without asking
   you. Only once the call is allowed does the plugin read the picture and send it with the comment. When the agent
@@ -184,7 +184,7 @@ It also adds messages to your prompts, and in an agent's session it can start a 
 goal is met, and stop it when its budget is spent. The rest of this page has each. The code is
 [one file](https://github.com/githostai/githost/blob/live/plugins/githost/hooks/register.ts).
 
-## Answer Claude Code's question from githost
+## Answer from your phone
 
 When Claude Code asks whether your agent may run a command or change a file, you can answer on the agent's page, from
 your phone too. The page shows the whole command or change. Whoever answers first settles it, there or where Claude
