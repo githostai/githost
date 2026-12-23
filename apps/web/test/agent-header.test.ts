@@ -39,7 +39,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   chain: ["ada"],
   personRevoked: false,
   may,
-  uses: { keys: null, next: null, claudeLogin: null },
+  uses: { keys: null, next: null, moreAccounts: false, claudeLogin: null },
   goal: null,
   halt: null,
   unavailable: false,

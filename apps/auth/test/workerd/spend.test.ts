@@ -4015,6 +4015,8 @@ describe("the agent's spend, as its home hears it", () => {
     expect((await told(agent)).at(-1)).toMatchObject({
       spent: 3_000,
       own: 3_000,
+      // What for, of what it hadn't told: the first was told before.
+      on: [{ goal: "", microUsd: 2_000 }],
     });
     expect(await told(agent)).toHaveLength(3);
     // The same again says nothing.
