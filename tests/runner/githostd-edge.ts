@@ -268,6 +268,8 @@ interface Session {
   id: string;
   state: string;
   ended_why: string | null;
+  /** Asleep because something went wrong: what. */
+  wake_refused?: string | undefined;
   ended_by: string | null;
   native_id: string | null;
   resumes?: string | null;
@@ -586,7 +588,7 @@ async function main(): Promise<void> {
         return rows.some(
           (r) =>
             r.next?.includes(why) === true &&
-            r.next.includes("Carry on from where you stopped"),
+            /carry on from where you stopped/i.test(r.next),
         )
           ? true
           : undefined;
@@ -656,6 +658,55 @@ async function main(): Promise<void> {
       await until("asleep again", 60, async () =>
         mine(await state())?.state === "asleep" ? true : undefined,
       );
+    },
+  );
+
+  await check(
+    "a turn Claude refused: pressing Wake has the agent carry on, knowing why (githost#844)",
+    async () => {
+      const wake = async (): Promise<void> => {
+        const r = await call(
+          "POST",
+          `${sessionsPath}/${session}/wake`,
+          person.token,
+        );
+        must(r.status === 202, `wake → ${r.status} ${r.text}`);
+        await until("running", 60, async () =>
+          mine(await state())?.state === "running" ? true : undefined,
+        );
+      };
+      setScript({
+        idleMs: 500,
+        answer: {
+          isApiErrorMessage: true,
+          apiErrorStatus: 400,
+          message: {
+            model: "<synthetic>",
+            content: [
+              {
+                type: "text",
+                text: "API Error: 400 messages.3: that picture is too large",
+              },
+            ],
+          },
+        },
+      });
+      await wake();
+      await until("asleep, its turn refused", 60, async () => {
+        const x = mine(await state());
+        return x?.state === "asleep" && x.wake_refused !== undefined
+          ? x
+          : undefined;
+      });
+      setScript({ idleMs: 500 });
+      await wake();
+      await toldToCarryOn("that picture is too large");
+      await until("asleep again, with nothing wrong", 60, async () => {
+        const x = mine(await state());
+        return x?.state === "asleep" && x.wake_refused === undefined
+          ? x
+          : undefined;
+      });
     },
   );
 
