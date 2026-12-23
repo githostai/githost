@@ -1,0 +1,48 @@
+---
+/**
+ * The open issues an agent is still assigned, in the question before somebody stops it (githost#907): stopping leaves
+ * them with it, so whoever stops it can give someone else what can't wait. Only issues the viewer can read, and
+ * nothing at all when there are none. It's a server island, so the question is there at once and the agent's page
+ * keeps its own budget.
+ *
+ * Subrequests, at most 6: the shell's two, the agent by its login (1), and the issues found, with their names (3).
+ */
+import { issuePath, searchPath } from "../../lib/format";
+import { issueQuery, searchIssues } from "../../lib/search/read";
+import { qualifier } from "../../lib/search/issue-filter";
+
+interface Props {
+  /** The agent, `owner/name`. */
+  agent: string;
+  /** Its short name, in sentences. */
+  short: string;
+}
+const { agent, short } = Astro.props;
+// What a viewer can read differs by viewer: never shared from a cache.
+Astro.response.headers.set("cache-control", "private, no-store");
+
+/** The most it names; the rest are a link to them all. */
+const NAMED = 5;
+const typed = `is:issue is:open ${qualifier("assignee", agent)}`;
+const query = { ...issueQuery(typed, { filter: "all", kind: "issue", state: "open" }), kind: "issue" as const };
+const found = await searchIssues(Astro.locals.services, query, null, null).catch(() => null);
+const named = found?.page.items.slice(0, NAMED) ?? [];
+const total = found?.page.total_count ?? 0;
+const more = total - named.length;
+---
+{found === null && <p>Which open issues {short} is assigned couldn't be read just now. <a href={searchPath(typed, "issues")}>Look for them</a></p>}
+{named.length > 0 && (
+  <div class="still-on ink-links">
+    <p><strong>{short} is assigned {total === 1 ? "an open issue" : `${total} open issues`}</strong>, and stays assigned while stopped. {total === 1 ? "If the issue can't wait, give it to someone else." : "If any can't wait, give them to someone else."}</p>
+    <ul>
+      {named.map((i) => <li><a href={issuePath(i.repository.full_name, i.number)}>{i.title}</a> <span class="still-on-where">{i.repository.full_name}#{i.number}</span></li>)}
+      {more > 0 && <li><a href={searchPath(typed, "issues")}>and {more} more</a></li>}
+    </ul>
+  </div>
+)}
+<style>
+  .still-on { display: flex; flex-direction: column; gap: var(--space-line); }
+  .still-on p, .still-on ul { margin: 0; }
+  .still-on ul { padding-inline-start: 1.25rem; } /* spacing: the bullets' own room */
+  .still-on-where { color: var(--fg-muted); font-size: var(--text-sm); }
+</style>

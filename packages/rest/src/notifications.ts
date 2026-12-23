@@ -22,6 +22,7 @@ import {
   waitForDelivery,
   type CountAnswer,
   type TakeAnswer,
+  type Waiter,
   markThreadDone as inboxMarkThreadDone,
   markThreadRead as inboxMarkThreadRead,
   markThreadUnread as inboxMarkThreadUnread,
@@ -465,6 +466,11 @@ export interface DeliveryAnswer {
    * nothing was handed over. Absent otherwise.
    */
   readonly moved?: true;
+  /**
+   * Somebody answered a question the taker's Claude Code asked (githost#841), and it asks githost for the
+   * answer. Only said to a take that carries questions. Absent otherwise.
+   */
+  readonly answered?: true;
 }
 
 /** Everyone a thread's words could be from: its actor, and each author of what it quotes. */
@@ -592,6 +598,7 @@ export async function namedDelivery(
     }),
     ...(taken.withheld === undefined ? {} : { withheld: taken.withheld }),
     ...(taken.moved === true ? { moved: true } : {}),
+    ...(taken.answered === true ? { answered: true } : {}),
     ...(others === 0 || taken.delivery === null
       ? {}
       : { elsewhere: { count: others, id: taken.delivery.deliveryId } }),
@@ -623,12 +630,12 @@ export async function takeWithin(
   ref: InboxRef,
   waitS: number,
   turn = false,
-  /** The taking window's live generation (githost#315); undefined where it names none. */
-  live?: number,
+  /** Which window takes (githost#315), and whether it carries questions (githost#841). */
+  waiter: Waiter = {},
 ): Promise<TakeAnswer> {
   return waitS > 0 && !turn
-    ? waitForDelivery(inbox, ref, waitS * 1000, live)
-    : take(inbox, ref, turn, live);
+    ? waitForDelivery(inbox, ref, waitS * 1000, waiter)
+    : take(inbox, ref, turn, waiter);
 }
 
 /** The longest a take waits, in seconds. */
