@@ -1965,7 +1965,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 90, written: 40 },
     summary:
-      "{live?, how: started|refused|there|interrupted}: the session that asked says how it ended. What was asked and said goes; who answered stays. 204.",
+      "{live?, how: allowed|refused|allowed_there|refused_there|not_run|only_there}: the session that asked says how it ended. What was asked and said goes; who answered stays. 204.",
   },
   {
     aspect: "timer",

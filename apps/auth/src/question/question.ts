@@ -24,11 +24,19 @@ type QuestionHidden = "masked" | "long";
 type QuestionAnswer = "yes" | "no";
 
 /**
- * How a question ended. The plugin's word: the step `started`, was `refused`, was answered where the agent runs
- * (`there`), or was `interrupted`. githost's own: its session slept, ended or went on elsewhere (`left`), nobody
+ * How a question ended. The plugin's word: `allowed` or `refused` by an answer from githost, `allowed_there` or
+ * `refused_there` where the agent runs, `not_run` (allowed, and the step never started), or `only_there` (the plugin
+ * couldn't go on holding it, so it's answered where the agent runs). githost's own: its session slept, ended or went on elsewhere (`left`), nobody
  * answered for OPEN_FOR_MS (`expired`), or an answer was taken and nothing was said of it since (`unknown`).
  */
-const SAID = ["started", "refused", "there", "interrupted"] as const;
+const SAID = [
+  "allowed",
+  "refused",
+  "allowed_there",
+  "refused_there",
+  "not_run",
+  "only_there",
+] as const;
 type QuestionSaid = (typeof SAID)[number];
 type QuestionEnded = QuestionSaid | "left" | "expired" | "unknown";
 

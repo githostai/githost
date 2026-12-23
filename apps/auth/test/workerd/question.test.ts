@@ -404,7 +404,7 @@ describe("an agent's question, answered on githost", () => {
       const q = await kept(id);
       expect(q?.takenAt !== null).toBe(taken.answer !== null);
       expect(q?.answer ?? null).toBe(taken.answer?.answer ?? null);
-      await over(id, "interrupted", seal);
+      await over(id, "not_run", seal);
     }
   });
 
@@ -449,11 +449,11 @@ describe("an agent's question, answered on githost", () => {
     // The runner says none is open: the plugin's still are.
     await says(null);
     expect(await askingOf("person")).not.toBeNull();
-    await over(one, "there");
+    await over(one, "allowed_there");
     expect(await askingOf("person")).not.toBeNull();
     // The plugin's are over: the runner's still is.
     await says(1_700_000_000_000);
-    await over(two, "there");
+    await over(two, "refused_there");
     expect(await askingOf("person")).toEqual({
       for: "input needed",
       since: 1_700_000_000_000,
@@ -486,7 +486,7 @@ describe("an agent's question, answered on githost", () => {
     await lookIn(301_000);
     expect(await kept(quiet)).toMatchObject({ ended: "unknown", words: null });
     await over(quiet, "refused");
-    await over(quiet, "started");
+    await over(quiet, "allowed");
     expect(await kept(quiet)).toMatchObject({
       ended: "refused",
       answer: "no",
@@ -547,10 +547,14 @@ describe("an agent's question, answered on githost", () => {
     const answered = await asked();
     await press(answered);
     await take(answered);
-    await over(answered, "started");
+    await over(answered, "allowed");
     const seal = await plugin();
     for (let i = 0; i < Question.KEPT + 5; i++)
-      await over(await asked({ step: "s" + String(i) }, seal), "there", seal);
+      await over(
+        await asked({ step: "s" + String(i) }, seal),
+        "allowed_there",
+        seal,
+      );
     expect(await kept(answered)).toMatchObject({ answer: "yes" });
     const count = await inAgent(
       (c) =>
