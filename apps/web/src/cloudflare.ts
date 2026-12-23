@@ -4,6 +4,7 @@
 // auth's and repo's typed clients, carrying the viewer's seal or web's own service claim.
 
 import type { Fetcher } from "@cloudflare/workers-types";
+import type { VersionMetadata } from "@githost/lib/code-version";
 import type { LimitNamespace } from "@githost/lib/limits";
 import type { D1Like } from "@githost/directory/read";
 import type { DomainStub } from "@githost/lib/domain-fetch";
@@ -71,6 +72,10 @@ export interface Env {
   readonly PUBLIC_ORIGIN: string;
   /** The domain apps in agents' machines are served under (lib's app-address.ts); empty: none are. */
   readonly APPS_DOMAIN: string;
+  /** This version's metadata: an open page learns from it that githost was updated (lib/newer.ts). */
+  readonly VERSION?: VersionMetadata | undefined;
+  /** The commit a deploy uploaded from, which a secret's change keeps when the version loses its tag (lib's code-version.ts). */
+  readonly GITHOST_COMMIT?: string | undefined;
   /** Web Push's VAPID public key, for the browser's subscription; "" when push is off. */
   readonly VAPID_PUBLIC_KEY: string;
   /**

@@ -47,13 +47,13 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
   },
   "budget/raised": {
     kind: "must-not-be-lost",
-    why: "A raise is all that wakes the agents that the spent budget stopped; nothing else tells them. Queued because they may be many: a page at a time, each its own message, of 8 (budget-spend-ops.ts RAISED_PAGE), one call each, after asking how the budget this one spends from stands, when its own was taken away. The receiver never throws: a page that fails queues itself again, and is passed over in the end.",
+    why: "A raise is all that wakes the agents that the spent budget stopped; nothing else tells them. Queued because they may be many: a page at a time, each its own message, of 8 (budget-spend-ops.ts RAISED_PAGE), one call each, after asking how the budget this one spends from stands, when its own was taken away. The receiver never throws: the next page doesn't wait for those that didn't answer, who are asked again, up to an hour apart, until they do or the budget is spent again.",
     cost: 8 + Budget.MAX_PASSES,
     rows: { read: 20, written: 4 },
   },
   "budget/tell": {
     kind: "must-not-be-lost",
-    why: "A fund, set or lowering is told to the agent only by this, and a plugin stopped on its own count goes on only when it hears it. Queued so the act answers without waiting on the agent's Inbox. The receiver never throws: a failed tell queues itself again, and is passed over in the end.",
+    why: "A fund, set or lowering is told to the agent only by this, and a plugin stopped on its own count goes on only when it hears it. Queued so the act answers without waiting on the agent's Inbox. The receiver never throws: a tell that isn't answered queues itself again, up to an hour apart, until it is.",
     cost: 1,
     rows: { read: 20, written: 4 },
   },
