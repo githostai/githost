@@ -243,9 +243,14 @@ function settle(
   const rows = QuestionSql.selectOpen(sql);
   // Those nothing holds: they're told of alike, and never say that the session waits.
   const unheld = PermissionOps.settle(context, now);
-  if (rows.length === 0 && unheld.next.length + unheld.waiting.length === 0) {
-    if (!wrote && QuestionSql.selectNotices(sql).length === 0) return false;
-  }
+  // With none open here and none just over, nobody has anything to be told.
+  if (
+    rows.length === 0 &&
+    unheld.next.length + unheld.waiting.length === 0 &&
+    !unheld.ended &&
+    !wrote
+  )
+    return false;
   const left: Question.Val[] = [];
   for (const q of rows) {
     const how = overBy(context, q, live, now);

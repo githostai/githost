@@ -212,11 +212,14 @@ function settle(
 ): {
   readonly waiting: readonly Permission.Val[];
   readonly next: readonly number[];
+  /** Whether any was over. */
+  readonly ended: boolean;
 } {
   const { sql } = context;
   let mark: boolean | undefined;
   const stopped = (): boolean => (mark ??= isStopped(context));
-  const left = PermissionSql.selectOpen(sql).filter((q) => {
+  const open = PermissionSql.selectOpen(sql);
+  const left = open.filter((q) => {
     const how = overBy(context, q, stopped, now);
     if (how !== undefined) PermissionSql.end(sql, q.id, how, now);
     return how === undefined;
@@ -224,6 +227,7 @@ function settle(
   return {
     waiting: left.filter((q) => q.answer === null),
     next: left.flatMap((q) => nextOf(q, now) ?? []),
+    ended: left.length < open.length,
   };
 }
 
@@ -446,7 +450,7 @@ async function use(
   // What ended since anything last looked, such as with a change of whose Claude login it runs on, ends now.
   const found = context.storage.transactionSync(() => {
     const at = Date.now();
-    settle(context, at);
+    if (settle(context, at).ended) QuestionOps.wrote(context, at);
     return stands(at);
   });
   if (found === undefined) return NONE;
