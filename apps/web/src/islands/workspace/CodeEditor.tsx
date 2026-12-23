@@ -15,6 +15,7 @@ import { relative } from "../../lib/format";
 import { splitPath, type Whose, whoseKey } from "../../lib/machine-view";
 import {
   editorState,
+  wrapsIn,
   firstClash,
   goTo,
   languageOf,
@@ -282,6 +283,13 @@ export default function CodeEditor({
     const left = kept(sessionStorage, whoseKey(whose), path, login);
     if (left !== undefined) file.current = left.file;
     const run = { gone: false };
+    const prose = /\.(md|markdown|txt)$/i.test(path);
+    // Code wraps only where it has little room, which changes as an app shows beside it.
+    const room = new ResizeObserver(() => {
+      if (!prose && view.current !== undefined)
+        wrapsIn(view.current, parent.clientWidth);
+    });
+    room.observe(parent);
     const given = (): boolean => run.gone;
     void (async () => {
       const language = await languageOf(path).catch(() => []);
@@ -292,9 +300,7 @@ export default function CodeEditor({
           {
             path,
             text: left?.text ?? first.text,
-            wrap:
-              /\.(md|markdown|txt)$/i.test(path) ||
-              window.matchMedia("(max-width: 40rem)").matches,
+            wrap: prose,
             onSave: () => {
               const c = firstClash(v.state);
               if (c !== undefined)
@@ -316,6 +322,7 @@ export default function CodeEditor({
         ),
       });
       view.current = v;
+      if (!prose) wrapsIn(v, parent.clientWidth);
       // What they left here, brought up to what the file is now.
       if (left !== undefined && left.file.inFile !== first.text)
         bringIn(first.text, first.etag);
@@ -334,6 +341,7 @@ export default function CodeEditor({
     })();
     return () => {
       run.gone = true;
+      room.disconnect();
       keepNow();
       view.current?.destroy();
       view.current = undefined;
@@ -543,7 +551,7 @@ export default function CodeEditor({
           {choose > 0
             ? "Not in the file yet: choose between the two versions above."
             : unsaved
-              ? "Not in the file yet. Saving puts it there, and so does going to something else."
+              ? "Not in the file yet. Save it, or go to something else, which saves it too."
               : justSaved
                 ? "Saved. It's in the file."
                 : ""}
