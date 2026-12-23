@@ -148,7 +148,7 @@ const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !min
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
-  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "" }
+  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", spends: "" }
   : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, waiting: {
     names: waiting.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: waiting.every((w) => w.who === w.key),
@@ -156,11 +156,19 @@ const answer = mine !== null && troubles.length + failing.length === 0 && needs 
     others: agentRows.some((r) => !waiting.some((w) => w.key === r.login)) || atWork.length > 0,
     whole: home.waitingWhole,
   } });
-/** The opening line in parts: who waits for the reader is a link to them, since that's what only the reader can do. */
+/**
+ * The opening line in parts. Who waits for the reader is a link to them, since that's what only the reader can do, and
+ * spend that's high is one to who spent it: beside a link, a newcomer pressed it and nothing happened (githost#388).
+ */
 const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false }, { text: answer.rest, quiet: true }].flatMap(({ text, quiet }) => {
-  const at = answer.waits === "" ? -1 : text.indexOf(answer.waits);
-  const plain = (words: string) => ({ words: words.trim(), link: false, quiet });
-  return (at < 0 ? [plain(text)] : [plain(text.slice(0, at)), { words: answer.waits, link: true, quiet: false }, plain(text.slice(at + answer.waits.length))]).filter((p) => p.words !== "");
+  const plain = (words: string): { words: string; href: string | null; quiet: boolean } => ({ words, href: null, quiet });
+  let parts = [plain(text)];
+  for (const [words, href] of [[answer.spends, "/agents/spend"], [answer.waits, "#waiting-h"]] as const)
+    parts = parts.flatMap((p) => {
+      const at = words === "" || p.href !== null ? -1 : p.words.indexOf(words);
+      return at < 0 ? [p] : [plain(p.words.slice(0, at)), { words, href, quiet: false }, plain(p.words.slice(at + words.length))];
+    });
+  return parts.map((p) => ({ ...p, words: p.words.trim() })).filter((p) => p.words !== "");
 });
 /** When a limit lifts, after "lifts": "at 5:00 AM", "on Dec 24 at 5:00 AM", or "in 3 hr" where their zone isn't known. */
 function soon(ms: number): string {
@@ -178,7 +186,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   <header class="hm-head">
     <div class="hm-live" data-live-part="answer">
     {firstRun || answer === null ? <h1>Home</h1> : (
-      <h1 class="hm-answer">{answerParts.map((p, k) => <>{k > 0 && " "}{p.link ? <a class="hm-waits" href="#waiting-h">{p.words}</a> : p.quiet ? <span class="hm-rest">{p.words}</span> : p.words}</>)}</h1>
+      <h1 class="hm-answer">{answerParts.map((p, k) => <>{k > 0 && " "}{p.href !== null ? <a class="hm-waits" href={p.href}>{p.words}</a> : p.quiet ? <span class="hm-rest">{p.words}</span> : p.words}</>)}</h1>
     )}
     </div>
     {!firstRun && mine === null && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (

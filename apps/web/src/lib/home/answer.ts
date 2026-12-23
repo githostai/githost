@@ -673,6 +673,8 @@ export interface Answer {
   readonly rest: string;
   /** The sentence in either that says who waits for the reader, which the page makes a link to them; "" for none. */
   readonly waits: string;
+  /** The sentence in either that says spend is far past usual, which the page makes a link to who spent it; "" for none. */
+  readonly spends: string;
   /** It's about something gone wrong. */
   readonly bad: boolean;
 }
@@ -729,12 +731,14 @@ export function answerOf(i: {
 }): Answer {
   const { needs, spend, troubles, anyAgents } = i;
   const usual = spend === null ? null : usualOf(spend);
-  const costly = usual?.high === true ? timesWords(usual.times) : null;
+  const spends =
+    usual?.high === true ? `Spend is ${timesWords(usual.times)}.` : "";
   if (needs === null)
     return {
       lead: "Home couldn't read how your agents are doing just now.",
-      rest: costly === null ? "" : `Spend is ${costly}.`,
+      rest: spends,
       waits: "",
+      spends,
       bad: true,
     };
   const waits = waitsWords(i.waiting);
@@ -763,10 +767,11 @@ export function answerOf(i: {
           ? `${only.title}.`
           : `${String(failing.length + stuck.length)} things have gone wrong.`;
     return {
-      lead: costly === null ? lead : `${lead} Spend is ${costly}.`,
+      lead: spends === "" ? lead : `${lead} ${spends}`,
       // Those that wait for a limit, or aren't getting messages, have entries under this: said here too, it's a paragraph.
       rest: waits,
       waits,
+      spends,
       bad: true,
     };
   }
@@ -789,10 +794,10 @@ export function answerOf(i: {
           ? (notBegun(i.unstarted ?? []) ?? "None of your agents is stuck.")
           : "No agents at work yet.";
   const said = [
-    ...(costly === null ? [] : [`Spend is ${costly}.`]),
+    spends,
     ...news,
     fine,
-    ...(costly === null && anyAgents && usual !== null
+    ...(spends === "" && anyAgents && usual !== null
       ? ["Spend is within the usual."]
       : []),
   ].filter((x) => x !== "");
@@ -800,6 +805,7 @@ export function answerOf(i: {
     lead: said[0] ?? "",
     rest: said.slice(1).join(" "),
     waits,
-    bad: costly !== null || unheard !== "",
+    spends,
+    bad: spends !== "" || unheard !== "",
   };
 }
