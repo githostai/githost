@@ -157,13 +157,21 @@ pub struct Githost {
     pub outside: bool,
     /// The mods in `.githost/mods/`, by name: always there, so an answer without it is another engine's.
     pub mods: Vec<ModFile>,
-    /// `.githost/register.ts`, where a repository's mods were before `.githost/mods/` (githost#573): `same`, as it
-    /// was before the push, or `changed` by it. Absent: there's none. Goes once every repository has moved its own.
+    /// `.githost/register.ts`, where a repository's mods were before `.githost/mods/` (githost#573). Absent: there's
+    /// none. Goes once every repository has moved its own.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub register: Option<&'static str>,
+    pub register: Option<OldFile>,
     /// `.githost/config`, parsed (config.rs); absent: no config file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config: Option<serde_json::Value>,
+}
+
+/// The one file a repository's mods were in.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct OldFile {
+    pub oid: String,
+    /// Whether the push puts it there or changes it: for a branch asked about as if just made, always.
+    pub changed: bool,
 }
 
 #[derive(Serialize, Debug, Default, PartialEq)]
@@ -544,7 +552,7 @@ pub fn githost(db: impl Db, name: &str, old: Option<ObjectId>, new: Option<Objec
     let (was, now) = (od.map(&mut entries).unwrap_or_default(), entries(nd));
     let blob_in = |t: &[Entry], name: &str| t.iter().find(|e| e.0 == name && e.1.is_blob()).map(|e| e.2);
     if let Some(id) = blob_in(&now, "register.ts") {
-        out.register = Some(if blob_in(&was, "register.ts") == Some(id) { "same" } else { "changed" });
+        out.register = Some(OldFile { oid: id.to_string(), changed: blob_in(&was, "register.ts") != Some(id) });
     }
     if let Some(dir) = now.iter().find(|e| e.0 == "mods" && e.1.is_tree()) {
         let files = entries(dir.2).into_iter().filter(|e| e.1.is_blob() && is_mod(&e.0));
@@ -749,9 +757,9 @@ mod tests {
         assert!(g.mods[0].error.as_ref().unwrap().contains("over 128 KiB"));
         // Where mods were before: told apart from one this push puts there or changes.
         let old = r.commit(".githost/register.ts", "a", "the old place");
-        assert_eq!(githost(db, "refs/heads/main", Some(big), Some(old)).unwrap().register, Some("changed"));
+        assert_eq!(githost(db, "refs/heads/main", Some(big), Some(old)).unwrap().register.map(|r| r.changed), Some(true));
         let beside = r.commit(".githost/mods/two.ts", "b", "beside it");
-        assert_eq!(githost(db, "refs/heads/main", Some(old), Some(beside)).unwrap().register, Some("same"));
+        assert_eq!(githost(db, "refs/heads/main", Some(old), Some(beside)).unwrap().register.map(|r| r.changed), Some(false));
         for i in 0..MODS {
             r.write(&format!(".githost/mods/m{i:02}.ts"), "m");
         }

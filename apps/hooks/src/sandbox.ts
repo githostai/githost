@@ -827,3 +827,32 @@ export const RUNTIME_VERSION = (() => {
 export function mainModule(): string {
   return MAIN_SOURCE;
 }
+
+/**
+ * A Dynamic Worker's modules that register several mods: each beside a runtime of its own, asked in turn, their
+ * answers in a list. Only for registering. They share an isolate, so one could change what another registers, as
+ * whoever lands them together could anyway.
+ */
+export function togetherModules(
+  codes: readonly string[],
+): Record<string, string> {
+  const at = codes.map((_, i) => `m${String(i)}`);
+  return {
+    "main.js": `${at.map((m) => `import ${m} from "./${m}/main.js";`).join("\n")}
+export default {
+  async fetch(request) {
+    const out = [];
+    for (const m of [${at.join(", ")}])
+      out.push(await (await m.fetch(new Request(request.url, { method: "POST" }))).json());
+    return Response.json(out);
+  },
+};
+`,
+    ...Object.fromEntries(
+      codes.flatMap((code, i) => [
+        [`m${String(i)}/main.js`, MAIN_SOURCE],
+        [`m${String(i)}/register.js`, code],
+      ]),
+    ),
+  };
+}

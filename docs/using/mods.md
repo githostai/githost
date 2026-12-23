@@ -931,8 +931,8 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
   push in smaller pieces. A hook that can judge part of a push sets `partial: true`; it then sees
   `omitted` on what was left out and `truncated` on the push, and decides itself.
 - **Size:** a repository has at most 30 mods, each a file of at most 128 KiB that imports nothing, and at most 64 hooks in all of them, of 32 globs each.
-- **What one push can start:** at most 8 mods may have a `pre-receive` hook, and one push may add or change at most 8. Each runs in a
-  sandbox of its own while the pusher waits, and Cloudflare limits how many one request may start. To land more, push some first.
+- **Mods that judge pushes:** at most 8 may have a `pre-receive` hook. Each runs in a sandbox of its own while the pusher waits, and
+  Cloudflare limits how many one request may start.
 - **Names and answers:** a mod's file name is at most 64 characters of letters, digits, `.`, `_` and `-`. A hook's name is at most 100
   characters, and can't be `githost`. Ref globs come to at most 4,096 characters over a file's hooks. A
   refusal is at most 2,000 characters, and a push shows at most 20 log lines of 200; what's cut
