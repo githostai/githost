@@ -288,6 +288,11 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       content: "# Kiosk",
       base: null,
     },
+    try_mod: {
+      repo: "mona/kiosk",
+      code: "export function register(on) {}",
+      on: { schedule: true },
+    },
     wiki_pages: { repo: "mona/kiosk" },
     ask_for_key: {
       repo: "mona/kiosk",
@@ -780,6 +785,7 @@ function accountAnswer(s: Sent): Answer {
         waitsOn: null,
         held: null,
         lost: null,
+        offline: null,
       } satisfies Session.List,
     };
   if (s.path === "/session" && s.method === "DELETE")
@@ -1179,6 +1185,43 @@ function repoAnswer(s: Sent): Answer {
         stopped: [],
         failed: [],
       } satisfies PushHooks.Listing,
+    };
+  if (s.path === "/push-hooks/try")
+    return {
+      status: 200,
+      body: {
+        file: { from: "code", permissions: {} },
+        answers: "mona",
+        on: {
+          event: "schedule",
+          id: null,
+          from: "schedule",
+          at: 1_700_000_000_000,
+          by: null,
+          writes: null,
+          number: null,
+          title: null,
+        },
+        payload: { event: "schedule" },
+        hooks: [
+          {
+            hook: "weekly",
+            event: "schedule",
+            ran: true,
+            why: null,
+            outcome: "pass",
+            message: null,
+            logs: [],
+            ms: 2,
+            comments: [
+              { on: { issue: 3 }, body: "Three are open.", refused: null },
+            ],
+            notices: [],
+            start: null,
+            calls: [],
+          },
+        ],
+      } satisfies PushHooks.Trial,
     };
   if (s.path.startsWith("/overlaps?"))
     return {
@@ -6062,6 +6105,7 @@ describe("the supervisor tools", () => {
                 waitsOn: null,
                 held: null,
                 lost: null,
+                offline: null,
               } satisfies Session.List,
             };
           return accountAnswer(s);
@@ -6152,6 +6196,7 @@ describe("the supervisor tools", () => {
                   waitsOn: null,
                   held: null,
                   lost: null,
+                  offline: null,
                 } satisfies Session.List,
               }
             : accountAnswer(s),
@@ -6234,6 +6279,7 @@ describe("the supervisor tools", () => {
                   waitsOn: null,
                   held,
                   lost: null,
+                  offline: null,
                 } satisfies Session.List,
               }
             : accountAnswer(s),
@@ -9029,6 +9075,32 @@ describe("the code tools", () => {
       path: "src",
     });
     expect(at(both.body, "result", "isError")).toBe(true);
+  });
+
+  it("try_mod says what a mod would do, as REST's route does, and passes on what was asked", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const asked = {
+      code: "export function register(on) {}",
+      hook: "weekly",
+      on: { schedule: true },
+    };
+    const r = await callTool(w, w.accounts.agent.token, "try_mod", {
+      repo: "mona/kiosk",
+      ...asked,
+    });
+    const [call] = w.repoCalls().filter((c) => c.to === "repo");
+    expect([call?.method, call?.path]).toEqual(["POST", "/push-hooks/try"]);
+    expect(call?.body).toEqual(asked);
+    expect(at(r.body, "result", "structuredContent")).toMatchObject({
+      hooks: [
+        {
+          hook: "weekly",
+          ran: true,
+          comments: [{ body: "Three are open.", refused: null }],
+        },
+      ],
+      payload: { event: "schedule" },
+    });
   });
 
   it("compare and pull_files cut long patches at 8,000 characters and drop highlighting", async () => {

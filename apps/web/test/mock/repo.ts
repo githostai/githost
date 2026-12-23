@@ -895,7 +895,7 @@ draw();
 /** A file kept in Git LFS, 4.2 MB: all that git holds of it. */
 const LFS_POINTER = `version https://git-lfs.github.com/spec/v1
 oid sha256:${"4d7a2146".repeat(8)}
-size 4404019
+size 4200000
 `;
 
 /** Another, a picture whose contents are here. */
@@ -6583,6 +6583,7 @@ function agentsHome(url: URL, org: boolean): Response {
     month: Array.from({ length: month }, (_, i) =>
       org ? 0 : i === month - 1 ? 6_300_000 : 2_000_000,
     ),
+    machines: { period: "2026-12", usedMicros: org ? 12_400_000 : 4_200_000 },
     toTry: {
       offers: org
         ? [
