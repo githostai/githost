@@ -67,8 +67,9 @@ them since (`scripts/seed-long-issue.ts`, whose header says what was decided, an
   it." Say who they are and what they know, as a person would have it in mind.
 - **Don't say where anything is, or what it's called here.** A word from the page in what you ask is an answer. Don't say that it's a test of the
   site, either.
-- **Ask for notes in the moment:** what they expected, where they hesitated, what they looked for and couldn't find. Told afterward, it's tidier
-  than it was.
+- **Ask for a short report when they've finished:** what they did, what they found, and what on the page got in the way. Don't ask for their
+  thinking or a running account of it. Claude's safeguards can take that for a request for its internal reasoning, and stop the agent. The
+  trail has every step.
 - **Hold them to the window.** An agent will read the source or call the API if it can reach them.
 - **Then look at the pictures yourself.** They say what cost them time, and the picture says why.
 - **Take a new one after you've fixed it.** The last one knows now.
