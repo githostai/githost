@@ -1,6 +1,7 @@
 // What an agent in a codespace is said to be about, in the row of who's here and in its own place (lib/workspace/doing.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { AskedIn } from "../src/lib/account/asked-in.ts";
 import type { Spoke } from "../src/lib/account/spoke-words.ts";
 import type { AgentThere } from "../src/lib/machine-view.ts";
 import {
@@ -119,7 +120,7 @@ void test("in its own place its machine's word on whether it's in a turn goes fi
 });
 
 void test("what it asked goes with it to its place, with where to answer", () => {
-  const none = { names: new Map(), words: new Map(), over: new Map() };
+  const none: AskedIn = { names: new Map(), words: new Map(), over: new Map() };
   const inComment: Spoke = {
     ...resting,
     asks: {
@@ -131,7 +132,7 @@ void test("what it asked goes with it to its place, with where to answer", () =>
       machine: null,
     },
   };
-  const read = {
+  const read: AskedIn = {
     ...none,
     names: new Map([[3, "ada/tides"]]),
     words: new Map([
@@ -140,7 +141,7 @@ void test("what it asked goes with it to its place, with where to answer", () =>
         { words: "Sailors or swimmers?", wrote: { what: "comment", id: 9 } },
       ],
     ]),
-  } as const;
+  };
   assert.deepEqual(questionTo(inComment, read, ADA.id), {
     text: "Sailors or swimmers?",
     on: { href: "/ada/tides/issues/12#issuecomment-9", name: "ada/tides#12" },
