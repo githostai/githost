@@ -13,6 +13,8 @@ void describe("web's entry", () => {
       "/alice/tools.git/git-receive-pack",
       "/tools.git/info/refs",
       "/acceptance/battery.git/git-receive-pack",
+      "/alice/tools.git/info/lfs/objects/batch",
+      "/alice/tools/info/lfs/locks/verify",
     ])
       strictEqual(isGitPath(p), true, p);
   });
@@ -23,6 +25,7 @@ void describe("web's entry", () => {
       "/alice/tools",
       "/alice/tools/tree/main/info/refs",
       "/alice/tools/blob/main/git-upload-pack",
+      "/alice/tools/tree/main/info/lfs/objects/batch",
       "/alice",
       "/-/img/abc",
     ])

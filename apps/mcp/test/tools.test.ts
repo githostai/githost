@@ -637,6 +637,7 @@ function goalAnswer(s: Sent): Goal.Read & Pick<Goal.SetView, "hears"> {
             version: 2,
             claim: null,
             started: true,
+            heard: null,
           },
     lastCall: null,
     met: null,
@@ -1067,10 +1068,12 @@ function issuePage(path: string): Issues.PageRead {
       tailFrom: 1,
       tail: [],
     },
+    fresh: null,
     labels: { items: [], total: 0 },
     milestones: { items: [], total: 0 },
     types: [],
     dependencies: { blockedBy: [], blocking: [] },
+    quiet: [{ agentId: SCOUT, days: 4 }],
   };
 }
 
@@ -1389,7 +1392,8 @@ function repoAnswer(s: Sent): Answer {
         items: [ISSUE],
         next: null,
         counts: { open: 1, closed: 0 },
-      } satisfies Issues.List<Issues.Val>,
+        quiet: [{ agentId: SCOUT, days: 4 }],
+      } satisfies Issues.Listed,
     };
   if (s.path.startsWith("/issues/7/page"))
     return { status: 200, body: issuePage(s.path) };
@@ -2996,7 +3000,10 @@ describe("each tool", () => {
     expect(goalCalls(hers)).toEqual([
       {
         path: "/goal/answered",
-        body: { wrote: [{ by: PERSON.id, at: 9, on: null }] },
+        body: {
+          wrote: [{ by: PERSON.id, at: 9, on: null }],
+          goalAt: null,
+        },
       },
     ]);
     const none = fakeWorld({ inbox: answerFor });
@@ -3711,6 +3718,29 @@ describe("the issue tools", () => {
     expect(at(said, "number")).toBe(8);
     expect(at(said, "similar")).toBeUndefined();
     expect(at(said, "similar_error")).toMatch(/couldn't be read just now/);
+  });
+
+  it("an open issue names its agents that have been quiet for days, and issues lists just those (#907)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const quiet = [{ agent: "mona/scout", quiet_days: 4 }];
+    const list = await callTool(w, w.accounts.agent.token, "issues", {
+      repo: "mona/kiosk",
+      assignee: "quiet",
+    });
+    const listed = at(list.body, "result", "structuredContent");
+    expect(at(listed, "issues", 0, "not_at_work")).toEqual(quiet);
+    expect(
+      w
+        .repoCalls()
+        .flatMap((c) => (c.to === "directory" ? [] : [c.path]))
+        .some((p) => p.startsWith("/issues?") && p.includes("assignee=quiet")),
+    ).toBe(true);
+    const one = await callTool(w, w.accounts.agent.token, "issue", {
+      repo: "mona/kiosk",
+      number: 7,
+    });
+    const read = at(one.body, "result", "structuredContent");
+    expect(at(read, "issue", "not_at_work")).toEqual(quiet);
   });
 
   it("issues with similar answers the open issues like a title, in place of the list", async () => {
@@ -8496,6 +8526,35 @@ describe("the code tools", () => {
       path: "/",
     });
     expect(at(none.body, "result", "isError")).toBe(true);
+  });
+
+  it("read_file says a Git LFS pointer's contents aren't here, and nothing of LFS for any other file", async () => {
+    const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${"a1".repeat(32)}\nsize 4404019\n`;
+    const read = async (text: string) => {
+      const w = fakeWorld({
+        reads: (s) =>
+          s.path === "/code/blob"
+            ? {
+                status: 200,
+                body: new TextEncoder().encode(text),
+                headers: {
+                  "x-githost-oid": "c".repeat(40),
+                  "x-githost-size": String(text.length),
+                },
+              }
+            : answerFor(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "read_file", {
+        repo: "mona/kiosk",
+        path: "film.mp4",
+      });
+      return at(r.body, "result", "structuredContent");
+    };
+    const out = await read(pointer);
+    expect(at(out, "content")).toBe(pointer);
+    expect(at(out, "git_lfs", "size")).toBe(4404019);
+    expect(at(out, "git_lfs", "note")).toContain("aren't on githost");
+    expect(at(await read("# kiosk"), "git_lfs")).toBeUndefined();
   });
 
   it("read_file links a wiki's page to the page, and any other read to the file", async () => {

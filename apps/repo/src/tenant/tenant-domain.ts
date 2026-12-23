@@ -300,6 +300,8 @@ const keyQueryOf = (url: URL): Reach.KeyQuery => ({
 
 /** A page of the feed or reviews: at most this many. */
 const PAGE_LIMIT = 100;
+/** The longest `find`: two names of 39 with a slash between, and room to spare. */
+const MAX_FIND = 100;
 
 /** A query value among `values`; the first when absent; 400 otherwise. */
 function oneOf<T extends string>(
@@ -311,6 +313,14 @@ function oneOf<T extends string>(
   if (v === null || v === "") return values[0];
   const found = values.find((x) => x === v);
   return found ?? contract(name + " must be one of " + values.join(", "));
+}
+
+/** `find`: part of a login, at most as long as one can be; undefined when absent or empty; 400 past that. */
+function findParam(url: URL): string | undefined {
+  const v = (url.searchParams.get("find") ?? "").trim();
+  if (v.length > MAX_FIND)
+    return contract(`find must be at most ${String(MAX_FIND)} characters`);
+  return v === "" ? undefined : v;
 }
 
 /** The people a codespaces access call names: at most MAX_NAMED account ids. */
@@ -2198,6 +2208,8 @@ class TenantDomain extends DurableObject<Env> {
                     "triage",
                     "read",
                   ]),
+          find: findParam(url),
+          everywhere: url.searchParams.get("everywhere") === "1",
           after: url.searchParams.get("after"),
           limit: limitParam(url, PAGE),
         });

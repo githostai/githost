@@ -33,7 +33,7 @@ import {
   MAX_PARTS,
   PART,
   type ImportFinished,
-  type ImportResult,
+  type ImportCommitted,
   type PartTarget,
 } from "./imports.ts";
 
@@ -205,11 +205,7 @@ async function complete(
     { EngineDomain: env.EngineDomain },
     finished.engine,
   );
-  const committed = await call<{
-    results: ImportResult[];
-    unpack: string;
-    done: boolean;
-  }>(
+  const committed = await call<ImportCommitted>(
     `${id}/commit`,
     {
       receive: finished.receive,
@@ -231,7 +227,7 @@ async function complete(
   if (committed.unpack !== "ok")
     return json({ error: `import rejected: ${committed.unpack}` }, 422);
   return json(
-    { results: committed.results },
+    { results: committed.results, messages: committed.messages },
     committed.results.every((r) => r.error === null) ? 200 : 409,
   );
 }
