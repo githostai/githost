@@ -14,6 +14,7 @@ import {
   type Shaping,
 } from "./people.ts";
 import { iso, textOrNull } from "./time.ts";
+import { simpleUser } from "./users.ts";
 
 /** GitHub's reaction contents, in its order. */
 export const REACTIONS = [
@@ -198,6 +199,8 @@ export interface CommentFacts {
   readonly reactions: ReactionCountsFacts;
   readonly createdAt: number;
   readonly updatedAt: number | null;
+  /** Absent unless it's pinned to the top of its conversation. */
+  readonly pin?: { readonly at: number; readonly by: number } | undefined;
   readonly reach?: readonly ReachFacts[] | undefined;
   readonly mentioned?: readonly MentionedFacts[] | undefined;
   /** The session its author wrote it in: set only where the caller may open it. */
@@ -353,6 +356,13 @@ export function commentShape(s: Shaping, m: CommentFacts) {
     updated_at: iso(m.updatedAt ?? m.createdAt),
     author_association: ASSOCIATION[m.authorRelation],
     reactions: reactionsShape(url, m.reactions),
+    pin:
+      m.pin === undefined
+        ? null
+        : {
+            pinned_at: iso(m.pin.at),
+            pinned_by: simpleUser(s.origin, s.people(m.pin.by)),
+          },
     ...reachShape(s, m.reach),
     ...mentionedShape(s, m.mentioned),
     ...sessionShape(m.session),

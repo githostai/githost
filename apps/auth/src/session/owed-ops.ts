@@ -250,7 +250,7 @@ async function tell(
       Date.now(),
       what,
       owed.at,
-      true,
+      { settled: true },
     );
   // As it's kept now: a newer one owed meanwhile stands, and has a message of its own.
   const keep = (next: Session.Owed | undefined): void => {

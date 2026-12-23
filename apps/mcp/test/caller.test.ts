@@ -449,6 +449,48 @@ describe("the request's log line", () => {
   });
 });
 
+it("names the client, however it says so, and whether a person's app made the request", async () => {
+  const w = fakeWorld();
+  const { connector } = w.accounts;
+  const lines: string[] = [];
+  const log = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+    lines.push(String(line));
+  });
+  const send = (
+    method: string,
+    params: Readonly<Record<string, unknown>>,
+    more: object = {},
+  ) => rpc(w, { token: connector.token, method, params, ...more });
+  const meta = (name: string) => ({
+    _meta: { "io.modelcontextprotocol/clientInfo": { name } },
+  });
+  try {
+    const init = await send(
+      "initialize",
+      {
+        protocolVersion: "2025-11-25",
+        clientInfo: { name: "claude-ai" },
+      },
+      { modern: false },
+    );
+    const sessionId = String(init.headers.get("mcp-session-id"));
+    await send("tools/list", {}, { sessionId, modern: false });
+    await send("tools/list", meta("Anthropic/Toolbox"), { modern: true });
+    await send("tools/list", meta("two\nlines"), { modern: true });
+  } finally {
+    log.mockRestore();
+  }
+  const requests = lines
+    .filter((l) => l.startsWith("{"))
+    .map((l): unknown => JSON.parse(l));
+  expect(requests.map((r) => [at(r, "client"), at(r, "connected")])).toEqual([
+    ["claude-ai", true],
+    ["claude-ai", true],
+    ["Anthropic/Toolbox", true],
+    ["other", true],
+  ]);
+});
+
 /** `w`, with auth's Worker answering `ms` after it's asked. */
 function slowAuth(
   w: ReturnType<typeof fakeWorld>,

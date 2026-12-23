@@ -1777,6 +1777,25 @@ describe("delivery bodies are GitHub's", () => {
     expect(at(deleted?.body, "action")).toBe("deleted");
   });
 
+  it("issue_comment: pinned with who pinned it, then unpinned", async () => {
+    const made = await conversation();
+    const ds = await delivered(made, (access) => {
+      const now = Date.now();
+      const c = IssuesOps.commentOn(
+        access,
+        acting(WRITER),
+        { number: 1, body: "Decided.", mentions: [], pin: true },
+        now,
+      );
+      IssuesOps.pinComment(access, acting(WRITER), c.commentId, false, now + 1);
+    });
+    expect(ds.map((d) => [d.event, at(d.body, "action")])).toEqual([
+      ["issue_comment", "created"],
+      ["issue_comment", "pinned"],
+      ["issue_comment", "unpinned"],
+    ]);
+  });
+
   it("an edit says what it replaced, whatever was edited", async () => {
     const made = await conversation();
     const ds = await delivered(made, (access) => {

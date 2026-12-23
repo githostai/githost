@@ -1474,6 +1474,7 @@ type SessionRow = {
   readonly remoteControlUrl: string | null;
   readonly remoteControlLink: string | null;
   readonly asking: string | null;
+  readonly questionSince: number | null;
   readonly activity: string | null;
   readonly activitySince: number | null;
   readonly activityAt: number | null;
@@ -1683,6 +1684,16 @@ function guideOfRow(row: SessionRow): SessionGuide | null {
 }
 
 /** A row as a session; one that doesn't decode throws rather than pass for one. */
+/**
+ * The question open in it: its plugin's (githost#841), else its runner's word (githost#760). Two sources and one
+ * answer, so neither ends the other's. The plugin's goes first, as it's told sooner and keeps its own time.
+ */
+function askingOfRow(row: SessionRow): SessionAsking | null {
+  return row.questionSince === null
+    ? sessionAskingOfRow(row.asking)
+    : { for: "permission prompt", since: row.questionSince };
+}
+
 function fromSessionRow(row: SessionRow): SessionVal {
   if (!isSessionState(row.state)) throw new Error("session row: bad state");
   const goal = row.goal === null ? null : readGoal(JSON.parse(row.goal));
@@ -1719,7 +1730,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
         ? null
         : (remoteControlLinkOf(JSON.parse(row.remoteControlLink)) ?? null),
     link: row.remoteControlUrl,
-    asking: row.state === "ended" ? null : sessionAskingOfRow(row.asking),
+    asking: row.state === "ended" ? null : askingOfRow(row),
     model: row.model,
     effort: row.effort,
     // The table's CHECK keeps these to RunsOnFrom.

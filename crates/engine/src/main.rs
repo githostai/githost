@@ -8004,7 +8004,7 @@ mod leaked_tests {
         let out = git(&src, &["pack-objects", "-q", "--revs", "pushed"], &format!("{commit}\n"));
         let at = |ext: &str| src.join(format!("pushed-{out}.{ext}"));
         let found = references(&at("idx"), &at("pack"), true, true).unwrap();
-        assert_eq!(serde_json::to_value(found.lfs.told()).unwrap(), serde_json::json!({"files": 2, "bytes": 1024}));
+        assert_eq!(serde_json::to_value(found.lfs.told()).unwrap(), serde_json::json!({"files": 2, "bytes": 1024, "named": [["a".repeat(64), 1000], ["b".repeat(64), 24]]}));
         std::fs::remove_dir_all(&root).ok();
     }
 
