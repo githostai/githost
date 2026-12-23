@@ -4076,8 +4076,8 @@ void describe("server rendering", () => {
     assert.match(home, /<h1 aria-level="2">atlas<\/h1>/);
     assert.match(home, /id="activity-h"/);
     // identify, the unread count, the repository (2), refs (2), log, pulls, tree, latest commit,
-    // README, each entry's last commit, the refs' counts, people, who is added directly.
-    assert.equal(root.headers.get("x-githost-web-subrequests"), "16");
+    // README, each entry's last commit, the refs' counts, people, who is added directly, the viewer's watches.
+    assert.equal(root.headers.get("x-githost-web-subrequests"), "17");
     const folder = await get("?ref=refs/heads/main&path=src");
     assert.equal(folder.status, 200);
     const src = await folder.text();
@@ -6000,6 +6000,18 @@ void describe("server rendering", () => {
     // identify, the unread count, the repository (2), its refs (2), the file, its latest commit,
     // its preview, and the viewer's watches here.
     assert.equal(watched.headers.get("x-githost-web-subrequests"), "11");
+    // At the top of the files: all of them, on the branch shown. Signed out, there's nobody to tell.
+    const top = await (
+      await fetch(`${base}/acceptance/atlas/tree`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(top, /name="glob" value="\*\*"/);
+    assert.match(top, />Watch files</);
+    assert.doesNotMatch(
+      await (await fetch(`${base}/acceptance/atlas/tree`)).text(),
+      />Watch files</,
+    );
     // The same file on another branch, which that watch doesn't follow: Watch.
     const other = await (await get("refs/heads/topic/000")).text();
     assert.match(other, /name="action" value="watch"/);
@@ -7869,11 +7881,11 @@ void describe("server rendering", () => {
     ] as const) {
       const waiting = await (await get(path)).text();
       assert.match(waiting, new RegExp(word));
-      // Not getting messages, starting it again is the way out (#470), and it says what that keeps.
+      // Not getting messages, a restart is the way out (#888), and it says what that keeps.
       if (path.endsWith("/s4"))
         assert.match(
           waiting,
-          /Renewing ends this session, with its work kept, and starts a fresh one on the same goal\./,
+          /Restarting ends this session and starts another that goes on with the same conversation\.[\s\S]*Restart it from its page/,
         );
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {
@@ -8147,7 +8159,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       waiting,
-      /id="a-builder-1"[\s\S]*?class="sr-asks"[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<\/a>\.[\s\S]*?>Answer there</,
+      /id="a-builder-1"[\s\S]*?class="sr-on"[^>]*>working<[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<\/a>\.[\s\S]*?>Answer there</,
     );
     // What it asked leads its row, with Answer, where her own words would be; never "hasn't said anything".
     const asking = rowOf(mine, "/agents/ada/new-hand");
@@ -8189,11 +8201,12 @@ void describe("server rendering", () => {
     assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
     assert.equal(mine.split('id="a-new-hand"').length, 2);
     // builder-1 says its goal is met and she may answer it: it waits on her too, so it's under Waiting
-    // for you with those asking, the longest waiting first (githost#681).
+    // for you with those asking (githost#681). It's working, so it comes after those that have stopped
+    // until they're answered (githost#157).
     assert.ok(
       mine.indexOf('id="day-asking"') < mine.indexOf('id="a-builder-1"'),
     );
-    const order = ["builder-1", "new-hand", "ledger-bot", "quiet"].map((n) =>
+    const order = ["new-hand", "builder-1", "ledger-bot", "quiet"].map((n) =>
       mine.indexOf(`id="a-${n}"`),
     );
     assert.ok(
@@ -9264,17 +9277,43 @@ void describe("server rendering", () => {
       /done=release\/\* is protected\./,
     );
     // New branches under the rule: refused only when its box is ticked, and the page says what leaving it off costs.
-    assert.match(fresh, /name="block-creations"(?![^>]*\bchecked\b)[^>]*>/);
+    assert.match(fresh, /name="blockCreations"(?![^>]*\bchecked\b)[^>]*>/);
     assert.match(fresh, /commits nobody has reviewed/);
     assert.match(
       where(
         await post("/acceptance/atlas/settings/branches/release/*", [
           ["action", "lands"],
           ["lands", "1"],
-          ["block-creations", "on"],
+          ["dismissStale_was", "on"],
+          ["dismissStale", "on"],
+          ["lastPush_was", "off"],
+          ["codeOwners_was", "off"],
+          ["conversations_was", "off"],
+          ["blockCreations_was", "off"],
+          ["blockCreations", "on"],
+          ["refuseForce_was", "on"],
+          ["refuseForce", "on"],
+          ["refuseDelete_was", "on"],
+          ["refuseDelete", "on"],
+          ["linearHistory_was", "off"],
+          ["lock_was", "off"],
         ]),
       ),
       /done=release\/\* is protected\./,
+    );
+    // A form that lost its boxes would read as turning them all off: it changes nothing, and says so.
+    const lost = await post("/acceptance/atlas/settings/branches/release/*", [
+      ["action", "lands"],
+      ["lands", "1"],
+      ["lock", "on"],
+    ]);
+    assert.equal(lost.headers.get("location"), null);
+    assert.match(await lost.text(), /came without all its boxes/);
+    // Deleting is offered for a rule of its own, and asks first with what anyone who can write could then do.
+    assert.doesNotMatch(fresh, /Delete this rule/);
+    assert.match(
+      await get("/acceptance/atlas/settings/branches/main?confirm=delete"),
+      /Delete the rule for main\?[\s\S]*Anyone who can write here, agents included, can then /,
     );
   });
 
@@ -9916,6 +9955,14 @@ void describe("server rendering", () => {
     );
     assert.match(closed, /Nothing more happens until you go on/);
     assert.match(closed, /value="start"/);
+    // Under way: its lead's helpers, by what each was asked, each opening the lead's session where it started.
+    const going = await read(9);
+    assert.match(going, />6 helpers at work</);
+    assert.match(
+      going,
+      /<a[^>]*href="\/agents\/acceptance\/builder-1\/sessions\/s2\?at=[^"]*"[^>]*>Try the wikis page<\/a>/,
+    );
+    assert.match(going, />and 1 more</);
     // Giving it up is asked for first, and one whose steps are going has nothing to give up.
     assert.match(closed, /\?confirm=give-up/);
     assert.doesNotMatch(await read(2), /give-up/);

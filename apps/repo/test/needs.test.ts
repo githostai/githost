@@ -347,6 +347,20 @@ describe("how a person's agents stand", () => {
     ]);
   });
 
+  it("is nobody's once the agent that asked has retired, at its person's own home", async () => {
+    await made(ADA, WORKER, ADA);
+    const asks = run({
+      state: "running",
+      asks: ADA,
+      asksAt: 8,
+      asksOn: "mention",
+    });
+    await say(ADA, WORKER, asks);
+    expect(await brief(ADA)).toEqual([[ADA, WORKER, "asks", "mention", null]]);
+    await say(ADA, WORKER, { type: "account/retired", by: ADA }, asks);
+    expect(await brief(ADA)).toEqual([]);
+  });
+
   it("follows an agent that's handed on while a telling is on its way", async () => {
     await made(ORG, WORKER, ADA);
     await say(ORG, WORKER, stoppedBy("no-key"));

@@ -2349,6 +2349,8 @@ async function startAs(
           "This session runs on someone's own machine, so it's renewed there: start a new conversation in Claude Code",
       });
     renewed = live;
+    // Restarted: it ends, and goes on with the same conversation. Not one that hasn't begun any.
+    if (body.resume && live.nativeId !== null) resumes = live;
   } else if (live === undefined || !OnMachineOps.asleepOnMachine(live)) {
     // Asleep only for want of budget, and funded since (requireRunnable refused it otherwise): it's
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
@@ -4839,7 +4841,13 @@ async function pickRunner(
   if (!picked.picked) {
     if (picked.why === "live")
       throw ask.stays === true ? startsWhereItIs(agent.login) : busy();
-    const refused = PickRefused.refused(picked, agent.login, by.login, runner);
+    const refused = PickRefused.refused(
+      picked,
+      agent.login,
+      by.login,
+      runner,
+      picked.signInAt,
+    );
     if (ask.start === undefined) throw refused;
     if (picked.startWaits !== true) {
       // Its owner forgot what waited of this kind: this one had taken its place there.

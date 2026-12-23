@@ -1,0 +1,25 @@
+---
+/**
+ * What an agent's subagents are on now, by what each was asked, for how long, and leading to where its conversation has it
+ * started (githost#884): on the agent's own page, and on the page of a program it leads.
+ *
+ * @example <HelpersAtWork tasks={tasks} />
+ */
+import Time from "../Time.astro";
+import type { TasksShown } from "../../lib/account/agent-header";
+
+interface Props {
+  tasks: TasksShown;
+}
+const { tasks } = Astro.props;
+---
+<p class="helpers-head" id="helpers-at-work">{tasks.count} {tasks.count === 1 ? "helper" : "helpers"} at work</p>
+<ul class="helpers" role="list" aria-labelledby="helpers-at-work">
+  {tasks.longest.map((t) => <li><a href={t.href}>{t.words}</a> <span><Time at={t.at} format="lasting" verb="Started" /></span></li>)}
+  {tasks.more > 0 && <li><span>and {tasks.more} more</span></li>}
+</ul>
+<style>
+  .helpers-head { margin: 0; font-size: var(--text-sm); }
+  .helpers { margin: 0; padding: 0 0 0 var(--space-inline); font-size: var(--text-sm); list-style: none; }
+  .helpers span { color: var(--fg-muted); white-space: nowrap; }
+</style>

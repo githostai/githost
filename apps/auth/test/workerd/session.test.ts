@@ -1253,6 +1253,36 @@ describe("starting", () => {
     expect(await jobs()).toEqual([]);
   });
 
+  it("restarts the live session on its runner, going on with its conversation (githost#888)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running", { nativeId: "n-1" }));
+    const again = await start({ fresh: true, resume: true, goal: null });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    const second = text(again.body, "id");
+    expect(again.body).toMatchObject({
+      renews: first,
+      resumes: first,
+      goal: { repo: "mona/site", number: 7 },
+    });
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: {
+        kind: "fresh",
+        session: second,
+        ends: first,
+        resumes: first,
+        native_id: "n-1",
+      },
+    });
+    await move(moveOf(first, 2, "ended", { why: "renewed" }));
+    await move(moveOf(second, 1, "running", { why: "resumed" }));
+    expect(await newest()).toMatchObject({
+      id: second,
+      state: "running",
+      resumed: true,
+    });
+  });
+
   it("renews the live session on its runner, keeping its goal and role, and resumes a stopped one", async () => {
     await world();
     const first = await started({
@@ -8542,14 +8572,14 @@ describe("the wake check", () => {
       });
 
     await turn("working", now - 100);
-    await post("/goal/asked", { what: [on(12)], at: now - 50 });
+    await post("/goal/asked", { what: [on(12)], asks: true, at: now - 50 });
     expect(await told()).toMatchObject({
       asks: ACCOUNTS.person,
       asksAt: now - 50,
       asksThing: "issue/12",
     });
     // A second one, later: it's said since its own time, and each is answered by what's written since it alone.
-    await post("/goal/asked", { what: [on(13)], at: now - 20 });
+    await post("/goal/asked", { what: [on(13)], asks: true, at: now - 20 });
     expect(await told()).toMatchObject({
       asksAt: now - 20,
       asksThing: "issue/13",
@@ -8568,7 +8598,7 @@ describe("the wake check", () => {
       ],
     });
     // Asked again where it was answered, it's a new question. The turn's end says it with no time, and it keeps its own.
-    await post("/goal/asked", { what: [on(12)], at: now - 5 });
+    await post("/goal/asked", { what: [on(12)], asks: true, at: now - 5 });
     expect(await told()).toMatchObject({ asksAt: now - 5 });
     await turn("idle", now + 10);
     await post("/goal/rest", {
@@ -8586,6 +8616,12 @@ describe("the wake check", () => {
     await turn("working", now + 20);
     expect(await told()).toMatchObject({ asks: null, answered: null });
     expect(await rest()).toMatchObject({ what: [{ ...on(12), at: now - 5 }] });
+    // It takes one back, and nothing else it waits on goes with it (githost#886).
+    await post("/goal/asked", { what: [on(13)], asks: true, at: now + 30 });
+    await post("/goal/asked", { what: [on(12)], asks: false, at: now + 40 });
+    expect(await told()).toMatchObject({ asksThing: "issue/13" });
+    await post("/goal/asked", { what: [on(13)], asks: false, at: now + 50 });
+    expect(await told()).toMatchObject({ asks: null });
     // Nobody else says any of this for it.
     for (const path of ["/goal/asked", "/goal/answered"])
       expect(
@@ -8597,6 +8633,7 @@ describe("the wake check", () => {
             path,
             {
               what: [on(12)],
+              asks: true,
               at: now,
               wrote: [],
             },

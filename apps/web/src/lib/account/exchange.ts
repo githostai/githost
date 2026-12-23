@@ -135,7 +135,7 @@ async function exchangeWith(
           : [],
       )
       .toReversed(),
-    under: answersUnder(asked, answers),
+    under: answersUnder(asked, answers, null, Date.now()),
     older: page?.next ?? null,
   };
 }

@@ -12,10 +12,15 @@ import type { ToolContext } from "./tool.ts";
 /** auth's goal routes take the session front. */
 export const ASKS_PURPOSE = "session";
 
-/** Whom the agent just asked, `at` when what it wrote was: 1 call, for an agent that asked somebody. */
+/** Said with every `asks: false` that names somebody: one passed by habit would end a question unnoticed (githost#886). */
+export const TAKEN_BACK =
+  ". Anything you had asked them here is taken back; if you still need the answer, ask again with asks: true";
+
+/** Whom the agent just asked, or (`asks` false) whose answer it needs no more, `at` when it wrote that: 1 call, for an agent. */
 export async function tellAsked(
   ctx: ToolContext,
   what: readonly Goal.Ask[],
+  asks: boolean,
   at: number,
 ): Promise<void> {
   const others = what.filter((w) => w.account !== ctx.principal.id);
@@ -27,7 +32,7 @@ export async function tellAsked(
         GoalClient.askedOnGoal(
           { AccountDomain: ctx.bindings.AccountDomain, token },
           { accountId: ctx.principal.id },
-          { what: others.slice(0, MAX_ASKED), at },
+          { what: others.slice(0, MAX_ASKED), asks, at },
         ),
       ASKS_PURPOSE,
     ),
