@@ -14,19 +14,27 @@ export default async function walk(w: Walk): Promise<void> {
       await shot(`page-${at}`);
       const box = page.locator("#write-text");
       const send = page.locator('[data-write-box] button[value="message"]');
+      // On the page, whichever way it's scrolled since.
+      const place = async () => {
+        const drawn = await send.boundingBox();
+        if (drawn === null) throw new Error("Send isn't drawn");
+        return {
+          x: drawn.x,
+          y: Math.round(drawn.y + (await page.evaluate<number>("scrollY"))),
+        };
+      };
       await send.scrollIntoViewIfNeeded();
-      const before = await send.boundingBox();
-      if (before === null) throw new Error("Send isn't drawn");
+      const before = await place();
       await box.click();
       await page.keyboard.type(
         "Please do the northern ones first.\nThen the southern ones.\nAnd say when they're done.",
       );
       await page.waitForTimeout(400);
-      const after = await send.boundingBox();
+      const after = await place();
       check(
         `Send is where it was at ${at}`,
-        after !== null && after.y === before.y && after.x === before.x,
-        { before: before.y, after: after?.y },
+        after.y === before.y && after.x === before.x,
+        { before, after },
       );
       await shot(`written-${at}`);
       await box.fill("");
