@@ -544,12 +544,12 @@ const issues: Tool = {
       similar: {
         type: "string",
         description:
-          "A title: the open issues and pull requests like it, possible duplicates, in place of the list. The other filters don't apply.",
+          "A title: the open issues and pull requests like it, in place of the list. The other filters don't apply.",
       },
       query: {
         type: "string",
         description:
-          "A search of the repository's issues and pull requests, open and closed, as GitHub's issue search reads it: words matched in titles, bodies and comments, and qualifiers such as is:pr, is:closed, label:bug, author:mona, -label:wontfix, in:title or blocked-by:#12. In place of the list: state, assignee, labels and sort don't apply (say them in the query).",
+          "A search of the repository's issues and pull requests, open and closed, as GitHub's search reads it: words in titles, bodies and comments, and qualifiers such as is:pr, is:closed, label:bug, author:mona, -label:wontfix, in:title or blocked-by:#12. In place of the list: state, assignee, labels and sort don't apply (say them in the query).",
       },
     },
     ["repo"],
