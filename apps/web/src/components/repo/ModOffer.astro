@@ -4,7 +4,7 @@
  * writes, when to leave it out, the button that adds it, and its code. The page owns the POST. Where the trial
  * fails, adding it is still there to press, and no longer what the page advises.
  *
- * @example <ModOffer mod={mod} code={code} repoId={found.repoId} name="acme/web" branch="main" pull={false} here={here} />
+ * @example <ModOffer mod={mod} code={code} repoId={found.repoId} name="acme/web" branch="main" pull={false} here={here} agents={[]} accessHref={undefined} />
  */
 import Button from "../Button.astro";
 import Coming from "../Coming.astro";
@@ -24,14 +24,19 @@ interface Props {
   pull: boolean;
   /** The page, which takes the POST. */
   here: string;
+  /** For one that starts an agent: those who can work here. */
+  agents: readonly string[];
+  /** Where the reader gives an agent access here; undefined where they may not. */
+  accessHref: string | undefined;
 }
-const { mod, code, repoId, name, branch, pull, here } = Astro.props;
+const { mod, code, repoId, name, branch, pull, here, agents, accessHref } = Astro.props;
+const stuck = mod.starts && agents.length === 0;
 const lines = code.trimEnd().split("\n").length;
 ---
 <div class="stack-lg offer">
   <section class="offer-sec" aria-labelledby="would">
-    <div class="sec-head"><h2 id="would">If it ran here now</h2></div>
-    <p class="sec-sub">githost runs it on this repository to see, and does nothing it asks for.</p>
+    <div class="sec-head"><h2 id="would">{mod.scheduled ? "If it ran here now" : "If it had been here already"}</h2></div>
+    <p class="sec-sub">{mod.scheduled ? "githost runs it on this repository to see, and does nothing it asks for." : "githost tries it on what happened here lately to see, and does nothing it asks for."}</p>
     <div class="panel panel-pad">
       <LateModTrial server:defer repoId={repoId} name={name} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
     </div>
@@ -42,11 +47,20 @@ const lines = code.trimEnd().split("\n").length;
       <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
     </dl>
   </div>
+  {stuck ? <p class="offer-stuck ink-links">This one starts an agent, and none can work in this repository yet. {accessHref === undefined ? "Somebody who runs this repository can give one access." : <><a href={accessHref}>Give an agent access</a>, then come back to add it.</>}</p> : (
   <form method="post" action={here} class="offer-add">
+    {mod.starts && (
+      <div class="field">
+        <label for="offer-agent">Which agent it starts</label>
+        <select id="offer-agent" name="agent" required aria-describedby="offer-agent-why"><option value="">Choose an agent</option>{agents.map((a) => <option value={a}>{a}</option>)}</select>
+        <p id="offer-agent-why" class="small muted">One you can start yourself, with a budget that has some left.</p>
+      </div>
+    )}
     <Button variant="primary" type="submit" class="offer-go">Add this mod</Button>
     <Button type="submit" class="offer-anyway">Add it anyway</Button>
     <p class="small muted">{pull ? <><code>{branch}</code> is protected, so this puts the file on a new branch for you to open a pull request from. Whoever merges it answers for what the mod does.</> : <>Commits <code>.githost/mods/{mod.file}</code> to <code>{branch}</code>. You answer for what the mod does, and can change it or take it out at any time.</>}</p>
   </form>
+  )}
   <details class="offer-code">
     <summary>Read its code, {lines} lines</summary>
     <pre tabindex="0"><code>{code}</code></pre>
@@ -64,6 +78,7 @@ const lines = code.trimEnd().split("\n").length;
   .offer-add > :global(.offer-anyway) { display: none; }
   .offer:has(:global(.trial-failed)) .offer-add > :global(.offer-go) { display: none; }
   .offer:has(:global(.trial-failed)) .offer-add > :global(.offer-anyway) { display: inline-flex; }
-  .offer-add p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
+  .offer-add select { max-width: 100%; }
+  .offer-stuck, .offer-add p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
   .offer-code pre { margin: var(--space-parts) 0 0; padding: var(--pad-sheet); overflow-x: auto; font-size: var(--text-sm); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); }
 </style>

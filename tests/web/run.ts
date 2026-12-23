@@ -5432,6 +5432,20 @@ export function register(on) {
       );
       const w3 = await audit(`${P}/mods/what-landed`, card.html);
       expect(w3.length === 0, w3.join("\n    "));
+      // One that starts an agent isn't added until somebody says which.
+      const starts = await owns.get(`${P}/mods/fix-the-build`);
+      const picks = starts.html.includes('name="agent"');
+      expect(
+        picks || starts.html.includes("none can work in this repository yet"),
+        "a mod that starts an agent doesn't ask which",
+      );
+      const nobody = await owns.post(`${P}/mods/fix-the-build`, { agent: "" });
+      expect(
+        nobody.location === null,
+        `a mod that starts nobody was added: ${String(nobody.location)}`,
+      );
+      const w5 = await audit(`${P}/mods/fix-the-build`, starts.html);
+      expect(w5.length === 0, w5.join("\n    "));
       const added = await owns.post(`${P}/mods/what-landed`, {});
       expect(
         added.location?.includes("did=added") === true,

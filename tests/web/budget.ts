@@ -114,8 +114,8 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/upload/file.ts": 5, // a file the upload page sends ahead of its commit: the repository (2), then RepoService streaming it to storage (1), plus the shell's 2
   "[owner]/[repo]/agents.astro": 9, // the repository (2), what agents said and their merged pull requests (2), the names and the agents the words mention (1), what the words point to (1), plus the shell's 2
   "[owner]/[repo]/mods.astro": 9, // the repository (2), its mods with their code (1), the secrets its mods may send, for a writer (1), what the agents it starts spent (1) and one ask per owner whether the viewer may see it (2), plus the shell's 2
-  "[owner]/[repo]/mods/[mod].astro": 6, // the repository (2), plus the shell's 2; a post commits the mod's file (1)
-  [LATE_MOD_TRIAL_FILE]: 7, // an offered mod tried on the repository (1), what it would write rendered (3), plus the shell's 2
+  "[owner]/[repo]/mods/[mod].astro": 7, // the repository (2), who can work there for one that starts an agent (1), plus the shell's 2; a post commits the mod's file (1)
+  [LATE_MOD_TRIAL_FILE]: 11, // an offered mod tried on the repository (1, or for one that runs on what happens, 5 pages of the past at most), what it would write rendered (3), plus the shell's 2
   "[owner]/[repo]/branches.astro": 13, // 6 with the deleted branches (…/archived-refs?deleted=1); a restore's post +1, and +1 more only when it's refused for a taken name; a new branch's post +2 (the source's tip, the ref), with the lists again when it's refused
   "[owner]/[repo]/queue/[...branch].astro": 7, // repo, GET …/merge-queue?branch= (entries with titles and their merge groups' checks, from the Repo DO), plus the shell's fixed calls
   "[owner]/[repo]/deployments/index.astro": 9, // the repository (2), the environments with their newest deployments (1), the people (1); plus the shell's fixed calls

@@ -3,11 +3,13 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Trial } from "@githost/repo/pushhooks";
+import type { PastTrial, Trial } from "@githost/repo/pushhooks";
 import {
   codeFor,
   readOffered,
+  unpicked,
   wouldHave,
+  wouldHavePast,
 } from "../src/lib/repo/mods-offered.ts";
 import { opensWith } from "../src/lib/repo/mods-words.ts";
 
@@ -26,7 +28,9 @@ void test("every offered mod says what it does, what it writes and when to leave
     // Added, it's called on the page's list what it's called on its card.
     assert.equal(opensWith(m.code).title, m.title);
     assert.match(m.code, /export function register\(on\)/);
-    assert.ok(!codeFor(m, "mona").includes("your-login"), m.id);
+    const added = codeFor(m, "mona", "mona/fixer");
+    assert.ok(!/your-(?:login|agent)/.test(added), m.id);
+    assert.equal(added.includes('"mona/fixer"'), m.starts);
   }
   assert.equal(new Set(all.map((m) => m.order)).size, all.length);
   assert.ok(
@@ -74,6 +78,7 @@ void test("a trial says whom it would tell, what it would open, and that it foun
     did: [],
     more: false,
     failed: null,
+    past: null,
   });
   assert.deepEqual(
     wouldHave(
@@ -124,6 +129,7 @@ void test("a trial says whom it would tell, what it would open, and that it foun
     ],
     more: true,
     failed: null,
+    past: null,
   });
   const failed = tried({
     outcome: "threw",
@@ -145,10 +151,69 @@ void test("a trial says whom it would tell, what it would open, and that it foun
     more: false,
     failed:
       "githost answered 422, to GET https://githost.ai/x: since must be an ISO 8601 time",
+    past: null,
   });
   assert.equal(
     wouldHave(tried({ outcome: "timeout", message: "timed out." }), "mona")
       .failed,
     "timed out.",
+  );
+});
+
+void test("a trial of the past says how often it would have acted, and shows the latest, each text once", () => {
+  const page = (
+    numbers: readonly number[],
+    next: number | null,
+    over: (n: number) => Partial<Tried>,
+  ): PastTrial => ({
+    file: { name: "a.ts", from: "code", permissions: {} },
+    answers: "mona",
+    hooks: [],
+    events: numbers.map((n) => {
+      const { on, hooks } = tried(over(n));
+      return { on: { ...on, at: n, number: n, title: `T${String(n)}` }, hooks };
+    }),
+    gone: 0,
+    next,
+    through: 7,
+  });
+  const asks = (n: number): Partial<Tried> => ({
+    comments:
+      n % 2 === 0
+        ? [{ on: { issue: n }, body: "What did you do?", refused: null }]
+        : [],
+  });
+  const got = wouldHavePast(
+    [page([12, 11, 10], 9, asks), page([8, 6], null, asks)],
+    "mona",
+  );
+  assert.deepEqual(got.past, { times: 4, since: null });
+  assert.deepEqual(
+    got.did.map((d) => [d.what, d.text, d.about]),
+    [
+      ["Comments on #12", "What did you do?", { title: "T12", at: 12 }],
+      ["Comments on #10", null, { title: "T10", at: 10 }],
+      ["Comments on #8", null, { title: "T8", at: 8 }],
+    ],
+  );
+  // Cut short, it says how far back it looked. A hook that failed is said, and an agent nobody picked has no name.
+  assert.equal(wouldHavePast([page([3], 2, asks)], "mona").past?.since, 7);
+  assert.equal(
+    wouldHavePast(
+      [page([3], null, () => ({ outcome: "threw", message: "threw: x" }))],
+      "mona",
+    ).failed,
+    "x.",
+  );
+  const start = {
+    agent: unpicked("mona"),
+    message: "Fix it",
+    goal: null,
+    refused: null,
+    checked: false,
+  };
+  assert.equal(
+    wouldHavePast([page([3], null, () => ({ start }))], "mona").did[0]?.what,
+    "Starts your agent",
   );
 });

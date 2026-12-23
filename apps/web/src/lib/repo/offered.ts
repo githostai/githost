@@ -1,6 +1,19 @@
 // The offered mods' files (./mods-offered.ts), in their order; and adding one, or taking any mod out: one commit
 // to the default branch, or where a rule protects it, to a new branch for a pull request (githost#881).
-import { MODS_FOLDER, readOffered, type Offered } from "./mods-offered";
+import type { PastTrial } from "@githost/repo/pushhooks";
+import * as PushHooksClient from "@githost/repo/pushhooks-client";
+import {
+  codeFor,
+  MODS_FOLDER,
+  PAST_ASKS,
+  PAST_DAYS,
+  readOffered,
+  unpicked,
+  wouldHave,
+  wouldHavePast,
+  type Offered,
+  type Tried,
+} from "./mods-offered";
 import type { Services } from "../services/request";
 import * as CommitsClient from "@githost/repo/commits-client";
 import { onRepo } from "./collab";
@@ -27,6 +40,38 @@ export function whereTo(
   return commitOffer(protectedPatterns, branch).direct
     ? { kind: "direct", branch }
     : { kind: "branch", branch: patchBranch(login), from: branch };
+}
+
+/** What `mod` would do in the repository, tried by `login`. 1 subrequest on a schedule, else PAST_ASKS at most. */
+export async function tryOffered(
+  s: Services,
+  repoId: number,
+  mod: Offered,
+  login: string,
+): Promise<Tried> {
+  const code = codeFor(mod, login, unpicked(login));
+  const ask = async (on: object) =>
+    onRepo(s, "repo try mod", (a) =>
+      PushHooksClient.tryMod(a, repoId, { file: mod.file, code, on }),
+    );
+  if (mod.scheduled) {
+    const now = await ask({ schedule: true });
+    if ("events" in now)
+      throw new Error("a schedule's trial answered the past");
+    return wouldHave(now, login);
+  }
+  const pages: PastTrial[] = [];
+  let before: number | null | undefined;
+  while (pages.length < PAST_ASKS && before !== null) {
+    const page = await ask({
+      past: { days: PAST_DAYS, ...(before === undefined ? {} : { before }) },
+    });
+    if (!("events" in page))
+      throw new Error("the past's trial answered one event");
+    pages.push(page);
+    before = page.next;
+  }
+  return wouldHavePast(pages, login);
 }
 
 /** Commit offered mod `mod` with `code`. False: there's a file by its name already. 1 subrequest. */

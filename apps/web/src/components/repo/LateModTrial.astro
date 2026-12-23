@@ -1,18 +1,20 @@
 ---
 /**
- * What an offered mod would do here if it ran now (githost#881), on its page: githost runs it for real on this
- * repository, and does nothing it asks for. Where it finds nothing, or fails, an example shows what the mod writes. Always `server:defer`, since it takes as long as the mod does.
+ * What an offered mod would do here (githost#881), on its page: githost runs it for real on this repository, and does
+ * nothing it asks for. One on a schedule runs as if it were due now; any other runs on what happened here in the past
+ * month, as far back as PAST_ASKS requests reach. Where it finds nothing, or fails, an example shows what the mod
+ * writes. Always `server:defer`, since it takes as long as the mod does.
  *
- * Subrequests, at most 6: the shell's two, the trial (1), and its words rendered (3).
+ * Subrequests, at most 10: the shell's two, the trial (1, or PAST_ASKS), and its words rendered (3).
  *
  * @example <LateModTrial server:defer repoId={found.repoId} name={name} id={mod.id} page={here}><p slot="fallback">…</p></LateModTrial>
  */
-import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import CouldntRead from "../CouldntRead.astro";
 import { failure } from "../../lib/collab-forms";
-import { bodies, onRepo } from "../../lib/repo/collab";
-import { codeFor, wouldHave, type Tried, type Would } from "../../lib/repo/mods-offered";
-import { OFFERED } from "../../lib/repo/offered";
+import { bodies } from "../../lib/repo/collab";
+import { PAST_DAYS, type Tried, type Would } from "../../lib/repo/mods-offered";
+import { OFFERED, tryOffered } from "../../lib/repo/offered";
+import Time from "../Time.astro";
 
 interface Props {
   repoId: number;
@@ -29,24 +31,20 @@ const mod = OFFERED.find((m) => m.id === id);
 Astro.response.headers.set("cache-control", "private, no-store");
 type Answer = Tried | { readonly refused: string } | null;
 // An island that throws draws the whole error page in its place, so what fails is said here.
-const got: Answer = me === null || mod === undefined ? null : await onRepo(services, "repo try mod", (a) =>
-  PushHooksClient.tryMod(a, repoId, { file: mod.file, code: codeFor(mod, me.name), on: { schedule: true } }),
-).then(
-  (t) => ("events" in t ? null : wouldHave(t, me.name)),
-  (e: unknown) => {
-    try {
-      return { refused: failure(e) };
-    } catch (fault) {
-      console.error(`LateModTrial: ${id}:`, fault);
-      return null;
-    }
-  },
-);
-const did = got !== null && "did" in got ? got.did : [];
+const got: Answer = me === null || mod === undefined ? null : await tryOffered(services, repoId, mod, me.name).catch((e: unknown) => {
+  try {
+    return { refused: failure(e) };
+  } catch (fault) {
+    console.error(`LateModTrial: ${id}:`, fault);
+    return null;
+  }
+});
+const past = got !== null && "past" in got ? got.past : null;
+const did: readonly Would[] = got !== null && "did" in got ? got.did : [];
 const html = await bodies(services, { repoId, full: name }, did.map((d) => (d.markdown ? d.text : null))).catch((): undefined[] => []);
 const failed = got === null ? null : "refused" in got ? got.refused : got.failed;
 const shown: { title: string | null; items: readonly Would[] } | null =
-  did.length > 0 ? { title: null, items: did } : mod !== undefined ? { title: "An example of what it writes", items: [mod.example] } : null;
+  did.length > 0 ? { title: past !== null && past.times > 1 ? "The latest" : null, items: did } : mod !== undefined ? { title: "An example of what it writes", items: [mod.example] } : null;
 ---
 {got === null ? <CouldntRead what="what it would do" href={page} /> : (
   <div class="trials">
@@ -55,13 +53,15 @@ const shown: { title: string | null; items: readonly Would[] } | null =
         <p>githost couldn't try it here. Added now, it would likely fail the same way.</p>
         <details><summary>What went wrong</summary><p class="trial-text">{failed}</p></details>
       </div>
+    ) : past !== null ? (
+      <p>It would have done {past.times === 0 ? "nothing" : `this about ${past.times === 1 ? "once" : `${past.times} times`}`} {past.since === null ? `in the past ${PAST_DAYS} days` : <>since <Time at={past.since} format="date" /></>}.</p>
     ) : did.length === 0 && <p>Nothing today: there's nothing here for it to act on, so it would write nothing.</p>}
     {shown !== null && (
       <div class="trial-items">
         {shown.title !== null && <p class="trial-eg">{shown.title}</p>}
         {shown.items.map((d, i) => (
           <div class="trial">
-            <p class="trial-what">{d.what}</p>
+            <p class="trial-what">{d.what}{d.about !== undefined && <span class="trial-on">{d.about.title !== null && `${d.about.title}, `}<Time at={d.about.at} /></span>}</p>
             {d.text !== null && (html[i] !== undefined ? <div class="md" set:html={html[i]} /> : <p class="trial-text">{d.text}</p>)}
           </div>
         ))}
@@ -75,6 +75,7 @@ const shown: { title: string | null; items: readonly Would[] } | null =
   .trials p { margin: 0; }
   .trial { display: flex; flex-direction: column; gap: var(--space-line); padding-inline-start: var(--pad-inline); border-inline-start: 2px solid var(--border-muted); }
   .trial-what { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .trial-on { display: block; font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
   .trial-text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .trial-eg, .trial-more { font-size: var(--text-sm); color: var(--fg-muted); }
 </style>
