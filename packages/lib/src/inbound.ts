@@ -1539,6 +1539,13 @@ export type {
   InboundMessageStartMessage as MessageStartMessage,
   InboundAskedStartMessage as AskedStartMessage,
 };
+/**
+ * The id of what githost tells whoever set an agent's goal about it, sent at `at`: it says it's done, it stopped
+ * short. Auth sends it, and the Inbox reads it once they call the goal (githost#895), so its order is its age.
+ */
+export const goalMessageId = (agent: number, at: number): string =>
+  `goal-${String(agent)}-${String(at).padStart(15, "0")}`;
+
 export {
   ASKED_KEY,
   isAskedStartMessage,

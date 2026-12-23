@@ -64,7 +64,7 @@ import { INBOX_FIXTURES } from "./fixtures/inbox.ts";
 import { acting, withCollab } from "./fixtures/collab-world.ts";
 import { addAccount } from "./directory.ts";
 import { answersFor, JOB_ID, MODS_ID, reads } from "@githost/directory/read";
-import { isWakeQueueMessage } from "@githost/lib/inbound";
+import { goalMessageId, isWakeQueueMessage } from "@githost/lib/inbound";
 import { noStanding } from "../src/tenant/reach/agent-standing.ts";
 import * as HeldOps from "../src/inbox/held/held-ops.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -3671,6 +3671,62 @@ describe("threads: settling, counts and reads", () => {
     expect(
       (await threadsOf(name, "stranger")).threads.map((t) => t.updatedAt),
     ).toEqual([3000]);
+  });
+
+  it("reads what it was told of an agent's goal once its owner calls the goal, and nothing told since (githost#895)", async () => {
+    const name = await fresh("person");
+    const say = (id: string, from: number) =>
+      deliver(
+        name,
+        delivery(0, {
+          event: "message:" + id,
+          repo: null,
+          subject: { type: "Message", id, title: id, url: "/x" },
+          reason: "message",
+          actor: { accountId: from, kind: "Bot", ownerId: A.person },
+          state: { v: 1, now: { message: id }, was: { message: "" } },
+        }),
+      );
+    const called = (at: number, done: boolean) =>
+      ok(
+        name,
+        "POST",
+        "/subjects/judged",
+        { kind: "service", iss: "auth", purpose: "deliver", for: "person" },
+        { repoId: null, number: null, from: A.agent, at, done },
+      );
+    const unread = async () =>
+      new Set((await threadsOf(name, "person")).threads.map((t) => t.text));
+    const claimed = goalMessageId(A.agent, 1_000);
+    const again = goalMessageId(A.agent, 2_000);
+    const others = goalMessageId(A.stranger, 1_000);
+    await say(claimed, A.agent);
+    await say(others, A.stranger);
+    await say("aa", A.agent);
+    await settle(name);
+    expect(await unread()).toEqual(new Set([claimed, others, "aa"]));
+    await called(1_500, false);
+    expect(await unread()).toEqual(new Set([others, "aa"]));
+    // Said again since: it stands through a late call of the one before, and is read by its own.
+    await say(again, A.agent);
+    await called(1_500, false);
+    await settle(name);
+    expect(await unread()).toEqual(new Set([again, others, "aa"]));
+    await called(2_500, true);
+    expect(await unread()).toEqual(new Set([others, "aa"]));
+    // Called before it had rung: it never does.
+    await say(goalMessageId(A.agent, 3_000), A.agent);
+    await called(3_500, true);
+    await settle(name);
+    expect(await unread()).toEqual(new Set([others, "aa"]));
+    // As many as it looks through, all unread.
+    for (let i = 0; i < 12; i++)
+      await say(goalMessageId(A.agent, 4_000 + i), A.agent);
+    await settle(name);
+    const used = await ownRowsOf(stubOf(name), () => called(5_000, true));
+    // Its declaration has the issue's thread besides (12 and 9).
+    expect(used).toEqual({ read: 70, written: 20 });
+    expect((await unread()).size).toBe(4);
   });
 
   it("hears a message once however often it comes, without keeping its event", async () => {

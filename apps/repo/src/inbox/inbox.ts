@@ -945,13 +945,15 @@ interface AnsweredBody {
 }
 
 /**
- * `POST /subjects/judged`: this Inbox's owner called `from`'s goal done, or not yet, at `at`. What it had
- * written to them on the goal's issue or pull request by then is read, and done answers what it had asked
- * there. What it writes after that stands, and so does what anyone else writes there.
+ * `POST /subjects/judged`: this Inbox's owner called `from`'s goal done, or not yet, at `at`. What githost had
+ * told them of the goal by then is read (goalMessageId). So is what `from` had written to them on the goal's
+ * issue or pull request, where it has one, and done answers what it had asked there. What it writes after that
+ * stands, and so does what anyone else writes there.
  */
 interface JudgedBody {
-  readonly repoId: number;
-  readonly number: number;
+  /** The goal's issue or pull request; both null where it names none. */
+  readonly repoId: number | null;
+  readonly number: number | null;
   readonly from: number;
   readonly at: number;
   readonly done: boolean;

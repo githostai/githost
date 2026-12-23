@@ -9,6 +9,7 @@ import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_BACKGROUND } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Inbound from "@githost/lib/inbound";
+import { goalMessageId } from "@githost/lib/inbound";
 import { isAgentId, messageEnds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
@@ -217,8 +218,8 @@ function answered(
 function judgedOf(body: Readonly<Record<string, unknown>>): Inbox.JudgedBody {
   const { repoId, number, from, at, done } = body;
   if (
-    !isInt(repoId) ||
-    !isInt(number) ||
+    !(isInt(repoId) || repoId === null) ||
+    !(isInt(number) || number === null) ||
     !isInt(from) ||
     !isInt(at) ||
     typeof done !== "boolean"
@@ -227,7 +228,13 @@ function judgedOf(body: Readonly<Record<string, unknown>>): Inbox.JudgedBody {
   return { repoId, number, from, at, done };
 }
 
-/** `POST /subjects/judged`: what `from` had written on the issue by `at` is read, and answered if its goal is done. */
+/** Messages about one agent's goals looked through when its goal is called, the newest first: one claim, seldom two. */
+const GOAL_MESSAGES = 10;
+
+/**
+ * `POST /subjects/judged`: what they'd been told of the goal by `at` is read, and what `from` had written on its
+ * issue, answered if the goal is done.
+ */
 function judged(
   context: Ctx.Context,
   { repoId, number, from, at, done }: Inbox.JudgedBody,
@@ -235,6 +242,18 @@ function judged(
 ): void {
   // A goal may name a pull request by its number, as an issue's: one number is only ever one of them.
   context.storage.transactionSync(() => {
+    // "It says its goal is done", and they've just said whether it is (githost#895).
+    readKeys(
+      context,
+      SlotsSql.unreadBetween(
+        context.sql,
+        SlotsOps.messageKey(goalMessageId(from, 0)),
+        SlotsOps.messageKey(goalMessageId(from, at)),
+        GOAL_MESSAGES,
+      ),
+      now,
+    );
+    if (repoId === null || number === null) return;
     for (const type of ["Issue", "PullRequest"])
       SlotsOps.judgedElsewhere(
         context,

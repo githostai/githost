@@ -16,6 +16,7 @@ import * as AccountOps from "../account/account-ops.ts";
 import { agentPage } from "../account/names.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as BudgetLowOps from "../budget/budget-low-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -585,12 +586,11 @@ function claim(
     );
     GoalSql.claim(sql, agent.accountId, body.evidence, now);
     GoalToldOps.changed(context, now);
-    enqueueMessage(context, {
-      to: goal.setBy,
-      from: agent.accountId,
-      at: now,
-      text:
-        agent.login +
+    enqueueNews(
+      context,
+      goal,
+      now,
+      agent.login +
         " says its goal is done: " +
         goal.sentence +
         (body.evidence.length === 0
@@ -601,7 +601,7 @@ function claim(
               .join("\n")) +
         "\n\nYou set the goal, so it's yours to call done or not yet, with a reason" +
         (isAgentId(goal.setBy) ? ": `answer_goal`." : "."),
-    });
+    );
   });
   return viewFor(access);
 }
@@ -679,8 +679,9 @@ async function call(
           body.reason,
       });
     const done = body.verdict === "done";
-    // Whoever calls it has read what it wrote them on its issue, and by done has answered what it asked.
-    if (before.issue !== null && !isAgentId(by.id))
+    // Whoever calls it has read what they were told of it and what it wrote them on its issue, and by done has
+    // answered what it asked.
+    if (!isAgentId(by.id))
       QueueSql.enqueue<GoalActor.GoalAnswered>(
         sql,
         {
@@ -692,6 +693,7 @@ async function call(
         },
         { priority: Queue.PRIORITY_BACKGROUND },
       );
+    if (done) BudgetLowOps.settleDone(context, now);
     return SessionOps.followGoal(context, {
       goal: done ? null : Goal.toSession(before),
       message: done ? null : Goal.notYetWords(body.reason, null),
@@ -929,17 +931,16 @@ function rest(
     if (as === "waiting" || goal.state !== "working") return;
     GoalSql.setState(sql, agent.accountId, "idle", now);
     GoalToldOps.changed(context, now);
-    enqueueMessage(context, {
-      to: goal.setBy,
-      from: agent.accountId,
-      at: now,
-      text:
-        agent.login +
+    enqueueNews(
+      context,
+      goal,
+      now,
+      agent.login +
         (as === "idle"
           ? " ended its turn with its goal unmet and nothing it's waiting on: "
           : " ended its turn again when asked to go on, and got nothing done. Its goal is unmet: ") +
         goal.sentence,
-    });
+    );
   });
 }
 
@@ -988,15 +989,34 @@ const verdictSaid = (verdict: Goal.Verdict): string =>
 function enqueueMessage(
   context: Account.Context,
   message: Omit<GoalActor.GoalMessage, "type" | "id" | "attempt">,
+  id = crypto.randomUUID().replaceAll("-", ""),
 ): void {
   QueueSql.enqueue(
     context.sql,
     {
       type: "goal/message",
-      id: crypto.randomUUID().replaceAll("-", ""),
+      id,
       ...message,
     },
     { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
+/**
+ * Queue what whoever set the agent's goal is told of it. Its id says it's of the goal, so their Inbox reads it once
+ * they've called the goal (goal/answered). In the transaction of the act it tells.
+ */
+function enqueueNews(
+  context: Account.Context,
+  goal: Goal.Val,
+  at: number,
+  text: string,
+): void {
+  const from = context.entity.accountId;
+  enqueueMessage(
+    context,
+    { to: goal.setBy, from, at, text },
+    Inbound.goalMessageId(from, at),
   );
 }
 
@@ -1059,20 +1079,22 @@ async function tellMessage(
   }
 }
 
-/** How long after a goal was called its goal/answered tries again on a 404. */
-const JUDGED_404_MS = 60 * 60_000;
+/** How long after a goal was called its goal/answered tries again where the Inbox doesn't know it. */
+const SETTLING_MS = 60 * 60_000;
 
-/** goal/answered: the issue's repository from the directory (1), then the Inbox of whoever called it (1). */
+/** goal/answered: its issue's repository, where it names one, from the directory (1), then the Inbox of whoever called it (1). */
 async function tellAnswered(
   context: Account.Context,
   message: GoalActor.GoalAnswered,
 ): Promise<void> {
-  const { repository, number } = message.issue;
-  const [owner = "", name = ""] = repository.split("/");
+  const { issue } = message;
+  const [owner = "", name = ""] = issue?.repository.split("/") ?? [];
   try {
-    const repo = await repoByName(context.directory, owner, name);
-    // Gone since, with whatever was asked there.
-    if (repo === undefined) return;
+    // Gone since, whatever was asked there went with it.
+    const repo =
+      issue === null
+        ? undefined
+        : await repoByName(context.directory, owner, name);
     const token = await signService({
       keys: context.env.SERVICE_KEYS,
       purpose: "deliver",
@@ -1084,19 +1106,19 @@ async function tellAnswered(
       { InboxDomain: context.env.InboxDomain, token },
       { accountId: message.to },
       {
-        repoId: repo.id,
-        number,
+        repoId: repo?.id ?? null,
+        number: repo === undefined ? null : (issue?.number ?? null),
         from: context.entity.accountId,
         at: message.at,
         done: message.notYet !== true,
       },
     );
   } catch (error) {
-    // An Inbox still on the code before this answers 404 for a few minutes after a deploy.
+    // An Inbox still on the code before this refuses it for a few minutes after a deploy.
     const settling =
       error instanceof HttpError &&
-      error.status === 404 &&
-      Date.now() < message.at + JUDGED_404_MS;
+      (error.status === 404 || error.status === 400) &&
+      Date.now() < message.at + SETTLING_MS;
     tryAgain(context, message, error, settling);
   }
 }
