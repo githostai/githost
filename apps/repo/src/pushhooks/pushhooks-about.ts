@@ -1,7 +1,7 @@
 // What an event is about, read from the body a webhook would be sent for it, and how githost says so:
 // what a run records as its cause, what a notice links to and is gathered by, and the words after a
 // hook's name on what it writes ("when ines labeled #12"). Pure.
-import type { RunCause } from "@githost/hooks/types";
+import { fileOf, MODS_DIR, type RunCause } from "@githost/hooks/types";
 import type { WebhookEvent } from "@githost/github-shapes/webhooks";
 import type { Landing } from "./pushhooks.ts";
 
@@ -235,7 +235,7 @@ interface ModLine {
   /** Who caused it; null for a schedule, which nobody did, and for a collaborator's change, which names nobody. */
   readonly by: string | null;
   /**
-   * The commit that landed the register.ts that ran, and by whom, as it stood then; null: unknown. A trial's
+   * The commit that landed the file that ran, and by whom, as it stood then; null: unknown. A trial's
    * file landed in none: its commit is "", and whoever tries it answers for it.
    */
   readonly landed: {
@@ -266,7 +266,7 @@ function modOf(
 const escaped = (s: string): string => s.replace(/[\\`*_[\]()<>#|~!]/g, "\\$&");
 
 /**
- * "mod [routeIssue](…/blob/<sha>/.githost/register.ts) in acme/web, on issues.opened by ines ·
+ * "mod [triage/routeIssue](…/blob/<sha>/.githost/mods/triage.ts) in acme/web, on issues.opened by ines ·
  * ana answers for it": the hook linked at the version that ran, and whoever githost saw push or
  * merge that version (the ref log's, never a commit's author line), or that githost didn't see.
  */
@@ -275,7 +275,7 @@ function modLine(mod: ModLine, hook: string): string {
   const name =
     mod.url === "" || landed === null || landed.commit === ""
       ? escaped(hook)
-      : `[${escaped(hook)}](${mod.url}/blob/${landed.commit}/.githost/register.ts)`;
+      : `[${escaped(hook)}](${mod.url}/blob/${landed.commit}/${MODS_DIR}/${fileOf(hook)})`;
   const where = mod.repo === "" ? "" : ` in ${escaped(mod.repo)}`;
   const by = mod.by === null ? "" : ` by ${escaped(mod.by)}`;
   return `mod ${name}${where}, on ${escaped(mod.event)}${by} · ${answersFor(mod, escaped)}`;

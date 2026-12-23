@@ -1,4 +1,4 @@
-// What the credential register.ts was landed with lets its hooks do (pushhooks-landing.ts).
+// What the credential a mod was landed with lets its hooks do (pushhooks-landing.ts).
 import { describe, expect, it } from "vitest";
 import * as Acts from "../src/acts/acts.ts";
 import * as PushHooksLanding from "../src/pushhooks/pushhooks-landing.ts";
@@ -36,7 +36,7 @@ describe("starting an agent", () => {
     ]).toEqual([
       expect.stringContaining("a fine-grained token"),
       expect.stringContaining("no one's own credential"),
-      expect.stringContaining("doesn't know who put register.ts in place"),
+      expect.stringContaining("doesn't know who put its file in place"),
     ]);
   });
 });

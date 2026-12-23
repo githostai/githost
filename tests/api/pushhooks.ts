@@ -1,18 +1,19 @@
 // Push hooks (docs/using/mods.md) end to end with plain git on a
-// real serve: an admin commits .githost/register.ts and .githost/config; the guide's keepRunbooks
+// real serve: an admin commits .githost/mods/rules.ts and .githost/config; the guide's keepRunbooks
 // example refuses deleting a runbook and lets an edit through; a content hook sees old and new
 // text; a throwing hook refuses naming itself; a writer may change .githost/ but a path grant to
 // other folders may not; a broken
-// register.ts refuses the push that brings it; an admin's .githost/-only push gets past a broken
+// mod refuses the push that brings it; an admin's .githost/-only push gets past a broken
 // hook; `-o githost.hooks=skip` is an admin's; every run is on GET …/push-hooks.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Helpers } from "./types.ts";
 
 interface Runs {
-  registration: {
+  mods: {
+    file: string;
     hooks: { name: string; paths: string[] | null; content: boolean }[];
-  } | null;
+  }[];
   runs: {
     ref: string;
     hook: string;
@@ -57,6 +58,20 @@ export function register(on: (event: "pre-receive", m: object, hook: Function) =
   });
 }
 `;
+
+/** What `.githost/mods/rules.ts` is listed as: its file and its hooks, in its order. */
+const RULES = [
+  [
+    "rules.ts",
+    [
+      "rules/noteDated",
+      "rules/echo",
+      "rules/thrower",
+      "rules/keepReleases",
+      "rules/keepRunbooks",
+    ],
+  ],
+];
 
 const CONFIG = `transcripts_days: 7
 `;
@@ -149,42 +164,39 @@ export async function pushHooks(t: Helpers) {
         !n.ok,
         `a src/-only grant changing .githost/ is refused: ${n.err}`,
       );
-      write(gd, ".githost/register.ts", REGISTER);
+      write(gd, ".githost/mods/rules.ts", REGISTER);
       const r = await push(gd, "hooks by a writer");
       expect(r.ok, `a writer's change to .githost/ lands: ${r.err}`);
     },
   );
 
   await check(
-    "push hooks: a broken register.ts refuses the push that brings it",
+    "push hooks: a broken mod refuses the push that brings it",
     async () => {
-      write(ad, ".githost/register.ts", "export function register(on {\n");
+      write(ad, ".githost/mods/rules.ts", "export function register(on {\n");
       const r = await push(ad, "broken hooks");
       expect(!r.ok, "refused");
-      expect(/register\.ts:1:\d+: /.test(r.err), r.err);
+      expect(/rules\.ts:1:\d+: /.test(r.err), r.err);
     },
   );
 
-  await check(
-    "push hooks: an admin registers register.ts and config",
-    async () => {
-      write(ad, ".githost/register.ts", REGISTER);
-      write(ad, ".githost/config", CONFIG);
-      const r = await push(ad, "hooks");
-      expect(r.ok, r.err);
-      const got = await ok<Runs>(
-        "GET",
-        `/api/v3/repos/acceptance/${R}/push-hooks`,
-        { auth: bearer(admin) },
-      );
-      eq(
-        got.registration?.hooks.map((h) => h.name),
-        ["noteDated", "echo", "thrower", "keepReleases", "keepRunbooks"],
-        "registered hooks",
-      );
-      await git(wd, "pull", "-q", "--rebase", "origin", "main");
-    },
-  );
+  await check("push hooks: an admin registers a mod and config", async () => {
+    write(ad, ".githost/mods/rules.ts", REGISTER);
+    write(ad, ".githost/config", CONFIG);
+    const r = await push(ad, "hooks");
+    expect(r.ok, r.err);
+    const got = await ok<Runs>(
+      "GET",
+      `/api/v3/repos/acceptance/${R}/push-hooks`,
+      { auth: bearer(admin) },
+    );
+    eq(
+      got.mods.map((m) => [m.file, m.hooks.map((h) => h.name)]),
+      RULES,
+      "registered hooks",
+    );
+    await git(wd, "pull", "-q", "--rebase", "origin", "main");
+  });
 
   await check(
     "push hooks: the guide's example refuses deleting a runbook, with what to do instead",
@@ -193,9 +205,7 @@ export async function pushHooks(t: Helpers) {
       const r = await push(wd, "delete a runbook");
       expect(!r.ok, "refused");
       expect(
-        /register\.ts's hook keepRunbooks refused refs\/heads\/main/.test(
-          r.err,
-        ),
+        /mod rules\/keepRunbooks refused refs\/heads\/main/.test(r.err),
         r.err,
       );
       expect(
@@ -205,7 +215,7 @@ export async function pushHooks(t: Helpers) {
         r.err,
       );
       expect(
-        /\[remote rejected\] HEAD -> main \(refused by hook keepRunbooks: /.test(
+        /\[remote rejected\] HEAD -> main \(refused by mod rules\/keepRunbooks: /.test(
           r.err,
         ),
         r.err,
@@ -224,10 +234,7 @@ export async function pushHooks(t: Helpers) {
     const r = await push(wd, "echo");
     expect(!r.ok, "refused");
     expect(r.err.includes(`old="one\\n" new="two\\n"`), r.err);
-    expect(
-      /register\.ts's hook echo refused refs\/heads\/main/.test(r.err),
-      r.err,
-    );
+    expect(/mod rules\/echo refused refs\/heads\/main/.test(r.err), r.err);
   });
 
   await check(
@@ -250,7 +257,7 @@ export async function pushHooks(t: Helpers) {
       const r = await push(wd, "boom");
       expect(!r.ok, "refused");
       expect(
-        /register\.ts's hook thrower refused refs\/heads\/main:\s+remote:\s+threw: kaboom/.test(
+        /mod rules\/thrower refused refs\/heads\/main:\s+remote:\s+threw: kaboom/.test(
           r.err,
         ),
         r.err,
@@ -283,7 +290,7 @@ export async function pushHooks(t: Helpers) {
       await git(ad, "pull", "-q", "--rebase", "origin", "main");
       write(
         ad,
-        ".githost/register.ts",
+        ".githost/mods/rules.ts",
         `export function register(on) { on("pre-receive", function broken() { throw new Error("oops"); }); }\n`,
       );
       const r = await push(ad, "a hook that refuses everything");
@@ -292,10 +299,10 @@ export async function pushHooks(t: Helpers) {
       write(wd, "src/b.ts", "export const b = 2;\n");
       const blocked = await push(wd, "anything");
       expect(
-        !blocked.ok && /hook broken refused/.test(blocked.err),
+        !blocked.ok && /mod rules\/broken refused/.test(blocked.err),
         blocked.err,
       );
-      write(ad, ".githost/register.ts", REGISTER);
+      write(ad, ".githost/mods/rules.ts", REGISTER);
       const fixed = await push(ad, "fix the hooks");
       expect(fixed.ok, fixed.err);
       expect(
@@ -321,14 +328,14 @@ export async function pushHooks(t: Helpers) {
       );
       const seen = new Set(got.runs.map((x) => `${x.hook}:${x.outcome}`));
       for (const k of [
-        "keepRunbooks:refuse",
-        "keepRunbooks:pass",
-        "echo:refuse",
-        "noteDated:refuse",
-        "thrower:threw",
-        "thrower:skipped",
-        "broken:threw",
-        "broken:skipped",
+        "rules/keepRunbooks:refuse",
+        "rules/keepRunbooks:pass",
+        "rules/echo:refuse",
+        "rules/noteDated:refuse",
+        "rules/thrower:threw",
+        "rules/thrower:skipped",
+        "rules/broken:threw",
+        "rules/broken:skipped",
       ])
         expect(seen.has(k), `${k} in ${[...seen].join(", ")}`);
       expect(
@@ -368,7 +375,7 @@ export async function pushHooks(t: Helpers) {
       const r = await files(writer, [{ path: "runbooks/2.md", delete: true }]);
       eq(r.status, 422, r.text);
       expect(
-        /register\.ts's hook keepRunbooks refused refs\/heads\/main:\n {2}runbooks\/2\.md: .*what replaced it/.test(
+        /mod rules\/keepRunbooks refused refs\/heads\/main:\n {2}runbooks\/2\.md: .*what replaced it/.test(
           r.json.message ?? "",
         ),
         r.text,
@@ -383,7 +390,7 @@ export async function pushHooks(t: Helpers) {
       ]);
       eq(r.status, 422, r.text);
       expect(
-        /register\.ts's hook noteDated refused refs\/heads\/main:\n {2}notes\/api-\d+\.md: start a note/.test(
+        /mod rules\/noteDated refused refs\/heads\/main:\n {2}notes\/api-\d+\.md: start a note/.test(
           r.json.message ?? "",
         ),
         r.text,
@@ -425,35 +432,41 @@ export async function pushHooks(t: Helpers) {
         r.json.result?.content?.map((c) => c.text).join("\n") ?? r.text;
       expect(r.json.result?.isError === true, text);
       expect(
-        /register\.ts's hook keepRunbooks refused refs\/heads\/main/.test(text),
+        /mod rules\/keepRunbooks refused refs\/heads\/main/.test(text),
         text,
       );
     },
   );
   await check(
-    "push hooks judge write routes: .githost/register.ts through the files API: a writer's and an admin's, never a src/-only grant's",
+    "push hooks judge write routes: .githost/mods/rules.ts through the files API: a writer's and an admin's, never a src/-only grant's",
     async () => {
       const n = await files(narrow, [
         {
-          path: ".githost/register.ts",
+          path: ".githost/mods/rules.ts",
           content: `${REGISTER}// a src/-only grant's\n`,
         },
       ]);
       eq(n.status, 403, n.text);
       const w = await files(writer, [
-        { path: ".githost/register.ts", content: `${REGISTER}// a writer's\n` },
+        {
+          path: ".githost/mods/rules.ts",
+          content: `${REGISTER}// a writer's\n`,
+        },
       ]);
       eq(w.status, 201, w.text);
       const a = await files(admin, [
-        { path: ".githost/register.ts", content: `${REGISTER}// an admin's\n` },
+        {
+          path: ".githost/mods/rules.ts",
+          content: `${REGISTER}// an admin's\n`,
+        },
       ]);
       eq(a.status, 201, a.text);
       const got = await ok<Runs>("GET", `${V3}/push-hooks`, {
         auth: bearer(admin),
       });
       eq(
-        got.registration?.hooks.map((h) => h.name),
-        ["noteDated", "echo", "thrower", "keepReleases", "keepRunbooks"],
+        got.mods.map((m) => [m.file, m.hooks.map((h) => h.name)]),
+        RULES,
         "registered from the API commit",
       );
       await git(wd, "pull", "-q", "--rebase", "origin", "main");
@@ -465,7 +478,7 @@ export async function pushHooks(t: Helpers) {
     async () => {
       const viaFiles = await files(granted, [
         {
-          path: ".githost/register.ts",
+          path: ".githost/mods/rules.ts",
           content: `${REGISTER}// granted, files\n`,
         },
       ]);
@@ -488,7 +501,7 @@ export async function pushHooks(t: Helpers) {
               message: "hooks via MCP",
               edits: [
                 {
-                  path: ".githost/register.ts",
+                  path: ".githost/mods/rules.ts",
                   content: `${REGISTER}// granted, MCP\n`,
                 },
               ],
@@ -511,7 +524,7 @@ export async function pushHooks(t: Helpers) {
           message: "hooks on a branch",
           edits: [
             {
-              path: ".githost/register.ts",
+              path: ".githost/mods/rules.ts",
               content: `${REGISTER}// granted, merged\n`,
             },
           ],
@@ -531,8 +544,8 @@ export async function pushHooks(t: Helpers) {
         auth: bearer(admin),
       });
       eq(
-        got.registration?.hooks.map((h) => h.name),
-        ["noteDated", "echo", "thrower", "keepReleases", "keepRunbooks"],
+        got.mods.map((m) => [m.file, m.hooks.map((h) => h.name)]),
+        RULES,
         "registered from the granted merge",
       );
       await git(wd, "pull", "-q", "--rebase", "origin", "main");
@@ -554,7 +567,7 @@ export async function pushHooks(t: Helpers) {
       );
       eq(api.status, 422, api.text);
       expect(
-        /register\.ts's hook keepReleases refused refs\/heads\/release-1:\n {2}refs\/heads\/release-1 is a release: it stays/.test(
+        /mod rules\/keepReleases refused refs\/heads\/release-1:\n {2}refs\/heads\/release-1 is a release: it stays/.test(
           api.json.message ?? "",
         ),
         api.text,
@@ -607,7 +620,7 @@ export async function pushHooks(t: Helpers) {
       );
       eq(r.status, 422, r.text);
       expect(
-        /register\.ts's hook noteDated refused refs\/heads\/sugg:\n {2}notes\/sugg\.md: start a note/.test(
+        /mod rules\/noteDated refused refs\/heads\/sugg:\n {2}notes\/sugg\.md: start a note/.test(
           r.json.message ?? "",
         ),
         r.text,
@@ -645,7 +658,7 @@ export async function pushHooks(t: Helpers) {
       );
       eq(m.status, 422, m.text);
       expect(
-        /register\.ts's hook noteDated refused refs\/heads\/main:\n {2}notes\/pr-\d+\.md: start a note/.test(
+        /mod rules\/noteDated refused refs\/heads\/main:\n {2}notes\/pr-\d+\.md: start a note/.test(
           m.json.message ?? "",
         ),
         m.text,
@@ -676,7 +689,7 @@ export async function pushHooks(t: Helpers) {
       }
       eq(seen.length, 1, "auto-merge's refusal on the timeline");
       expect(
-        /hook noteDated refused/.test(seen[0]?.reason ?? ""),
+        /mod rules\/noteDated refused/.test(seen[0]?.reason ?? ""),
         JSON.stringify(seen),
       );
       // Nothing changed, so nothing tries again.
@@ -696,7 +709,7 @@ export async function pushHooks(t: Helpers) {
       await t.mkRepo(Q, { admins: [admin.name], writers: [writer.name] });
       const qd = await clone("queue-admin", admin, Q);
       write(qd, "README.md", "queue\n");
-      write(qd, ".githost/register.ts", REGISTER);
+      write(qd, ".githost/mods/rules.ts", REGISTER);
       write(qd, ".githost/config", CONFIG);
       await git(qd, "add", "-A");
       await git(qd, "commit", "-qm", "hooks");
@@ -785,7 +798,7 @@ export async function pushHooks(t: Helpers) {
       }
       eq(removed.reason, "BRANCH_PROTECTIONS", JSON.stringify(removed));
       expect(
-        /register\.ts's hook noteDated refused refs\/heads\/main:\n {2}notes\/queued\.md: start a note/.test(
+        /mod rules\/noteDated refused refs\/heads\/main:\n {2}notes\/queued\.md: start a note/.test(
           removed.detail ?? "",
         ),
         JSON.stringify(removed),
@@ -825,7 +838,7 @@ export async function pushHooks(t: Helpers) {
       await git(pd, "checkout", "-q", "main");
       write(
         pd,
-        ".githost/register.ts",
+        ".githost/mods/rules.ts",
         `export function register(on: Function): void {
   on("push", { ref: "refs/heads/main", paths: ["docs/**"], content: true }, function docsChanged($: any, e: any) {
     $.log("docs:", e.changes.map((c: any) => c.path).join(" "));
@@ -865,7 +878,7 @@ export async function pushHooks(t: Helpers) {
       }
       const by = (h: string) => runs.find((r) => r.hook === h);
       eq(
-        [by("docsChanged")?.outcome, by("docsChanged")?.message],
+        [by("rules/docsChanged")?.outcome, by("rules/docsChanged")?.message],
         ["pass", "docsChanged: docs: docs/guide.md"],
         JSON.stringify(
           (
@@ -876,7 +889,7 @@ export async function pushHooks(t: Helpers) {
         ),
       );
       eq(
-        [by("crowd")?.outcome, by("crowd")?.message],
+        [by("rules/crowd")?.outcome, by("rules/crowd")?.message],
         ["threw", "threw: $.notify: at most 50 recipients a notice (51 given)"],
         JSON.stringify(runs),
       );
@@ -918,7 +931,7 @@ export async function pushHooks(t: Helpers) {
         "the comment's body",
       );
       eq(
-        /^<sub>mod \[docsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/register\.ts\) in \S+, on push by (\S+) · (\S+) answers for it<\/sub>$/
+        /^<sub>mod \[rules\/docsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/mods\/rules\.ts\) in \S+, on push by (\S+) · (\S+) answers for it<\/sub>$/
           .exec(line[0] ?? "")
           ?.slice(1),
         [writer.name, admin.name],

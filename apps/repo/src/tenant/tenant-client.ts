@@ -771,9 +771,16 @@ async function tenantAgentKeyUses(
       "GET",
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
-  ).json<Older<Reach.AgentKeyUses, "through">>();
+  ).json<
+    Omit<Reach.AgentKeyUses, "repos"> & {
+      readonly repos: readonly Older<Reach.AgentKeyRepo, "hasRole">[];
+    }
+  >();
   // For a few minutes after a deploy, a Tenant still on the version before this answers without it: nobody said.
-  return { ...uses, through: uses.through ?? null };
+  return {
+    ...uses,
+    repos: uses.repos.map((r) => ({ ...r, hasRole: r.hasRole ?? null })),
+  };
 }
 
 /** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */
@@ -1553,6 +1560,15 @@ async function tenantRecordMessages(
   return (
     await callTenant(access, ref, "POST", "/timeline/messages", body)
   ).json<Timeline.RecordAnswer>();
+}
+
+/** `POST /timeline/answers` (auth `answer-kept`), at the agent's home: what a person answered to a question of its own. */
+async function keepTenantAnswer(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Timeline.Answered,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/timeline/answers", body);
 }
 
 type OlderPage = Omit<Timeline.Page, "events"> & {
@@ -2417,14 +2433,18 @@ async function tenantAgentsSaid(
     )
   ).json<
     Omit<Listing.Said, "led"> & {
-      readonly led: Omit<Listing.Led, "agents"> & {
+      readonly led: Omit<Older<Listing.Led, "away">, "agents"> & {
         readonly agents: readonly OlderListed[];
       };
     }
   >();
   return {
     ...said,
-    led: { ...said.led, agents: listedFrom(said.led.agents) },
+    led: {
+      ...said.led,
+      agents: listedFrom(said.led.agents),
+      away: said.led.away ?? [],
+    },
   };
 }
 
@@ -3293,6 +3313,7 @@ export {
   tenantAgentWrites as agentWrites,
   tenantStopLeft as stopLeft,
   tenantRecordMessages as recordMessages,
+  keepTenantAnswer as keepAnswer,
   tenantAgentTimeline as agentTimeline,
   tenantAgentActivity as agentActivity,
   sayTenantStatus as sayStatus,

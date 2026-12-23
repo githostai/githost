@@ -8921,9 +8921,10 @@ describe("what a move writes (#373)", () => {
     // next wake is held on its person (program#474).
     // Every pass looks for an open question too (githost#841), 1 row: a taken one's words go when the session does,
     // and the session's own row doesn't say there is one.
+    // And for one that nothing holds, which stands after its session has gone (githost#918): 1 more.
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 19, written: 5 },
-      { read: 19, written: 3 },
+      { read: 20, written: 5 },
+      { read: 20, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
     // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
@@ -8987,7 +8988,7 @@ describe("what a move writes (#373)", () => {
     await runDurableObjectAlarm(stubOf("agent"));
     expect((await runs()).slice(toldStart)).toHaveLength(2);
     // Two flags cleared, the state row, two events and the delivery's message (2).
-    expect(pass).toEqual({ read: 25, written: 7 });
+    expect(pass).toEqual({ read: 26, written: 7 });
   });
 });
 

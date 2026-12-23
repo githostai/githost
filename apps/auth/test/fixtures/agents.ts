@@ -320,7 +320,7 @@ const roomBack = {
   status: 204,
   answer: null,
   match: [],
-} satisfies AnyFixture;
+} satisfies Fixture<null, null>;
 
 const code = {
   name: "auth's consent makes a code at the person",

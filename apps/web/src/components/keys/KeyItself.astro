@@ -34,7 +34,7 @@ const hosts = new Intl.ListFormat("en", { type: "conjunction" }).format(key.wher
     <form method="post" action={here} class="set-sheet key-form">
       <input type="hidden" name="was" value={key.name} /><input type="hidden" name="version" value={String(key.version)} />
       <div class="set-body">
-        <KeyPaste label="The new key" why={problems.key} focus hint="It goes to the same places, and the same agents may use it." />
+        <KeyPaste label="The new key" why={problems.key} focus hint={inUse ? "It goes to the same places, and whoever has the key now may use it." : "It goes to the same places. Nobody can use it until you give it to them."} />
         <KeyWhy id="key-form-why" why={problems.form} />
       </div>
       <div class="set-foot"><Button href={here}>Cancel</Button><Button type="submit" variant="primary" name="action" value="key">Replace it</Button></div>

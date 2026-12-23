@@ -338,7 +338,7 @@ function selectLastSeq(sql: SqlStorage): number {
   );
 }
 
-/** What whoever did an event was here, as it was recorded, for register.ts's hooks. */
+/** What whoever did an event was here, as it was recorded, for the mods. */
 function standingOf(sql: SqlStorage, by: Events.By): Events.Standing {
   return Acts.standingOf(ActsSql.select(sql, by.act), by.foreign);
 }
