@@ -4,7 +4,7 @@
  * Close without answering after it (githost/githost#886). Just closed, it says that in place of both, until the
  * agent's account has heard and the question goes.
  *
- * @example <QuestionActs login="mara/tide-lead" shown="tide-lead" on="/mara/tides/issues/1"><a class="btn btn-sm" href="…">Answer there</a></QuestionActs>
+ * @example <QuestionActs login="mara/tide-lead" shown="tide-lead" on="/mara/tides/issues/1" since={at}><a class="btn btn-sm" href="…">Answer there</a></QuestionActs>
  */
 import { justClosed } from "../../lib/account/closed-question.ts";
 import CloseQuestion from "./CloseQuestion.astro";
@@ -15,10 +15,12 @@ interface Props {
   shown: string;
   /** The issue or pull request it asked on, as this site links it; null for a message. */
   on: string | null;
+  /** When it asked; null where the page doesn't know. */
+  since: number | null;
 }
-const { login, shown, on } = Astro.props;
+const { login, shown, on, since } = Astro.props;
 ---
-{justClosed(Astro.url, login, on, Date.now()) ? <p class="qa-closed">Closed without an answer.</p> : (
+{justClosed(Astro.url, login, on, since, Date.now()) ? <p class="qa-closed">Closed without an answer.</p> : (
   <div class="qa">
     <slot />
     <CloseQuestion login={login} shown={shown} on={on} />

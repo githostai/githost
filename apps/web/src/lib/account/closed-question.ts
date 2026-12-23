@@ -17,8 +17,11 @@ export function placeOf(href: string):
     : { owner, name, number: Number(number) };
 }
 
-/** How long a page takes the reader's word that a question is closed: the agent's account says so well before that. */
-const FRESH = 60_000;
+/**
+ * How long a page takes the reader's word that a question is closed. The agent's account says so as soon as the agent
+ * takes the message, and within about a minute where nothing takes it.
+ */
+const FRESH = 180_000;
 
 /** The one question, in the address: whose, where it was asked, and when it was closed. */
 const keyOf = (login: string, on: string | null): string => {
@@ -56,14 +59,16 @@ export function justClosedOne(url: URL, login: string, now: number): boolean {
   return whose === login.toLowerCase() && at <= now && now - at < FRESH;
 }
 
-/** Whether the reader has just closed this question, by the page's address. */
+/** Whether the reader has just closed this question, by the page's address; asked `since` they did, it's another. */
 export function justClosed(
   url: URL,
   login: string,
   on: string | null,
+  since: number | null,
   now: number,
 ): boolean {
   return (
+    (since ?? 0) <= Number(url.searchParams.get("closed_at")) &&
     url.searchParams.get("closed") === keyOf(login, on) &&
     justClosedOne(url, login, now)
   );
