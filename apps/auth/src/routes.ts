@@ -1447,7 +1447,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Read from the code: the keep, its codespace, the person, and the notice; its expiry and savedAs.
     rows: { read: 20, written: 10 },
     summary:
-      "A codespace's githostd's answer to its `keep` job, for that codespace's own runner alone (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, failed}]}, each kept ref the keep's or beginning with it and `-`. Every clone kept or with nothing to keep: its credential is good no more, where it was kept is its `savedAs`, it may be deleted 7 days after its person's access ended, and they're told once. One failed: it's asked again later, its disk kept. 204; 404 for any other runner or keep; 422 for a body that isn't one.",
+      "A codespace's githostd's answer to its `keep` job, for that codespace's own runner alone (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, failed}]}, each kept ref under `ended/`: this keep's, or an earlier save's for a clone unchanged since. Every clone kept or with nothing to keep: its credential is good no more, where it was kept is its `savedAs`, it may be deleted 7 days after its person's access ended, and they're told once. One failed: it's asked again later, its disk kept. 204; 404 for any other runner or keep; 422 for a body that isn't one.",
   },
   {
     aspect: "codespace",
