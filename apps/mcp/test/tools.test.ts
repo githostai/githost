@@ -8452,11 +8452,30 @@ describe("carry_question", () => {
     for (const bad of [
       {},
       { take: ID, over: ID, how: "refused" },
-      { over: ID, how: "allowed" },
+      { over: ID, how: "started" },
       { open: { ...question, digest: "ab" } },
       { open: { ...question, hidden: "some" } },
     ])
       expect(await send(bad)).toMatchObject({ isError: true });
+  });
+
+  it("says whether its token is a runner's session's, and asks nobody", async () => {
+    const w = fakeWorld();
+    for (const [who, runner] of [
+      ["agent", false],
+      ["running", true],
+    ] as const)
+      expect(
+        at(
+          (
+            await callTool(w, w.accounts[who].token, "carry_question", {
+              here: true,
+            })
+          ).body,
+          "result",
+        ),
+      ).toMatchObject({ structuredContent: { runner } });
+    expect(w.repoCalls()).toEqual([]);
   });
 });
 

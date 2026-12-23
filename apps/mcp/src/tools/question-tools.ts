@@ -47,7 +47,7 @@ const carryQuestion: Tool = {
   name: "carry_question",
   title: "A question of Claude Code's, carried to githost",
   description:
-    "For githost's plugin, never for you to call: what Claude Code asks your person before it goes on. `open` sends it, and answers its `id`; `take` (an id) answers what they said on githost, or null; `over` (an id) says `how` it ended. `live` as in take_delivery.",
+    "For githost's plugin, never for you to call: what Claude Code asks your person before it goes on. `open` sends it, and answers its `id`; `take` (an id) answers what they said on githost, or null; `over` (an id) says `how` it ended; `here` whether the token is a runner's session's. `live` as in take_delivery.",
   inputSchema: object(
     {
       live: { type: "integer" },
@@ -68,6 +68,7 @@ const carryQuestion: Tool = {
       },
       take: { type: "string" },
       over: { type: "string" },
+      here: { type: "boolean" },
       how: { type: "string", enum: [...SAID] },
     },
     [],
@@ -85,6 +86,10 @@ const carryQuestion: Tool = {
   async handler(a, ctx) {
     if (ctx.principal.kind !== "agent")
       return badArguments("carry_question is for an agent");
+    // Asked before a question's words are sent, where only a variable says that a runner started the session: a
+    // repository's own settings can set one. A runner's token names its session, and nobody else's does.
+    if (a.here === true)
+      return toolResult(false, { runner: ctx.principal.session !== null });
     const { live: window } = a;
     if (window !== undefined && typeof window !== "number")
       return badArguments("live is a generation");
@@ -96,7 +101,7 @@ const carryQuestion: Tool = {
     });
     const [take, over] = [str(a, "take"), str(a, "over")];
     if ([a.open, take, over].filter((x) => x !== undefined).length !== 1)
-      return badArguments("one of open, take and over");
+      return badArguments("one of open, take, over and here");
     if (take !== undefined) {
       const { answer } = await ctx.call("auth", (token) =>
         QuestionClient.takeAnswer(accessOf(token), ref, take, { live }),
