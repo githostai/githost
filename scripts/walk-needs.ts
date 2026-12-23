@@ -56,6 +56,19 @@ export default async function walk(w: Walk): Promise<void> {
     counted(await read(), "unheard", "late");
   const seesLate = UNHEARD_LATE_MS < 5 * 60_000;
   if (seesLate) {
+    // The seed leaves only routes-tests unheard. These two took their deliveries once and nobody takes any for them now, so
+    // a message each makes them late too.
+    for (const name of ["product-head", "keys-lead"]) {
+      const sent = await fetch(`${base}/api/v3/users/harbor/${name}/messages`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ text: "Tell me when you've read this." }),
+      });
+      check(`mara writes to ${name}`, sent.ok, sent.status);
+    }
     for (let left = 80; left > 0 && (await late()) < 2; left--)
       await page.waitForTimeout(3000);
     const now = await read();
