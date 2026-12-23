@@ -389,7 +389,20 @@ pub fn chosen(arg: Option<PathBuf>, here: &Path, joining: bool) -> PathBuf {
 /// it would be about another one without.
 pub fn command(home: &Path, cmd: &str) -> String {
     let meant = chosen(None, &crate::util::here(), false);
-    command_given(home, cmd, &meant)
+    let said = command_given(home, cmd, &meant);
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    match std::env::home_dir().filter(|person| only_by_path(person, &path)) {
+        Some(_) => said.replacen("githost-runner", "~/.local/bin/githost-runner", 1),
+        None => said,
+    }
+}
+
+/// Whether a terminal would find githost-runner only by its whole path: it's where `install.sh` puts it, and
+/// nothing on the PATH is called that. Windows' installer puts its folder on the PATH itself.
+fn only_by_path(person: &Path, path: &std::ffi::OsStr) -> bool {
+    cfg!(unix)
+        && person.join(".local/bin/githost-runner").is_file()
+        && !std::env::split_paths(path).any(|d| d.join("githost-runner").is_file())
 }
 
 /// `command`, where the command alone would be about the computer whose home is `meant`.
@@ -564,6 +577,22 @@ pub(crate) mod tests {
             said("/h/an org's", ""),
             r"`githost-runner --home '/h/an org'\''s'`"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_is_its_whole_path_only_where_a_terminal_would_find_it_no_other_way() {
+        let d = crate::util::TestDir::new("by-path");
+        let (bin, brew) = (d.join(".local/bin"), d.join("brew"));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&brew).unwrap();
+        let by_path = |dirs: &[&PathBuf]| only_by_path(&d, &std::env::join_paths(dirs).unwrap());
+        assert!(!by_path(&[&brew]), "installed some other way");
+        std::fs::write(bin.join("githost-runner"), "").unwrap();
+        assert!(by_path(&[&brew]));
+        assert!(!by_path(&[&brew, &bin]));
+        std::fs::write(brew.join("githost-runner"), "").unwrap();
+        assert!(!by_path(&[&brew]));
     }
 
     #[test]

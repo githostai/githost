@@ -1355,6 +1355,23 @@ struct Behind {
     devcontainer: bool,
 }
 
+/// How a codespace's setup went, for its agent's page: why its file wasn't applied, what it stopped at on this
+/// container (`boot`), and the container's `size` where the file asked for it. None: nothing to say.
+fn setup_said(cs: &Codespace, boot: &str, size: Option<&str>) -> Option<serde_json::Value> {
+    let mut said = serde_json::Map::new();
+    if cs.config.recovery {
+        if let Some(why) = cs.config.notes.first() {
+            said.insert("skipped".into(), json!(why));
+        }
+    } else if let Some(size) = size.filter(|s| cs.config.size.as_deref() == Some(s)) {
+        said.insert("size".into(), json!(size));
+    }
+    if let Some(failed) = cs.failed.as_ref().filter(|_| cs.boot == boot) {
+        said.insert("failed".into(), json!(failed));
+    }
+    (!said.is_empty()).then(|| said.into())
+}
+
 /// An agent's codespace, as githostd keeps it between its jobs: the config from the start that
 /// carried it, and how far applying it got. In githostd's own home, never the agent's folder.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -3277,7 +3294,13 @@ impl Runner {
                     }
                     return Ok(());
                 }
-                Err(e) => last = format!("helpers at {a}: {e}"),
+                Err(e) => {
+                    last = format!(
+                        "couldn't open {a}, where agents' git asks githost-runner for access: {e}. To have it \
+                         somewhere else, set `helper` to another path in {}",
+                        crate::trust::shown(&self.home.join("config.json"))
+                    )
+                }
             }
         }
         Err(last)
@@ -7056,7 +7079,16 @@ impl Runner {
         note += &kept_note(&s.workdir);
         let devcontainer =
             self.cfg.agents_machine().is_some() && self.codespace(&s.agent.login).is_some();
-        if devcontainer {
+        let skipped = self
+            .codespace(&s.agent.login)
+            .filter(|cs| cs.config.recovery)
+            .and_then(|cs| cs.config.notes.into_iter().next());
+        if let Some(why) = skipped.filter(|_| devcontainer) {
+            note += &format!(
+                "\n\nThis repository has a setup for the machine it's worked on. {why} Read it first, and run \
+                 what your work needs."
+            );
+        } else if devcontainer {
             note += &format!(
                 "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
                  its features installed and its lifecycle commands run, in the background. What it \
@@ -7334,6 +7366,8 @@ impl Runner {
         if let Some(cs) = self.codespace(&job.agent.login)
             && cs.config.hash == dc.hash
             && cs.config.commit == dc.commit
+            // Whether it may be applied can change with the file as it was: its person joined the organization.
+            && cs.config.recovery == dc.recovery
             && cs.workspace == workspace
         {
             return;
@@ -10070,7 +10104,10 @@ impl Runner {
                 if self.cfg.container.is_some()
                     && let Some(cs) = self.codespace(&s.agent.login)
                 {
-                    v["devcontainer"] = json!({ "phase": cs.phase, "at": cs.at, "failed": cs.failed, "hash": cs.config.hash, "commit": cs.config.commit, "wait_for": cs.config.wait_for });
+                    let size = std::env::var("GITHOST_SIZE").ok();
+                    if let Some(said) = setup_said(&cs, &container_start(), size.as_deref()) {
+                        v["setup"] = said;
+                    }
                 }
                 v
             })
@@ -11934,7 +11971,7 @@ fn what_for(job: &Job) -> String {
         (Some(n), Some(w), _) => format!(", for {}: {w}", plain(&n, 60)),
         (Some(n), None, _) => format!(", for {}", plain(&n, 60)),
         (None, Some(w), _) => format!(", for: {w}"),
-        (None, None, Some(t)) => format!(", with no goal, told \u{201c}{t}\u{201d}"),
+        (None, None, Some(t)) => format!(", told \u{201c}{t}\u{201d}"),
         (None, None, None) => String::new(),
     }
 }
@@ -13069,6 +13106,13 @@ mod tests {
         std::fs::write(system.join("fail-post"), "").unwrap();
         r.apply_codespace(&s);
         assert_eq!(failed().as_deref(), Some("postCreateCommand failed"));
+        // Said of the machine it failed on, and not of the next until it has failed there too.
+        let cs = r.codespace(login).unwrap();
+        assert_eq!(
+            setup_said(&cs, &cs.boot, None),
+            Some(json!({ "failed": "postCreateCommand failed" }))
+        );
+        assert_eq!(setup_said(&cs, "the-next-container", None), None);
         let log = std::fs::read_to_string(r.codespace_path(login, "log")).unwrap();
         assert!(log.contains("postCreateCommand failed"), "{log}");
         // Not again in the same container.
@@ -13078,6 +13122,62 @@ mod tests {
         new_container(None);
         r.apply_codespace(&s);
         assert_eq!((failed(), read("post")), (None, "post\n".into()));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_setup_says_why_it_was_skipped_and_the_size_its_file_asked_for() {
+        let of = |config: serde_json::Value| Codespace {
+            config: serde_json::from_value(config).unwrap(),
+            ..Codespace::default()
+        };
+        let skipped = of(json!({ "recovery": true, "notes": ["It wasn't applied.", "more"] }));
+        assert_eq!(
+            setup_said(&skipped, "", Some("standard-1")),
+            Some(json!({ "skipped": "It wasn't applied." }))
+        );
+        // A person who chose a larger machine has it for that, and not for the file.
+        let asks = of(json!({ "size": "standard-3" }));
+        assert_eq!(
+            setup_said(&asks, "", Some("standard-3")),
+            Some(json!({ "size": "standard-3" }))
+        );
+        assert_eq!(setup_said(&asks, "", Some("standard-4")), None);
+        assert_eq!(setup_said(&of(json!({})), "", Some("standard-1")), None);
+    }
+
+    /// The same file at the same commit, which may be applied now: its person has joined the organization since.
+    #[test]
+    fn a_file_that_may_be_applied_now_replaces_the_one_that_was_withheld() {
+        let d = std::env::temp_dir().join(format!("githostd-allowed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let login = "o/a";
+        std::fs::create_dir_all(&d).unwrap();
+        let cfg = Config {
+            container: Some(crate::config::Container {
+                codespace: false,
+                gateway: "http://127.0.0.1:9".into(),
+                save_secs: 60,
+                claude_token: false,
+                login_door: String::new(),
+            }),
+            ..Config::default()
+        };
+        let r = Runner::new(d.clone(), cfg, "t", None);
+        let start = |recovery: bool| {
+            let job: Job = serde_json::from_value(json!({
+                "id": "j", "kind": "start", "session": "s1",
+                "agent": { "login": login, "name": "a", "email": "a@x.example" },
+                "goal": { "repo": "o/app", "number": 1 },
+                "repos": [{ "url": "https://githost.example/o/app.git", "dir": "app" }],
+                "devcontainer": { "hash": "h", "commit": "c", "recovery": recovery }
+            }))
+            .unwrap();
+            r.keep_devcontainer(&job, Path::new("/w"));
+            r.codespace(login).unwrap().config.recovery
+        };
+        assert!(start(true));
+        assert!(!start(false));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -16329,7 +16429,7 @@ mod tests {
                 &ok
             )
             .unwrap(),
-            "harbor/scout started by lead, with no goal, told \u{201c}Look at [2Kthis\u{201d}"
+            "harbor/scout started by lead, told \u{201c}Look at [2Kthis\u{201d}"
         );
         assert_eq!(
             said_of(&job("stop", json!(null), None), &ok).unwrap(),

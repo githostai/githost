@@ -1,12 +1,14 @@
 // The sessions aspect's tables: the queue's view of the sessions on its runner, and the agents'
 // folders the runner last reported. Only this module writes them.
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionSetup } from "@githost/lib/session-setup";
 import type { Cause } from "@githost/lib/causes";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0004 from "../../../migrations/runner-queue/sessions/0004-tables.sql";
 import migration0005 from "../../../migrations/runner-queue/sessions/0005-link.sql";
 import migration0006 from "../../../migrations/runner-queue/sessions/0006-cause.sql";
 import asking0001 from "../../../migrations/runner-queue/session-asking/0001-asking.sql";
+import setup0001 from "../../../migrations/runner-queue/session-setup/0001-setup.sql";
 import { ranOnOf, type RanOn } from "@githost/lib/agent-model";
 import type { Migration } from "@githost/lib/migrate";
 import {
@@ -27,6 +29,11 @@ const sessionsMigrations: readonly Migration[] = [
  */
 const askingMigrations: readonly Migration[] = [
   { aspect: "session-asking", version: 1, name: "asking", sql: asking0001 },
+];
+
+/** What its machine's setup is kept in, here and in the outbox's moves, likewise after both. */
+const setupMigrations: readonly Migration[] = [
+  { aspect: "session-setup", version: 1, name: "setup", sql: setup0001 },
 ];
 
 /** Most sessions not ended on one runner (live ones, and those starting or stopping). */
@@ -57,12 +64,14 @@ type SessionRow = {
   readonly ran: string | null;
   /** The question Claude Code has open in it, as kept (a SessionAsking's JSON); null for none. */
   readonly asking: string | null;
+  /** How its machine's setup went, as kept (a SessionSetup's JSON); null for nothing to say. */
+  readonly setup: string | null;
 };
 
 const COLUMNS =
   "session_id AS id, agent_id AS agentId, agent_login AS agentLogin, state, " +
   "native_id AS nativeId, since, why, cause, cuts, limit_waits AS limitWaits, " +
-  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, asking";
+  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, asking, setup";
 
 const view = (r: SessionRow): RunnerQueue.QueueSession => ({
   id: r.id,
@@ -236,6 +245,25 @@ function setAsking(
     .toArray()[0];
 }
 
+/** Note how its machine's setup went, or that there's nothing to say: the session, only when that's new to it. */
+function setSetup(
+  sql: SqlStorage,
+  id: string,
+  setup: SessionSetup | null,
+): SessionRow | undefined {
+  const said = setup === null ? null : JSON.stringify(setup);
+  return sql
+    .exec<SessionRow>(
+      "UPDATE sessions SET setup = ? " +
+        "WHERE session_id = ? AND setup IS NOT ? RETURNING " +
+        COLUMNS,
+      said,
+      id,
+      said,
+    )
+    .toArray()[0];
+}
+
 /** A link's state, as a row keeps it. */
 function linkOfRow(link: string | null): RemoteControlLink | null {
   return link === null ? null : (remoteControlLinkOf(JSON.parse(link)) ?? null);
@@ -359,7 +387,9 @@ function selectFolders(sql: SqlStorage): FolderRow[] {
 export type { SessionRow };
 export {
   askingMigrations,
+  setupMigrations,
   setAsking,
+  setSetup,
   changes,
   linkOfRow,
   ranOfRow,
