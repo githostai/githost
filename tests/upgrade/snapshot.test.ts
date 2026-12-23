@@ -41,3 +41,18 @@ void test("a changed title, a lost label and an issue that names another are eac
     'hook.url: "/issues/<number 2>" → "/issues/<number 1>"',
   ]);
 });
+
+void test("a merged pull request in a list of issues may gain its time, and never lose or change it", () => {
+  const listed = (merged_at: string | null) => ({
+    issues: [{ number: 3, pull_request: { merged_at } }],
+  });
+  const [at, later] = ["2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z"];
+  const path = "issues.3.pull_request.merged_at";
+  assert.deepEqual(compare(listed(null), listed(at)), []);
+  assert.deepEqual(compare(listed(at), listed(null)), [
+    `${path}: "${at}" → null`,
+  ]);
+  assert.deepEqual(compare(listed(at), listed(later)), [
+    `${path}: "${at}" → "${later}"`,
+  ]);
+});

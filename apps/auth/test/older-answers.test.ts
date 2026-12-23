@@ -13,7 +13,16 @@ import * as PageClient from "../src/page/page-client.ts";
 const answering = (answer: unknown): AccountAccess => ({
   AccountDomain: {
     getByName: () => ({
-      fetch: () => Promise.resolve(Response.json(answer)),
+      fetch: () => {
+        const res = Response.json(answer);
+        return Promise.resolve({
+          ok: res.ok,
+          status: res.status,
+          headers: res.headers,
+          json: <T>() => res.json() as Promise<T>,
+          text: () => res.text(),
+        });
+      },
     }),
   },
   token: undefined,

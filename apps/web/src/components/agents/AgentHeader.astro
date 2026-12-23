@@ -292,8 +292,8 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {budget !== null && (budget.spent > 0 || limited) && (
         <div class="ah-spend" id="budget">
           <p><span class="ah-usd">{usd(budget.spent)}</span><span class="ah-of">{budget.budget !== null ? ` of ${usd(budget.budget)}` : " spent"}</span></p>
-          {/* What Spend shows beside its own amount, so somebody coming from there can add the two up (githost#388). */}
-          {usd(budget.spentBelow) !== usd(0) && <p class="ah-below ink-links">{usd(budget.spentBelow)} of it by <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>agents below it</a></p>}
+          {/* Whose spending the amount holds besides its own: of this budget alone, not all that agents below it spent (githost#388). */}
+          {usd(budget.spentBelow) !== usd(0) && <p class="ah-below">{usd(budget.spentBelow)} of it by agents sharing its budget</p>}
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started{low === null && <> · {usd(left)} left</>}</slot></p>}
           {low !== null && <p class="ah-low">{low}</p>}

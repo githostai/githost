@@ -329,8 +329,8 @@ export const CEILINGS: Record<string, number> = {
   // a new field is one POST, and refused reads the Project (1).
   "orgs/[org]/projects/[n]/settings/fields/new.astro": 5,
   "users/[user]/projects/[n]/settings/fields/new.astro": 5,
-  "orgs/[org]/projects/[n]/settings/fields/[field].astro": 5,
-  "users/[user]/projects/[n]/settings/fields/[field].astro": 5,
+  "orgs/[org]/projects/[n]/settings/fields/[field].astro": 6, // +1 a delete first asks whether the field could be restored (projects-client.ts requireRestores)
+  "users/[user]/projects/[n]/settings/fields/[field].astro": 6, // +1 a delete first asks whether the field could be restored (projects-client.ts requireRestores)
   // A Project's insights (lib/projects/project-insights.ts): the shell's 2, the directory's number
   // (1), the chart (1), and the chart as saved (1) when the query asks for one that can't be drawn.
   "orgs/[org]/projects/[n]/insights.astro": 5,

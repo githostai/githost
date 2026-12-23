@@ -1,5 +1,5 @@
-# The engine, CI runner and agent Container images, built for linux/amd64 on every push to main that
-# changes them, and pushed to the Cloudflare account's own registry:
+# The engine, CI runner and agent Container images, built for linux/amd64 for the commit a deploy is taking
+# up, and pushed to the Cloudflare account's own registry:
 #
 #   registry.cloudflare.com/<account>/githost-{engine,runner,agent,agent-web}:src-<hash>
 #
@@ -8,11 +8,10 @@
 # image uses it; otherwise it builds the image itself with Docker, under the same tag. When the tag
 # is already in the registry, nothing is rebuilt.
 #
-# It runs where main is pushed on githost, whose job containers have Docker and sudo, so a step
-# starts the daemon. GitHub's copy of the repository builds only when started by hand (a fallback):
-# githost's own runs have built every image since run 270, and check out a commit main has moved
-# past since the 2026-12-16 deploy of readable-1 and scan-turn-1 (githost#28). Wherever an image is
-# built first, a later run finds its tag and builds nothing.
+# It's started by hand and never by a push: whoever deploys starts it on GitHub for the picked commit, all of
+# them in about 13 minutes. Built at every push to main, most images were for commits that never went up. It
+# runs on githost too, whose job containers have Docker and sudo, so a step starts the daemon. Wherever an
+# image is built first, a later run finds its tag and builds nothing.
 #
 # Secrets: CLOUDFLARE_IMAGES_TOKEN, an API token for the account that may generate push
 # credentials for its registry, and CLOUDFLARE_ACCOUNT_ID. Without them nothing is pushed, and the
@@ -20,22 +19,6 @@
 name: images
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "crates/**"
-      - "plugins/githost/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain*"
-      - ".cargo/**"
-      - ".dockerignore"
-      - ".github/workflows/images.yml"
-      - "scripts/selfhost/images.ts"
-  # The devcontainer images, daily: one whose base or githost layer moved since it was built is built
-  # again, under a tag naming both (the Tag step). Nothing else is built by the schedule.
-  schedule:
-    - cron: "41 5 * * *"
   workflow_dispatch:
     inputs:
       build:
@@ -52,13 +35,12 @@ permissions:
 
 jobs:
   image:
-    if: github.server_url != 'https://github.com' || github.event_name == 'workflow_dispatch'
     # On githost, the largest machine (4 vCPU, 12 GiB): the agent images compile githostd in release
     # while npm installs Claude Code beside it, which on the default's 1 vCPU and 6 GiB took 10–19
     # minutes and may have run out of memory (runs 880, 890). GitHub's copy keeps its own runner.
     runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || fromJSON('["githost", "standard-4"]') }}
     timeout-minutes: 90
-    # One build of each image at a time, and the newest push's waiting in line (an older one waiting
+    # One build of each image at a time, and the newest run's waiting in line (an older one waiting
     # is replaced: tags are content-addressed, so the newer builds a superset). Per image, not per
     # run: a deploy waits on the engine far more often than on the agent images, and a group for the
     # whole run held the engine's next build behind the slowest image of the last.
@@ -119,16 +101,6 @@ jobs:
           fi
           if [ -n "${{ inputs.only }}" ] && [ "${{ inputs.only }}" != "${{ matrix.key }}" ]; then
             echo "Not asked for: only ${{ inputs.only }}."
-            echo "yes=false" >> "$GITHUB_OUTPUT"
-          fi
-          # An image on a moving base is built on the schedule (or by hand, for a deploy's commit), never
-          # at a push: its layer moves with nearly every push to main, and five builds each time would be
-          # hundreds of minutes a day. A deploy that finds none for its commit builds it, as it does any
-          # image (selfhost-system.ts). Every other image is built at a push, and not on the schedule.
-          if [ "${{ github.event_name }}" = schedule ] && [ -z "${{ matrix.base }}" ]; then
-            echo "yes=false" >> "$GITHUB_OUTPUT"
-          fi
-          if [ "${{ github.event_name }}" = push ] && [ -n "${{ matrix.base }}" ]; then
             echo "yes=false" >> "$GITHUB_OUTPUT"
           fi
 
