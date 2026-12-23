@@ -890,11 +890,18 @@ draw();
 </html>
 `;
 
+/** A file kept in Git LFS, 4.2 MB: all that git holds of it. */
+const LFS_POINTER = `version https://git-lfs.github.com/spec/v1
+oid sha256:${"4d7a2146".repeat(8)}
+size 4404019
+`;
+
 function blob(p: Record<string, unknown>): Response {
   if (
     p.path !== "README.md" &&
     p.path !== "src/parse.ts" &&
     p.path !== "tally.html" &&
+    p.path !== "assets/film.md" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -904,7 +911,13 @@ function blob(p: Record<string, unknown>): Response {
       ? new Uint8Array([
           0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d,
         ])
-      : new TextEncoder().encode(p.path === "tally.html" ? WEB_PAGE : README);
+      : new TextEncoder().encode(
+          p.path === "tally.html"
+            ? WEB_PAGE
+            : p.path === "assets/film.md"
+              ? LFS_POINTER
+              : README,
+        );
   return new Response(bytes, {
     headers: {
       "content-type": "application/octet-stream",
@@ -1912,8 +1925,11 @@ function listed<T>(
   };
   const want = asked ?? "open";
   const items = want === "all" ? all : all.filter((x) => state(x) === want);
-  return json({ items, next: null, counts });
+  return json({ items, next: null, counts, quiet: [QUIET_BUILDER] });
 }
+
+/** The agent issue 5 is assigned to, which has done nothing here for days. */
+const QUIET_BUILDER = { agentId: BUILDER, days: 4 };
 
 /** empty-repo's object: its view, and empty lists. */
 /**
@@ -3569,6 +3585,8 @@ export class RepoDomain {
           tailFrom: 0,
           tail: [],
         },
+        fresh: null,
+        freshLines: 0,
         reviews: [commented],
         // ada's standing review is her earlier approval, outside the window.
         verdicts: {
@@ -3776,9 +3794,11 @@ export class RepoDomain {
           tailFrom: items.length,
           tail: [],
         },
+        fresh: null,
         labels: { items: [BUG, DOCS], total: 2 },
         milestones: { items: milestones, total: 1 },
         // Blocked by one open issue and one done; blocks another, closed as not planned.
+        quiet: it.number === 5 ? [QUIET_BUILDER] : [],
         dependencies: {
           blockedBy: [
             dependency(8, "Decide what an empty row is", "open", null),
@@ -3901,7 +3921,8 @@ export class RepoDomain {
         (i) =>
           (lbl === null ||
             i.labels.some((l) => (l as { name: string }).name === lbl)) &&
-          (who === null || i.assignees.includes(Number(who))),
+          (who === null ||
+            i.assignees.includes(who === "quiet" ? BUILDER : Number(who))),
       );
       return listed(shown, (i) => i.state, url.searchParams.get("state"));
     }
@@ -4485,6 +4506,12 @@ const COURIER = 2 ** 40 + 15;
 const TRIAGE = 2 ** 40 + 16;
 
 const LEDGER = 2 ** 40 + 5;
+/** The logins Collaborators is asked for by name. */
+const FOUND: ReadonlyMap<number, string> = new Map([
+  [SCOUT, "acceptance/scout"],
+  [LOOKOUT, "acceptance/lookout"],
+  [LEDGER, "ada/ledger-bot"],
+]);
 const teamRow = (
   accountId: number,
   login: string,
@@ -5492,16 +5519,24 @@ const TENANTS: Record<
         );
       // Members' groups: highest role first, people (ids under 2^40) before agents, all on one page.
       const asked = url.searchParams.get("role");
+      const find = url.searchParams.get("find");
+      const isAll = (p: { readonly sources: readonly { kind: string }[] }) =>
+        p.sources.some((x) => x.kind === "all");
+      const here = answer.people
+        .map((p) => (p.limitedBy?.role === null ? { ...p, role: null } : p))
+        .filter(
+          (p) =>
+            (find === null || FOUND.get(p.accountId) === find) &&
+            (url.searchParams.get("everywhere") !== "1" || isAll(p)),
+        );
       const roles =
         asked === null
           ? ["admin", "maintain", "write", "triage", "read", null]
           : [asked === "none" ? null : asked];
       return json({
         groups: roles.flatMap((role) => {
-          const people = answer.people
-            .filter(
-              (p) => (p.limitedBy?.role === null ? null : p.role) === role,
-            )
+          const people = here
+            .filter((p) => p.role === role)
             .sort((a, b) => {
               const kind =
                 Number(isAgentId(a.accountId)) - Number(isAgentId(b.accountId));
@@ -5511,6 +5546,7 @@ const TENANTS: Record<
             ? []
             : [{ role, people, next: null, total: people.length }];
         }),
+        everywhere: here.filter(isAll).length,
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
         you: yours,
@@ -6438,6 +6474,7 @@ function agentsHome(url: URL, org: boolean): Response {
     .slice(1)
     .map((_, i, all) => (i === all.length - 1 ? 6_300_000 : 2_000_000));
   return json({
+    toTry: { offers: [], more: false },
     done: {
       closed: org
         ? [

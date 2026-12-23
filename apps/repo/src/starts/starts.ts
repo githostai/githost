@@ -60,6 +60,11 @@ type PullStands =
       readonly wrong: string | null;
     };
 
+/** `GET /starts/wiki`: a wiki with pages, and what its packs come to, which is about what a clone brings. */
+interface WikiThere {
+  readonly bytes: number;
+}
+
 export type {
   Front,
   Guide,
@@ -68,4 +73,5 @@ export type {
   RoleHere,
   Roles,
   Transcripts,
+  WikiThere,
 };

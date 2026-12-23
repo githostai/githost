@@ -76,6 +76,7 @@ import * as OrgVariablesOps from "./rest/org-variables-ops.ts";
 import * as RunnersOps from "./rest/runners-ops.ts";
 import * as MessagesOps from "./rest/messages-ops.ts";
 import * as GoalOps from "./rest/goal-ops.ts";
+import * as QuestionsOps from "./rest/questions-ops.ts";
 import * as SessionsOps from "./rest/sessions-ops.ts";
 import * as RepoAgentsOps from "./rest/repo-agents-ops.ts";
 import * as StatusesOps from "./rest/statuses-ops.ts";
@@ -492,6 +493,7 @@ const UNDER_USER = new Set([
   "budget",
   "usage",
   "messages",
+  "questions",
 ]);
 
 /**
@@ -875,6 +877,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await SessionsOps.sessionsRoute(call, login, rest);
     if (what === "goal" && login.includes("/") && rest.length <= 1)
       return await GoalOps.goalRoute(call, login, rest);
+    if (what === "questions" && login.includes("/") && rest.length <= 2)
+      return await QuestionsOps.questionsRoute(call, login, rest);
     if (what === "statuses" && rest.length === 0)
       return await get(() => StatusesOps.getStatuses(call, login));
     if (what === "received_events" && rest.length === 0)

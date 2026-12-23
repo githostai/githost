@@ -211,30 +211,31 @@ async function lookedAtInboxSubjects(
 // slots and wake
 
 /** `?turn=1` and `?live=`, as a take or a channel says them. */
-function takeQuery(turn: boolean, live: number | undefined): string {
+function takeQuery(turn: boolean, waiter: Inbox.Waiter): string {
   const p = new URLSearchParams();
   if (turn) p.set("turn", "1");
-  if (live !== undefined) p.set("live", String(live));
+  if (waiter.live !== undefined) p.set("live", String(waiter.live));
+  if (waiter.questions === true) p.set("questions", "1");
   return p.size === 0 ? "" : "?" + p.toString();
 }
 
 /**
  * `POST /deliveries/take` (the owner): what's ready now, leased; no wait. `turn`: one is starting.
- * `live`: the live generation of the window taking (githost#315), answered `moved` when the agent went
- * on in a later one.
+ * `waiter.live`: the live generation of the window taking (githost#315), answered `moved` when the agent
+ * went on in a later one.
  */
 async function takeInboxDeliveries(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   turn = false,
-  live?: number,
+  waiter: Inbox.Waiter = {},
 ): Promise<Inbox.TakeAnswer> {
   return (
     await callInbox(
       access,
       ref,
       "POST",
-      "/deliveries/take" + takeQuery(turn, live),
+      "/deliveries/take" + takeQuery(turn, waiter),
     )
   ).json<Inbox.TakeAnswer>();
 }
@@ -342,6 +343,10 @@ const isReady = (
   v.kind === "ready" &&
   "delivery" in v;
 
+/** Word that somebody answered a question of this window's (githost#841). */
+const isAnswered = (v: unknown): boolean =>
+  typeof v === "object" && v !== null && "kind" in v && v.kind === "answered";
+
 /** What the channel's hello says it holds back. */
 const withheldOf = (v: unknown): Inbox.Withheld =>
   typeof v === "object" &&
@@ -358,19 +363,20 @@ const MOVED_CODE = 4001;
  * What's ready, or the first to be within `ms`: one subrequest, `GET /channel` (the owner). The
  * Inbox sends what's ready as the channel opens, else when something settles, leased as a take's is,
  * and hibernates meanwhile, so the wait is held here and not in the object. Null when `ms` pass, or
- * the Inbox closes the channel (the agent's session went to sleep). `live`: the generation of the
+ * the Inbox closes the channel (the agent's session went to sleep). `waiter.live`: the generation of the
  * window waiting (githost#315); `moved` when the agent went on in a later one, before or during the wait.
+ * One that carries questions also ends, `answered`, when somebody answers one (githost#841).
  */
 async function waitForInboxDelivery(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   ms: number,
-  live?: number,
+  waiter: Inbox.Waiter = {},
 ): Promise<Inbox.TakeAnswer> {
   const stub = access.InboxDomain.getByName(objectName(ref));
   const response = await fetchDomain(
     stub,
-    "https://inbox.local/channel" + takeQuery(false, live),
+    "https://inbox.local/channel" + takeQuery(false, waiter),
     {
       headers: { ...formatAuthorization(access.token), Upgrade: "websocket" },
     },
@@ -385,19 +391,23 @@ async function waitForInboxDelivery(
   try {
     return await new Promise<Inbox.TakeAnswer>((resolve) => {
       let held: Inbox.Withheld = {};
-      const done = (delivery: Inbox.Taken | null, moved = false): void => {
+      const done = (
+        delivery: Inbox.Taken | null,
+        why: Pick<Inbox.TakeAnswer, "moved" | "answered"> = {},
+      ): void => {
         clearTimeout(timer);
-        resolve({ delivery, ...held, ...(moved ? { moved: true } : {}) });
+        resolve({ delivery, ...held, ...why });
       };
       const timer = setTimeout(() => done(null), ms);
       socket.addEventListener("message", (event) => {
         if (typeof event.data !== "string") return;
         const frame: unknown = JSON.parse(event.data);
         if (isReady(frame)) done(frame.delivery);
+        else if (isAnswered(frame)) done(null, { answered: true });
         else held = { ...held, ...withheldOf(frame) };
       });
       socket.addEventListener("close", (event) =>
-        done(null, event.code === MOVED_CODE),
+        done(null, event.code === MOVED_CODE ? { moved: true } : {}),
       );
       socket.addEventListener("error", () => done(null));
       socket.accept();
@@ -454,6 +464,17 @@ async function inboxWakeLost(
   ref: Inbox.Ref,
 ): Promise<void> {
   await callInbox(access, ref, "POST", "/lost");
+}
+
+/** `POST /question-answered` (auth `question-answered`): whether the plugin that asked hears of it (githost#841). */
+async function inboxQuestionAnswered(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.QuestionAnsweredBody,
+): Promise<Inbox.QuestionAnsweredAnswer> {
+  return (
+    await callInbox(access, ref, "POST", "/question-answered", body)
+  ).json<Inbox.QuestionAnsweredAnswer>();
 }
 
 /** `POST /let-in` (auth `let-in`). */
@@ -829,6 +850,7 @@ export {
   inboxLeft as left,
   inboxWaits as waits,
   inboxLetIn as letIn,
+  inboxQuestionAnswered as questionAnswered,
   inboxWakeLost as wakeLost,
   inboxStats as stats,
   listInboxDevices as devices,

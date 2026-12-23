@@ -4,10 +4,12 @@
 // and their repositories (at most SCAN each).
 import type * as FeedIngest from "../ingest/ingest.ts";
 import * as DirectoryOps from "../directory/directory-ops.ts";
+import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
-import type { Done } from "./outcomes.ts";
+import type * as Reviews from "../reviews/reviews.ts";
+import type { Done, Offered, ToTry } from "./outcomes.ts";
 import * as OutcomesSql from "./outcomes-sql.ts";
 
 /** How long a closing is kept: Home reaches back a week at most, and a day or two more for a weekend. */
@@ -22,6 +24,11 @@ const SCAN = 6;
  * owner (the route is the Tenant's owners'), plus a fifth.
  */
 const READ_ROWS = 44;
+/**
+ * And for what there is to try: the reader's own SCAN and anybody's, at most as many repositories
+ * ranked and issues looked up.
+ */
+const TRY_ROWS = 100;
 
 /**
  * A feed event, as it's applied: an issue closed by a merge (its payload names the pull request) is
@@ -35,6 +42,8 @@ function applied(context: Tenant.Context, e: FeedIngest.FeedEvent): void {
     OutcomesSql.reopened(context.sql, e.repoId, issue);
     return;
   }
+  if (e.kind === "issues.closed" && e.payload["stateReason"] === "not_planned")
+    OutcomesSql.removeOffer(context.sql, e.repoId, issue);
   const { pull } = e.payload;
   if (
     e.kind !== "issues.closed" ||
@@ -72,8 +81,83 @@ function done(access: Tenant.ContextAccess, since: number, now: number): Done {
   };
 }
 
+/**
+ * What a closed issue offers to try, as its last comments stand (githost/githost#716): the newest by
+ * an agent that may write in the repository. The repository sends it as the issue closes, so that's
+ * judged then, by the roles here, and again when a comment there changes. An offer is a button on
+ * somebody's Home, so nobody who can only read there may put one up, or point one somewhere else: an
+ * agent whose offer is up and that can't write there any more may reword it, or take it back.
+ */
+function offered(
+  context: Tenant.Context,
+  entry: Pick<
+    Reviews.Entry,
+    "repoId" | "number" | "title" | "authorId" | "closedAt"
+  >,
+  offers: readonly Offered[],
+): void {
+  const { sql } = context;
+  const { repoId, number, closedAt } = entry;
+  const up = OutcomesSql.selectOffer(sql, repoId, number);
+  if (closedAt === null) return;
+  for (const o of offers) {
+    const writes =
+      MadeOps.rankOn(context, repoId, o.authorId, {
+        public: false,
+        direct: true,
+      }) >= ReachSql.rankOf("write");
+    if (!writes && (o.authorId !== up?.authorId || o.href !== up.href))
+      continue;
+    // Its picture is part of what it put up: the one that was there, or none.
+    const image = writes || o.image?.src === up?.image?.src ? o.image : null;
+    OutcomesSql.putOffer(sql, {
+      ...o,
+      image,
+      repoId,
+      issue: number,
+      title: entry.title,
+      openedBy: entry.authorId,
+      closedAt,
+    });
+    return;
+  }
+  if (up !== undefined) OutcomesSql.removeOffer(sql, repoId, number);
+}
+
+/**
+ * What there is to try here, for the reader: at most SHOWN from the issues closed since `since` that they
+ * may read now, those they opened first, then the newest, and whether there's more.
+ */
+function toTry(
+  access: Tenant.ContextAccess,
+  since: number,
+  now: number,
+): ToTry {
+  const reader = TenantAuth.readerOf(access);
+  const { rows, whole } = OutcomesSql.toTry(access.context.sql, {
+    reader: TenantAuth.principalOf(access).id,
+    since: Math.max(since, now - KEEP_MS),
+    scan: SCAN,
+    rank: DirectoryOps.readerRank(reader, false),
+    least: ReachSql.rankOf("read"),
+    granted: DirectoryOps.readerGrants(reader),
+  });
+  return { offers: rows.slice(0, SHOWN), more: rows.length > SHOWN || !whole };
+}
+
 /** A page of closings older than the 9 days: how many went. */
 const prune = (context: Tenant.Context, now: number, limit: number): number =>
   OutcomesSql.prune(context.sql, now - KEEP_MS, limit);
 
-export { applied, done, KEEP_MS, prune, SCAN, SHOWN, READ_ROWS };
+export {
+  applied,
+  done,
+  KEEP_MS,
+  offered,
+  prune,
+  READ_ROWS,
+  SCAN,
+  SHOWN,
+  toTry,
+  TRY_ROWS,
+};

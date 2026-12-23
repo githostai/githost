@@ -2421,6 +2421,84 @@ jobs:
   );
 
   await check(
+    "left off: a conversation opens at the first comment after where its reader got to, and says how many are new",
+    async () => {
+      const v3 = "/api/v3/repos/acceptance/atlas";
+      const auth = `Bearer ${builder.token}`;
+      const issue = await api<{ number: number }>("POST", `${v3}/issues`, {
+        auth,
+        body: { title: "Left off", body: "Which one goes first?" },
+      });
+      const comments = async (n: number): Promise<void> => {
+        for (let i = 0; i < n; i++)
+          await api("POST", `${v3}/issues/${String(issue.number)}/comments`, {
+            auth,
+            body: { body: `Finding ${String(i + 1)}.` },
+          });
+      };
+      await comments(25);
+      const path = `/acceptance/atlas/issues/${String(issue.number)}`;
+      const says = "since you left off";
+      const first = await b.get(path);
+      const told = /<template data-left-off="([^"]*)"/.exec(first.html)?.[1];
+      if (told === undefined)
+        throw new Error(`${path} doesn't keep where its reader left off`);
+      expect(!first.html.includes(says), "a first visit has something new");
+      const place = JSON.parse(
+        told.replaceAll("&quot;", '"').replaceAll("&#34;", '"'),
+      ) as Record<string, unknown>;
+      const reached = async (body: unknown): Promise<number> =>
+        (
+          await b.send(
+            "/-/read/reached",
+            new TextEncoder().encode(JSON.stringify(body)),
+          )
+        ).status;
+      const { repoId, number, at } = place;
+      expect((await reached({ repoId, number, at })) === 204, "not kept");
+      for (const body of [{}, { repoId, number, at: "now" }, { number, at }])
+        expect(
+          (await reached(body)) === 400,
+          `reached took ${JSON.stringify(body)}`,
+        );
+      expect(
+        !(await b.get(path)).html.includes(says),
+        "read to the end, and something is new",
+      );
+      // More than the last 20 the page always shows, so the first new one would be folded away.
+      await comments(30);
+      const back = await b.get(path);
+      expect(
+        back.html.includes("30 new comments</a> since you left off") &&
+          back.html.includes('href="#left-off"'),
+        "30 new comments aren't said",
+      );
+      const line = back.html.indexOf('id="left-off"');
+      const next = back.html.indexOf('id="issuecomment-', line);
+      expect(
+        line !== -1 &&
+          back.html.slice(0, line).includes("Finding 19.") &&
+          /Finding \d+\./.exec(back.html.slice(next))?.[0] === "Finding 1.",
+        "the line isn't above the first new comment",
+      );
+      const v = await audit(path, back.html);
+      expect(v.length === 0, v.join("\n    "));
+      // Read again, nothing's open in the middle: what's drawn and what's said to be hidden are all 55.
+      expect(
+        (await reached({ repoId, number, at: Date.now() })) === 204,
+        "kept",
+      );
+      const whole = (await b.get(path)).html;
+      const drawn = whole.match(/id="issuecomment-\d+"/g)?.length ?? 0;
+      const hidden = Number(/(\d+) more items/.exec(whole)?.[1]);
+      expect(
+        drawn + hidden === 55,
+        `${String(drawn)} are drawn, and ${String(hidden)} said to be hidden`,
+      );
+    },
+  );
+
+  await check(
     "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back",
     async () => {
       const auth = `Bearer ${ada.token}`;
@@ -14542,6 +14620,42 @@ jobs:
         (await b.get(`${home}?confirm=stop`)).html,
       );
       expect(v.length === 0, `${home}?confirm=stop: ${v.join("\n    ")}`);
+      // And names the open issues it's still on (githost#907), which a stop leaves with it. An agent of its own:
+      // a first repository would give ada-runs's page more to read than it had above.
+      const sweeper = await api<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { body: { name: "ada-sweeps" } },
+      );
+      await api("POST", "/acceptance/repos", {
+        body: { name: "still-on", writers: [], readers: [] },
+      });
+      const its = encodeURIComponent(sweeper.login);
+      await api(
+        "PUT",
+        `/api/v3/repos/acceptance/still-on/collaborators/${its}`,
+        {
+          body: { permission: "push" },
+        },
+      );
+      for (const title of ["Sweep the runs", "Name the runs"])
+        await api("POST", "/api/v3/repos/acceptance/still-on/issues", {
+          body: { title, assignees: [sweeper.login] },
+        });
+      const stillOn = must(
+        /fetch\("(\/_server-islands\/StillOn\?[^"]+)"/.exec(
+          (await b.get("/agents/ada/ada-sweeps?confirm=stop")).html,
+        )?.[1],
+        "the stop question's StillOn island",
+      );
+      await until(
+        () => b.get(stillOn),
+        (p) =>
+          plain(p.html).includes("ada-sweeps is assigned 2 open issues") &&
+          p.html.includes('href="/acceptance/still-on/issues/1"') &&
+          p.html.includes("Name the runs"),
+        "the open issues it's still on",
+      );
       // Stopped, its page says by whom and why, with Start it again beside it. Sent without
       // `ran`, as for an agent githost never ran, it takes the stop off and starts nothing.
       const suspended = await b.post(home, {

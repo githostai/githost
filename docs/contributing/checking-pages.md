@@ -31,6 +31,10 @@ list and ceilings in `tests/web`.
 out of budget and failed, a long transcript, a failing main with someone on it and one with nobody, and a repository that
 only mara can read. The script's header lists them. All of it is made up, so its logs and pictures can be public.
 
+**With `SEED_ACCESS=1`** it also has people and agents in every role, limited and not, keys given to many, to one and to
+nobody, and names and statuses as long as they get, for a page about who can do what. It's behind a variable because
+some walks expect an organization with no keys.
+
 Pages quote what agents write, so seeded agents write as good ones should. A seed that writes badly makes every page look
 wrong.
 
@@ -62,6 +66,11 @@ each, are in `<folder>/trail`.
 
 `SEED_MORNING=1` gives mara a morning to come back to. `SEED_LONG_ISSUE=1` gives her an issue of 105 comments that she opened yesterday, with 15 of
 them since (`scripts/seed-long-issue.ts`, whose header says what was decided, and where).
+
+`LOOK_PHONE=1` gives them a phone instead: 390 by 844, worked by touch. `scripts/newcomer.ts` lists what they can do on each.
+
+The whole team is some 200 agents and a hundred trial pull requests, which take long to make on a busy computer. A round that isn't about having many
+of them can leave most out with `SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20`: about 30 agents, 15 pull requests and 15 issues.
 
 - **Give them something to get done, and never a page to look at.** "Your page says feet and should say meters. Put it right, so that the others have
   it." Say who they are and what they know, as a person would have it in mind.
