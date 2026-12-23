@@ -8,6 +8,12 @@ const BEGAN_MS = 10_000;
 /** One that ended later than this was long in the writing, the thinking nobody sees among it. */
 const ENDED_MS = 60_000;
 
+/**
+ * The most of a model's or an effort's name that's logged. Both are as the request says them, so either could be any
+ * text of any length: a real name is far shorter than this.
+ */
+const NAME_MOST = 100;
+
 /** One message call: when it came, and how long after that each thing happened. */
 interface Timed {
   readonly agent: number;
@@ -38,6 +44,8 @@ function lineOf(t: Timed): string | undefined {
   return JSON.stringify({
     event: refused ? "claude-refused" : "claude-slow",
     ...rest,
+    model: t.model?.slice(0, NAME_MOST) ?? null,
+    effort: t.effort?.slice(0, NAME_MOST) ?? null,
     ...(used === undefined
       ? {}
       : {
@@ -50,4 +58,4 @@ function lineOf(t: Timed): string | undefined {
 }
 
 export type { Timed };
-export { BEGAN_MS, ENDED_MS, lineOf };
+export { BEGAN_MS, ENDED_MS, NAME_MOST, lineOf };

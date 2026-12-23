@@ -1,7 +1,13 @@
 // claude-slow.ts: which calls to Claude leave a line in the log, and what it says.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { BEGAN_MS, ENDED_MS, lineOf, type Timed } from "../src/claude-slow.ts";
+import {
+  BEGAN_MS,
+  ENDED_MS,
+  NAME_MOST,
+  lineOf,
+  type Timed,
+} from "../src/claude-slow.ts";
 
 const USUAL: Timed = {
   agent: 7,
@@ -71,5 +77,19 @@ void describe("a call to Claude", () => {
       endedMs: 90,
       whole: true,
     });
+  });
+
+  void it("logs no more of a model's or an effort's name than a name is long, whatever the call says they are", () => {
+    const said = "What we talked about. ".repeat(1000);
+    const line = lineOf({
+      ...USUAL,
+      status: 404,
+      model: said,
+      effort: said,
+      used: undefined,
+    });
+    const logged: unknown = JSON.parse(line ?? "null");
+    for (const name of ["model", "effort"])
+      assert.equal(Reflect.get(Object(logged), name), said.slice(0, NAME_MOST));
   });
 });
