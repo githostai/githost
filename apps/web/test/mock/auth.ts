@@ -55,6 +55,19 @@ const TERN = 2 ** 40 + 42;
 /** A question of its own is answered or closed (githost/githost#948). */
 const CAN_REPLY = ["reply", "no"] as const;
 
+/** A yes to a command it doesn't wait for (githost/githost#918). */
+const YES = {
+  held: false,
+  rule: "Bash(make deploy:*)",
+  input: JSON.stringify({ command: "make deploy ENV=staging" }),
+  answer: "yes" as const,
+  answeredBy: 101,
+};
+const YES_AT = (now: number) => ({
+  answeredAt: now - 600_000,
+  goodUntil: now + 85_800_000,
+  endedAt: now - 60_000,
+});
 /** What builder-1's Claude Code asks (githost/githost#841): two open, the first as `ASK` says. */
 const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   edit: {
@@ -137,17 +150,10 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
       },
     },
   },
-  kept: {
-    held: false,
-    rule: "Bash(make deploy:*)",
-    input: JSON.stringify({ command: "make deploy ENV=staging" }),
-    state: "allowed",
-    answer: "yes",
-    answeredBy: 101,
-    answeredAt: Date.now() - 600_000,
-    goodUntil: Date.now() + 85_800_000,
-    can: ["back"],
-  },
+  kept: { ...YES, state: "allowed", can: ["back"] },
+  ran: { ...YES, state: "over", ended: "allowed" },
+  back: { ...YES, state: "over", ended: "taken_back" },
+  unused: { ...YES, state: "over", ended: "expired" },
   search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
 };
 let answer: { said: Question.Answer; at: number; id: string } | null = null;
@@ -196,7 +202,11 @@ function askedList(which: string): Question.List {
     endedAt: at,
   });
   const all = [
-    { ...open("q1", "pnpm test --filter index -- --run"), ...ASKS[which] },
+    {
+      ...open("q1", "pnpm test --filter index -- --run"),
+      ...ASKS[which],
+      ...(["kept", "ran", "back", "unused"].includes(which) ? YES_AT(now) : {}),
+    },
     open("q2", "git push origin index-speed"),
   ].map((q): Question.View => {
     if (which === "there" && q.id === "q1" && now > firstRead + 9_000)

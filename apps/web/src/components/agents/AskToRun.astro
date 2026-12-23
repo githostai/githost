@@ -108,7 +108,6 @@ const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.pa
   </header>
   {stands.kind === "unreached" && <p class="ask-note" role="status"><Icon name="alert" /><span>The answer given here didn't reach {short}, so {short} still waits.{away === null && ` Try again, or answer on ${there}.`}</span></p>}
   {stands.kind === "open" && answerable && ask.tried && <p class="ask-note" role="status"><Icon name="alert" /><span>Your answer wasn't taken. This still waits, so you can answer it now.</span></p>}
-  {asks && open && about !== null && <div class="ask-body"><p class="ask-about">{short} last read from you: <q>{about}</q></p></div>}
   {asks && open && runs.asks.length > 0 && !answerable && <div class="ask-body"><OwnQuestion short={short} asks={runs.asks} answerable={false} id={ID} titled={titled} /></div>}
   {!asks && (runs.shown.length > 0 || shows) && <div class="ask-body">
     {runs.reason !== null && open && <p class="ask-reason">{short} says: <q>{visibleName(runs.reason)}</q></p>}
@@ -149,7 +148,7 @@ const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.pa
         {may.reply && <div class="ask-yes"><Button type="submit" form={`${ID}-form`} name="answer" value="reply">Answer</Button></div>}
         {may.refuse && (
           <details class="ask-no">
-            <summary class="btn">Close it…</summary>
+            <summary class="btn">Close without answering…</summary>
             <form method="post" action={action}>
               <input type="hidden" name="question" value={ask.id} />
               {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}

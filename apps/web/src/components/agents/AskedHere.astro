@@ -98,7 +98,8 @@ const { asked, ...rest } = Astro.props;
     const words = kept !== undefined && kept.id === card.dataset["question"] ? kept.words : "";
     kept = keptFrom(card, words) ?? kept;
     if (kept === undefined || kept.id !== card.dataset["question"]) return;
-    const parts = card.querySelector(".ask-body") === null ? kept.said.map((x) => line(x.whole ? "pre" : "p", x.text)) : [];
+    // A question of its own that can be answered stands there whole, in its form.
+    const parts = card.querySelector(".ask-body, [data-ask]") === null ? kept.said.map((x) => line(x.whole ? "pre" : "p", x.text)) : [];
     if (kept.words !== "" && !card.hasAttribute("data-awaits")) parts.push(line("p", `You wrote: \u201C${kept.words}\u201D`));
     if (parts.length === 0) return;
     const box = document.createElement("div");

@@ -33,10 +33,8 @@ void test("each question's reply is its choices by place, the person's words, or
   );
 });
 
-void test("a question with no answer is named, and Something else alone is none", () => {
-  const read = repliesIn(
-    form(["asks", "2"], ["pick-0", "0"], ["pick-1", ""], ["words-1", ""]),
-  );
+void test("a question with no answer is named", () => {
+  const read = repliesIn(form(["asks", "2"], ["pick-0", "0"], ["words-1", ""]));
   assert.equal(read?.missing, 1);
 });
 

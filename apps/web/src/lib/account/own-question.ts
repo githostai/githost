@@ -19,10 +19,10 @@ function repliesIn(form: FormData): {
   for (let i = 0; i < count; i++) {
     const typed = form.get(wordsName(i));
     const words = typeof typed === "string" ? typed.trim() : "";
-    // "Something else" is the empty value: a radio can't be taken back by itself.
-    const given = form.getAll(pickName(i)).filter((v) => v !== "");
-    const picked = given.map(Number);
-    if (picked.some((n) => !Number.isInteger(n) || n < 0)) return null;
+    const picked = form
+      .getAll(pickName(i))
+      .map((v) => (typeof v === "string" && /^\d+$/.test(v) ? Number(v) : -1));
+    if (picked.includes(-1)) return null;
     replies.push({
       picked: [...new Set(picked)].toSorted((a, b) => a - b),
       words: words === "" ? null : words,
