@@ -2440,12 +2440,42 @@ if (MORNING) held();
 //   repository  harbor/charts, where two agents work; harbor/books still has none
 //   keys        eight of harbor's and four of harbor/host's: one that sixteen agents have by name, one a whole
 //               repository has, one a lead passed on, one with an end, one nobody has, and one name saved twice
+//   computers   three where mara's agents worked in a Claude Code window: her laptop, her old one, last used three weeks
+//               ago, and one nobody knows
 //   names       two agents called reviewer (harbor's and ines's), four that start with release-notes, and one as long
 //               as a name can be, whose status is as long as people write them; one has no budget, and one no status
 const CHARTS = `${ORG}/charts`;
 /** 39 characters, the most a name can have. */
 const LONGEST = "checks-every-chart-against-last-years-1";
 function access(): void {
+  // Three computers of mara's, as githost's plugin names one when an agent begins there (githost/githost#916): the laptop
+  // she uses, the one she used three weeks ago, and one nobody here knows, where release-notes-old worked.
+  const works = async (token: string, id: string, name: string) => {
+    await mcpTool(token, "begin_session", {
+      native_id: `on-${id}`,
+      machine_id: id,
+      machine_name: name,
+    });
+  };
+  const DAY = 24 * 60;
+  at(20 * DAY, "first-try works on mara's old laptop", async () => {
+    const made = await call("POST", "/api/v3/user/agents", maraToken, {
+      name: "first-try",
+    });
+    who.set("first-try", {
+      login: `${P}/first-try`,
+      token: String(made.token),
+    });
+    await works(String(made.token), "maras-old-laptop", "Maras-MacBook-Air");
+  });
+  // The story's time runs evenly between two acts, so this one ends that day there.
+  at(20 * DAY - 1, "the old laptop's day ends", () => Promise.resolve());
+  at(9, "first-try works on mara's laptop", () =>
+    works(tok("first-try"), "maras-new-laptop", "Maras-MacBook-Pro"),
+  );
+  at(8, "release-notes-old works on a computer nobody knows", () =>
+    works(tok("release-notes-old"), "nobody-knows-it", "DESKTOP-7F2KQ1L"),
+  );
   const collaborator = (repo: string, who: string, body: J) =>
     call("PUT", `/api/v3/repos/${repo}/collaborators/${who}`, maraToken, body);
   at(30, "make harbor/charts", async () => {

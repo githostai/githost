@@ -1,0 +1,65 @@
+// A person tells their own old laptop from a computer they don't know, and ends what let that one in (githost#916), as
+// mara on the seeded team. Each page is looked at on a desktop and a phone, light and dark.
+//
+//   SEED_ACCESS=1 node scripts/look.ts --walk scripts/walk-computers.ts
+
+import type { Walk } from "./look.ts";
+
+export const minutes = 15;
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check } = w;
+  page.setDefaultTimeout(30_000);
+  const main = page.locator("main");
+  const four = async (name: string) => {
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await shot(`${name}-${String(width)}-${colorScheme}`, true);
+        const over = await page.evaluate(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, Number(over) <= 0, over);
+      }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+  const says = async (what: string, re: RegExp) => {
+    const t = (await main.innerText()).replace(/\s+/g, " ");
+    check(what, re.test(t), t.slice(0, 2000));
+  };
+  const open = async (path: string) => {
+    const r = await page.goto(base + path);
+    check(`${path} opens`, r?.status() === 200, r?.status());
+  };
+
+  await open("/settings/runners");
+  await says(
+    "the old laptop says when it was last used, and by whom",
+    /Maras-MacBook-Air First used (?!now)[^:]{3,30}Last used (?!now).{3,30} by mara\/first-try/,
+  );
+  await says(
+    "the one nobody knows names the agent that worked there",
+    /DESKTOP-7F2KQ1L First used .{3,30} Last used .{3,30} by harbor\/release-notes-old/,
+  );
+  await four("computers");
+  await main.getByRole("link", { name: "DESKTOP-7F2KQ1L" }).click();
+  await page.waitForURL(/\/computers\//);
+  await says(
+    "its page says what to do",
+    /Is DESKTOP-7F2KQ1L yours\?.*End it under its Credentials/,
+  );
+  await four("computer");
+  await main.getByRole("link", { name: "its Credentials" }).click();
+  await page.waitForURL(/#credentials$/);
+  check(
+    "the link lands on the credentials",
+    await page.locator("#credentials").isVisible(),
+  );
+  await four("credentials");
+
+  await open("/orgs/harbor/settings/runners");
+  await says("the organization's says who added it", /Added .{3,30} by you/);
+  await four("organization");
+}
