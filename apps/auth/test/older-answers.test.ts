@@ -8,6 +8,7 @@ import type { AccountAccess } from "../src/client.ts";
 import * as CodespaceClient from "../src/codespace/codespace-client.ts";
 import * as GoalClient from "../src/goal/goal-client.ts";
 import * as PageClient from "../src/page/page-client.ts";
+import * as SessionClient from "../src/session/session-client.ts";
 
 /** An Account that answers every call with `answer`. */
 const answering = (answer: unknown): AccountAccess => ({
@@ -63,6 +64,24 @@ void describe("an Account on the version before", () => {
         tokens: false,
       }),
       refused,
+    );
+  });
+
+  void it("has an agent work where its goal is", async () => {
+    const start = { personId: 1, chain: [], repo: "mona/site" };
+    assert.deepEqual(await SessionClient.getStartOf(answering(start), ref), {
+      ...start,
+      worksFor: "mona/site",
+    });
+    const done = { ...start, repo: null, worksFor: "mona/site" };
+    assert.deepEqual(
+      await SessionClient.getStartOf(answering(done), ref),
+      done,
+    );
+    const none = { ...start, worksFor: null };
+    assert.deepEqual(
+      await SessionClient.getStartOf(answering(none), ref),
+      none,
     );
   });
 
