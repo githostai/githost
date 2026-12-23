@@ -13,12 +13,15 @@
 // with nothing asked: its page says that it waits for the computer, and it reads what's written to it once that's back
 // (githost#926).
 //
+// scripts/live-here.ts runs it on a githost served here.
+//
 // Needs Docker. The model is made up (plugins/githost/test/made-up-model.ts), and so is the sign-in to Claude. With
 // that sign-in Claude Code can't say whether a data rule applies, and githost's plugin then sends nothing: so the
 // runner is given this checkout's plugin with that one answer made up (withoutRules), and not the copy it carries.
 // The person has to be a test account: the walk makes an agent and a computer there, and removes both at the end.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
+import { connect, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -63,6 +66,36 @@ async function until(
     if (Date.now() > end) throw new Error(`never: ${what}`);
 }
 
+/**
+ * What this machine serves on its loopback, for a container to reach at host.docker.internal: Docker for the Mac takes
+ * it there by itself, and on Linux that name is the bridge's own address.
+ */
+async function reachable(ports: readonly number[]): Promise<Server[]> {
+  if (process.platform !== "linux") return [];
+  const gateway = docker(
+    ...["network", "inspect", "bridge", "-f"],
+    "{{(index .IPAM.Config 0).Gateway}}",
+  );
+  return Promise.all(
+    ports.map(
+      (port) =>
+        new Promise<Server>((ok, no) => {
+          const server = createServer((from) => {
+            const to = connect(port, "127.0.0.1");
+            from.pipe(to).pipe(from);
+            for (const end of [from, to])
+              end.on("error", () => {
+                from.destroy();
+                to.destroy();
+              });
+          });
+          server.on("error", no);
+          server.listen(port, gateway, () => ok(server));
+        }),
+    ),
+  );
+}
+
 /** A command typed at the computer's terminal, and what it has said. */
 function types(command: string): { of: ChildProcess; said: () => string } {
   const of = spawn("docker", [
@@ -90,6 +123,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   let computer: string | undefined;
   let login: string | undefined;
   let resting: string | undefined;
+  let passed: Server[] = [];
   try {
     step("makes an agent");
     const made = await api("POST", "/user/agents", { name });
@@ -104,6 +138,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       .map((u) => new URL(u))
       .filter((u) => u.hostname === "127.0.0.1")
       .map((u) => Number(u.port));
+    passed = await reachable(ports);
     const forward = `const n=require("net");for(const p of ${JSON.stringify(ports)})n.createServer(s=>{const u=n.connect(p,"host.docker.internal");s.pipe(u).pipe(s);for(const x of [s,u])x.on("error",()=>{s.destroy();u.destroy()})}).listen(p,"127.0.0.1")`;
     try {
       docker("rm", "-f", BOX);
@@ -112,6 +147,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     }
     docker(
       ...["run", "-d", "--init", "--name", BOX, "--hostname", COMPUTER],
+      ...["--add-host", "host.docker.internal:host-gateway"],
       ...["-v", `${runner}:/usr/local/bin/githost-runner:ro`],
       ...["-v", `${claude}:/opt/claude:ro`],
       ...["-v", `${plugin}:/opt/githost-plugin:ro`],
@@ -373,6 +409,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   } finally {
     step("clears up");
     model.close();
+    for (const one of passed) one.close();
     if (computer !== undefined) {
       const gone = await api("DELETE", `/user/runners/${computer}`);
       check("the computer is removed", gone.status === 204, gone.status);
