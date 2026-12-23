@@ -101,6 +101,11 @@ interface Route {
    * it waits out the hold a removal's last step takes (repo's packs/swap-hold.ts), 30 s at most.
    */
   readonly movesRoots?: true;
+  /**
+   * A Project's route that a deleted Project still answers, while it can be restored (githost#885). Every other
+   * one answers as for a Project that never was, so a new route is closed to it until its row says otherwise.
+   */
+  readonly whileDeleted?: true;
 }
 
 const PATTERN_CHARS = /[.*+?^${}()|[\]\\]/g;

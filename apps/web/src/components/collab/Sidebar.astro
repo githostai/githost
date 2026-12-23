@@ -46,13 +46,15 @@ interface Props {
   /** The agents assigned it that haven't said they're on it: each says beside its name whether it has read it. */
   asked?: readonly AskedOf[];
   can: Can;
+  /** The comment box's place already gives this same reason, so the sidebar doesn't repeat it. */
+  whySaid?: boolean;
   pull?: boolean;
   place?: "side" | "top";
   /** Each menu's size and the filter in force (the page's `labels_q` …): a menu past its first
    *  page gets a MenuFilter that searches the server, and opens when a filter is set. */
   menus?: Partial<Record<"labels" | "milestones" | "assignees", { total: Tally; q: string }>>;
 }
-const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, can, pull = false, place = "side", menus = {}, asked = [], assigning = false } = Astro.props;
+const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, can, whySaid = false, pull = false, place = "side", menus = {}, asked = [], assigning = false } = Astro.props;
 const top = place === "top";
 const id = (s: string) => (top ? `top-${s}` : s);
 // A menu filters on the server once it has more than one page, or while a filter is in force.
@@ -192,7 +194,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
       </details>
     )}
   </Sec>
-  {!can.ok && Astro.locals.me !== null && <p class="hint side-sec facts-sec">{can.why}</p>}
+  {!can.ok && !whySaid && Astro.locals.me !== null && <p class="hint side-sec facts-sec">{can.why}</p>}
   {!top && <slot name="end" />}
 </Tag>
 <script>

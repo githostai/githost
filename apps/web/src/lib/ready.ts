@@ -85,14 +85,26 @@ const STANDS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Whether its actor waits on the reader's answer there. Whatever happens where they're assigned comes as `assign`, so
+ * its reason doesn't say a question was asked, or by whom (githost#793).
+ */
+export const actorWaits = (t: {
+  readonly asks: string | null;
+  readonly answer_awaited: boolean;
+}): boolean => t.asks === "mention" && t.answer_awaited;
+
+/**
  * What a thread still asks, where its own reason no longer says so (a review asked for, then a comment);
  * undefined where the reason says it, or nothing is asked.
  */
 export function standing(t: {
   readonly reason: string;
   readonly asks: string | null;
+  readonly answer_awaited: boolean;
 }): string | undefined {
   if (t.asks === null || ASKED_BY[t.asks] === t.reason) return undefined;
+  // Its actor is who asked, so the line names them.
+  if (actorWaits(t)) return undefined;
   // Your team, mentioned, is a mention, and its reason says whose.
   if (t.asks === "mention" && t.reason === "team_mention") return undefined;
   return STANDS[t.asks];

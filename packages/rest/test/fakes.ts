@@ -217,6 +217,11 @@ function seedDirectory(d1: SqliteD1): void {
       `(${String(DELETED.monaSite)}, ${String(MONA)}, 'site', 'site', 1, 'deleted', 1000), ` +
       `(${String(DELETED.orgOld)}, ${String(ORG)}, 'old', 'old', 1, 'deleted', 1500), ` +
       `(${String(DELETED.orgWiki)}, ${String(ORG)}, 'wiki', 'wiki', 1, 'deleted', 2000);` +
+      // Projects too, listed the same way (githost#885).
+      "INSERT INTO deleted_projects (id, owner_id, number, title, created_at, deleted_at, deleted_by) VALUES " +
+      `(41, ${String(MONA)}, 3, 'Site plan', 1, 1000, ${String(MONA)}), ` +
+      `(42, ${String(ORG)}, 1, 'Old', 1, 1500, ${String(MONA)}), ` +
+      `(43, ${String(ORG)}, 2, 'Launch', 1, 2000, ${String(MONA)});` +
       // Mona's agents in the display index (auth's copy), so a page names them, and a retired one
       // of hers (display names only).
       "INSERT INTO agents (id, owner_id, name, name_lc, retired_at, revoked, stopped) VALUES " +
