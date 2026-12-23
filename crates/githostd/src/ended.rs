@@ -1319,7 +1319,12 @@ impl<'a> Work<'a> {
         let head = self.head.map(|h| now(&h, &plan));
         let head_tree = head.and_then(|h| plan.tree_of(&h));
         let tree = build_tree(&self.snap, "", without, &mut plan)?;
-        let dirty = Some(tree) != head_tree;
+        // With no commit checked out, as in a clone of a repository with no default branch yet, an empty folder is no
+        // change: there's no tree to compare it with, and nothing in it to save.
+        let dirty = match head {
+            Some(_) => Some(tree) != head_tree,
+            None => tree != ObjectId::empty_tree(gix::hash::Kind::Sha1),
+        };
         let of = |tips: &[(String, ObjectId)], plan: &Plan| -> Vec<(String, ObjectId)> {
             tips.iter()
                 .map(|(n, t)| (n.clone(), now(t, plan)))
