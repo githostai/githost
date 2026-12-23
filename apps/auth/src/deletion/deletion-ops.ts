@@ -9,7 +9,6 @@ import { clearOrgDeleted, markOrgDeleted } from "@githost/directory/accounts";
 import { orgMaker } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -29,6 +28,7 @@ import * as StreamOps from "../stream/stream-ops.ts";
 import type * as Deletion from "./deletion.ts";
 import * as DeletionClient from "./deletion-client.ts";
 import * as DeletionSql from "./deletion-sql.ts";
+import * as DeletionWords from "./deletion-words.ts";
 
 /** Agents a walk's step calls, one each: member-left's page, for the same calls. */
 const DELETION_PAGE = 8;
@@ -497,8 +497,8 @@ function remind(context: Account.Context, at: number, now: number): void {
   context.storage.transactionSync(() => {
     NoticeOps.record(
       context,
-      "org-ends:" + String(at),
-      `${login} is gone for good after ${endDay(mark.until, true)}. ${mark.byLogin} deleted it, and until then an owner can restore it from its page.`,
+      DeletionWords.endsKey(mark),
+      DeletionWords.endsWords(login, mark, null),
       "/" + login,
       now,
     );

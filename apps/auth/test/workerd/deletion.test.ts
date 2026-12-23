@@ -26,6 +26,7 @@ import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as DeletionOps from "../../src/deletion/deletion-ops.ts";
 import * as DeletionSql from "../../src/deletion/deletion-sql.ts";
+import * as NoticeOps from "../../src/notice/notice-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 
@@ -356,10 +357,21 @@ describe("deleting an organization", () => {
     const day = endDay(at + RESTORE_WINDOW_MS, true);
     expect(await said()).toEqual([
       {
-        title: `octo-org is gone for good after ${day}. ${text(deleted.body, "deletion", "byLogin")} deleted it, and until then an owner can restore it from its page.`,
+        title: `octo-org is gone for good after ${day}. ${text(deleted.body, "deletion", "byLogin")} deleted it. Until then you can restore octo-org from its page.`,
         url: "/octo-org",
       },
     ]);
+    // Each owner hears it, and whoever deleted it hears that they did.
+    await setMembers("org", ["person", "stranger"], []);
+    const heard = async (as: "person" | "stranger"): Promise<string> => {
+      const sent = await sentTo(env.InboxDomain, "i" + String(ACCOUNTS[as]));
+      return JSON.stringify(sent.map((x) => x.body));
+    };
+    await inOrg((c) => NoticeOps.deliverPage(c, "org-ends:" + String(at), 0));
+    expect(await heard("person")).toContain("You deleted it. Until then");
+    expect(await heard("stranger")).toContain(
+      text(deleted.body, "deletion", "byLogin") + " deleted it. Until then",
+    );
     // Another deletion's, one that's late, and one for an organization that's back say nothing.
     await inOrg((c) => {
       c.sql.exec("DELETE FROM Notice");
@@ -371,6 +383,26 @@ describe("deleting an organization", () => {
       DeletionOps.remind(c, at, soon);
     });
     expect(await said()).toEqual([]);
+    // Deleted again, it has one of its own, for the later end; the first one's, due sooner, says nothing.
+    const again = await call(org, owner, "PUT", "/deletion");
+    const later = Number(
+      Reflect.get(Object(Reflect.get(Object(again.body), "deletion")), "at"),
+    );
+    expect(later).toBeGreaterThan(at);
+    await inOrg((c) => {
+      DeletionOps.remind(c, at, soon);
+      DeletionOps.remind(c, later, later + RESTORE_WINDOW_MS - 1);
+    });
+    expect((await said()).map((n) => n.title)).toEqual([
+      expect.stringContaining(endDay(later + RESTORE_WINDOW_MS, true)),
+    ]);
+    expect(
+      await inOrg((c) =>
+        c.sql
+          .exec<{ k: string }>("SELECT noticeKey AS k FROM Notice")
+          .toArray(),
+      ),
+    ).toEqual([{ k: "org-ends:" + String(later) }]);
   });
 
   it("makes no agent of it, even one githost itself asks for", async () => {
