@@ -73,8 +73,8 @@ export default async function walk(w: Walk): Promise<void> {
       ),
     ),
   ];
-  const resting: (typeof agents)[number][] = [];
-  for (const a of agents) if (!(await working(a[0]))) resting.push(a);
+  // As they stood before their assignments, which may since have set them working.
+  const resting = agents.filter(([login]) => team.includes(login));
   const [stopped, week, days] = resting;
   if (stopped === undefined || week === undefined || days === undefined)
     throw new Error(
