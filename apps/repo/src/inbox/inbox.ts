@@ -854,8 +854,8 @@ interface MessageBody {
   readonly text: string;
   /** The repository it's about, if any. */
   readonly repoId: number | null;
-  /** The sender can't go on without an answer, by its own word (githost/githost#653). Absent: it didn't say. */
-  readonly asks?: true | undefined;
+  /** The sender can't go on without an answer, by its own word (githost/githost#653), or takes back the question it asked (false). Absent: it didn't say. */
+  readonly asks?: boolean | undefined;
   /**
    * When the page it was written on was drawn, for a person who wrote it where the recipient's own messages
    * to them are shown (its page): those from before then have been seen (githost#730). Absent elsewhere.
@@ -1162,7 +1162,14 @@ export type {
   StatsHour,
   WakeMessage,
 };
+/**
+ * What the `answer` facet of a delivery says where whoever wrote it takes their question back (slots/asks.ts ANSWER):
+ * it ends the one the slot holds where they asked it, and nobody else's.
+ */
+const TAKEN_BACK = "-";
+
 export {
+  TAKEN_BACK,
   MAX_ASKED,
   ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,

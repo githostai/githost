@@ -8496,13 +8496,19 @@ describe("the wake check", () => {
       await inAccount(AGENT, (c) => {
         const live = SessionSql.selectLive(c.sql, AGENT);
         if (live === undefined) throw new Error("no session");
-        SessionSql.setActivity(c.sql, live, { state, at }, at, null);
+        SessionSql.setActivity(
+          c.sql,
+          live,
+          { state, at, call: false },
+          at,
+          null,
+        );
         SessionOps.activityMoved(c, live, state, at);
       });
     const post = async (path: string, body: object) => {
       const answer = await call(
         AGENT,
-        await principalSeal("agent"),
+        await principalSeal("agent", "session"),
         "POST",
         path,
         body,
@@ -8536,14 +8542,14 @@ describe("the wake check", () => {
       });
 
     await turn("working", now - 100);
-    await post("/goal/asked", { what: [on(12)], at: now - 50 });
+    await post("/goal/asked", { what: [on(12)], asks: true, at: now - 50 });
     expect(await told()).toMatchObject({
       asks: ACCOUNTS.person,
       asksAt: now - 50,
       asksThing: "issue/12",
     });
     // A second one, later: it's said since its own time, and each is answered by what's written since it alone.
-    await post("/goal/asked", { what: [on(13)], at: now - 20 });
+    await post("/goal/asked", { what: [on(13)], asks: true, at: now - 20 });
     expect(await told()).toMatchObject({
       asksAt: now - 20,
       asksThing: "issue/13",
@@ -8562,7 +8568,7 @@ describe("the wake check", () => {
       ],
     });
     // Asked again where it was answered, it's a new question. The turn's end says it with no time, and it keeps its own.
-    await post("/goal/asked", { what: [on(12)], at: now - 5 });
+    await post("/goal/asked", { what: [on(12)], asks: true, at: now - 5 });
     expect(await told()).toMatchObject({ asksAt: now - 5 });
     await turn("idle", now + 10);
     await post("/goal/rest", {
@@ -8580,15 +8586,28 @@ describe("the wake check", () => {
     await turn("working", now + 20);
     expect(await told()).toMatchObject({ asks: null, answered: null });
     expect(await rest()).toMatchObject({ what: [{ ...on(12), at: now - 5 }] });
+    // It takes one back, and nothing else it waits on goes with it (githost#886).
+    await post("/goal/asked", { what: [on(13)], asks: true, at: now + 30 });
+    await post("/goal/asked", { what: [on(12)], asks: false, at: now + 40 });
+    expect(await told()).toMatchObject({ asksThing: "issue/13" });
+    await post("/goal/asked", { what: [on(13)], asks: false, at: now + 50 });
+    expect(await told()).toMatchObject({ asks: null });
     // Nobody else says any of this for it.
     for (const path of ["/goal/asked", "/goal/answered"])
       expect(
         (
-          await call(AGENT, await principalSeal("person"), "POST", path, {
-            what: [on(12)],
-            at: now,
-            wrote: [],
-          })
+          await call(
+            AGENT,
+            await principalSeal("person", "session"),
+            "POST",
+            path,
+            {
+              what: [on(12)],
+              asks: true,
+              at: now,
+              wrote: [],
+            },
+          )
         ).status,
       ).toBeGreaterThanOrEqual(400);
   });

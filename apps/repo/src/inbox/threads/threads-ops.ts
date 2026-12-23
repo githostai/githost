@@ -463,7 +463,7 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
   return {
     text: body.text,
     repoId: body.repoId,
-    ...(body.asks === true ? { asks: true } : {}),
+    ...(typeof body.asks === "boolean" ? { asks: body.asks } : {}),
     ...(body.shownAt === undefined ? {} : { shownAt: body.shownAt }),
     ...(body.answers === undefined ? {} : { answers: body.answers }),
     ...(body.sentId === undefined

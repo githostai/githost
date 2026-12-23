@@ -7,6 +7,7 @@ import migration0002 from "../../../migrations/waiting/0002-tables.sql";
 import migration0003 from "../../../migrations/waiting/0003-asks.sql";
 import migration0004 from "../../../migrations/waiting/0004-keys.sql";
 import migration0005 from "../../../migrations/waiting/0005-keys-kept.sql";
+import migration0006 from "../../../migrations/waiting/0006-questions-stand.sql";
 import type * as Waiting from "./waiting.ts";
 
 const waitingMigrations: readonly Migration[] = [
@@ -14,11 +15,18 @@ const waitingMigrations: readonly Migration[] = [
   { aspect: "waiting", version: 3, name: "asks", sql: migration0003 },
   { aspect: "waiting", version: 4, name: "keys", sql: migration0004 },
   { aspect: "waiting", version: 5, name: "keys-kept", sql: migration0005 },
+  {
+    aspect: "waiting",
+    version: 6,
+    name: "questions-stand",
+    sql: migration0006,
+  },
 ];
 
 /**
- * An agent mentioned `ids` on an issue or pull request: each again from `at`, and whether it said it
- * can't go on without their answer. Its latest word there says which.
+ * An agent mentioned `ids` on an issue or pull request: each again from `at`. With `asks` true, it can't go on
+ * without their answer; false, it takes back what it asked them there; undefined, it says neither, and a question
+ * it asked them stands, from when it was asked (githost#886).
  */
 function ask(
   sql: SqlStorage,
@@ -26,17 +34,18 @@ function ask(
   on: { readonly repoId: number; readonly number: number },
   ids: readonly number[],
   at: number,
-  asks: boolean,
+  asks: boolean | undefined,
 ): void {
   sql.exec(
     "INSERT INTO mention_asked (asker_id, repo_id, number, account_id, at, asks) " +
       "SELECT ?, ?, ?, value, ?, ? FROM json_each(?) WHERE true " +
-      "ON CONFLICT DO UPDATE SET at = excluded.at, asks = excluded.asks",
+      "ON CONFLICT DO UPDATE SET at = excluded.at, asks = excluded.asks" +
+      (asks === undefined ? " WHERE asks = 0" : ""),
     askerId,
     on.repoId,
     on.number,
     at,
-    asks ? 1 : 0,
+    asks === true ? 1 : 0,
     JSON.stringify(ids),
   );
 }
@@ -75,21 +84,33 @@ type AskedRow = {
   readonly asks: number;
 };
 
-/** Whom the agent mentioned since `since` and who haven't written there: at most `limit` of them. */
+/**
+ * Whom the agent asked and who haven't written there, however long ago (mention_asked_open), the newest first; then whom it
+ * mentioned since `since` without asking: at most `limit` of each.
+ */
 function selectAsked(
   sql: SqlStorage,
   askerId: number,
   since: number,
   limit: number,
 ): AskedRow[] {
-  return sql
-    .exec<AskedRow>(
-      "SELECT repo_id AS repoId, number, account_id AS accountId, at, asks FROM mention_asked WHERE asker_id = ? AND at >= ? LIMIT ?",
+  const columns =
+    "SELECT repo_id AS repoId, number, account_id AS accountId, at, asks FROM mention_asked ";
+  return [
+    ...sql.exec<AskedRow>(
+      columns +
+        "INDEXED BY mention_asked_open WHERE asker_id = ? AND asks = 1 ORDER BY at DESC LIMIT ?",
+      askerId,
+      limit,
+    ),
+    ...sql.exec<AskedRow>(
+      columns +
+        "INDEXED BY mention_asked_said WHERE asker_id = ? AND at >= ? AND asks = 0 LIMIT ?",
       askerId,
       since,
       limit,
-    )
-    .toArray();
+    ),
+  ];
 }
 
 /** An agent's ask for a key, open or, with `on` null, over. */
@@ -146,12 +167,12 @@ function selectOpen(sql: SqlStorage, agentId: number, limit: number): string[] {
     .map((row) => row.ask);
 }
 
-/** Retention's page: at most `limit` of those asked before `cutoff`. How many went. */
+/** Retention's page: at most `limit` of the mentions from before `cutoff`, never a question. How many went. */
 function prune(sql: SqlStorage, cutoff: number, limit: number): number {
   return sql
     .exec(
       "DELETE FROM mention_asked WHERE (asker_id, repo_id, number, account_id) IN " +
-        "(SELECT asker_id, repo_id, number, account_id FROM mention_asked WHERE at < ? LIMIT ?) " +
+        "(SELECT asker_id, repo_id, number, account_id FROM mention_asked WHERE at < ? AND asks = 0 LIMIT ?) " +
         "RETURNING number",
       cutoff,
       limit,
@@ -192,7 +213,6 @@ type SpokeRow = {
   readonly otherId: number;
   readonly at: number;
   readonly direction: "sent" | "received";
-  readonly asks: number;
 };
 
 /** The agent's newest `limit` messages since `since`, newest first. */
@@ -204,10 +224,37 @@ function selectSpoken(
 ): SpokeRow[] {
   return sql
     .exec<SpokeRow>(
-      "SELECT other_id AS otherId, at, direction, asks FROM timeline_message " +
+      "SELECT other_id AS otherId, at, direction FROM timeline_message " +
         "WHERE account_id = ? AND at >= ? ORDER BY at DESC, seq DESC LIMIT ?",
       accountId,
       since,
+      limit,
+    )
+    .toArray();
+}
+
+type QuestionRow = {
+  readonly otherId: number;
+  readonly at: number;
+  /** 1 for a question, 2 where it took back what it had asked them. */
+  readonly asks: number;
+  /** When they last wrote to it; null: never. */
+  readonly heardAt: number | null;
+};
+
+/** The agent's newest `limit` messages that ask or take a question back, newest first, however long ago. */
+function selectQuestions(
+  sql: SqlStorage,
+  accountId: number,
+  limit: number,
+): QuestionRow[] {
+  return sql
+    .exec<QuestionRow>(
+      "SELECT q.other_id AS otherId, q.at, q.asks, (SELECT max(r.at) FROM timeline_message r INDEXED BY timeline_message_way " +
+        "WHERE r.account_id = q.account_id AND r.other_id = q.other_id AND r.direction = 'received') AS heardAt " +
+        "FROM timeline_message q INDEXED BY timeline_message_asks " +
+        "WHERE q.account_id = ? AND q.direction = 'sent' AND q.asks <> 0 ORDER BY q.at DESC, q.seq DESC LIMIT ?",
+      accountId,
       limit,
     )
     .toArray();
@@ -223,6 +270,7 @@ export {
   selectKeys,
   selectOpen,
   selectOpenPulls,
+  selectQuestions,
   selectSpoken,
   setKey,
 };

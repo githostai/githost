@@ -53,7 +53,7 @@ import {
 } from "../inbox-json.ts";
 import { DELIVERY_LINES, MAX_ROLE_CALLS, RECHECKED } from "../inbox-routes.ts";
 import { NOTHING, parseScope, withheldBy } from "../inbox-scope.ts";
-import type * as Inbox from "../inbox.ts";
+import * as Inbox from "../inbox.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as PushOps from "../push/push-ops.ts";
 import * as PushSql from "../push/push-sql.ts";
@@ -504,6 +504,21 @@ function deliverSlot(
   let moved = false;
   let earlier = false;
   for (const [k, value] of Object.entries(st.now)) {
+    if (k === Asks.ANSWER && value === Inbox.TAKEN_BACK) {
+      // Its own question alone: a person's, or another agent's asked since, still waits on them.
+      const question = now[k];
+      if (
+        question !== undefined &&
+        question[1] < st.v &&
+        question[3] === d.actor?.accountId &&
+        Asks.awaited(now) !== undefined
+      ) {
+        now[k] = ["", st.v, "r"];
+        seen[k] = ["", st.v, "r"];
+        moved = true;
+      }
+      continue;
+    }
     const s0 = seen[k];
     // Read (or acted on) at this version or later: old news.
     if (s0 !== undefined && s0[2] !== "w" && s0[1] >= st.v) continue;

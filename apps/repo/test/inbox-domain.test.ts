@@ -9580,6 +9580,41 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual(["review:1"]);
   });
 
+  it("ends a question whose agent takes it back, and leaves anybody else's (githost#886)", async () => {
+    const name = await fresh("person");
+    const word = (v: number, from: number, answer?: string) => {
+      const d = on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        {
+          mention: "c-" + String(v),
+          ...(answer === undefined ? {} : { answer }),
+        },
+        { mention: "", ...(answer === undefined ? {} : { answer: "" }) },
+      );
+      return {
+        ...d,
+        actor: { accountId: from, kind: "Bot", ownerId: A.person } as const,
+      };
+    };
+    const asked = async () =>
+      (await ready(name)).groups.flatMap((g) => g.asks.map((a) => a.asks));
+    await deliver(name, word(10, A.agent, "e-10"));
+    expect(await asked()).toEqual([true]);
+    // Another agent takes back what it never asked here: this one still waits.
+    await deliver(name, word(11, A.orgAgent, "-"));
+    expect(await asked()).toEqual([true]);
+    await deliver(name, word(12, A.agent, "-"));
+    // The words that say so are still to be read, and wait on nobody.
+    expect(await asked()).toEqual([false]);
+    await settle(name);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(await asked()).toEqual([]);
+  });
+
   it("keeps what somebody waits on them for once it's read, until they answer it, and says it's read (githost#793)", async () => {
     const name = await fresh("person");
     const words = (n: number): string =>
