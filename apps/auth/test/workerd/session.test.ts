@@ -1253,6 +1253,36 @@ describe("starting", () => {
     expect(await jobs()).toEqual([]);
   });
 
+  it("restarts the live session on its runner, going on with its conversation (githost#888)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running", { nativeId: "n-1" }));
+    const again = await start({ fresh: true, resume: true, goal: null });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    const second = text(again.body, "id");
+    expect(again.body).toMatchObject({
+      renews: first,
+      resumes: first,
+      goal: { repo: "mona/site", number: 7 },
+    });
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: {
+        kind: "fresh",
+        session: second,
+        ends: first,
+        resumes: first,
+        native_id: "n-1",
+      },
+    });
+    await move(moveOf(first, 2, "ended", { why: "renewed" }));
+    await move(moveOf(second, 1, "running", { why: "resumed" }));
+    expect(await newest()).toMatchObject({
+      id: second,
+      state: "running",
+      resumed: true,
+    });
+  });
+
   it("renews the live session on its runner, keeping its goal and role, and resumes a stopped one", async () => {
     await world();
     const first = await started({

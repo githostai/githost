@@ -186,6 +186,15 @@ so a delete it missed and a restore after it come out right. When the time is ov
 marked `ending`, which nothing sets back. The alarm then sends what's left of its audit log, has the directory let it go,
 and only then empties the object, trying again until each has worked (`end` in `projects-domain.ts`).
 
+A deleted field leaves `fields` for `deleted_fields`, with its options as JSON, and its values and iterations stay where
+they are under its id, which no other field is ever given. So a delete and a restore cost the same however many items have
+a value. No read gives a deleted field's values: `valueReader` and `stillChosen`, which every read and every restored
+issue go through, know the deleted fields. Its `open_values`, which are a copy, go a page an alarm as before. A field
+restored meanwhile lets that finish and is then filled again, and its values are checked against its options and
+iterations, since one may have been removed just before the field was. When its 90 days are over, or a person deletes it
+for good, its values go too, those kept for issues that are deleted among them. An item's values are read with its deleted
+fields' among them, so a Project keeps at most `MAX_DELETED_FIELDS`, and the rows its routes declare count them.
+
 A repository's owner and name change without any of its issues changing, so a Project doesn't rely on its copy. Every
 read asks the directory whose each repository is, and `seen` puts the owner and name from that same row on the item,
 before a view filters or groups, so no view reads anything more. The stored copy follows too, for what reads it with

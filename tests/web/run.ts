@@ -17181,16 +17181,48 @@ export function register(on) {
         "adding an option lost another",
       );
       const gone = await b.get(`${priority}?confirm=delete`);
+      expect(
+        gone.status === 200 && shows(gone.html, "You can restore it until"),
+        `before deleting a field: ${gone.status}, or it doesn't say how long it can be restored`,
+      );
       v = await audit(`${priority}?confirm=delete`, gone.html);
       expect(v.length === 0, v.join("\n    "));
       const after = await fieldForm(priority, { op: "delete" });
       expect(
-        shows(after.html, "Deleted the field Priority."),
-        "the field wasn't deleted",
+        shows(after.html, "Deleted the field Priority. It can be restored") &&
+          shows(after.html, "Deleted fields"),
+        "the field wasn't deleted, or its settings don't say it can be restored",
       );
       expect(
         (await b.get(priority)).status === 404,
         "a deleted field's page still answers",
+      );
+      const fieldId = priority.split("/").at(-1) ?? "";
+      const endAsked = `${here}?confirm=field-end&field=${fieldId}`;
+      const fieldEnd = await b.get(endAsked);
+      inBudget(here, fieldEnd);
+      expect(
+        shows(fieldEnd.html, "Delete Priority for good?"),
+        "a deleted field can't be deleted for good",
+      );
+      v = await audit(endAsked, fieldEnd.html);
+      expect(v.length === 0, v.join("\n    "));
+      to = await post({ action: "field-restore", field: fieldId });
+      expect(
+        to.includes("Priority+is+back") &&
+          (await b.get(priority)).status === 200,
+        `restoring the field: ${to}`,
+      );
+      await fieldForm(priority, { op: "delete" });
+      to = await post({
+        action: "field-end",
+        field: fieldId,
+        name: "Priority",
+      });
+      expect(
+        to.includes("deleted+for+good") &&
+          !shows((await b.get(here)).html, "Deleted fields"),
+        `the field deleted for good: ${to}`,
       );
 
       // Delete: refused without the name, done with it.

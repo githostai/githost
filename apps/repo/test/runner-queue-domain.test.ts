@@ -1070,6 +1070,56 @@ describe("jobs", () => {
     ]);
   });
 
+  it("says whether a restarted session went on with the conversation it ended (githost#888)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await send(start("a-1", 901, "ann"));
+    const first = await take();
+    await ok(RN1, "POST", "/jobs/" + (first?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-1",
+    });
+    const restart = async (
+      session: string,
+      ends: string,
+      answer: { native_id: string; resumed?: boolean },
+    ): Promise<void> => {
+      await send(
+        ofAnn({
+          kind: "fresh",
+          session,
+          ends,
+          resumes: ends,
+          native_id: "n-1",
+        }),
+      );
+      const taken = await ok(RN1, "POST", "/jobs/take", runnerSeal);
+      expect(taken).toMatchObject({
+        job: { kind: "fresh", session, ends, resumes: ends, native_id: "n-1" },
+      });
+      const id = String(
+        Reflect.get(Object(Reflect.get(Object(taken), "job")), "id"),
+      );
+      await ok(RN1, "POST", "/jobs/" + id + "/ack", runnerSeal, {
+        ok: true,
+        ...answer,
+      });
+    };
+    await restart("a-2", "a-1", { native_id: "n-1", resumed: true });
+    // A runner too old to go on with it starts a new conversation, and doesn't say why.
+    await restart("a-3", "a-2", { native_id: "n-2" });
+    await drain();
+    const running = f.sent.filter((one) => one.state === "running");
+    expect(running).toMatchObject([
+      { session: "a-1" },
+      { session: "a-2", why: "resumed" },
+      {
+        session: "a-3",
+        why: "fresh: the githost-runner there is too old to go on with a conversation it ends",
+      },
+    ]);
+  });
+
   it("stops a sleeping session whose wake waits for room, once however often it's asked", async () => {
     await buildWorld();
     const stop = {

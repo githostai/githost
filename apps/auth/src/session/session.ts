@@ -475,7 +475,7 @@ interface SessionStartBody {
   readonly repos?: readonly string[] | undefined;
   /** End a live session and start a new one in its folder. */
   readonly fresh: boolean;
-  /** Resume the last stopped session's conversation, if it can. */
+  /** Resume the last stopped session's conversation, if it can; with `fresh`, the one it ends (githost#888). */
   readonly resume: boolean;
   /**
    * False: asleep on a computer that went offline or that its person stopped, it doesn't wait for it, and starts now
