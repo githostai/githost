@@ -24,6 +24,7 @@ import {
   ownerProjectsPath,
   runnersPath,
   yourOrgsPath,
+  githubImportPath,
   newOrgPath,
   newRepoPath,
   profilePath,
@@ -616,6 +617,7 @@ export type RepoSettingsKey =
   | "environments"
   | "keys"
   | "mirror"
+  | "import"
   | "hooks"
   | "mods"
   | "security_analysis"
@@ -678,6 +680,14 @@ export function repoSettingsNav(
       label: "Mirror",
       icon: "repo",
       href: repoSettingsPath(repo, "mirror"),
+      enabled: detail !== undefined && viewerCan(detail, "members:admin"),
+    },
+    {
+      // Readers see the page too, without this menu: how a copy went is on the repository's front page.
+      key: "import",
+      label: "Copy from GitHub",
+      icon: "issue-opened",
+      href: githubImportPath(repo),
       enabled: detail !== undefined && viewerCan(detail, "members:admin"),
     },
     {

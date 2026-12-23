@@ -3,6 +3,7 @@ import * as Queue from "@githost/lib/queue";
 import * as ClaudeSavedActor from "./claude-saved/claude-saved-actor.ts";
 import * as DeletedIssuesOps from "./deleted-issues/deleted-issues-ops.ts";
 import * as FactsActor from "./facts/facts-actor.ts";
+import * as FeedTitles from "./feed/feed-titles.ts";
 import * as IngestActor from "./ingest/ingest-actor.ts";
 import * as KeyGivenActor from "./key-given/key-given-actor.ts";
 import * as ListingActor from "./listing/listing-actor.ts";
@@ -26,6 +27,7 @@ type TenantMessage =
   | ClaudeSavedActor.Message
   | DeletedIssuesOps.Message
   | FactsActor.Message
+  | FeedTitles.Message
   | IngestActor.Message
   | KeyGivenActor.Message
   | ListingActor.Message
@@ -58,6 +60,10 @@ async function receiveTenantMessage(
       return;
     case "facts/write":
       return FactsActor.receive(access, message);
+    case "feed/titles-tell":
+    case "feed/titles-clear":
+      FeedTitles.receive(access, message);
+      return;
     case "ingest/replay":
       IngestActor.receive(access, message);
       return;
@@ -134,6 +140,7 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...ClaudeSavedActor.policies,
   ...DeletedIssuesOps.policies,
   ...FactsActor.policies,
+  ...FeedTitles.policies,
   ...IngestActor.policies,
   ...KeyGivenActor.policies,
   ...ListingActor.policies,

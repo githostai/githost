@@ -229,6 +229,13 @@ interface TakenView {
   readonly by: number | null;
   readonly at: number;
   readonly why: "repository-transferred" | null;
+  /** Everyone whose use ended in that same act, `who` among them, each once; absent while an agent has the key. */
+  readonly all?:
+    | {
+        readonly agents: readonly number[];
+        readonly repositories: readonly number[];
+      }
+    | undefined;
 }
 
 /**

@@ -62,6 +62,8 @@ import { routeExport } from "../export/export-http.ts";
 import { isBackup } from "../export/export.ts";
 import * as ExportSql from "../export/export-sql.ts";
 import * as ExportOps from "../export/export-ops.ts";
+import { routeGithubImport } from "../github-import/github-import-http.ts";
+import * as GithubImportSql from "../github-import/github-import-sql.ts";
 import { routeImports } from "../imports/imports-http.ts";
 import * as ImportsSql from "../imports/imports-sql.ts";
 import { routeOverlaps } from "../overlaps/overlaps-http.ts";
@@ -194,6 +196,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...TemplatesSql.migrations,
   ...CodeFront.migrations,
   ...ImportsSql.migrations,
+  ...GithubImportSql.migrations,
   ...ExportSql.migrations,
   ...SearchSql.migrations,
   ...WebhooksSql.migrations,
@@ -273,6 +276,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   template: routeTemplates,
   wiki: routeWiki,
   imports: routeImports,
+  "github-import": routeGithubImport,
   webhooks: routeWebhooks,
   export: routeExport,
 };
@@ -734,6 +738,16 @@ class RepoDomain extends DurableObject<Env> {
             PitrOps.parseEnded(await readJson(routing.request)),
           ),
         );
+      // Deleted only as the agent that made it. A path of its own, not a word on `DELETE /`: a version of githost
+      // that doesn't know it answers 404, and would have passed over the word and deleted by role alone.
+      case "own":
+        requireAccepted(
+          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+            .route,
+          opened,
+        );
+        await RepoOps.removeRepo(access, Date.now(), true);
+        return new Response(null, { status: 204 });
       case "agent-work": {
         const { route, params } = matchRoute(
           REPO_ROUTES,

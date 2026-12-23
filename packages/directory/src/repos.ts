@@ -109,16 +109,16 @@ export type ClaimRefused = { readonly error: "no owner" | "limit" };
  * Claim `name` under `ownerId` for a new repository, `pending` (invisible to reads) until its Repo
  * DO is set up and `settleRepo` makes it ready. Its tenant is the owner's, read from
  * account_tenants in the same statement; a redirect at the name leads on until `settleRepo`. `max` (the owner's plan) is
- * counted in the insert itself, so two concurrent claims can't both pass it. One subrequest.
- * Throws Conflict (on repos.owner_id, repos.name_lc) when the name is taken, with nothing written.
+ * counted in the insert itself, so two concurrent claims can't both pass it. `moved`: such a redirect is there. One
+ * subrequest. Throws Conflict (on repos.owner_id, repos.name_lc) when the name is taken, with nothing written.
  */
 export async function claimRepo(
   w: Writer,
   c: { ownerId: number; name: string; max?: number | undefined },
   at = Date.now(),
-): Promise<{ id: number; tenant: number } | ClaimRefused> {
+): Promise<{ id: number; tenant: number; moved: boolean } | ClaimRefused> {
   const n = lc(c.name);
-  const [[made], [t], [owner]] = await write(w, [
+  const [[made], [t], [owner], redirects] = await write(w, [
     statement<{ id: number }[]>({
       sql:
         "INSERT INTO repos (owner_id, name, name_lc, created_at, state, at) " +
@@ -140,9 +140,13 @@ export async function claimRepo(
       sql: "SELECT count(*) AS live FROM accounts WHERE id = ? AND retired_at IS NULL",
       params: [c.ownerId],
     }),
+    statement<{ repo_id: number }[]>({
+      sql: "SELECT repo_id FROM repo_redirects WHERE owner_id = ? AND name_lc = ?",
+      params: [c.ownerId, n],
+    }),
   ] as const);
   if (made !== undefined && t !== undefined)
-    return { id: made.id, tenant: t.tenant };
+    return { id: made.id, tenant: t.tenant, moved: redirects.length > 0 };
   return { error: owner?.live === 1 ? "limit" : "no owner" };
 }
 

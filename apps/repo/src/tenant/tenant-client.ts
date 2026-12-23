@@ -2,6 +2,7 @@
 // each one DO subrequest. The caller mints the seal for the route's purpose (tenant-routes.ts names
 // it) and passes it as `access.token`; a principal's route takes the principal's seal.
 
+import type { Older } from "@githost/lib/older";
 import type { Token as ClaimsToken } from "@githost/lib/claims";
 import {
   pathSegment as seg,
@@ -13,8 +14,7 @@ import {
   formatAuthorization,
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
-import { fromHttpErrorResponse } from "@githost/lib/http-error";
-import type { Older } from "@githost/lib/older";
+import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
 import type * as Restores from "./stepped-in/restores.ts";
@@ -349,6 +349,22 @@ async function tenantStanding(
   return (
     await callTenant(access, ref, "GET", "/reach/standings/" + seg(accountId))
   ).json<Reach.StandingAnswer>();
+}
+
+/** `GET /reach/repos/:repoId/made` (repo `authorize`): the owner's agent that made it, or null. */
+async function tenantMadeBy(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<Reach.MadeAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/repos/" + seg(repoId) + "/made",
+    )
+  ).json<Reach.MadeAnswer>();
 }
 
 const keyQuery = (q: Reach.KeyQuery | Reach.AccountKeyQuery): string =>
@@ -1381,6 +1397,8 @@ async function tenantPeopleByRole(
           role: q.role === undefined ? null : (q.role ?? "none"),
           find: q.find ?? null,
           everywhere: q.everywhere === true ? "1" : null,
+          ref: q.ref ?? null,
+          writesRef: q.writesRef === true ? "1" : null,
           after: q.after,
           limit: q.limit,
         }),
@@ -1759,9 +1777,10 @@ async function waitingOfAgent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
 ): Promise<Waiting.Waiting> {
-  return (
+  const answer = await (
     await callTenant(access, ref, "GET", "/waiting")
-  ).json<Waiting.Waiting>();
+  ).json<Older<Waiting.Waiting, "questions">>();
+  return { ...answer, questions: answer.questions ?? [] };
 }
 
 /** `GET /statuses/beside` (as `GET /statuses/around`): what its maker's agents said, newest first. */
@@ -2152,6 +2171,8 @@ async function tenantListing(
 ): Promise<Listing.Page> {
   const params = new URLSearchParams({ sort: q.sort, limit: String(q.limit) });
   if (q.below !== null) params.set("below", String(q.below));
+  if (q.spentSince !== undefined)
+    params.set("spent_since", String(q.spentSince));
   if (q.ready) params.set("ready", "1");
   if (q.creator !== null) params.set("creator", String(q.creator));
   if (q.repo !== null) params.set("repo", String(q.repo));
@@ -2187,15 +2208,35 @@ async function tenantSpend(
   ).json<Listing.Spending>();
 }
 
-/** `GET /agents/spent?at=`: where the money went between `bounds`, by agent and by what for. */
+/** `GET /agents/spent?at=`: where the money went between `bounds`, by agent and by what for, or on their day `of`. */
 async function tenantSpent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   bounds: readonly number[],
+  of?: number,
 ): Promise<Spent.Val> {
-  return (
-    await callTenant(access, ref, "GET", "/agents/spent?at=" + bounds.join(","))
+  const spent = await (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/spent?at=" +
+        bounds.join(",") +
+        (of === undefined ? "" : "&of=" + String(of)),
+    )
   ).json<Spent.Val>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers for every day, whichever
+  // was asked for: not read, rather than told as that day's.
+  if (
+    of !== undefined &&
+    [...spent.agents, ...spent.goals].some((s) => s.days.length !== 1)
+  )
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "One day's spend can't be read yet; try again shortly",
+    });
+  return spent;
 }
 
 /**
@@ -2221,11 +2262,13 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Older<Listing.Home, "toTry" | "month">>();
+  ).json<Older<Listing.Home, "month" | "machines">>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without them. Nothing
+  // used is said as nothing.
   return {
     ...home,
-    toTry: home.toTry ?? { offers: [], more: false },
     month: home.month ?? [],
+    machines: home.machines ?? { period: "", usedMicros: 0 },
   };
 }
 
@@ -3078,6 +3121,7 @@ export {
   tenantFeedEvents as feedEvents,
   tenantFeedHead as head,
   tenantStanding as agentStanding,
+  tenantMadeBy as madeBy,
   tenantAgentKeyUses as agentKeyUses,
   tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,

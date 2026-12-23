@@ -162,6 +162,10 @@
   background: var(--bg-canvas);
   border-bottom: 1px solid var(--border-muted);
 }
+/* In an agent's place its codespace's name comes first above, with no mark before it. */
+.mc:has(> .mc-strip .mc-whose) .mc-note {
+  padding-inline-start: var(--page-pad, 1.25rem);
+}
 /* What the visitor has to act on before it stops, in ink. */
 .mc-note.mc-limit {
   color: var(--fg-default);
@@ -1297,6 +1301,10 @@ tr.ch-del {
   .mc-who li {
     flex: none;
   }
+  /* Two names fit across, and whoever waits for its person mustn't be the one out of sight. */
+  .mc-who li:has(.label-attention) {
+    order: -1;
+  }
   .mc-who-n {
     max-inline-size: 12ch;
     overflow: hidden;
@@ -1304,8 +1312,13 @@ tr.ch-del {
     white-space: nowrap;
   }
   /* The way back lists the others too, and here they'd take a third row from the files. */
-  .mc-others {
+  .mc-others,
+  .mc-others li:not(:has(.label-attention)) {
     display: none;
+  }
+  /* But for whoever waits for its person, who would otherwise find out only by going back. */
+  .mc-others:has(.label-attention) {
+    display: flex;
   }
   .mc-strip > .fl:not(:has(.fl-w:empty)),
   .mc-strip > .fl:has(> .fl-write) {

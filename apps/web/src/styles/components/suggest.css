@@ -64,6 +64,22 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* A login and its note on one line, and the note under it where both don't fit: a login is never squeezed for it. */
+.suggest-w {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  column-gap: var(--space-inline);
+  min-width: 0;
+}
+.suggest-w > .suggest-l {
+  flex: 1 1 auto;
+}
+.suggest-w > .suggest-n {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* An agent offered for a repository: its name, and under it what it last said it's doing. */
 .suggest-a {
   display: grid;

@@ -2,6 +2,7 @@ import type { AgentSize } from "@githost/lib/agent-size";
 import type { Cause } from "@githost/lib/causes";
 import { asksNobody, saysToAll } from "@githost/lib/held-words";
 import type { MachineState } from "@githost/lib/machine-state";
+import type * as MachineTime from "../machine-time/machine-time.ts";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Spent from "../spent/spent.ts";
 import type * as Status from "../status/status.ts";
@@ -137,6 +138,8 @@ interface ListingHome {
   readonly done: Outcomes.Done;
   /** What there is to try, from the issues closed as done since `since` (outcomes-ops.ts toTry). */
   readonly toTry: Outcomes.ToTry;
+  /** What the account's cloud machines cost this month, as its Usage page has it (machine-time). */
+  readonly machines: Pick<MachineTime.State, "period" | "usedMicros">;
 }
 
 /** GET /agents/said's answer: the agents' newest words, and the agents the caller leads, in one call. */
@@ -428,6 +431,8 @@ interface ListingQuery {
   readonly incident: Pick<ListingIncident, "cause" | "about"> | null;
   /** Those below this agent (by id or name), without it. Tree order only. */
   readonly below: number | string | null;
+  /** Also what they all spent since then, a quarter hour's start: `spent`. Tree order only. */
+  readonly spentSince?: number | undefined;
   /** Only those ready for their owner. Changed order only. */
   readonly ready: boolean;
   /** The live ones this agent (by id or name) made itself. Status and stopped order only. */
@@ -486,6 +491,11 @@ interface ListingPage {
   readonly next: string | null;
   /** With `creator`, how many live agents it made, on every page; null otherwise. */
   readonly total: number | null;
+  /**
+   * With `spentSince`, what everyone in the part of the tree asked for spent since then, on every page: retired
+   * and deleted ones too, whom no row is of; and what each on this page spent of it itself. Absent for a reader who doesn't answer for them all.
+   */
+  readonly spent?: Spent.Since | undefined;
 }
 
 /** GET /agents/listing/rows's answer: the rows of the ids asked, in their order; one it holds no row of left out. */

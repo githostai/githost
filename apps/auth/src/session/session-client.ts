@@ -5,6 +5,7 @@
 import type { Response as WorkersResponse } from "@cloudflare/workers-types";
 import type { ModelChoice } from "@githost/lib/agent-model";
 import type * as Inbound from "@githost/lib/inbound";
+import type { Older } from "@githost/lib/older";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
@@ -153,7 +154,14 @@ async function getReach(
     "/session/reach",
     null,
   );
-  return response.json<Session.Reach>();
+  // For a few minutes after a deploy an object still on the version before this answers without them.
+  const reach =
+    await response.json<Older<Session.Reach, "unheardAt" | "asks">>();
+  return {
+    ...reach,
+    unheardAt: reach.unheardAt ?? null,
+    asks: reach.asks ?? false,
+  };
 }
 
 /** `GET /session/list`: a page of the agent's sessions, newest first. */

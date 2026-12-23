@@ -7,11 +7,12 @@ import type {
   LooseFiles,
 } from "@githost/lib/agent-folders";
 import {
+  inWords,
   nothingUnpushed,
   type UnpushedClone,
 } from "@githost/lib/machine-unpushed";
 import { counted, plural } from "./format.ts";
-import { inWords, unpushedLines } from "./unpushed-words.ts";
+import { unpushedLines } from "./unpushed-words.ts";
 
 /** Whose machine it is: a codespace, by name and whether it's running, or a person's own computer. */
 export type FolderOn =

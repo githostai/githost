@@ -505,7 +505,7 @@ describe("RepoService /code", () => {
     await isKept(1);
     expect(await read(owner)).toEqual(first);
     expect(calls).toHaveLength(1);
-    // A swap dropped packs: what only they held may be gone, so the engine is asked again.
+    // A rewrite let objects go: what only the old pack held is gone, so the engine is asked again.
     await runInDurableObject(
       stub(3120),
       (_: RepoDomain, state: DurableObjectState) => {
@@ -1420,6 +1420,16 @@ describe("RepoService /code", () => {
         refs: { issues: { "1": false }, accounts: {}, full: "acme/md" },
       },
     ]);
+    // Which docs were copied from GitHub goes with them: the names in those are GitHub's.
+    await codeClient.read(access(owner, serviceEngine([])), {
+      repo: { owner: "acme", name: "md" },
+      action: "markdown",
+      params: { docs: ["hi", "@mona"], github: [1] },
+    });
+    expect(calls[1]?.params).toMatchObject({
+      docs: ["hi", "@mona"],
+      github: [1],
+    });
   });
 
   it("answers contents at a ref, at most CONTENTS_DIR_MAX entries, and git/trees by a tree's id or a ref's commit", async () => {

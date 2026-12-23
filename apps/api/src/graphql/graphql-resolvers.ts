@@ -3,6 +3,13 @@
 // repositories opened before execution, and one Domain call per source on the caller's seal. What
 // each field may load is fixed in graphql-sources.ts, which graphql-plan.ts charges. Nothing here
 // decides access or changes state on its own: every Domain decides on the seal.
+import {
+  authorIds,
+  outsideId,
+  outsideName,
+  outsideNodeId,
+  outsideUrl,
+} from "@githost/github-shapes/people";
 import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { JOB_ID } from "@githost/directory/read";
 import { JOB_USER } from "@githost/github-shapes/users";
@@ -393,6 +400,32 @@ async function issueTypesOf(
 // ---- accounts ----
 
 /** An Actor (User, Bot or Organization) as the directory names it. */
+/** Someone who wrote it on GitHub, before it was copied here (Repo.Outsider): GitHub's Mannequin. */
+class OutsiderNode {
+  readonly __typename = "Mannequin";
+  private readonly ctx: GraphqlContext;
+  private readonly o: Repo.Outsider["outside"];
+  constructor(ctx: GraphqlContext, o: Repo.Outsider["outside"]) {
+    this.ctx = ctx;
+    this.o = o;
+  }
+  id(): string {
+    return outsideNodeId(this.o);
+  }
+  login(): string {
+    return outsideName(this.o);
+  }
+  avatarUrl(): string {
+    return this.ctx.origin + "/avatars/ghost";
+  }
+  url(): string {
+    return outsideUrl(this.o);
+  }
+  resourcePath(): string {
+    return "/" + enc(this.o.login);
+  }
+}
+
 class ActorNode {
   readonly __typename: AccountType;
   private readonly ctx: GraphqlContext;
@@ -559,8 +592,19 @@ function actorOf(
   ctx: GraphqlContext,
   names: Names,
   a: Repo.Actor | null,
-): ActorNode | null {
+): ActorNode | null;
+function actorOf(
+  ctx: GraphqlContext,
+  names: Names,
+  a: Repo.Author | null,
+): ActorNode | OutsiderNode | null;
+function actorOf(
+  ctx: GraphqlContext,
+  names: Names,
+  a: Repo.Author | null,
+): ActorNode | OutsiderNode | null {
   if (a === null) return null;
+  if (a.outside !== undefined) return new OutsiderNode(ctx, a.outside);
   const account = accountOf(names, a.accountId);
   if (account.type !== "Bot" || a.ownerId === null)
     return new ActorNode(ctx, account);
@@ -583,8 +627,10 @@ function viewerOf(ctx: GraphqlContext): ActorNode {
 }
 
 /** Whether `a` is the caller (an agent's own account, not its owner's). */
-const isViewer = (ctx: GraphqlContext, a: Repo.Actor | null): boolean =>
-  a !== null && a.accountId === (ctx.viewer?.id ?? JOB_ID);
+const isViewer = (ctx: GraphqlContext, a: Repo.Author | null): boolean =>
+  a !== null &&
+  a.outside === undefined &&
+  a.accountId === (ctx.viewer?.id ?? JOB_ID);
 
 // ---- repositories ----
 
@@ -1810,7 +1856,7 @@ class CommentNode {
   databaseId(): number {
     return this.c.commentId;
   }
-  author(): ActorNode | null {
+  author(): ActorNode | OutsiderNode | null {
     return actorOf(this.ctx, this.names, this.c.author);
   }
   authorAssociation(): string {
@@ -1841,7 +1887,7 @@ class CommentNode {
       "comment/" + String(this.c.commentId),
       {
         body: this.c.body,
-        author: this.c.author.accountId,
+        author: this.c.author,
         createdAt: this.c.createdAt,
       },
       a,
@@ -1880,7 +1926,7 @@ class CommentNode {
 interface ContentEdit {
   /** The version it made; 0 for the text the body was created with. */
   readonly version: number;
-  readonly editor: number | undefined;
+  readonly editor: Repo.Author | undefined;
   readonly at: number;
   /** The text it left. */
   readonly text: string;
@@ -1923,10 +1969,8 @@ class UserContentEditNode {
   editedAt(): string | null {
     return iso(this.e.at);
   }
-  editor(): ActorNode | null {
-    return this.e.editor === undefined
-      ? null
-      : new ActorNode(this.ctx, accountOf(this.names, this.e.editor));
+  editor(): ActorNode | OutsiderNode | null {
+    return actorOf(this.ctx, this.names, this.e.editor ?? null);
   }
   /** githost deletes a version from a history outright, so none is listed as deleted. */
   deletedAt(): null {
@@ -1971,17 +2015,18 @@ async function contentEdits(
   thing: string,
   now: {
     readonly body: string;
-    readonly author: number;
+    readonly author: Repo.Author;
     readonly createdAt: number;
   },
   a: PageArgs,
 ): Promise<Connection<UserContentEditNode> | null> {
-  const kept = await ctx.data.contentEdits(r, thing, [now.author]);
+  const kept = await ctx.data.contentEdits(r, thing, authorIds(now.author));
   if (kept === null) return null;
   const v = kept.value;
   const edits: ContentEdit[] = v.map((e, i) => ({
     version: e.version,
-    editor: e.actor,
+    editor:
+      e.actor === undefined ? undefined : { accountId: e.actor, ownerId: null },
     at: e.at,
     text: i === 0 ? now.body : keptText(v[i - 1]?.prior ?? ""),
   }));
@@ -2051,7 +2096,7 @@ abstract class Conversation {
   async updatedAt(): Promise<string | null> {
     return iso((await this.shared()).value.updatedAt);
   }
-  async author(): Promise<ActorNode | null> {
+  async author(): Promise<ActorNode | OutsiderNode | null> {
     const s = await this.shared();
     return actorOf(this.ctx, s.names, s.value.author);
   }
@@ -2157,7 +2202,7 @@ abstract class Conversation {
       this.ctx,
       this.scope,
       "issue/" + String(this.number) + "/body",
-      { body: v.body, author: v.author.accountId, createdAt: v.createdAt },
+      { body: v.body, author: v.author, createdAt: v.createdAt },
       a,
     );
   }
@@ -2544,7 +2589,7 @@ class PullRequestNode extends Conversation {
       ? null
       : new CommitNode(this.ctx, this.scope, oid, undefined);
   }
-  async mergedBy(): Promise<ActorNode | null> {
+  async mergedBy(): Promise<ActorNode | OutsiderNode | null> {
     const p = await this.pull();
     return actorOf(this.ctx, p.names, p.value.merged?.by ?? null);
   }
@@ -3017,8 +3062,15 @@ class PullRequestNode extends Conversation {
       );
     const v = await this.view();
     const latest = new Map<number, Pulls.ReviewVal>();
+    // Somebody on GitHub is told apart by their id there, below zero, where no account here has one.
     for (const r of v.value.reviews.items)
-      if (r.state !== "COMMENTED") latest.set(r.author.accountId, r);
+      if (r.state !== "COMMENTED")
+        latest.set(
+          r.author.outside === undefined
+            ? r.author.accountId
+            : outsideId(r.author.outside),
+          r,
+        );
     return sliceConnection(
       [...latest.values()].map(
         (x) => new ReviewNode(this.ctx, this.scope, x, v.names),
@@ -3103,7 +3155,7 @@ class LinkedPullNode extends PullRequestNode {
 
 /** A pull request as the issue it closes shows it: who opened it too (closingPull). */
 class ClosingPullNode extends LinkedPullNode {
-  private readonly opener: ActorNode | null;
+  private readonly opener: ActorNode | OutsiderNode | null;
   constructor(
     ctx: GraphqlContext,
     scope: GraphqlRepo,
@@ -3113,7 +3165,7 @@ class ClosingPullNode extends LinkedPullNode {
     super(ctx, scope, link);
     this.opener = actorOf(ctx, names, link.author);
   }
-  override author(): Promise<ActorNode | null> {
+  override author(): Promise<ActorNode | OutsiderNode | null> {
     return Promise.resolve(this.opener);
   }
 }
@@ -3356,7 +3408,7 @@ class ReviewCommentNode {
   fullDatabaseId(): string {
     return String(this.c.commentId);
   }
-  author(): ActorNode | null {
+  author(): ActorNode | OutsiderNode | null {
     return actorOf(this.ctx, this.names, this.c.author);
   }
   authorAssociation(): string {
@@ -3497,7 +3549,7 @@ class ReviewRefNode {
     const v = await this.ctx.data.review(this.r, this.pull, this.databaseId);
     return new ReviewNode(this.ctx, this.r, v.value, v.names);
   }
-  async author(): Promise<ActorNode | null> {
+  async author(): Promise<ActorNode | OutsiderNode | null> {
     return (await this.whole()).author();
   }
   async authorAssociation(): Promise<string> {
@@ -3553,7 +3605,7 @@ class ReviewNode {
   databaseId(): number {
     return this.x.reviewId;
   }
-  author(): ActorNode | null {
+  author(): ActorNode | OutsiderNode | null {
     return actorOf(this.ctx, this.names, this.x.author);
   }
   authorAssociation(): string {

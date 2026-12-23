@@ -1,7 +1,6 @@
-// What the Tenant's client answers when the Tenant is still on the version before this one, as some are for a
-// few minutes after a deploy: Home's read without what there is to try, which deploy 57 didn't send, and without the
-// month's days, what needs a person without where it asked, and a person's Inbox without which comment asked them,
-// which 58 didn't.
+// What a client answers when the object it asked is still on the version before this one, as some are for a few
+// minutes after a deploy: Home's read without the month's days or what machines cost, what needs a person without where it asked, and a
+// person's Inbox without which comment asked them. Deploy 58 sends none of these.
 
 import { describe, expect, it } from "vitest";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
@@ -25,13 +24,43 @@ const home = (answer: unknown) =>
   );
 
 describe("a Tenant on the version before", () => {
-  it("has nothing to try, and no month's days", async () => {
-    const answer = { spend: {}, done: { closed: [], more: false } };
+  it("has no month's days, and no machines' cost", async () => {
+    const answer = {
+      spend: {},
+      done: { closed: [], more: false },
+      toTry: { offers: [], more: false },
+    };
     expect(await home(answer)).toEqual({
       ...answer,
-      toTry: { offers: [], more: false },
       month: [],
+      machines: { period: "", usedMicros: 0 },
     });
+  });
+
+  it("isn't read for one day's spend, which it answers for every day", async () => {
+    const answer = (days: readonly number[]) => ({
+      team: { microUsd: 3, days: [1, 2] },
+      since: 1,
+      agents: [{ accountId: 2, microUsd: 3, days, below: 0, on: [] }],
+      goals: [],
+    });
+    const read = (days: readonly number[], of?: number) =>
+      TenantClient.spent(
+        {
+          TenantDomain: {
+            getByName: () => ({
+              fetch: () => Promise.resolve(Response.json(answer(days))),
+            }),
+          },
+          token: undefined,
+        },
+        { tenantId: 1 },
+        [0, 1, 2],
+        of,
+      );
+    await expect(read([1, 2], 1)).rejects.toMatchObject({ status: 503 });
+    expect(await read([2], 1)).toEqual(answer([2]));
+    expect(await read([1, 2])).toEqual(answer([1, 2]));
   });
 
   it("keeps what this version sends", async () => {
@@ -40,6 +69,7 @@ describe("a Tenant on the version before", () => {
       done: {},
       toTry: { offers: [], more: true },
       month: [7],
+      machines: { period: "2026-12", usedMicros: 5 },
     };
     expect(await home(answer)).toEqual(answer);
   });
@@ -134,5 +164,26 @@ describe("a person's Inbox on the version before", () => {
       mentioned: [3],
     };
     expect(await InboxClient.ready(inbox(ready), ref)).toEqual(ready);
+  });
+});
+
+describe("what an agent waits on, from a Tenant on the version before", () => {
+  const read = (answer: unknown) =>
+    TenantClient.waiting(
+      { TenantDomain: answering(answer), token: undefined },
+      { tenantId: 1 },
+    );
+  const before = { waiting: [], lapsed: null, elsewhere: [] };
+
+  it("has no open questions to remind it of", async () => {
+    expect(await read(before)).toEqual({ ...before, questions: [] });
+  });
+
+  it("keeps what this version sends", async () => {
+    const answer = {
+      ...before,
+      questions: [{ account: 1, repoId: null, thing: null, at: 5 }],
+    };
+    expect(await read(answer)).toEqual(answer);
   });
 });

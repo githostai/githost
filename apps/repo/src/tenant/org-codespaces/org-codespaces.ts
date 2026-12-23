@@ -48,7 +48,7 @@ interface AccessSet {
 type UseAnswer =
   | {
       readonly may: true;
-      /** Its files came from this person or an organization they're in, a fork's parent's too: its setup runs unasked (starts-from.ts). */
+      /** Its files came from this person or an organization they're in, a fork's parent's too, and it isn't still an agent's own: its setup runs unasked (starts-from.ts). */
       readonly yours: boolean;
     }
   | { readonly may: false; readonly why: "no-access" | "original" }

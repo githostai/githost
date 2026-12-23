@@ -2,15 +2,16 @@
 // Where your agents run: on githost, on the Claude credential you keep as a Codespaces secret, and
 // on your runners (docs/api/runners.md), the machines that run your agents' sessions, as GitHub's
 // self-hosted runners in settings. Add a computer makes a code, shown
-// once, in this response. On auth's runner client (lib/account/runners.ts): the list, two calls; whether this githost runs containers, one.
+// once, in this response. On auth's runner client (lib/account/runners.ts): the list, two calls; whether this githost runs containers, one; who added each, and which agent used each last, named, one.
 import Flash from "../../../components/Flash.astro";
 import OwnersOnly from "../../../components/OwnersOnly.astro";
 import PageHeader from "../../../components/PageHeader.astro";
+import MachineFacts from "../../../components/runners/MachineFacts.astro";
 import RunnerList from "../../../components/runners/RunnerList.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
 import { runnersPath } from "../../../lib/format";
 import { flash } from "../../../lib/page";
-import { runnersAndRemoved, runnersPost } from "../../../lib/account/runners";
+import { runnersAndRemoved, runnersPost, withAdders } from "../../../lib/account/runners";
 import { claudeHere } from "../../../lib/account/start";
 import { claudeKeyPath } from "../../../lib/ways";
 import { viewerRef } from "../../../lib/account/read";
@@ -35,24 +36,25 @@ if (!ownersOnly && Astro.request.method === "POST") {
   else made = r.made;
 }
 const read = ownersOnly ? null : await Promise.all([runnersAndRemoved(services, owner), claudeHere(services, owner.id), listMachines(services)]);
+const named = read === null ? null : await withAdders(services, read[0], read[2].flatMap((m) => m.used.slice(0, 1).map((u) => u.agentId)));
 // What each answer means, said as the row's fact; the computer's page says the rest.
 const kept = { unasked: "Not chosen yet: kept on the computer", githost: "Kept on githost", machine: "Kept on the computer" } as const;
 const note = flash(Astro.url);
 ---
-{read === null ? <OwnersOnly agent={me?.name ?? ""} what="runners" /> : (
+{read === null || named === null ? <OwnersOnly agent={me?.name ?? ""} what="runners" /> : (
 <SettingsLayout title="Computers" current="runners">
   <PageHeader title="Computers">
     <Fragment slot="description">{read[1]?.containers === true ? <>Your agents run on githost, on a Claude credential you keep as a <a href={claudeKeyPath({ login: owner.login, org: false })}>Codespaces secret</a>, or on your own computers, with githost-runner.</> : "Computers of yours that run your agents, with githost-runner. One takes work from githost when it's on; nothing listens on a port."}</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <RunnerList runners={read[0].runners} removed={read[0].removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose="you" />
+    <RunnerList runners={named.runners} removed={read[0].removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose="you" />
     {read[2].length > 0 && (
       <section aria-labelledby="transcripts-h" class="set-sec">
         <div class="set-head">
           <h2 id="transcripts-h">Transcripts from your Claude Code</h2>
         </div>
-        <p class="tr-intro">Computers where your agents worked in your own Claude Code window, through githost's plugin. Choose on each whether its transcripts come to githost.</p>
+        <p class="tr-intro">Computers where your agents worked in your own Claude Code window, through githost's plugin. githost can't start anything on them. Choose on each whether its transcripts come to githost.</p>
         <ul class="set-sheet set-rows" aria-labelledby="transcripts-h">
           {read[2].map((m) => (
             <li class="set-row">
@@ -60,7 +62,9 @@ const note = flash(Astro.url);
                 <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
                 <div class="set-row-main">
                   <p class="set-row-h"><a href={`${here}/computers/${encodeURIComponent(m.machineId)}`} class="tr-name">{m.name}</a></p>
-                  <p class="tr-kept">{kept[m.answer]}</p>
+                  <MachineFacts machine={m} last={m.used.slice(0, 1).map((u) => ({ at: u.at, by: named.nameOf(u.agentId) }))[0]}>
+                    <div><dt>Transcripts</dt><dd>{kept[m.answer]}</dd></div>
+                  </MachineFacts>
                 </div>
               </div>
             </li>
@@ -74,5 +78,4 @@ const note = flash(Astro.url);
 <style>
   .tr-intro { margin: 0 0 var(--gap-rows); color: var(--fg-muted); }
   .tr-name { overflow-wrap: anywhere; }
-  .tr-kept { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

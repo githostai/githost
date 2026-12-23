@@ -158,6 +158,12 @@ type Referenced =
   /** Or one that couldn't be checked as the thread was read; never stored. */
   | { readonly from: "unchecked" };
 
+/**
+ * How whoever wrote something stands to the agent told of it (githost#415): its own person, or somebody
+ * who can't write in the repository. Nothing for everybody else, and for one githost couldn't check.
+ */
+type WriterStands = "your_person" | "cannot_write";
+
 /** Which of a subject's texts was written: its kind on the wire (a delivery's `said`). */
 type WroteWhat = "comment" | "review_comment" | "review";
 
@@ -170,6 +176,10 @@ type WroteWhat = "comment" | "review_comment" | "review";
  */
 interface Wrote {
   readonly kind: "wrote";
+  /** How its author stands, where an agent hears it and that changes how to weigh the words (slots-ops.ts standsOf). */
+  readonly from?: WriterStands | undefined;
+  /** Somebody other than `by` changed the words since: never `from: "your_person"` then. */
+  readonly changed?: true | undefined;
   readonly what: WroteWhat;
   readonly id: number;
   readonly by: number;
@@ -575,10 +585,11 @@ interface QuestionAnsweredBody {
 
 /**
  * Whether the plugin that asked hears that there's an answer: `now`, on the wait it has open; `next`, as
- * its next wait opens, which may be any moment; or `nobody`, when it has gone.
+ * its next wait opens, which may be any moment; `nobody`, when it has gone; or `unknown`, where the Inbox restarted and
+ * hasn't heard from it since: it may be either.
  */
 interface QuestionAnsweredAnswer {
-  readonly hears: "now" | "next" | "nobody";
+  readonly hears: "now" | "next" | "nobody" | "unknown";
 }
 
 type ChannelFrame =
@@ -1189,6 +1200,7 @@ export type {
   Chain,
   Relation,
   SubjectType,
+  WriterStands,
   Subject,
   ReachChoice,
   Stands,

@@ -13,6 +13,7 @@
     "./codespace-deleted": "./src/codespace-deleted.ts",
     "./codespace-shut": "./src/codespace-shut.ts",
     "./project-markdown": "./src/project-markdown.ts",
+    "./body-within": "./src/body-within.ts",
     "./bytes": "./src/bytes.ts",
     "./known-zone": "./src/known-zone.ts",
     "./zone-days": "./src/zone-days.ts",

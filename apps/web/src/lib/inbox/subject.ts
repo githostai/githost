@@ -21,6 +21,9 @@ export function askOf(subject: {
       : "See your open work";
   if (url.pathname === "/settings/runners") return "Sign it in again";
   if (url.pathname === "/settings/codespaces") return "Set it again";
+  // The month's limit on cloud machines, on the page that has it (apps/auth notice-ops usage).
+  if (url.pathname.endsWith("/settings/billing") && url.hash === "#machines")
+    return "See the limit";
   const number = /^\/[^/]+\/[^/]+\/(?:issues|pull)\/(\d+)$/.exec(
     url.pathname,
   )?.[1];

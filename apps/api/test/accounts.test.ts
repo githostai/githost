@@ -266,6 +266,15 @@ describe("REST v3 repository and account writes", () => {
           { type: "agent", name: "mona/scout", used_usd: 9 },
           { type: "codespace", name: "harbor-3-x7", used_usd: 3 },
           { type: "agent", name: null, used_usd: 0.34 },
+          {
+            type: "workflow",
+            name: "Push",
+            path: ".github/workflows/push.yml",
+            repository: expect.stringMatching(/^[^/]+\/harbor$/) as string,
+            jobs: 3,
+            hours: 1.5,
+            used_usd: 0.1,
+          },
         ],
         more: false,
       });

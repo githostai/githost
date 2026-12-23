@@ -17,7 +17,7 @@ import type { Sent, Writing } from "../../lib/account/steer-row";
 import type { Question } from "../../lib/home/ready";
 import type { SpokePage, StoppedNow } from "../../lib/account/spoke";
 import { asksYou, byDay, idleForYou, justAnswered, mentionOf, spokeAt, waitsOnYou, type Spoke } from "../../lib/account/spoke-words";
-import { accountPath, agentNamed, agentShown, dayOf, momentDay, pageWhere } from "../../lib/format";
+import { accountPath, agentNamed, agentShown, dayHeading, pageWhere } from "../../lib/format";
 import type { RefsNow } from "../../lib/status-refs";
 
 interface Props {
@@ -124,12 +124,7 @@ const mentioned = (a: Spoke) => {
 
 // By the reader's day.
 const now = Date.now();
-const today = dayOf(now);
-const yesterday = dayOf(now - 86_400_000);
-const dayName = (at: number) => {
-  const d = dayOf(at);
-  return d === today ? "Today" : d === yesterday ? "Yesterday" : momentDay(at, now);
-};
+const dayName = (at: number) => dayHeading(at, now);
 // Those waiting for the reader's answer, first, on the newest page: what they asked for is what needs them.
 // Each is said once, there, and not again under its day.
 // A goal it says is met waits on them too, where it's theirs to answer first (goalWaitsOn; githost#681).

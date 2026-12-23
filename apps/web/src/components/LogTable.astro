@@ -1,8 +1,9 @@
 ---
 /**
- * Ref updates, attributed to the identity that made them: who, which ref, what changed, how
- * (push, pull request, merge: a neutral label) and when. Refs shorten in the middle so the part that
- * differs stays; a creation reads "created at <oid>", not a row of zeros.
+ * Ref updates under a heading for each day, attributed to the identity that made them: who, which ref, what changed, how
+ * (push, pull request, merge: a neutral label) and the time of day. Refs shorten in the middle so the part that
+ * differs stays. What the new tip says it did stands over the ids, where the log has it. A creation
+ * reads "created at <oid>", not a row of zeros.
  *
  * A row whose update kept its old tip (a force push or deletion; docs/api/archived-refs.md) says
  * until when it's kept, links that tip, and, where `restore` and `remove` give links, offers
@@ -13,7 +14,7 @@
  * @example <LogTable repo={name} entries={log} caption="Newest updates first" />
  */
 import type { LogEntry } from "../lib/api";
-import { commitPath, describeUpdate, pullPath, reasonLabel, refName } from "../lib/format";
+import { commitPath, dayOf, describeUpdate, pullPath, reasonLabel, refName } from "../lib/format";
 import { keptTip, RESTORE_WINDOW_DAYS } from "../lib/restore";
 import Button from "./Button.astro";
 import DataTable from "./DataTable.astro";
@@ -44,11 +45,12 @@ const keptOf = (l: LogEntry) => {
   return k !== null && k.until > now && l.archived ? { name: l.archived, until: k.until } : null;
 };
 const anyKept = entries.some((l) => keptOf(l) !== null);
+const columns = 5 + Number(!oneRef) + Number(anyKept);
 ---
 <DataTable caption={caption} captionHidden={oneRef} class:list={["log-table", { "one-ref": oneRef }]}>
   <thead><tr><th scope="col" class="num">#</th><th scope="col">Who</th>{!oneRef && <th scope="col">Ref</th>}<th scope="col">Change</th><th scope="col" class="how">How</th><th scope="col">When</th>{anyKept && <th scope="col">Kept until</th>}</tr></thead>
   <tbody>
-    {entries.map((l) => {
+    {entries.map((l, i) => {
       const what = describeUpdate(l.old, l.new);
       const kept = keptOf(l);
       // The replaced tip links to its commit while it's reachable: kept, or (within the window, where
@@ -61,12 +63,16 @@ const anyKept = entries.some((l) => keptOf(l) !== null);
       // A queue place or a lock isn't work to put back: only a branch or a tag is restored.
       const again = kept && restore && /^refs\/(heads|tags)\//.test(l.ref) ? restore(kept.name) : undefined;
       const off = kept && remove ? remove(kept.name) : undefined;
-      return (
+      const before = entries[i - 1];
+      return (<>
+        {/* The day over what happened on it: the browser moves it where its own zone's days fall elsewhere (lib/local-times.ts regroup). */}
+        {(before === undefined || dayOf(before.at) !== dayOf(l.at)) && <tr class="log-day" data-day><th colspan={columns} scope="colgroup"><Time at={l.at} format="day" /></th></tr>}
         <tr>
           <td class="num muted">{l.seq}</td>
           <td class="clip"><Who name={l.agent} kind={l.kind} /></td>
           {!oneRef && <td class="refcell"><Ref name={l.ref} href={l.pull_request ? pullPath(repo, l.pull_request) : refHref?.(l.ref)} /></td>}
-          <td class="nowrap ink-links">
+          <td class:list={["nowrap ink-links change", { titled: l.title !== undefined }]}>
+            {l.title !== undefined && <span class="title">{l.title}</span>}
             {/* An id that was taken back, for a viewer who can't write, is left out: the change still reads. */}
             {what === "created" && <>created{l.new !== null && <> at <Oid oid={l.new} href={idHref(l.new)} /></>}</>}
             {what === "deleted" && <>deleted{l.old !== null && <>, was <Oid oid={l.old} href={oldHref} /></>}</>}
@@ -74,7 +80,7 @@ const anyKept = entries.some((l) => keptOf(l) !== null);
             {l.through !== undefined && <span class="through muted">through {parent == null ? "a pull request that allows it" : <a href={`${pullPath(parent, l.through)}#side-maintainers`}>{parent}#{l.through}</a>}</span>}
           </td>
           <td class="how"><Label size="sm">{kept && what === "updated" && l.reason === "push" ? "force push" : reasonLabel(l.reason)}</Label></td>
-          <td class="nowrap muted"><Time at={l.at} /></td>
+          <td class="nowrap muted when"><Time at={l.at} format="time" /></td>
           {anyKept && (
             <td class:list={["kept", { "kept-none": !kept }]} data-label="Kept until">
               {kept ? (
@@ -87,19 +93,24 @@ const anyKept = entries.some((l) => keptOf(l) !== null);
             </td>
           )}
         </tr>
-      );
+      </>);
     })}
   </tbody>
 </DataTable>
 <style>
+  /* A day, over its updates: quiet, as the feed's are. */
+  :global(.log-table table.data tr.log-day) { background: var(--bg-subtle); }
+  :global(.log-table table.data tr.log-day > th) { font-size: var(--text-meta); font-weight: var(--fw-semibold); color: var(--fg-muted); text-align: start; }
   .log-table :global(td.refcell) { white-space: nowrap; }
+  /* What the commit it moved to says it did, over the ids that say which. */
+  .title { display: block; min-width: 14rem; max-width: 32rem; white-space: normal; overflow-wrap: anywhere; }
   /* Why somebody with no role here could push: a line of its own under the change. */
   .through { display: block; font-size: var(--text-sm); white-space: normal; }
   /* Until when the replaced tip is kept, then Restore…: one line, the button at the row's end. */
   :global(.log-table table.data td.kept) { white-space: nowrap; padding-block: 0; vertical-align: middle; }
   .kept-in { display: inline-flex; align-items: center; gap: var(--space-inline); }
-  /* As a phone's card, each update reads in three lines of fixed parts: who, the ref, then the
-     change, how and when. Flowed, the ref and change broke wherever they ran out, so one card
+  /* As a phone's card, each update reads in three lines of fixed parts: who, with the time across from
+     it, so the times stand in one column; the ref, with how it moved; then the change. Flowed, the ref and change broke wherever they ran out, so one card
      said "push · 3 days ago" on a line of its own and the next didn't. */
   /* Who never breaks letter by letter: its name keeps a readable width and truncates past it. */
   :global(.log-table table.data td.clip) { min-width: 8rem; }
@@ -109,11 +120,18 @@ const anyKept = entries.some((l) => keptOf(l) !== null);
     :global(.log-table table.data th.num), :global(.log-table table.data td.num), :global(.log-table table.data .how) { display: none; }
   }
   @media (max-width: 40rem) {
-    :global(.log-table table.data td.refcell) { flex-basis: 100%; }
-    :global(.log-table table.data td.kept) { flex-basis: 100%; padding-block: var(--space-pair); }
-    /* One ref's history has no ref line, so who takes the rest of the first line (after #) and every
-       card reads the same: who; the change, how and when; until when it's kept. */
-    :global(.log-table.one-ref table.data td.clip) { flex: 1 0 70%; }
+    :global(.log-table table.data td) { order: 2; }
+    :global(.log-table table.data td.num) { order: 0; }
+    :global(.log-table table.data td.clip) { order: 0; flex: 1 0 50%; }
+    :global(.log-table table.data td.when) { order: 1; }
+    /* The ref with how it moved across from it; then what the commit says it did, and its ids, at the card's width.
+       A line's first part starts at a width that can't fit on the line before it. */
+    :global(.log-table table.data td.refcell) { flex: 1 0 60%; }
+    :global(.log-table table.data td.change) { order: 3; flex-basis: 100%; }
+    :global(.log-table.one-ref table.data td.change) { order: 2; flex: 1 0 65%; }
+    :global(.log-table.one-ref table.data td.how) { order: 3; }
+    .title { min-width: 0; max-width: none; }
+    :global(.log-table table.data td.kept) { order: 4; flex-basis: 100%; padding-block: var(--space-pair); }
     /* A card says "Kept until" only where something is kept. */
     :global(.log-table table.data td.kept-none) { display: none; }
   }
