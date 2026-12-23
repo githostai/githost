@@ -41,7 +41,8 @@ const them = left.total === 1 ? "it" : "them";
         {left.pages.map((p) => <li><a href={`${changes}&${new URLSearchParams({ file: p.path })}`}>{p.title}</a> <span class="muted">{p.change}</span></li>)}
         {left.total > left.pages.length && <li><a href={changes}>And {(left.total - left.pages.length).toLocaleString("en-US")} more</a></li>}
       </ul>
-      <p class="wl-line muted">Publishing makes <a href={changes}>{short}'s {counted(left.commits, "commit")}</a> part of the wiki's history, along with one of yours.</p>
+      {/* One commit is what the list shows. In more, something may have been written and taken out again. */}
+      {left.commits > 1 && <p class="wl-line muted">Publishing makes all <a href={changes}>{counted(left.commits, "commit")}</a> of {short}'s part of the wiki's history.</p>}
       {clash !== null && (
         <Flash variant="attention" title="Not published." focus>
           <p class="wl-line">{clash.length === 1 ? "A page has" : "Pages have"} changed on the wiki since {short} left {them}, in the same lines{clash.length > 0 ? ":" : "."}</p>
