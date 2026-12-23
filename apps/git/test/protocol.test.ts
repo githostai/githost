@@ -1108,4 +1108,20 @@ describe("Framed's slices", () => {
     expect(await framed.read()).toBeNull();
     expect(seen).toHaveLength(1);
   });
+
+  it("hands a pack's slices on as they came, with no copy of its own", async () => {
+    const pieces = [enc.encode("first"), enc.encode("second")];
+    const framed = new Framed(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          for (const p of pieces) c.enqueue(p);
+          c.close();
+        },
+      }),
+    );
+    // Each copy is another 1 MiB a clone holds, in memory every clone in the isolate shares.
+    expect((await framed.read())?.buffer).toBe(pieces[0]?.buffer);
+    expect((await framed.read())?.buffer).toBe(pieces[1]?.buffer);
+    expect(await framed.read()).toBeNull();
+  });
 });

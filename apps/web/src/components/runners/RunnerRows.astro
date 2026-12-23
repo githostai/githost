@@ -1,12 +1,13 @@
 ---
 /**
  * The computers that run an owner's agents, one row each: its name and kind, whether it's standing by, when it was
- * last heard from and how many agents it runs at once. On the Runners list (RunnerList.astro).
+ * added and by whom, when it was last heard from and how many agents it runs at once. On the Runners list (RunnerList.astro).
  */
 import Icon from "../Icon.astro";
 import Label from "../Label.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
+import { whoDid } from "../../lib/format";
 import { runnerState } from "../../lib/runner-state";
 import { RUNNER_KIND, type Runner } from "../../lib/sessions";
 
@@ -18,6 +19,7 @@ interface Props {
   whose: string;
 }
 const { runners, here, whose } = Astro.props;
+const viewer = Astro.locals.me?.name ?? null;
 /** Those an agent can start on: up, with nothing there that stops it, as far as githost-runner can tell. */
 const ready = runners.filter((r) => runnerState(r) === "online").length;
 ---
@@ -42,6 +44,7 @@ const ready = runners.filter((r) => runnerState(r) === "online").length;
                     <p class="set-row-h"><a href={`${here}/${encodeURIComponent(r.id)}`} class="rl-name">{r.name}</a>{r.kind !== "local" && <> <Label size="sm">{RUNNER_KIND[r.kind] ?? r.kind}</Label></>}</p>
                     <dl class="set-facts">
                       <div><dt>Status</dt><dd><StateLabel kind="runner" state={runnerState(r)} size="sm" /></dd></div>
+                      {r.createdAt !== null && <div><dt>Added</dt><dd><Time at={r.createdAt} />{r.createdBy !== null && <> by {whoDid(r.createdBy, viewer)}</>}</dd></div>}
                       {!on && last !== null && <div><dt>Last heard from</dt><dd><Time at={last} /></dd></div>}
                       {/* What githost-runner there says needs doing (a Claude Code sign-in it can't find, Claude Code's sandbox): the
                           computer's own page has its words and what to do. */}

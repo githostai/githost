@@ -18,6 +18,7 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as PullsClient from "@githost/repo/pulls-client";
+import { bodyBy } from "@githost/rest/bodies";
 import type { IssueUpdate, IssueWrites } from "../collab-forms";
 import { bodies, onRepo } from "../repo/collab";
 import { issuePath } from "../format";
@@ -54,6 +55,10 @@ import {
   readProposal,
 } from "./start-program";
 import { waysFor, type Way } from "../ways";
+
+/** Whether an account wrote a comment. */
+const isBy = (c: Issues.CommentVal, id: number): boolean =>
+  c.author.outside === undefined && c.author.accountId === id;
 
 /** What's been said on the issue, by the person or the lead, oldest first. */
 export interface Remark {
@@ -350,11 +355,9 @@ export async function startedPage(
         i.kind === "comment",
     )
     .map((i) => i.comment)
-    .filter(
-      (c) => c.author.accountId === agentId || c.author.accountId === me.id,
-    );
+    .filter((c) => isBy(c, agentId) || isBy(c, me.id));
   const words = said.map((c) => ({
-    byLead: c.author.accountId === agentId,
+    byLead: isBy(c, agentId),
     text: c.body,
   }));
   const shown = new Set(shownOf(words, SHOWN));
@@ -365,7 +368,7 @@ export async function startedPage(
       : await bodies(
           s,
           { repoId, full },
-          kept.map((c) => c.body),
+          kept.map((c) => bodyBy(c.author, c.body)),
         );
   const session = detail === null ? null : sessionFrom(detail, login, () => "");
   const money = budget === null ? null : budgetFrom(budget.state);
@@ -406,7 +409,7 @@ export async function startedPage(
                   : "working";
   const remarks: readonly Remark[] = kept.map((c, i) => ({
     id: c.commentId,
-    by: c.author.accountId === agentId ? "lead" : "you",
+    by: isBy(c, agentId) ? "lead" : "you",
     at: c.createdAt,
     editedAt: c.updatedAt,
     text: c.body,

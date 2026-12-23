@@ -9,7 +9,11 @@ import {
   repoByName,
   type DirectoryRepo,
 } from "@githost/directory/read";
-import { repoPageUrl, type Shaping } from "@githost/github-shapes/people";
+import {
+  authorIds,
+  repoPageUrl,
+  type Shaping,
+} from "@githost/github-shapes/people";
 import {
   pullShape,
   queueEntryShape,
@@ -179,13 +183,7 @@ function accountIdsOf(p: Pulls.Stored | Pulls.Val): number[] {
     ...("autoMerge" in p
       ? [p.autoMerge?.enabledBy ?? null, p.queueEntry?.enqueuer ?? null]
       : []),
-  ].flatMap((a) =>
-    a === null
-      ? []
-      : a.ownerId === null
-        ? [a.accountId]
-        : [a.accountId, a.ownerId],
-  );
+  ].flatMap(authorIds);
   return [
     ...actors,
     ...i.assignees,

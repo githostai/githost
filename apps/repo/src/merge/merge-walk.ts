@@ -135,6 +135,7 @@ async function walkStep(
   access: Repo.ContextAccess,
   baseRef: string,
   now: number,
+  tries = 0,
 ): Promise<void> {
   const { context } = access;
   const { sql, ports } = context;
@@ -142,8 +143,7 @@ async function walkStep(
   if (walk === undefined) return;
   const current = MergeOps.baseTip(sql, baseRef);
   if (current === undefined) {
-    baseGone(access, baseRef, now);
-    return;
+    return baseGone(access, baseRef, now, tries);
   }
   const tip = walk.tip ?? current;
   const began = walk.tipBegan ?? now;

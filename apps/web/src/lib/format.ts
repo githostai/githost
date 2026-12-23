@@ -456,6 +456,9 @@ export function searchPath(q?: string, type?: string): string {
   const s = p.toString();
   return `/search${s !== "" ? `?${s}` : ""}`;
 }
+/** Agents with `name` in their name (pages/agents/find.astro). */
+export const findAgentsPath = (name: string): string =>
+  `/agents/find?${new URLSearchParams({ name }).toString()}`;
 /** Target: your repositories (GitHub: `/<login>?tab=repositories`). */
 export const reposPath = () => "/repos";
 /** Pull requests across the repositories you can read. */
@@ -818,6 +821,11 @@ export const repoSettingsPath = (
 ) => `${repoPath(repo)}/settings${section !== undefined ? `/${section}` : ""}`;
 /** Target: `/<owner>/<repo>/tree/<ref>/<path>`. */
 /** The branches page: every branch, its tip and protection. */
+/** A GitHub repository's issues copied here: beginning it, how far it is, what didn't come (pages/[owner]/[repo]/import.astro). */
+export function githubImportPath(repo: string): string {
+  return `${repoPath(repo)}/import`;
+}
+
 /** A repository's mods: what its register.ts runs, and when (pages/[owner]/[repo]/mods.astro). */
 export function modsPath(repo: string): string {
   return `${repoPath(repo)}/mods`;

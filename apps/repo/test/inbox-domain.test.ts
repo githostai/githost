@@ -6839,7 +6839,7 @@ describe("taking without the channel, and a narrowed token", () => {
       const access = await accessOf(name);
       // A script of the agent's waits too, in the same window: it isn't told, and doesn't count as listening.
       const script = await openChannel(name, "/channel?live=7");
-      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      expect(await answered(name, 7)).toEqual({ hears: "unknown" });
       expect(script.frames).toEqual([{ kind: "hello", pending: 0 }]);
       // The plugin's next wait ends at once, and the one after it waits.
       expect(
@@ -6921,9 +6921,13 @@ describe("taking without the channel, and a narrowed token", () => {
       // Quiet for longer than it ever pauses.
       fake.skew += 76_000;
       expect(await answered(name, 7)).toEqual({ hears: "nobody" });
-      // The object restarted: it isn't known, so it isn't said.
+      // The object restarted: it isn't known, however long ago that was, until the plugin waits again.
       await take(7);
       await evictDurableObject(env.InboxDomain.getByName(name));
+      expect(await answered(name, 7)).toEqual({ hears: "unknown" });
+      fake.skew += 76_000;
+      expect(await answered(name, 7)).toEqual({ hears: "unknown" });
+      await take(7);
       expect(await answered(name, 7)).toEqual({ hears: "next" });
       // The agent went on in another window.
       await take(9);
@@ -7915,6 +7919,67 @@ describe("who's asking", () => {
         (a, b) => a - b,
       ),
     );
+  });
+
+  it("says of each quote on one line whether its own author is the agent's person, or can't write there (githost#415)", async () => {
+    const name = await fresh("agent");
+    await chainOf(name, { owner: A.person, chain: [A.orgAgent], version: 1 });
+    const on = (accountId: number): string =>
+      String(REPOS.personRepo) + ":" + String(accountId);
+    // The agent itself only reads here, so `relation` calls even this writer a reader.
+    fake.roles.set(on(A.member), "write");
+    fake.roles.set(on(A.stranger), null);
+    let v = 0;
+    const post = (n: number, by: number): Inbox.Delivery => {
+      v += 1;
+      const key = "wrote:comment:" + String(v);
+      return delivery(n, {
+        event: "q" + String(v),
+        reason: "comment",
+        actor: { accountId: by, kind: "User", ownerId: null },
+        state: {
+          v,
+          now: {
+            comments: String(v),
+            [key]: JSON.stringify({
+              by,
+              at: v * 1000,
+              words: "Words " + String(v),
+              more: false,
+              passages: [],
+            }),
+          },
+          was: { comments: String(v - 1), [key]: "" },
+        },
+      });
+    };
+    const quotes = async (n: number) =>
+      (await threadsOf(name, "agent")).threads
+        .find((t) => t.subject.number === n)
+        ?.change?.items.flatMap((c) =>
+          c.kind === "wrote" ? [[c.by, c.from]] : [],
+        );
+    // Its person's words, and a stranger's just after: each stays its own.
+    for (const by of [A.person, A.member, A.stranger])
+      await deliver(name, post(1, by));
+    await settle(name);
+    expect(fake.asked[0]?.accounts).toContain(A.member);
+    expect(await quotes(1)).toEqual([
+      [A.person, "your_person"],
+      [A.member, undefined],
+      [A.stranger, "cannot_write"],
+    ]);
+    // An agent above it says nothing either way. One past the three shown isn't asked about, so
+    // nothing is said of it, though it can't write.
+    for (const by of [A.org, A.orgAgent, A.member, A.stranger])
+      await deliver(name, post(2, by));
+    await settle(name);
+    expect(await quotes(2)).toEqual([
+      [A.org, undefined],
+      [A.orgAgent, undefined],
+      [A.member, undefined],
+      [A.stranger, "cannot_write"],
+    ]);
   });
 
   it("asks one Tenant a turn: another Tenant's lines wait for the next, not labeled meanwhile", async () => {
