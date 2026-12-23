@@ -1,11 +1,25 @@
 // The github-import aspect's types: a GitHub repository's labels, milestones, issues and their comments,
-// copied into a repository here that has none of its own (githost#605). Its pull requests, reviews and
-// releases don't come yet; their numbers are kept free for them.
+// and its pull requests with their line comments and reviews, copied into a repository here that has none of
+// its own (githost#605). Its releases don't come yet.
 import type * as Repo from "../repo/repo.ts";
 import type { List, Refusal } from "./github-read.ts";
 
-/** The order it reads them in: what an issue names is there before it. */
-const LISTS: readonly List[] = ["labels", "milestones", "issues", "comments"];
+/**
+ * The order it reads them in: what an issue names is there before it, and so is the pull request it's part of.
+ * Reviews come last, since GitHub gives one pull request's at a time.
+ */
+const LISTS: readonly List[] = [
+  "labels",
+  "milestones",
+  "pulls",
+  "issues",
+  "comments",
+  "line-comments",
+  "reviews",
+];
+
+/** The most pull requests still open on GitHub that a copy names, of those that didn't come. */
+const MAX_ELSEWHERE = 100;
 
 /** Why it stopped. It goes on from where it was once someone asks. */
 type GithubImportStopped =
@@ -21,7 +35,11 @@ type GithubImportStopped =
 
 /** What didn't come, by kind. */
 type GithubImportMissed =
+  /** All of them, in a copy made before they came. */
   | "pull-requests"
+  /** Still open on GitHub, and their branches aren't here. */
+  | "open-pull-requests"
+  /** What was said on those. */
   | "pull-request-comments"
   | "assignees"
   | "reactions"
@@ -51,6 +69,17 @@ interface GithubImportView {
   readonly stopped: GithubImportStopped | null;
   readonly came: GithubImportCounts<List>;
   readonly missed: GithubImportCounts<GithubImportMissed>;
+  /** Whether its pull requests were read; false for a copy that can go on for them. */
+  readonly pulls: boolean;
+  /** How many pull requests' reviews were read, of those that came. */
+  readonly reviewed: number;
+  /** Those still open on GitHub that didn't come: the first MAX_ELSEWHERE. */
+  readonly elsewhere: readonly GithubImportElsewhere[];
+}
+
+interface GithubImportElsewhere {
+  readonly number: number;
+  readonly title: string;
 }
 
 /** POST /github-import. */
@@ -61,9 +90,10 @@ interface GithubImportStart {
 
 export type {
   GithubImportCounts as Counts,
+  GithubImportElsewhere as Elsewhere,
   GithubImportMissed as Missed,
   GithubImportStart as Start,
   GithubImportStopped as Stopped,
   GithubImportView as View,
 };
-export { LISTS };
+export { LISTS, MAX_ELSEWHERE };

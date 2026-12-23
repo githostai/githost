@@ -3226,17 +3226,26 @@ function countHunksAt(sql: SqlStorage, oids: string): number {
     .one().n;
 }
 
-/** Whether a removal let go of pull `number`'s commits: it can't be reopened then. */
-function isLetGo(sql: SqlStorage, number: number): boolean {
-  return (
-    sql
-      .exec(
-        "SELECT 1 FROM pulls WHERE number = ? AND let_go_at IS NOT NULL",
-        number,
-      )
-      .toArray().length > 0
-  );
+/**
+ * Why pull `number` holds no commits here, so it has no diff and can't be reopened: a removal let go of them,
+ * or it was copied without them. Undefined while it holds them.
+ */
+function letGoWhy(
+  sql: SqlStorage,
+  number: number,
+): "removed" | "copied" | undefined {
+  const [row] = sql
+    .exec<{ why: "copied" | null }>(
+      "SELECT let_go_why AS why FROM pulls WHERE number = ? AND let_go_at IS NOT NULL",
+      number,
+    )
+    .toArray();
+  return row === undefined ? undefined : (row.why ?? "removed");
 }
+
+/** Whether pull `number` holds no commits here, for either reason. */
+const isLetGo = (sql: SqlStorage, number: number): boolean =>
+  letGoWhy(sql, number) !== undefined;
 
 /**
  * A removal lets go of closed or merged pull `number`'s commits, at `at`: it keeps none reachable
@@ -3370,8 +3379,9 @@ export {
   ROOTS,
   OPEN_ROOTS,
   selectPullsAt,
-  letGo,
   isLetGo,
+  letGo,
+  letGoWhy,
   COMMENT_ROOTS,
   hasCommentRoots,
   clearHunksAt,
