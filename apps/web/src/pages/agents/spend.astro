@@ -19,8 +19,9 @@ import Layout from "../../layouts/Layout.astro";
 import { myOrgs } from "../../lib/account/orgs";
 import { switches } from "../../lib/account/billing";
 import { readSpent, today } from "../../lib/account/spent";
-import { type Period, besideDay, dateWords, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, spentBy, whenWords } from "../../lib/account/spent-words.ts";
-import { agentPath, agentShown } from "../../lib/format";
+import { type Period, besideDay, dateWords, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, stoppedAt, spentBy, whenWords } from "../../lib/account/spent-words.ts";
+import { usualWords } from "../../lib/account/usual-day.ts";
+import { agentPath, agentShown, plural } from "../../lib/format";
 import { orUnread, UNREAD } from "../../lib/home/read";
 import { usd, usdRow } from "../../lib/money";
 
@@ -48,15 +49,20 @@ const asks = isAgent ? null : await orUnread(readSpent(services, period.days, q.
 const read = asks === UNREAD ? null : asks;
 const s = read?.spent ?? null;
 const links = read?.links ?? new Map();
+const usual = read?.usual ?? null;
 const dates = s?.days.map((d) => d.date) ?? [];
 const from = dates[0] === undefined ? "" : dateWords(dates[0]);
-/** The one day the lists are of, where the reader pressed it. */
+/** The one day the lists are of: today, or one the reader pressed. */
 const day = s?.day ?? null;
 const over = day !== null ? (day === now ? "today so far" : `on ${dateWords(day)}`) : overWords(period, now, dates[0] ?? now);
+/** Today alone has its week's days beside it, and leads on to them. */
+const span = period.days === 1 ? "7" : period.key;
 const beside = s === null || day === null ? null : besideDay(s.days, day);
 const dayName = (d: string) => (d === now ? "Today" : dateWords(d));
-const whole = period.key === "month" ? "All of this month" : `All ${period.days} days`;
+const whole = period.key === "month" ? "All of this month" : `All ${span} days`;
 const agents = s?.agents.filter((a) => shows(a.usd)) ?? [];
+/** How many agents spent something: past those named, as the Tenants count them. */
+const many = s === null ? null : !shows(s.agents_rest_usd) ? plural(agents.length, "agent") : s.agents_count === null ? `More than ${plural(agents.length, "agent")}` : plural(s.agents_count, "agent");
 const goals = s?.goals.filter((g) => shows(g.usd)) ?? [];
 /** An agent by its name alone where every one here is one owner's, or the reader's own. */
 const owner = s === null ? undefined : ownerOf(s.agents);
@@ -92,29 +98,32 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
       </div>
       {unread.length > 0 && <p class="sp-note">Without {unread.join(", ")}, which couldn't be read just now.</p>}
       {past.length > 0 && <p class="sp-note ink-links">Without {past.map((o, i) => <>{i > 0 && ", "}<a href={href({ org: o }, period.key)}>{o}</a></>)}.</p>}
-      {s === null ? <CouldntRead what="what your agents spent" /> : !shows(s.total_usd) && day === null ? (
+      {s === null ? <CouldntRead what="what your agents spent" /> : !s.days.some((d) => shows(d.usd)) ? (
         <Blankslate icon="cpu" title={period.days === 1 ? "Nothing spent today yet" : `Nothing spent since ${from}`} level={2}>What an agent spends shows here a few minutes after it spends it.{period.days < 30 && <>{" "}<a href={href(whose, "30")}>The last 30 days</a> may have more.</>}</Blankslate>
       ) : (
         <>
           <section class="sheet padded sp-total" aria-label="In all">
             <p class="sp-big">{shows(s.total_usd) ? usd(s.total_usd) : "Nothing spent"} <span>{over}</span></p>
-            {period.days > 1 && <SpendDays days={s.days} day={day} href={(d) => href(whose, period.key, d)} />}
+            {usual !== null && <p class:list={["sp-usual", (usual.high || usual.since !== null) && "high"]}>{usualWords(usual)}</p>}
+            <SpendDays days={s.days} day={day} href={(d) => href(whose, span, d)} />
             {beside !== null && (
               <nav class="sp-days ink-links" aria-label="Another day">
-                {beside.before !== undefined && <a href={href(whose, period.key, beside.before)}><span class="sr-only">The day before, </span><span aria-hidden="true">← </span>{dayName(beside.before)}</a>}
-                <a href={href(whose, period.key)}>{whole}</a>
-                {beside.after !== undefined && <a href={href(whose, period.key, beside.after)}><span class="sr-only">The day after, </span>{dayName(beside.after)}<span aria-hidden="true"> →</span></a>}
+                {beside.before !== undefined && <a href={href(whose, span, beside.before)}><span class="sr-only">The day before, </span><span aria-hidden="true">← </span>{dayName(beside.before)}</a>}
+                <a href={href(whose, span)}>{whole}</a>
+                {beside.after !== undefined && <a href={href(whose, span, beside.after)}><span class="sr-only">The day after, </span>{dayName(beside.after)}<span aria-hidden="true"> →</span></a>}
               </nav>
             )}
-            <p class="sp-note">{period.days > 1 && day === null && "Press a day to see it alone. "}An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
+            <p class="sp-note">{day === null && "Press a day to see it alone. "}An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
           </section>
           {/* A day with nothing keeps its bars and the days beside it, so there's a way on from it. */}
           {shows(s.total_usd) && <div class="sp-two">
             <section aria-labelledby="who-h">
-              <div class="sec-head"><h2 id="who-h">Which agents</h2><a class="see-all" href={tree}>Who started whom</a></div>
+              <div class="sec-head"><h2 id="who-h">Which agents <span class="count-quiet">{many}</span></h2><a class="see-all" href={tree}>Who started whom</a></div>
               <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords={day === null ? "Other agents, which spent less each" : "Other agents"}>
                 {(from: number, to: number) => agents.slice(from, to).map((a) => {
-                  const when = period.days === 1 || day !== null ? null : whenWords(dates, a.days);
+                  const when = day !== null ? null : whenWords(dates, a.days);
+                  /** When it last spent, where that's a while ago: the one that spent the most may be done, and the next still at it. */
+                  const last = day === now ? stoppedAt(a.last_spent_at, Date.now()) : null;
                   const on = a.goals.filter((g) => shows(g.usd));
                   return (
                     <li class="item-row sp-row">
@@ -123,7 +132,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                           {a.agent.login === null
                             ? <span class="muted">A deleted agent</span>
                             : <><IdentityMark name={a.agent.login} kind="agent" size={20} /><a class="sp-name" href={agentPath(a.agent.login)} title={a.agent.login}>{short(a.agent.login)}</a></>}
-                          {(a.retired || when !== null) && <span class="sp-when">{a.retired && "retired"}{a.retired && when !== null && " · "}{when}</span>}
+                          {(a.retired || when !== null || last !== null) && <span class="sp-when">{a.retired && "retired"}{a.retired && (when !== null || last !== null) && " · "}{when}{last !== null && <>last spent <Time at={last} format="words" /></>}</span>}
                         </span>
                         <span class="sp-amt">{usdRow(a.usd)} <span>{shareWords(a.usd, s.total_usd)}</span></span>
                       </div>
@@ -178,6 +187,8 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
   .sp-pick { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-inline) var(--gap-columns); }
   .sp-total { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .sp-big { margin: 0; font-size: var(--text-xl); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
+  .sp-usual { margin: calc(var(--space-pair) - var(--gap-rows)) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .sp-usual.high { color: var(--fg-attention); font-weight: var(--fw-medium); }
   .sp-days { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--gap-columns); font-size: var(--text-sm); line-height: 24px; }
   .sp-big span { font-size: var(--text-sm); font-weight: var(--fw-normal); letter-spacing: 0; color: var(--fg-muted); }
   .sp-note { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }

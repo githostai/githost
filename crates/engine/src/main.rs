@@ -3558,6 +3558,11 @@ fn shallow_walk(db: &impl Odb, spec: &FetchSpec, deepen: &Deepen) -> Res<Shallow
 pub(crate) trait Odb: gix::objs::Find + gix::objs::FindHeader + gix::objs::Exists + gix_pack::Find + Clone + Send {
     /// Read ahead what reading `ids` will need, where reading one at a time costs a round trip each.
     fn prefetch(&self, _ids: &[ObjectId]) {}
+
+    /// Whether every object is at hand, so that reading a whole tree costs no round trips.
+    fn at_hand(&self) -> bool {
+        true
+    }
 }
 
 impl Odb for gix::odb::Handle {}
@@ -3565,6 +3570,10 @@ impl Odb for gix::odb::Handle {}
 impl Odb for &ranged::Store<'_> {
     fn prefetch(&self, ids: &[ObjectId]) {
         ranged::Store::prefetch(self, ids);
+    }
+
+    fn at_hand(&self) -> bool {
+        false
     }
 }
 
@@ -3585,7 +3594,7 @@ fn count(
         db.clone(),
         Box::new(ids.into_iter().map(Ok)),
         counted.as_ref(),
-        &AtomicBool::new(false),
+        &flight::stopping(),
         gix_pack::data::output::count::objects::Options { thread_limit: Some(flight::threads()), chunk_size: 50, input_object_expansion: mode },
     )?;
     Ok(counts)
@@ -3621,7 +3630,10 @@ fn new_objects(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &dyn F
     let mut out = Vec::new();
     // A batch at a time: a merge's comparison with its other side holds all that side changed, which
     // is never sent, so every commit's at once held far more than the fetch is weighed at.
+    let said = Said::new();
     for batch in commits.chunks(NEW_OBJECTS_BATCH) {
+        flight::wanted()?;
+        said.more(batch.len());
         for (c, added) in batch.iter().zip(batch_additions(db, batch, prefetch)?) {
             if seen.insert(*c) {
                 out.push(*c);
@@ -3634,6 +3646,99 @@ fn new_objects(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &dyn F
         }
     }
     Ok(out)
+}
+
+/// The count an R2 flight's followers hear (flight.rs `counting`), moved by a comparison as it goes: it can
+/// take minutes, and a build that says nothing new for long is taken for a stuck one (follow.ts FOLLOW_STALL_MS).
+struct Said(Option<Arc<std::sync::atomic::AtomicUsize>>);
+
+impl Said {
+    fn new() -> Self {
+        Said(flight::counting())
+    }
+
+    fn more(&self, n: usize) {
+        if let Some(c) = &self.0 {
+            c.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// From this many commits, a fetch's new objects are found by `new_objects_walked`. On githost/githost (December 23,
+/// 2026, unoptimized): 7,432 commits took it 9 s and `new_objects` 130 s, 64 took 0.4 s and 1.1 s, and one 18 ms and
+/// 3 ms. Not from fewer, since it first reads a whole tree, which in a repository of many more files is a lot for a few commits.
+const WALKED_FROM: usize = 256;
+
+/// The most files and folders of its edges a walk holds the ids of (`new_objects_walked`): they grow with the
+/// repository's tree, not with the fetch, whose permit has room for its own objects (flight.rs FETCH_WEIGHT).
+const EDGES_HELD: usize = 200_000;
+
+/// What `commits` (new to the client, with parents) add, for many of them: each commit, and what their trees hold that
+/// no commit beside them holds (`edges`: their parents that aren't among them). One walk with one seen set, so each
+/// tree is read once, however many commits hold it, where `new_objects` reads the trees a commit changed and its
+/// parents' beside them, commit by commit. It reads every tree of an edge first, which a few commits aren't worth. It
+/// never sends more than `new_objects` does: a file moved from elsewhere in an edge isn't sent.
+///
+/// An edge is a commit whose tree the client will hold whole, or as whole as its filter leaves it: one it has, or, with
+/// a depth and a filter, one at the new boundary, which the same pack sends whole (`write_pack`'s `full`).
+///
+/// None where the edges hold more than `most` files and folders between them: `new_objects` holds none of those.
+fn new_objects_walked(db: &impl gix::objs::Find, commits: &[ObjectId], most: usize) -> Res<Option<Vec<ObjectId>>> {
+    use gix::objs::FindExt;
+    let mut buf = Vec::new();
+    let sent: HashSet<ObjectId> = commits.iter().copied().collect();
+    let mut edges: HashSet<ObjectId> = HashSet::new();
+    let mut roots = Vec::with_capacity(commits.len());
+    for c in commits {
+        let commit = db.find_commit(c, &mut buf)?;
+        roots.push((*c, commit.tree()));
+        edges.extend(commit.parents().filter(|p| !sent.contains(p)));
+    }
+    let said = Said::new();
+    let mut seen: HashSet<ObjectId> = HashSet::new();
+    for e in &edges {
+        let root = db.find_commit(e, &mut buf)?.tree();
+        said.more(1);
+        if !walk_tree(db, root, &mut seen, most, &said, &mut |_| {})? {
+            return Ok(None);
+        }
+    }
+    let mut out = Vec::new();
+    for (c, root) in roots {
+        out.push(c);
+        walk_tree(db, root, &mut seen, usize::MAX, &said, &mut |id| out.push(id))?;
+    }
+    Ok(Some(out))
+}
+
+/// `root` and everything below it that isn't in `seen` yet, each told to `found`; false once `seen` is past `most`.
+/// Submodule entries (commits) are never objects here.
+fn walk_tree(db: &impl gix::objs::Find, root: ObjectId, seen: &mut HashSet<ObjectId>, most: usize, said: &Said, found: &mut dyn FnMut(ObjectId)) -> Res<bool> {
+    use gix::objs::FindExt;
+    let mut buf = Vec::new();
+    let mut trees = vec![root];
+    while let Some(t) = trees.pop() {
+        flight::wanted()?;
+        if !seen.insert(t) {
+            continue;
+        }
+        found(t);
+        said.more(1);
+        for e in db.find_tree(&t, &mut buf)?.entries {
+            let id = e.oid.to_owned();
+            if e.mode.is_tree() {
+                if !seen.contains(&id) {
+                    trees.push(id);
+                }
+            } else if !e.mode.is_commit() && seen.insert(id) {
+                found(id);
+            }
+        }
+        if seen.len() > most {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Commits `new_objects` compares at once.
@@ -3665,6 +3770,7 @@ fn batch_additions(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &d
     let mut adds: Vec<HashSet<ObjectId>> = vec![HashSet::new(); pairs.len()];
     let mut level: Vec<(usize, Option<ObjectId>, ObjectId)> = pairs.iter().enumerate().map(|(j, (_, old, new))| (j, *old, *new)).collect();
     while !level.is_empty() {
+        flight::wanted()?;
         let ids: Vec<ObjectId> = level.iter().filter(|(_, old, new)| *old != Some(*new)).flat_map(|(_, old, new)| old.iter().copied().chain([*new])).collect();
         prefetch(&ids);
         let mut next = Vec::new();
@@ -3879,7 +3985,11 @@ pub(crate) fn write_pack_with(
             count(db, full.into_iter().chain(additions).chain(trees).collect(), TreeContents)?
         } else if opens {
             let mut c = count(db, full.into_iter().chain(trees).collect(), TreeContents)?;
-            let added = new_objects(db, &additions, &|ids| db.prefetch(ids))?;
+            let walked = if additions.len() >= WALKED_FROM && db.at_hand() { new_objects_walked(db, &additions, EDGES_HELD)? } else { None };
+            let added = match walked {
+                Some(ids) => ids,
+                None => new_objects(db, &additions, &|ids| db.prefetch(ids))?,
+            };
             db.prefetch(&added);
             c.extend(count(db, added, AsIs)?);
             c
@@ -5268,6 +5378,7 @@ fn fly(cfg: &Cfg, start: flight::Start, head: &[u8], max: usize, size: u64, req:
     // Built whether or not the head reached its client: a retried head joins this flight.
     let flown = start.fly(&GatewayParts(cfg, None), size, build);
     match (headed, flown) {
+        (_, Err(e)) if e.to_string() == flight::CANCELLED => log(&format!("flight {hash} stopped: its client left")),
         (_, Err(e)) => log(&format!("flight {hash} failed: {e}")),
         (Err(e), Ok(())) => log(&format!("flight {hash} stored, its head not sent ({e})")),
         (Ok(()), Ok(())) => log(&format!("flight {hash} answered")),
@@ -7251,6 +7362,114 @@ mod merge_fetch_tests {
         git(&client, &["rev-list", "--objects", &old.to_string(), &next.to_string()], "");
     }
 
+    /// A long history, by one `git fast-import`: 320 commits on main (`main~280` is the 40th), files changed and put
+    /// back, a side branch merged every 16th, one of them from as far back as the 30th; and `old`, on the 5th.
+    fn long_history(name: &str) -> crate::merge::tests::Repo {
+        let r = crate::merge::tests::Repo::new(name);
+        let mut s = String::new();
+        let mut commit = |branch: &str, mark: usize, from: Option<usize>, merge: Option<usize>, path: &str, text: &str| {
+            s += &format!("commit refs/heads/{branch}\nmark :{mark}\ncommitter a <a@example> {} +0000\ndata 1\nc\n", 1_700_000_000 + mark);
+            s += &from.map(|m| format!("from :{m}\n")).unwrap_or_default();
+            s += &merge.map(|m| format!("merge :{m}\n")).unwrap_or_default();
+            s += &format!("M 100644 inline {path}\ndata {}\n{text}\n", text.len());
+        };
+        for i in 1..=320 {
+            let side = i % 16 == 0;
+            if side {
+                let from = if i == 208 { 30 } else { i - 8 };
+                commit(&format!("side{i}"), 1000 + i, Some(from), None, &format!("side/{i}.txt"), &format!("side {i}"));
+            }
+            commit("main", i, (i > 1).then(|| i - 1), side.then_some(1000 + i), &format!("d{}/e/f{}.txt", i % 7, i % 5), &format!("{} {}", i % 35, i / 35 % 3));
+        }
+        commit("old", 2000, Some(5), None, "old.txt", "old");
+        git(&r.dir, &["fast-import", "--quiet"], &s);
+        r.git(&["branch", "at40", "main~280"]);
+        r.git(&["config", "uploadpack.allowFilter", "true"]);
+        r
+    }
+
+    /// Fetches of hundreds of commits (`new_objects_walked`), each taken by the client's own git, which then finds all of
+    /// its history there: a whole client behind, one with only the 40th commit that also wants a branch from below it,
+    /// a partial one, and a partial one that deepens, whose new boundary comes in the same pack (160 generations are
+    /// 294 commits here, down to the 71st: each merged branch is a shortcut past eight).
+    #[test]
+    fn a_long_fetch_leaves_the_client_complete() {
+        let r = long_history("long-fetch");
+        let id = |rev: &str| ObjectId::from_hex(r.git(&["rev-parse", rev]).as_bytes()).unwrap();
+        let (tip, old, have) = (id("main"), id("old"), id("at40"));
+        let db = crate::odb_at(&r.dir.join(".git/objects")).unwrap();
+        let url = format!("file://{}", r.dir.display());
+        let lines = |args: &[&str]| -> HashSet<String> { r.git(args).lines().map(|l| l[..40].to_owned()).collect() };
+        let its_tree = lines(&["ls-tree", "-r", "-t", "--format=%(objectname)", "at40"]);
+        let partial = "blob:none";
+        for (case, clone, filter, deepen) in [
+            ("whole", &[][..], None, None),
+            ("shallow", &["--depth", "1"][..], None, None),
+            ("partial", &["--filter=blob:none"][..], Some(partial), None),
+            ("partial, deepened", &["--filter=blob:none", "--depth", "1"][..], Some(partial), Some(Deepen::Depth(160))),
+        ] {
+            let client = r.dir.join(format!("client-{}", case.replace(", ", "-")));
+            let to = client.to_str().unwrap();
+            git(&r.dir, &[&["clone", "-q", "--bare", "--single-branch", "--branch", "at40"][..], clone, &[url.as_str(), to]].concat(), "");
+            let mut boundary: HashSet<ObjectId> = if clone.contains(&"--depth") { HashSet::from([have]) } else { HashSet::new() };
+            let spec = FetchSpec {
+                wants: vec![tip, old],
+                common: vec![have],
+                client_shallow: boundary.clone(),
+                deepen: deepen.clone(),
+                filter: filter::parse(filter).unwrap_or_else(|_| panic!("a filter")),
+                tags: Vec::new(),
+            };
+            let shallow = deepen.map(|d| shallow_walk(&db, &spec, &d).unwrap());
+            let (mut pack, mut built) = (Vec::new(), Built::default());
+            write_pack(&db, &spec, shallow.as_ref(), &mut pack, &mut built).unwrap();
+            assert!(built.commits >= WALKED_FROM, "{case}: {} commits", built.commits);
+            let file = client.join("sent.pack");
+            std::fs::write(&file, &pack).unwrap();
+            git(&r.dir, &["index-pack", file.to_str().unwrap()], "");
+            let listed = git(&r.dir, &["verify-pack", "-v", client.join("sent.idx").to_str().unwrap()], "");
+            let sent: HashMap<&str, &str> = listed.lines().filter_map(|l| l.split_once(' ')).filter(|(id, _)| id.len() == 40).collect();
+            let blobs = sent.values().filter(|rest| rest.starts_with("blob")).count();
+            assert_eq!(blobs == 0, filter.is_some(), "{case}: {blobs} blobs");
+
+            // All that git itself would list for this client, but for what it has.
+            if shallow.is_none() {
+                let had = if boundary.is_empty() { lines(&["rev-list", "--objects", "at40"]) } else { its_tree.clone() };
+                let grafts = client.join("shallow");
+                let mut args = vec!["rev-list", "--objects", "main", "old", "^at40"];
+                if !boundary.is_empty() {
+                    args.splice(0..0, ["--shallow-file", grafts.to_str().unwrap()]);
+                }
+                let kind = |id: &String| r.git(&["cat-file", "-t", id]);
+                let left_out: Vec<String> = lines(&args).into_iter().filter(|id| !had.contains(id) && !sent.contains_key(id.as_str())).collect();
+                assert!(left_out.iter().all(|id| filter.is_some() && kind(id) == "blob"), "{case}: {left_out:?}");
+                assert!(its_tree.iter().all(|id| !sent.contains_key(id.as_str())), "{case}: what its own commit holds is sent again");
+            }
+
+            // The client's git takes it, and finds everything its branches reach. In a partial clone a pack says, by a
+            // file beside it, that what it leaves out can be asked for.
+            std::fs::remove_file(client.join("sent.idx")).unwrap();
+            git(&client, &["index-pack", file.to_str().unwrap()], "");
+            let stored = |ext: &str| client.join(format!("objects/pack/pack-{}.{ext}", "5".repeat(40)));
+            for ext in ["pack", "idx"] {
+                std::fs::rename(client.join(format!("sent.{ext}")), stored(ext)).unwrap();
+            }
+            if filter.is_some() {
+                std::fs::write(stored("promisor"), "").unwrap();
+            }
+            if let Some(sh) = &shallow {
+                assert!(!sh.boundary.is_empty(), "{case}: a new boundary");
+                boundary.extend(&sh.shallow);
+                boundary.retain(|c| !sh.unshallow.contains(c));
+                std::fs::write(client.join("shallow"), boundary.iter().map(|c| format!("{c}\n")).collect::<String>()).unwrap();
+            }
+            git(&client, &["update-ref", "refs/heads/main", &tip.to_string()], "");
+            git(&client, &["update-ref", "refs/heads/old", &old.to_string()], "");
+            git(&client, &["fsck", "--connectivity-only"], "");
+            let _ = std::fs::remove_dir_all(&client);
+        }
+    }
+
     /// A shallow clone deepened after a rewrite set its old boundary apart: the boundary isn't in the
     /// packs this request lists, and git's upload-pack skips such a line, so the deepen goes on from
     /// the wants as if the client weren't shallow there.
@@ -7408,6 +7627,28 @@ mod merge_fetch_tests {
         let fetched = sent(&[side]);
         assert!(reached(&[&tip.to_string(), &format!("^{side}")]).is_subset(&fetched), "{fetched:?}");
         assert!(!fetched.contains(&side.to_string()) && fetched.len() < all.len(), "{fetched:?}");
+        let commits: Vec<ObjectId> = r.git(&["rev-list", &tip.to_string(), &format!("^{side}")]).lines().map(|l| l.parse().unwrap()).collect();
+        // For many commits, one walk of their trees: all the side lacks, and nothing the side's own tree holds. A
+        // file put back as it was before the side may come again, as git's pack-objects sends it.
+        let (walked, said) = flight::said_by(|| new_objects_walked(&db, &commits, EDGES_HELD).unwrap().expect("a small tree"));
+        let ids: HashSet<String> = walked.iter().map(ToString::to_string).collect();
+        assert_eq!(ids.len(), walked.len(), "each once");
+        let had = reached(&[&side.to_string()]);
+        assert!(all.difference(&had).all(|id| ids.contains(id)), "{ids:?}");
+        let there = r.git(&["ls-tree", "-r", "-t", "--format=%(objectname)", &side.to_string()]);
+        assert!(there.lines().all(|id| !ids.contains(id)), "{ids:?}");
+        assert!(ids.iter().all(|id| fetched.contains(id)), "never more than commit by commit");
+        // Either way, a follower hears it go on: a build that says nothing for long is taken for a stuck one.
+        assert!(said >= commits.len(), "{said}");
+        let (_, said) = flight::said_by(|| new_objects(&db, &commits, &|_| {}).unwrap());
+        assert!(said >= commits.len(), "{said}");
+        // Told to stop, neither way nor the count goes on to its end.
+        assert!(flight::stopped(|| new_objects(&db, &commits, &|_| {})).is_err());
+        assert!(flight::stopped(|| new_objects_walked(&db, &commits, EDGES_HELD)).is_err());
+        // The side's tree is more than it may hold: it's left to the comparison.
+        assert!(new_objects_walked(&db, &commits, 2).unwrap().is_none());
+        let whole = || count(&db, vec![tip], gix_pack::data::output::count::objects::ObjectExpansion::TreeContents);
+        assert!(whole().is_ok() && flight::stopped(whole).is_err());
     }
 }
 

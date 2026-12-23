@@ -2314,11 +2314,18 @@ void describe("server rendering", () => {
     assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
     assert.match(week, /No goal set/);
     assert.match(week, /Goal not recorded: /);
-    // Today has no bars; an organization that isn't hers to answer for has no page.
+    // How many agents it was, those not named included.
+    assert.match(week, /Which agents <span[^>]*>4 agents<\/span>/);
+    // Today is beside its week, with what a usual day costs, and what merged today.
     const today = await page("?mine=1&days=1");
-    assert.match(today, /today so far/);
-    assert.doesNotMatch(today, /class="sd-day/);
-    // This month is offered, and a day's bar leads to that day alone, which leads on to the days beside it.
+    assert.match(today, /\$4\.00 <span[^>]*>today so far/);
+    assert.match(today, /last spent <[^>]*>6\shours ago</);
+    assert.match(today, />A usual day is about \$4\.00</);
+    assert.match(today, /Which agents <span[^>]*>1 agent<\/span>/);
+    assert.equal(today.match(/class="sd-day/g)?.length, 7);
+    assert.match(today, /href="\/agents\/spend\?mine=1"[^>]*>All 7 days</);
+    assert.doesNotMatch(week, /usual/);
+    // An organization that isn't hers to answer for has no page. This month is offered, and a day's bar leads to that day alone, which leads on to the days beside it.
     assert.match(week, /href="\/agents\/spend\?mine=1&(?:amp;)?days=month"/);
     const bar =
       /href="(\/agents\/spend\?mine=1&(?:amp;|#38;)?day=[\d-]+)"/.exec(
@@ -3822,6 +3829,11 @@ void describe("server rendering", () => {
       assert.match(page, /This file.{1,6}s contents aren.{1,6}t on githost/);
       assert.match(page, /4\.2 MB · Git LFS/);
       assert.match(page, />Raw pointer</);
+      // How to send it: a clone made to bring a repository here has only pointers until it fetches the files.
+      assert.match(
+        page,
+        /git lfs fetch --all\ngit lfs push --all http\S+\/acceptance\/atlas\.git</,
+      );
       assert.ok(!page.includes("4d7a2146"), "the pointer's text isn't shown");
       assert.doesNotMatch(page, /Edit this file/);
     }
@@ -6525,6 +6537,15 @@ void describe("server rendering", () => {
     assert.match(
       studio,
       /The agent used on it can(?:&#39;|')t do anything anymore,/,
+    );
+    // Nobody there can send a transcript: her answer still shows, and one never given isn't asked for.
+    assert.match(studio, /id="transcripts"/);
+    assert.doesNotMatch(studio, /No transcripts from/);
+    const attic = await get("/settings/runners/computers/attic-0001");
+    assert.match(attic, /No transcripts from [\s\S]{0,40}? come to githost\./);
+    assert.doesNotMatch(
+      attic,
+      /Keep transcripts from|haven(?:&#39;|')t said yet|value="githost"/,
     );
     // And what that covers, and what it doesn't.
     assert.match(studio, /Any agents it made were revoked too\./);

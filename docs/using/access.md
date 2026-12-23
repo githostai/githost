@@ -425,8 +425,9 @@ Where it looks:
   Take it out of those commits (rewrite them), then push again.
 
   githost reads files as they're stored, and doesn't open archives or decode anything. A token inside a zip or a
-  Word document, written in base64 or UTF-16, or split up in code isn't found. If you've pushed one that way,
-  revoke it yourself.
+  Word document, written in base64 or UTF-16, or split up in code isn't found. Nor is one inside a file kept in
+  [Git LFS](repositories.md#files-kept-in-git-lfs), since the push holds only the file's pointer. If you've pushed one
+  in any of these ways, revoke it yourself.
 
   If it's a test fixture or isn't a real token, follow the URL under its block
   (`/<owner>/<repo>/security/secret-scanning/unblock-secret/<id>`). Only you, the one who pushed, can

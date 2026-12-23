@@ -56,6 +56,17 @@ export default async function walk(w: Walk): Promise<void> {
 
   // One key, taken from everybody.
   await open("/orgs/harbor/settings/keys");
+  await says(
+    "it names the repository that keeps keys of its own, with how many",
+    /Saved in one repository.*harbor\/host \d+ keys?/,
+  );
+  check(
+    "and leads to its keys",
+    (await page
+      .getByRole("link", { name: "harbor/host", exact: true })
+      .last()
+      .getAttribute("href")) === "/harbor/host/settings/keys",
+  );
   await four("keys");
   await press(/^CLOUDFLARE_API_TOKEN/);
   await four("key");
@@ -113,6 +124,10 @@ export default async function walk(w: Walk): Promise<void> {
   await four("agent-key");
   await open("/agents/harbor/box-trial-9");
   await press(/^Take away… harbor\/host/);
+  await says(
+    "the question says which key goes with the repository",
+    /request\. It loses TIDE_TABLES_KEY, which it had only there\. You/,
+  );
   await four("agent-asked");
   await remembering(w.context, async (own) => {
     await own.setViewportSize({ width: 390, height: 844 });

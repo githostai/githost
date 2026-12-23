@@ -1661,6 +1661,13 @@ class TenantDomain extends DurableObject<Env> {
         });
         return noContent();
       }
+      case "PUT /reach/repo-keys": {
+        const { repoId, keys } = await readObject(request);
+        if (!isId(repoId) || !isInt(keys) || keys < 0)
+          return contract("repoId, and keys: how many");
+        ReachSql.putRepoKeys(context.sql, { repoId, keys });
+        return noContent();
+      }
       case "POST /reach/key-names": {
         const { asked } = await readObject(request);
         if (!Array.isArray(asked) || asked.length > AccountKeys.MAX_NAMES)

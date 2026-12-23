@@ -14,7 +14,7 @@
  *
  * @example <MayDo short="builder-7" login="ines/builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
  */
-import type { AgentKeys } from "../../lib/account/agent-keys";
+import { keysAfter, type AgentKeys } from "../../lib/account/agent-keys";
 import { ADD_ROLES, MAY_REPOS, nowHas, writes, type AddRole, type MayDo } from "../../lib/account/may-do";
 import type { AgentRepoRow } from "../../lib/account/profile";
 import { ROLE_NAME } from "../../lib/people";
@@ -105,7 +105,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
     <li>
       <Confirm id="take-away" neutral={!hasBelow} title={`Take ${r} away from ${short}?`} action={page} value="take-away" confirm={`Take ${r} away`} cancel={`${page}#may-h`}>
         <input slot="fields" type="hidden" name="repo" value={r} />
-        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} {isPublic && `${r} is public, so anyone can still read it.`}{hasBelow ? ` Adding it again gives it back to ${short} alone.` : " You can add it again here, and choose its role."}
+        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} {" "}{keysAfter(uses, (at) => at.toLowerCase() === r.toLowerCase(), org !== null)}{" "}{isPublic && `${r} is public, so anyone can still read it.`}{hasBelow ? ` Adding ${r} again gives it back to ${short} alone.` : ` You can add ${r} again here, and choose its role.`}
       </Confirm>
     </li>
   ) : (

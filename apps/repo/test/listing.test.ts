@@ -247,6 +247,7 @@ describe("the owner's listing row", () => {
         waits: true,
         goal: "mona/kiosk#3",
         stopped: null,
+        offline: null,
       },
       {
         type: "account/spend",
@@ -538,6 +539,7 @@ describe("the owner's listing row", () => {
         },
         null,
         null,
+        null,
         6,
       );
       const status = metered(raw);
@@ -593,6 +595,7 @@ describe("the owner's listing row", () => {
       waits: true,
       goal: null,
       stopped,
+      offline: null,
     });
     for (const [i, id] of agents.entries())
       await deliver(id, [
@@ -1169,6 +1172,7 @@ describe("the owner's listing row", () => {
             },
             null,
             s,
+            null,
             5,
           );
         for (let i = 0; i < n; i++) {
@@ -1721,6 +1725,7 @@ describe("the owner's listing row", () => {
               until: null,
             }
           : null,
+        null,
         at,
       );
     };
@@ -1843,6 +1848,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         90,
@@ -2418,6 +2424,7 @@ describe("the owner's listing row", () => {
       waits: true,
       goal: null,
       stopped: null,
+      offline: null,
     });
     await deliver(AGENT, [
       {
@@ -2479,6 +2486,7 @@ describe("the owner's listing row", () => {
       waits: true,
       goal: null,
       stopped: null,
+      offline: null,
     });
     await deliver(AGENT, [
       {
@@ -2601,6 +2609,7 @@ describe("the owner's listing row", () => {
       waits: true,
       goal: null,
       stopped: null,
+      offline: null,
     });
     await deliver(AGENT, [
       {
@@ -2644,6 +2653,74 @@ describe("the owner's listing row", () => {
     });
   });
 
+  it("keeps the computer it waits for while it sleeps, and none from an Account that doesn't say (githost#944)", async () => {
+    const run = (
+      seq: number,
+      state: "running" | "asleep",
+      offline: Ingest.AgentOffline | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      answered: null,
+      answeredAt: null,
+      waits: true,
+      goal: null,
+      stopped: null,
+      offline,
+    });
+    const laptop = { computer: "laptop", since: 15 };
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: AGENT,
+        login: "mona/scout",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      run(2, "asleep", laptop),
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    expect(await row()).toMatchObject({ offline: laptop, incident: null });
+    // Nothing somebody has to put right, so nobody is told it's stuck.
+    expect(
+      await within((sql) =>
+        sql.exec("SELECT needs FROM agent_listing").toArray(),
+      ),
+    ).toEqual([{ needs: null }]);
+    await deliver(AGENT, [run(3, "running", laptop)]);
+    expect((await row())?.offline).toBeNull();
+    await deliver(AGENT, [run(4, "asleep", laptop)]);
+    expect((await row())?.offline).toEqual(laptop);
+    await ok(
+      "POST",
+      "/replication/deliver",
+      await serviceSeal("replication", null),
+      {
+        stream: { kind: "account", id: AGENT },
+        events: [{ ...run(5, "asleep", null), offline: undefined }],
+      },
+    );
+    expect((await row())?.offline).toBeNull();
+  });
+
   it("keeps whom it asks and since when, in the middle of a turn as well (githost#653, #157)", async () => {
     const run = (
       seq: number,
@@ -2676,6 +2753,7 @@ describe("the owner's listing row", () => {
       waits: true,
       goal: null,
       stopped: null,
+      offline: null,
     });
     await deliver(AGENT, [
       {
@@ -2788,6 +2866,7 @@ describe("the owner's listing row", () => {
       waits: true,
       goal: null,
       stopped: null,
+      offline: null,
     });
     await deliver(AGENT, [
       {
@@ -3094,6 +3173,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         30,
@@ -3687,6 +3767,14 @@ describe("the owner's listing row", () => {
       incident: null,
       creatorLeft: true,
     });
+    const waiting = await held(
+      "head_id = NULL, run_state = 'asleep', run_offline = 'laptop', run_offline_since = 9",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      offline: { computer: "laptop", since: 9 },
+    });
+    expect({ ...waiting, headId: spent.headId }).toEqual(spent);
     // Whole answers, so a field added later can't tell one from another. Whose agent it is, whoever
     // that is, is on every row.
     expect(stopped).toEqual(spent);
@@ -4001,12 +4089,13 @@ describe("the owner's listing row", () => {
           }
           for (let k = 0; k <= since; k++)
             sql.exec(
-              "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text) VALUES (?, ?, ?, ?, ?, 1, 'user', 2, 'agent', 'words')",
+              "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, asks) VALUES (?, ?, ?, ?, ?, 1, 'user', 2, 'agent', 'words', ?)",
               String(id) + "." + String(k),
               id,
               k === 0 ? "received" : "sent",
               A.person,
               10 + k,
+              k === 1 ? 1 : 0,
             );
         }
         const m = metered(sql);
@@ -4016,12 +4105,12 @@ describe("the owner's listing row", () => {
             TimelineSql.selectLastFrom(m.sql, id, A.person, 1_200)?.at,
           ).toBe(10);
           TimelineSql.selectFirstTo(m.sql, id, A.person, [10, 0], 1_200);
-          // What it asked, where it waits for the reader (githost#653): its newest, however many.
+          // What it asked, where it waits for the reader (githost#653), and never what it sent them since (githost#953).
           expect(
-            TimelineSql.selectLastTo(m.sql, id, A.person, 1_200),
+            TimelineSql.selectQuestionTo(m.sql, id, A.person, 1_200),
           ).toMatchObject({
-            id: String(id) + "." + String(since),
-            at: 10 + since,
+            id: String(id) + ".1",
+            at: 11,
           });
         }
         return m.rows().read;

@@ -415,6 +415,15 @@ async function tenantNameAgentKeys(
   await callTenant(access, ref, "PUT", "/reach/agent-key-names", body);
 }
 
+/** `PUT /reach/repo-keys` (repo `authorize`), at whoever has the repository. */
+async function tenantCountRepoKeys(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Reach.RepoKeys,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/reach/repo-keys", body);
+}
+
 /** `POST /reach/key-names` (repo `authorize`), at the agents' home: what each has of a key's name. */
 async function tenantKeyNames(
   access: Tenant.DomainAccess,
@@ -429,15 +438,20 @@ async function tenantKeyNames(
 const accountKeyPath = (key: number | string): string =>
   "/account-keys/" + encodeURIComponent(String(key));
 
+const NOT_SAID: AccountKeys.Keeping = { repositories: [], more: null };
+
 /** `/account-keys…` (the person themself, or an owner in person): the keys an account keeps for its agents. */
 const accountKeys = {
   list: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-  ): Promise<AccountKeys.Answer> =>
-    (
+  ): Promise<AccountKeys.Answer> => {
+    const answer = await (
       await callTenant(access, ref, "GET", "/account-keys")
-    ).json<AccountKeys.Answer>(),
+    ).json<Older<AccountKeys.Answer, "keeping">>();
+    // As one that counts none and can't say there are none.
+    return { ...answer, keeping: answer.keeping ?? NOT_SAID };
+  },
   view: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
@@ -2194,6 +2208,14 @@ async function tenantFeedAgents(
   ).json<Feed.AgentsAnswer>();
 }
 
+/** The rows as an object still on the version before answers them, for a few minutes after a deploy: no `offline`. */
+type OlderListed = Older<Listing.Listed, "offline">;
+
+const listedFrom = (
+  agents: readonly OlderListed[],
+): readonly Listing.Listed[] =>
+  agents.map((a) => ({ ...a, offline: a.offline ?? null }));
+
 /**
  * `GET /agents/listing`: a page of the owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), in tree order (or
  * the subtree below `below`, an id or a name), newest change first (or only those ready), by when
@@ -2217,9 +2239,12 @@ async function tenantListing(
     params.set("about", q.incident.about);
   }
   if (q.after !== null) params.set("after", q.after);
-  return (
+  const page = await (
     await callTenant(access, ref, "GET", "/agents/listing?" + params.toString())
-  ).json<Listing.Page>();
+  ).json<
+    Omit<Listing.Page, "agents"> & { readonly agents: readonly OlderListed[] }
+  >();
+  return { ...page, agents: listedFrom(page.agents) };
 }
 
 /** `GET /agents/incidents`: what stopped the owner's agents that nobody chose, most agents first. */
@@ -2259,7 +2284,11 @@ async function tenantSpent(
         bounds.join(",") +
         (of === undefined ? "" : "&of=" + String(of)),
     )
-  ).json<Spent.Val>();
+  ).json<
+    Older<Omit<Spent.Val, "agents">, "agentsCount"> & {
+      readonly agents: readonly Older<Spent.Agent, "lastAt">[];
+    }
+  >();
   // For a few minutes after a deploy, a Tenant still on the version before this answers for every day, whichever
   // was asked for: not read, rather than told as that day's.
   if (
@@ -2271,7 +2300,12 @@ async function tenantSpent(
       type: "unavailable",
       message: "One day's spend can't be read yet; try again shortly",
     });
-  return spent;
+  // Nor does it count the agents, or say when each last spent: nobody said.
+  return {
+    ...spent,
+    agentsCount: spent.agentsCount ?? null,
+    agents: spent.agents.map((a) => ({ ...a, lastAt: a.lastAt ?? null })),
+  };
 }
 
 /**
@@ -2313,14 +2347,24 @@ async function tenantAgentsSaid(
   ref: Tenant.Ref,
   q: { readonly creatorId: number | null; readonly limit: number },
 ): Promise<Listing.Said> {
-  return (
+  const said = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/agents/said" + query({ creatorId: q.creatorId, limit: q.limit }),
     )
-  ).json<Listing.Said>();
+  ).json<
+    Omit<Listing.Said, "led"> & {
+      readonly led: Omit<Listing.Led, "agents"> & {
+        readonly agents: readonly OlderListed[];
+      };
+    }
+  >();
+  return {
+    ...said,
+    led: { ...said.led, agents: listedFrom(said.led.agents) },
+  };
 }
 
 /** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */
@@ -2343,7 +2387,7 @@ async function tenantListingRows(
   withMe = false,
   retired = false,
 ): Promise<Listing.Rows> {
-  return (
+  const rows = await (
     await callTenant(
       access,
       ref,
@@ -2353,7 +2397,8 @@ async function tenantListingRows(
         (withMe ? "&with_me=1" : "") +
         (retired ? "&retired=1" : ""),
     )
-  ).json<Listing.Rows>();
+  ).json<{ readonly agents: readonly OlderListed[] }>();
+  return { agents: listedFrom(rows.agents) };
 }
 
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
@@ -3168,6 +3213,7 @@ export {
   tenantAccountKeyStanding as accountKeyStanding,
   tenantAdmitAccountKeys as admitAccountKeys,
   tenantNameAgentKeys as nameAgentKeys,
+  tenantCountRepoKeys as countRepoKeys,
   tenantKeyNames as keyNames,
   accountKeys,
   tenantMembersWhich as membersWhich,

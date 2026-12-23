@@ -1502,7 +1502,14 @@ function applyReceive(
     let lfs: string[] = [];
     if (o.lfs !== null && took) {
       countItems(o.lfs.named.length);
-      lfs = lfsLines(o.lfs, LfsBorrow.noteOwn(sql, o.lfs.named));
+      lfs = lfsLines(
+        o.lfs,
+        LfsBorrow.noteOwn(sql, o.lfs.named),
+        // A ref pointed at an object stored already isn't told the repository's name (objects-ops.ts).
+        req.repoPath === null
+          ? "<this repository>"
+          : `${context.env.PUBLIC_ORIGIN.replace(/\/+$/, "")}/${req.repoPath}.git`,
+      );
     }
     const links = [...keptLinks(sql, applied, now), ...proposed.links];
     // What a ref that moved went past of its branch's rule, said to whoever pushed it.
@@ -1547,8 +1554,11 @@ function applyReceive(
   }
 }
 
-/** The files the push names in Git LFS, less those `here`: git-lfs sends one's contents, never git. */
-function lfsLines(lfs: LfsTold, here: LfsSql.Named): string[] {
+/**
+ * The files the push names in Git LFS, less those `here`: git-lfs sends one's contents, never git. And how to bring
+ * them to `url`: a clone made to move a repository here has only pointers until it fetches the files.
+ */
+function lfsLines(lfs: LfsTold, here: LfsSql.Named, url: string): string[] {
   const files = lfs.files - here.length;
   if (files <= 0) return [];
   const one = files === 1;
@@ -1564,11 +1574,7 @@ function lfsLines(lfs: LfsTold, here: LfsSql.Named): string[] {
         ),
       ) +
       ").",
-    "From a clone that has " +
-      (one ? "it" : "them") +
-      ", git lfs push --all <remote> sends " +
-      (one ? "it" : "them") +
-      " here.",
+    `To send ${one ? "it" : "them"}, run git lfs fetch --all, then git lfs push --all ${url}`,
   ];
 }
 

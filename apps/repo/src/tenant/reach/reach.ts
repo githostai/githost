@@ -231,6 +231,12 @@ interface AgentKeyNames {
   readonly keys: readonly AgentKeyName[];
 }
 
+/** `PUT /reach/repo-keys`, from a repository's keys object: how many keys are saved in it now. */
+interface RepoKeys {
+  readonly repoId: number;
+  readonly keys: number;
+}
+
 /** `GET /reach/key-saver`, at an agent's home: whether `above` is above it now (reach-keys-ops.ts keySaver). */
 interface KeySaverQuery {
   readonly accountId: number;
@@ -1187,6 +1193,7 @@ export type {
   AccountKeysAdmitted,
   AgentKeyName,
   AgentKeyNames,
+  RepoKeys,
   KeyGrant,
   KeyQuery,
   AgentKeys,

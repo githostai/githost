@@ -213,11 +213,11 @@ the files themselves too, with the ordinary git-lfs and nothing to set up:
 ### Bringing a repository that uses Git LFS
 
 An import or a mirror push brings the pointers, and says how many files they stand for that aren't here, and their size
-together. Send the files from a clone that has them:
+together. Send the files from a clone of where they are now:
 
 ```sh
-git lfs fetch --all <where they are now>
-git lfs push --all <the repository on githost>
+git lfs fetch --all
+git lfs push --all https://git.example.com/<owner>/<name>.git
 ```
 
 Until then a file's page and an agent's `read_file` say that its contents aren't on githost, and a clone with git-lfs set

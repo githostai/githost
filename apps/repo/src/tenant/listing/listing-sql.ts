@@ -27,6 +27,7 @@ import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
+import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
@@ -204,6 +205,13 @@ const listingMigrations: readonly Migration[] = [
     name: "index",
     sql: listingGoalWorking0001,
   },
+  // The computer it sleeps on for being offline, and since when: two more columns, an aspect of their own.
+  {
+    aspect: "listing-offline",
+    version: 1,
+    name: "offline",
+    sql: listingOffline0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -272,7 +280,8 @@ const COLUMNS =
   "called_at AS calledAt, goal_said AS goalSaid, changed_at AS changedAt, ready, said_at AS saidAt, " +
   "machine_size AS machineSize, machine_state AS machineState, machine_since AS machineSince, " +
   "machine_idle_minutes AS machineIdleMinutes, machine_repo_id AS machineRepoId, " +
-  "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho, goal_idle_since AS goalIdleSince";
+  "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho, goal_idle_since AS goalIdleSince, " +
+  "run_offline AS runOffline, run_offline_since AS runOfflineSince";
 
 type Row = {
   readonly accountId: number;
@@ -345,6 +354,8 @@ type Row = {
   readonly needs: string | null;
   readonly needsWho: number | null;
   readonly goalIdleSince: number | null;
+  readonly runOffline: string | null;
+  readonly runOfflineSince: number | null;
 };
 
 /** How long a change waits for others like it before a person is told of them all. */
@@ -665,6 +676,11 @@ function fromRow(r: Row): Listing.Row {
       stoppedAt: null,
       revokedAt: null,
     }),
+    // Said while it sleeps: anything else it does is past that.
+    offline:
+      state !== "asleep" || r.runOffline === null || r.runOfflineSince === null
+        ? null
+        : { computer: r.runOffline, since: r.runOfflineSince },
     spend:
       r.spent === null
         ? null
@@ -1027,6 +1043,7 @@ function setRun(
   },
   wroteBack: Listing.WroteBack | null,
   stopped: Ingest.AgentStopped | null,
+  offline: Ingest.AgentOffline | null,
   at: number,
 ): boolean {
   let changed = false;
@@ -1072,6 +1089,8 @@ function setRun(
         incident_of: stopped?.about.kind === "runner" ? stopped.about.of : null,
         incident_since: stopped?.since ?? null,
         incident_until: stopped?.until ?? null,
+        run_offline: offline?.computer ?? null,
+        run_offline_since: offline?.since ?? null,
         // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
         // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
         // Only when it moves: setting an indexed column, even to itself, writes its index.
