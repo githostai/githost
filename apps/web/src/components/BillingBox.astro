@@ -41,7 +41,8 @@ const lapsed = !confirming && isLapsed(b);
 /** What losing the paid plan leaves them with. */
 const kept = `Nothing was deleted: what's over ${labelOf(b.plan)}'s limits stays, and adding more is refused until there's room or ${who} upgrade${org ? "s" : ""}.`;
 /** What Stripe's page is for, as it stands: a plan already ending can be kept there. */
-const foot = entitled && s!.cancelAtPeriodEnd ? "Opens Stripe, where you can keep the plan, change the card or see invoices." : "Opens Stripe, where you can change the card or plan, see invoices, or cancel.";
+const ending = entitled && s!.cancelAtPeriodEnd;
+const foot = ending ? "Opens Stripe, where you can keep the plan, change the card or see invoices." : "Opens Stripe, where you can change the card or plan, see invoices, or cancel.";
 const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 /** The plan a lapse falls back to: the first one that isn't sold. */
 const free = b.plans.find((p) => !p.purchasable)?.name ?? null;
@@ -63,10 +64,12 @@ const H = `h${level}` as "h2" | "h3";
         <Flash variant="attention" title={`${org ? "This organization's" : "Your"} plan ended after a payment failed.`} live={false}>
           {org ? "It's" : "You're"} on {labelOf(b.plan)}. {kept}
         </Flash>
+      ) : entitled && ending && ends ? (
+        <p>The <strong>{labelOf(s!.plan)}</strong> plan ends on <Time at={ends} format="long" />. After that, {org ? "the organization is" : "you're"} on {labelOf(free)}.</p>
       ) : entitled ? (
         <p>
           {Who} {pays} for <strong>{labelOf(s!.plan)}</strong> through Stripe.
-          {ends && !(failing && !s!.cancelAtPeriodEnd) && (s!.cancelAtPeriodEnd ? <> It ends on <Time at={ends} format="long" />, and then {is} back on {labelOf(free)}.</> : <> It renews on <Time at={ends} format="long" />.</>)}
+          {ends && !failing && <> It renews on <Time at={ends} format="long" />.</>}
         </p>
       ) : confirming ? (
         <p data-billing-wait>Waiting for Stripe to confirm the payment. If this hasn't changed in a few minutes, Manage billing shows what Stripe has.</p>
@@ -99,7 +102,7 @@ const H = `h${level}` as "h2" | "h3";
     {b.hasCustomer && (
       <form method="post" action={action} class="set-foot">
         <p class="set-foot-note">{foot}</p>
-        <Button type="submit" name="action" value="billing-portal" icon="link-external">Manage billing</Button>
+        <Button type="submit" name="action" value="billing-portal" variant={ending ? "primary" : "default"} icon="link-external">{ending ? "Keep the plan" : "Manage billing"}</Button>
       </form>
     )}
   </div>

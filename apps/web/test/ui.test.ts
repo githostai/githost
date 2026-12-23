@@ -7468,6 +7468,11 @@ void describe("server rendering", () => {
       ),
       /failed=That didn't work: no billing account yet/,
     );
+    // Before it's deleted, its owner reads what becomes of what it pays for (githost#862).
+    assert.match(
+      await get("/orgs/acceptance/settings?confirm=delete"),
+      /<strong>What it pays for:<\/strong> The Team plan isn(?:'|&#39;)t renewed, so you don(?:'|&#39;)t pay for another period\. If you restore the organization before (?:December 31, 2026|January 1, 2027), it has the plan until then\./,
+    );
     // The org's: Team, subscribed, on its own Billing and plans page; a checkout says so in words.
     const org = await get("/orgs/acceptance/settings/billing");
     assert.match(org, /Team plan/);
