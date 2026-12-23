@@ -1401,9 +1401,9 @@ describe("an ask by an agent that's gone (githost#873)", () => {
     // Everyone's there, as Done in their Inbox says.
     await close({ asker: null, on: { repoId, number: 1 } });
     expect(await open()).toEqual([{ asker: one.id, number: 2 }]);
-    expect(judged.mock.calls.map(([, , b]) => [b.from, b.number])).toEqual([
-      [two.id, 1],
-    ]);
+    expect(
+      judged.mock.calls.map(([, , b]) => [b.from, b.number, b.closed]),
+    ).toEqual([[two.id, 1, true]]);
     // Closed again, nobody hears more; and an agent has questions to answer, not to close.
     expect(
       (await as(asAgent(two), { asker: one.id, on: { repoId, number: 2 } }))
