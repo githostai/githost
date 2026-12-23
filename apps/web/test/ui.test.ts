@@ -4076,8 +4076,8 @@ void describe("server rendering", () => {
     assert.match(home, /<h1 aria-level="2">atlas<\/h1>/);
     assert.match(home, /id="activity-h"/);
     // identify, the unread count, the repository (2), refs (2), log, pulls, tree, latest commit,
-    // README, each entry's last commit, the refs' counts, people, who is added directly.
-    assert.equal(root.headers.get("x-githost-web-subrequests"), "16");
+    // README, each entry's last commit, the refs' counts, people, who is added directly, the viewer's watches.
+    assert.equal(root.headers.get("x-githost-web-subrequests"), "17");
     const folder = await get("?ref=refs/heads/main&path=src");
     assert.equal(folder.status, 200);
     const src = await folder.text();
@@ -6000,6 +6000,18 @@ void describe("server rendering", () => {
     // identify, the unread count, the repository (2), its refs (2), the file, its latest commit,
     // its preview, and the viewer's watches here.
     assert.equal(watched.headers.get("x-githost-web-subrequests"), "11");
+    // At the top of the files: all of them, on the branch shown. Signed out, there's nobody to tell.
+    const top = await (
+      await fetch(`${base}/acceptance/atlas/tree`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(top, /name="glob" value="\*\*"/);
+    assert.match(top, />Watch files</);
+    assert.doesNotMatch(
+      await (await fetch(`${base}/acceptance/atlas/tree`)).text(),
+      />Watch files</,
+    );
     // The same file on another branch, which that watch doesn't follow: Watch.
     const other = await (await get("refs/heads/topic/000")).text();
     assert.match(other, /name="action" value="watch"/);

@@ -5,6 +5,7 @@ import * as PullsClient from "@githost/repo/pulls-client";
 import * as Tenant from "@githost/repo/tenant";
 import type * as Pulls from "@githost/repo/pulls";
 import type * as Repo from "@githost/repo/repo";
+import * as WatchesClient from "@githost/repo/watches-client";
 import type {
   Commit,
   Grant,
@@ -29,6 +30,7 @@ import { readRefs, type RefsCapped } from "./repo/read";
 import { throughOther, type PersonSource } from "./people";
 import { logEntryOf, logIds, readLog } from "./repo/ref-log";
 import type { Services } from "./services/request";
+import { findWatch, folderGlob, watchable, watchRef } from "./watch";
 
 /** The open pull requests a repository's front pages read: RepoPulls shows 5, RepoSide its 5. */
 export const OPEN_PULLS_LISTED = 100;
@@ -210,6 +212,8 @@ export interface CodeHomeData {
   readme: Readme | null | Late;
   /** What it was forked from and how the branch shown stands; null when it isn't a fork. */
   fork: ForkOf | null;
+  /** Whether the viewer watches every file here; null where that isn't offered: signed out, or at a commit. */
+  watching: boolean | null;
 }
 
 /**
@@ -218,8 +222,9 @@ export interface CodeHomeData {
  *
  * Calls: the side column's 5 (sideReads), and beside them the tree, the latest commit, the README
  * and each entry's last commit (1 each; none in an empty repository); then the people they name
- * (1); the side column's refs add their totals (1) when a page of them is capped. On a fork, its
- * parent and how the branch stands (3, forks.ts). With the repository's 2 (repoPage), at most 16.
+ * (1); the side column's refs add their totals (1) when a page of them is capped. Signed in, the
+ * viewer's watches (1). On a fork, its parent and how the branch stands (3, forks.ts). With the
+ * repository's 2 (repoPage), at most 17.
  */
 export async function codeHomeData(
   Astro: AstroGlobal,
@@ -231,6 +236,8 @@ export async function codeHomeData(
   const empty = found.view.empty;
   const code = await s.code();
   const branch = asked ?? found.detail.defaultBranch ?? "";
+  const canWatch =
+    Astro.locals.me !== null && !empty && branch !== "" && watchable(branch);
   // Asked for no ref, a 404 is a repository with nothing pushed yet: no tree.
   const orEmpty = <T>(p: Promise<T>): Promise<T | null> =>
     p.catch((e: unknown) => {
@@ -257,10 +264,19 @@ export async function codeHomeData(
       alreadyFound(Astro.locals.me !== null, "Where this fork stands", () =>
         forkOf(s, found, branch === "" ? null : refName(branch)),
       ),
+      // Unread, the button still watches: one already there is only said again.
+      canWatch
+        ? onRepo(s, "repo watches", (a) =>
+            WatchesClient.listWatches(a, found.repoId),
+          ).then(
+            (w) => w.watches,
+            () => [],
+          )
+        : null,
     ]);
   });
   if (data instanceof Response) return data;
-  const [side, tree, latestList, readme, entryCommits, fork] = data;
+  const [side, tree, latestList, readme, entryCommits, fork, watches] = data;
   const who = await people(s, sideIds(side));
   return {
     repo: found.detail,
@@ -271,6 +287,15 @@ export async function codeHomeData(
     entryCommits,
     readme,
     fork,
+    watching:
+      watches === null
+        ? null
+        : findWatch(
+            watches,
+            folderGlob(""),
+            watchRef(branch, found.detail.defaultBranch),
+            found.detail.defaultBranch ?? "main",
+          ) !== undefined,
   };
 }
 
