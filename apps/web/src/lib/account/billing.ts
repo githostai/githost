@@ -6,7 +6,7 @@
 // person owner (an agent reads its owner's plan), an organization's owners; others get a 404.
 //
 // Bounds, in subrequests: switches 1, shared with the header (signInInfo); planOf 1 (auth's plan
-// usage), or 2 for an agent (then the directory's name for its owner); machineTimeOf 2; setMachineLimit 1; billingOf 1;
+// usage), or 2 for an agent (then the directory's name for its owner); machineTimeOf 2; workflowUseOf 1; setMachineLimit 1; billingOf 1;
 // billingRedirect 1.
 
 import * as PlanClient from "@githost/auth/plan-client";
@@ -122,6 +122,31 @@ export async function machineTimeOf(
             },
     ),
   };
+}
+
+/**
+ * What the workflow `path` of repository `repoId` used of `accountId`'s month on cloud machines (1 call);
+ * null when it used none, and to anyone who may not see what the account spends.
+ */
+export async function workflowUseOf(
+  s: Services,
+  accountId: number,
+  workflow: { readonly repoId: number; readonly path: string },
+): Promise<Tenant.MachineTime.WorkflowUse | null> {
+  try {
+    return await s.withSeal(async (on) => {
+      s.budget.spend("tenant workflow machine time");
+      return Tenant.machinesWorkflow(
+        await tenantAccess(s, on),
+        { tenantId: accountId },
+        workflow,
+      );
+    });
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 403 || e.status === 404))
+      return null;
+    throw e;
+  }
 }
 
 /** The most a limit may be, dollars a month (the Tenant's MAX_LIMIT). */

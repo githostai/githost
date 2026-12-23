@@ -2996,6 +2996,26 @@ describe("usage notices", () => {
       ],
     });
     expect(used).toBeGreaterThan(0);
+    // The one workflow's, for its own page: the owner's to read, and null where it used none (#940).
+    const useRoute = declared(TENANT_ROUTES, "GET", "/usage/machines/workflow");
+    const usePath = (file: string) =>
+      "/usage/machines/workflow?repoId=" +
+      String(REPOS.personRepo) +
+      "&path=" +
+      encodeURIComponent(".github/workflows/" + file);
+    const one = await rowsOf(tenant, async () => {
+      expect(await ok(t(), "GET", usePath("push.yml"), as("person"))).toEqual({
+        jobs: 2,
+        ms: 7_200_000,
+        micros: used,
+      });
+    });
+    expect(one.read).toBeLessThanOrEqual(useRoute.read);
+    expect(one.written).toBeLessThanOrEqual(useRoute.written);
+    expect(await ok(t(), "GET", usePath("other.yml"), as("person"))).toBeNull();
+    const theirs = await call(t(), "GET", usePath("push.yml"), as("stranger"));
+    await theirs.text();
+    expect(theirs.status).toBe(404);
     const admit = async () => {
       const res = await call(t(), "POST", "/usage/ci/admit", repoSvc("admit"), {
         repoId: REPOS.personRepo,

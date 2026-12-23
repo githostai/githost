@@ -38,6 +38,7 @@ whoever owns the repository.
 was used this month, which agents, codespaces and workflows used the most (as charged: an agent's or a codespace's running machine each hour, a workflow's job as it ends), how many agents and codespaces are running, and when
 the month turns, in your own time. It's in dollars, at
 an hourly rate for each size of machine, which the page lists, so you can work out what an hour takes.
+A workflow's own page under **Actions** says what it used this month, to the same people.
 Home's **Spend** says the month's amount too, yours and each organization's you own, each linked to its Usage page.
 Nobody is charged by it. Time on a [computer of your own](agents.md#set-up-a-computer-to-run-agents)
 never counts, a [`self-hosted` job's](ci.md#jobs) included. On a githost with plans, an agent's or a codespace's time also comes out of the plan's minutes,
