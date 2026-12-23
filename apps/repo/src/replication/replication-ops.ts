@@ -352,6 +352,20 @@ function recordTagsReplaced(
 }
 
 /**
+ * What the repository's pushes were titled so far is to be forgotten, in the caller's transaction: its payer's Tenant,
+ * and each home that Tenant sends agents' activity to, forget it too (tenant/feed/feed-titles.ts).
+ */
+function recordTitlesCleared(context: Recording, now: number): void {
+  const repoId = RepoSql.select(context.sql)?.repoId;
+  if (repoId === undefined) return;
+  put(
+    context,
+    { to: "tenant", item: { type: "repo/titles-cleared", repoId } },
+    now,
+  );
+}
+
+/**
  * The outbox notify (and watches, overlaps, hooks) put on: each `inbox:<accountId>` is
  * that principal's Inbox. Each put is a log row, sent by the fan-out in its order.
  */
@@ -1305,6 +1319,7 @@ export {
   recordMakers,
   recordReview,
   recordTagsReplaced,
+  recordTitlesCleared,
   recordWikiPages,
   recorded,
   retryQueued,

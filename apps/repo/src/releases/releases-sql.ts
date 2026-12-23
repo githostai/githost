@@ -7,7 +7,9 @@ import { countItems } from "@githost/lib/row-meter-part";
 import migration0003 from "../../migrations/releases/0003-tables.sql";
 import migration0004 from "../../migrations/releases/0004-roots-log.sql";
 import migration0005 from "../../migrations/releases/0005-roots-by-index.sql";
+import migration0006 from "../../migrations/releases/0006-outside.sql";
 import type { Migration } from "@githost/lib/migrate";
+import { outsiderOf } from "../issues/outside.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Releases from "./releases.ts";
 import { LISTED_ASSETS } from "./releases.ts";
@@ -21,6 +23,7 @@ const releasesMigrations: readonly Migration[] = [
     name: "roots-by-index",
     sql: migration0005,
   },
+  { aspect: "releases", version: 6, name: "outside", sql: migration0006 },
 ];
 
 type ReleaseRow = {
@@ -34,6 +37,8 @@ type ReleaseRow = {
   readonly prerelease: number;
   readonly authorId: number;
   readonly authorOwnerId: number | null;
+  readonly authorOutside: string | null;
+  readonly outsideFiles: number | null;
   readonly version: number;
   readonly createdAt: number;
   readonly publishedAt: number | null;
@@ -58,7 +63,8 @@ type AssetRow = {
 
 const RELEASE_COLUMNS =
   "release_id AS releaseId, repo_id AS repoId, tag, target, name, body, draft, prerelease, " +
-  "author_id AS authorId, author_owner_id AS authorOwnerId, version, " +
+  "author_id AS authorId, author_owner_id AS authorOwnerId, author_outside AS authorOutside, " +
+  "outside_files AS outsideFiles, version, " +
   "created_at AS createdAt, published_at AS publishedAt, latest_at AS latestAt";
 
 const ASSET_COLUMNS =
@@ -97,8 +103,12 @@ function fromReleaseRow(
     draft: r.draft !== 0,
     prerelease: r.prerelease !== 0,
     version: String(r.version),
-    author: { accountId: r.authorId, ownerId: r.authorOwnerId },
+    author: outsiderOf(r.authorOutside) ?? {
+      accountId: r.authorId,
+      ownerId: r.authorOwnerId,
+    },
     assets,
+    ...(r.outsideFiles === null ? {} : { outsideFiles: r.outsideFiles }),
     createdAt: r.createdAt,
     publishedAt: r.publishedAt,
     neverLatest: r.latestAt === -1,
@@ -242,15 +252,22 @@ interface ReleasePageQuery {
   readonly drafts: boolean;
 }
 
-/** A page of releases, newest first by id. */
+/**
+ * A page of releases, newest first by when each was made; two made at once, by id. `before` names the last one of
+ * the page before. If that one is gone, the newest with a smaller id stands in for it.
+ */
 function listReleases(sql: SqlStorage, q: ReleasePageQuery): Releases.Val[] {
   const rows = sql
     .exec<ReleaseRow>(
       "SELECT " +
         RELEASE_COLUMNS +
-        " FROM releases WHERE release_id < ? AND (? = 1 OR draft = 0) " +
-        "ORDER BY release_id DESC LIMIT ? OFFSET ?",
-      q.before ?? Number.MAX_SAFE_INTEGER,
+        " FROM releases WHERE " +
+        (q.before === undefined
+          ? ""
+          : "(created_at, release_id) < ((SELECT created_at FROM releases WHERE release_id <= ?1 " +
+            "ORDER BY release_id DESC LIMIT 1), ?1) AND ") +
+        "(? = 1 OR draft = 0) ORDER BY created_at DESC, release_id DESC LIMIT ? OFFSET ?",
+      ...(q.before === undefined ? [] : [q.before]),
       q.drafts ? 1 : 0,
       q.limit,
       q.skip,
@@ -597,7 +614,7 @@ function bumpRelease(sql: SqlStorage, releaseId: number): void {
 }
 
 /**
- * The published release before `tag`'s: the newest whose tag is still there, and before `tag`'s own
+ * The published release before `tag`'s: the newest whose tag is still there, and made before `tag`'s own
  * release when that is published. Its tag and commit; undefined when there's none.
  */
 function selectBefore(
@@ -608,10 +625,11 @@ function selectBefore(
   return sql
     .exec<{ tag: string; oid: string }>(
       "SELECT r.tag, COALESCE(f.peeled, f.oid) AS oid FROM releases r CROSS JOIN refs f ON f.name = 'refs/tags/' || r.tag " +
-        "WHERE r.release_id < ? AND r.draft = 0 AND r.tag != ? ORDER BY r.release_id DESC LIMIT 1",
-      own !== undefined && own.draft === 0
-        ? own.releaseId
-        : Number.MAX_SAFE_INTEGER,
+        "WHERE (r.created_at, r.release_id) < (?, ?) AND r.draft = 0 AND r.tag != ? " +
+        "ORDER BY r.created_at DESC, r.release_id DESC LIMIT 1",
+      ...(own !== undefined && own.draft === 0
+        ? [own.createdAt, own.releaseId]
+        : [Number.MAX_SAFE_INTEGER, 0]),
       tag,
     )
     .toArray()[0];

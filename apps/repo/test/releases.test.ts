@@ -15,6 +15,7 @@ import type { Principal, Sub } from "@githost/lib/claims";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
+import { putRelease } from "../src/releases/releases-copied.ts";
 import type * as Releases from "../src/releases/releases.ts";
 import { STALE_UPLOAD_MS } from "../src/releases/releases.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -582,6 +583,55 @@ describe("releases", () => {
       }),
     ).toMatchObject({ status: 422 });
     expect((await edit(3, { makeLatest: "yes" })).status).toBe(400);
+  });
+
+  it("leaves the tag of one copied from GitHub alone when its notes are edited", async () => {
+    const stub = await repo(7990, fakes());
+    const copied = {
+      target: "main",
+      name: null,
+      body: "Teh notes",
+      prerelease: false,
+      author: { id: 3, login: "mona" },
+      createdAt: 5,
+      publishedAt: 6,
+      files: 0,
+      reactions: 0,
+    };
+    await sqlOf(stub, (sql) => {
+      putRelease(sql, 7990, { ...copied, tag: "v1" });
+      putRelease(sql, 7990, { ...copied, tag: "v2", target: "gone" });
+    });
+    const edit = (id: number, patch: object) =>
+      as(stub, OWNER, "PATCH", "/releases/" + String(id), patch);
+    const pushes = () =>
+      sqlOf(
+        stub,
+        (sql) =>
+          sql
+            .exec("SELECT ref FROM ref_log WHERE ref LIKE 'refs/tags/%'")
+            .toArray().length,
+      );
+    // As the form sends it: every field.
+    const tidied = await edit(1, {
+      tag: "v1",
+      target: "main",
+      body: "The notes",
+      draft: false,
+    });
+    expect(tidied.status).toBe(200);
+    expect(release(tidied)).toMatchObject({
+      body: "The notes",
+      author: { outside: { host: "github.com", id: 3, login: "mona" } },
+    });
+    expect(await tagOid(stub, "v1")).toBeNull();
+    // Nor does a target that isn't here refuse it.
+    expect((await edit(2, { body: "The notes" })).status).toBe(200);
+    expect(await tagOid(stub, "v2")).toBeNull();
+    expect(await pushes()).toBe(0);
+    // Asked for another target, its tag is made as any release's is.
+    expect((await edit(1, { target: "dev" })).status).toBe(200);
+    expect(await tagOid(stub, "v1")).toBe(B);
   });
 
   it("makes a release's tag at a tag's commit or an older commit, asking the engine only for the last", async () => {
