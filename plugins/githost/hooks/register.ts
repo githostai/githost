@@ -4428,12 +4428,7 @@ export class Questions {
     const id = [...this.steps].find(([, s]) => s === step)?.[0];
     if (step === undefined || id === undefined) return undefined;
     step.holds = true;
-    const goes = await this.dock.goes();
-    if (
-      goes.shared !== true ||
-      (goes.rule !== "clear" && goes.rule !== "unasked")
-    )
-      return undefined;
+    if (!(await this.may(step))) return undefined;
     // One string, and the digest is of that string: what's shown, what's answered and what's compared are the same.
     const on = await this.reach(
       () => this.dock.isOn(),
@@ -4474,6 +4469,20 @@ export class Questions {
           "Your person said no to this, on githost, and gave no reason.",
       };
     return { behavior: "allow" };
+  }
+
+  /**
+   * Whether what's asked may go to githost. As a session begins, Claude Code may not know its account's data rules
+   * yet, nor githost its person's yes: asked again for a minute, while the question stands.
+   */
+  private async may(step: AskedStep): Promise<boolean> {
+    for (let n = 0; n < 30 && !step.over; n++) {
+      const { rule, shared } = await this.dock.goes();
+      if (rule === "held" || shared === false) return false;
+      if (rule !== "unknown" && shared === true) return true;
+      await this.dock.sleep(2000);
+    }
+    return false;
   }
 
   /** Claude Code let go of the hook: the terminal said no, or stopped the turn. `tool.call` may never answer then. */

@@ -40,7 +40,7 @@ interface Answer {
 
 /** A githost that keeps questions, and Claude Code's masking as `mask`. */
 function githost(
-  goes: Goes = { rule: "clear", shared: true },
+  goes: Goes | (() => Goes) = { rule: "clear", shared: true },
   mask: (t: string) => string = (t) => t,
   on = true,
 ) {
@@ -50,7 +50,7 @@ function githost(
   const choice = { on };
   const down = { open: 0, take: 0, refuse: false };
   const dock: QuestionDock = {
-    goes: async () => goes,
+    goes: async () => (typeof goes === "function" ? goes() : goes),
     isOn: async () => choice.on,
     open: async (args) => {
       if (down.open-- > 0) throw new Error("unreachable");
@@ -228,6 +228,36 @@ void test("nothing is sent where nobody can be asked, nor where what's said may 
     assert.equal(await h.step("t1", { command: "x" }), undefined);
     assert.deepEqual(h.opened, []);
   }
+});
+
+void test("not known yet whether it may go, as a session begins: it goes once that's known, and not before", async () => {
+  for (const [first, then] of [
+    [
+      { rule: "unknown", shared: true },
+      { rule: "clear", shared: true },
+    ],
+    [
+      { rule: "clear", shared: undefined },
+      { rule: "clear", shared: true },
+    ],
+  ] as const) {
+    let asked = 0;
+    const g = githost(() => (++asked < 4 ? first : then));
+    const held = g.step("t1", { command: "ls" });
+    assert.equal(await waits(held), true);
+    assert.deepEqual([asked >= 4, g.opened.length], [true, 1]);
+    g.answer("q1", { allow: true });
+    assert.deepEqual(await held, { behavior: "allow" });
+  }
+  // Known to be a no, it isn't asked about again.
+  let asked = 0;
+  const g = githost(() =>
+    ++asked === 1
+      ? { rule: "unknown", shared: true }
+      : { rule: "held", shared: true },
+  );
+  assert.equal(await g.step("t1", { command: "ls" }), undefined);
+  assert.deepEqual([asked, g.opened], [2, []]);
 });
 
 void test("what's masked or too long is never allowed from githost, whatever it answers", async () => {
