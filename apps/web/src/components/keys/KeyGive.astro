@@ -39,7 +39,7 @@ interface Props {
 const { here, name, any, agents, having, repositories = [], agent, until, problems, steers, fix } = Astro.props;
 /** With repositories to choose too, the hint can't be about one agent. */
 const hint = repositories.length > 0
-  ? any ? "Agents hear the name to use the key by. Any request is allowed, so an agent may be able to get the key itself." : "Agents hear the name to use the key by, and never get the key."
+  ? any ? "Type an agent's name, or a repository's for any agent working there. Agents hear the name to use the key by. Any request is allowed, so an agent may be able to get the key itself." : "Type an agent's name, or a repository's for any agent working there. Agents hear the name to use the key by, and never get the key."
   : any ? "The agent hears the name to use the key by. Any request is allowed, so the agent may be able to get the key itself." : "The agent hears the name to use the key by, and never gets the key.";
 ---
 <form method="post" action={here} class="key-form key-give" id="give">
