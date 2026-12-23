@@ -68,6 +68,7 @@ const ASKED_BY: Readonly<Record<string, string>> = {
   approval: "approval_requested",
   key: "key_ask",
   transcripts: "transcript_ask",
+  permission: "permission_ask",
   invitation: "invitation",
   build: "ci_activity",
 };

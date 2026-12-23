@@ -1562,6 +1562,15 @@ async function tenantRecordMessages(
   ).json<Timeline.RecordAnswer>();
 }
 
+/** `POST /timeline/answers` (auth `answer-kept`), at the agent's home: what a person answered to a question of its own. */
+async function keepTenantAnswer(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Timeline.Answered,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/timeline/answers", body);
+}
+
 type OlderPage = Omit<Timeline.Page, "events"> & {
   readonly events: readonly (
     | Exclude<Timeline.Event, Timeline.Message>
@@ -2424,14 +2433,18 @@ async function tenantAgentsSaid(
     )
   ).json<
     Omit<Listing.Said, "led"> & {
-      readonly led: Omit<Listing.Led, "agents"> & {
+      readonly led: Omit<Older<Listing.Led, "away">, "agents"> & {
         readonly agents: readonly OlderListed[];
       };
     }
   >();
   return {
     ...said,
-    led: { ...said.led, agents: listedFrom(said.led.agents) },
+    led: {
+      ...said.led,
+      agents: listedFrom(said.led.agents),
+      away: said.led.away ?? [],
+    },
   };
 }
 
@@ -3300,6 +3313,7 @@ export {
   tenantAgentWrites as agentWrites,
   tenantStopLeft as stopLeft,
   tenantRecordMessages as recordMessages,
+  keepTenantAnswer as keepAnswer,
   tenantAgentTimeline as agentTimeline,
   tenantAgentActivity as agentActivity,
   sayTenantStatus as sayStatus,

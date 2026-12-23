@@ -6,7 +6,11 @@
 // Only what stands still until they act (githost#388): an issue assigned to them, or a mention that nobody waits for an
 // answer to, is news, and stays on Notifications.
 
-import { listReady, type ReadyShape } from "@githost/rest/ready";
+import {
+  listReady,
+  type ReadyItem,
+  type ReadyShape,
+} from "@githost/rest/ready";
 import { SubrequestBudgetExceeded } from "../budget.ts";
 import { agentShown } from "../format.ts";
 import { localOf } from "../inbox/subject.ts";
@@ -27,11 +31,19 @@ const ASKED = {
   // A computer of theirs asks whether its agents' transcripts come to githost (githost#481): its words name
   // the computer (transcriptsWords).
   transcripts: { words: "", act: "Choose" },
+  // An agent's step, asked while it goes on (githost#918): its words say what kind (./waiting.ts).
+  permission: { words: "asks you to allow a step", act: "Answer" },
   invitation: { words: "an invitation", act: "Accept" },
   mention: { words: "mentions you", act: "Open" },
   ask: { words: "for you", act: "Open" },
 } as const;
 type Asked = keyof typeof ASKED;
+
+/**
+ * The kinds Home asks for. Without `permission` for one deploy (githost#931): an Inbox on the version before refuses a
+ * kind it doesn't know, and nothing sends one yet.
+ */
+const KINDS = Object.keys(ASKED).filter((k) => k !== "permission");
 
 /** The same, once it's known who asked (githost#388): a kind that isn't here keeps its words above. */
 const ASKED_BY: Partial<Record<Asked, (who: string) => string>> = {
@@ -75,6 +87,8 @@ export interface ReadyLine {
   readonly since: number | null;
   /** The question, in the words of who asked it, for as long as it waits on them (githost#157, #793). */
   readonly quote: string | null;
+  /** The step an agent asks its reader to allow. */
+  readonly step: ReadyItem["step"];
   /** `owner/name`, or null for an invitation to one they can't read yet. */
   readonly repo: string | null;
   readonly repoId: number | null;
@@ -127,7 +141,7 @@ export async function readReady(
     return readyOf(
       await listReady(await s.rest(on), {
         limit: READY_READ,
-        kinds: Object.keys(ASKED),
+        kinds: KINDS,
         waiting: true,
       }),
       viewer,
@@ -212,6 +226,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
             kind !== "mention" || a.mention === null
               ? null
               : withoutMention(a.mention.quote, viewer ?? ""),
+          step: a.step,
           repo: g.repository?.full_name ?? null,
           repoId: g.repository?.id ?? null,
           href:
