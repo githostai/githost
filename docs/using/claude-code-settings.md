@@ -1,7 +1,7 @@
 ---
 title: A repository's Claude Code settings
 description: The instructions, rules, hooks, skills and MCP servers a repository keeps for Claude Code, when an agent on githost gets them, and what its page says when it doesn't.
-order: 73
+order: 106
 ---
 
 # A repository's Claude Code settings

@@ -7983,7 +7983,7 @@ impl Runner {
     /// Code in a clone of their own (githost#942). What the agent is told of it. Nothing about it fails a start: one that
     /// can't be had, or whose settings are somebody else's, leaves the session to begin in the agent's folder.
     fn begin_in_clone(&self, s: &mut Session, job: &Job) -> String {
-        let told = self.into_clone(s, job);
+        let told = self.clone_or_why(s, job);
         s.getting = false;
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
@@ -7995,7 +7995,7 @@ impl Runner {
         told
     }
 
-    fn into_clone(&self, s: &mut Session, job: &Job) -> String {
+    fn clone_or_why(&self, s: &mut Session, job: &Job) -> String {
         s.begins_in = None;
         s.not_in_clone = None;
         let (Some(of), [one]) = (&job.begins_in, &job.repos[..]) else {
