@@ -3047,8 +3047,15 @@ describe("RepoService POST /git/receive", () => {
         [other, 8_000_000],
       ] as [string, number][],
     };
-    expect(await said(many, ZERO_OID, A)).toContain(
+    const first = await said(many, ZERO_OID, A);
+    expect(first).toContain(
       "12 files are kept in Git LFS, and their contents didn't come (48 MB).",
+    );
+    // A clone made to bring a repository here has only pointers, until it fetches the files.
+    expect(first).toMatch(
+      new RegExp(
+        `run git lfs fetch --all, then git lfs push --all https?://[^/]+/acme/${r.name}\\.git"`,
+      ),
     );
     expect(await missing()).toEqual({
       files: 2,
@@ -6477,7 +6484,7 @@ describe("RepoService /imports", () => {
       results: [{ ref: "refs/heads/main", old: ZERO_OID, new: A, error: null }],
       messages: [
         "2 files are kept in Git LFS, and their contents didn't come (7.0 MB).",
-        "From a clone that has them, git lfs push --all <remote> sends them here.",
+        `To send them, run git lfs fetch --all, then git lfs push --all ${env.PUBLIC_ORIGIN}/acme/${r.name}.git`,
       ],
     });
     expect(calls).toHaveLength(1);

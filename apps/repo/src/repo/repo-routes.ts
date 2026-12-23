@@ -388,7 +388,9 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Every kept tip removed for good, by the repository's administrator (members:admin, 1): on the expiry pass, now, with reclaim due. 202 `{removed}`.",
-    rows: { read: 13, written: 10 },
+    // 13 and 10, then up to four of a clone's covers dropped with the tips (CoverOps.dropAll: one ready and one
+    // building, of each kind), at about 13 and 8 each: the system suite read 39 and wrote 25, by its rows two covers.
+    rows: { read: 65, written: 42 },
   },
   {
     aspect: "refs",
@@ -399,7 +401,9 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One kept tip removed for good, by the repository's administrator (members:admin, 1), with reclaim due now: its commits are served by SHA until the packs are rewritten without them. `?name=` is its whole name; another for its seq is 404. 202 `{removed: 1}`.",
-    rows: { read: 13, written: 10 },
+    // 13 and 10, then up to four of a clone's covers dropped with the tips (CoverOps.dropAll: one ready and one
+    // building, of each kind), at about 13 and 8 each: the system suite read 39 and wrote 25, by its rows two covers.
+    rows: { read: 65, written: 42 },
   },
   {
     aspect: "replication",
