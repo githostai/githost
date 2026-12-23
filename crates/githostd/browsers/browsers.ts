@@ -17,7 +17,7 @@
 //
 // It imports nothing but Node's own: the DevTools side is a byte pipe after Chrome's own handshake.
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -198,7 +198,27 @@ async function listening(port: number): Promise<void> {
   );
 }
 
+/**
+ * End the Chromes left by a run of this that was killed, which nothing else would: each holds memory until the
+ * machine stops. They're told by the profile they were started with (launchChrome).
+ */
+function endLeftOver(): void {
+  if (process.platform !== "linux") return;
+  for (const pid of readdirSync("/proc").filter((n) => /^\d+$/.test(n)))
+    try {
+      if (
+        readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(
+          "--user-data-dir=" + join(tmpdir(), "githost-chrome-"),
+        )
+      )
+        process.kill(Number(pid), "SIGKILL");
+    } catch {
+      // It ended by itself, or isn't ours to look at.
+    }
+}
+
 async function main(): Promise<void> {
+  endLeftOver();
   const browsers = await installed();
   const chrome = chromePath(browsers);
   const has = new Set(
@@ -250,7 +270,8 @@ async function main(): Promise<void> {
         upstream.on("close", close).on("error", close);
       },
       (e: unknown) => {
-        live--;
+        // A client that left while it started has been counted off already.
+        if (!done) live--;
         done = true;
         console.error("githost browsers:", e);
         refuse(client, "502 Bad Gateway", String(e) + "\n");

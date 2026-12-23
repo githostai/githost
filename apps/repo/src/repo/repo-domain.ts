@@ -132,7 +132,10 @@ import * as Members from "./members.ts";
 import * as PitrOps from "./pitr-ops.ts";
 import type * as Pitr from "./pitr.ts";
 import { runNamed } from "./run.ts";
+import { mintRepoSeal } from "./mint.ts";
 import * as RepoOps from "./repo-ops.ts";
+import * as TenantClient from "../tenant/tenant-client.ts";
+import type * as Tenant from "../tenant/tenant.ts";
 import type * as Repo from "./repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReplicationSql from "../replication/replication-sql.ts";
@@ -585,6 +588,8 @@ class RepoDomain extends DurableObject<Env> {
       return this.routeRoot(routing, opened, directory);
     if ((segment === "restore" || segment === "purge") && isPathEnd(rest))
       return this.routeDeleted(routing, opened, segment, directory);
+    if (segment === "org-removed" && isPathEnd(rest))
+      return this.goWithOrg(routing, opened, directory);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be
     // what went wrong.
     if (segment === "pitr" && rest !== "/ended") {
@@ -940,6 +945,48 @@ class RepoDomain extends DurableObject<Env> {
       typeof named === "string" ? named : undefined,
     );
     return new Response(null, { status: 202 });
+  }
+
+  /** `/org-removed`: whatever its state, it goes with the organization that pays for it. */
+  async goWithOrg(
+    routing: Routing<Env>,
+    opened: OpenedClaims | undefined,
+    directory: Reads,
+  ): Promise<Response> {
+    requireAccepted(
+      matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+        .route,
+      opened,
+    );
+    const body: unknown = await readJson(routing.request);
+    const org: unknown = Reflect.get(Object(body), "org");
+    const at: unknown = Reflect.get(Object(body), "at");
+    if (typeof org !== "number" || typeof at !== "number")
+      throw new HttpError({
+        status: 400,
+        type: "validation",
+        message: "org-removed takes {org, at}",
+      });
+    // A wiki goes with its repository.
+    if (this.initContext(directory)?.entity.wikiOf !== null) return notFound();
+    const { TenantDomain, SERVICE_KEYS } = this.env;
+    const token = await mintRepoSeal(SERVICE_KEYS, {
+      sub: { kind: "service", purpose: "org-removed", anonymous: true },
+      rid: crypto.randomUUID(),
+    });
+    let mark: Tenant.Removal["deletion"] = null;
+    try {
+      ({ deletion: mark } = await TenantClient.removal(
+        { TenantDomain, token },
+        { tenantId: org },
+      ));
+    } catch (error) {
+      // No Tenant to agree: a 404 of this repository's own would say that it's gone.
+      if (!(error instanceof HttpError) || error.status !== 404) throw error;
+    }
+    const context = this.initContext(directory);
+    if (context === undefined) return notFound();
+    return json(RepoOps.goWithOrg(context, { org, at }, mark, Date.now()));
   }
 
   /** `/transfer`: what a move would leave behind (GET), and a person's move, on their seal, or auth's retire hand-back (POST). */

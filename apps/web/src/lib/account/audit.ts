@@ -137,6 +137,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "repository-purged": "as the repository was purged",
   "account-purged": "as the account was removed for good",
   "repository-transferred": "with a transfer",
+  "organization-over": "as its deleted organization's 90 days ended",
   "window-ended": "as a deleted repository's 90 days ended",
   "codespace-kept": "as it had been asleep for as long as its person keeps one",
   "with-repository": "with the repository it belongs to",

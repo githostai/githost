@@ -12,6 +12,7 @@ const OWN = new Set([
   "version",
   "restore",
   "purge",
+  "org-removed",
   "pitr",
   "roles",
   "facts",

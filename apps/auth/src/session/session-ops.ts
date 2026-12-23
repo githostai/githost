@@ -6366,8 +6366,9 @@ async function openMachine(
   request: Request,
   now: number,
 ): Promise<Response> {
-  // A tunnel comes only by its own route, on its token (openTunnel).
-  if (op === "tunnel") throw notFound();
+  // A tunnel comes only by its own route, on its token (openTunnel). An app is shown in a codespace of a person's own
+  // alone so far: what they'd do in it here is on nobody's record, and doesn't keep the machine up.
+  if (op === "tunnel" || op === "view") throw notFound();
   const { principal, agent } = await requireMachineOpener(access);
   // One request is over before anything could end it: only what stays open has an end to follow.
   const tokenId =
