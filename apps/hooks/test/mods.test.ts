@@ -6,6 +6,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -63,6 +64,21 @@ void it("are kept to by every hook in the guide", () => {
         `import type { On } from "./githost.d.ts";\n${typed}`;
   }
   ok(Object.keys(files).length >= 10, "the guide's examples were found");
+  deepStrictEqual(said(files), []);
+});
+
+void it("are kept to by every mod a repository is offered", () => {
+  const folder = join(ROOT, "apps/web/src/content/mods");
+  const files: Record<string, string> = {};
+  for (const name of readdirSync(folder)) {
+    const code = /^```ts\n([\s\S]*?)^```$/m.exec(
+      readFileSync(join(folder, name), "utf8"),
+    )?.[1];
+    ok(code?.includes("function register(on)") === true, name);
+    files[name.replace(/\.md$/, ".ts")] =
+      `import type { On } from "./githost.d.ts";\n${code.replace("function register(on)", "function register(on: On)")}`;
+  }
+  ok(Object.keys(files).length >= 2, "the mods were found");
   deepStrictEqual(said(files), []);
 });
 

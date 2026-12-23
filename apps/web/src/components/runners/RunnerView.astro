@@ -14,6 +14,7 @@ import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import FolderRow from "../FolderRow.astro";
 import Icon from "../Icon.astro";
+import LoginBox from "../LoginBox.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
@@ -38,8 +39,10 @@ interface Props {
   confirm: string | null;
   /** Who's reading, so their own acts read as "you". */
   viewer: string | null;
+  /** The organization it belongs to; undefined for a person's own. */
+  org?: { readonly id: number; readonly login: string } | undefined;
 }
-const { r, here, confirm, viewer } = Astro.props;
+const { r, here, confirm, viewer, org } = Astro.props;
 const on = r.online;
 /** What stops every agent from starting here now; githost-runner tells githost, and looks again by itself. */
 const stops = on ? r.cannotStart : null;
@@ -151,7 +154,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
           <input type="hidden" name="id" value={r.id} />
           <div class="field rv-allow-who">
             <label for="rv-allow">Person or agent</label>
-            <input id="rv-allow" name="login" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="rv-allow-hint" />
+            <LoginBox id="rv-allow" required describedby="rv-allow-hint" org={org} />
           </div>
           <Button type="submit" name="action" value="allow">Add</Button>
           <p class="hint" id="rv-allow-hint">A person's login, or an agent's as <code>owner/name</code>. An agent does what the agents above it ask, so adding one lets them in as well.</p>

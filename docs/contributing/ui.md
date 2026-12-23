@@ -139,6 +139,16 @@ Two things in WebKit aren't our faults. On a Mac it doesn't focus a button that'
 And in Safari's default settings Tab skips links, which is why the arrow keys matter. Anchor positioning is only partly
 there, so each panel needs a fallback that reads well.
 
+### Boxes that ask for a login
+
+Use `LoginBox` wherever a page asks for a person's or an agent's login. It suggests them as someone types, and the line
+under it says who the login is, because giving access to the wrong one is the costly mistake. "Not in harbor yet." is said only
+when githost asked about that one account and the answer was no (`/-/read/who`), never because a list stopped short of them.
+
+Another box that suggests uses `lib/suggest-list.ts` and `suggest.css`, which hold the parts that are easy to get wrong. Nothing is
+chosen until the arrow keys choose it, so typing a whole answer and pressing Enter sends exactly that. The list changes all at
+once, and a press just after it changed doesn't count, since it was meant for what was there before.
+
 ## Voice
 
 Say the thing in the words people already use for it: GitHub's, where it has one. "Open questions", "Reviewers", "Checks".

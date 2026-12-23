@@ -615,14 +615,11 @@ async function issueComment(
       ? undefined
       : IssuesSql.select(sql, entity.repoId, comment.issue);
   if (comment === undefined || issue === undefined) return () => null;
-  const mergedAt = issue.isPull
-    ? (PullsSql.selectRow(sql, issue.number)?.mergedAt ?? null)
-    : null;
   return (s) =>
     issueCommentPayload(
       action,
       commentShape(s, comment),
-      issueShape(s, issue, mergedAt),
+      issueShape(s, issue),
       changesIn(sql, ev),
     );
 }
