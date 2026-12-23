@@ -142,7 +142,10 @@ const PAGES: readonly (readonly [
   ["/settings/sign-in", "Sign-in methods"],
   ["/settings/profile", "Profile"],
   ["/settings/repositories", "Repositories"],
-  ["/orgs/acceptance/settings/repositories", "Deleted repositories"],
+  [
+    "/orgs/acceptance/settings/repositories",
+    "Deleted repositories and Projects",
+  ],
   ["/orgs", "Your organizations"],
   ["/orgs/acceptance/people", "Acceptance"],
   ["/acceptance/atlas/people", "Members"],
