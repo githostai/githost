@@ -134,6 +134,14 @@ function begin(
 const isOver = ({ sql, entity }: Account.Kept): boolean =>
   entity.type === "Organization" && DeletionSql.countDone(sql, ["name"]) > 0;
 
+/** The one sign that it ended: nothing of the organization's is left to say so. */
+function logOver({ sql, entity }: Account.Kept, now: number): void {
+  const began = DeletionSql.selectBegan(sql) ?? now;
+  console.log(
+    `deletion: organization ${String(entity.accountId)} is removed for good, in ${String(Math.round((now - began) / 60_000))} minutes`,
+  );
+}
+
 /** What a page of a part came to. */
 interface Told {
   /** The last one on it, from which the next goes on; null: that was the end of the list. */
@@ -512,4 +520,4 @@ export type {
   DeletionEndMessage as EndMessage,
   DeletionPartMessage as PartMessage,
 };
-export { PAGE, PART_COST, end, isOver, step };
+export { PAGE, PART_COST, end, isOver, logOver, step };

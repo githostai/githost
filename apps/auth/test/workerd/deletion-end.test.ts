@@ -198,6 +198,63 @@ describe("the job", () => {
   });
 });
 
+describe("an organization deleted before its removal was queued with the mark", () => {
+  it("has it queued when its Account next wakes, once, and one that stands has nothing", async () => {
+    const until = Date.now() + 30 * 24 * HOUR;
+    const stub = env.AccountDomain.getByName(
+      Account.objectName({ accountId: org }),
+    );
+    /** Woken on the code before the migration's, then on this. */
+    const woken = () =>
+      runInDurableObject(stub, async (instance, state) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const { sql } = state.storage;
+        sql.exec(
+          "DELETE FROM _migrations WHERE aspect = 'deletion' AND version = 3",
+        );
+        sql.exec("DELETE FROM _schema");
+        instance.schema.forget();
+        QueueSql.forget(sql);
+        // A token that's nobody's: refused, and enough to wake it.
+        await instance.fetch(
+          new Request("https://account.local/verify", {
+            method: "POST",
+            headers: { Authorization: "Bearer nobodys" },
+            body: JSON.stringify({ aud: ["repo"] }),
+          }),
+        );
+        return {
+          alarm: await state.storage.getAlarm(),
+          rows: sql
+            .exec<{ payload: string; scheduled: number }>(
+              "SELECT payload, scheduled FROM actor_queue WHERE type IN ('runner/org-gone', 'billing/end', 'deletion/remind', 'deletion/end') ORDER BY type",
+            )
+            .toArray(),
+        };
+      });
+    expect((await woken()).rows).toEqual([]);
+    await mark(DELETED, until);
+    const queuedNow = [
+      { payload: JSON.stringify({ type: "billing/end" }), scheduled: 0 },
+      {
+        payload: JSON.stringify({ type: "deletion/end", at: DELETED }),
+        scheduled: until,
+      },
+      {
+        payload: JSON.stringify({ type: "deletion/remind", at: DELETED }),
+        scheduled: until - 7 * 24 * HOUR,
+      },
+      { payload: JSON.stringify({ type: "runner/org-gone" }), scheduled: 0 },
+    ];
+    const once = await woken();
+    expect(once.rows).toEqual(queuedNow);
+    expect(once.alarm).not.toBeNull();
+    // Queued with the mark already, by the code that does: nothing twice.
+    expect((await woken()).rows).toEqual(queuedNow);
+  });
+});
+
 describe("its repositories", () => {
   beforeEach(async () => {
     await mark();

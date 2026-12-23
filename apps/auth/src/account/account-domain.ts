@@ -283,7 +283,10 @@ class AccountDomain extends DurableObject<Env> {
       CodespaceActor.queueTell(context.sql, Date.now());
       CodespaceActor.queueLook(context.sql);
       await QueueOps.scheduleNextAlarm(context, Date.now());
-      if (DeletionEnd.isOver(context)) await this.empty();
+      if (DeletionEnd.isOver(context)) {
+        DeletionEnd.logOver(context, Date.now());
+        await this.empty();
+      }
       void noteSlowWrites("Account", this.ctx);
     }
   }
