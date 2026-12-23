@@ -2,7 +2,7 @@
 // (ci-dispatch-ops.ts). One is queued at a time (ci_dispatch_armed), so a burst of pushes is one step.
 // ci/step: what a run does next (ci-step-ops.ts), one queued for each run. ci/pump: start, watch and
 // stop the jobs' containers, a few a pump (ci-pump-ops.ts), one queued for the repository.
-// ci/charge: a finished run attempt's CI minutes, to the payer's Tenant (ci-charge-ops.ts).
+// ci/charge: a finished job's CI minutes and machine, to the payer's Tenant (ci-charge-ops.ts).
 // ci/caused: the same, to the home of the agent that set the run going.
 // ci/prune: expired CI logs and logs ZIPs deleted from the engine's bucket, a batch a step
 // (ci-retention-ops.ts). One is queued at a time (ci_prune_armed), at most daily unless a step found
@@ -187,7 +187,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   "ci/charge": {
     kind: "must-not-be-lost",
     ifStuck: "money",
-    why: "It is the only record of a finished attempt's minutes: lost, the payer is never charged for them and the plan's CI cap and its notices never see them.",
+    why: "It is the only record of what a finished job used: lost, the payer is never charged for it, and neither the plan's minutes nor the month's limit on machines sees it.",
     // The Tenant's charge.
     cost: 1,
     // The message alone: its charge is the Tenant's rows.

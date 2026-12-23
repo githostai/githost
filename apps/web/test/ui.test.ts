@@ -337,8 +337,8 @@ const SIGN_IN: Service.SignInInfo = {
   join: "invite",
   providers: [],
   claimOpen: false,
-  machines: false,
-  // A host with plans and billing, as githost's own is: Settings lists Billing.
+  machines: true,
+  // A host with plans, billing and machines, as githost's own is: Settings lists Billing.
   plans: [
     {
       id: "free",
@@ -7703,6 +7703,14 @@ void describe("server rendering", () => {
     assert.match(mine, /85%/);
     assert.match(mine, /Team/);
     assert.match(mine, /href="\/settings\/billing"/);
+    // The month's machines: a workflow by its name, linked to its runs, beside the agents; one whose repository
+    // is gone by its file; and what the limit doesn't hold said at the limit (githost#919).
+    assert.match(
+      mine,
+      /href="\/ada\/notes\/actions\?workflow=publish\.yml"[^>]*>Publish the notes<\/a>[\s\S]*?publish\.yml in ada\/notes · 312 jobs, 41 hours/,
+    );
+    assert.match(mine, /in a repository that(?:'|&#39;)s gone · 1 job, 4 min/);
+    assert.match(mine, /a month can pass its limit by what those jobs use/);
     const checkout = await post("/settings/billing", {
       action: "billing-checkout",
       plan: "team",
