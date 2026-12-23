@@ -972,6 +972,12 @@ const CALLS = {
     GoalClient.endTurn(account(f, sent), refOf(f), f.body),
   "POST /goal/rest": (f: Fixture<Goal.RestBody, unknown>, sent: Sent[]) =>
     GoalClient.restOnGoal(account(f, sent), refOf(f), f.body),
+  "POST /goal/asked": (f: Fixture<Goal.AskedBody, unknown>, sent: Sent[]) =>
+    GoalClient.askedOnGoal(account(f, sent), refOf(f), f.body),
+  "POST /goal/answered": (
+    f: Fixture<Goal.AnsweredBody, unknown>,
+    sent: Sent[],
+  ) => GoalClient.answeredOnGoal(account(f, sent), refOf(f), f.body),
   "PUT /timers": (f: Fixture<Timer.SyncBody, unknown>, sent: Sent[]) =>
     TimerClient.syncTimers(account(f, sent), refOf(f), f.body),
   "POST /goal/calls": (f: Fixture<Goal.CallBody, unknown>, sent: Sent[]) =>

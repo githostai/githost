@@ -7,6 +7,7 @@
 import * as AuditSql from "@githost/lib/audit-sql";
 import { isAgentId, repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as InboxClient from "@githost/repo/inbox";
@@ -185,6 +186,27 @@ function parseRestBody(body: unknown): Goal.RestBody {
     lookAt: parseTime(lookAt, "lookAt: when to ask it to look again, in ms"),
     version: of,
   };
+}
+
+/** POST /goal/asked's body. */
+function parseAskedBody(body: unknown): Goal.AskedBody {
+  const { what, at } = isRecord(body) ? body : {};
+  const all = parseWhat(what);
+  const when = parseTime(at, "at: when it was written, in ms");
+  const asked = all.flatMap(({ on, account, repoId, thing }) =>
+    account === null ? [] : [{ on, account, repoId, thing }],
+  );
+  if (when === null || asked.length === 0 || asked.length !== all.length)
+    throw invalid("what: whom it asked, each with an account, and at: when");
+  return { what: asked, at: when };
+}
+
+/** POST /goal/answered's body. */
+function parseAnsweredBody(body: unknown): Goal.AnsweredBody {
+  const wrote = isRecord(body) ? body.wrote : undefined;
+  if (!Inbound.isWakeWrote(wrote))
+    throw invalid("wrote: at most 20 of {by, at, on}");
+  return { wrote };
 }
 
 function parseWhat(what: unknown): Session.RestOn[] {
@@ -787,6 +809,58 @@ const OWN_WORK: ReadonlySet<string> = new Set([
 const isOwnWork = (on: string): boolean => OWN_WORK.has(on);
 
 /**
+ * POST /goal/asked: it asked somebody, and its turn goes on (githost#157). The question is kept beside what
+ * its last turn's end said it waits on, the newest first, so whoever reads that has it from the moment it's
+ * asked; the next turn's end says all of it anew.
+ */
+function asked(
+  access: Account.ContextAccess,
+  body: Goal.AskedBody,
+  now: number,
+): void {
+  requireSelf(access);
+  const { context } = access;
+  context.storage.transactionSync(() => {
+    const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+    if (live === undefined) return;
+    const last = restFor(context);
+    const before = last !== null && last.as === "waiting" ? last : null;
+    const at = Math.min(body.at, now);
+    const fresh = body.what.map((a): Session.RestOn => ({
+      ...a,
+      asks: true,
+      at,
+    }));
+    const kinds = [...fresh.map((a) => a.on), ...(before?.on ?? [])];
+    SessionOps.setRest(context, live, {
+      as: "waiting",
+      on: [...new Set(kinds)].slice(0, Session.MAX_REST_ON),
+      what: [
+        ...fresh,
+        ...(before?.what ?? []).filter(
+          (w) => !fresh.some((a) => SessionOps.sameWait(a, w)),
+        ),
+      ].slice(0, Session.MAX_REST_ON),
+      personOnly:
+        (before?.personOnly ?? true) &&
+        body.what.every((a) => !isAgentId(a.account)),
+      wakeAt: before?.wakeAt ?? null,
+      lookAt: before?.lookAt ?? null,
+      at: before?.at ?? at,
+    });
+  });
+}
+
+/** POST /goal/answered: a delivery handed it what others wrote: whom it had asked, it waits for no more. */
+function answered(
+  access: Account.ContextAccess,
+  body: Goal.AnsweredBody,
+): void {
+  requireSelf(access);
+  SessionOps.takeAnswers(access.context, body.wrote);
+}
+
+/**
  * POST /goal/rest: it rests with its goal unmet. What it rests on is kept on its live session, with
  * the wake it asked for. With nothing pending the goal is idle, and whoever set it hears so once, until
  * the agent waits on work of its own (OWN_WORK), which says it took the goal up again. Said of a goal
@@ -1059,6 +1133,10 @@ export {
   history,
   parseCallBody,
   parseClaimBody,
+  answered,
+  asked,
+  parseAnsweredBody,
+  parseAskedBody,
   parseRestBody,
   parseSetBody,
   parseTurnBody,
