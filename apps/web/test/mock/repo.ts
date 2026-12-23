@@ -1488,9 +1488,20 @@ export default {
           repoId?: number;
           number?: number;
         }[];
+        landedSince?: number;
       };
-      const held = new Map([
-        [3, { title: "Search is slow", isPull: false, state: "open" }],
+      const held = new Map<number, object>([
+        [
+          3,
+          {
+            title: "Search is slow",
+            isPull: false,
+            state: "open",
+            ...(body.landedSince === undefined
+              ? {}
+              : { landed: { pulls: 1, commits: 12, more: false } }),
+          },
+        ],
         [12, { title: "Cache the tiles", isPull: true, state: "merged" }],
       ]);
       return json({

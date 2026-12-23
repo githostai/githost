@@ -2223,6 +2223,12 @@ void describe("server rendering", () => {
       week,
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
     );
+    // What came of the money, to judge it by, where there's something.
+    assert.equal(
+      week.match(/1 pull request merged, 12 commits on the default branch/g)
+        ?.length,
+      1,
+    );
     // What the agents it started spent is said beside its own, once, and not for one that started none.
     assert.equal(week.match(/and \$5\.00 by agents below it/g)?.length, 1);
     // One removed since still counts, a goal's words are words, and the rest says it's the rest.
