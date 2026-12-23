@@ -30,6 +30,7 @@ import * as TokenRunnersOps from "../credential/token-runners-ops.ts";
 import { sameText } from "../device/device-public.ts";
 import * as Runner from "../runner/runner.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
+import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import { signService } from "../sign.ts";
 import * as SignInD1 from "../signin/signin-d1.ts";
@@ -426,6 +427,7 @@ async function collect(
         madeWith: before.addedThrough,
         endsAt: end?.endsAt ?? null,
       });
+      WaitingStartQueue.look(context.sql);
       AuditSql.entry(context.sql, {
         what: "computer",
         who: null,

@@ -29,6 +29,7 @@ import type * as Caps from "../../src/caps/caps.ts";
 import * as CodespaceClient from "../../src/codespace/codespace-client.ts";
 import type * as Codespace from "../../src/codespace/codespace.ts";
 import type * as Place from "../../src/place/place.ts";
+import * as WaitingStartClient from "../../src/waiting-start/waiting-start-client.ts";
 import * as PlaceClient from "../../src/place/place-client.ts";
 import type * as Proposal from "../../src/proposal/proposal.ts";
 import * as ProposalClient from "../../src/proposal/proposal-client.ts";
@@ -882,6 +883,16 @@ const CALLS = {
     f: Fixture<Place.Choice | null, unknown>,
     sent: Sent[],
   ) => PlaceClient.set(account(f, sent), refOf(f), Number(arg(f, 0)), f.body),
+  "GET /waiting-starts": (f: AnyFixture, sent: Sent[]) =>
+    WaitingStartClient.list(account(f, sent), refOf(f)),
+  "DELETE /waiting-starts/:agentId": (f: AnyFixture, sent: Sent[]) =>
+    WaitingStartClient.end(
+      account(f, sent),
+      refOf(f),
+      Number(arg(f, 0).split("?")[0]),
+      "m1",
+      5,
+    ),
   "GET /proposals": (f: AnyFixture, sent: Sent[]) =>
     ProposalClient.unfinishedProposals(account(f, sent), refOf(f)),
   "POST /proposals": (f: Fixture<Proposal.Ask, unknown>, sent: Sent[]) =>
@@ -1284,6 +1295,10 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.startByAssign(access, ref, f.body);
   },
+  "POST /session/asked": (
+    f: Fixture<Inbound.AskedStartMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.startAsked(account(f, sent), refOf(f), f.body),
   "POST /session/first": (
     f: Fixture<Inbound.MessageStartMessage, unknown>,
     sent: Sent[],

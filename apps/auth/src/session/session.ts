@@ -546,6 +546,19 @@ type SessionStartWaits =
 type SessionOverflow = Exclude<SessionShort, "signing-in"> | "removed";
 
 /**
+ * POST /session's answer to a person where the agent has nowhere to run (githost#870): the start waits, with all it
+ * asked, and is made as them once there's a key, a computer or a codespace for it.
+ */
+interface SessionWaitingStart {
+  readonly id: null;
+  /** Since when: this start. */
+  readonly waitsToStart: number;
+  /** Why it can't run yet and what to do about it, and that as a word (PickRefused). */
+  readonly why: string;
+  readonly type: string;
+}
+
+/**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
  * once it's all done), and whether this was the same start asked again (`again`), answered with the
  * session it started.
@@ -789,6 +802,11 @@ interface SessionList {
   readonly held: SessionListHeld | null;
   /** The next of the timers it set itself, null with none to come (githost#861). */
   readonly timer: Timer.Next | null;
+  /**
+   * It starts by itself once there's somewhere for it to run (githost#870): when what it starts on was written or
+   * assigned, null when nothing waits.
+   */
+  readonly waitsToStart: number | null;
   readonly next: number | null;
 }
 
@@ -1867,7 +1885,7 @@ type SessionStateRow = {
   readonly toldSession: string | null;
   readonly toldCause: string | null;
   readonly toldLast: string | null;
-  /** The computer the live session it was told runs on (session-ops.ts computerOf). */
+  /** The computer the live session it was told runs on (session-ops.ts runnerOf). */
   readonly toldComputer: string | null;
   /** Why a message would wait, as its Inbox was last told (githost#200): a cause, or null. */
   readonly toldWaits: string | null;
@@ -2115,6 +2133,7 @@ export type {
   SessionStarted as Started,
   SessionShort as Short,
   SessionStartWaits as StartWaits,
+  SessionWaitingStart as WaitingStart,
   SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,

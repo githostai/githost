@@ -238,6 +238,17 @@ const ISSUES_ROUTES: readonly Route[] = [
   },
   {
     aspect: "issues",
+    method: "GET",
+    path: "/issues/:number(\\d+)/still-assigned",
+    accepts: [STARTED],
+    subrequests: 0,
+    // The issue's row, and its assignees.
+    rows: { read: 20, written: 0 },
+    summary:
+      "auth, before an assignment that waited for somewhere to run starts the agent it acts for (githost#870): {stands}, whether the issue or pull request is open and still assigned to that agent. False for one that's gone.",
+  },
+  {
+    aspect: "issues",
     method: "POST",
     path: "/issues/:number(\\d+)/cross-references",
     accepts: [CROSS_REFERENCE],

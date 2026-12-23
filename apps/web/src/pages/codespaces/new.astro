@@ -14,6 +14,8 @@
 // Calls: the month's machine time (1) and the viewer's repositories to offer (2), then the one filled in (2) and
 // whether they may use codespaces on it (2), beside the shell's. A press: the repository (2), whether its
 // setup runs unasked where the box was drawn for another (2), then auth (1).
+import WhoStarts from "../../components/runners/WhoStarts.astro";
+import { waitingAt } from "../../lib/account/waiting";
 import { HttpError } from "@githost/lib/http-error";
 import { AGENT_SIZES, AGENT_SIZE_WORDS, DEFAULT_AGENT_SIZE, isAgentSize } from "@githost/lib/agent-size";
 import { IDLE_MINUTES, MAX_AT_ONCE, MAX_DISPLAY_NAME, RETENTION_MINUTES } from "@githost/auth/codespace";
@@ -117,7 +119,7 @@ if (form !== null) {
   Astro.response.status = 422;
 }
 
-const [limit, time, mine, use] = await Promise.all([ownMachineLimit(services), machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null), form === null ? useOf() : null]);
+const [waiting, limit, time, mine, use] = await Promise.all([waitingAt(services, viewerRef(services).accountId, Astro.locals.me?.name ?? ""), ownMachineLimit(services), machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null), form === null ? useOf() : null]);
 /** Of the repository a link filled in: whether they may, and whose setup it is. */
 async function useOf(): Promise<MayUse | null> {
   if (repo === "") return null;
@@ -193,6 +195,7 @@ const left = over || time === null || time.limitMicros === null ? null : Math.ma
         <input type="checkbox" name="standingBy" checked={standingBy} />
         <span><span class="cn-h">Let agents work here</span><span class="cn-d">It opens at Claude's sign-in, and stands by for your agents once you've signed in. You can do this later too, by running <code>githost-runner</code> there.</span></span>
       </label>
+      <div class="cn-agents cn-starts"><WhoStarts waiting={waiting} once="once you've signed in to Claude there" /></div>
       <div class="cn-foot">
         {time !== null && (
           <p class="cn-cost" id="cn-cost" data-cn-cost data-left={left === null ? undefined : String(left)} aria-live="polite">
@@ -258,6 +261,7 @@ const left = over || time === null || time.limitMicros === null ? null : Math.ma
   .cn-h { display: block; font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .cn-d { display: block; font-size: var(--text-meta); color: var(--fg-muted); }
   .cn-rate { font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cn-starts:not(:has(.flash)) { display: none; }
   .cn-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-rows); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
   .cn-go { flex: none; display: flex; flex-direction: column; }
   .cn-cost { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }

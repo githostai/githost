@@ -87,6 +87,8 @@ import * as LeftDomain from "../left/left-domain.ts";
 import * as LeftSql from "../left/left-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
+import * as WaitingStartDomain from "../waiting-start/waiting-start-domain.ts";
+import * as WaitingStartSql from "../waiting-start/waiting-start-sql.ts";
 import * as PortDomain from "../port/port-domain.ts";
 import * as PortSql from "../port/port-sql.ts";
 import * as ProposalLead from "../proposal/proposal-lead.ts";
@@ -160,6 +162,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...SessionAppsSql.migrations,
   ...ProposalSql.migrations,
   ...RemovalSql.migrations,
+  ...WaitingStartSql.migrations,
 ];
 
 /**
@@ -749,6 +752,14 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /places/:agentId":
         AccountOps.refuseNarrowPerson(access, OWN_PRESS.place);
         return await PlaceDomain.put(access, params["agentId"] ?? "", request);
+      case "GET /waiting-starts":
+        return await WaitingStartDomain.getList(access);
+      case "DELETE /waiting-starts/:agentId":
+        return WaitingStartDomain.remove(
+          access,
+          params["agentId"] ?? "",
+          url.searchParams,
+        );
       case "POST /ports/code":
         return await PortDomain.postCode(access, request);
       case "POST /ports/pass":
@@ -925,6 +936,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postMod(access, request);
       case "POST /session/assign":
         return await SessionDomain.postAssign(access, request);
+      case "POST /session/asked":
+        return await SessionDomain.postAsked(access, request);
       case "POST /session/first":
         return await SessionDomain.postFirst(access, request);
       case "POST /session/program":

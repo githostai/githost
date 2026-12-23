@@ -88,7 +88,7 @@ function wordsOf(
         message:
           pick.name === null
             ? `There's no codespace where agents may work for ${login} to start in. Its person can make one, or let agents work in one they have`
-            : `Agents may work in none of your codespaces now. Press Let agents work here on ${pick.name}'s page, and start ${login} again`,
+            : `Agents may work in none of your codespaces now. Press Let agents work here on ${pick.name}'s page`,
       };
     case "shut":
       return {
@@ -148,7 +148,7 @@ function noWayWords(login: string, by: string): string {
   const owner = login.split("/")[0] ?? login;
   const needs = `${login} needs a way to use Claude before it can start`;
   return owner.toLowerCase() === by.toLowerCase()
-    ? `${needs}. That can be your own computer, a codespace where you sign in to Claude, or an Anthropic API key. ` +
+    ? `${needs}. That can be a codespace where you sign in to Claude, your own computer, or an Anthropic API key. ` +
         `Start, on ${login}'s page, opens each`
     : `${needs}. That can be a computer of ${owner}'s, or an Anthropic API key that ${owner} keeps for its agents`;
 }

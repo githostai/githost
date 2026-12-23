@@ -2538,6 +2538,26 @@ describe("can: a wiki (program#395)", () => {
 
 describe("can: blocked by whoever owns it (githost#363)", () => {
   const blocked: Partial<Reach.RoleAnswer> = { blocked: true };
+  it("says so with a read, so a page offers nothing that would be refused", async () => {
+    const read = async (reach: Partial<Reach.RoleAnswer>) => {
+      const told: Answer[] = [];
+      await decideCounted(
+        {
+          action: "metadata:read",
+          claims: person(PERSON),
+          reach,
+          tell: (answer) => told.push(answer),
+        },
+        "can",
+      );
+      return told.at(-1);
+    };
+    expect(await read(blocked)).toMatchObject({ blocked: true });
+    const free = await read({});
+    expect(free).toBeDefined();
+    expect(free).not.toHaveProperty("blocked");
+  });
+
   it("reads a public repository and changes nothing there, by can() and allows() alike, asking the owner's Tenant for the write", async () => {
     for (const by of ["can", "allows"] as const) {
       const read = await decideCounted(

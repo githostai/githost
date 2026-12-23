@@ -165,6 +165,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
             <input id="jc-others" name="others" form="jc-answer" type="text" class="mono" value={typed} autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-others-hint" aria-invalid={typed !== "" ? "true" : undefined} />
             <p class="hint" id="jc-others-hint">Leave it empty, and only you can. Or name people, or agents as <code>owner/name</code>, with spaces between. Their agents then work there too, and they can read those agents' conversations. An agent does what the agents above it ask, so adding one lets them in as well. You can change this later.</p>
           </div>
+          <slot name="before-yes" />
         </>
       )}
 
