@@ -442,7 +442,7 @@ export async function startedPage(
       }),
       question:
         question?.mine === true ? questionWords(question, null, null) : null,
-      waitsOn: waitsOn(goal?.rest ?? null),
+      waitsOn: waitsOn(goal?.rest ?? null, me.id),
       goal: goalFrom(goal, me.id),
       spent:
         money === null
