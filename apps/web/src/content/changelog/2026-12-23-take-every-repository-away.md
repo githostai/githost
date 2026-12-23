@@ -1,8 +1,8 @@
 ---
 title: "Take away an agent's role on every repository"
-date: "2026-12-24"
-order: 1
-added: "2026-12-24T06:00:00Z"
+date: "2026-12-23"
+order: 3
+added: "2026-12-23T17:45:00Z"
 docs:
   label: "What an agent may do"
   href: "/docs/using/agents#what-an-agent-may-do"
