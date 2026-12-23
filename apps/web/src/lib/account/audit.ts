@@ -1061,6 +1061,21 @@ function projectNamed(l: Audit.Listed, id: number | string): string {
 }
 
 /**
+ * A key by its name, and the repository it's saved in: two repositories may each have an NPM_TOKEN. Not where the
+ * sentence names the repository already, as whose workflows use it. By its id only when no name was kept.
+ */
+function keyNamed(org: string, l: Audit.Listed, id: number | string): string {
+  const { who } = l.entry;
+  const where =
+    l.repository === null || who?.kind === "workflows" || who?.kind === "mirror"
+      ? ""
+      : ` in ${org}/${l.repository}`;
+  return l.key === null
+    ? `a key${where} (${String(id)})`
+    : `key ${l.key}${where}`;
+}
+
+/**
  * One entry in words. `accepted`: its act is someone taking up an invitation, which ends the
  * invitation and gives the role or the membership at once (acceptedActs).
  */
@@ -1111,7 +1126,9 @@ export function rowOf(
               ? team(e.on.id)
               : e.on.kind === "project"
                 ? projectNamed(l, e.on.id)
-                : `${e.on.kind} ${String(e.on.id)}`,
+                : e.on.kind === "key"
+                  ? keyNamed(org, l, e.on.id)
+                  : `${e.on.kind} ${String(e.on.id)}`,
     who:
       e.who === null
         ? null
@@ -1123,7 +1140,9 @@ export function rowOf(
               ? `everyone in ${org}`
               : e.who.kind === "repository" && l.repository !== null
                 ? `${org}/${l.repository}`
-                : `${e.who.kind} ${String(e.who.id)}`,
+                : e.who.kind === "workflows" || e.who.kind === "mirror"
+                  ? `${l.repository === null ? "the repository" : `${org}/${l.repository}`}'s ${e.who.kind}`
+                  : `${e.who.kind} ${String(e.who.id)}`,
   };
   return {
     ...row,

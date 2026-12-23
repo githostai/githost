@@ -7477,6 +7477,7 @@ function ownAuditPage(
     projects: [],
     repository: null,
     signIn: null,
+    key: null,
     reason: null,
     ...more,
     entry: {
@@ -7720,6 +7721,7 @@ function auditPage(now: number): Audit.Page {
     seq,
     origin: null,
     signIn: null,
+    key: null,
     reason: null,
     names: [
       { id: 101, name: "ada" },

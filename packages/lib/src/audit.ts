@@ -461,6 +461,8 @@ interface AuditCopy {
   readonly names: readonly AuditNamedAccount[];
   /** An Account's: the email of the identity in it, by its digest. Absent when it names none. */
   readonly signIn?: AuditNamedSignIn | undefined;
+  /** A keys object's: what the key it's on is called, by the id it has everywhere (`r12.3`). Absent when it's on none. */
+  readonly key?: AuditNamedKey | undefined;
   /** Why a site administrator made the change, where they said. */
   readonly reason?: string | undefined;
 }
@@ -473,6 +475,12 @@ interface AuditCopiesBody {
 
 /** An identity's email, by the identity's digest. */
 interface AuditNamedSignIn {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** A saved key's name, by its id. */
+interface AuditNamedKey {
   readonly id: string;
   readonly name: string;
 }
@@ -498,8 +506,13 @@ interface AuditListed {
   readonly teams: readonly AuditNamedAccount[];
   /** The Project it's `on`, by its title as now: the Tenant reads it from the directory (none when it's gone). */
   readonly projects: readonly AuditNamedAccount[];
-  /** The repository it's on, or the one a secret is selected for (`who`), by name; null when it names none, or its name isn't known. */
+  /**
+   * The repository it's on, the one a secret is selected for (`who`), or the one whose key it's on, by name; null
+   * when it names none, or its name isn't known.
+   */
   readonly repository: string | null;
+  /** What the key it's on is called; null when it's on none, or its name isn't known here. */
+  readonly key: string | null;
   /** The email of the way to sign in it's about; null when it's about none, or that's not known. */
   readonly signIn: string | null;
   /** Why a site administrator made the change, in their words; null when they gave no reason, or none made it. */
@@ -592,6 +605,7 @@ export type {
   AuditCopiesBody as CopiesBody,
   AuditNamedAccount as NamedAccount,
   AuditNamedSignIn as NamedSignIn,
+  AuditNamedKey as NamedKey,
   AuditListed as Listed,
   AuditPage as Page,
 };
