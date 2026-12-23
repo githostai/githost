@@ -230,7 +230,7 @@ A new fact about an agent is a row, unless somebody has to act on it.
     a repository isn't its own, so the section says in words that it has those too.
   - Its switch is offered to whoever may turn it (`may.startSwitch`), who isn't always the same person.
   - Taking a repository away takes it from the agents below too, so the confirmation says so when there are any.
-    Adding it again gives it back to this agent alone.
+    Adding the repository again gives it back to this agent alone.
   - A repository that can't be added is said beside its name, with what was typed kept, and the others are still added.
   - While a form on the page is open, its button is the one primary there, and the message box's Send goes quiet.
 - **Its transcripts** shows only to the person whose computer it ran on in their own Claude Code

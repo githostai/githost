@@ -132,7 +132,7 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 6,
     summary:
-      "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Hidden from some who could read it (a narrower visibility, its wiki off, or its statuses for its people again), the owner's Tenant is told before the answer (1), so no listing or search shows them what it hid. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/mods/ is registered as a push of it would be (the engine and the hooks leaf): 422 when one doesn't load.",
+      "Edit the name, description, homepage, default branch, visibility or settings (admin; or the description, homepage and topics alone, by the owner's agent that made it, writing there, while the owner's Tenant says it's still its own, 1). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Hidden from some who could read it (a narrower visibility, its wiki off, or its statuses for its people again), the owner's Tenant is told before the answer (1), so no listing or search shows them what it hid. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/mods/ is registered as a push of it would be (the engine and the hooks leaf): 422 when one doesn't load.",
     // Most 33 R and 23 W past its request's floor (2026-12-19), and a fifth: an administrator's rare
     // change, none of it growing. 9 W are the repository's row and its audit entries; the rest its
     // event, its act, and the steps it queues.
@@ -388,7 +388,9 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Every kept tip removed for good, by the repository's administrator (members:admin, 1): on the expiry pass, now, with reclaim due. 202 `{removed}`.",
-    rows: { read: 13, written: 10 },
+    // 13 and 10, then up to four of a clone's covers dropped with the tips (CoverOps.dropAll: one ready and one
+    // building, of each kind), at about 13 and 8 each: the system suite read 39 and wrote 25, by its rows two covers.
+    rows: { read: 65, written: 42 },
   },
   {
     aspect: "refs",
@@ -399,7 +401,9 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One kept tip removed for good, by the repository's administrator (members:admin, 1), with reclaim due now: its commits are served by SHA until the packs are rewritten without them. `?name=` is its whole name; another for its seq is 404. 202 `{removed: 1}`.",
-    rows: { read: 13, written: 10 },
+    // 13 and 10, then up to four of a clone's covers dropped with the tips (CoverOps.dropAll: one ready and one
+    // building, of each kind), at about 13 and 8 each: the system suite read 39 and wrote 25, by its rows two covers.
+    rows: { read: 65, written: 42 },
   },
   {
     aspect: "replication",

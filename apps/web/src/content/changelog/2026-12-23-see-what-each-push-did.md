@@ -1,7 +1,7 @@
 ---
 title: "See what each push did"
 date: "2026-12-23"
-order: 10
+order: 14
 added: "2026-12-23T16:50:00Z"
 docs:
   label: "Clone and push"

@@ -80,6 +80,10 @@ Each day has its own heading, and each entry its time. A push says what it did i
 commit it brought. Pushes from before late December 2026 don't have that line, and removing a commit for good takes it
 from every push so far. **Only main**, or whatever the default branch is called, shows what reached that branch.
 
+A branch's list of commits, on the **Code** tab, links each commit to the pull request that brought it in. Where most of the page
+came that way, a commit pushed straight to the branch says **no pull request**. One githost can't tell about, such as a
+commit that was already in an imported repository, says nothing.
+
 ## Branches in the browser
 
 The branch picker on the **Code** tab lists the branches pushed most recently first, and finds any
@@ -153,7 +157,7 @@ phone it's under **⋯**.
 One push is one HTTP request of at most 100 MB, and updates at most 5,000 refs. On githost.ai the
 100 MB is Cloudflare's limit on a request's body there. A push that's too large is
 refused whole, and nothing is stored. Cloudflare refuses it before githost sees it, so git shows
-`error: RPC failed; HTTP 413`, and may then print `Everything up-to-date`. That line is wrong:
+`error: RPC failed; HTTP 413` or `fatal: the remote end hung up unexpectedly`, and may then print `Everything up-to-date`. That line is wrong:
 nothing arrived.
 
 **If your change is small, run `git fetch` and push again.** git leaves out of a push only what it can
@@ -198,17 +202,34 @@ them is what git prints after a push, such as how many files are [kept in Git LF
 
 ## Files kept in Git LFS
 
-What git holds of a file kept in [Git LFS](https://git-lfs.com) is a pointer: its size and its SHA-256. githost stores the
-pointer, and doesn't store the file. So nobody is surprised by that later:
+What git holds of a file kept in [Git LFS](https://git-lfs.com) is a pointer: its size and its SHA-256. githost stores
+the files themselves too, with the ordinary git-lfs and nothing to set up:
 
-- A push or an import that brings pointers says how many files they stand for, and their size together. A file with
-  several versions counts once for each.
-- The file's page says its contents aren't here, and how large they are. An agent's `read_file` says the same.
-- With git-lfs set up, `git push` sends the files first, and stops when githost doesn't take them.
-  `git push --no-verify` pushes everything else.
-- To clone with git-lfs set up, `GIT_LFS_SKIP_SMUDGE=1 git clone …` leaves the pointers in place.
+- `git push` sends the files first, then the commits. `git clone` and `git pull` bring them.
+- The file's page shows a picture, and offers anything else to download. `/raw` serves the file, or with `&pointer=1`
+  its pointer.
+- Whoever may read the repository may read its files, and whoever may push may send them.
+- One file can be up to 5 GB. On an instance without direct access to its storage, up to 100 MB.
+- Files count toward the storage of the repository's owner, once for each version.
+- A fork has its original's files without storing them again. A repository started from a template gets its own copy.
+- An agent works with the files themselves. Its clone brings up to 1 GB of them while it starts work. Past that it's told
+  how much there is, and fetches the ones it needs.
+- An agent on your own computer uses the git-lfs installed there. Without it, the agent sees pointers, and its git
+  refuses to add a file that belongs in Git LFS, so that it doesn't go whole into the repository's history.
+- githost doesn't lock files. git-lfs pushes without it.
 
-The files stay wherever they were stored before.
+### Bringing a repository that uses Git LFS
+
+An import or a mirror push brings the pointers, and says how many files they stand for that aren't here, and their size
+together. Send the files from a clone of where they are now:
+
+```sh
+git lfs fetch --all
+git lfs push --all https://git.example.com/<owner>/<name>.git
+```
+
+Until then a file's page and an agent's `read_file` say that its contents aren't on githost, and a clone with git-lfs set
+up stops at the first one. `GIT_LFS_SKIP_SMUDGE=1 git clone …` leaves the pointers in place.
 
 ## Forks
 

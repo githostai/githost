@@ -34,7 +34,12 @@ export interface WhereRunner {
 export interface ClaudeHere {
   readonly containers: boolean;
   readonly credential:
-    | { readonly state: "kept"; readonly secret?: string | undefined }
+    | {
+        readonly state: "kept";
+        readonly secret?: string | undefined;
+        /** An organization's, for some of its repositories only: an agent has it when it works in one. */
+        readonly byRepo?: true | undefined;
+      }
     | { readonly state: "none"; readonly elsewhere?: string | undefined }
     | { readonly state: "unsure" }
     | { readonly state: "not-chosen"; readonly secret: string }
@@ -273,7 +278,7 @@ export function whereChoices(of: {
             label: "On githost",
             detail:
               missing === null
-                ? `With ${whose} saved Claude credential. No computer to keep on.`
+                ? `With ${whose} saved Claude credential${state.state === "kept" && state.byRepo === true ? ", if the agent works in a repository it's for" : ""}. No computer to keep on.`
                 : `Once ${missing}${below}. No computer to keep on.`,
             link: null,
             spend: credit,
@@ -407,6 +412,41 @@ export function placeWords(
   return choice.place === "computer"
     ? `on ${on}`
     : `on ${on}, or on githost when ${name === undefined ? "they're" : "it's"} off, full or can't start agents`;
+}
+
+/**
+ * Whether an agent waiting for its computer `lost` has anywhere else to go now, by where it runs (`held`; null: nobody
+ * has chosen, so anywhere of its owner's). `claude` null: not known here, so it may.
+ */
+export function mayGoElsewhere(
+  held: Place.Choice | null,
+  lost: string,
+  of: {
+    readonly runners: readonly WhereRunner[];
+    readonly codespaces: readonly WhereCodespace[];
+    readonly claude: ClaudeHere | null;
+  },
+): boolean {
+  const named = held?.runner ?? null;
+  const standing = of.codespaces.some(
+    (c) => c.id !== lost && (named === null ? c.standingBy : c.id === named),
+  );
+  if (held?.place === "codespaces") return standing;
+  const computer = of.runners.some(
+    (r) =>
+      r.kind !== "container" &&
+      r.id !== lost &&
+      (named === null || r.id === named) &&
+      r.online &&
+      r.cannotStart === null,
+  );
+  const state = of.claude?.credential?.state;
+  const githost =
+    of.claude === null ||
+    (of.claude.containers && state !== "none" && state !== "not-chosen");
+  if (held?.place === "githost") return githost;
+  if (held?.place === "computer") return computer || standing;
+  return computer || standing || githost;
 }
 
 /**

@@ -7,6 +7,7 @@ import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Principal } from "@githost/lib/claims";
 import { goalMessageId } from "@githost/lib/inbound";
+import { UNHEARD_LATE_MS } from "@githost/lib/unheard";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
@@ -120,6 +121,7 @@ const run = (over: Partial<Ingest.AccountRunEvent> = {}): Said => ({
   waits: true,
   goal: null,
   stopped: null,
+  offline: null,
   ...over,
 });
 const stoppedBy = (
@@ -496,7 +498,14 @@ describe("how a person's agents stand", () => {
     expect(await brief(ADA)).toEqual([[ORG, WORKER, "stuck", "limit", null]]);
     // Its machine not heard from: nobody knows, so it's said, and never as stuck.
     await say(ORG, WORKER, run({ state: "unheard" }));
-    expect(await brief(ADA)).toEqual([[ORG, WORKER, "unheard", null, null]]);
+    const [heard] = (await told(ADA)).standings;
+    // Until when it may hear again by itself, so whoever reads this can say when that's past.
+    expect(heard?.agents[0]).toMatchObject({
+      need: "unheard",
+      why: null,
+      until: (heard?.agents[0]?.since ?? 0) + UNHEARD_LATE_MS,
+    });
+    expect(heard?.groups[0]?.lastUntil).toBe(heard?.agents[0]?.until);
   });
 
   it("tells once for a hundred that stop together, in rows that hold to its policy, and nothing when nothing changed", async () => {

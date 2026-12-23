@@ -118,7 +118,7 @@ async function routeImportsService(
     return notFound();
   }
   if (what === "complete" && isPathEnd(afterWhat) && request.method === "POST")
-    return await complete(routing, id, engine, call);
+    return await complete(routing, id, owner + "/" + name, engine, call);
   return notFound();
 }
 
@@ -168,6 +168,7 @@ async function putPart(
 async function complete(
   routing: Routing<Env>,
   id: string,
+  repoPath: string,
   engine: EnginePort,
   call: <T>(path: string, body: unknown, receive?: string) => Promise<T>,
 ): Promise<Response> {
@@ -219,6 +220,7 @@ async function complete(
       current: finished.engine.current,
       refs: answer.refs,
       outcome: outcomeOf({ kind: "received", ...answer }),
+      repoPath,
     },
     finished.receive,
   );

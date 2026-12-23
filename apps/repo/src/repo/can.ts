@@ -88,7 +88,7 @@ interface CanParams {
   readonly grows?: boolean | undefined;
   /** A deleted repository's own routes (restore, purge): its `deleted` state passes the gate. */
   readonly deleted?: boolean | undefined;
-  /** An agent deleting a repository it made, while its owner's Tenant says it may: write is enough. */
+  /** An agent deleting or describing a repository it made, while its owner's Tenant says it's its own: write is enough. */
   readonly itsOwn?: boolean | undefined;
   /** The write replaces the ref's tip with one that doesn't contain it (allow_force_pushes). */
   readonly force?: boolean | undefined;

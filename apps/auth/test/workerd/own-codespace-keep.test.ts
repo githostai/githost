@@ -319,7 +319,7 @@ describe("keeping its work once its person's access ended", () => {
         "token",
       ),
     ).toBeNull();
-    // Only its own runner answers (the route takes nothing else), and only of a ref under its own.
+    // Only its own runner answers (the route takes nothing else), and only of a ref under ended/.
     for (const bearer of [
       await principalSeal("person", "session"),
       await principalSeal("admin", "session"),
@@ -595,6 +595,33 @@ describe("keeping its work once its person's access ended", () => {
       files: 5,
       named: ["model/weights.bin", "b.bin", "c.bin"],
     });
+  });
+
+  it("takes a clone unchanged since an earlier save as saved there, once access came back and ended again (githost#904)", async () => {
+    await world();
+    await mayUse(false);
+    await settle();
+    const first = await keepAsked();
+    const own = { path: "/w", repository: "octo-org/r33", own: true };
+    const agents = { ...own, path: "/agents/a/r33" };
+    // Its name is its second, and the test's two saves may be in one: the first is given an older one.
+    const was = String(first["ref"]).replace(/[^/]+$/, "20201223T120000Z");
+    await sql((s) => s.exec("UPDATE CodespaceKeep SET ref = ?", was));
+    const a = { ...own, kept: { ref: was, sha: "c0ffee" } };
+    const b = { ...agents, kept: { ref: was + "-r33", sha: "beef" } };
+    expect(await kept(String(first["id"]), { clones: [a, b] })).toBe(204);
+    await mayUse(true);
+    await mayUse(false);
+    await settle();
+    const again = await keepAsked();
+    const id = String(again["id"]);
+    expect(id).not.toBe(first["id"]);
+    // One the person changed since goes to a new branch, and the agent's is where it was.
+    const ref = String(again["ref"]) + "-w";
+    const changed = { ...own, kept: { ref, sha: "f00d" } };
+    expect(await kept(id, { clones: [changed, b] })).toBe(204);
+    expect(await noticed("person", "codespace-kept:" + id)).toHaveLength(1);
+    expect((await read())?.savedAs).toBe(ref);
   });
 
   it("is asked again later each time its work still isn't saved, up to a day, as each ask starts its machine (githost#904)", async () => {

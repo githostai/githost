@@ -2469,6 +2469,7 @@ async function fakeTenant(
             retired: true,
             ...spent(2.5),
             below: 750_000,
+            lastAt: Date.UTC(2026, 11, 23, 18, 30),
             on: [
               { goal: "mona/site#12", ...spent(2) },
               { goal: '"Tidy the docs"', ...spent(0.5) },
@@ -2480,9 +2481,11 @@ async function fakeTenant(
             retired: false,
             ...spent(0.5),
             below: 0,
+            lastAt: null,
             on: [],
           },
         ],
+        agentsCount: 4,
         goals: [
           { goal: "mona/site#12", ...spent(2) },
           { goal: "", ...spent(1) },
@@ -2551,6 +2554,7 @@ async function fakeTenant(
             held: null,
             stop: null,
             incident: null,
+            offline: null,
             spend: null,
             choice: {
               model: null,
@@ -2623,6 +2627,7 @@ async function fakeTenant(
             via: "agent-programs",
             session: null,
             steering: true,
+            question: null,
             heard: {
               at: at + 3,
               session: "s-1",
@@ -3084,10 +3089,10 @@ async function fakeTenant(
               {
                 need: "unheard",
                 cause: null,
-                count: 1,
+                count: 3,
                 since: 1_700_000_100_000,
-                firstUntil: null,
-                lastUntil: null,
+                firstUntil: 1_700_001_300_000,
+                lastUntil: 4_000_000_000_000,
                 about: null,
                 lead: null,
                 runner: null,
@@ -5707,8 +5712,6 @@ interface FakeReach {
   readonly sees?: readonly number[] | undefined;
   /** acceptance/pin is public: anyone reads it. */
   readonly open?: boolean | undefined;
-  /** scout's object still runs the version before this one, which doesn't send all of it. */
-  readonly older?: boolean | undefined;
   /** The branches a direct grant keeps an account's writes to; one not named has no limit. */
   readonly refs?: Readonly<Record<number, readonly string[]>> | undefined;
 }
@@ -5749,9 +5752,7 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
     manage: viewer === 101,
     sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,
   } satisfies Session.Reach;
-  if (reach.older !== true) return { status: 200, body: whole };
-  const { unheardAt: _unsent, ...older } = whole;
-  return { status: 200, body: older };
+  return { status: 200, body: whole };
 }
 
 /**

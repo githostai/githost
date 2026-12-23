@@ -163,6 +163,8 @@ const pushBy = (
 async function fresh(
   name: string,
   visibility: Repo.Visibility = "private",
+  /** Its own, for one whose account is asked too (withWriter): the account tells repositories apart by it. */
+  repoId = 1,
 ): Promise<DurableObjectStub<RepoDomain>> {
   const stub = env.RepoDomain.getByName(name) as DurableObjectStub<RepoDomain>;
   const seal = await testSeal({
@@ -177,7 +179,7 @@ async function fresh(
       "content-type": "application/json",
     },
     body: JSON.stringify({
-      repoId: 1,
+      repoId,
       ownerId: 11,
       tenantId: 11,
       name,
@@ -1295,7 +1297,7 @@ describe("refs", () => {
   });
 
   it("removes a kept tip for good, named whole, or every one, by the repository's administrator, a root until what only it reached is listed", async () => {
-    const stub = await fresh("refs-kept-remove", "public");
+    const stub = await fresh("refs-kept-remove", "public", 771);
     await runInDurableObject(
       stub,
       (_instance: RepoDomain, state: DurableObjectState) => {
@@ -1351,7 +1353,7 @@ describe("refs", () => {
     const stranger = await signedIn(12);
     expect((await remove(named(ofB), stranger)).status).toBe(404);
     expect((await remove("", stranger)).status).toBe(404);
-    await withWriter(1, "refs-kept-remove", 13);
+    await withWriter(771, "refs-kept-remove", 13);
     const writer = await signedIn(13);
     expect((await remove(named(ofB), writer)).status).toBe(403);
     expect((await remove("", writer)).status).toBe(403);
@@ -2280,8 +2282,8 @@ describe("refs", () => {
     };
 
     it("is listed, counted, logged and found by name only for people who can write there", async () => {
-      const stub = await fresh("refs-saved", "public");
-      await withWriter(1, "refs-saved", 1776);
+      const stub = await fresh("refs-saved", "public", 772);
+      await withWriter(772, "refs-saved", 1776);
       await save(stub);
       expect(await told(stub, { headers: await owner() })).toEqual(whole);
       expect(await told(stub, { headers: await signedIn(1776) })).toEqual(

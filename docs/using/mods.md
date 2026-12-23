@@ -189,7 +189,7 @@ jq -n --rawfile code .githost/mods/triage.ts \
 The answer above is shortened. `payload` is everything the hook saw as `e`, so it's also where to look up what an event holds.
 
 **An agent tries one with githost's MCP,** and needs no token of its own: `try_mod` takes the same `file`, `code`, `ref`, `hook` and `on`,
-and answers the same. For the call above, `$TOKEN` is a [token of yours](access.md#personal-access-tokens-pats).
+and answers the same, with `payload` left out unless you add `with_payload: true`. For the call above, `$TOKEN` is a [token of yours](access.md#personal-access-tokens-pats).
 
 **The mod** is `file`, its name in `.githost/mods/`, and `code`, its text; or `ref` in place of `code`, a branch to read the file on. With `file`
 alone, it's the one your repository runs now. A trial of `code` can leave `file` out.
@@ -201,7 +201,8 @@ alone, it's the one your repository runs now. A trial of `code` can leave `file`
   `{"id": 4127}` tries the same one again.
 - **An issue or comment that has been deleted isn't read out,** so its events aren't found.
 - **An event that hasn't happened is made up,** on the issue or pull request in `number`, which has to be there already
-  (open one to try it on if there's none). `on.from` says `made-up`. Where the event says something more, such as which label, put it in `payload`. A comment or review needs only `number`.
+  (open one to try it on if there's none). `on.from` says `made-up`. Where the event says something more, such as which label or assignee, put it in `payload`, in the shape
+  [`githost.d.ts`](#types) gives that event: `{"assignee": {"login": "ana"}}`. A comment or review needs only `number`.
 - **`by` makes it somebody else's act:** `{"event": "issue_comment.created", "number": 12, "by": "bo"}`. An agent is named
   by its whole login, as `acme/fixer`. `can_write` says
   whether they can write here, which decides [whom a hook hears](#whom-a-hook-hears).
@@ -231,7 +232,7 @@ more: ask again with `{"past": {"days": 30, "before": <next>}}`. An answer can c
   something, with `outcome: "stopped"`, since githost has no true answer to give it from there on. The call's `status` and `message` say whether the mod may make it:
   `409` with "allowed, and not done" means yes, and its `body` is what the hook would have sent. That is about permission alone: whether the issue it names exists isn't looked at. An outside address is never called.
 
-A trial runs one hook that has `fetch`: add `"hook": "triage"` to choose which.
+`"hook": "triage"` tries that one hook alone. A trial runs one hook that has `fetch`, so where the file has several, say which.
 
 A `pre-receive` hook that would refuse has `outcome: "refuse"`, and `message` is what the pusher would read. A trial answers what the mod says of a push, whoever
 pushed it: an admin's [way past a mod](#who-may-change-hooks) isn't counted. A `push` hook tried beside it runs whatever the other said, though a push that's refused sets no `push` hook off.

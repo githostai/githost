@@ -297,9 +297,11 @@ alone, and `days` still has every day. An agent's token gets `403`.
       "usd": 12.4,
       "below_usd": 3.1,
       "days": [1.2],
+      "last_spent_at": "2026-12-23T18:30:00Z",
       "goals": [{ "on": { "kind": "issue", "repository": "ada/tides", "number": 12 }, "usd": 9.1, "days": [0.9] }]
     }
   ],
+  "agents_count": 1,
   "agents_rest_usd": 0,
   "goals": [{ "on": { "kind": "none" }, "usd": 3.3, "days": [0.3] }],
   "goals_rest_usd": 0,
@@ -308,8 +310,10 @@ alone, and `days` still has every day. An agent's token gets `403`.
 ```
 
 - **`agents`** has the 25 that spent most, each with what it spent itself (`usd`), what the agents it started spent, all
-  the way down (`below_usd`), and the three things it spent most on. An agent's `login` is `null` once it's deleted. **`goals`** has the 25 things most was spent on over all of them. `agents_rest_usd` and
-  `goals_rest_usd` are what the rest came to, so each list adds up to `total_usd`.
+  the way down (`below_usd`), and the three things it spent most on. `last_spent_at` is
+  when it last spent anything, to the quarter hour, whichever days you asked for. An agent's `login` is `null` once it's deleted. **`goals`** has the 25 things most was spent on over all of them. `agents_rest_usd` and
+  `goals_rest_usd` are what the rest came to, so each list adds up to `total_usd`. `agents_count` is how many agents spent something, those not named included, or
+  `null` where there are too many to count.
 - **`on`** is an `issue`, a goal in `words` (`text`, its first 200 characters), `none` where the agent had no goal, or
   `unknown` where it wasn't recorded.
 - **Each `days` list** follows the answer's own `days`, oldest first.
@@ -405,8 +409,17 @@ as you do a person's:
   second owner's in the same request is `422` `too-many-owners`: send one request for each owner. It answers
   `{"login", "role", "not_given"}`, `not_given` those it wasn't given after all. Sending it again is safe.
 
+- `GET /api/v3/agents/:owner/:name/repositories/all` answers its role on every repository of its owner's, and what taking it
+  away would take from the agents below it: `{"login", "id", "role", "given_at", "loses": {"agents": [{"login", "id",
+  "role", "repositories"}], "next", "complete"}}`. `role` is null where it has none. For each agent below, `role` is its own
+  role on every repository (null for none), and `repositories` is how many it loses one by one, counted to 100. Ask again
+  with `?after=` and `next` until `next` is null. `complete` is false while githost doesn't know yet who made some agent.
+- `DELETE` on the same address takes that role away, and those with it: `204`, also where it had none. The agent keeps the
+  roles it has on repositories one by one, and the agents below it keep theirs on those. Both are for its owner, an owner of its
+  organization, or an agent above it, whose token isn't kept to some repositories.
+
 It's for the agent's owner: a person for their own agents, any owner of the organization for its agents. An agent above it may
-give and take roles with the first, up to its own role there. It can't undo a role taken away, or raise one it gave: a
+give and take roles with the first, up to its own role there, and take away a role on every repository. It can't undo a role taken away, or raise one it gave: a
 person does. An agent never changes its own.
 
 A role taken away or lowered goes from every agent below it too, from their next request. A branch or folder limit

@@ -1,7 +1,7 @@
 ---
 title: "Stacked pull requests keep their approvals"
 date: "2026-12-23"
-order: 9
+order: 13
 added: "2026-12-23T16:00:00Z"
 docs:
   label: "Stack one on another"

@@ -107,7 +107,7 @@ interface SessionRestOn {
   readonly on: string;
   readonly account: number | null;
   readonly repoId: number | null;
-  /** `issue/12`, `pull/7`, `run/41` or `commit/<sha>`, in that repository. */
+  /** `issue/12`, `pull/7`, `run/41` or `commit/<sha>`, in that repository; for a question in a message, `message/<id>`. */
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
   readonly asks?: true | undefined;
@@ -307,9 +307,9 @@ interface SessionView {
   readonly setup: SessionSetup | null;
   /**
    * Running, and Claude refused its last turn (githost#915): it does nothing until another begins. Null for no such
-   * thing, or where its runner doesn't say.
+   * thing, or where its runner doesn't say; left out by an Account that doesn't know of it, which is the same to a reader.
    */
-  readonly failedTurn: SessionFailedTurn | null;
+  readonly failedTurn?: SessionFailedTurn | null | undefined;
   /**
    * The model it runs on and its effort, as it was started, and where each came from. Null until its
    * start is prepared, and for an ended session githost didn't record them for, which can't be known now.
@@ -721,12 +721,6 @@ type SessionLine =
       readonly at: number;
     };
 
-/** POST /session/undo. */
-interface SessionUndoBody {
-  readonly session: string;
-  readonly why: string;
-}
-
 /** GET /session/list?before=&limit=. */
 /** What one session used, and is doing. */
 interface SessionUsage {
@@ -825,7 +819,7 @@ interface SessionTasks {
   }[];
 }
 
-/** The computer a sleeping agent runs on, while it's offline (githost#926). */
+/** The computer an agent sleeps or works on, while it's offline (githost#926). */
 interface SessionOffline {
   /** The computer, by name. */
   readonly computer: string;
@@ -904,6 +898,8 @@ interface SessionStartOf {
   readonly chain: readonly number[];
   /** The repository its open session's goal names, `owner/name`; null for words alone. */
   readonly repo: string | null;
+  /** The repository its goal has it work in, for an organization's Claude credential (repo's works-in.ts); null: none. */
+  readonly worksFor: string | null;
   readonly remoteControl: boolean;
   readonly remoteControlBy: number | null;
 }
@@ -1512,6 +1508,7 @@ type SessionRow = {
   readonly setup: string | null;
   readonly failedTurn: string | null;
   readonly questionSince: number | null;
+  readonly offlineAt: number | null;
   readonly activity: string | null;
   readonly activitySince: number | null;
   readonly activityAt: number | null;
@@ -1541,6 +1538,8 @@ type SessionRow = {
 
 /** A session as kept: its view, and the last move seq applied to it. */
 interface SessionVal extends SessionView {
+  /** Always known here: null for no such thing. */
+  readonly failedTurn: SessionFailedTurn | null;
   readonly accountId: number;
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;
@@ -1551,6 +1550,8 @@ interface SessionVal extends SessionView {
   readonly stopsBy: number | null;
   /** Since when its agent has gone on somewhere else than this, its last on a machine githost runs; null otherwise. */
   readonly leftAt: number | null;
+  /** When the computer it sleeps on for being offline left, where `wakeRefused` says that's why; null: not said. */
+  readonly offlineAt: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
   readonly doing: SessionDoing | null;
   /** githost's own door counts its calls to Claude. */
@@ -1665,6 +1666,7 @@ function readKept(value: unknown): Inbound.KeptWork | undefined {
     return undefined;
   const lines = notes.filter((n): n is string => typeof n === "string");
   if (lines.length !== notes.length) return undefined;
+  const leftOut = Inbound.leftOutCountOf(value["leftOut"]);
   return {
     repo,
     repository: repository ?? null,
@@ -1672,6 +1674,7 @@ function readKept(value: unknown): Inbound.KeptWork | undefined {
     sha,
     result,
     notes: lines,
+    ...(leftOut === undefined ? {} : { leftOut }),
   };
 }
 
@@ -1794,6 +1797,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     lastMoveSeq: row.lastMoveSeq,
     stopsBy: row.stopsBy,
     leftAt: row.leftAt,
+    offlineAt: row.offlineAt,
     doing:
       (row.activity === "working" || row.activity === "idle") &&
       row.activitySince !== null &&
@@ -2293,7 +2297,6 @@ export type {
   SessionRoleBody as RoleBody,
   SessionAbout as About,
   SessionLine as Line,
-  SessionUndoBody as UndoBody,
   SessionReach as Reach,
   SessionList as List,
   SessionLost as Lost,

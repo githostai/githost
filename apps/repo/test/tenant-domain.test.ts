@@ -13673,6 +13673,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       sent: boolean,
       other: Account,
       asks?: boolean,
+      about: { answers?: string; covers?: number } = {},
     ) =>
       ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
         messages: [
@@ -13689,6 +13690,7 @@ describe("the feed and reviews, as a reader sees them", () => {
             session: null,
             steering: false,
             ...(asks === undefined ? {} : { asks }),
+            ...about,
           },
         ],
         heard: [],
@@ -13770,6 +13772,24 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect((await answer()).questions).toEqual([
       { account: A.person, repoId: null, thing: null, at: hours(0.35) },
     ]);
+    // The timeline says which message asked, by the id its reader's Inbox knows it by, and none of the others.
+    const page = (await ok(
+      home,
+      "GET",
+      "/timeline?accountId=" + String(A.agent) + "&kinds=message&limit=5",
+      as("person"),
+    )) as Timeline.Page;
+    expect(
+      page.events.flatMap((e) =>
+        e.kind === "message" ? [[e.at, e.question]] : [],
+      ),
+    ).toEqual([
+      [hours(0.2), null],
+      [hours(0.25), null],
+      [hours(0.3), null],
+      [hours(0.35), "a1"],
+      [hours(0.4), null],
+    ]);
     await say("a4b", hours(0.19), true, "person", false);
     expect(asks(await answer())).toEqual([[A.person, false]]);
     await say("a4c", hours(0.18), true, "person", true);
@@ -13781,6 +13801,70 @@ describe("the feed and reviews, as a reader sees them", () => {
       questions: [],
       elsewhere: [],
     });
+    // Each question ends by itself (githost#955): one written under alone, whatever was asked before it.
+    const things = async (): Promise<unknown> =>
+      (await answer()).waiting.map((w) => w.what.thing);
+    await say("q1", hours(0.149), true, "person", true);
+    await say("q2", hours(0.148), true, "person", true);
+    expect(await things()).toEqual(["message/q1", "message/q2"]);
+    await say("n1", hours(0.147), false, "member", undefined, {
+      answers: "q2",
+    });
+    expect(await things()).toEqual(["message/q1", "message/q2"]);
+    await say("n2", hours(0.146), false, "person", undefined, {
+      answers: "q2",
+    });
+    expect(await things()).toEqual(["message/q1"]);
+    // On a page drawn before a later one was asked: that one was never seen, so it stands. One that answers nothing asked.
+    await say("q3", hours(0.145), true, "person", true);
+    await say("n3", hours(0.144), false, "person", undefined, { covers: 0 });
+    expect(await things()).toEqual(["message/q1", "message/q3"]);
+    await say("n4", hours(0.143), false, "person", undefined, {
+      covers: hours(0.1455),
+    });
+    expect(await things()).toEqual(["message/q3"]);
+    // One that says neither, as each from before this was kept: all it had been asked.
+    await say("q4", hours(0.142), true, "person", true);
+    await say("n5", hours(0.141), false, "person");
+    expect(await things()).toEqual([]);
+    // The one that has waited longest is never pushed out by newer ones that were answered.
+    // Kept, it's looked up among all they ever wrote by the index alone.
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_d: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) " +
+            "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text) " +
+            "SELECT 'before' || i, ?, 'received', ?, ? + i, ?, 'user', ?, 'agent', 'Go on.' FROM n",
+          A.agent,
+          A.person,
+          hours(300),
+          A.person,
+          A.agent,
+        ),
+    );
+    const keeping = await ownRowsOf(env.TenantDomain.getByName(home), () =>
+      say("old", hours(0.1409), true, "person", true),
+    );
+    const most = declared(TENANT_ROUTES, "POST", "/timeline/messages");
+    expect(keeping.read).toBeLessThanOrEqual(most.read);
+    expect(keeping.written).toBeLessThanOrEqual(most.written);
+    for (let i = 0; i < 9; i++) {
+      const at = 0.1408 - i / 100_000;
+      await say("new" + String(i), hours(at), true, "member", true);
+      await say("re" + String(i), hours(at - 0.000005), false, "member");
+    }
+    expect(await things()).toEqual(["message/old"]);
+    await say("reold", hours(0.1403), false, "person");
+    // Taking back takes back all of them, and an answer that comes in before its question still ends it.
+    await say("q5", hours(0.14), true, "person", true);
+    await say("q6", hours(0.139), true, "person", true);
+    await say("q7", hours(0.138), true, "person", false);
+    await say("n6", hours(0.136), false, "person", undefined, {
+      answers: "q8",
+    });
+    await say("q8", hours(0.137), true, "person", true);
+    expect(await things()).toEqual([]);
     // Its time run out in the last hour with no answer, it's said, until there is one.
     await tell(wrote("agent", 14, [A.person], hours(24.5)));
     expect(await answer()).toEqual({
@@ -13851,7 +13935,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       env.TenantDomain.getByName(home),
       answer,
     );
-    expect({ read, written }).toEqual({ read: 58, written: 0 });
+    expect({ read, written }).toEqual({ read: 43, written: 0 });
 
     // When its own writes fail (here, for want of their table), whatever they came with is kept; and
     // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.
@@ -14670,6 +14754,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       waits: true,
       goal: null,
       stopped: null,
+      offline: null,
     });
     // The old session ended unasked; the new one waits on a limit, then is back.
     const first = await deliver(home, agentStream, [
@@ -15332,6 +15417,25 @@ describe("the feed and reviews, as a reader sees them", () => {
       null,
       null,
       "Pushed since",
+    ]);
+    // Moved to another owner, who alone hears of a commit removed there later: what was copied before goes now.
+    await deliver(org, orgStream, [
+      {
+        type: "repo/removed",
+        seq: 7,
+        at: now + 7,
+        repoId: REPOS.orgRepo,
+        why: "repository-transferred",
+        cause: null,
+      },
+    ]);
+    await settle();
+    expect(await titles(activityAt, home)).toEqual([
+      "A pull request",
+      "Another repository's",
+      null,
+      null,
+      null,
     ]);
     // Nothing of the words is left in any row, the outbox's included.
     for (const name of [org, home])
@@ -19746,6 +19850,34 @@ describe("retention", () => {
     expect(rejected[0]?.event).toContain('"elsewhere"');
   });
 
+  it("keeps a push it couldn't apply without its title, which nothing goes back to clear", async () => {
+    const t = tenantName("org");
+    const pushed = {
+      type: "feed/event" as const,
+      at: 0,
+      repoId: 999,
+      actorId: A.person,
+      actorHome: null,
+      payload: { ref: "refs/heads/main" },
+      involved: [],
+      subject: { kind: "ref", id: "refs/heads/main" } as const,
+    };
+    expect(
+      await deliver(t, orgStream, [
+        { ...pushed, seq: 2, kind: "refs.pushed", title: "SECRET" },
+        { ...pushed, seq: 3, kind: "issues.opened", title: "An issue" },
+      ]),
+    ).toEqual({ acked: 3, refused: [2, 3] });
+    const kept = await inOrg((sql) =>
+      sql
+        .exec<{ title: string | null }>(
+          "SELECT json_extract(event, '$.title') AS title FROM rejected ORDER BY seq",
+        )
+        .toArray(),
+    );
+    expect(kept).toEqual([{ title: null }, { title: "An issue" }]);
+  });
+
   it("forgets what it refused of a repository that starts its stream over", async () => {
     const t = tenantName("org");
     const renamed = {
@@ -24151,6 +24283,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             },
             null,
             null,
+            null,
             1,
           );
           if (spent !== null || budget !== null)
@@ -24199,6 +24332,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             machine: null,
             machineName: null,
           },
+          null,
           null,
           null,
           2,

@@ -9,6 +9,7 @@
 // (./failing.ts) comes first. Those it didn't read may fail too, so it never says all is well; a read
 // that failed is said, and never read as nothing wrong.
 
+import { timesWords, usualOf } from "../account/usual-day.ts";
 import { isCause } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import { failingTitle, type Failing } from "./failing.ts";
@@ -346,13 +347,22 @@ function someOf(named: Needs["agents"], n: number): string {
   return `${names.length === 0 ? "" : `${names.join(", ")} and `}${last ?? ""}. `;
 }
 
-/** What it is that an agent isn't getting messages (session.ts unheardAt): it may still be working, and saying so. */
+/**
+ * What it is that an agent isn't getting messages (session.ts unheardAt): it may still be working, and saying so. Its
+ * computer isn't why: one that goes offline puts its agents to sleep within minutes, and they wait for it (githost#944).
+ */
 function noMessages(n: number, login: string | null): string {
   if (n > 1)
-    return "The agents are running, but take nothing that's sent to them. Their computers may have stopped answering, or githost's plugin there.";
+    return "The agents are running, but take nothing that's sent to them. githost's plugin may have stopped there.";
   const who = login === null ? "The agent" : shortOf(login);
-  return `${who} is running, but takes nothing that's sent. ${login === null ? "Its" : `${who}'s`} computer may have stopped answering, or githost's plugin there.${login === null ? "" : ` Restarted, ${who} goes on with the same conversation and reads what was sent.`}`;
+  return `${who} is running, but takes nothing that's sent. githost's plugin may have stopped there.${login === null ? "" : ` Restarted, ${who} goes on with the same conversation and reads what was sent.`}`;
 }
+
+/** Of those that stopped hearing minutes ago (lib's unheard.ts): most hear again, so nothing is asked of anybody yet. */
+const soonBack = (n: number): string =>
+  n === 1
+    ? "It may still be working, and most hear again by themselves within minutes."
+    : "They may still be working, and most hear again by themselves within minutes.";
 
 /** Agents that wait for a lead that can't act now, and how many. */
 interface Under {
@@ -443,7 +453,7 @@ export function troublesOf(
   const under = underLeads(needs, whole);
   const groupFor = (a: Needs["agents"][number]) => {
     const alike = needs.groups.filter(
-      (g) => g.need === a.need && g.why === causeOf(a.why),
+      (g) => g.need === a.need && g.why === whyOf(a),
     );
     return alike.find((g) => g.lead?.login === a.lead?.login) ?? alike[0];
   };
@@ -453,7 +463,7 @@ export function troublesOf(
     const named = needs.agents.filter(
       (a) =>
         a.need === g.need &&
-        causeOf(a.why) === g.why &&
+        whyOf(a) === g.why &&
         ((a.need !== "stuck" && a.need !== "idle") ||
           a.lead?.id === g.lead?.id) &&
         !under.has(a.agent.login ?? ""),
@@ -480,13 +490,16 @@ export function troublesOf(
     }
     if (g.need === "unheard") {
       const agent = one?.agent.login ?? null;
+      const late = g.why === "late";
       const who = agent === null ? agents(n) : shortOf(agent);
       return [
         {
           incident: incidentOf(g, n, agent, viewer),
-          kind: "unheard",
-          title: `${who} ${n === 1 ? "isn't" : "aren't"} getting messages`,
-          detail: noMessages(n, agent),
+          kind: late ? "wrong" : "unheard",
+          title: late
+            ? `${who} ${n === 1 ? "isn't" : "aren't"} getting messages`
+            : `${who} just stopped getting messages`,
+          detail: late ? noMessages(n, agent) : soonBack(n),
           agent,
           act: agent === null ? { kind: "agents" } : { kind: "renew", agent },
         },
@@ -503,6 +516,7 @@ export function troublesOf(
   const leads = [...under.values()].map((u): Trouble => {
     const ill = needs.agents.find((a) => a.agent.login === u.lead);
     const group = ill === undefined ? undefined : groupFor(ill);
+    const recent = ill?.need === "unheard" && ill.why === "recent";
     const own =
       group === undefined || ill === undefined || ill.need === "unheard"
         ? null
@@ -517,7 +531,9 @@ export function troublesOf(
       own?.title ??
       `${shortOf(u.lead)} ${
         ill?.need === "unheard"
-          ? "isn't getting messages"
+          ? recent
+            ? "just stopped getting messages"
+            : "isn't getting messages"
           : // Named or not, it can't act; that somebody stopped it is known only where every agent is named.
             whole
             ? "is stopped"
@@ -538,7 +554,12 @@ export function troublesOf(
       },
       title: `${says}, and ${who} waiting for ${shortOf(u.lead)}`,
       detail:
-        own?.detail ?? (ill?.need === "unheard" ? noMessages(1, u.lead) : null),
+        own?.detail ??
+        (recent
+          ? soonBack(1)
+          : ill?.need === "unheard"
+            ? noMessages(1, u.lead)
+            : null),
       agent: u.lead,
       act:
         own !== null
@@ -546,7 +567,7 @@ export function troublesOf(
           : ill?.need === "unheard"
             ? { kind: "renew", agent: u.lead }
             : { kind: "agents" },
-      kind: own?.kind ?? "wrong",
+      kind: own?.kind ?? (recent ? "unheard" : "wrong"),
     };
   });
   return [...leads, ...troubles].toSorted((a, b) =>
@@ -665,9 +686,9 @@ export function moreWords(more: readonly Trouble[]): string {
   ].join(", ")}`;
 }
 
-/** A group's cause as the read has it: null for one that isn't in lib's table. */
-const causeOf = (why: string | null): string | null =>
-  why !== null && isCause(why) ? why : null;
+/** Why an agent needs it, as its group has it: null for a cause that isn't in lib's table. */
+const whyOf = (a: Needs["agents"][number]): string | null =>
+  a.need === "unheard" || (a.why !== null && isCause(a.why)) ? a.why : null;
 
 /** The failing default branches, where nothing else went wrong: "3 main branches are failing". */
 function branchesWords(failing: readonly Failing[]): string {
@@ -677,80 +698,6 @@ function branchesWords(failing: readonly Failing[]): string {
   if (failing.length === 1) return failingTitle(first);
   const same = failing.every((f) => f.branch === first.branch);
   return `${String(failing.length)} ${same ? `${first.branch} branches` : "default branches"} are failing`;
-}
-
-/** A day's spend this many times the usual is worth saying first. */
-const HIGH = 2;
-/** Under this many dollars a day, no multiple of it is worth a word. */
-const SMALL_USD = 1;
-
-/** As many days as say what a usual one costs. */
-const USUAL_DAYS = 7;
-
-export interface Usual {
-  /** A usual whole day, in dollars: the middle of the last seven that weren't high. */
-  readonly usd: number;
-  /** Today so far, in usual days. */
-  readonly times: number;
-  /** Today is high already. */
-  readonly high: boolean;
-  /** The first of the high days in a row that yesterday ends, as YYYY-MM-DD: null where yesterday wasn't one. */
-  readonly since: string | null;
-}
-
-const middle = (usd: readonly number[]): number =>
-  usd.toSorted((a, b) => a - b)[Math.floor((usd.length - 1) / 2)] ?? 0;
-
-/**
- * What a usual day costs, and since when they've been high; null until seven whole days are counted, or where there's
- * nothing to compare. A high day is never part of the usual, so spend that stays high is still said to be high, for as
- * long as a day from before it is kept (githost#388).
- */
-export function usualOf(spend: Spend): Usual | null {
-  const { month, since: counted } = spend;
-  if (counted === null) return null;
-  // The first day anything was spent may be half counted, and so may the one counting began in.
-  const first = month.findIndex((d) => d.usd > 0);
-  const whole = month
-    .slice(first + 1, -1)
-    .filter((d) => d.date > dayIn(counted, spend.time_zone));
-  if (first < 0 || whole.length < USUAL_DAYS) return null;
-  const highAt = (day: number, usual: number): boolean =>
-    usual > 0 && day >= HIGH * usual && day >= SMALL_USD;
-  const begins = middle(whole.slice(0, USUAL_DAYS).map((d) => d.usd));
-  let kept: readonly number[] = whole
-    .slice(0, USUAL_DAYS)
-    .map((d) => d.usd)
-    .filter((usd) => !highAt(usd, begins));
-  let since: string | null = null;
-  whole.forEach((d, i) => {
-    if (highAt(d.usd, middle(kept))) since ??= d.date;
-    else {
-      since = null;
-      if (i >= USUAL_DAYS) kept = [...kept, d.usd].slice(-USUAL_DAYS);
-    }
-  });
-  const usd = middle(kept);
-  if (usd <= 0) return null;
-  return {
-    usd,
-    times: spend.today_usd / usd,
-    high: highAt(spend.today_usd, usd),
-    since,
-  };
-}
-
-/** The reader's day a moment is in, as YYYY-MM-DD. */
-const dayIn = (at: string, zone: string): string =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date(at));
-
-const NUMBERS = ["", "", "twice", "three", "four", "five", "six", "seven"];
-/** "twice the usual", "three times the usual", "over ten times the usual". */
-export function timesWords(times: number): string {
-  const n = Math.floor(times);
-  if (n === 2) return "twice the usual";
-  if (n > 10) return "over ten times the usual";
-  return `${NUMBERS[n] ?? String(n)} times the usual`;
 }
 
 export interface Answer {

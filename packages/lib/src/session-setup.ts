@@ -1,7 +1,7 @@
 import { type AgentSize, isAgentSize } from "./agent-size.ts";
 
 /**
- * How the setup its repository asks for (`devcontainer.json`) went on an agent's machine, as githostd says it
+ * How the setup its repository asks for (`devcontainer.json`, and its Claude Code settings) went on an agent's machine, as githostd says it
  * (`setup`, beside the session in POST /api/runner/report). Said only where there's something to say: a setup
  * that's under way, or that went as it should at the size the agent has anyway, says nothing.
  */
@@ -12,6 +12,10 @@ interface SessionSetup {
   readonly failed?: string | undefined;
   /** The machine is this size, and the file asked for at least it (`hostRequirements`). */
   readonly size?: AgentSize | undefined;
+  /** Its start is waiting for the repository's newest files, which its session begins in (githost/githost#942). */
+  readonly getting?: true | undefined;
+  /** The repository's Claude Code settings aren't used, and this says why, in sentences. */
+  readonly settings?: string | undefined;
 }
 
 /** Where its machine keeps what the setup printed. */
@@ -27,11 +31,14 @@ function sessionSetupOf(v: unknown): SessionSetup | undefined {
   if (typeof v !== "object" || v === null) return undefined;
   const skipped = wordsOf(Reflect.get(v, "skipped"));
   const failed = wordsOf(Reflect.get(v, "failed"));
+  const settings = wordsOf(Reflect.get(v, "settings"));
   const size: unknown = Reflect.get(v, "size");
   const said: SessionSetup = {
     ...(skipped === undefined ? {} : { skipped }),
     ...(failed === undefined ? {} : { failed }),
     ...(isAgentSize(size) ? { size } : {}),
+    ...(Reflect.get(v, "getting") === true ? { getting: true } : {}),
+    ...(settings === undefined ? {} : { settings }),
   };
   return Object.keys(said).length === 0 ? undefined : said;
 }

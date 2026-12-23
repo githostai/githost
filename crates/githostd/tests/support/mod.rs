@@ -9,6 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// What githost takes in one push (apps/git serve.ts MAX_PUSH_BODY).
 pub const MOST_A_PUSH: usize = 100_000_000;
@@ -77,6 +78,8 @@ pub struct State {
     pub sessions: BTreeMap<String, serde_json::Value>,
     /// Repositories (`<name>.git`) whose git requests wait until released: a slow clone.
     pub holds: BTreeSet<String>,
+    /// Repositories (`<name>.git`) whose whole clones wait, and no fetch with a depth: a history slow to come.
+    pub holds_history: BTreeSet<String>,
     /// Git requests waiting on a hold now.
     pub held: usize,
     /// The one ref a session's token creates, when it's what saves a retired agent's work from a codespace.
@@ -170,7 +173,15 @@ impl Fake {
 
     /// Listening at `bind`, and reached at `url`, or there.
     pub fn start_at(bind: &str, url: Option<String>) -> Fake {
-        let server = Arc::new(tiny_http::Server::http(bind).unwrap());
+        // A port named may still be held by the one before it, on its way out.
+        let until = Instant::now() + Duration::from_secs(20);
+        let server = loop {
+            match tiny_http::Server::http(bind) {
+                Ok(s) => break Arc::new(s),
+                Err(e) if Instant::now() > until => panic!("{bind}: {e}"),
+                Err(_) => std::thread::sleep(Duration::from_millis(200)),
+            }
+        };
         let url = url.unwrap_or_else(|| {
             format!(
                 "http://127.0.0.1:{}",
@@ -341,6 +352,19 @@ impl Fake {
             .unwrap_or_else(PoisonError::into_inner)
             .holds
             .insert(format!("{name}.git"));
+    }
+
+    /// Hold every fetch from `<name>.git` that asks for no depth, until `release_history`.
+    pub fn hold_history(&self, name: &str) {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.holds_history.insert(format!("{name}.git"));
+    }
+
+    pub fn release_history(&self, name: &str) {
+        let (m, cv) = &*self.state;
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+        g.holds_history.remove(&format!("{name}.git"));
+        cv.notify_all();
     }
 
     /// Also from a test's guard while it panics: a failed wait may have poisoned the lock.
@@ -1073,6 +1097,19 @@ fn handle(
         .is_some_and(|only| !only.contains(repo))
     {
         return respond(rq, 404, "text/plain", b"Repository not found\n".to_vec());
+    }
+    let asks = String::from_utf8_lossy(&body);
+    if op == "git-upload-pack" && asks.contains("want ") && !asks.contains("deepen 2") {
+        let (m, cv) = &**st;
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+        if g.holds_history.contains(repo) {
+            g.held += 1;
+            cv.notify_all();
+            while g.holds_history.contains(repo) {
+                g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
+            }
+            g.held -= 1;
+        }
     }
     if op == "git-receive-pack" {
         let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);

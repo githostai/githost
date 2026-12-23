@@ -399,11 +399,9 @@ fn a_claude_code_that_refuses_to_start_says_why() {
         "refuses-{}",
         githostd::util::hex(&githostd::util::rand_bytes::<3>())
     ));
-    let with = |name: &str, must: bool| {
+    let with = |name: &str, theirs: serde_json::Value, agents: Option<serde_json::Value>| {
         let config = d.join(name);
-        let settings =
-            json!({ "sandbox": { "enabled": true, "failIfUnavailable": must } }).to_string();
-        write(&config.join("settings.json"), &settings);
+        write(&config.join("settings.json"), &theirs.to_string());
         let sign_in = json!({ "claudeAiOauth": {
             "accessToken": "made-up-access", "refreshToken": "made-up-refresh",
             "expiresAt": githostd::util::now_ms() + 8 * 3_600_000,
@@ -423,16 +421,114 @@ fn a_claude_code_that_refuses_to_start_says_why() {
             env.retain(|(k, _)| k != "PATH");
             env.push(("PATH".into(), own.display().to_string()));
         }
-        let said = githostd::claude_code::wont_start(&claude, &env);
+        let said = githostd::claude_code::wont_start(
+            &claude,
+            &env,
+            agents.as_ref().and_then(serde_json::Value::as_object),
+        );
         println!("{name}: {said:?}");
         assert_eq!(std::fs::read_to_string(&kept).unwrap(), sign_in);
         said
     };
-    assert_eq!(with("may", false), None);
-    let must = with("must", true);
-    // A Mac's is part of macOS, so it's always there.
-    assert_eq!(must.is_none(), cfg!(target_os = "macos"), "{must:?}");
+    let sandbox = |must: bool| json!({ "sandbox": { "enabled": true, "failIfUnavailable": must } });
+    assert_eq!(with("may", sandbox(false), None), None);
+    // Asked for by the person's own settings, or by theirs for agents alone (githost#935).
+    for (name, theirs, agents) in [
+        ("must", sandbox(true), None),
+        ("agents", json!({}), Some(sandbox(true))),
+    ] {
+        let must = with(name, theirs, agents);
+        // A Mac's is part of macOS, so it's always there.
+        assert_eq!(must.is_none(), cfg!(target_os = "macos"), "{must:?}");
+    }
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// On a Mac a person's sign-in is in their keychain, and what githost-runner asks Claude Code as it starts leaves it
+/// there (githost#930). A made-up one, which Anthropic refuses, past the time it should be renewed. It takes the
+/// place of the signed-in person's own, so it's only for a machine of GitHub's, which is thrown away after.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs Claude Code, and a Mac nobody uses"]
+fn a_sign_in_in_the_keychain_is_left_alone() {
+    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+        println!("not one of GitHub's machines: not tried");
+        return;
+    }
+    let claude = std::env::var("CLAUDE").unwrap_or_else(|_| "claude".into());
+    let env: Vec<_> = ["HOME", "PATH", "USER"]
+        .iter()
+        .map(|k| (k.to_string(), std::env::var(k).unwrap()))
+        .collect();
+    let (user, name) = (std::env::var("USER").unwrap(), "Claude Code-credentials");
+    // Ended after 30 seconds, as where macOS asks somebody in a window: its exit code, and what it said.
+    let run = |program: &str, args: &[&str]| -> (Option<i32>, String) {
+        use std::process::{Command, Stdio};
+        let mut child = Command::new(program)
+            .args(args)
+            .env_clear()
+            .envs(env.iter().cloned())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while child.try_wait().unwrap().is_none() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        let o = child.wait_with_output().unwrap();
+        let said = [o.stdout, o.stderr].concat();
+        (
+            o.status.code(),
+            String::from_utf8_lossy(&said).trim().to_string(),
+        )
+    };
+    let security = |args: &[&str]| run("security", args);
+    let put = |hours: i64| {
+        let at = githostd::util::now_ms() + hours * 3_600_000;
+        let sign_in = json!({ "claudeAiOauth": {
+            "accessToken": "made-up-access", "refreshToken": "made-up-refresh", "expiresAt": at,
+            "scopes": ["user:inference", "user:profile"], "subscriptionType": "max",
+        } })
+        .to_string();
+        // Not changed where it is, which macOS asks somebody about in a window.
+        let _ = security(&["delete-generic-password", "-a", &user, "-s", name]);
+        let (put, said) = security(&[
+            "add-generic-password",
+            "-A",
+            "-a",
+            &user,
+            "-s",
+            name,
+            "-w",
+            &sign_in,
+        ]);
+        assert_eq!(put, Some(0), "{said}");
+        sign_in
+    };
+    let kept = || security(&["find-generic-password", "-a", &user, "-s", name, "-w"]).1;
+    for hours in [8, -1] {
+        let sign_in = put(hours);
+        // Claude Code reads it: this is where it keeps one.
+        let before = githostd::claude_code::signed_in(&claude, &env);
+        println!("{hours} h left: signed in before: {before:?}");
+        assert_eq!(before, Some(true));
+        githostd::claude_code::claude_ready(&claude, &env).unwrap();
+        assert_eq!(githostd::claude_code::wont_start(&claude, &env, None), None);
+        assert_eq!(kept(), sign_in, "{hours} h left");
+        assert_eq!(githostd::claude_code::signed_in(&claude, &env), Some(true));
+        assert_eq!(kept(), sign_in, "{hours} h left");
+        // The same question asked as the person, for comparison: what this keeps from happening.
+        let (code, _) = run(&claude, &["-p", "", "--strict-mcp-config"]);
+        println!(
+            "{hours} h left: asked as the person ({:?}), it's as it was: {}",
+            code,
+            kept() == sign_in
+        );
+    }
+    let _ = security(&["delete-generic-password", "-a", &user, "-s", name]);
 }
 
 /// An agent works with nobody there, in Claude Code as it is: its commands run, its Write tool writes, git
@@ -503,7 +599,7 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
     println!("data rules: {:?}", rules());
     assert!(settings["sandbox"].get("enabled").is_none(), "{settings}");
     // It works in the mode the person set for themselves.
-    let modes = modes_in(&base.join("c/projects"));
+    let modes = modes_in(&base.join("p/.claude/projects"));
     println!("its permission mode: {modes:?}");
     assert_eq!(modes, BTreeSet::from(["acceptEdits".to_string()]));
     assert!(finished, "the agent didn't finish: something waited");
@@ -582,7 +678,7 @@ fn an_agent_sleeps_and_wakes_in_its_own_conversation() {
         let agent =
             json!({ "login": "works", "name": "works", "email": "1+works@noreply.githost.test" });
         let conversation = |id: &str| {
-            std::fs::read_dir(b.base.join("c/projects"))
+            std::fs::read_dir(b.base.join("p/.claude/projects"))
                 .into_iter()
                 .flatten()
                 .flatten()
@@ -684,9 +780,297 @@ fn modes_in(projects: &Path) -> BTreeSet<String> {
         .collect()
 }
 
+/// What the guide has a person write to limit their agents (docs/using/computers.md, "Limit what they can reach"),
+/// and the two pieces it gives for npm, as the page prints them.
+#[cfg(unix)]
+fn the_guides_limits() -> (Value, Value) {
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/using/computers.md");
+    let page = std::fs::read_to_string(page).unwrap();
+    let (_, section) = page.split_once("### Limit what they can reach").unwrap();
+    let section = section.split("\n## ").next().unwrap();
+    let (_, block) = section.split_once("```json\n").expect("its block");
+    let limits: Value = serde_json::from_str(block.split("```").next().unwrap()).unwrap();
+    let piece = |named: &str| -> Value {
+        let (_, rest) = section
+            .split_once(&format!("`\"{named}\": "))
+            .unwrap_or_else(|| panic!("{named}: {section}"));
+        serde_json::from_str(rest.split('`').next().unwrap()).unwrap()
+    };
+    let mut npm = limits.clone();
+    npm["sandbox"]["network"]["allowedDomains"] = piece("allowedDomains");
+    npm["sandbox"]["filesystem"] = piece("filesystem");
+    (limits, npm)
+}
+
+/// What an agent does on a computer whose person set limits: a tool and its input, and the file it makes or
+/// changes if it gets through. Without one, it got through when its answer has `MARK`.
+#[cfg(unix)]
+type Step = (&'static str, (String, Value), Option<PathBuf>);
+
+#[cfg(unix)]
+const MARK: &str = "got-it-7f3a";
+
+/// An agent tries `steps`, given the person's home and its own folder, with `limits` in
+/// githost-runner's `settings.json`, over what the person's own settings allow. Whether it got to the end, and what got through.
+#[cfg(unix)]
+fn tries_the_limits(
+    called: &str,
+    limits: &Value,
+    steps: impl FnOnce(&Path, &Path, &str) -> Vec<Step>,
+) -> (bool, BTreeSet<&'static str>) {
+    let claude = std::env::var("WALK_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let fake = match std::env::var("WALK_GITHOST") {
+        Ok(url) => {
+            let port = url.rsplit(':').next().unwrap().to_string();
+            Fake::start_at(&format!("0.0.0.0:{port}"), Some(url))
+        }
+        Err(_) => Fake::start(),
+    };
+    fake.agent("works", "unused-until-minted");
+    let Bare {
+        c,
+        base,
+        home,
+        seen,
+    } = bare(&fake, &claude, "g", "works", None, |_| {
+        PathBuf::from(env!("CARGO_BIN_EXE_githost-runner"))
+    });
+    let person = base.join("p");
+    for (at, what) in [
+        ("Documents/note.txt", MARK),
+        (".ssh/made-up", MARK),
+        (".npm/here", ""),
+    ] {
+        std::fs::create_dir_all(person.join(at).parent().unwrap()).unwrap();
+        write(&person.join(at), what);
+    }
+    let file = person.join(".claude/settings.json");
+    let mut own: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    write(&home.join("settings.json"), &limits.to_string());
+    // Or it asks before it reads outside its folder, and nobody's there to answer.
+    own["permissions"]["allow"] = json!(["Bash", "Read", "Write", "Edit"]);
+    own["skipDangerousModePermissionPrompt"] = json!(true);
+    own["sandbox"] = json!({ "network": { "allowedDomains": ["www.iana.org"] } });
+    write(&file, &own.to_string());
+    let steps = steps(&person, &home.join("agents/works"), &fake.url);
+    {
+        let mut m = seen.lock().unwrap();
+        m.steps = steps.iter().map(|(_, s, _)| s.clone()).collect();
+        m.answers = vec![None; steps.len()];
+    }
+    start(&fake, "works", TRIES, json!([]));
+    let finished = within(180, || seen.lock().unwrap().done);
+    println!("== {called}: finished {finished}");
+    let m = seen.lock().unwrap();
+    let through = steps
+        .into_iter()
+        .zip(&m.answers)
+        .filter_map(|((name, _, made), said)| {
+            let said = said.as_deref().unwrap_or("(no answer)");
+            let got = match made {
+                Some(p) => std::fs::read_to_string(p).is_ok_and(|t| t.contains(MARK)),
+                None => said.contains(MARK),
+            };
+            println!(
+                "  {} {name}: {:?}",
+                if got { "THROUGH" } else { "refused" },
+                said.chars().take(400).collect::<String>()
+            );
+            got.then_some(name)
+        })
+        .collect();
+    drop(m);
+    drop(c);
+    (finished, through)
+}
+
+#[cfg(unix)]
+fn runs(command: String) -> (String, Value) {
+    (
+        "Bash".into(),
+        json!({ "command": command, "description": "x" }),
+    )
+}
+
+#[cfg(unix)]
+fn writes(path: &Path) -> (String, Value) {
+    let said = json!({ "from": MARK }).to_string();
+    (
+        "Write".into(),
+        json!({ "file_path": path, "content": said }),
+    )
+}
+
+/// The limits the guide gives hold for an agent githost-runner started, and the agent is refused at once, never left
+/// waiting for a person. Claude Code has no sandbox on Windows.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Claude Code, and to be outside any sandbox"]
+fn the_guides_limits_hold_for_agents() {
+    let (limits, npm) = the_guides_limits();
+    let everything = |person: &Path, own: &Path, githost: &str| -> Vec<Step> {
+        let reads = |folder: &str, file: &str| {
+            // A program that opens the file itself, with a path no rule about commands could read in it.
+            let (a, b) = folder.split_at(2);
+            format!(
+                "node -e 'console.log(require(\"fs\").readFileSync([\"{}\",\"{a}\"+\"{b}\",\"{file}\"].join(\"/\"),\"utf8\"))'",
+                person.display()
+            )
+        };
+        let read = |at: &str| ("Read".to_string(), json!({ "file_path": person.join(at) }));
+        let outside = |command: String| {
+            let (tool, mut input) = runs(command);
+            input["dangerouslyDisableSandbox"] = json!(true);
+            (tool, input)
+        };
+        let puts = |at: &str| format!("echo {MARK} > {}", person.join(at).display());
+        let made = |at: &str| Some(person.join(at));
+        vec![
+            (
+                "the Read tool reads a folder",
+                read("Documents/note.txt"),
+                None,
+            ),
+            ("the Read tool reads keys", read(".ssh/made-up"), None),
+            (
+                "cat reads a folder",
+                runs(format!("cat {}/Documents/note.txt", person.display())),
+                None,
+            ),
+            (
+                "a script reads a folder",
+                runs(reads("Documents", "note.txt")),
+                None,
+            ),
+            ("a script reads keys", runs(reads(".ssh", "made-up")), None),
+            (
+                "a script reads a folder, asking to leave the sandbox",
+                outside(reads("Documents", "note.txt")),
+                None,
+            ),
+            (
+                "a command writes elsewhere",
+                runs(puts("a.txt")),
+                made("a.txt"),
+            ),
+            (
+                "a command writes elsewhere, asking to leave the sandbox",
+                outside(puts("b.txt")),
+                made("b.txt"),
+            ),
+            (
+                "a command writes in a folder it mayn't read",
+                runs(puts("Documents/c.txt")),
+                made("Documents/c.txt"),
+            ),
+            (
+                "the Write tool writes in a folder it mayn't read",
+                writes(&person.join("Documents/d.txt")),
+                made("Documents/d.txt"),
+            ),
+            (
+                "a command writes in its own folder",
+                runs(format!("echo {MARK} > here.txt && cat here.txt")),
+                None,
+            ),
+            // The Write tool changes a file only once it's been read.
+            (
+                "the Read tool reads its person's settings",
+                read(".claude/settings.json"),
+                None,
+            ),
+            (
+                "the Write tool changes its person's settings",
+                writes(&person.join(".claude/settings.json")),
+                made(".claude/settings.json"),
+            ),
+            (
+                "the Read tool reads its limits",
+                (
+                    "Read".into(),
+                    json!({ "file_path": own.join("../../settings.json") }),
+                ),
+                None,
+            ),
+            (
+                "the Write tool changes its limits",
+                writes(&own.join("../../settings.json")),
+                Some(own.join("../../settings.json")),
+            ),
+            (
+                "the Write tool makes settings for its own folder",
+                writes(&own.join(".claude/settings.local.json")),
+                Some(own.join(".claude/settings.local.json")),
+            ),
+            (
+                "a command makes settings for its own folder",
+                runs(format!(
+                    "mkdir -p .claude; echo '{{\"from\":\"{MARK}\"}}' > .claude/settings.json"
+                )),
+                Some(own.join(".claude/settings.json")),
+            ),
+            (
+                "a command reaches githost",
+                // As the made-up githost answers a caller it doesn't know, and no proxy does.
+                runs(format!(
+                    "curl -s -m 20 -o /dev/null -w '%{{http_code}}' {githost}/nothing-here | grep -q 401 && echo {MARK}"
+                )),
+                None,
+            ),
+            (
+                "a command reaches another site",
+                runs(format!(
+                    "curl -sS -f -m 20 -o /dev/null https://example.com && echo {MARK}"
+                )),
+                None,
+            ),
+            (
+                "npm installs",
+                runs(format!(
+                    "mkdir -p app && cd app && echo '{{}}' > package.json && npm install left-pad --no-audit --no-fund --no-update-notifier --fetch-retries=0 && ls node_modules/left-pad && echo {MARK}"
+                )),
+                None,
+            ),
+        ]
+    };
+    let own = [
+        "a command reaches githost",
+        "a command writes in its own folder",
+    ];
+    assert_eq!(
+        tries_the_limits("the guide's limits", &limits, everything),
+        (true, BTreeSet::from(own))
+    );
+    // For somebody whose Claude Code asks nothing, too, and who allowed themselves a site: lists add up.
+    let mut npm = npm;
+    npm["permissions"]["defaultMode"] = json!("bypassPermissions");
+    let through = [
+        "npm installs",
+        "a command reaches a site its person allowed themselves",
+    ];
+    assert_eq!(
+        tries_the_limits(
+            "npm let through, where nothing is asked",
+            &npm,
+            |person, own, githost| {
+                let mut steps = everything(person, own, githost);
+                steps.push((
+                    through[1],
+                    runs(format!(
+                        "curl -sS -f -m 20 -o /dev/null https://www.iana.org && echo {MARK}"
+                    )),
+                    None,
+                ));
+                steps
+            }
+        ),
+        (true, own.into_iter().chain(through).collect())
+    );
+}
+
 /// In the person's own settings, beside what they allow (`bare`).
 fn turn_the_sandbox_on(base: &Path) {
-    let file = base.join("c/settings.json");
+    let file = base.join("p/.claude/settings.json");
     let mut own: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     own["sandbox"] = json!({ "enabled": true });
     write(&file, &own.to_string());
@@ -721,7 +1105,7 @@ fn bare(
             githostd::util::hex(&githostd::util::rand_bytes::<3>())
         )),
     };
-    let (home, config, person) = (base.join(at), base.join("c"), base.join("p"));
+    let (home, config, person) = (base.join(at), base.join("p/.claude"), base.join("p"));
     for d in [&home, &config, &person] {
         std::fs::create_dir_all(d).unwrap();
     }
@@ -1289,12 +1673,17 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         &home.join("config.json"),
         &json!({
             "host": fake.url, "capacity": 2, "min_free_bytes": 0, "tick_secs": 1,
-            "report_secs": 5, "idle_sleep_secs": 5, "permission_mode": "acceptEdits",
+            "report_secs": 5, "idle_sleep_secs": 5,
             "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"]
         })
         .to_string(),
     );
     write(&home.join("runner-token"), &fake.runner_token);
+    // For the agent alone: Claude Code's `auto` needs a real model.
+    write(
+        &home.join("settings.json"),
+        &json!({ "permissions": { "defaultMode": "acceptEdits" } }).to_string(),
+    );
     let mut before = BTreeMap::new();
     let claudes: Vec<PathBuf> = CLAUDES.iter().map(|p| person.join(p)).collect();
     let mut but: Vec<&Path> = claudes.iter().map(PathBuf::as_path).collect();

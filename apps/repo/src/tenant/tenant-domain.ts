@@ -312,13 +312,16 @@ function closerOf(access: Tenant.ContextAccess): number {
 function closedIn({
   asker,
   on,
+  message,
 }: Readonly<Record<string, unknown>>): Waiting.Closed {
   if (asker !== null && !isId(asker))
     return contract("asker: an agent's id, or null");
+  if (message !== undefined && typeof message !== "string")
+    return contract("message: the message it was asked in");
   if (on === null)
     return asker === null
       ? contract("asker: whose messages, where on is null")
-      : { asker, on };
+      : { asker, on, message };
   return isObject(on) && isId(on["repoId"]) && isId(on["number"])
     ? { asker, on: { repoId: on["repoId"], number: on["number"] } }
     : contract("on: {repoId, number}, or null");
@@ -1661,6 +1664,13 @@ class TenantDomain extends DurableObject<Env> {
         });
         return noContent();
       }
+      case "PUT /reach/repo-keys": {
+        const { repoId, keys } = await readObject(request);
+        if (!isId(repoId) || !isInt(keys) || keys < 0)
+          return contract("repoId, and keys: how many");
+        ReachSql.putRepoKeys(context.sql, { repoId, keys });
+        return noContent();
+      }
       case "POST /reach/key-names": {
         const { asked } = await readObject(request);
         if (!Array.isArray(asked) || asked.length > AccountKeys.MAX_NAMES)
@@ -2249,8 +2259,24 @@ class TenantDomain extends DurableObject<Env> {
         );
       }
       case "DELETE /reach/agents/:accountId/all":
-        ReachOps.removeAgentAll(access, param(params, "accountId"));
+        await ReachOps.removeAgentAll(access, param(params, "accountId"));
         return noContent();
+      case "GET /reach/agents/:accountId/all/losing":
+        return json(
+          await ReachOps.losing(
+            access,
+            param(params, "accountId"),
+            url.searchParams.get("after"),
+          ),
+        );
+      case "GET /reach/everywhere":
+        return json(
+          ReachOps.everywhere(
+            access,
+            url.searchParams.get("after"),
+            limitParam(url, ReachOps.EVERYWHERE_PAGE),
+          ),
+        );
       case "GET /reach/approvers":
         return json(
           ReachOps.approvers(
@@ -3130,10 +3156,24 @@ class TenantDomain extends DurableObject<Env> {
     const { sql, storage } = access.context;
     const agentId = param(params, "agentId");
     if (key === "GET /usage/agents/:agentId/time") {
-      const over = new URL(request.url).searchParams.get("over");
+      const asked = new URL(request.url).searchParams;
+      const over = asked.get("over");
       if (over !== "budget" && over !== "self")
         return contract("over must be budget or self");
-      return json(AgentTimeOps.read(sql, agentId, over, Date.now()));
+      const now = Date.now();
+      const since = asked.get("spent_since");
+      return json({
+        ...AgentTimeOps.read(sql, agentId, over, now),
+        ...(since === null
+          ? {}
+          : {
+              below: SpentOps.belowSince(
+                sql,
+                agentId,
+                SpentOps.sinceOf(since, now),
+              ),
+            }),
+      });
     }
     const { chargeKey, seconds } = await readObject(request);
     if (!isStr(chargeKey) || !isInt(seconds) || seconds < 0)

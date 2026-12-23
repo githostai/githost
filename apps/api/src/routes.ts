@@ -833,7 +833,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "Where the money went, ?time_zone=<IANA, default UTC>&days=<1 to 31, default 7, today included>&day=<one of them, as 2026-12-21: the total and the lists are of it alone>: what the agents the person answers for spent in all and each of the reader's days, the agents that spent most themselves (≤25) with their days, what they spent most on (≤3) and what the agents they started spent (`below_usd`), and what most was spent on over them all (≤25), each an issue, a goal's words, no goal or unknown; what the rest spent (`agents_rest_usd`, `goals_rest_usd`), so each list adds up to `total_usd`; `since`, `basis: estimate` and `left_out` as /user/home/spend: the person's organizations (1), each owner's Tenant GET /agents/spent (≤4, at once), the owners' names (1): rest spent (≤6). An agent is 403; none read is 503.",
+      "Where the money went, ?time_zone=<IANA, default UTC>&days=<1 to 31, default 7, today included>&day=<one of them, as 2026-12-21: the total and the lists are of it alone>: what the agents the person answers for spent in all and each of the reader's days, the agents that spent most themselves (≤25) with their days, what they spent most on (≤3) and what the agents they started spent (`below_usd`), and what most was spent on over them all (≤25), each an issue, a goal's words, no goal or unknown; how many agents spent something (`agents_count`, null past what a read looks at); what the rest spent (`agents_rest_usd`, `goals_rest_usd`), so each list adds up to `total_usd`; `since`, `basis: estimate` and `left_out` as /user/home/spend: the person's organizations (1), each owner's Tenant GET /agents/spent (≤4, at once), the owners' names (1): rest spent (≤6). An agent is 403; none read is 503.",
   },
   {
     aspect: "rest",
@@ -2056,6 +2056,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "A removal's state, for the repository's administrator: what's in the way, named; what confirming lets go of, named; the rounds; or why it stopped: rest removalOf (≤3). 404 for no such removal.",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/lfs/files/:oid",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Remove the contents of a file kept in Git LFS, named by its SHA-256, for good, by the repository's administrator, recorded with who: rest removeLfsFile (≤2). 204; 404 for one that isn't here; 409 naming where the default branch uses it, unless ?in_use=true.",
   },
   {
     aspect: "rest",
@@ -6763,6 +6772,24 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     summary:
       "{repositories: [\"owner/name\"] or \"all\", role?}: one owner's repositories given to an agent that's made (githost#648), at write unless said, each checked on its owner's side on the caller's seal, as naming them at making does: the owner (1), the agent (1), the repositories as the caller reads them (1), its Account's POST /repositories (1). 200 {login, id, role, not_given}; 422 `repositories-not-given` naming each, or `too-many-owners` past one owner.",
   },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/agents/:owner/:name/repositories/all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The agent's role on every repository of its owner's, and which agents below it lose what if it's taken away (githost#906; ?after=): the owner (1), the agent (1), the owner's Tenant (1), which answers whoever may take it away. {login, id, role, given_at, loses: {agents: [{login, id, role, repositories}], next, complete}}.",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/agents/:owner/:name/repositories/all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "That role taken away, with what it gave the agents below; those on repositories one by one stay: the owner (1), the agent (1), the owner's Tenant (1), which decides who may: the person, an owner of the organization, or an agent above it. 204.",
+  },
 ];
 
 /** A running job's calls home (runner/runner-ops.ts) and a registered runner's (runner-protocol.ts). */
@@ -6992,9 +7019,9 @@ const RUNNER_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/runner/claude",
     accepts: [raw],
-    subrequests: 2,
+    subrequests: 14,
     summary:
-      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call, model, effort}, the model and effort as its body asks, held to its session's limit), or that it's to start a container ({start: true}): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
+      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call, model, effort}, the model and effort as its body asks, held to its session's limit), or that it's to start a container ({start: true}): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. An organization's that's for some of its repositories only takes where the agent works: auth's POST /runner/start-secrets (1), the goal's repository from the directory (1) and at its Repo (1), else its home (1), at most 5 Repos and the directory (1), then the keys object again (1). Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
   },
   {
     aspect: "runner",

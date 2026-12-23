@@ -1366,6 +1366,12 @@ jobs:
   await git(ww, "add", ".");
   await git(ww, "commit", "-qm", "Product status, the sidebar and the footer");
   await git(ww, "push", "-q", "origin", "HEAD");
+  // And a page an agent left unpublished: on a branch, which the wiki's readers don't see.
+  await git(ww, "checkout", "-qb", "draft");
+  writeFileSync(join(ww, "Draft.md"), "Not published yet.\n");
+  await git(ww, "add", ".");
+  await git(ww, "commit", "-qm", "A draft");
+  await git(ww, "push", "-q", "origin", "draft");
   // These checks name the mq pull requests by number, known once the queue is made: made first when
   // any page check runs.
   if (selectsSome("page /")) await seedMq().catch(() => undefined);
@@ -1420,6 +1426,10 @@ jobs:
     // A wiki's own repository, as somebody with a role in it: its files, and a page an agent left unpublished there.
     ["/acceptance/atlas.wiki", ["Home.md"]],
     ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
+    [
+      "/acceptance/atlas.wiki/compare/main...draft",
+      ["a wiki takes no pull requests", "How to publish a branch"],
+    ],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
     ["/orgs", ["Your organizations"]],
     [
@@ -6657,6 +6667,21 @@ export function register(on) {
       const removal = await b.get(asked.location!);
       expect(removal.status === 200, `the removal: ${removal.status}`);
       await audit(asked.location!, removal.html);
+
+      // Remove a file kept in Git LFS: one that isn't here any more is said to be gone, on the same page.
+      const file = `${removals}/file?file=${"ab".repeat(32)}&path=film.mov&ref=main`;
+      const remove = await b.get(file);
+      expect(
+        remove.status === 200 &&
+          remove.html.includes("change the secret first"),
+        `the page to remove a file: ${remove.status}`,
+      );
+      await audit(file, remove.html);
+      const refused = await b.post(file, {});
+      expect(
+        refused.status === 422 && refused.html.includes("on githost anymore."),
+        `removing a file that isn't here: ${refused.status}`,
+      );
     },
   );
 

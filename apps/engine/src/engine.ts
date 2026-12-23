@@ -596,8 +596,10 @@ export interface CodeEngineCommit {
 /** A commit in a list (log, history): with its tree, which REST's commit.tree names. */
 export type CodeListedCommit = CodeCommit & {
   tree: string;
-  /** With `landedIn`: the pull request that merged as that merge, if one did. */
+  /** In a log: the pull request that merged as `landedIn`, or as this commit itself. */
   landedPull?: number | undefined;
+  /** In a branch's log: it was pushed straight to that branch, and no pull request here had it. */
+  straight?: true | undefined;
   /** Asked with `whose`. */
   came?: CodeCame | undefined;
 };
@@ -2228,6 +2230,8 @@ export interface ImportRequest extends Granted, Sizing {
   head: { ref: string; oid: string } | null;
   /** A path-limited writer's scopes (pathgrant.rs Spec: `{s: paths[][]}`), for one only. */
   pathGrant: { s: string[][]; n?: string[] } | null;
+  /** Push protection for githost's own tokens, as ReceiveHead's `tokens`. Other services' keys never refuse an import. */
+  tokens?: Omit<TokensRule, "outside"> | undefined;
 }
 /** A bundle's own refs, which are the updates when none are asked. */
 export interface ImportedRef {
@@ -2674,6 +2678,7 @@ export interface EngineServiceClient {
 export const JOB_LOST = {
   stopped: "the engine stopped: the job was lost",
   restarted: "the engine doesn't know the job: it restarted",
+  start: "the engine never got the job: its start was lost",
 } as const;
 
 /** Whether a job's `error` (or a message quoting it) says its engine lost it: JOB_LOST's words. */

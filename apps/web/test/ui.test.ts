@@ -1278,11 +1278,15 @@ void describe("server rendering", () => {
     // The Claude app can't reach builder-1: said where Talk live would be, with what mends it.
     assert.match(
       await (await get("/agents/ada/builder-1")).text(),
-      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>restart it<\/a>/,
+      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>start it on a fresh conversation<\/a>/,
     );
     // How its machine's setup went, and that its repository chose the size.
     const builder = await (await get("/agents/ada/builder-1")).text();
     assert.match(builder, /postCreateCommand failed, so the rest of/);
+    assert.match(
+      builder,
+      /<dt[^>]*>Settings<\/dt><dd[^>]*>This repository(?:'|&#39;)s Claude Code settings aren(?:'|&#39;)t used, because/,
+    );
     assert.match(
       builder,
       /4 vCPU, 12 GiB memory, 20 GB disk, as its repository/,
@@ -2203,6 +2207,13 @@ void describe("server rendering", () => {
         /Not read yet\. It reads this once it(?:'|&#39;)s started\./,
       );
     }
+    // It has never said a status, and what she wrote is in its card, above the box, all the same.
+    const page = await (
+      await fetch(`${base}/agents/ada/tern`, { headers })
+    ).text();
+    const card = page.slice(page.indexOf('id="on-h"'));
+    const words = card.search(/Start with the parser(?:'|&#39;)s tests/);
+    assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
   });
 
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
@@ -2307,11 +2318,18 @@ void describe("server rendering", () => {
     assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
     assert.match(week, /No goal set/);
     assert.match(week, /Goal not recorded: /);
-    // Today has no bars; an organization that isn't hers to answer for has no page.
+    // How many agents it was, those not named included.
+    assert.match(week, /Which agents <span[^>]*>4 agents<\/span>/);
+    // Today is beside its week, with what a usual day costs, and what merged today.
     const today = await page("?mine=1&days=1");
-    assert.match(today, /today so far/);
-    assert.doesNotMatch(today, /class="sd-day/);
-    // This month is offered, and a day's bar leads to that day alone, which leads on to the days beside it.
+    assert.match(today, /\$4\.00 <span[^>]*>today so far/);
+    assert.match(today, /last spent <[^>]*>6\shours ago</);
+    assert.match(today, />A usual day is about \$4\.00</);
+    assert.match(today, /Which agents <span[^>]*>1 agent<\/span>/);
+    assert.equal(today.match(/class="sd-day/g)?.length, 7);
+    assert.match(today, /href="\/agents\/spend\?mine=1"[^>]*>All 7 days</);
+    assert.doesNotMatch(week, /usual/);
+    // An organization that isn't hers to answer for has no page. This month is offered, and a day's bar leads to that day alone, which leads on to the days beside it.
     assert.match(week, /href="\/agents\/spend\?mine=1&(?:amp;)?days=month"/);
     const bar =
       /href="(\/agents\/spend\?mine=1&(?:amp;|#38;)?day=[\d-]+)"/.exec(
@@ -2387,6 +2405,16 @@ void describe("server rendering", () => {
     assert.match(
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // Its own page says the same number of the same days, and leads here.
+    const lead = await (
+      await fetch(`${base}/agents/ada/ledger-bot`, {
+        headers: { cookie: `${headers.cookie}; tz=UTC` },
+      })
+    ).text();
+    assert.match(
+      lead,
+      /href="\/agents\/tree\?under=ada%2Fledger-bot"[^>]*>The agents below it<\/a> spent \$185\.20 in the last 30 days/,
     );
     // And each row is what that agent spent of it, not all it ever has.
     assert.match(belowPage, /spent <\/span>\$96\.80</);
@@ -3805,6 +3833,11 @@ void describe("server rendering", () => {
       assert.match(page, /This file.{1,6}s contents aren.{1,6}t on githost/);
       assert.match(page, /4\.2 MB · Git LFS/);
       assert.match(page, />Raw pointer</);
+      // How to send it: a clone made to bring a repository here has only pointers until it fetches the files.
+      assert.match(
+        page,
+        /git lfs fetch --all\ngit lfs push --all http\S+\/acceptance\/atlas\.git</,
+      );
       assert.ok(!page.includes("4d7a2146"), "the pointer's text isn't shown");
       assert.doesNotMatch(page, /Edit this file/);
     }
@@ -3819,7 +3852,7 @@ void describe("server rendering", () => {
     assert.match(photo, /<img src="[^"]*\/raw\?path=assets%2Fphoto\.png"/);
     assert.match(photo, />Download</);
     assert.doesNotMatch(photo, /aren.{1,6}t on githost/);
-    assert.ok(!photo.includes("5e0c91b3"), "the pointer's text isn't shown");
+    assert.ok(!photo.includes("oid sha256:"), "the pointer's text isn't shown");
     const data = await (await get("blob?path=assets%2Fset.csv")).text();
     assert.match(data, />Download it</);
     const picture = await get("raw?path=assets%2Fphoto.png");
@@ -3828,6 +3861,40 @@ void describe("server rendering", () => {
     const missing = await get("raw?path=assets%2Ffilm.md");
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /aren't on githost/);
+    // An administrator may remove its contents, on a page that says what that does.
+    const ask = /href="([^"]*activity\/removals\/file[^"]*)"/.exec(photo)?.[1];
+    assert.ok(ask !== undefined, "a way to remove it");
+    const removing = await fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    const says = await removing.text();
+    assert.match(says, />\s*Remove its contents/);
+    // What still uses it is said first, and is no refusal.
+    assert.match(says, /main uses this file/);
+    assert.match(
+      says,
+      /assets\/photo\.png<\/code> and 1 more\. A new clone won.{1,6}t have it/,
+    );
+    const press = (body: string) =>
+      fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body,
+      });
+    const unsaid = await press("");
+    assert.equal(unsaid.status, 422);
+    assert.match(await unsaid.text(), /has changed\. Read it again first/);
+    assert.equal((await press("in_use=true")).status, 303);
+    const removed = await (await get("blob?path=assets%2Fkeys.zip")).text();
+    // Whoever may write is told who.
+    assert.match(removed, /removed them/);
+    assert.doesNotMatch(removed, /An administrator removed/);
+    assert.doesNotMatch(removed, /removals\/file/);
     const pointer = await get("raw?path=assets%2Ffilm.md&pointer=1");
     assert.match(await pointer.text(), /^version https:/);
   });
@@ -6444,11 +6511,10 @@ void describe("server rendering", () => {
     // A computer that took itself off is still said, with who removed it.
     assert.match(runnersPage, /id="removed-h"[^>]*>Removed</);
     assert.match(runnersPage, /old laptop[\s\S]*Removed itself/);
+    // Those still in use come before those that are gone.
+    assert.match(runnersPage, /id="transcripts-h"[\s\S]*id="removed-h"/);
     // Her Claude Code computers, each with its answer and a link to choose.
-    assert.match(
-      runnersPage,
-      /id="transcripts-h"[^>]*>Transcripts from your Claude Code</,
-    );
+    assert.match(runnersPage, /id="transcripts-h"[^>]*>Used with Claude Code</);
     assert.match(
       runnersPage,
       /<a href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Ada(&#39;|')s laptop<\/a>[\s\S]*Not chosen yet: kept on the computer/,
@@ -6477,6 +6543,21 @@ void describe("server rendering", () => {
     assert.match(
       studio,
       /The agent used on it can(?:&#39;|')t do anything anymore,/,
+    );
+    // Nobody there can send a transcript: her answer still shows, and one never given isn't asked for.
+    assert.match(studio, /id="transcripts"/);
+    assert.doesNotMatch(studio, /No transcripts from/);
+    const attic = await get("/settings/runners/computers/attic-0001");
+    assert.match(attic, /No transcripts from [\s\S]{0,40}? come to githost\./);
+    assert.doesNotMatch(
+      attic,
+      /Keep transcripts from|haven(?:&#39;|')t said yet|value="githost"/,
+    );
+    // And what that covers, and what it doesn't.
+    assert.match(studio, /Any agents it made were revoked too\./);
+    assert.match(
+      studio,
+      /What somebody else did with it before that stays[\s\S]*?href="\/docs\/using\/access#if-an-agents-token-leaks"/,
     );
     assert.match(studio, /ada\/old-bot[\s\S]*?>Revoked</);
     assert.doesNotMatch(studio, /See its tokens|somebody may have/);

@@ -225,10 +225,12 @@ async function tell(
     readonly text: string;
     readonly url: string;
     readonly actor: Inbox.ActorRef;
+    /** The one question of its own that this is about, asked in a message. */
+    readonly answers?: string | undefined;
     readonly at: number;
   },
 ): Promise<void> {
-  const { event, id, text, url, actor, at } = said;
+  const { event, id, text, url, actor, answers, at } = said;
   try {
     await within(
       InboxClient.deliver(
@@ -243,7 +245,13 @@ async function tell(
         {
           event,
           repo: null,
-          subject: { type: "Message", id, title: text, url },
+          subject: {
+            type: "Message",
+            id,
+            title: text,
+            url,
+            ...(answers === undefined ? {} : { answers }),
+          },
           reason: "message",
           involved: null,
           actor,
@@ -272,9 +280,18 @@ function closeQuestions(
   closed: Waiting.Closed,
   now: number,
 ): void {
+  // Which question is settled as they press, so whatever has ended or been asked by the time this runs, no other is closed.
+  // A page that doesn't say which may show another than the oldest, so with several open nothing is closed.
+  const open =
+    closed.on === null && closed.asker !== null && closed.message === undefined
+      ? WaitingSql.selectQuestionsTo(sql, closed.asker, personId, 2)
+      : [];
+  const message =
+    closed.message ?? (open.length === 1 ? open[0]?.id : undefined);
+  if (closed.on === null && message === undefined) return;
   QueueSql.enqueue<CloseMessage>(
     sql,
-    { type: "waiting/close", personId, at: now, ...closed },
+    { type: "waiting/close", personId, at: now, ...closed, message },
     { priority: Queue.PRIORITY_FOREGROUND },
   );
 }
@@ -293,9 +310,17 @@ async function close(
 ): Promise<void> {
   const { sql, entity } = context;
   const { personId, asker, on, at } = message;
+  // Answered, taken back or closed since they pressed: nothing is left to close (githost#955).
+  const question =
+    on === null &&
+    asker !== null &&
+    message.message !== undefined &&
+    WaitingSql.isOpen(sql, asker, personId, message.message)
+      ? message.message
+      : null;
   const askers =
     on === null
-      ? asker !== null && WaitingSql.askedInMessage(sql, asker, personId, at)
+      ? asker !== null && question !== null
         ? [{ askerId: asker, at }]
         : []
       : WaitingSql.selectAskers(
@@ -331,7 +356,7 @@ async function close(
       on === null ? "m" : String(on.repoId) + "-" + String(on.number),
       String(a.askerId),
       String(personId),
-      String(a.at),
+      question ?? String(a.at),
     ].join("-");
     await tell(context, a.askerId, {
       event: id,
@@ -342,10 +367,12 @@ async function close(
           ? "/" + (person ?? "")
           : "/" + issue.path + "/issues/" + issue.number,
       actor: { accountId: personId, kind: "User", ownerId: null },
+      answers: question ?? undefined,
       at,
     });
-    if (on === null) WaitingSql.endMessages(sql, a.askerId, personId, at);
-    else
+    if (on === null) {
+      if (question !== null) WaitingSql.endMessage(sql, a.askerId, question);
+    } else
       await endQuestion(
         context,
         a.askerId,
@@ -363,6 +390,7 @@ async function close(
             : 0,
         },
         at,
+        true,
       );
   }
   if (on !== null && askers.length === CLOSE_PAGE)
@@ -429,12 +457,16 @@ async function endAsk(
   WaitingSql.setKey(context.sql, { agentId, ask, on: null });
 }
 
-/** One question over, where the person it was asked reads it. */
+/**
+ * One question over, where the person it was asked reads it. `closed`: by that person, who has read it, so nothing the
+ * agent wrote to them there by then is left as news, which would keep the question on their Home (githost#886).
+ */
 async function endQuestion(
   context: Tenant.Context,
   agentId: number,
   q: ReturnType<typeof WaitingSql.selectQuestionsOf>[number],
   at: number = Date.now(),
+  closed?: true,
 ): Promise<void> {
   // Their Inbox holds an issue's newest question alone, so while another agent waits for them there, the line stands.
   if (!isAgentId(q.accountId) && q.others === 0)
@@ -456,6 +488,7 @@ async function endQuestion(
             at,
             done: false,
             gone: true,
+            closed,
           },
         ),
       );

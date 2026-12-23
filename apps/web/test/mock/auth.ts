@@ -993,7 +993,22 @@ export class AccountDomain {
           part("/starts"),
           part("/goal"),
           part(`/session/list?limit=${q.get("sessions") ?? "10"}`),
-          part(`/budget?limit=${q.get("ledger") ?? "1"}`),
+          part(`/budget?limit=${q.get("ledger") ?? "1"}`).then((b) =>
+            // ledger-bot's, from a midnight: the number the mock's team page opens with, one that retired included.
+            this.name === `a${2 ** 40 + 5}` &&
+            Number(q.get("spent_since") ?? "1") % 86_400_000 === 0 &&
+            typeof b === "object" &&
+            b !== null &&
+            "value" in b &&
+            typeof b.value === "object"
+              ? {
+                  value: {
+                    ...b.value,
+                    below: { microUsd: 185_200_000, since: null },
+                  },
+                }
+              : b,
+          ),
           part("/machine-choices"),
           q.get("tokens") === "1" ? part("/tokens") : Promise.resolve(null),
         ]);
@@ -1370,8 +1385,16 @@ async function runnerRoutes(
     name: "Ada's studio",
     pictures: true,
   };
+  // The same, and never answered for.
+  const attic = {
+    ...studio,
+    machineId: "attic-0001",
+    name: "Ada's attic",
+    answer: "unasked",
+    answeredAt: null,
+  };
   if (at.name === "a101" && method === "GET" && path === "/machines")
-    return json(JSON.stringify({ machines: [laptop, desktop, studio] }));
+    return json(JSON.stringify({ machines: [laptop, desktop, studio, attic] }));
   if (
     at.name === "a101" &&
     method === "DELETE" &&

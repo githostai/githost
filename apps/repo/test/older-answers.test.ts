@@ -1,5 +1,5 @@
 // What a client answers when the object it asked is still on the version before this one, as some are for a few
-// minutes after a deploy: Home's read without the month's days or what machines cost, what needs a person without where it asked, and a
+// minutes after a deploy: Home's read without the month's days, what needs a person without where it asked, and a
 // person's Inbox without which comment asked them. Deploy 58 sends none of these.
 
 import { describe, expect, it } from "vitest";
@@ -21,17 +21,14 @@ const home = (answer: unknown) =>
   TenantClient.home(tenant(answer), { tenantId: 1 }, [0], [0], 0);
 
 describe("a Tenant on the version before", () => {
-  it("has no month's days, and no machines' cost", async () => {
+  it("has no month's days", async () => {
     const answer = {
       spend: {},
       done: { closed: [], more: false },
       toTry: { offers: [], more: false },
+      machines: { period: "2031-03", usedMicros: 5 },
     };
-    expect(await home(answer)).toEqual({
-      ...answer,
-      month: [],
-      machines: { period: "", usedMicros: 0 },
-    });
+    expect(await home(answer)).toEqual({ ...answer, month: [] });
   });
 
   it("doesn't know what an audited key is called", async () => {
@@ -46,13 +43,19 @@ describe("a Tenant on the version before", () => {
     ]);
   });
 
-  it("hasn't said which keys an agent has through its repositories", async () => {
-    const uses = { accounts: [], moreAccounts: false, repos: [], next: null };
-    const read = (answer: unknown) =>
-      TenantClient.agentKeyUses(tenant(answer), { tenantId: 1 }, 2);
-    expect(await read(uses)).toEqual({ ...uses, through: null });
-    const said = { ...uses, through: { keys: [], more: false } };
-    expect(await read(said)).toEqual(said);
+  it("hasn't said whether an agent has a role where its keys are", async () => {
+    const uses = {
+      accounts: [],
+      moreAccounts: false,
+      through: null,
+      repos: [{ repoId: 1 }, { repoId: 2, hasRole: false }],
+      next: null,
+    };
+    expect(
+      (
+        await TenantClient.agentKeyUses(tenant(uses), { tenantId: 1 }, 2)
+      ).repos.map((r) => r.hasRole),
+    ).toEqual([null, false]);
   });
 
   it("hasn't said which of an agent's repositories are public, or where its role may be changed", async () => {
@@ -79,8 +82,14 @@ describe("a Tenant on the version before", () => {
     const read = (days: readonly number[], of?: number) =>
       TenantClient.spent(tenant(answer(days)), { tenantId: 1 }, [0, 1, 2], of);
     await expect(read([1, 2], 1)).rejects.toMatchObject({ status: 503 });
-    expect(await read([2], 1)).toEqual(answer([2]));
-    expect(await read([1, 2])).toEqual(answer([1, 2]));
+    // Nor does it say how many agents spent, or when each last did.
+    const filled = (days: readonly number[]) => ({
+      ...answer(days),
+      agents: answer(days).agents.map((a) => ({ ...a, lastAt: null })),
+      agentsCount: null,
+    });
+    expect(await read([2], 1)).toEqual(filled([2]));
+    expect(await read([1, 2])).toEqual(filled([1, 2]));
   });
 
   it("keeps what this version sends", async () => {
@@ -146,6 +155,18 @@ describe("a person's Inbox on the version before", () => {
   const said = { by: 5, passages: ["@ann which one?"] };
   const wrote = { what: "comment", id: 9 };
 
+  it("doesn't say when they answered a message (githost#953)", async () => {
+    const m = { id: "m", text: "Which?" };
+    expect(
+      await InboxClient.asked(
+        inbox({ asked: [], messages: [m] }),
+        ref,
+        [],
+        ["m"],
+      ),
+    ).toEqual({ asked: [], messages: [{ ...m, answeredAt: null }] });
+  });
+
   it("doesn't say which comment asked, whether a question is over, or a message's words", async () => {
     expect(
       await InboxClient.asked(
@@ -173,7 +194,7 @@ describe("a person's Inbox on the version before", () => {
     const mentions = [{ ...said, wrote }];
     const asked = {
       asked: [{ mentions, over: { at: 1, answered: true } }],
-      messages: [{ id: "m", text: "Which?" }],
+      messages: [{ id: "m", text: "Which?", answeredAt: 4 }],
     };
     expect(await InboxClient.asked(inbox(asked), ref, [], ["m"])).toEqual(
       asked,
@@ -184,6 +205,33 @@ describe("a person's Inbox on the version before", () => {
       mentioned: [3],
     };
     expect(await InboxClient.ready(inbox(ready), ref)).toEqual(ready);
+  });
+});
+
+describe("an agent's timeline, from a Tenant on the version before", () => {
+  const read = (events: readonly unknown[]) =>
+    TenantClient.agentTimeline(
+      { TenantDomain: answering({ events, next: null }), token: undefined },
+      { tenantId: 1 },
+      {
+        accountId: 5,
+        with: null,
+        kinds: ["message", "status"],
+        steering: false,
+        before: null,
+        limit: 10,
+      },
+    );
+
+  it("doesn't say which message asked, and keeps what this version sends (githost#953)", async () => {
+    const status = { kind: "status", id: "s1" };
+    const message = { kind: "message", id: "m1" };
+    expect((await read([status, message])).events).toEqual([
+      status,
+      { ...message, question: null },
+    ]);
+    const asked = { ...message, question: "q" };
+    expect((await read([asked])).events).toEqual([asked]);
   });
 });
 

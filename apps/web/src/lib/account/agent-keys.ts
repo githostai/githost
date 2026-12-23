@@ -14,7 +14,12 @@ import type * as Claude from "@githost/auth/claude";
 import * as ClaudeClient from "@githost/auth/claude-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
-import { orgSettingsPath, repoSettingsPath, settingsPath } from "../format.ts";
+import {
+  orgSettingsPath,
+  plural,
+  repoSettingsPath,
+  settingsPath,
+} from "../format.ts";
 import type { Services } from "../services/request";
 
 /** One key an agent was given, for a row on its page. */
@@ -32,6 +37,8 @@ export interface AgentKey {
   readonly account?: string | null | undefined;
   /** Whether the viewer may take it away: a hint whoever keeps it settles. Null: not known. */
   readonly mayTakeAway: boolean | null;
+  /** True where it's a repository's and the agent has no role there now, so can't use it until it's given one. */
+  readonly noRole: boolean;
   /** A person's login or an agent's `owner/name`; null for one the directory doesn't have now. */
   readonly givenBy: string | null;
   readonly givenAt: number;
@@ -76,6 +83,100 @@ export interface AgentKeys {
   readonly claudeLogin: AgentLoginLease | null;
 }
 
+/** A key by name, and the repositories it's for; null where the agent has it wherever it works. */
+export interface KeyNamed {
+  readonly name: string;
+  readonly in: readonly string[] | null;
+}
+
+/** Every key it's known to have and can use, by any way: those it was given, then those it has through repositories. */
+export const namedKeys = (
+  uses: Pick<AgentKeys, "keys" | "through">,
+): readonly KeyNamed[] => [
+  ...(uses.keys ?? [])
+    .filter((k) => !k.noRole)
+    .map((k) => ({
+      name: k.name,
+      in:
+        k.account === undefined
+          ? [k.repository ?? "a repository that's gone"]
+          : null,
+    })),
+  ...(uses.through?.keys ?? []).map((k) => ({
+    name: k.name,
+    in: k.at.map((x) => x.fullName),
+  })),
+];
+
+/** "MAPS_KEY in harbor/web"; the name alone for one it has in several repositories, or everywhere. */
+export const keyWords = (k: KeyNamed): string =>
+  k.in?.length === 1 ? `${k.name} in ${k.in[0] ?? ""}` : k.name;
+
+/** Keys a sentence names; the rest are counted. */
+const NAMED = 3;
+const listed = (keys: readonly string[]): string =>
+  new Intl.ListFormat("en-US").format([
+    ...keys.slice(0, NAMED),
+    ...(keys.length > NAMED ? [plural(keys.length - NAMED, "other key")] : []),
+  ]);
+
+/**
+ * What happens to an agent's keys when its role goes in the repositories `goes` says (githost#902): "It loses
+ * TIDE_TABLES_KEY, which it had only there. It keeps CLOUDFLARE_API_TOKEN." A repository's key can't be used without a
+ * role in it, and nor can one its organization gave the repository. "" where the viewer may not see its keys, or it has
+ * none.
+ */
+export function keysAfter(
+  uses: Pick<AgentKeys, "keys" | "through" | "next" | "moreAccounts">,
+  goes: (repo: string) => boolean,
+  /** Whether an organization has the agent: a person's keys go to no repository. */
+  inOrg: boolean,
+  /** Those repositories, as the sentence before calls them. */
+  there = "there",
+): string {
+  if (uses.keys === null) return "";
+  const all = namedKeys(uses);
+  const lost = (k: KeyNamed) => k.in !== null && k.in.every(goes);
+  const loses = all.filter(lost).map((k) => k.name);
+  const keeps = all.filter((k) => !lost(k)).map(keyWords);
+  // Where not every key could be named, one of those may be of this repository.
+  const unsure =
+    uses.next !== null ||
+    (inOrg && (uses.through === null || uses.through.more));
+  return [
+    ...(loses.length > 0
+      ? [`It loses ${listed(loses)}, which it had only ${there}.`]
+      : []),
+    ...(unsure
+      ? [
+          `Any ${loses.length > 0 ? "other " : ""}key it has only ${there} goes too.`,
+        ]
+      : []),
+    ...(keeps.length > 0 ? [`It keeps ${listed(keeps)}.`] : []),
+  ].join(" ");
+}
+
+/**
+ * The keys an agent was given earlier in `repos` and can use once it has a role there: nobody gives them again, so the
+ * page that adds the repository says so (githost#902). `added` says whether it has the role by now. "" where there are none.
+ */
+export function keysBack(
+  uses: Pick<AgentKeys, "keys">,
+  repos: readonly string[],
+  added: boolean,
+): string {
+  const at = new Set(repos.map((r) => r.toLowerCase()));
+  const back = (uses.keys ?? []).flatMap((k) =>
+    k.repository !== null &&
+    at.has(k.repository.toLowerCase()) &&
+    k.noRole !== added
+      ? [keyWords({ name: k.name, in: [k.repository] })]
+      : [],
+  );
+  if (back.length === 0) return "";
+  return `${added ? "It" : "Added there, it"} can use ${listed(back)}, given to it earlier.`;
+}
+
 /** The agent: its id and its owner's, as the directory has them. */
 export interface AgentRef {
   readonly id: number;
@@ -90,7 +191,10 @@ const refused = (error: unknown): boolean =>
 type Given = Tenant.Reach.AgentKeyUses["repos"][number]["keys"][number];
 const rowsOf = (
   keys: readonly Given[],
-  of: Pick<AgentKey, "at" | "repository" | "account" | "mayTakeAway">,
+  of: Pick<
+    AgentKey,
+    "at" | "repository" | "account" | "mayTakeAway" | "noRole"
+  >,
   /** The keys' list there; null where there's none to open. */
   list: string | null,
 ): AgentKey[] =>
@@ -117,6 +221,7 @@ const keysOf = (uses: Tenant.Reach.AgentKeyUses): AgentKey[] => [
         repository: null,
         account: a.login,
         mayTakeAway: a.mayTakeAway,
+        noRole: false,
       },
       !a.mayTakeAway
         ? null
@@ -134,6 +239,7 @@ const keysOf = (uses: Tenant.Reach.AgentKeyUses): AgentKey[] => [
         at: { repoId: repo.repoId },
         repository: repo.fullName,
         mayTakeAway: repo.mayTakeAway,
+        noRole: repo.hasRole === false,
       },
       repo.fullName === null ? null : repoSettingsPath(repo.fullName, "keys"),
     ),

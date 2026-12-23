@@ -12,8 +12,7 @@
 // Interleaving: the awaits are an administrator's check, the owner's pick, a seal's signing, the
 // RunnerQueue's enqueue and the home Tenant's delivery. After each, what
 // a write rests on is read again, and the writes run in one synchronous transaction. A start is
-// recorded before its enqueue and undone here when the enqueue fails (POST /session/undo is the
-// same undo, for a start whose request didn't live to do it).
+// recorded before its enqueue and undone here when the enqueue fails (failPrepare).
 //
 // A goal or role set anew by someone else is a line in the agent's Inbox (the gateway's, reason
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
@@ -315,17 +314,6 @@ function parseGoalBody(body: unknown): Session.GoalBody {
 function parseRoleBody(body: unknown): Session.RoleBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
   return { role: parseRole(body.role) };
-}
-
-/** POST /session/undo's body. */
-function parseUndoBody(body: unknown): Session.UndoBody {
-  if (!Session.isRecord(body)) throw invalid("Expected an object");
-  const { session, why } = body;
-  if (typeof session !== "string" || session === "" || session.length > 128)
-    throw invalid("session: a session's id");
-  if (typeof why !== "string" || why.length > 500)
-    throw invalid("why: at most 500 characters");
-  return { session, why };
 }
 
 const isId = (value: unknown): value is number =>
@@ -687,7 +675,13 @@ function recompact(
     context.entity.retiredAt === null &&
     StopSql.selectMark(sql, accountId) !== undefined;
   const stopped = stoppedOf(context, heldAt, open, marked);
-  const said = stopped === null ? null : JSON.stringify(stopped);
+  const offline = offlineTold(stopped, open, marked);
+  const said =
+    offline !== null
+      ? JSON.stringify({ offline })
+      : stopped === null
+        ? null
+        : JSON.stringify(stopped);
   const ask = SessionSql.machineAskIn(row);
   tellWaitsIfChanged(
     context,
@@ -734,8 +728,26 @@ function recompact(
   // Whoever stopped it with the agents around it hears that its session ended.
   if (moved && before.state === "stopping") StopOps.tellRoots(context);
   if (moved && next.state === "none") BudgetToldOps.ended(context);
-  recordRun(context, next, stopped, resting, open, ask);
+  recordRun(context, next, stopped, offline, resting, open, ask);
   return true;
+}
+
+/**
+ * The computer the agent sleeps on for being offline and nothing else, as its home is told it: it goes on when that's
+ * back, or starts somewhere else, so it's told as waiting and not as stopped (githost#944). Null otherwise.
+ */
+function offlineTold(
+  stopped: Ingest.AgentStopped | null,
+  open: Session.Val | undefined,
+  marked: boolean,
+): Ingest.AgentOffline | null {
+  if (marked || (stopped !== null && stopped.cause !== "machine-lost"))
+    return null;
+  const lost = lostAsleep(open);
+  const computer = LOST_WHY.exec(lost?.wakeRefused ?? "")?.[1];
+  return lost === undefined || computer === undefined
+    ? null
+    : { computer, since: lost.offlineAt ?? lost.since };
 }
 
 /**
@@ -894,6 +906,7 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
         waits: true,
         goal: null,
         stopped: null,
+        offline: null,
       },
       now,
     );
@@ -1084,6 +1097,7 @@ function recordRun(
   context: Account.Context,
   compact: Session.Run,
   stopped: Ingest.AgentStopped | null,
+  offline: Ingest.AgentOffline | null,
   resting: number | null,
   open: Session.Val | undefined,
   ask: Session.MachineAsk | null,
@@ -1145,6 +1159,7 @@ function recordRun(
           ? null
           : Session.goalKey(live.goal),
       stopped,
+      offline,
     },
     now,
   );
@@ -1273,7 +1288,7 @@ function takeAnswers(
         ? wrote.find(
             (x) =>
               x.by === w.account &&
-              x.at >= (w.at ?? rest.at) &&
+              answersIt(x, w, w.at ?? rest.at) &&
               (x.on === null ||
                 (x.on.repoId === w.repoId &&
                   String(x.on.number) === w.thing?.split("/")[1])),
@@ -1286,6 +1301,22 @@ function takeAnswers(
     if (what.some((w, i) => w !== rest.what[i]))
       setRest(context, live, { ...rest, what });
   });
+}
+
+/**
+ * Whether what somebody wrote, `x`, can answer `w`, asked `at`. A message says what it answers where it was written
+ * under one question, or on a page that showed those by then (githost#955): another still waits, since they may never
+ * have seen it. Else whatever they wrote since does.
+ */
+function answersIt(
+  x: Inbound.WakeWrote,
+  w: Session.RestOn,
+  at: number,
+): boolean {
+  if (x.answers === undefined || w.on !== "message")
+    return (x.covers ?? x.at) >= at;
+  // One kept before a question had an id: any answer counts.
+  return w.thing === null || w.thing === "message/" + x.answers;
 }
 
 /** Whether two things waited on are the same thing, whenever each was said. */
@@ -1654,6 +1685,46 @@ function refusalOf(error: unknown): unknown {
         message: "The runner refused: " + (error.type ?? error.message),
       });
   }
+}
+
+/**
+ * The goal a start begins with: the one it was given (`given`), else the one its last session had: a renew's, a resumed
+ * conversation's, or a stopped or failed one's started again (a restart from the Agents page or a person's connector
+ * names none). Saying it once is enough. The agent's own goal says it, so one called done or cleared isn't taken up
+ * again; an agent whose goal was set before goals were the agent's has it only on those sessions. A session on a
+ * person's own machine starts with none, so it's passed over unless it was given one.
+ */
+function goalOfStart(
+  sql: SqlStorage,
+  accountId: number,
+  given: Session.Goal | null,
+  renewed: Session.Val | undefined,
+  last: Session.Val | undefined,
+): Session.Goal | null {
+  if (given !== null) return given;
+  const own = GoalSql.select(sql, accountId);
+  if (own !== undefined)
+    return Goal.isHeld(own.state) ? Goal.toSession(own) : null;
+  return (
+    renewed?.goal ??
+    last?.goal ??
+    SessionSql.selectLastGoal(sql, accountId) ??
+    null
+  );
+}
+
+/**
+ * The repository its goal has it work in: the goal's, and with none held, the last one's. A goal called done or cleared
+ * ends no turn, and a question about that work is still work there. Its own row says it, which only somebody above the
+ * agent sets.
+ */
+function worksFor(
+  sql: SqlStorage,
+  accountId: number,
+  goal: Session.Goal | null,
+): string | null {
+  if (goal !== null) return Session.goalRepo(goal) ?? null;
+  return GoalSql.select(sql, accountId)?.issue?.repository ?? null;
 }
 
 /**
@@ -2497,6 +2568,7 @@ async function startAs(
             waited: was.waited,
           },
     waits: was.waits,
+    goal: goalOfStart(sql, accountId, body.goal, renewed, resumes),
   });
   if (renewed !== undefined && runner !== renewed.runner) {
     // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
@@ -2595,23 +2667,8 @@ async function startAs(
     body.role === undefined
       ? (recast ?? (renewedNow ?? current)?.guide ?? null)
       : body.role;
-  // Given none, a start goes on with the goal its last session had: a renew's, a resumed
-  // conversation's, or a stopped or failed one's started again (a restart from the Agents page or a
-  // person's connector names none). Saying it once is enough. A role likewise, for a renew.
-  // The agent's own goal says it, so one called done or cleared isn't taken up again; an agent whose
-  // goal was set before goals were the agent's has it only on those sessions. A session on a
-  // person's own machine starts with none, so it's passed over unless it was given one.
   const agentGoal = GoalSql.select(sql, accountId);
-  const goal =
-    body.goal ??
-    (agentGoal !== undefined
-      ? Goal.isHeld(agentGoal.state)
-        ? Goal.toSession(agentGoal)
-        : null
-      : (renewed?.goal ??
-        last?.goal ??
-        SessionSql.selectLastGoal(sql, accountId) ??
-        null));
+  const goal = goalOfStart(sql, accountId, body.goal, renewed, last);
   // A goal's repository says how long the transcript is kept; without one, a renewed or resumed
   // session's setting carries over. A resumed conversation's log holds what was said before, so
   // one that kept none still keeps none.
@@ -2706,7 +2763,8 @@ async function startAs(
           saves: savesOf(leftWork, leftWork.id === lost?.id),
           saved: savedOf(leftWork),
           unsaved:
-            leftWork.kept?.some((k) => k.result === "failed") === true
+            leftWork.kept?.some((k) => k.result === "failed") === true ||
+            Inbound.leftOutOf(leftWork.kept) > 0
               ? (true as const)
               : undefined,
           deleted: leftWork.deletedWith ?? undefined,
@@ -3408,7 +3466,7 @@ function onlyRepo(
 /**
  * A start's job with the repository it clones, where it named none and its goal names none, as one begun by a message:
  * the one its agent works in, where its home knows of exactly one (Views.Writes' `only`: 1), read now as the agent may
- * (its id's name, 1; its Repo's GET /starts/devcontainer, 1), so a name it may no longer see isn't told it. With several
+ * (its id's name, 1; its Repo's GET /starts/unasked, 1), so a name it may no longer see isn't told it. With several
  * there's no one to choose: nothing is cloned, and githostd says so in its first words. A resumed conversation has its
  * folder already, so nothing is chosen for it.
  */
@@ -3442,7 +3500,7 @@ async function withOnlyRepo(
     if (only === null) return job;
     repo = (await reposByIds(context.directory, [only])).get(only);
     if (repo === undefined) return job;
-    await StartsClient.readDevcontainer(
+    await StartsClient.readUnasked(
       { RepoDomain: context.env.RepoDomain, token },
       repo.id,
       null,
@@ -3463,7 +3521,7 @@ async function withOnlyRepo(
 
 /**
  * A start's job with its goal repository's devcontainer.json (lib's devcontainer.ts), read now as the
- * agent may read it, with its chain (2: the repository's id, then its Repo's GET /starts/devcontainer). A goal that names
+ * agent may read it, with its chain (2: the repository's id, then its Repo's GET /starts/unasked). A goal that names
  * no repository reads the one repository the start clones, as a codespace is always of one; with several
  * there's no one to choose, and it starts on the default image. githostd
  * applies it in the container, and its hostRequirements raise the container's size, never lower it.
@@ -3504,9 +3562,9 @@ async function withDevcontainer(
     acting: { for: agent.accountId },
     rid,
   });
-  let read: Awaited<ReturnType<typeof StartsClient.readDevcontainer>>;
+  let read: Awaited<ReturnType<typeof StartsClient.readUnasked>>;
   try {
-    read = await StartsClient.readDevcontainer(
+    read = await StartsClient.readUnasked(
       { RepoDomain: context.env.RepoDomain, token },
       repo.id,
       null,
@@ -3525,18 +3583,32 @@ async function withDevcontainer(
     }
     throw error;
   }
-  if (read === null) return job;
-  if (read.size !== undefined) noteMachineSizeAtLeast(context, read.size);
+  // Whose settings and instructions its session begins with, where it clones this repository and no other (#942).
+  const url = reposOf([of], null, context.env.PUBLIC_ORIGIN)?.[0]?.url;
+  const only = spec.repos?.length === 1 && spec.repos[0]?.url === url;
+  const begun: PrepareJob =
+    url === undefined || !only || read.stranger === undefined
+      ? job
+      : {
+          ...job,
+          spec: {
+            ...spec,
+            begins_in: { url, stranger: read.stranger ?? undefined },
+          },
+        };
+  const setup = read.devcontainer;
+  if (setup === null) return begun;
+  if (setup.size !== undefined) noteMachineSizeAtLeast(context, setup.size);
   return {
-    ...job,
-    spec: { ...spec, devcontainer: read.devcontainer },
+    ...begun,
+    spec: { ...begun.spec, devcontainer: setup.devcontainer },
     container: {
       ...container,
-      ...(read.size === undefined ? {} : { sizeAtLeast: read.size }),
+      ...(setup.size === undefined ? {} : { sizeAtLeast: setup.size }),
       // An image the start named wins over the file's, as a machine type named at create does.
-      ...(read.image === undefined || container.image !== undefined
+      ...(setup.image === undefined || container.image !== undefined
         ? {}
-        : { image: read.image }),
+        : { image: setup.image }),
     },
   };
 }
@@ -3621,7 +3693,7 @@ function withKit(job: PrepareJob, kit: SessionGuideKit["kit"]): PrepareJob {
 
 /**
  * A preparation that can't be done: a start's session ends `failed: <why>` (the one it renewed goes
- * back as undoStart puts it), so no start is left starting; a recast is let go, its session keeping
+ * back to asleep, or to starting if its runner never answered its start), so no start is left starting; a recast is let go, its session keeping
  * the role it had. Its row goes either way. Whoever made the agent hears (1), as of a start its
  * runner refuses: the caller was answered 202 long before, and nobody else is looking.
  */
@@ -4675,6 +4747,7 @@ async function goOnThere(
     resumes: live.runner,
     asked: was.asked,
     stays: pressed && body.runner === null,
+    goal: body.goal ?? live.goal,
   });
   requireAsleepStill(access.context, live);
   return await goOn(access, live, by, body, was, now);
@@ -4841,7 +4914,7 @@ function lostOf(
   });
   return {
     computer,
-    since: offline?.since ?? lost.since,
+    since: offline?.since ?? lost.offlineAt ?? lost.since,
     movesAt: waits ? movesAt(lost) : null,
   };
 }
@@ -5042,6 +5115,8 @@ async function pickRunner(
     readonly start?: WaitingStart.Start | undefined;
     /** What a start by hand asked, kept here while it waits. */
     readonly waits?: WaitingStart.Asked | undefined;
+    /** The goal it starts on, whose repository may decide which Claude credential it has. */
+    readonly goal: Session.Goal | null;
   },
 ): Promise<{
   readonly id: string;
@@ -5054,7 +5129,7 @@ async function pickRunner(
   /** The codespace its conversation is in, where its person had stopped it (Runner.Pick). */
   readonly stoppedIn: string | undefined;
 }> {
-  const { waits: asked, ...pick } = ask;
+  const { waits: asked, goal, ...pick } = ask;
   const { runner } = ask;
   const { context } = access;
   const token = await signService({
@@ -5065,6 +5140,10 @@ async function pickRunner(
     rid: access.rid,
   });
   const owner = { AccountDomain: context.env.AccountDomain, token };
+  const works: Runner.Works = {
+    goal: worksFor(context.sql, agent.accountId, goal),
+    chain: AgentsSql.selectTree(context.sql, agent.accountId)?.chain ?? [],
+  };
   const picked = await RunnerClient.pickRunner(
     owner,
     { accountId: agent.ownerId },
@@ -5073,6 +5152,7 @@ async function pickRunner(
       by: by.id,
       ...pick,
       ran: lastRan(access).ran,
+      works,
     },
   );
   if (!picked.picked) {
@@ -5137,7 +5217,12 @@ async function pickRunner(
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
-      { agentId: agent.accountId, by: by.id, runner: Runner.CONTAINER_RUNNER },
+      {
+        agentId: agent.accountId,
+        by: by.id,
+        runner: Runner.CONTAINER_RUNNER,
+        works,
+      },
     );
     // No credential kept for it: it waits for the computer.
     if (!there.picked) return { ...at, waits: short, on };
@@ -5180,13 +5265,17 @@ async function pickRunner(
     : { ...at, on, ...moved };
 }
 
-/** The computer its live session sleeps on, while that's offline, as the computer's queue says (1 call). */
+/**
+ * The computer its live session is on, while that's offline, as the computer's queue says (1 call). Asked of one at
+ * work or between turns too: it's put to sleep only once its computer has been gone for five minutes (repo's
+ * link-actor.ts), and until then what's written to it isn't read either (githost#926).
+ */
 async function offlineOf(
   access: Account.ContextAccess,
   open: Session.Val | undefined,
 ): Promise<Session.Offline | null> {
   if (
-    open?.state !== "asleep" ||
+    (open?.state !== "asleep" && open?.state !== "running") ||
     open.place !== "computer" ||
     Machine.onMachine(open.runner)
   )
@@ -7418,45 +7507,6 @@ async function stopCodespace(
 }
 
 /**
- * POST /session/undo: undo a start whose enqueue failed (auth `session`, for this agent). Only a
- * session still starting; the one it renewed goes back to asleep, which its runner's next report
- * corrects if it's running, or to starting if its runner never answered its start (no native id).
- * Done twice, the second changes nothing.
- */
-function undoStart(
-  access: Account.ContextAccess,
-  body: Session.UndoBody,
-  now: number,
-): void {
-  const { context } = access;
-  requireActingFor(access, context.entity.accountId);
-  const agent = refreshAgent(context);
-  const ref = { accountId: agent.accountId, id: body.session };
-  const session = SessionSql.select(context.sql, ref);
-  if (session === undefined || session.state !== "starting") return;
-  const renewed =
-    session.renews === null
-      ? undefined
-      : SessionSql.select(context.sql, {
-          accountId: agent.accountId,
-          id: session.renews,
-        });
-  undo(
-    context,
-    ref,
-    body.why,
-    renewed === undefined
-      ? null
-      : {
-          ref: renewed,
-          state: renewed.nativeId === null ? "starting" : "asleep",
-          since: now,
-        },
-    now,
-  );
-}
-
-/**
  * Whether this caller, who may see the agent's sessions and goal, reads the brief `by` gave it at `at`:
  * a session's `message`, a goal's body. A session hears it first, so it's the transcript's first words:
  * read, as the transcript is, by its person owner and its chain with a full credential, and by whoever
@@ -8016,6 +8066,7 @@ function startOf(
     // Who caps its role, nearest first, as its seals carry them: R's secrets only if it may write R as it stands.
     chain: AgentsSql.selectTree(context.sql, agent.accountId)?.chain ?? [],
     repo: open.goal === null ? null : (Session.goalRepo(open.goal) ?? null),
+    worksFor: worksFor(context.sql, agent.accountId, open.goal),
     ...remoteControlOf(context.sql, agent.accountId),
   };
 }
@@ -8128,6 +8179,7 @@ async function claudeSaved(
       renews: true,
       resumes: null,
       asked: false,
+      goal: asleep.goal,
     });
     if (container === null) return;
   } catch (error) {
@@ -8321,6 +8373,30 @@ const tellKey = (
   );
 
 /**
+ * The computer the agent sleeps on is back: nothing stands against its session now, so its home, its page and
+ * whoever writes to it hear that it rests, and no more that it waits for the computer (githost#944). Not where the
+ * computer went again since, or the session sleeps for something else.
+ */
+function waitsNoMore(
+  context: Account.Context,
+  body: Inbound.RunnerBackMessage,
+): void {
+  const lost = lostAsleep(
+    SessionSql.selectLive(context.sql, context.entity.accountId),
+  );
+  if (
+    lost === undefined ||
+    lost.runner !== body.runner ||
+    (lost.offlineAt !== null && lost.offlineAt > body.leftAt)
+  )
+    return;
+  context.storage.transactionSync(() => {
+    SessionSql.setWakeRefused(context.sql, lost, null, null);
+    recompact(context);
+  });
+}
+
+/**
  * POST /session/back: a computer whose going offline stopped the agent is back (repo's link-actor.ts
  * link/back). The line its maker got for that incident (lostFold) says so now, and leaves their list: one
  * delivery, which changes only a line that's there. Each agent the computer stopped is told, so every
@@ -8337,12 +8413,11 @@ async function runnerBack(
   if (body.agentId !== context.entity.accountId)
     throw invalid("agentId: this agent's");
   if (context.entity.type !== "Bot") return;
-  const to = AgentsSql.selectTree(
+  waitsNoMore(context, body);
+  const maker = AgentsSql.selectTree(
     context.sql,
     context.entity.accountId,
   )?.creatorId;
-  // Its person's own computer: the line they got as its person settles from there.
-  if (to === undefined || isAgentId(to) || to === body.ownerId) return;
   // The computer's page: its owner's, or its organization's, which its members can read too.
   const owner = (await accountsByIds(context.directory, [body.ownerId])).get(
     body.ownerId,
@@ -8355,38 +8430,46 @@ async function runnerBack(
           : "") +
         "/settings/runners/" +
         encodeURIComponent(body.runner);
-  const token = await signService({
-    keys: context.env.SERVICE_KEYS,
-    purpose: "deliver",
-    aud: ["repo"],
-    acting: { for: to },
-    rid: access.rid,
-  });
-  await InboxClient.deliver(
-    { InboxDomain: context.env.InboxDomain, token },
-    { accountId: to },
-    {
-      event: "runner-back:" + body.runner + ":" + String(body.at),
-      repo: null,
-      subject: {
-        type: "AccountNotice",
-        id: "runner-lost:" + body.runner + ":" + String(body.leftAt),
-        title: body.name + " is back online",
-        url: page,
+  // Whoever oweLost told: its maker, and a person whose own computer it is.
+  const told = new Set([
+    maker,
+    owner?.type === "User" ? body.ownerId : undefined,
+  ]);
+  for (const to of told) {
+    if (to === undefined || isAgentId(to)) continue;
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "deliver",
+      aud: ["repo"],
+      acting: { for: to },
+      rid: access.rid,
+    });
+    await InboxClient.deliver(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: to },
+      {
+        event: "runner-back:" + body.runner + ":" + String(body.at),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:" + body.runner + ":" + String(body.leftAt),
+          title: body.name + " is back online",
+          url: page,
+        },
+        reason: "account",
+        involved: null,
+        actor: null,
+        retiredMentionId: null,
+        watch: null,
+        state: null,
+        look: false,
+        settled: true,
+        admin: false,
+        reach: null,
+        at: body.at,
       },
-      reason: "account",
-      involved: null,
-      actor: null,
-      retiredMentionId: null,
-      watch: null,
-      state: null,
-      look: false,
-      settled: true,
-      admin: false,
-      reach: null,
-      at: body.at,
-    },
-  );
+    );
+  }
 }
 
 /**
@@ -9075,6 +9158,15 @@ async function sessionMoved(
       }
       caught.refused = true;
     }
+    // When its computer left, where that's why it sleeps: it may have slept long before.
+    const leftAt = TellingOps.lostAt(body.incident);
+    if (
+      body.state === "asleep" &&
+      leftAt !== undefined &&
+      SessionSql.setOfflineAt(context.sql, ref, leftAt) &&
+      after === undefined
+    )
+      caught.resaid = true;
     // What it ran on, even on a move that changed nothing else: told each time it changes.
     if (body.ran !== null) SessionSql.setRan(context.sql, ref, body.ran);
     // Whether its link is live, likewise.
@@ -9256,25 +9348,13 @@ async function sessionMoved(
   if (moved?.state !== "asleep" && !backAsleep && !caught.refused) return;
   if (body.why !== null && !backAsleep) {
     const lost = TellingOps.lostFold(body.why, body.incident);
-    // A maker whose own computer it was hears its person's line instead (runner-ops.ts tellComputersPerson).
+    // Asleep already as it went, it wasn't stopped by that: whoever wrote to it reads why it's quiet on its page.
     if (
       lost !== undefined &&
-      // Asleep already as it went, it wasn't stopped by that: whoever wrote to it reads why it's quiet on its page.
       session.state !== "asleep" &&
-      !TellingOps.makerOwns(context, session.runnerOwnerId)
+      !restsWithNothing(session)
     )
-      TellingOps.oweMaker(
-        context,
-        context.entity,
-        ref.id,
-        lost.computer +
-          " went offline: " +
-          context.entity.login +
-          " stopped with it",
-        "lost",
-        now,
-        lost.fold,
-      );
+      TellingOps.oweLost(context, context.entity, session, lost, now);
     // While githost is going to try again by itself, nobody has anything to do (stillRefused, or the last
     // refusal, tells them). Refused again for the same reason, it's told already (OwedOps.owe).
     else if (lost === undefined && cause !== null && again === null)
@@ -9290,6 +9370,15 @@ async function sessionMoved(
   else if (until !== null && session.waitsUntil === null && !backAsleep)
     await TellingOps.tellWaiting(access, context.entity, until, now);
 }
+
+/**
+ * Whether a session is between turns with nothing of its own going, as its plugin last said: its computer leaving
+ * then cuts nothing off, so nobody is told it stopped (githost#944). One that has said nothing may be at work.
+ */
+const restsWithNothing = (session: Session.Val): boolean =>
+  session.doing !== null &&
+  session.doing.activity === "idle" &&
+  session.doing.waits === null;
 
 /** What was kept of each repository: the files in none are the left aspect's alone (left-ops.ts). */
 const inRepositories = (
@@ -11117,7 +11206,6 @@ export {
   parseStopBody,
   parseStartBody,
   parseProgramStart,
-  parseUndoBody,
   parseWakeCheckBody,
   putListed,
   relist,
@@ -11187,7 +11275,6 @@ export {
   turnStage,
   tellListed,
   tellListing,
-  undoStart,
   wakeCheck,
   activityMoved,
   tellResting,

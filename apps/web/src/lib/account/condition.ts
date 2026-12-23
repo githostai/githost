@@ -10,8 +10,11 @@ import type { ShownCompact } from "./people-index.ts";
 
 /** How an agent stands, in one word, and whether that's something to look at. */
 export interface Condition {
-  /** The session state StateLabel shows, or "stopped" for an agent that can't act. */
-  readonly state: ShownCompact["state"] | "stopped" | "waiting";
+  /**
+   * The session state StateLabel shows, "stopped" for an agent that can't act, or "away" for one that waits for its
+   * computer, which is offline: it goes on by itself, and nobody has to put anything right (githost#944).
+   */
+  readonly state: ShownCompact["state"] | "stopped" | "waiting" | "away";
   /** The word, where it isn't StateLabel's own. */
   readonly label: string | null;
   /** Why, lower case for a page to start a sentence with (so never with a login, which is written as it is), where it's gone wrong; where someone stopped it, who ("by you", "by ines") and their reason, for a page to put after its own word for stopped. Null otherwise. */
@@ -95,6 +98,15 @@ export function conditionOf(
       ),
       chosen: false,
       since: a.incident.since,
+      session,
+    };
+  if (a.offline !== null)
+    return {
+      state: "away",
+      label: null,
+      why: `its computer, ${a.offline.computer}, is offline, and it goes on when ${a.offline.computer} is back`,
+      chosen: false,
+      since: a.offline.since,
       session,
     };
   const shown = runShown(a);

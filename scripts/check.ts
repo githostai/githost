@@ -17,6 +17,7 @@
 //   every table, and that no aspect leaves the migrations;
 // - any migration: packages/rest's suite, which runs its queries on the directory's real schema;
 // - crates/: clippy over the workspace, and the touched crates' own tests.
+// - Cargo.lock, or the code reads' cache: whether an answer it keeps changed and its version didn't.
 // - what an image is built from (a Cargo.toml or Cargo.lock, a Dockerfile, .dockerignore, images.ts): the selfhost suite,
 //   whose image-tags test catches a crate a Dockerfile stubs.
 // What the config decides (config/check.ts) runs when config changed, when a route table did (it holds each route's
@@ -24,6 +25,8 @@
 // modules, whose one-writer rule it holds (a read of directory/d1 from packages/rest reached main past every check).
 //
 // A test that quotes a sentence the change removed runs too, though it imports nothing of it (scripts/quoted.ts).
+//
+// A change to another Worker's client runs all of api's and mcp's tests where they call it, and names any other app that does and runs none.
 //
 // What it can't see: a test that reaches a changed route over HTTP and neither imports it nor quotes it, and the suites
 // that serve githost, though it names one that quotes a removed sentence. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
@@ -33,7 +36,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bearing, importersOf, pagesReached } from "./bearing.ts";
+import { bearing, callersOf, importersOf, pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
 import { quoting } from "./quoted.ts";
 
@@ -342,6 +345,15 @@ if (
     pagesReached(root, changed).pages.length > 0)
 )
   chosen.add("apps/web/test/ui.test.ts");
+// Another Worker's client, called by routes these two answer: all their tests, which reach it over HTTP alone (callersOf).
+// Of 200 changes up to 2026-12-23, one in eight brought api's this way, some three minutes on a machine the check has
+// already; any file api reaches would have been one in four. auth's take nearly five minutes, so it's only named.
+const ALL_FOR_A_CLIENT = ["apps/api", "apps/mcp"];
+const callers = noTests ? new Map<string, string[]>() : callersOf(root, files);
+for (const app of ALL_FOR_A_CLIENT)
+  if (callers.has(app))
+    for (const t of globSync(`${app}/test/**/*.test.ts`, { cwd: root }))
+      chosen.add(t);
 // GATE_QUOTED: chosen already, where the base is.
 const quoted = noTests
   ? []
@@ -460,6 +472,16 @@ if (
       ...[...crates].flatMap((c) => ["-p", c]),
     );
 }
+// The code reads kept for a day under CODE_CACHE_VERSION, against what the engine answers now: a library's new release
+// changes only Cargo.lock, and the version is raised in a file of apps/repo, neither of which runs the engine's tests.
+if (
+  !noTests &&
+  changed.some((f) =>
+    /^(?:Cargo\.lock|apps\/repo\/src\/code\/code-(?:cache|ops)\.ts)$/.test(f),
+  ) &&
+  !files.some((f) => f.startsWith("crates/engine/"))
+)
+  step("kept-answers", "cargo", "test", "-p", "githost-engine", "kept_answers");
 // What an image is built from: its tag must hash every crate a binary reaches, or the image builds from stubs and
 // fails (#463 gave githostd two crates its Dockerfile stubbed, and nothing here ran the test that says so). About 45 s.
 if (
@@ -493,6 +515,11 @@ for (const { file, reached } of tests.shared)
   console.log(
     `check: ${file} is shared by ${String(reached)} test files: its types are checked, and main's full run has the rest`,
   );
+for (const [app, clients] of callers)
+  if (![...chosen].some((t) => t.startsWith(`${app}/test/`)))
+    console.log(
+      `check: ${app} calls ${clients.join(", ")}, and none of its tests run here: main's full run has them, or run \`pnpm --filter ./${app} test\` with away.ts before you land`,
+    );
 if (args.includes("--list")) {
   for (const s of wanted) console.log(`${s.name}: ${s.cmd.join(" ")}`);
   process.exit(0);

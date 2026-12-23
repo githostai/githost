@@ -1085,14 +1085,6 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.wakeSession(access, ref);
   },
-  "POST /session/undo": (
-    f: Fixture<Session.UndoBody, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return SessionClient.undoSessionStart(access, ref, f.body);
-  },
   "GET /session": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -1602,6 +1594,7 @@ const CALLS = {
       sessions: num1(params, "sessions"),
       ledger: num1(params, "ledger"),
       tokens: params.get("tokens") === "1",
+      spentSince: num1(params, "spent_since"),
     });
   },
   "GET /notice": (f: AnyFixture, sent: Sent[]) => {

@@ -108,7 +108,7 @@ export type Tally =
 export function tallyOf(a: TeamAgent): Tally {
   const s = a.condition;
   if (s.state === "running" || s.state === "starting") return "working";
-  if (s.state === "asleep") return "asleep";
+  if (s.state === "asleep" || s.state === "away") return "asleep";
   if (s.state === "unheard") return "unheard";
   if (s.state === "exhausted") return "budget";
   if (s.chosen) return "chosen";
@@ -139,6 +139,14 @@ export interface Members {
 
 /** The days the tree says a total for: the longest the Spend page does. */
 export const SPENT_DAYS = 30;
+/** When those days began, for the reader: an agent's page asks for the same ones, so the two agree. */
+export const spentFrom = (): number =>
+  dayStart(zoneOf(currentZone() ?? null), Date.now(), SPENT_DAYS - 1);
+/** When counting began, where that's later than those days; else null. */
+export const countedFrom = (
+  since: number | null,
+  from: number,
+): number | null => (since !== null && since > from ? since : null);
 
 /**
  * Whether `owner` has any agent the viewer may see: one read of a one-agent page. A person whose
@@ -179,11 +187,7 @@ export async function readMembers(
   at: TreeAt,
   viewer: string | null,
 ): Promise<Members | null> {
-  const from = dayStart(
-    zoneOf(currentZone() ?? null),
-    Date.now(),
-    SPENT_DAYS - 1,
-  );
+  const from = spentFrom();
   const page = await onTenant(s, "tenant agents listing", (a) =>
     Tenant.listing(
       a,
@@ -323,10 +327,7 @@ export async function readMembers(
         ? null
         : {
             usd: micro(page.spent.microUsd),
-            since:
-              page.spent.since !== null && page.spent.since > from
-                ? page.spent.since
-                : null,
+            since: countedFrom(page.spent.since, from),
           },
   };
 }

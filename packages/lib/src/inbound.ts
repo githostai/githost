@@ -120,7 +120,18 @@ interface InboundWakeWrote {
   readonly by: number;
   readonly at: number;
   readonly on: { readonly repoId: number; readonly number: number } | null;
+  /** For a message: the one question it was written under, or up to when it answers what they'd been asked (repo's Inbox Subject). */
+  readonly answers?: string | undefined;
+  readonly covers?: number | undefined;
 }
+
+/** What a message says it answers, where it says. */
+const answersIn = (
+  of: Pick<InboundWakeWrote, "answers" | "covers"> | undefined,
+): Pick<InboundWakeWrote, "answers" | "covers"> => ({
+  ...(of?.answers === undefined ? {} : { answers: of.answers }),
+  ...(of?.covers === undefined ? {} : { covers: of.covers }),
+});
 
 /**
  * Something addressed to an agent waits and nothing is taking it. Whoever caused it, the agent's own
@@ -264,6 +275,20 @@ interface InboundKeptWork {
   readonly notes: readonly string[];
   /** Where its person can have what couldn't be saved. Absent where there's no download of it. */
   readonly download?: InboundLeftDownload | undefined;
+  /** How many of its files weren't saved with the rest, and are only in the agent's folder. Absent: none. */
+  readonly leftOut?: number | undefined;
+}
+
+/** A count of files left out, as a runner or a stored entry says it; undefined for none, or for anything else. */
+function leftOutCountOf(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isSafeInteger(v) && v > 0
+    ? v
+    : undefined;
+}
+
+/** The files an end couldn't save with the rest, in every repository of its. */
+function leftOutOf(kept: readonly InboundKeptWork[] | null): number {
+  return (kept ?? []).reduce((n, k) => n + (k.leftOut ?? 0), 0);
 }
 
 /**
@@ -758,7 +783,9 @@ function isKeptWork(v: unknown): v is InboundKeptWork {
       v["result"] === "skipped" ||
       v["result"] === "failed") &&
     isStrings(v["notes"]) &&
-    (v["download"] === undefined || leftDownloadOf(v["download"]) !== undefined)
+    (v["download"] === undefined ||
+      leftDownloadOf(v["download"]) !== undefined) &&
+    (v["leftOut"] === undefined || leftOutCountOf(v["leftOut"]) !== undefined)
   );
 }
 
@@ -796,6 +823,8 @@ const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
       isRecord(w) &&
       isAuthor(w["by"]) &&
       isTime(w["at"]) &&
+      (w["answers"] === undefined || typeof w["answers"] === "string") &&
+      (w["covers"] === undefined || w["covers"] === 0 || isTime(w["covers"])) &&
       (w["on"] === null ||
         (isRecord(w["on"]) &&
           isId(w["on"]["repoId"]) &&
@@ -1594,6 +1623,8 @@ export {
   LEFT_NAME,
   NO_REPOSITORY,
   leftDownloadOf,
+  leftOutCountOf,
+  leftOutOf,
   WHOLE_FOLDER,
   WAKE_QUEUE,
   SESSION_MOVED_QUEUE,
@@ -1615,6 +1646,7 @@ export {
   isWakeAsked,
   isWakeFrom,
   isWakeAlso,
+  answersIn,
   isWakeWrote,
   isWakeQueueMessage,
   isRunnerDiskMessage,

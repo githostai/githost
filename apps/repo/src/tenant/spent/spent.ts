@@ -38,6 +38,8 @@ interface SpentAgent extends Sum {
   readonly below: number;
   /** What it spent most on, the most first. */
   readonly on: readonly SpentGoal[];
+  /** When it last spent anything itself, whichever days were asked for: the quarter hour's start. */
+  readonly lastAt: number | null;
 }
 
 /** GET /agents/spent's answer, in micro-dollars. With `of`, `agents` and `goals` are of that day alone. */
@@ -48,16 +50,22 @@ interface Spent {
   readonly since: number | null;
   /** The agents that spent most, the most first: what the rest spent is the team's less theirs. */
   readonly agents: readonly SpentAgent[];
+  /** How many agents spent something; null where there may be more than one read looks at. */
+  readonly agentsCount: number | null;
   /** What most was spent on, over the whole team, the most first; the rest is the team's less theirs. */
   readonly goals: readonly SpentGoal[];
 }
 
 /** What some agents spent since an instant, and since when that's counted: later than asked, or null, where less is kept. */
-interface SpentSince {
+interface SpentBelow {
   readonly microUsd: number;
+  readonly since: number | null;
+}
+
+/** That, with what each agent listed spent of it. */
+interface SpentSince extends SpentBelow {
   /** What each agent listed spent of it itself, in the list's order: the rest is by those it doesn't list. */
   readonly own: readonly number[];
-  readonly since: number | null;
 }
 
 /** A row's goals as it keeps them. */
@@ -93,6 +101,7 @@ export type {
   On,
   Spent as Val,
   SpentAgent as Agent,
+  SpentBelow as Below,
   SpentGoal as Goal,
   SpentSince as Since,
   Sum,

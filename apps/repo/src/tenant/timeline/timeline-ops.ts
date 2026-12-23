@@ -67,10 +67,12 @@ function recordedOf(v: unknown): Timeline.Recorded {
     (v.via !== undefined &&
       v.via !== null &&
       (!isStr(v.via) || v.via === "")) ||
-    typeof v.steering !== "boolean"
+    typeof v.steering !== "boolean" ||
+    (v.answers !== undefined && !isStr(v.answers)) ||
+    (v.covers !== undefined && !isInt(v.covers))
   )
     return contract(
-      "each message is {id, at, accountId, direction, fromId, fromKind, toId, toKind, text, session, via?, steering, asks?}",
+      "each message is {id, at, accountId, direction, fromId, fromKind, toId, toKind, text, session, via?, steering, asks?, answers?, covers?}",
     );
   if ((v.direction === "sent" ? v.fromId : v.toId) !== v.accountId)
     return contract("a message is the agent's own: sent by it or to it");
@@ -88,6 +90,8 @@ function recordedOf(v: unknown): Timeline.Recorded {
     via: v.via ?? null,
     steering: v.steering,
     ...(typeof v.asks === "boolean" ? { asks: v.asks } : {}),
+    ...(v.answers === undefined ? {} : { answers: v.answers }),
+    ...(v.covers === undefined ? {} : { covers: v.covers }),
   };
 }
 
@@ -151,8 +155,13 @@ function record(
       if (agent?.kind !== "Bot" || agent.ownerId !== entity.tenantId) continue;
       if (!TimelineSql.insertMessage(sql, m)) continue;
       recorded++;
-      if (m.direction === "received")
+      TimelineSql.endQuestions(sql, m);
+      if (m.direction === "received") {
         ListingSql.wroteTo(sql, m.fromId, [m.accountId], m.at);
+        // They may have answered one question of several: the next is theirs now (githost#955).
+        if (m.fromKind === "user")
+          ListingSql.tellPerson(sql, m.fromId, Date.now());
+      }
       // The person may have been told that it asks before this was here to say in which message (needs-ops.ts).
       else if (m.asks === true && m.toKind === "user")
         ListingSql.tellPerson(sql, m.toId, Date.now());
@@ -452,6 +461,7 @@ function list(
           session: m.session,
           via: m.via,
           steering: m.steering === 1,
+          question: m.question,
           heard:
             m.heardAt === null
               ? null

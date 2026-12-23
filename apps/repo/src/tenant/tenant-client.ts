@@ -415,6 +415,15 @@ async function tenantNameAgentKeys(
   await callTenant(access, ref, "PUT", "/reach/agent-key-names", body);
 }
 
+/** `PUT /reach/repo-keys` (repo `authorize`), at whoever has the repository. */
+async function tenantCountRepoKeys(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Reach.RepoKeys,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/reach/repo-keys", body);
+}
+
 /** `POST /reach/key-names` (repo `authorize`), at the agents' home: what each has of a key's name. */
 async function tenantKeyNames(
   access: Tenant.DomainAccess,
@@ -429,15 +438,20 @@ async function tenantKeyNames(
 const accountKeyPath = (key: number | string): string =>
   "/account-keys/" + encodeURIComponent(String(key));
 
+const NOT_SAID: AccountKeys.Keeping = { repositories: [], more: null };
+
 /** `/account-keys…` (the person themself, or an owner in person): the keys an account keeps for its agents. */
 const accountKeys = {
   list: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-  ): Promise<AccountKeys.Answer> =>
-    (
+  ): Promise<AccountKeys.Answer> => {
+    const answer = await (
       await callTenant(access, ref, "GET", "/account-keys")
-    ).json<AccountKeys.Answer>(),
+    ).json<Older<AccountKeys.Answer, "keeping">>();
+    // As one that counts none and can't say there are none.
+    return { ...answer, keeping: answer.keeping ?? NOT_SAID };
+  },
   view: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
@@ -757,9 +771,16 @@ async function tenantAgentKeyUses(
       "GET",
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
-  ).json<Older<Reach.AgentKeyUses, "through">>();
+  ).json<
+    Omit<Reach.AgentKeyUses, "repos"> & {
+      readonly repos: readonly Older<Reach.AgentKeyRepo, "hasRole">[];
+    }
+  >();
   // For a few minutes after a deploy, a Tenant still on the version before this answers without it: nobody said.
-  return { ...uses, through: uses.through ?? null };
+  return {
+    ...uses,
+    repos: uses.repos.map((r) => ({ ...r, hasRole: r.hasRole ?? null })),
+  };
 }
 
 /** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */
@@ -1353,6 +1374,58 @@ async function putAccessByAdmin(
   );
 }
 
+/** `DELETE /reach/agents/:accountId/all`: its role on every repository of the Tenant's, taken from it. */
+async function deleteTenantAgentAll(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    "DELETE",
+    "/reach/agents/" + seg(accountId) + "/all",
+  );
+}
+
+/** `GET /reach/agents/:accountId/all/losing`: that role, and a page of who below loses what with it. */
+async function getTenantLosing(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  after: string | null,
+): Promise<Reach.LosingAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/agents/" +
+        seg(accountId) +
+        "/all/losing" +
+        (after === null ? "" : "?after=" + encodeURIComponent(after)),
+    )
+  ).json<Reach.LosingAnswer>();
+}
+
+/** `GET /reach/everywhere`: a page of the agents with a role on every repository of the Tenant's. */
+async function getTenantEverywhere(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  page: { readonly after: string | null; readonly limit: number },
+): Promise<Reach.EverywhereAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/everywhere?limit=" +
+        String(page.limit) +
+        (page.after === null ? "" : "&after=" + encodeURIComponent(page.after)),
+    )
+  ).json<Reach.EverywhereAnswer>();
+}
+
 /** `DELETE /reach/access/:repoId/:accountId`. */
 async function deleteTenantAccess(
   access: Tenant.DomainAccess,
@@ -1489,6 +1562,13 @@ async function tenantRecordMessages(
   ).json<Timeline.RecordAnswer>();
 }
 
+type OlderPage = Omit<Timeline.Page, "events"> & {
+  readonly events: readonly (
+    | Exclude<Timeline.Event, Timeline.Message>
+    | Older<Timeline.Message, "question">
+  )[];
+};
+
 /** An agent's timeline read, or one account's agents' together (`creatorId`). */
 type TenantTimelineAsk = Omit<Timeline.Query, "of" | "what"> & {
   /** Acts only of these `what`s; absent or empty for every act. */
@@ -1528,7 +1608,7 @@ async function tenantAgentTimeline(
   ref: Tenant.Ref,
   q: TenantTimelineAsk,
 ): Promise<Timeline.Page> {
-  return (
+  const page = await (
     await callTenant(
       access,
       ref,
@@ -1550,7 +1630,13 @@ async function tenantAgentTimeline(
           limit: q.limit,
         }),
     )
-  ).json<Timeline.Page>();
+  ).json<OlderPage>();
+  return {
+    ...page,
+    events: page.events.map((e) =>
+      e.kind === "message" ? { ...e, question: e.question ?? null } : e,
+    ),
+  };
 }
 
 /**
@@ -2020,13 +2106,18 @@ async function getTenantAgentTime(
   ref: Tenant.Ref,
   agentId: number,
   over: AgentTime.Over,
+  spentSince: number | null,
 ): Promise<AgentTime.Val> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/usage/agents/" + String(agentId) + "/time?over=" + over,
+      "/usage/agents/" +
+        String(agentId) +
+        "/time?over=" +
+        over +
+        (spentSince === null ? "" : "&spent_since=" + String(spentSince)),
     )
   ).json<AgentTime.Val>();
 }
@@ -2189,6 +2280,14 @@ async function tenantFeedAgents(
   ).json<Feed.AgentsAnswer>();
 }
 
+/** The rows as an object still on the version before answers them, for a few minutes after a deploy: no `offline`. */
+type OlderListed = Older<Listing.Listed, "offline">;
+
+const listedFrom = (
+  agents: readonly OlderListed[],
+): readonly Listing.Listed[] =>
+  agents.map((a) => ({ ...a, offline: a.offline ?? null }));
+
 /**
  * `GET /agents/listing`: a page of the owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), in tree order (or
  * the subtree below `below`, an id or a name), newest change first (or only those ready), by when
@@ -2212,9 +2311,12 @@ async function tenantListing(
     params.set("about", q.incident.about);
   }
   if (q.after !== null) params.set("after", q.after);
-  return (
+  const page = await (
     await callTenant(access, ref, "GET", "/agents/listing?" + params.toString())
-  ).json<Listing.Page>();
+  ).json<
+    Omit<Listing.Page, "agents"> & { readonly agents: readonly OlderListed[] }
+  >();
+  return { ...page, agents: listedFrom(page.agents) };
 }
 
 /** `GET /agents/incidents`: what stopped the owner's agents that nobody chose, most agents first. */
@@ -2254,7 +2356,11 @@ async function tenantSpent(
         bounds.join(",") +
         (of === undefined ? "" : "&of=" + String(of)),
     )
-  ).json<Spent.Val>();
+  ).json<
+    Older<Omit<Spent.Val, "agents">, "agentsCount"> & {
+      readonly agents: readonly Older<Spent.Agent, "lastAt">[];
+    }
+  >();
   // For a few minutes after a deploy, a Tenant still on the version before this answers for every day, whichever
   // was asked for: not read, rather than told as that day's.
   if (
@@ -2266,7 +2372,12 @@ async function tenantSpent(
       type: "unavailable",
       message: "One day's spend can't be read yet; try again shortly",
     });
-  return spent;
+  // Nor does it count the agents, or say when each last spent: nobody said.
+  return {
+    ...spent,
+    agentsCount: spent.agentsCount ?? null,
+    agents: spent.agents.map((a) => ({ ...a, lastAt: a.lastAt ?? null })),
+  };
 }
 
 /**
@@ -2292,14 +2403,10 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Older<Listing.Home, "month" | "machines">>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without them. Nothing
+  ).json<Older<Listing.Home, "month">>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it. Nothing
   // used is said as nothing.
-  return {
-    ...home,
-    month: home.month ?? [],
-    machines: home.machines ?? { period: "", usedMicros: 0 },
-  };
+  return { ...home, month: home.month ?? [] };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -2308,14 +2415,24 @@ async function tenantAgentsSaid(
   ref: Tenant.Ref,
   q: { readonly creatorId: number | null; readonly limit: number },
 ): Promise<Listing.Said> {
-  return (
+  const said = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/agents/said" + query({ creatorId: q.creatorId, limit: q.limit }),
     )
-  ).json<Listing.Said>();
+  ).json<
+    Omit<Listing.Said, "led"> & {
+      readonly led: Omit<Listing.Led, "agents"> & {
+        readonly agents: readonly OlderListed[];
+      };
+    }
+  >();
+  return {
+    ...said,
+    led: { ...said.led, agents: listedFrom(said.led.agents) },
+  };
 }
 
 /** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */
@@ -2338,7 +2455,7 @@ async function tenantListingRows(
   withMe = false,
   retired = false,
 ): Promise<Listing.Rows> {
-  return (
+  const rows = await (
     await callTenant(
       access,
       ref,
@@ -2348,7 +2465,8 @@ async function tenantListingRows(
         (withMe ? "&with_me=1" : "") +
         (retired ? "&retired=1" : ""),
     )
-  ).json<Listing.Rows>();
+  ).json<{ readonly agents: readonly OlderListed[] }>();
+  return { agents: listedFrom(rows.agents) };
 }
 
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
@@ -3127,6 +3245,9 @@ export {
   noteTenantRestore as noteRestore,
   tellTenantOwners as tellOwners,
   putTenantBase as putBase,
+  deleteTenantAgentAll as deleteAgentAll,
+  getTenantEverywhere as getEverywhere,
+  getTenantLosing as getLosing,
   putTenantMember as putMember,
   putTenantTeam as putTeam,
   putTenantTeamGrant as putTeamGrant,
@@ -3163,6 +3284,7 @@ export {
   tenantAccountKeyStanding as accountKeyStanding,
   tenantAdmitAccountKeys as admitAccountKeys,
   tenantNameAgentKeys as nameAgentKeys,
+  tenantCountRepoKeys as countRepoKeys,
   tenantKeyNames as keyNames,
   accountKeys,
   tenantMembersWhich as membersWhich,

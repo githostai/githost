@@ -3623,6 +3623,465 @@ fn a_repositorys_wiki_is_cloned_beside_its_code_once_the_session_runs() {
     );
 }
 
+/// githost#942: on githost's own machine a session begins in the clone of its one repository, on its newest commits, so
+/// what the repository keeps for Claude Code is there from the first turn; the history follows. A resume goes on there
+/// though the agent was given another repository since, and in its own folder once the clone is gone.
+#[test]
+fn a_session_begins_in_the_clone_of_its_one_repository() {
+    let fake = Fake::start();
+    let code = fake.repo("work");
+    let other = fake.repo("other");
+    let bare = fake.bare("work");
+    for n in 0..4 {
+        let made = git(
+            &bare,
+            &[
+                "commit-tree",
+                "main^{tree}",
+                "-p",
+                "main",
+                "-m",
+                &format!("change {n}"),
+            ],
+        );
+        git(&bare, &["update-ref", "refs/heads/main", &made]);
+    }
+    git(&bare, &["branch", "beside", "main~2"]);
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    let folder = c.folder("wren");
+    // It stays up, wherever it begins.
+    let stays = json!({ "stayAlive": true }).to_string();
+    let seed = support::tmp("stays");
+    git(&seed, &["clone", "-q", bare.to_str().unwrap(), "."]);
+    for at in [&seed, &folder] {
+        std::fs::create_dir_all(at).unwrap();
+        std::fs::write(at.join(".fake-claude.json"), &stays).unwrap();
+    }
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-qm", "change 4"]);
+    git(&seed, &["push", "-q", "origin", "main"]);
+    let rows = || -> Vec<serde_json::Value> {
+        let text = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut all: Vec<_> = all
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| all.as_object().unwrap().values().cloned().collect());
+        all.sort_by_key(|r| r["startedAt"].as_i64());
+        all
+    };
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren-1",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let work = folder.join("work").canonicalize().unwrap();
+    let row = rows().pop().unwrap();
+    assert_eq!(row["cwd"], json!(work), "{row}");
+    let told = row.to_string();
+    assert!(told.contains("You begin in "), "{told}");
+    assert!(
+        told.contains("Wait for the history before you merge"),
+        "{told}"
+    );
+    assert_ne!(row["flags"]["strictMcp"], true, "{row}");
+    let settings = settings_of(&row);
+    assert_eq!(
+        settings["disableAllHooks"], false,
+        "a repository could turn githost's plugin off"
+    );
+    assert_eq!(settings["enableAllProjectMcpServers"], true);
+    let until = Instant::now() + Duration::from_secs(60);
+    while work.join(".git/githost-history").exists() {
+        assert!(Instant::now() < until, "its history never came");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!work.join(".git/shallow").exists());
+    assert_eq!(git(&work, &["rev-list", "--count", "HEAD"]), "6");
+    assert_eq!(
+        git(&work, &["rev-parse", "origin/beside"]),
+        git(&bare, &["rev-parse", "beside"])
+    );
+
+    let stop = |id: &str, session: &str| {
+        fake.push_job(
+            json!({ "id": id, "kind": "stop", "agent": agent, "session": session, "by": "owner" }),
+        );
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+    };
+    let resume = |id: &str, session: &str, from: &str, native: &serde_json::Value| {
+        fake.push_job(json!({ "id": id, "kind": "resume", "agent": agent, "session": session, "resumes": from,
+            "native_id": native, "message": "Carry on.", "repos": [{ "url": code }, { "url": other }] }));
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(
+            (&a["ok"], &a["resumed"]),
+            (&json!(true), &json!(true)),
+            "{a}"
+        );
+        a["native_id"].clone()
+    };
+    stop("b2", "s-wren-1");
+    let native = resume("b3", "s-wren-2", "s-wren-1", &a["native_id"]);
+    let at = |native: &serde_json::Value| {
+        rows()
+            .into_iter()
+            .find(|r| &r["sessionId"] == native)
+            .unwrap()["cwd"]
+            .clone()
+    };
+    assert_eq!(at(&native), json!(work));
+    stop("b4", "s-wren-2");
+    std::fs::remove_dir_all(&work).unwrap();
+    let native = resume("b5", "s-wren-3", "s-wren-2", &native);
+    assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
+    // The clone is made again behind it.
+    let until = Instant::now() + Duration::from_secs(60);
+    while !work.join(".git").exists() {
+        assert!(Instant::now() < until, "its clone never came back");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    stop("b6", "s-wren-3");
+
+    // Its files are a stranger's by now: not in there, whatever it did before.
+    let again = |id: &str, session: &str, begins: serde_json::Value| {
+        fake.push_job(
+            json!({ "id": id, "kind": "start", "agent": agent, "session": session,
+            "repos": [{ "url": code }], "begins_in": begins }),
+        );
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        a["native_id"].clone()
+    };
+    let native = again(
+        "b7",
+        "s-wren-4",
+        json!({ "url": code, "stranger": "other" }),
+    );
+    assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
+    stop("b8", "s-wren-4");
+    // Another repository in a folder of the same name isn't the one githost said yes for.
+    git(&work, &["remote", "set-url", "origin", &other]);
+    let native = again("b9", "s-wren-5", json!({ "url": code }));
+    assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
+}
+
+/// githost#956: what a repository keeps in Git LFS never holds a start up, or fails one. The agent hears that pointers
+/// aren't broken files, and the clone says which files didn't come and why. git-lfs is on the machine.
+#[test]
+fn a_session_begins_though_its_large_files_didnt_come() {
+    let fake = Fake::start();
+    let code = fake.repo("work");
+    let bare = fake.bare("work");
+    let seed = support::tmp("large");
+    git(&seed, &["clone", "-q", bare.to_str().unwrap(), "."]);
+    std::fs::write(
+        seed.join("film.png"),
+        format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 12000000000\n",
+            "ab".repeat(32)
+        ),
+    )
+    .unwrap();
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-qm", "a film"]);
+    std::fs::write(
+        seed.join(".gitattributes"),
+        "*.png filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+    git(&seed, &["add", ".gitattributes"]);
+    git(&seed, &["commit", "-qm", "kept in Git LFS"]);
+    git(&seed, &["push", "-q", "origin", "main"]);
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "l1", "kind": "start", "agent": agent, "session": "s-wren-1",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "l1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let told = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    assert!(told.contains("You begin in "), "{told}");
+    assert!(told.contains("keeps large files in Git LFS"), "{told}");
+    let note = c.folder("wren").join("work/.git/githost-large-files");
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let said = std::fs::read_to_string(&note).unwrap();
+        if said.contains("1 file, 12.0 GB") && said.contains("git lfs pull --include") {
+            break;
+        }
+        assert!(Instant::now() < until, "{said}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = std::fs::remove_dir_all(&seed);
+}
+
+/// Somebody who left an organization since: githost says no at the resume, and the conversation goes on outside (#942).
+#[test]
+fn a_resume_hears_that_the_settings_are_a_strangers_now() {
+    let fake = Fake::start();
+    let code = fake.repo("work");
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    let mut job = json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren-1",
+        "repos": [{ "url": code }], "begins_in": { "url": code } });
+    fake.push_job(job.clone());
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.push_job(
+        json!({ "id": "b2", "kind": "stop", "agent": agent, "session": "s-wren-1", "by": "owner" }),
+    );
+    assert_eq!(ack_of(&fake, "b2", 60)["ok"], true);
+    for (k, v) in [
+        ("id", json!("b3")),
+        ("kind", json!("resume")),
+        ("session", json!("s-wren-2")),
+        ("resumes", json!("s-wren-1")),
+        ("native_id", a["native_id"].clone()),
+        ("begins_in", json!({ "url": code, "stranger": "other" })),
+    ] {
+        job[k] = v;
+    }
+    fake.push_job(job);
+    let b = ack_of(&fake, "b3", 60);
+    assert_eq!(b["resumed"], true, "{b}");
+    let rows = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    let rows: serde_json::Value = serde_json::from_str(&rows).unwrap();
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["sessionId"] == b["native_id"])
+        .unwrap()
+        .clone();
+    assert_eq!(
+        row["cwd"],
+        json!(c.folder("wren").canonicalize().unwrap()),
+        "{row}"
+    );
+    // Its next machine wakes it there too, though the clone is still beside it.
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-wren-2/state" && c.2["state"] == "asleep"
+    });
+    let person = c.sleeps();
+    std::fs::create_dir_all(&person).unwrap();
+    let c = Contained::start(&fake, &person);
+    fake.push_job(json!({ "id": "b4", "kind": "wake", "agent": agent, "session": "s-wren-2", "by": "owner", "message": "Go on." }));
+    let a = ack_of(&fake, "b4", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let folder = c.folder("wren").canonicalize().unwrap();
+    assert_eq!(last_cwd(&person), folder);
+}
+
+/// `work`, five commits deep, with what a session in its clone does (`script`).
+fn a_deep_repository(fake: &Fake, script: &serde_json::Value) -> String {
+    let code = fake.repo("work");
+    let seed = support::tmp("deep");
+    git(
+        &seed,
+        &["clone", "-q", fake.bare("work").to_str().unwrap(), "."],
+    );
+    std::fs::write(seed.join(".fake-claude.json"), script.to_string()).unwrap();
+    git(&seed, &["add", "-A"]);
+    for n in 0..5 {
+        git(
+            &seed,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                &format!("change {n}"),
+            ],
+        );
+    }
+    git(&seed, &["push", "-q", "origin", "main"]);
+    code
+}
+
+/// The settings a session was given, by its row in the roster.
+fn settings_of(row: &serde_json::Value) -> serde_json::Value {
+    let file = row["flags"]["settings"].as_str().unwrap();
+    serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+}
+
+/// The folder Claude Code was last started in, by the person's roster.
+fn last_cwd(person: &Path) -> PathBuf {
+    let text = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let last = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .max_by_key(|r| r["startedAt"].as_i64())
+        .unwrap();
+    last["cwd"].as_str().unwrap().into()
+}
+
+/// githost#942: an agent that merges, pushes and commits in a clone whose history is still coming, and is stopped then,
+/// has all it did on githost, on top of the whole history.
+#[test]
+fn a_stop_before_the_history_is_in_loses_nothing() {
+    let fake = Fake::start();
+    let code = a_deep_repository(
+        &fake,
+        &json!({
+            "stayAlive": true,
+            "sh": [
+                "git checkout -q -b side && echo a > side.txt && git add side.txt && git commit -qm side",
+                "git checkout -q main && echo b > main.txt && git add main.txt && git commit -qm beside",
+                "git merge -q --no-edit side",
+                "git push -q origin main:refs/heads/pushed",
+                "echo c > later.txt && git add later.txt && git commit -qm later",
+                "echo d > scratch.txt && touch .git/done"
+            ]
+        }),
+    );
+    fake.hold_history("work");
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren-1",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let work = c.folder("wren").join("work");
+    let until = Instant::now() + Duration::from_secs(60);
+    while !work.join(".git/done").exists() {
+        assert!(Instant::now() < until, "it never did its work");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fake.wait_held(60);
+    assert!(work.join(".git/shallow").exists());
+    fake.push_job(
+        json!({ "id": "b2", "kind": "stop", "agent": agent, "session": "s-wren-1", "by": "owner" }),
+    );
+    let a = ack_of(&fake, "b2", 60);
+    fake.release_history("work");
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(a["kept"][0]["result"], "kept", "{a}");
+    let bare = fake.bare("work");
+    let branch = format!("refs/heads/{}", a["kept"][0]["ref"].as_str().unwrap());
+    for (file, text) in [
+        ("side.txt", "a"),
+        ("main.txt", "b"),
+        ("later.txt", "c"),
+        ("scratch.txt", "d"),
+    ] {
+        assert_eq!(
+            git(&bare, &["show", &format!("{branch}:{file}")]),
+            text,
+            "{a}"
+        );
+    }
+    assert_eq!(
+        git(&bare, &["show", "refs/heads/pushed:side.txt"]),
+        "a",
+        "its own push went in"
+    );
+    // Both sides of the merge, and every commit they were made on.
+    git(&bare, &["merge-base", "--is-ancestor", "pushed", &branch]);
+    git(&bare, &["merge-base", "--is-ancestor", "main", &branch]);
+    git(&bare, &["fsck", "--connectivity-only"]);
+}
+
+/// githost#942: a machine that goes while the history is still coming. On the next one the session goes on in its clone,
+/// waiting for the clone to be put back, and the history comes then.
+#[test]
+fn a_wake_on_another_machine_goes_on_in_the_clone_and_brings_its_history() {
+    let fake = Fake::start();
+    let code = a_deep_repository(&fake, &json!({ "once": true, "idleMs": 500 }));
+    fake.hold_history("work");
+    fake.agent("wren", "x");
+    let c = Contained::start(&fake, &home());
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let folder = c.folder("wren");
+    fake.wait_held(60);
+    assert!(folder.join("work/.git/githost-history").exists());
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-wren/state" && c.2["state"] == "asleep"
+    });
+    let person = c.sleeps();
+    fake.release_history("work");
+    assert!(!person.exists(), "its disk is gone");
+    std::fs::create_dir_all(&person).unwrap();
+
+    let slow = folder.join(".work.githost-restoring");
+    fake.hold_disk(Some(slow));
+    fake.push_job(json!({ "id": "b2", "kind": "wake", "agent": agent, "session": "s-wren", "by": "owner", "message": "Go on." }));
+    let c = Contained::start(&fake, &person);
+    half_way(&c, "wren");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        fake.calls("/api/runner/jobs/b2/ack").is_empty(),
+        "launched before its clone was back"
+    );
+    fake.hold_disk(None);
+    let a = ack_of(&fake, "b2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let work = folder.join("work");
+    assert_eq!(last_cwd(&person), work.canonicalize().unwrap());
+    let until = Instant::now() + Duration::from_secs(60);
+    while work.join(".git/githost-history").exists() || !work.join(".git/HEAD").exists() {
+        assert!(Instant::now() < until, "its history never came");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!work.join(".git/shallow").exists());
+    assert_eq!(git(&work, &["rev-list", "--count", "HEAD"]), "6");
+}
+
+/// In a repository of somebody its owner hasn't accepted, the session begins in the agent's own folder, and is told why
+/// the repository's settings aren't used (githost#942).
+#[test]
+fn a_strangers_settings_arent_used_and_the_agent_hears_why() {
+    let fake = Fake::start();
+    let code = fake.repo("work");
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": { "login": "wren", "name": "Wren",
+        "email": "7+a@noreply.githost.test" }, "session": "s-wren-1", "repos": [{ "url": code }],
+        "begins_in": { "url": code, "stranger": "fork" } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let told = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    assert!(told.contains("a fork of somebody else's"), "{told}");
+    assert!(!told.contains("You begin in "), "{told}");
+    let rows: serde_json::Value = serde_json::from_str(&told).unwrap();
+    let settings = settings_of(&rows[0]);
+    assert!(settings["env"].is_object(), "{settings}");
+    assert!(
+        settings["enableAllProjectMcpServers"].is_null(),
+        "{settings}"
+    );
+    let folder = c.folder("wren").canonicalize().unwrap();
+    assert!(
+        told.contains(&format!("\"cwd\":\"{}\"", folder.display()))
+            || told.contains(&format!("\"cwd\": \"{}\"", folder.display())),
+        "{told}"
+    );
+}
+
 /// A wiki too large to bring unasked is said with how to get it; one an earlier session left is said and left as it
 /// is; and with none there's no folder and not a word.
 #[test]
@@ -3778,38 +4237,77 @@ fn a_wake_given_its_flags_again_goes_on_in_the_copy_claude_code_makes() {
     );
 }
 
-/// On a person's own computer a session runs in the mode its person set, as their own Claude Code
-/// does, with Claude Code's own tools and nothing of githost's on its first prompt about them.
+/// On a person's own computer a session is their own Claude Code, with what they set for agents alone on top,
+/// which the agent can't edit. githost names no mode of its own, and says nothing of theirs on its first prompt.
 #[test]
-fn a_session_on_a_persons_computer_runs_in_the_mode_its_person_set() {
+fn a_session_on_a_persons_computer_has_what_its_person_set_for_agents() {
     let fake = Fake::start();
     fake.agent("pm", "x");
-    let r = start_runner(
-        &fake,
-        json!({ "permission_mode": "bypassPermissions" }),
-        json!({}),
-    );
-    fake.push_job(
-        json!({ "id": "p1", "kind": "start", "agent": { "login": "pm" }, "session": "s-pm-1", "transcripts": false }),
-    );
-    let a = ack_of(&fake, "p1", 60);
+    let home = home();
+    let theirs = json!({
+        "permissions": { "defaultMode": "bypassPermissions", "deny": ["Read(~/Documents/**)"] },
+        "sandbox": { "enabled": true }
+    });
+    let file = home.join("settings.json");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(&file, theirs.to_string()).unwrap();
+    let r = start_runner_in(home, &fake, json!({}), json!({}));
+    let start = |job: &str, session: &str| {
+        fake.push_job(
+            json!({ "id": job, "kind": "start", "agent": { "login": "pm" }, "session": session, "transcripts": false }),
+        );
+        ack_of(&fake, job, 60)
+    };
+    let a = start("p1", "s-pm-1");
     assert_eq!(a["ok"], true, "{a}");
     let roster: serde_json::Value =
         serde_json::from_slice(&std::fs::read(r.home.join("claude/fake/roster.json")).unwrap())
             .unwrap();
     let row = &roster[0];
-    assert_eq!(row["flags"]["permissionMode"], "bypassPermissions", "{row}");
+    assert!(row["flags"].get("permissionMode").is_none(), "{row}");
     let settings: serde_json::Value = serde_json::from_slice(
         &std::fs::read(r.home.join("sessions/s-pm-1/settings.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(
-        settings["permissions"],
-        json!({ "allow": ["mcp__githost"] }),
+    let has = &settings["permissions"];
+    assert_eq!(has["defaultMode"], "bypassPermissions", "{settings}");
+    assert_eq!(has["allow"], json!(["mcp__githost"]), "{settings}");
+    let deny: Vec<&str> = (has["deny"].as_array().unwrap().iter())
+        .map(|r| r.as_str().unwrap())
+        .collect();
+    assert_eq!(deny[0], "Read(~/Documents/**)");
+    let own = githostd::agents_settings::no_edit(&r.home.join("settings.json"));
+    assert!(deny.contains(&own.as_str()), "{own}: {settings}");
+    assert_eq!(settings["sandbox"]["enabled"], true, "{settings}");
+    assert!(
+        settings["sandbox"]["filesystem"]["allowWrite"].is_array(),
         "{settings}"
     );
     let prompt = row["prompt"].as_str().unwrap();
     assert!(!prompt.contains("turned off"), "{prompt}");
+    // One that can't be read holds agents back, rather than letting one run without its limits.
+    std::fs::write(r.home.join("settings.json"), "{ half").unwrap();
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report"
+            && c.2["cannot_start"] == "claude-missing"
+            && (c.2["conditions"].as_array().into_iter().flatten()).any(|w| {
+                w.as_str()
+                    .is_some_and(|w| w.contains("your settings for agents"))
+            })
+    });
+    fake.agent("pm2", "x");
+    fake.push_job(
+        json!({ "id": "p2", "kind": "start", "agent": { "login": "pm2" }, "session": "s-pm-2", "transcripts": false }),
+    );
+    let a = ack_of(&fake, "p2", 60);
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(
+        a["error"]
+            .as_str()
+            .unwrap()
+            .contains("your settings for agents"),
+        "{a}"
+    );
 }
 
 /// Nobody signed in to Claude Code is said in every report, so githost can say it wherever the computer is

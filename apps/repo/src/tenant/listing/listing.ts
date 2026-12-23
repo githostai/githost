@@ -365,6 +365,14 @@ interface ListingRow {
   readonly stop: ListingStop | null;
   /** What stopped it that nobody chose, counted or not (a stop may stand on it as well). */
   readonly incident: ListingIncident | null;
+  /**
+   * The computer it's asleep on that's offline, by name, and since when, where nothing else holds it: it goes on when
+   * the computer is back, or somewhere else, so nothing stopped it (`incident` is null). Withheld as `incident` is.
+   */
+  readonly offline: {
+    readonly computer: string;
+    readonly since: number;
+  } | null;
   readonly spend: ListingSpend | null;
   readonly choice: ListingChoice;
   /** Its machine; null while it has none. */
@@ -551,13 +559,17 @@ const RUN_WITHHELD: ListingRun = {
   last: null,
 };
 
-/** Whether something holds it, whatever that is: a stop, a spent budget, a fault, or its creator having left. */
+/** Whether something holds it, whatever that is: a stop, a spent budget, a fault, a computer that's offline, or its creator having left. */
 function isHeld(
-  row: Pick<ListingListed, "stop" | "incident" | "spend" | "creatorLeft">,
+  row: Pick<
+    ListingListed,
+    "stop" | "incident" | "offline" | "spend" | "creatorLeft"
+  >,
 ): boolean {
   return (
     row.stop !== null ||
     row.incident !== null ||
+    row.offline !== null ||
     row.creatorLeft ||
     (row.spend?.exhaustedAt ?? null) !== null
   );

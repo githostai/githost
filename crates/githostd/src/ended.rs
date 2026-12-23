@@ -105,6 +105,10 @@ pub struct Ctx<'a> {
     pub digests_until: Option<Instant>,
 }
 
+fn counted<S: serde::Serializer>(files: &[String], s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_u64(files.len() as u64)
+}
+
 /// What happened to one repository.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Kept {
@@ -137,8 +141,9 @@ pub struct Kept {
     /// Why it failed, where somebody can do something about it (auth's codespace.ts CodespaceUnsavedFor).
     #[serde(skip)]
     pub because: Option<&'static str>,
-    /// The files left out for their size, or past the caps, as people read them.
-    #[serde(skip)]
+    /// The files left out for their size, or past the caps, as people read them. An answer says how many, and its
+    /// notes name the first few.
+    #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "counted")]
     pub left_out: Vec<String>,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
@@ -872,6 +877,8 @@ fn keep_inner(
 
     // Why githost won't take a push here, once it has said so.
     let mut refused: Option<String> = None;
+    // Why githost didn't say which refs it has, in an answer that may pass: work here waits for the next try.
+    let mut untold: Option<String> = None;
     let advertised = match found
         .as_ref()
         .map(|_| patiently(ctx.until, || advertise(http, &url, ctx)))
@@ -897,7 +904,9 @@ fn keep_inner(
             let why = format!("githost won't take a push to {url} from here ({why})");
             k.elsewhere = keeping;
             let fetched = fetched(&repo);
-            if fetched.is_empty() && !keeping && !ctx.agents_own {
+            // With no commit in it either, as a clone of an empty repository, whatever is in its folder is new.
+            let bare = repo.head_id().is_err() && no_refs(&repo);
+            if fetched.is_empty() && !bare && !keeping && !ctx.agents_own {
                 k.result = "skipped";
                 return Err(format!(
                     "{why}: its work there is left on disk, for a person to save"
@@ -914,7 +923,17 @@ fn keep_inner(
             refused = Some(format!("{} {NO_ACCESS}", ctx.login));
             fetched(&repo)
         }
-        Some(Err(r)) => return Err(format!("githost refused reading {url}'s refs: {}", r.why)),
+        // The clone is still looked at: one with nothing beyond what it last fetched from githost has nothing to save,
+        // whatever githost says now. One that has fetched nothing from there can't show that.
+        Some(Err(r)) => {
+            let why = format!("githost refused reading {url}'s refs: {}", r.why);
+            let fetched = fetched_from(&repo, ctx.host);
+            if fetched.is_empty() {
+                return Err(why);
+            }
+            untold = Some(why);
+            fetched
+        }
     };
     let haves: Vec<ObjectId> = advertised
         .iter()
@@ -1052,11 +1071,19 @@ fn keep_inner(
         snap,
     };
     let none = HashSet::new();
-    let Some(whole) = work.ready(&repo, &none, &k.notes)? else {
+    let whole = work.ready(&repo, &none, &k.notes)?;
+    // No bundle and no branch for work githost may take on the next try. A file that was left out is work too.
+    if let Some(why) = &untold
+        && (whole.is_some() || k.notes.iter().any(|n| says_left_out(n)))
+    {
+        return Err(why.clone());
+    }
+    let Some(whole) = whole else {
         k.result = "nothing";
-        k.notes.push(match refused {
-            Some(_) => "nothing was changed since it was last fetched".into(),
-            None => "everything was pushed and the worktree was clean".into(),
+        k.notes.push(if refused.is_some() || untold.is_some() {
+            "nothing was changed since it was last fetched".into()
+        } else {
+            "everything was pushed and the worktree was clean".into()
         });
         return Ok(());
     };
@@ -1314,7 +1341,12 @@ impl<'a> Work<'a> {
         let head = self.head.map(|h| now(&h, &plan));
         let head_tree = head.and_then(|h| plan.tree_of(&h));
         let tree = build_tree(&self.snap, "", without, &mut plan)?;
-        let dirty = Some(tree) != head_tree;
+        // With no commit checked out, as in a clone of a repository with no default branch yet, an empty folder is no
+        // change: there's no tree to compare it with, and nothing in it to save.
+        let dirty = match head {
+            Some(_) => Some(tree) != head_tree,
+            None => tree != ObjectId::empty_tree(gix::hash::Kind::Sha1),
+        };
         let of = |tips: &[(String, ObjectId)], plan: &Plan| -> Vec<(String, ObjectId)> {
             tips.iter()
                 .map(|(n, t)| (n.clone(), now(t, plan)))
@@ -1601,6 +1633,12 @@ fn one_try<N>(
     Ok(target)
 }
 
+/// Whether the clone holds no ref at all: no branch, tag or stash, its own or fetched. One that can't be read does.
+fn no_refs(repo: &gix::Repository) -> bool {
+    repo.references()
+        .is_ok_and(|refs| refs.all().is_ok_and(|mut all| all.next().is_none()))
+}
+
 /// The branches the clone last fetched, whichever remote they came from.
 fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
     let Ok(refs) = repo.references() else {
@@ -1615,6 +1653,25 @@ fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
             r.peel_to_id().ok().map(|id| (name, id.detach()))
         })
         .collect()
+}
+
+/// Those it last fetched from `host`: what another remote has, githost may not.
+fn fetched_from(repo: &gix::Repository, host: &str) -> Vec<(String, ObjectId)> {
+    let host = host.trim_end_matches('/');
+    let its: Vec<String> = repo
+        .remote_names()
+        .iter()
+        .filter(|n| {
+            repo.find_remote(n.to_string().as_str())
+                .ok()
+                .and_then(|r| origin_of(r.url(gix::remote::Direction::Fetch)?))
+                .is_some_and(|from| from == host)
+        })
+        .map(|n| format!("refs/remotes/{n}/"))
+        .collect();
+    let mut all = fetched(repo);
+    all.retain(|(name, _)| its.iter().any(|i| name.starts_with(i.as_str())));
+    all
 }
 
 /// The runner's own folder in the agent's, by where it is in the clone at `repo_dir`; none where it's outside.
@@ -2029,6 +2086,16 @@ fn holds(repo: &gix::Repository, path: &Path, len: u64, id: ObjectId) -> bool {
     }
 }
 
+/// Whether the file at `path`, of `len` bytes, is the one kept in Git LFS that `id` holds a pointer to: git-lfs put it
+/// there, and nobody has changed it since.
+fn kept_in_lfs(repo: &gix::Repository, path: &Path, len: u64, id: ObjectId) -> bool {
+    repo.find_header(id)
+        .is_ok_and(|h| h.kind() == Kind::Blob && h.size() < 1024)
+        && repo
+            .find_object(id)
+            .is_ok_and(|held| crate::lfs::stands_for(&held.data, path, len))
+}
+
 fn snapshot(
     repo: &gix::Repository,
     root: &Path,
@@ -2107,7 +2174,7 @@ fn snapshot(
             let mode = 0o100644;
             let before = was.get(rel).filter(|(m, _)| m & 0o170000 == 0o100000);
             if let Some((_, id)) = before
-                && holds(repo, &path, md.len(), *id)
+                && (holds(repo, &path, md.len(), *id) || kept_in_lfs(repo, &path, md.len(), *id))
             {
                 snap.files.insert(rel.to_string(), (mode, *id));
                 return Ok(());

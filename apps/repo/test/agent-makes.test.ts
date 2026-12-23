@@ -12,6 +12,7 @@ import { ZERO_OID } from "../src/refs/refs.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import { tenantPort } from "../src/repo/ports.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import type * as Repo from "../src/repo/repo.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import * as ReachAgentToldOps from "../src/tenant/reach/reach-agent-told-ops.ts";
@@ -748,6 +749,56 @@ describe("a repository that's an agent's own", () => {
   const give = (repoId: number, id: number, role: Reach.Role) =>
     asOwner(PERSON, `/reach/access/${String(repoId)}/${String(id)}`, { role });
 
+  it("is its maker's to describe, and nothing more, until a person gives anybody a role", async () => {
+    const top = await begin();
+    const below = await begin([top]);
+    const { repoId } = await create(top, "own-described");
+    await asPerson(
+      top,
+      PERSON,
+      "PUT",
+      `/reach/access/${String(repoId)}/${String(below.id)}`,
+      { role: "write" },
+    );
+    const edit = async (who: Principal, body: Repo.Edit): Promise<number> => {
+      const res = await env.RepoDomain.getByName("r" + String(repoId)).fetch(
+        "https://repo/",
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: "Bearer " + (await sealOf(who)),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        },
+      );
+      await res.text();
+      return res.status;
+    };
+    const says: Repo.Edit = {
+      description: "scratch",
+      homepage: "https://example.com",
+      topics: ["trial"],
+    };
+    expect(await edit(top, says)).toBe(200);
+    expect(await edit(below, says)).toBe(403);
+    // Its name, who can see it, its default branch and its settings stay an administrator's, with a description or alone.
+    const more: readonly Repo.Edit[] = [
+      { name: "own-renamed" },
+      { visibility: "public" },
+      { defaultBranch: "main" },
+      { settings: { archived: true } },
+      { settings: { hasWiki: false } },
+    ];
+    for (const other of more) {
+      expect(await edit(top, other)).toBe(403);
+      expect(await edit(top, { ...says, ...other })).toBe(403);
+    }
+    expect(await edit(top, {})).toBe(403);
+    await give(repoId, below.id, "read");
+    expect(await edit(top, says)).toBe(403);
+  });
+
   it("is its maker's to delete, and nobody else's of its tree", async () => {
     const top = await begin();
     const below = await begin([top]);
@@ -1144,7 +1195,7 @@ describe("a repository that's an agent's own", () => {
     expect((await create(boss, "own-moved-from")).status).toBe(201);
   });
 
-  it("reads an owner still on the release before as holding none an agent made", async () => {
+  it("takes no refusal of an owner's object for an answer that no agent made it", async () => {
     const answering = (status: number, type: string) =>
       tenantPort({
         ...env,
@@ -1155,11 +1206,12 @@ describe("a repository that's an agent's own", () => {
           }),
         }),
       });
-    // It has no such route. Refusing on that would stop workflows lent between any two private repositories.
-    expect(await answering(404, "not-found").madeBy(PERSON, 1)).toBeNull();
-    // Any other refusal is one: whose it is isn't known.
-    await expect(
-      answering(403, "forbidden").madeBy(PERSON, 1),
-    ).rejects.toMatchObject({ status: 403 });
+    for (const [status, type] of [
+      [404, "not-found"],
+      [403, "forbidden"],
+    ] as const)
+      await expect(
+        answering(status, type).madeBy(PERSON, 1),
+      ).rejects.toMatchObject({ status });
   });
 });

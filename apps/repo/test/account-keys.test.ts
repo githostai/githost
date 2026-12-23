@@ -1401,9 +1401,9 @@ describe("an ask by an agent that's gone (githost#873)", () => {
     // Everyone's there, as Done in their Inbox says.
     await close({ asker: null, on: { repoId, number: 1 } });
     expect(await open()).toEqual([{ asker: one.id, number: 2 }]);
-    expect(judged.mock.calls.map(([, , b]) => [b.from, b.number])).toEqual([
-      [two.id, 1],
-    ]);
+    expect(
+      judged.mock.calls.map(([, , b]) => [b.from, b.number, b.closed]),
+    ).toEqual([[two.id, 1, true]]);
     // Closed again, nobody hears more; and an agent has questions to answer, not to close.
     expect(
       (await as(asAgent(two), { asker: one.id, on: { repoId, number: 2 } }))
@@ -1411,8 +1411,43 @@ describe("an ask by an agent that's gone (githost#873)", () => {
     ).toBe(403);
     await close({ asker: null, on: { repoId, number: 1 } });
     expect(told()).toHaveLength(2);
-    await close({ asker: one.id, on: null });
+    // In a message, the one their pages show, which is the oldest; a later one stands (githost#955).
+    await inTenant((sql) =>
+      sql.exec(
+        "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, asks) " +
+          "VALUES ('later-1', ?, 'sent', ?, ?, ?, 'agent', ?, 'user', 'Meters?', 1)",
+        one.id,
+        OWNER,
+        asked + 1,
+        one.id,
+        OWNER,
+      ),
+    );
+    // Pressed twice, or in two tabs, the later one isn't closed unseen in its place.
+    await ok(
+      as(person(OWNER), { asker: one.id, on: null, message: "close-1" }),
+    );
+    await ok(
+      as(person(OWNER), { asker: one.id, on: null, message: "close-1" }),
+    );
+    // A page from the last release doesn't say which, and may show either: with two open, neither is closed.
+    await ok(as(person(OWNER), { asker: one.id, on: null }));
+    await settle(OWNER);
+    // One that's over, or isn't this agent's question to them, closes nothing.
+    await close({ asker: one.id, on: null, message: "close-1" });
+    await close({ asker: two.id, on: null, message: "later-1" });
     expect(told()).toHaveLength(3);
+    expect(deliver.mock.calls.at(-1)?.[2].subject.answers).toBe("close-1");
+    expect(
+      await inTenant((sql) =>
+        sql
+          .exec(
+            "SELECT message_id AS id FROM timeline_message WHERE account_id = ? AND asks = 1",
+            one.id,
+          )
+          .toArray(),
+      ),
+    ).toEqual([{ id: "later-1" }]);
     expect(told()[2]?.[1]).toMatch(/closed your question in a message/);
     expect(
       await inTenant((sql) =>

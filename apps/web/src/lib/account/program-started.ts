@@ -36,7 +36,7 @@ import {
 import {
   answerWords,
   doneCloses,
-  titleFrom,
+  nextGoal,
   leadNameWrong,
   repoNameWrong,
   shownOf,
@@ -524,7 +524,7 @@ export async function tellLead(
         { accountId: now.agentId },
         {
           goal: {
-            sentence: titleFrom(text),
+            sentence: nextGoal(text),
             body: "",
             issue: { repository: now.full, number: now.issue },
           },

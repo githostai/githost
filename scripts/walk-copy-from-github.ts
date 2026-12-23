@@ -139,6 +139,45 @@ const lines = [
   updated_at: day(16 + c.id),
 }));
 
+const RELEASES = [
+  {
+    tag_name: "v1.1.1",
+    target_commitish: "main",
+    name: "1.1.1",
+    body: "A fix for readers who can't move to 2.0 yet.",
+    draft: false,
+    prerelease: false,
+    author: by(1),
+    assets: [],
+    created_at: day(95),
+    published_at: day(95),
+  },
+  {
+    tag_name: "v2.0.0",
+    target_commitish: "main",
+    name: "2.0: every southern harbor",
+    body: "## What's new\n\n- Tide times for the southern harbors (#6), thanks to @mara\n- Dates before 1970 read as they should\n\n`read()` now takes a station **and** a zone.",
+    draft: false,
+    prerelease: false,
+    author: by(0),
+    assets: [{ id: 1 }, { id: 2 }, { id: 3 }],
+    created_at: day(90),
+    published_at: day(90),
+  },
+  {
+    tag_name: "v2.0.0-beta.1",
+    target_commitish: "main",
+    name: null,
+    body: null,
+    draft: false,
+    prerelease: true,
+    author: null,
+    assets: [],
+    created_at: day(80),
+    published_at: day(80),
+  },
+];
+
 /** What the made-up GitHub does to the next page of comments. */
 type Mood = "answer" | "hold" | "limit" | "gone";
 
@@ -171,7 +210,9 @@ export default async function walk(w: Walk): Promise<void> {
             issues,
             "issues/comments": comments,
             "pulls/comments": lines,
+            releases: RELEASES,
           }[list ?? ""];
+    if (list === "releases/latest") return send(200, RELEASES[1]);
     if (all === undefined) return send(404, {});
     const page = Number(url.searchParams.get("page") ?? "1");
     const per = Number(url.searchParams.get("per_page"));
@@ -246,6 +287,11 @@ export default async function walk(w: Walk): Promise<void> {
       ref: "refs/heads/zones",
       sha: first.commit.sha,
     });
+    // Its other releases' tags weren't pushed.
+    await ask("POST", `/api/v3/repos${repo}/git/refs`, {
+      ref: "refs/tags/v2.0.0",
+      sha: first.commit.sha,
+    });
     const second = await put("zones.txt", "zones");
     check("a branch to open one from", second.status === 201, second.status);
     const here = `${base}${repo}/import`;
@@ -284,6 +330,12 @@ export default async function walk(w: Walk): Promise<void> {
     await heading(/What came/);
     await page.reload();
     await both("8-done");
+    check(
+      "one still open on GitHub is listed by its title",
+      (await page
+        .getByRole("link", { name: /^Say which station/ })
+        .getAttribute("href")) === "https://github.com/tides/reader/pull/36",
+    );
     await page.emulateMedia({ colorScheme: "dark" });
     await both("8-done-dark");
     await page.emulateMedia({ colorScheme: "light" });
@@ -380,6 +432,110 @@ export default async function walk(w: Walk): Promise<void> {
     await both("16-open");
     await page.goto(`${base}${repo}/pull/42/files`);
     await both("17-open-files");
+    await page.goto(`${base}${repo}/releases`);
+    const latest = page.locator(".release", {
+      has: page.getByText("Latest", { exact: true }),
+    });
+    check(
+      "the latest is GitHub's, not the one published last",
+      await latest.getByRole("link", { name: /^2\.0/ }).isVisible(),
+    );
+    check(
+      "an @name in its notes leads to GitHub",
+      (await latest
+        .getByRole("link", { name: "@mara", exact: true })
+        .getAttribute("href")) === "https://github.com/mara",
+    );
+    await both("18-releases");
+    await page.goto(`${base}${repo}/releases/tag/v2.0.0`);
+    check(
+      "its files are on GitHub",
+      (await page
+        .getByRole("link", { name: "3 files on GitHub" })
+        .getAttribute("href")) ===
+        "https://github.com/tides/reader/releases/tag/v2.0.0",
+    );
+    await both("19-release");
+    await page.goto(`${base}${repo}/releases/tag/v2.0.0-beta.1`);
+    await both("20-release-no-tag");
+    // Somebody who may see it, and its issues, and not its pull requests: a private repository, opened by an
+    // agent whose token leaves them out. A person's browser is always all of them.
+    const send = async <T>(
+      method: string,
+      path: string,
+      token: string,
+      body: unknown,
+    ): Promise<T> => {
+      const r = await fetch(`${base}/api/v3${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok)
+        throw new Error(
+          `${method} ${path}: ${String(r.status)} ${await r.text()}`,
+        );
+      return (await r.json()) as T;
+    };
+    await send("PATCH", `/repos${repo}`, seed.token, { private: true });
+    const reader = await send<{ token: string }>(
+      "POST",
+      "/user/agents",
+      seed.token,
+      { name: "tern", repositories: [`harbor/${NAME}`], role: "read" },
+    );
+    const from = Date.now();
+    while (
+      !(
+        await fetch(`${base}/api/v3/repos${repo}`, {
+          headers: { authorization: `Bearer ${reader.token}` },
+        })
+      ).ok &&
+      Date.now() - from < 60_000
+    )
+      await new Promise((d) => setTimeout(d, 1000));
+    const token = await send<{ token: string }>(
+      "POST",
+      "/user/tokens",
+      reader.token,
+      {
+        name: "no-pulls",
+        permissions: { metadata: "read", issues: "read" },
+        repositories: [`harbor/${NAME}`],
+      },
+    );
+    const link = await send<{ url: string }>(
+      "POST",
+      "/user/web-session",
+      token.token,
+      { next: new URL(here).pathname },
+    );
+    const browser = page.context().browser();
+    if (browser === null) throw new Error("no browser to open another in");
+    const narrow = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    try {
+      const theirs = await narrow.newPage();
+      await theirs.goto(link.url);
+      await theirs.waitForURL(here);
+      check(
+        "without reading pull requests, it says how many are still open there",
+        await theirs
+          .getByText("1 pull request still open on GitHub", { exact: true })
+          .isVisible(),
+      );
+      check(
+        "and not which",
+        !(await theirs.content()).includes("Say which station"),
+      );
+      await shot("21-without-pulls", true, theirs);
+    } finally {
+      await narrow.close();
+    }
     const heard = (await (
       await ask("GET", "/api/v3/notifications?all=true")
     ).json()) as { repository: { name: string } }[];

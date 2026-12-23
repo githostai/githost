@@ -49,6 +49,7 @@ acme-web/
   grants.json          who has access: direct grants and team grants by login and slug, and the agents shut out
   objects/packs/…      the git packs, byte for byte
   objects/assets/…     release assets
+  objects/lfs/…        files kept in Git LFS; the table lfs_objects says which SHA-256 each is
   objects/ci/…         CI logs (still inside their window), summaries, artifacts, and archived check output and steps
 ```
 
@@ -59,6 +60,7 @@ It has everything githost keeps forever ([Data retention](retention.md)): the re
 - **What only lasts a moment:** rate-limit windows, pack clean-up in progress, CI caches, CI work in flight and the merge queue's entries.
 - **A fork network's ledger,** which belongs to the network and not to one repository.
 - **Search indexes,** which are made from the rest.
+- **Files in Git LFS that a fork shares** with the repository it was forked from. They're in that repository's export.
 
 If a repository holds a table this githost doesn't know, such as one left by another version, a repository admin's export leaves it out and names it in the manifest's `unlisted`, with its row count. A site administrator's copies the rows and marks the table `unknown`.
 
