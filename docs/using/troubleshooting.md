@@ -89,7 +89,9 @@ A push updates at most 5,000 refs, and one with more is refused whole.
 ### `push over 100 MB`, `this host takes at most 100 MB in one push, and nothing was stored`
 
 One push is one HTTP request, of at most 100 MB, and this one was larger. Behind Cloudflare, git
-shows only `error: RPC failed; HTTP 413`. [Large pushes](repositories.md#large-pushes)
+shows only `error: RPC failed; HTTP 413`. If your change is small, git sent history the repository
+already has: run `git fetch`, then push again. If the history is new and really that large, bring it as
+an import. [Large pushes](repositories.md#large-pushes)
 
 ### `session: session URL has a secret-looking parameter (token, key, signature, password…); every reader of the repository sees session URLs`
 
@@ -441,7 +443,7 @@ The deploy command's errors aren't listed here: each says what to do ([Deploying
 These two can happen on any instance.
 
 - **CI jobs fail with "This runner has no working sandbox"**: a runner on a machine of your own runs jobs side by side, and refuses to without a sandbox, so that a job can't read other jobs' files. Every job log's first lines say which it ran under. On Linux it needs bubblewrap (`bwrap`) and unprivileged user namespaces ([Actions](ci.md#isolation)).
-- **A push fails with 413**: the push is over your zone plan's request limit (100 MB on Free and Pro). See [Large pushes](repositories.md#large-pushes).
+- **A push fails with 413**: the push is over your zone plan's request limit (100 MB on Free and Pro). If the change is small, run `git fetch` and push again. See [Large pushes](repositories.md#large-pushes).
 
 ## Related
 

@@ -624,7 +624,6 @@ export default function ActivityFeed({
   const [status, setStatus] = useState<"live" | "paused" | "retrying">("live");
   const [announce, setAnnounce] = useState("");
   const cursor = useRef(start);
-  const id = useId();
   const [, tick] = useState(0);
 
   // The server's zone until the browser's own is known, so both draw the same days first.
@@ -753,9 +752,10 @@ export default function ActivityFeed({
       {events.length === 0 ? (
         <p className="feed-empty">{empty}</p>
       ) : (
-        byDay(feedRows(events, dayIn), dayIn).map(({ day, at, rows }, i) => (
-          <section key={day} className="fe-day" aria-labelledby={`${id}-${i}`}>
-            <h3 id={`${id}-${i}`} className="fe-day-h">
+        byDay(feedRows(events, dayIn), dayIn).map(({ day, at, rows }) => (
+          // Its heading finds it. A named section would be a landmark a day, and the same one in each feed on a page.
+          <div key={day} className="fe-day">
+            <h3 className="fe-day-h">
               <time
                 dateTime={new Date(at).toISOString()}
                 title={longDate(at)}
@@ -792,7 +792,7 @@ export default function ActivityFeed({
                 ),
               )}
             </ol>
-          </section>
+          </div>
         ))
       )}
     </div>

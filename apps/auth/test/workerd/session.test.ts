@@ -2149,6 +2149,65 @@ describe("starting", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("an agent already asleep as its computer went is moved once something wakes it, and its maker isn't told it stopped (githost#926)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    await offlineFor(id, 24 * 3600_000);
+    await laptopGone(true);
+    const gone = { name: "laptop", at: 1_000 };
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName("rr1"),
+      async (_i, state) => {
+        await state.storage.put("placement", {
+          online: false,
+          room: 2,
+          cannotStart: null,
+          gone,
+        });
+      },
+    );
+    const said = async (): Promise<unknown> => {
+      const { body } = await call(
+        AGENT,
+        await seal("person"),
+        "GET",
+        "/session/list",
+        null,
+      );
+      return Reflect.get(Object(body), "offline");
+    };
+    // Nothing has woken it, and its page can say why a message will wait.
+    expect(await said()).toEqual({ computer: "laptop", since: 1_000 });
+    expect(await lostSaid()).toBeNull();
+    // Woken, and its computer's queue says why nothing came of that.
+    await move(
+      moveOf(id, 3, "asleep", {
+        why: "machine-lost: laptop went offline",
+        incident: "runner-lost:r1:1000",
+      }),
+    );
+    // Since the computer left, not since the agent went to rest.
+    expect(await lostSaid()).toMatchObject({
+      computer: "laptop",
+      since: 1_000,
+    });
+    const owed = await inAccount(AGENT, (c) =>
+      c.sql
+        .exec<{ payload: string }>("SELECT payload FROM actor_queue")
+        .toArray()
+        .map((r) => r.payload),
+    );
+    expect(owed.filter((p) => p.includes("stopped with it"))).toEqual([]);
+    expect(await wakeCheck({ authors: [ACCOUNTS.person] })).toEqual({
+      wake: false,
+      why: "started",
+    });
+    expect(await newest()).toMatchObject({ runner: "r3" });
+    expect(await said()).toBeNull();
+  });
+
   it("nothing is moved when its computer came back and went again, and nothing woke it since", async () => {
     await world();
     const lost = await lostOnLaptop(60_000);
@@ -12643,7 +12702,7 @@ describe("each route's calls, within its row", () => {
     }
   });
 
-  it("the consumers' and the readers' routes: none, the Inbox's asleep queued", async () => {
+  it("the consumers' and the readers' routes: none, the Inbox's asleep queued, but its list's, which asks a sleeping agent's computer whether it's there", async () => {
     await world();
     const id = await started();
     const service = (purpose: string): Promise<string> =>
@@ -12702,7 +12761,7 @@ describe("each route's calls, within its row", () => {
     ];
     for (const [key, bearer, run] of runs) {
       const calls = await counted(bearer, run);
-      expect(calls, key).toEqual([]);
+      expect(calls, key).toEqual(key === "GET /session/list" ? ["rr1"] : []);
       expect(calls.length, key).toBeLessThanOrEqual(ceiling(key));
     }
     // A move that isn't to asleep, or not newer, calls nothing either.
