@@ -84,6 +84,19 @@ export default async function walk(w: Walk): Promise<void> {
     page.url(),
   );
   await four("agent-change");
+  // A key it has through a repository is taken from the repository, where its name leads.
+  await open("/agents/harbor/box-trial-9");
+  await page
+    .getByRole("link", { name: "TIDE_TABLES_KEY", exact: true })
+    .click();
+  await page.waitForURL("**/settings/keys/*");
+  await says("the key's page says harbor/host has it", /harbor\/host/);
+  check(
+    "and it can be taken from there",
+    (await page.getByRole("link", { name: /^Take.*harbor\/host/ }).count()) > 0,
+    await page.locator("main").innerText(),
+  );
+  await four("agent-key");
   await open("/agents/harbor/box-trial-9");
   await press(/^Take away… harbor\/host/);
   await four("agent-asked");
