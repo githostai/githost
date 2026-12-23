@@ -89,18 +89,24 @@ export interface LedAgent extends AgentSaid {
 }
 
 /**
- * As the viewer left it: a question they've answered or put away on an issue isn't theirs any more, whether or not
+ * As the viewer left it: a question they've answered, or put away on an issue, isn't theirs any more, whether or not
  * the agent has read that (githost#388). `asked`: what their Inbox holds where it asked.
  */
 export function ledAsLeft(
   a: LedAgent,
   asked: readonly AskedThere[],
   self: number | null,
+  /** When they answered what it last asked them in a message; null where they haven't, or it isn't known (githost#953). */
+  inMessage: number | null = null,
 ): LedAgent {
-  const on = onOf(a.ask?.repoId ?? null, a.ask?.thing ?? null);
-  if (self === null || a.ask === null || a.asksYou === null || on === null)
-    return a;
-  const over = overOn(asked, on, a.ask.since);
+  if (self === null || a.ask === null || a.asksYou === null) return a;
+  const on = onOf(a.ask.repoId, a.ask.thing);
+  const over =
+    on !== null
+      ? overOn(asked, on, a.ask.since)
+      : a.ask.on === "message" && inMessage !== null
+        ? { at: inMessage, answered: true }
+        : null;
   return over === null
     ? a
     : {

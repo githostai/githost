@@ -63,6 +63,12 @@ export const renames = (from: string, typed: string): boolean =>
 /** The repository that holds `repo`'s wiki. */
 export const wikiRepo = (repo: string): string => `${repo}.wiki`;
 
+/** Whether `owner/name` is a wiki's own repository: no other can be named so (lib/repo/settings.ts). */
+export const isWikiRepo = (repo: string): boolean => /\.wiki$/i.test(repo);
+
+/** How to publish a branch of a wiki, such as what an agent left there. */
+export const PUBLISH_GUIDE = "/docs/using/wikis#publish-what-an-agent-left";
+
 const seg = (name: string) => encodeURIComponent(name === "" ? HOME : name);
 /** Whether a name is the wiki's own sidebar or footer: written like a page, and shown on every one. */
 export const isOwn = (name: string): boolean =>

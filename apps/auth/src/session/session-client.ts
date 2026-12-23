@@ -143,21 +143,8 @@ async function getReach(
     "/session/reach",
     null,
   );
-  // For a few minutes after a deploy an object still on the version before this answers without them.
-  const reach =
-    await response.json<Older<Session.Reach, "unheardAt" | "asks">>();
-  return {
-    ...reach,
-    unheardAt: reach.unheardAt ?? null,
-    asks: reach.asks ?? false,
-  };
+  return await response.json<Session.Reach>();
 }
-
-/** A list as an object on the version before answers it: whether its computer is offline isn't known then. */
-const wholeList = (list: Older<Session.List, "offline">): Session.List => ({
-  ...list,
-  offline: list.offline ?? null,
-});
 
 /** `GET /session/list`: a page of the agent's sessions, newest first. */
 async function listSessions(
@@ -172,7 +159,7 @@ async function listSessions(
     "/session/list" + query(q),
     null,
   );
-  return wholeList(await response.json<Older<Session.List, "offline">>());
+  return await response.json<Session.List>();
 }
 
 /** `GET /session/:id`: one of the agent's sessions, with its usage, what renewed it and who deleted its transcript. */
@@ -1094,7 +1081,6 @@ export {
   getSession,
   getReach,
   listSessions,
-  wholeList,
   getSessionToken,
   getEnds,
   machineLimited,

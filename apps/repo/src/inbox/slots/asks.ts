@@ -63,6 +63,9 @@ const onAuthor = (now: Held): boolean =>
 /** The facet that says somebody waits on the owner's answer: where they asked, or "" once it's answered. */
 const ANSWER = "answer";
 
+/** That facet's tag where the owner closed the question without answering: they wrote nothing there (githost#886). */
+const CLOSED = "closed";
+
 /** Where the newest question the owner hasn't answered was asked; undefined for none. */
 const awaited = (now: Held): string | undefined => {
   const where = now[ANSWER]?.[0];
@@ -194,6 +197,7 @@ export type { AskOf };
 export {
   ANSWER,
   ASK_KINDS,
+  CLOSED,
   askOf,
   askedIn,
   askedBy,

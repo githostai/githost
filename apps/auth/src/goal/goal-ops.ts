@@ -863,7 +863,15 @@ function asked(
     if (!body.asks) {
       if (before === null) return;
       const what = before.what.filter(
-        (w) => !body.what.some((a) => SessionOps.sameWait({ ...a }, w)),
+        (w) =>
+          !body.what.some(
+            (a) =>
+              SessionOps.sameWait({ ...a }, w) ||
+              // In a message, all it had asked them in one.
+              (a.on === "message" &&
+                w.on === "message" &&
+                a.account === w.account),
+          ),
       );
       // The kinds it still names, and those it was never told whose they are.
       const gone = new Set(body.what.map((a) => a.on));

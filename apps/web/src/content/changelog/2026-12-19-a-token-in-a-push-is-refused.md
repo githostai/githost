@@ -9,4 +9,5 @@ docs:
 ---
 
 Push a githost token by accident and githost refuses the push, names the commit and line it's on, and
-revokes the token. The key of a computer that runs your agents keeps working, and its owner is told.
+revokes the token. The key of a computer that runs your agents keeps working, and its owner is told. Since December 23, an import with
+a githost token in it is refused the same way.

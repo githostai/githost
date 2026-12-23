@@ -136,7 +136,25 @@ export default async function walk(w: Walk): Promise<void> {
   await save("admins");
   await page.fill("#skip-login", "nobody-here");
   await page.locator('button[value="skip-account"]').click();
-  await page.getByText("Couldn't save.").waitFor();
+  await page.locator("#skip-login-why").waitFor();
+  const why = await page.locator("#skip-login-why").boundingBox();
+  check(
+    "the reason is on the screen, beside the box",
+    why !== null && why.y >= 0 && why.y + why.height <= 900,
+    why,
+  );
+  await shot("skip-refused-1440");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('button[value="skip-account"]').click();
+  await page.waitForLoadState();
+  const phone = await page.locator("#skip-login-why").boundingBox();
+  check(
+    "and on a phone's",
+    phone !== null && phone.y >= 0 && phone.y + phone.height <= 844,
+    phone,
+  );
+  await shot("skip-refused-390");
+  await page.setViewportSize({ width: 1440, height: 900 });
   const refused = await words();
   check(
     "a login nobody has is refused by name, and kept in its box",

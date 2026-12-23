@@ -139,6 +139,18 @@ describe("a person's Inbox on the version before", () => {
   const said = { by: 5, passages: ["@ann which one?"] };
   const wrote = { what: "comment", id: 9 };
 
+  it("doesn't say when they answered a message (githost#953)", async () => {
+    const m = { id: "m", text: "Which?" };
+    expect(
+      await InboxClient.asked(
+        inbox({ asked: [], messages: [m] }),
+        ref,
+        [],
+        ["m"],
+      ),
+    ).toEqual({ asked: [], messages: [{ ...m, answeredAt: null }] });
+  });
+
   it("doesn't say which comment asked, whether a question is over, or a message's words", async () => {
     expect(
       await InboxClient.asked(
@@ -166,7 +178,7 @@ describe("a person's Inbox on the version before", () => {
     const mentions = [{ ...said, wrote }];
     const asked = {
       asked: [{ mentions, over: { at: 1, answered: true } }],
-      messages: [{ id: "m", text: "Which?" }],
+      messages: [{ id: "m", text: "Which?", answeredAt: 4 }],
     };
     expect(await InboxClient.asked(inbox(asked), ref, [], ["m"])).toEqual(
       asked,
@@ -177,6 +189,33 @@ describe("a person's Inbox on the version before", () => {
       mentioned: [3],
     };
     expect(await InboxClient.ready(inbox(ready), ref)).toEqual(ready);
+  });
+});
+
+describe("an agent's timeline, from a Tenant on the version before", () => {
+  const read = (events: readonly unknown[]) =>
+    TenantClient.agentTimeline(
+      { TenantDomain: answering({ events, next: null }), token: undefined },
+      { tenantId: 1 },
+      {
+        accountId: 5,
+        with: null,
+        kinds: ["message", "status"],
+        steering: false,
+        before: null,
+        limit: 10,
+      },
+    );
+
+  it("doesn't say which message asked, and keeps what this version sends (githost#953)", async () => {
+    const status = { kind: "status", id: "s1" };
+    const message = { kind: "message", id: "m1" };
+    expect((await read([status, message])).events).toEqual([
+      status,
+      { ...message, question: null },
+    ]);
+    const asked = { ...message, question: "q" };
+    expect((await read([asked])).events).toEqual([asked]);
   });
 });
 
