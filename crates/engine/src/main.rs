@@ -3621,7 +3621,9 @@ fn new_objects(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &dyn F
     let mut out = Vec::new();
     // A batch at a time: a merge's comparison with its other side holds all that side changed, which
     // is never sent, so every commit's at once held far more than the fetch is weighed at.
+    let said = Said::new();
     for batch in commits.chunks(NEW_OBJECTS_BATCH) {
+        said.more(batch.len());
         for (c, added) in batch.iter().zip(batch_additions(db, batch, prefetch)?) {
             if seen.insert(*c) {
                 out.push(*c);
@@ -3634,6 +3636,22 @@ fn new_objects(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &dyn F
         }
     }
     Ok(out)
+}
+
+/// The count an R2 flight's followers hear (flight.rs `counting`), moved by a comparison as it goes: it can
+/// take minutes, and a build that says nothing new for long is taken for a stuck one (follow.ts FOLLOW_STALL_MS).
+struct Said(Option<Arc<std::sync::atomic::AtomicUsize>>);
+
+impl Said {
+    fn new() -> Self {
+        Said(flight::counting())
+    }
+
+    fn more(&self, n: usize) {
+        if let Some(c) = &self.0 {
+            c.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 /// Commits `new_objects` compares at once.
@@ -7408,6 +7426,10 @@ mod merge_fetch_tests {
         let fetched = sent(&[side]);
         assert!(reached(&[&tip.to_string(), &format!("^{side}")]).is_subset(&fetched), "{fetched:?}");
         assert!(!fetched.contains(&side.to_string()) && fetched.len() < all.len(), "{fetched:?}");
+        // A follower hears it go on: a build that says nothing for long is taken for a stuck one.
+        let commits: Vec<ObjectId> = r.git(&["rev-list", &tip.to_string(), &format!("^{side}")]).lines().map(|l| l.parse().unwrap()).collect();
+        let (_, said) = flight::said_by(|| new_objects(&db, &commits, &|_| {}).unwrap());
+        assert!(said >= commits.len(), "{said}");
     }
 }
 
