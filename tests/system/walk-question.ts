@@ -270,6 +270,23 @@ export default async function walk(w: LiveWalk): Promise<void> {
       });
     };
     const card = page.locator("#question");
+    /** The page as it stands, on a phone and at a desk, in light and in dark, without opening it again. */
+    const looks = async (name: string): Promise<void> => {
+      const phone = page.viewportSize() ?? { width: 390, height: 844 };
+      for (const { at, size } of [
+        { at: "phone", size: phone },
+        { at: "desk", size: { width: 1440, height: 900 } },
+      ]) {
+        await page.setViewportSize(size);
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme });
+          await sleep(300);
+          await shot(`${name}-${at}-${colorScheme}`, true);
+        }
+      }
+      await page.setViewportSize(phone);
+      await page.emulateMedia({ colorScheme: "light" });
+    };
     const says = async (what: string, words: RegExp): Promise<void> => {
       await until(what, 60, async () => words.test(await card.innerText()));
       check(what, true, (await card.innerText()).split("\n")[0]);
@@ -279,7 +296,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
 
     step("reads the question on the phone");
     await told(ALLOWED);
-    await shot("1-asks", true);
+    await looks("1-asks");
     check("nothing has run", files() === "", files());
 
     // Its computer asleep for this long: past five minutes, githost ends the question, and it's asked again.
@@ -381,7 +398,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const each = resting === undefined ? 1 : 2;
       check("one Claude Code an agent is there", copies === each, copies);
       await told(ALLOWED);
-      await shot("1b-asks-again", true);
+      await looks("1b-asks-again");
     }
 
     step("allows it");
@@ -389,7 +406,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await until("the command ran", 60, () => files().includes("/allowed"));
     check("the command ran on the computer", true);
     await says("the page says so", /Allowed\./);
-    await shot("2-allowed", true);
+    await looks("2-allowed");
 
     if (ASLEEP_S > 0)
       for (const text of [WHILE_ASLEEP, AS_IT_WAKES]) {
@@ -409,7 +426,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
     check("the agent heard the person's words", true);
     await says("the page says so", /Not allowed\./);
-    await shot("3-refused", true);
+    await looks("3-refused");
     check("the second file isn't there", !files().includes("/refused"));
   } catch (error) {
     // What githost and the computer say is only this walk's, and made up.
