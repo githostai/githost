@@ -227,6 +227,11 @@ export function shots(s: Seed): Shot[] {
       path: "/settings/instance/version",
     },
     {
+      id: "settings-instance-stuck",
+      title: "Instance settings: What's stuck",
+      path: "/settings/instance/stuck",
+    },
+    {
       id: "settings-instance-organizations",
       title: "Instance settings: Organizations with no owner",
       path: "/settings/instance/organizations",

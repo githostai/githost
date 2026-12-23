@@ -117,4 +117,20 @@ enough for whoever looks every five. An ordinary run has to be up for that.
 If the instance really goes down while a drill's issue is open, the watch closes the drill's issue and
 opens a real one.
 
+## When part of githost is stuck
+
+An instance can serve every page while one piece of its work keeps failing, such as ending a leaked token's
+access or stopping an agent. githost keeps work like that and tries it again until it's done. When a step of it has
+failed for half an hour, your instance tells its site administrators:
+
+- **Home** has a line that says what it may mean, such as "An agent that was stopped may still be running".
+- **Notifications** say the same once, and again only if something worse is stuck.
+- **What's stuck**, in an administrator's settings under **Instance** (`/settings/instance/stuck`), lists each step,
+  where it's stuck and since when.
+
+Steps that only keep a list or a count up to date are on that page alone. All of it clears by itself once the
+steps succeed. One that's still there after a day has probably met a fault in githost: [a newer
+version](upgrading.md) may have fixed it, and if not, [report it](https://githost.ai/githost/githost/issues) with
+the step's name.
+
 **Next:** [Data retention](retention.md): what an instance keeps forever, and what expires.

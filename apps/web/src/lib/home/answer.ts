@@ -637,6 +637,15 @@ export interface Answer {
   readonly bad: boolean;
 }
 
+/** Of somebody whose agents have all yet to be started: that none is stuck would sound as if they were at work. */
+function notBegun(names: readonly string[]): string | undefined {
+  const [only] = names;
+  if (only === undefined) return undefined;
+  return names.length === 1
+    ? `githost hasn't started ${only} yet.`
+    : "githost hasn't started any of your agents yet.";
+}
+
 /**
  * The opening line. What's the reader's to put right is the answer, its cause first; then who waits for the reader;
  * then what goes on by itself, with when. Spend joins it when it's far past usual. It says that none is stuck only
@@ -650,6 +659,8 @@ export function answerOf(i: {
   readonly failing?: readonly Failing[] | undefined;
   /** Whether the viewer answers for any agent. */
   readonly anyAgents: boolean;
+  /** Every agent of the viewer's, where githost has started none of them yet: by name. Empty otherwise. */
+  readonly unstarted?: readonly string[] | undefined;
   /** Those that wait for the viewer's word, by name, and whether the viewer has others (githost#388). */
   readonly waiting?:
     | {
@@ -727,7 +738,7 @@ export function answerOf(i: {
       : past
         ? "None of the agents counted here is stuck."
         : anyAgents
-          ? "None of your agents is stuck."
+          ? (notBegun(i.unstarted ?? []) ?? "None of your agents is stuck.")
           : "No agents at work yet.";
   const said = [
     ...(costly === null ? [] : [`Spend is ${costly}.`]),

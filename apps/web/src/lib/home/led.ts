@@ -54,6 +54,11 @@ export interface LedAgent extends AgentSaid {
   /** Its session is asleep. */
   readonly asleep: boolean;
   /**
+   * githost has never started it, and it has shown nothing: no words, goal or spend. It may still be at work
+   * somewhere else, on a token of its own, so nothing says it's idle.
+   */
+  readonly unstarted: boolean;
+  /**
    * What it waits on the viewer for, as the Agents list reads it (spoke-words heldAsk, asked-in): a start
    * held on their machine, or where it asked them. Or a start held on anyone else's, which is nobody's to
    * answer here (githost#763). Null otherwise.
@@ -221,6 +226,17 @@ export function ledOf(
           Listing.isLiveRun(a.run.state) &&
           (a.asks === null || !(isHeldStart(a.asks) || isQuestion(a.asks))),
         asleep: a.run.state === "asleep",
+        unstarted:
+          a.run.state === "none" &&
+          a.run.last === null &&
+          st === null &&
+          !a.statusWithheld &&
+          !a.unavailable &&
+          !a.creatorLeft &&
+          a.goal === null &&
+          a.held === null &&
+          a.stop === null &&
+          (a.spend?.spent ?? 0) === 0,
       };
     })
     // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them. Then
