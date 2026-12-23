@@ -104,12 +104,6 @@ async function askUse(
   return { repo, use };
 }
 
-/** Whether its setup runs with nobody asked: never a fork's, nor one that isn't theirs or their organization's. */
-const setupUnasked = (
-  repo: Repo.Val,
-  use: Extract<OrgCodespaces.Use, { may: true }>,
-): boolean => use.yours && repo.parentId === null;
-
 /** GET /codespaces/use: what making one on `repoId` would answer this person, before they press. */
 async function mayUse(
   access: Account.ContextAccess,
@@ -119,7 +113,7 @@ async function mayUse(
   const { repo, use } = await askUse(access.context, repoId, access.rid);
   if (!use.may) return use;
   if (repo === undefined) return { may: false, why: "no-access" };
-  return { may: true, setupUnasked: setupUnasked(repo, use) };
+  return { may: true, setupUnasked: use.yours };
 }
 
 /**
@@ -153,7 +147,7 @@ async function openedOn(
           repoId,
           { commit, path: body.devcontainerPath },
         );
-  const runs = body.setup === "if-yours" ? setupUnasked(repo, use) : body.setup;
+  const runs = body.setup === "if-yours" ? use.yours : body.setup;
   return {
     repoId,
     ownerId: repo.tenantId,

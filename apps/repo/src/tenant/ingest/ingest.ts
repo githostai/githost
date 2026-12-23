@@ -11,6 +11,7 @@ import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import type * as Directory from "../directory/directory.ts";
 import type * as Listing from "../listing/listing.ts";
 import type { Given } from "@githost/lib/agent-roles";
+import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
@@ -482,6 +483,11 @@ interface FeedRewordedEvent extends StreamEventBase {
   readonly excerpt: Excerpt;
 }
 
+/** What a closed issue offers to try, as its last comments stand; none takes away what it did (outcomes-ops.ts). */
+interface IssueOffersEvent extends StreamEventBase, Outcomes.Offering {
+  readonly type: "issue/offers";
+}
+
 interface ReviewUpsertEvent extends StreamEventBase {
   readonly type: "review/upsert";
   readonly entry: Reviews.Entry;
@@ -561,6 +567,7 @@ type RepoEvent =
   | RepoTagsReplacedEvent
   | FeedEvent
   | FeedRewordedEvent
+  | IssueOffersEvent
   | ReviewUpsertEvent
   | ReviewPeopleEvent
   | ReviewBlocksEvent
@@ -647,6 +654,7 @@ export type {
   RepoTagsReplacedEvent,
   FeedEvent,
   FeedRewordedEvent,
+  IssueOffersEvent,
   FeedSubject as Subject,
   ReviewUpsertEvent,
   ReviewPeopleEvent,

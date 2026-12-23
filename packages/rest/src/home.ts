@@ -498,7 +498,7 @@ export async function homeSpend(deps: Deps, timeZone: string | null) {
 }
 
 /**
- * homeSpend, and what a merge got done
+ * homeSpend, what a merge got done and what there is to try (githost#716), both
  * since `since` (ms; 0 for as far back as it's kept), for githost's own Home. Calls: those of one of
  * them (BOUNDS.home), or one fewer with the `owners` already read.
  */
@@ -515,10 +515,16 @@ export async function home(
     owners ?? (await ownersOf(deps)),
     (tenantId) => Tenant.home(deps.tenant, { tenantId }, days.bounds, since),
   );
+  const me = signedIn(deps).accountId;
   // Each owner's newest the caller may read, newest first over all of them; more where any owner has more.
   const closed = r.read
     .flatMap(({ a }) => a.done.closed)
     .toSorted((x, y) => y.closedAt - x.closedAt);
+  // Of each owner's, those the person opened first, then the newest over all.
+  const offers = r.read
+    .flatMap(({ a }) => a.toTry.offers)
+    .toSorted((x, y) => y.closedAt - x.closedAt);
+  const own = offers.filter((o) => o.openedBy === me);
   return {
     done: {
       closed: closed.map((o) => ({
@@ -528,6 +534,20 @@ export async function home(
         closed_at: whenOf(o.closedAt),
       })),
       more: r.read.some(({ a }) => a.done.more),
+      left_out: r.leftOut,
+    },
+    to_try: {
+      offers: [...own, ...offers.filter((o) => o.openedBy !== me)].map((o) => ({
+        repository_id: o.repoId,
+        issue: { number: o.issue, title: o.title },
+        words: o.words,
+        href: o.href,
+        image: o.image,
+        author_id: o.authorId,
+        opened_by_you: o.openedBy === me,
+        closed_at: whenOf(o.closedAt),
+      })),
+      more: r.read.some(({ a }) => a.toTry.more),
       left_out: r.leftOut,
     },
     spend: spendShape(deps.origin, days, {
