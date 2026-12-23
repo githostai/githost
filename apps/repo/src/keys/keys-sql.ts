@@ -225,17 +225,23 @@ function updateKey(
   );
 }
 
-/** The key and everyone's use of it. False when there was none. */
-function deleteKey(sql: SqlStorage, ref: Keys.Ref): boolean {
-  sql
-    .exec(
-      "DELETE FROM keys_users WHERE number = ? RETURNING number",
-      ref.number,
-    )
-    .toArray();
+/** Everyone's use of the key: each agent's, however it came by it, its repositories', the workflows' and the mirror's. */
+function deleteUses(sql: SqlStorage, ref: Keys.Ref): void {
+  for (const table of ["keys_users", "keys_repos"])
+    sql
+      .exec(
+        "DELETE FROM " + table + " WHERE number = ? RETURNING number",
+        ref.number,
+      )
+      .toArray();
   deleteWorkflows(sql, ref);
   deleteMirror(sql, ref);
-  for (const table of ["keys_repos", "keys_used", "keys_used_in"])
+}
+
+/** The key and everyone's use of it. False when there was none. */
+function deleteKey(sql: SqlStorage, ref: Keys.Ref): boolean {
+  deleteUses(sql, ref);
+  for (const table of ["keys_used", "keys_used_in"])
     sql
       .exec(
         "DELETE FROM " + table + " WHERE number = ? RETURNING number",
@@ -1652,6 +1658,7 @@ export {
   deleteKey,
   selectGivenBy,
   deleteUser,
+  deleteUses,
   deleteUsers,
   hasName,
   insertKey,
