@@ -7747,6 +7747,50 @@ describe("who's asking", () => {
     expect(asleep()).toBe(0);
   });
 
+  it("lets go of what the agent was to hear from itself when somebody takes it over, and of nothing else", async () => {
+    const own: Inbox.ActorRef = {
+      accountId: A.agent,
+      kind: "Bot",
+      ownerId: A.org,
+    };
+    const from = (id: string, actor: Inbox.ActorRef): Inbox.Delivery =>
+      delivery(0, {
+        event: "goal-message:" + id,
+        repo: null,
+        subject: { type: "Message", id, title: "Tides.", url: "/x" },
+        reason: "message",
+        actor,
+        state: { v: 1, now: { message: "Tides." }, was: { message: "" } },
+      });
+    const waiting = (name: string): Promise<readonly string[]> =>
+      runInDurableObject(stubOf(name), (_: InboxDomain, state) =>
+        SlotsSql.unackedRings(state.storage.sql).map(
+          (r) => r.key.split("|").at(-1) ?? "",
+        ),
+      );
+    const answersTo = (name: string, person: number, version: number) =>
+      ok(name, "PUT", "/chain", auth("chain"), {
+        owner: A.org,
+        chain: [A.agent + 7, person],
+        version: AGENT_VERSION + version,
+      });
+    const name = await gone();
+    await chainOf(name, { owner: A.org, chain: [A.person], version: 2 });
+    await deliver(name, from("aa", own));
+    await deliver(
+      name,
+      from("bb", { accountId: A.person, kind: "User", ownerId: null }),
+    );
+    await settle(name);
+    expect([...(await waiting(name))].sort()).toEqual(["aa", "bb"]);
+    // Another agent of the same person's above it, and an older word of somebody else: nothing goes.
+    await answersTo(name, A.person, 3);
+    await answersTo(name, A.stranger, 1);
+    expect(await waiting(name)).toHaveLength(2);
+    await answersTo(name, A.stranger, 4);
+    expect(await waiting(name)).toEqual(["bb"]);
+  });
+
   it("says in a wake what its owner or someone in its chain last addressed to it, and nothing else", async () => {
     const asked = (): unknown => {
       const w = fake.wakes.findLast((m) => m.kind === "wake");
