@@ -1,7 +1,7 @@
 ---
 title: "Bring issues and pull requests from GitHub"
 date: "2026-12-23"
-order: 1
+order: 2
 added: "2026-12-23T16:40:00Z"
 docs:
   label: "Its issues and pull requests"

@@ -35,12 +35,12 @@ interface PacksCheckMessage {
 /**
  * POST /packs/check: a check recorded as the repository's pack job, and its start enqueued. 409
  * while another pack job runs (one at a time: a check holds a walk of the whole repository in the
- * Container's memory) or the repository is being deleted. An empty repository has nothing to check.
+ * Container's memory) or the repository is being deleted for good. An empty repository has nothing to check.
  */
 function request(context: Repo.Context): Packs.CheckStarted {
   const { sql } = context;
   return context.storage.transactionSync(() => {
-    if (context.entity.state !== "live")
+    if (context.entity.state === "deleting")
       throw new HttpError({
         status: 409,
         type: "conflict",

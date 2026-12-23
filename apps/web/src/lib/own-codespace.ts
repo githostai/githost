@@ -14,6 +14,7 @@ import * as Tenant from "@githost/repo/tenant";
 import { reposWith } from "@githost/rest/names";
 import { conditionOf, troubleWords } from "./account/condition";
 import { onTenant } from "./account/on-tenant";
+import { asLeft, askedIn } from "./account/asked-in";
 import { spokeOfListed } from "./account/spoke";
 import { critter } from "./critters";
 import type { AgentThere, StandIn } from "./machine-view";
@@ -102,7 +103,8 @@ const inOrder = (a: AgentThere, b: AgentThere): number => {
  * The agents with a session in the viewer's codespace `c`: its queue's list, which hears of a
  * start or a sleep as it happens, and of a session that stops by itself with the machine's next report. With what each
  * is about and what's wrong with it, as the Agents list says it, from its home's rows: one call for each home, that of
- * `placeOf` (the `owner/name` of the agent whose place it is) first and the fullest next.
+ * `placeOf` (the `owner/name` of the agent whose place it is) first and the fullest next. Where one asked them
+ * something in a comment, two more: what they've answered since (askedIn).
  */
 export async function agentsThere(
   s: Services,
@@ -137,36 +139,38 @@ export async function agentsThere(
   const rows = new Map(
     pages.flatMap((p) => (p?.agents ?? []).map((r) => [r.accountId, r])),
   );
+  const viewer = { id: s.viewerId ?? 0, login: person };
+  // Whom it answers to and who set its goal matter only where that's the person: nobody else is named here.
+  const loginOf = (id: number): string => (id === viewer.id ? person : "");
+  const spoke = new Map(
+    there.flatMap((x) => {
+      const row = rows.get(x.agentId);
+      const home = {
+        login: x.there.login.split("/")[0] ?? "",
+        type: "User" as const,
+      };
+      return row === undefined
+        ? []
+        : [[x.agentId, spokeOfListed(home, row, loginOf)] as const];
+    }),
+  );
+  // A question they've answered isn't theirs any more, though its row says so until the agent reads the answer.
+  const answered = await askedIn(s, [...spoke.values()], person);
   return there.map((x) => {
     const row = rows.get(x.agentId);
-    return row === undefined
+    const said = spoke.get(x.agentId);
+    return row === undefined || said === undefined
       ? x.there
       : {
           ...x.there,
           trouble: troubleWords(conditionOf(row, null)),
-          doing: aboutOf(row, x.there.login, {
-            id: s.viewerId ?? 0,
-            login: person,
-          }),
+          doing: doingOf(
+            asLeft(said, answered, s.viewerId),
+            row.run.resting !== null,
+            viewer,
+          ),
         };
   });
-}
-
-/** What the agent of `row` is about, to the codespace's person: the row as the Agents list reads it (spokeOfListed). */
-function aboutOf(
-  row: Tenant.Listing.Listed,
-  login: string,
-  person: { readonly id: number; readonly login: string },
-): AgentThere["doing"] {
-  const home = { login: login.split("/")[0] ?? "", type: "User" as const };
-  // Whom it answers to and who set its goal matter only where that's the person: nobody else is named here.
-  const loginOf = (id: number): string =>
-    id === person.id ? person.login : "";
-  return doingOf(
-    spokeOfListed(home, row, loginOf),
-    row.run.resting !== null,
-    person,
-  );
 }
 
 /**
