@@ -303,12 +303,14 @@ async function postTold(
 ): Promise<Response> {
   const body: unknown = await AccountOps.readJson(request);
   const held = Inbound.isRunnerCodespaceHeldMessage(body);
+  const unsaved = Inbound.isRunnerCodespaceUnsavedMessage(body);
   if (
-    !(held || Inbound.isRunnerCodespaceMessage(body)) ||
+    !(held || unsaved || Inbound.isRunnerCodespaceMessage(body)) ||
     body.ownerId !== access.context.entity.accountId
   )
     throw invalid("A codespace's change, for its own person");
   if (held) CodespaceActOps.toldHeld(access.context, body);
+  else if (unsaved) await CodespaceActOps.toldUnsaved(access, body);
   else CodespaceActOps.told(access.context, body);
   return new Response(null, { status: 204 });
 }

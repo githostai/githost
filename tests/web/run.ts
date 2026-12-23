@@ -10437,7 +10437,7 @@ jobs:
       v = await audit(here, r.html);
       expect(v.length === 0, v.join("\n    "));
 
-      // One with an open pull request asks first, and the pull request outlives it.
+      // One with an open pull request asks first, saying that it closes too (githost#875).
       await api("PUT", `${R}/contents/LIMB.md`, {
         body: {
           message: "Add a limb",
@@ -10457,8 +10457,9 @@ jobs:
       const ask = await b.get(confirm);
       expect(
         ask.html.includes("Delete limb/one?") &&
-          ask.html.includes("Grow a limb"),
-        "the question doesn't name the pull request",
+          ask.html.includes("Grow a limb") &&
+          ask.html.includes("so deleting the branch closes it"),
+        "the question doesn't name the pull request, or say that it closes",
       );
       v = await audit(confirm, ask.html);
       expect(v.length === 0, v.join("\n    "));
@@ -10472,11 +10473,12 @@ jobs:
         after.html.includes("Restore limb/one"),
         "the deleted branch isn't offered back",
       );
-      const still = await api<{ state: string }>(
-        "GET",
-        `${R}/pulls/${pull.number}`,
+      // It closes as the repository works through what the push set off.
+      await until(
+        () => api<{ state: string }>("GET", `${R}/pulls/${pull.number}`),
+        (p) => p.state === "closed",
+        "its pull request closed",
       );
-      expect(still.state === "open", `its pull request is ${still.state}`);
       // Never the default branch, whatever is posted.
       r = await b.post(here, { action: "delete", branch: "main" });
       expect(

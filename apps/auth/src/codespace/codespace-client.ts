@@ -1,6 +1,7 @@
 // Typed calls to the codespace aspect, at a person's object as that person.
 import type {
   RunnerCodespaceHeldMessage,
+  RunnerCodespaceUnsavedMessage,
   RunnerCodespaceMessage,
 } from "@githost/lib/inbound";
 import type * as Account from "../account/account.ts";
@@ -306,7 +307,10 @@ async function standCodespaces(
 async function toldOfCodespace(
   access: Client.AccountAccess,
   person: Account.Ref,
-  message: RunnerCodespaceMessage | RunnerCodespaceHeldMessage,
+  message:
+    | RunnerCodespaceMessage
+    | RunnerCodespaceHeldMessage
+    | RunnerCodespaceUnsavedMessage,
 ): Promise<void> {
   await Client.callAccount(access, person, "POST", "/codespaces/told", {
     json: message,

@@ -364,6 +364,15 @@ async function runnerRan(
   await callRunnerQueue(access, ref, "POST", "/ran", { ran });
 }
 
+/** `POST /unsaved` (the runner's seal, for the engine alone: api's /api/runner/unsaved). */
+async function runnerUnsaved(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  body: RunnerQueue.UnsavedBody,
+): Promise<void> {
+  await callRunnerQueue(access, ref, "POST", "/unsaved", body);
+}
+
 /** `GET /left/:name` or `DELETE`, or `DELETE /left` for all of it (auth, for the retired agent). One call. */
 async function leftCall(
   access: {
@@ -456,6 +465,7 @@ export {
   placementOf as placement,
   enqueueRunnerJob as enqueue,
   runnerEnded as ended,
+  runnerUnsaved as unsaved,
   reportRunner as report,
   revokeRunnerQueue as revoke,
   runnerSessionAgent as agent,

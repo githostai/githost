@@ -6908,6 +6908,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
+    path: "/api/runner/unsaved",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "The engine's word that a person's codespace's disk can't be saved, or is again, on its claim for that codespace alone: verify (1), then its RunnerQueue's POST /unsaved (1), which tells its person's Account.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
     path: "/api/runner/limited",
     accepts: [raw],
     subrequests: 3,

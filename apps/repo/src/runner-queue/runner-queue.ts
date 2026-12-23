@@ -6,6 +6,7 @@
 // ReportAnswer, KeptWork) is snake_case, because githostd speaks it.
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
+import type { MachineUnsaved } from "@githost/lib/machine-unsaved";
 import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import type * as Inbound from "@githost/lib/inbound";
 import type { CannotStart } from "@githost/lib/cannot-start";
@@ -780,6 +781,14 @@ interface EndedBody {
   readonly ran?: Ran | undefined;
 }
 
+/** `POST /unsaved`: whether a codespace's disk can be saved, from the engine alone. */
+interface UnsavedBody {
+  /** When the engine said so, ms: the newest stands. */
+  readonly at: number;
+  /** Null: it's saved again. */
+  readonly unsaved: MachineUnsaved | null;
+}
+
 /**
  * A stretch of a container's run, in ms: it started at `start`, and this charges `from` to `to`.
  * Charged each hour while it runs (POST /ran) and the rest as it ends (POST /ended).
@@ -934,6 +943,7 @@ export type {
   StateBody,
   SessionAgentAnswer,
   EndedBody,
+  UnsavedBody,
   Ran,
   Folder,
   Report,

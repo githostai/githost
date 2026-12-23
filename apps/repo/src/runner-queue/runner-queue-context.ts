@@ -106,7 +106,8 @@ interface RunnerQueuePorts {
     message:
       | Inbound.RunnerMachineMessage
       | Inbound.RunnerCodespaceMessage
-      | Inbound.RunnerCodespaceHeldMessage,
+      | Inbound.RunnerCodespaceHeldMessage
+      | Inbound.RunnerCodespaceUnsavedMessage,
   ): Promise<void>;
   /** One send of a computer's socket opening or closing to githost-session-moved. */
   sendLink(message: Inbound.RunnerLinkMessage): Promise<void>;

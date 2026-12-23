@@ -18,6 +18,10 @@ import {
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import { machineCrashOf, type MachineCrash } from "@githost/lib/machine-crash";
 import {
+  machineUnsavedOf,
+  type MachineUnsaved,
+} from "@githost/lib/machine-unsaved";
+import {
   machineUnpushedOf,
   type MachineUnpushed,
 } from "@githost/lib/machine-unpushed";
@@ -363,6 +367,8 @@ interface CodespaceVal extends CodespaceSettings {
   readonly held: Inbound.CodespaceHeldBy | null;
   /** The times it stopped with nobody asking that its person hasn't put away, oldest first. */
   readonly crashes: readonly MachineCrash[];
+  /** Its disk can't be saved now, so it stays up; null: it can, or it's down. */
+  readonly unsaved: MachineUnsaved | null;
 }
 
 /**
@@ -635,6 +641,7 @@ type CodespaceRow = {
   readonly unpushed: string | null;
   readonly held: string | null;
   readonly crashes: string;
+  readonly unsaved: string | null;
 };
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
@@ -736,6 +743,10 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     crashes: (JSON.parse(row.crashes) as unknown[])
       .map(machineCrashOf)
       .filter((c) => c !== undefined),
+    unsaved:
+      row.unsaved === null
+        ? null
+        : (machineUnsavedOf(JSON.parse(row.unsaved)) ?? null),
   };
 }
 

@@ -81,6 +81,7 @@
     "./devcontainer": "./src/devcontainer.ts",
     "./machine-setup": "./src/machine-setup.ts",
     "./machine-crash": "./src/machine-crash.ts",
+    "./machine-unsaved": "./src/machine-unsaved.ts",
     "./machine-unpushed": "./src/machine-unpushed.ts",
     "./machine-state": "./src/machine-state.ts",
     "./known-keys": "./src/known-keys.ts",

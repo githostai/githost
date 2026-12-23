@@ -105,6 +105,7 @@ void test("the lead is told its issue, its budget, and what a chat understood as
   const plain = firstMessage(of);
   ok(plain.includes("ines/guide#1") && plain.includes("You have $20"));
   ok(plain.includes("### What's ready"), "what's finished has its own heading");
+  ok(plain.includes("### What I need from you"), "so does a question");
   ok(!plain.includes("Claude's reading") && !plain.includes("AGENTS.md"));
   ok(
     firstMessage({ ...of, older: true }).includes(

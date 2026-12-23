@@ -11,6 +11,7 @@ import { accountsByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { AgentFolders } from "@githost/lib/agent-folders";
 import type { MachineState } from "@githost/lib/machine-state";
+import type { MachineUnsaved } from "@githost/lib/machine-unsaved";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import { reposWith } from "@githost/rest/names";
 import {
@@ -75,6 +76,8 @@ export interface OwnCodespace {
   readonly saveFailed: boolean;
   /** Clones whose unpushed work githost can't save (a repository they can't push to, a remote elsewhere), by name. */
   readonly unkept: readonly string[];
+  /** Its disk can't be saved now, so it stays up; null: it can, or it's down. */
+  readonly unsaved: MachineUnsaved | null;
 }
 
 /** How long one stays after its person's access to its repository ended, waiting for that to come back. */
@@ -178,6 +181,7 @@ async function shown(
         !c.everSignedIn,
       unpushed: c.unpushed,
       folders: c.folders ?? null,
+      unsaved: c.unsaved,
       accessEnded,
       locked: accessEnded === null ? c.locked : null,
     };
