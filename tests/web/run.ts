@@ -6262,6 +6262,16 @@ jobs:
         after.html.includes("No deleted branches to restore"),
         "nothing left deleted",
       );
+      // Its name is in use again, so its history offers what it held on a new branch, and nothing else.
+      const again = `/acceptance/keep/activity?ref=refs%2Fheads%2Fgone&confirm=restore&archive=${encodeURIComponent(gone.name)}`;
+      const inUse = await b.get(again);
+      expect(
+        inUse.html.includes("Restore what gone held to a new branch?") &&
+          inUse.html.includes("The name gone is in use again") &&
+          !inUse.html.includes('name="to" value="here"'),
+        "a deleted name in use again is offered a new branch only",
+      );
+      await audit(again, inUse.html);
 
       // Remove a commit: asking only starts a look, so the repository is left as it was.
       const removals = "/acceptance/keep/activity/removals";

@@ -24,6 +24,8 @@ interface Props {
   who?: { name: string; kind?: Kind | undefined; owner?: string | undefined } | undefined;
   /** The update deleted the branch (it doesn't exist now). */
   deleted?: boolean;
+  /** Deleted, and somebody has made one of that name since: theirs stays, so only a new branch is offered. */
+  inUse?: boolean;
   /** Where the form posts, and Cancel's link. */
   action: string;
   cancel: string;
@@ -33,26 +35,28 @@ interface Props {
   nameError?: string | undefined;
   level?: 2 | 3;
 }
-const { repo, archive, sha, who, deleted = false, action, cancel, newBranch, nameError, level = 2 } = Astro.props;
+const { repo, archive, sha, who, deleted = false, inUse = false, action, cancel, newBranch, nameError, level = 2 } = Astro.props;
 const kept = keptTip(archive);
 const ref = kept?.ref ?? "";
 const b = refName(ref);
-const toNew = newBranch !== undefined;
+const toNew = inUse || newBranch !== undefined;
 ---
-<Confirm title={deleted ? `Restore the deleted branch ${b}?` : `Restore ${b} to ${short(sha)}?`} action={action} value="restore" confirm={toNew ? "Restore to new branch" : "Restore branch"} cancel={cancel} neutral level={level} id="restore" focus={nameError === undefined}>
-  {deleted ? <>{b} will be created again at </> : <>{b} will point at </>}<Oid oid={sha} href={commitPath(repo, sha)} />{deleted ? "" : " again"}{who && kept && <>, as before <Who name={who.name} kind={who.kind} size={16} /> {deleted ? "deleted it" : "replaced it"} <Time at={kept.at} /></>}.
+<Confirm title={inUse ? `Restore what ${b} held to a new branch?` : deleted ? `Restore the deleted branch ${b}?` : `Restore ${b} to ${short(sha)}?`} action={action} value="restore" confirm={toNew ? "Restore to new branch" : "Restore branch"} cancel={cancel} neutral level={level} id="restore" focus={nameError === undefined}>
+  {inUse ? <>The name {b} is in use again, so it stays as it is. The new branch will point at </> : deleted ? <>{b} will be created again at </> : <>{b} will point at </>}<Oid oid={sha} href={commitPath(repo, sha)} />{deleted ? "" : " again"}{who && kept && <>, {inUse ? `where ${b} was before` : "as before"} <Who name={who.name} kind={who.kind} size={16} /> {deleted ? "deleted it" : "replaced it"} <Time at={kept.at} /></>}.
   {!deleted && <> The tip it has now is kept for {RESTORE_WINDOW_DAYS} days, so this can be undone the same way.</>}
   <Fragment slot="fields">
     <input type="hidden" name="archive" value={archive} />
     <input type="hidden" name="sha" value={sha} />
     {deleted && <input type="hidden" name="deleted" value="1" />}
     <fieldset class="restore-to">
-      <legend>Restore to</legend>
+      <legend>{inUse ? "New branch" : "Restore to"}</legend>
+      {inUse ? <input type="hidden" name="to" value="new" /> : <>
       <label class="restore-opt"><input type="radio" name="to" value="here" checked={!toNew} /> <span><span class="ref"><span class="ref-t">{b}</span></span>{deleted ? ", as it was" : ", where it was"}</span></label>
       <label class="restore-opt"><input type="radio" name="to" value="new" checked={toNew} /> <span>A new branch</span></label>
-      <label class="restore-name"><span class="sr-only">New branch name</span><input class="mono" type="text" name="branch" value={newBranch ?? restoredName(ref, sha)} autocomplete="off" spellcheck="false" aria-describedby={nameError !== undefined ? "restore-name-error restore-name-hint" : "restore-name-hint"} aria-invalid={nameError !== undefined ? "true" : undefined} {...(nameError !== undefined ? { "data-focus-on-load": "" } : {})} /></label>
-      {nameError !== undefined && <p id="restore-name-error" class="restore-error"><Icon name="alert" /> {nameError}</p>}
-      <p id="restore-name-hint" class="restore-hint">Used only for a new branch.{!deleted && <> Open a pull request from it to bring the work back into {b}.</>}</p>
+      </>}
+      <label class:list={["restore-name", { alone: inUse }]}><span class="sr-only">New branch name</span><input class="mono" type="text" name="branch" value={newBranch ?? restoredName(ref, sha)} autocomplete="off" spellcheck="false" aria-describedby={nameError !== undefined ? "restore-name-error restore-name-hint" : "restore-name-hint"} aria-invalid={nameError !== undefined ? "true" : undefined} {...(nameError !== undefined ? { "data-focus-on-load": "" } : {})} /></label>
+      {nameError !== undefined && <p id="restore-name-error" class:list={["restore-error", { alone: inUse }]}><Icon name="alert" /> {nameError}</p>}
+      <p id="restore-name-hint" class:list={["restore-hint", { alone: inUse }]}>{inUse ? "Any name no branch has." : "Used only for a new branch."}{!deleted && <> Open a pull request from it to bring the work back into {b}.</>}</p>
     </fieldset>
   </Fragment>
 </Confirm>
@@ -68,5 +72,7 @@ const toNew = newBranch !== undefined;
   .restore-hint { margin: 0; padding-inline-start: calc(13px + var(--space-inline)); /* spacing: as the field */ font-size: var(--text-meta); color: var(--fg-muted); }
   .restore-error { margin: 0; padding-inline-start: calc(13px + var(--space-inline)); /* spacing: as the field */ font-size: var(--text-meta); color: var(--fg-danger); }
   .restore-error :global(svg) { vertical-align: calc((1cap - 16px) / 2); }
+  /* With no choice above it, the field starts where the words do. */
+  .restore-name.alone, .restore-hint.alone, .restore-error.alone { padding-inline-start: 0; }
   .restore-to:has(input[value="here"]:checked) .restore-name input { opacity: 0.6; }
 </style>
