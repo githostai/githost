@@ -275,13 +275,13 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Unlist (Repo's delete saga), with the act that purged it ({cause}). 204 also when already gone; a newer repoId under the same name is untouched.",
     // Each of the repository's grants and invitations goes, with its audit entry and what the
-    // views are told: about 11 read and 7 written each. Its invitations are found down their own
+    // views are told: about 11 read and 8 written each. Its invitations are found down their own
     // index (reach 0030). Its grants have no cap of their own: each was written once when given, and
     // goes once, here.
     rows: {
       read: 100,
       written: 60,
-      each: { read: 12, written: 8, most: 2 * MAX_INVITATIONS },
+      each: { read: 12, written: 9, most: 2 * MAX_INVITATIONS },
     },
   },
   {
@@ -597,8 +597,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api", "web"], "admin")],
     subrequests: 2 + TOLD_AT_ONCE,
     // The owners read twice, 100 at most each (OwnersSql.selectOwnerIds); measured at 247 and 27 with 150,
-    // and 251 and 34 when they name someone blocked, whose block goes with its audit entry (githost#363).
-    rows: { read: 270, written: 42 },
+    // and 251 and 34 when they name someone blocked, whose block goes with its audit entry (githost#363): 44 written since the log has an index by who (githost#916).
+    rows: { read: 270, written: 45 },
     summary:
       "A site administrator (whom api or web has asked auth about) names an owner of an organization nobody can run, at once and with no invitation: the directory says no owner can act and this person can (1), and their home hears it (1). Refuses has-owner, where any owner can act, owners-changed, when they did meanwhile, and not-a-user.",
   },

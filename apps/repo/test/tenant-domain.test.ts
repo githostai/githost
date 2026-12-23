@@ -10960,10 +10960,10 @@ describe("an organization whose owners can't all act", () => {
     );
     expect((await ownersTold()).length).toBe(100);
     // Measured with the request's own rows and the alarm's: within each route's and the message's `rows`.
-    // Measured at 251 read and 34 written to name someone blocked (247 and 27 otherwise), 111 and 2 for the message, 112 and 1 to be told
+    // Measured at 251 read and 44 written to name someone blocked (247 and 27 otherwise), 111 and 2 for the message, 112 and 1 to be told
     // now (tenant-routes' and reach-actor's `rows`): the owners are read 100 at most, whatever there are.
     expect(named.read).toBeLessThanOrEqual(270);
-    expect(named.written).toBeLessThanOrEqual(42);
+    expect(named.written).toBeLessThanOrEqual(45);
     expect(queued.read).toBeLessThanOrEqual(115);
     expect(queued.written).toBeLessThanOrEqual(2);
     expect(told.read).toBeLessThanOrEqual(115);
