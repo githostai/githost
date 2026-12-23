@@ -3473,6 +3473,130 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     assert!(!making.exists());
 }
 
+/// What the fake Claude Code was started with, every session's, as it keeps them.
+fn roster(r: &Runner) -> String {
+    std::fs::read_to_string(r.home.join("claude/fake/roster.json")).unwrap()
+}
+
+/// githost/program#477: the wiki comes beside the code without holding the start up, the agent hears of it in its
+/// first words, and a page it never pushed is kept in the wiki's own repository, published nowhere.
+#[test]
+fn a_repositorys_wiki_is_cloned_beside_its_code_once_the_session_runs() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let code = fake.repo("work");
+    let wiki = fake.repo("work.wiki");
+    let r = start_runner(&fake, json!({}), json!({}));
+    struct Release<'a>(&'a Fake);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            self.0.release("work.wiki");
+        }
+    }
+    fake.hold("work.wiki");
+    let _release = Release(&fake);
+    fake.push_job(
+        json!({ "id": "w1", "kind": "start", "agent": { "login": "wren" }, "session": "s-wren-1",
+        "repos": [{ "url": code }], "wiki": { "url": wiki, "bytes": 1200 } }),
+    );
+    let a = ack_of(&fake, "w1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_held(60);
+    let wren = r.home.join("agents/wren");
+    let beside = wren.join("work.wiki");
+    assert!(!beside.exists(), "the start waited for the wiki");
+    let told = roster(&r);
+    assert!(
+        told.contains("This repository's wiki") && told.contains("is being cloned into"),
+        "{told}"
+    );
+    assert!(told.contains(&format!("{}", beside.display())), "{told}");
+
+    fake.release("work.wiki");
+    for f in ["work.wiki/README.md", "work/README.md"] {
+        let until = Instant::now() + Duration::from_secs(60);
+        while !wren.join(f).exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(wren.join(f).exists(), "{f} never came");
+    }
+
+    // A page it wrote and never pushed.
+    std::fs::write(beside.join("Tides.md"), "High at noon.\n").unwrap();
+    let before = git(&fake.bare("work.wiki"), &["rev-parse", "main"]);
+    fake.push_job(json!({ "id": "w2", "kind": "stop", "agent": { "login": "wren" }, "session": "s-wren-1", "by": "owner" }));
+    let a = ack_of(&fake, "w2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let kept = a["kept"].as_array().unwrap();
+    let kept = kept.iter().find(|k| k["repo"] == "work.wiki").unwrap();
+    assert_eq!(kept["result"], "kept", "{a}");
+    assert_eq!(kept["url"], wiki, "{a}");
+    let branch = kept["ref"].as_str().unwrap();
+    assert!(branch.starts_with("ended/wren/"), "{a}");
+    let page = format!("refs/heads/{branch}:Tides.md");
+    assert_eq!(
+        git(&fake.bare("work.wiki"), &["show", &page]),
+        "High at noon."
+    );
+    assert_eq!(
+        git(&fake.bare("work.wiki"), &["rev-parse", "main"]),
+        before,
+        "an unpushed page was published"
+    );
+}
+
+/// A wiki too large to bring unasked is said with how to get it; one an earlier session left is said and left as it
+/// is; and with none there's no folder and not a word.
+#[test]
+fn a_wiki_too_large_or_there_already_is_said_and_none_isnt() {
+    let fake = Fake::start();
+    for a in ["ada", "bo", "cass"] {
+        fake.agent(a, "x");
+    }
+    let wiki = fake.repo("work.wiki");
+    let r = start_runner(&fake, json!({ "capacity": 3 }), json!({}));
+    let start = |login: &str, extra: serde_json::Value| {
+        let mut job = json!({ "id": format!("{login}1"), "kind": "start", "agent": { "login": login },
+            "session": format!("s-{login}-1") });
+        for (k, v) in extra.as_object().unwrap() {
+            job[k] = v.clone();
+        }
+        let before = std::fs::read_to_string(r.home.join("claude/fake/roster.json"))
+            .unwrap_or_default()
+            .matches("This repository's wiki")
+            .count();
+        fake.push_job(job);
+        let a = ack_of(&fake, &format!("{login}1"), 60);
+        assert_eq!(a["ok"], true, "{a}");
+        (roster(&r), before)
+    };
+    let (told, _) = start(
+        "ada",
+        json!({ "wiki": { "url": wiki, "bytes": 73_400_000 } }),
+    );
+    let to = r.home.join("agents/ada/work.wiki");
+    assert!(
+        told.contains("is 74 MB, so it isn't cloned for you")
+            && told.contains(&format!("git clone {wiki}")),
+        "{told}"
+    );
+    let left = r.home.join("agents/bo/work.wiki");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("Mine.md"), "mine\n").unwrap();
+    let (told, _) = start("bo", json!({ "wiki": { "url": wiki, "bytes": 1200 } }));
+    assert!(
+        told.contains("as an earlier session of yours left it"),
+        "{told}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(left.join("Mine.md")).unwrap(),
+        "mine\n"
+    );
+    let (told, before) = start("cass", json!({}));
+    assert_eq!(told.matches("This repository's wiki").count(), before);
+    assert!(!to.exists() && !r.home.join("agents/cass/work.wiki").exists());
+}
+
 /// On a person's computer nothing else clears the disk.
 #[test]
 fn a_clone_githostd_was_killed_in_is_cleared_when_it_starts_again() {
