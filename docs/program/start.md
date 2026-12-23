@@ -67,7 +67,7 @@ While your lead has helpers at work in its own session, the page lists what each
   what you say is missing. What you write with either stays here and goes on your issue as a comment, and the page says who can read it there before you press. Done also closes your issue, unless it has sub-issues still open. To add something, press Done, then say what's next.
 - **Your lead is waiting:** something else has to happen first, such as a check finishing. Your lead goes on by itself.
 - **Your lead is resting:** nothing is under way. Tell your lead something, and it goes on.
-- **Finished:** as soon as you press Done, though your lead may take a minute to wrap up. What your lead made is still linked. Tell your lead what's next, and it starts again, with your issue open again.
+- **Finished:** as soon as you press Done, though your lead may take a minute to wrap up. What your lead made is still linked. Tell your lead what's next, and that's its new goal: it starts again, your issue opens again, and Done and Not yet come back when it says that's done too.
 
 ### Where changes go in by pull request
 
