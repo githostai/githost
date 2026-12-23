@@ -4,7 +4,6 @@
 // was spent on over them all.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
-import * as SpendSql from "../listing/spend-sql.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import type * as Tenant from "../tenant.ts";
 import * as Spent from "./spent.ts";
@@ -155,7 +154,7 @@ function readOf(
 ): Spent.Val {
   return {
     team: sumIn(SpentSql.team(sql), bounds),
-    since: SpendSql.total(sql).since,
+    since: SpentSql.since(sql),
     agents: mostIn(SpentSql.agents(sql, now, LOOK), bounds, SHOWN).map(
       ([accountId, s]) => ({
         accountId,
