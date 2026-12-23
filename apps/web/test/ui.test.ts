@@ -9500,7 +9500,22 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/settings/access?edit=acceptance%2Fcourier"),
       /Let acceptance\/courier back in<\/h2>/,
     );
-    assert.doesNotMatch(page, /grace<\/a>/);
+    // Everyone who can reach it, by role, whatever way they came by it: grace by her team, with nothing to press here.
+    assert.match(
+      page,
+      /class="sheet-group-h"[^>]*>Write<[\s\S]*grace<\/a>[\s\S]*?Through the <a[^>]*>core<\/a> team/,
+    );
+    assert.doesNotMatch(page, /aria-label="Remove grace's access"/);
+    // One of them, by name, and nobody else.
+    const found = await get(
+      "/acceptance/atlas/settings/access?find=acceptance%2Fscout",
+    );
+    assert.match(found, /aria-label="Change acceptance\/scout's access"/);
+    assert.doesNotMatch(found, /grace<\/a>/);
+    assert.match(
+      await get("/acceptance/atlas/settings/access?find=zzz"),
+      /Nobody with “zzz” in their login can reach this repository\./,
+    );
     assert.match(page, /2 waiting to accept/);
     assert.match(page, /hopper/);
     // builder-1 is ada's, who has no role here: it can do nothing until they have, and here's how to give one.

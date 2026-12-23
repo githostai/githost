@@ -25,7 +25,14 @@ export type Permission = (typeof PERMISSIONS)[number]["key"];
 export interface Collaborator {
   login: string;
   type: "User" | "Bot";
+  /** What they were given here themselves, which Change… starts from; for anyone else, what they have some other way. */
   permission: Permission;
+  /** What they can do here, all of it counted, and for an agent at most what its person can: null for nothing. */
+  acts: Permission | null;
+  /** Whether they were given a role here themselves. */
+  given: boolean;
+  /** Every way they have a role here, highest first. */
+  sources: PersonSource[];
   /** Writes limited to refs matching these; null: every ref. */
   refPatterns: string[] | null;
   /** Writes limited to these folders ("docs/") and files ("AGENTS.md"); null: every path. */
