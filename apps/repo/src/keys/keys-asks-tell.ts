@@ -184,8 +184,8 @@ async function tellHome(
 }
 
 /**
- * The same home, once the ask is over. One that refuses (gone, or for good) is let go: the row lapses by itself, and
- * the asks after this one, of agents with other homes, would wait on it.
+ * The same home, once the ask is over. One that refuses (gone, or for good) is let go, since the asks after this one, of
+ * agents with other homes, would wait on it. Its row stays, and the agent stops counting it as waiting after a week.
  */
 async function endWait(env: Env, scope: string, ask: Keys.Ask): Promise<void> {
   try {
