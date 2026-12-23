@@ -41,14 +41,18 @@ const [whose, Whose, tells] = org
 const computer = `a computer of ${org ? "someone's" : "your"} own`;
 /** As many as fit without scrolling past the rest of the page; the others open beneath them. */
 const SHOWN = 5;
+const hours = (ms: number) => {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  return minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 60).toLocaleString("en-US")} hours`;
+};
 const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
 ---
 <section class="set-sec" id="machines" aria-labelledby="machines-h">
   <h2 id="machines-h">Cloud machines</h2>
-  <p class="set-sub">The time {whose} agents and codespaces spend on this githost's own machines. Time on {computer} isn't counted.</p>
+  <p class="set-sub">The time {whose} agents, codespaces and workflows spend on this githost's own machines. Time on {computer} isn't counted.{t.period === "2026-12" && " This month's amount has workflows from December 24 on."}</p>
   {reached && (
     <Flash variant="attention" title={`${month}'s limit is reached.`} live={false}>
-      Nothing new starts on a cloud machine until <Time at={t.endsAt} format="moment" />, or until {ours ? <>{whose} limit is <a href="#machine-limit">raised</a></> : "whoever runs this githost raises the limit"}. Agents then carry on by themselves, and a codespace stays asleep until {org ? "someone opens" : "you open"} it. Until then, agents can run on {computer}.
+      Nothing new starts on a cloud machine until <Time at={t.endsAt} format="moment" />, or until {ours ? <>{whose} limit is <a href="#machine-limit">raised</a></> : "whoever runs this githost raises the limit"}. Agents then carry on by themselves, and a codespace stays asleep until {org ? "someone opens" : "you open"} it. A workflow's jobs that haven't started fail, saying why, and can be re-run then. Until then, agents and jobs can run on {computer}.
     </Flash>
   )}
   <dl class="set-sheet mt-facts">
@@ -67,7 +71,7 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
     </div>
     {t.running > 0 && (
       <div class="set-row">
-        <dt class="set-row-h">Running now</dt>
+        <dt class="set-row-h">Agents and codespaces running now</dt>
         <dd class="mt-val"><span>{t.running.toLocaleString("en-US")}{reached && ", finishing up"}</span></dd>
       </div>
     )}
@@ -80,7 +84,7 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
     <div class="set-row">
       <div class="set-row-main">
         <label for="machine-limit-usd" class="set-row-h">{Whose} monthly limit, in dollars</label>
-        <p class="set-row-d" id="machine-limit-hint">At 80% and at the limit, githost tells {tells} in Notifications. At the limit nothing new starts, and an agent that's working has ten minutes to finish what it's doing; then its work is saved and it sleeps, with its memory, until the month turns or the limit is raised. Leave it empty for no limit{site === null ? "" : " but this githost's"}.</p>
+        <p class="set-row-d" id="machine-limit-hint">At 80% and at the limit, githost tells {tells} in Notifications. At the limit nothing new starts, and an agent that's working has ten minutes to finish what it's doing; then its work is saved and it sleeps, with its memory, until the month turns or the limit is raised. A workflow's job that's running finishes, and is counted when it ends, so a month can pass its limit by what those jobs use. Leave it empty for no limit{site === null ? "" : " but this githost's"}.</p>
       </div>
       <div class="set-row-side">
         <span class="mt-field"><span class="mt-cur" aria-hidden="true">$</span><input id="machine-limit-usd" name="limit" type="text" inputmode="decimal" autocomplete="off" aria-describedby="machine-limit-hint" value={own === null ? "" : money(own).slice(1).replaceAll(",", "")} /></span>
@@ -97,7 +101,12 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
             <ol class="set-rows" aria-labelledby="machines-most-h">
               {list.map((u) => (
                 <li class="set-row mt-by">
-                  <span class="set-row-h">{u.kind === "codespace" ? <>Codespace {u.name}</> : u.login === null ? "An agent that's gone" : <AgentName login={u.login} />}</span>
+                  {u.kind === "workflow" ? (
+                    <span class="set-row-main">
+                      <span class="set-row-h">{u.repo === null ? u.name : <a href={`/${u.repo}/actions?workflow=${encodeURIComponent(u.file)}`}>{u.name}</a>}</span>
+                      <span class="set-row-d">Workflow{u.name !== u.file && ` ${u.file}`}{u.repo === null ? ", in a repository that's gone" : ` in ${u.repo}`} · {u.jobs.toLocaleString("en-US")} {u.jobs === 1 ? "job" : "jobs"}, {hours(u.ms)}</span>
+                    </span>
+                  ) : <span class="set-row-h">{u.kind === "codespace" ? <>Codespace {u.name}</> : u.login === null ? "An agent that's gone" : <AgentName login={u.login} />}</span>}
                   <span class="mt-val">{usdRow(u.micros / 1e6)}</span>
                 </li>
               ))}
@@ -111,7 +120,7 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
             </details>
           );
         })}
-        {t.running > 0 && <p class="mt-cut">A machine that's running joins this list when it's next charged, within the hour. The total above counts it already.</p>}
+        {t.running > 0 && <p class="mt-cut">An agent's or a codespace's machine that's running joins this list when it's next charged, within the hour. The total above counts it already.</p>}
       </div>
     </>
   )}
