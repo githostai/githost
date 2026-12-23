@@ -15575,7 +15575,7 @@ jobs:
       // With Auto-close issue on, its Undo opens the issue again too (githost/githost#897).
       const flows = await b.get(`${base}/workflows`);
       const closer = must(
-        /id="pjw-name-(\d+)">Auto-close issue</.exec(flows.html)?.[1],
+        /id="pjw-name-(\d+)"[^>]*>Auto-close issue</.exec(flows.html)?.[1],
         "the Auto-close issue workflow",
       );
       const autoClose = async (on: boolean): Promise<void> => {
