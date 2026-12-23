@@ -30,6 +30,7 @@ void test("after the press, nobody is said to be back before they are, and one t
   const said = (...of: readonly (readonly [string, Since])[]): string => {
     const { title, detail } = sinceWords(
       of.map(([name, since]) => ({ name, since })),
+      false,
     );
     return `${title}|${detail}`;
   };
@@ -66,5 +67,33 @@ void test("after the press, nobody is said to be back before they are, and one t
   assert.equal(
     said(["scout", "not"]),
     "scout isn't back|What's wrong is said below.",
+  );
+});
+
+void test("one still starting long after the press isn't said as if it had just been pressed", () => {
+  const said = (...of: readonly (readonly [string, Since])[]): string => {
+    const { title, detail } = sinceWords(
+      of.map(([name, since]) => ({ name, since })),
+      true,
+    );
+    return `${title}|${detail}`;
+  };
+  const each =
+    "That's taking longer than usual. Each one's page says if its computer is off or full.";
+  assert.equal(
+    said(["scout", "starting"], ["box", "starting"]),
+    `2 agents are still starting|${each}`,
+  );
+  assert.equal(
+    said(["scout", "starting"], ["box", "starting"], ["lens", "back"]),
+    `2 of 3 agents are still starting|${each}`,
+  );
+  assert.equal(
+    said(["scout", "starting"], ["box", "back"]),
+    "scout is still starting|That's taking longer than usual. Its page says if its computer is off or full.",
+  );
+  assert.equal(
+    said(["scout", "back"], ["box", "back"]),
+    "Both agents are running again|They go on with the same conversation, and read what was sent to them meanwhile.",
   );
 });

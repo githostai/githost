@@ -165,15 +165,19 @@ export default async function walk(w: Walk): Promise<void> {
     await shot("restarted-all-1440-light");
     await page.setViewportSize({ width: 390, height: 900 });
     await shot("restarted-all-390-light");
-    // Nothing runs them here, so in the end the page has to say that they aren't back, by itself.
+    // Nothing runs them here, so once a start should be over the page has to say that it's taking long, by itself.
     const then: string[] = [first];
     for (let left = 60; left > 0; left--) {
       await page.waitForTimeout(3000);
       const now = await heading.innerText();
       if (now !== then.at(-1)) then.push(now);
-      if (now.includes("back")) break;
+      if (now.includes("still starting") || now.includes("back")) break;
     }
-    console.log(`headings, in turn: ${JSON.stringify(then)}`);
+    check(
+      "left alone, the page says that they're taking long",
+      then.at(-1) !== first,
+      then,
+    );
     await four(
       "restarted-later",
       new URL(page.url()).pathname + new URL(page.url()).search,

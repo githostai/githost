@@ -29,9 +29,13 @@ export function leftWords(r: Restarted): string {
 /** How one stands since the press: still starting, running again, or not. */
 export type Since = "starting" | "back" | "not";
 
-/** What the page after the press is headed: how those restarted stand now, by the names people read. */
+/**
+ * What the page after the press is headed: how those restarted stand now, by the names people read. `slow`: the press is
+ * longer ago than a start takes (press.ts PRESS_WAIT_MS), so one still starting may be stuck.
+ */
 export function sinceWords(
   agents: readonly { readonly name: string; readonly since: Since }[],
+  slow: boolean,
 ): { readonly title: string; readonly detail: string } {
   const of = (since: Since): readonly string[] =>
     agents.flatMap((a) => (a.since === since ? [a.name] : []));
@@ -42,6 +46,11 @@ export function sinceWords(
       ? "It goes on with the same conversation, and reads what was sent to it meanwhile."
       : "They go on with the same conversation, and read what was sent to them meanwhile.";
   const are = (k: number): string => (k === 1 ? "is" : "are");
+  if (starting.length > 0 && slow)
+    return {
+      title: `${starting.length === 1 ? list.format(starting) : starting.length === n ? `${String(n)} agents` : `${String(starting.length)} of ${String(n)} agents`} ${are(starting.length)} still starting`,
+      detail: `That's taking longer than usual. ${starting.length === 1 ? "Its" : "Each one's"} page says if its computer is off or full.`,
+    };
   if (starting.length > 0)
     return {
       title: `Restarting ${n === 1 ? list.format(starting) : `${String(n)} agents`}`,
