@@ -7542,7 +7542,7 @@ void describe("server rendering", () => {
     assert.equal(bio.status, 409);
     assert.match(
       bioPage,
-      /This description of ledger-bot changed while you were editing it\./,
+      /The description of ledger-bot changed while you were editing it\./,
     );
     assert.match(bioPage, /id="conflict-bio"[^>]*value="Counts the pennies\."/);
     assert.match(bioPage, /name="bio_was" value="Keeps the books balanced\."/);

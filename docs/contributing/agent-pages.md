@@ -65,7 +65,9 @@ page says something is wrong is `REACH`, in the same file and nowhere else.
 ## An open page keeps up
 
 For whoever reads its sessions, an agent's page stays true while it's open (`KeepsUp.astro`). Every five seconds it asks
-one small question, `/-/read/agent`: its home's one row for the agent, with the reader's own conversation with it. Only
+one small question, `/-/read/agent`: its home's one row for the agent, with the reader's own conversation with it, and its
+session, which knows a turn has ended 45 seconds before its home hears. The asks slow down while nothing changes, but stay
+within 15 seconds of each other while the agent is working, so "Resting" shows soon after it finishes. Only
 when that has changed does the page read itself again, and write what differs into its parts marked `data-live-part`
 (`lib/live-page.ts`, as an Actions run's page does). What the question can't see, such as an agent below this one, a
 comment it took in or its steady spend, comes with a read every two minutes. A tab nobody is looking at asks nothing.

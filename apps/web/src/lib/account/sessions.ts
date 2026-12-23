@@ -243,7 +243,7 @@ export const onAccount = <T>(
   });
 
 /** `p`, or undefined for auth's 404 (a session the agent doesn't have). */
-const unlessGone = <T>(p: Promise<T>): Promise<T | undefined> =>
+export const unlessGone = <T>(p: Promise<T>): Promise<T | undefined> =>
   p.catch((e: unknown) => {
     if (e instanceof HttpError && e.status === 404) return undefined;
     throw e;

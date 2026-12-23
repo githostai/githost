@@ -63,7 +63,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/activity/[...name].ts": 7, // the login, then the tail (3)
   "-/read/events.ts": 6, // the tail (3)
   "-/read/pick.ts": 5, // Add item's # picker by words: the repository and whether the viewer may read it (2), then its issues, plus the shell's 2
-  "-/read/agent.ts": 4, // whether an open agent's page has fallen behind: the agent and its home's row, plus the shell's 2
+  "-/read/agent.ts": 5, // whether an open agent's page has fallen behind: the agent, its home's row and its session, plus the shell's 2
   "-/read/reach.ts": 7, // the repository and the agent (one batch), its Account, the names (one batch), the viewer's role, the goal's title, plus the shell's 2
   "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
@@ -306,7 +306,7 @@ export const CEILINGS: Record<string, number> = {
   "users/[user]/projects/[n]/workflows.astro": 5,
   // Who can reach a Project (lib/projects/project-access.ts): the shell's 2, the directory's number
   // (1), its access (1). A form also names the account in the directory (1), then one PUT.
-  "orgs/[org]/projects/[n]/settings/access.astro": 6, // +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write
+  "orgs/[org]/projects/[n]/settings/access.astro": 7, // +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write; +1 which of the people listed are its members (one read, ≤ 100)
   "users/[user]/projects/[n]/settings/access.astro": 5,
   // A Project's fields (lib/projects/project-fields.ts): the shell's 2, the directory's number (1),
   // the field and its use, or the Project for a new one (1). A form reads the field and writes it (2);
