@@ -1,6 +1,6 @@
 // An administrator's instance-wide lists, from the directory D1's primary:
 // - `GET /api/admin/repos?limit=&after=`: every repository, one deleted and still restorable
-//   included, `[{name, full_name, id, createdAt, deletedAt}]`, by id;
+//   included, by itself or with its organization, `[{name, full_name, id, createdAt, deletedAt}]`, by id;
 // - `GET /api/admin/export/accounts?limit=&after=`: every person and organization, and every live
 //   owned agent as "owner/name" with type "Bot", `[{name, id, type, revoked, createdAt}]`, by login.
 //   A full page links the next (`Link: <…>; rel="next"`). Administrators only: a person on their own

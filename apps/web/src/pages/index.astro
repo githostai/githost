@@ -358,7 +358,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         </section>
       )}
 
-      {mine === null && totals !== null && <Spend spend={totals.spend} />}
+      {mine === null && totals !== null && <Spend spend={totals.spend} machines={totals.machines} />}
 
       {mine === null && !goalsFirst && (
         <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">

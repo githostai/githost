@@ -94,7 +94,6 @@ export const GROUP_TITLE: Record<GroupKey, string> = Object.fromEntries(
   GROUPS.map((g) => [g.key, g.title]),
 ) as Record<GroupKey, string>;
 
-/** People in their groups, each by login; empty groups left out. */
 /** A role as the groups' headings spell it. */
 export const ROLE_NAME: Record<ExactRole, string> = {
   admin: "Admin",
@@ -103,6 +102,8 @@ export const ROLE_NAME: Record<ExactRole, string> = {
   triage: "Triage",
   read: "Read",
 };
+
+/** People in their groups, each by login; empty groups left out. */
 export function groupPeople(people: readonly Person[]): PeopleGroup[] {
   return GROUPS.map((g) => ({
     key: g.key,

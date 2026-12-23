@@ -80,6 +80,21 @@ export default async function walk(w: Walk): Promise<void> {
     throw new Error(
       `only ${String(resting.length)} resting agents have an open issue`,
     );
+  // It says it's on its issue, and then it's stopped: the words stay, and shouldn't read as work in hand.
+  const its = (await open()).find((i) =>
+    i.assignees.some((x) => x.id === stopped[1]),
+  );
+  const said = await fetch(`${base}/api/v3/user/statuses`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${seed.agents[stopped[0]] ?? ""}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      text: `Finding out what this takes (${REPO}#${String(its?.number)}).`,
+    }),
+  });
+  if (!said.ok) throw new Error(`its status: ${String(said.status)}`);
   await send("PUT", `/users/${encodeURIComponent(stopped[0])}/suspended`, {});
   await page.waitForTimeout(3000);
   await w.whileDown((state) => {
@@ -158,6 +173,35 @@ export default async function walk(w: Walk): Promise<void> {
     "the issue says it beside its assignee",
     one.includes("It was last at work here 9 days ago."),
   );
+  const halted = await both(
+    "stopped",
+    `/${REPO}/issues/${String(await of(stopped[1]))}`,
+  );
+  check(
+    "a stopped agent's issue says it beside its assignee",
+    halted.includes("It is stopped."),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const facts = page.locator(".issue-facts");
+  check(
+    "and under its title on a phone",
+    (await facts.innerText()).includes(
+      `${stopped[0].split("/")[1] ?? ""} (stopped)`,
+    ),
+    await facts.innerText(),
+  );
+  // What it last said names the issue: the line that quotes it says it's stopped too.
+  const row = page.locator(".on-it-one", {
+    has: page.getByText(stopped[0].split("/")[1] ?? "", { exact: true }),
+  });
+  check(
+    "and beside what it last said",
+    (await row.first().locator("summary").innerText()).includes("stopped"),
+    await row.count(),
+  );
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot("stopped-390-dark");
+  await page.emulateMedia({ colorScheme: "light" });
   // Asked whether to stop one, the question names the open issues it's still on.
   await page.goto(`${base}/agents/${week[0]}?confirm=stop`);
   await page.locator(".still-on").waitFor({ timeout: 15_000 });
