@@ -256,7 +256,7 @@ export default async function walk(w: Walk): Promise<void> {
       ...(on === undefined ? {} : { on: [on] }),
     });
   };
-  const says = /^tide-lead stopped with its goal not done$/m;
+  const says = /^tide-lead ended its turn with its goal not done$/m;
   await goal("The tide tables are right for every harbor we list.");
   await rests("idle");
   const quiet = await until((h) => says.test(h));

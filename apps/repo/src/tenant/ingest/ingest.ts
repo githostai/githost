@@ -214,6 +214,8 @@ interface AccountRunEvent extends StreamEventBase {
    * computer isn't kept. `stopped` is sent all the same, for a Tenant that doesn't know `offline` yet.
    */
   readonly offline: AgentOffline | null;
+  /** What githost tries again by itself; absent where it isn't, or in an event from before this was told. */
+  readonly trying?: Listing.Trying | undefined;
 }
 
 /** A computer that's offline, by name, and since when: the agent asleep on it goes on when it's back. */

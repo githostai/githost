@@ -598,8 +598,9 @@ const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam :
 const now = Date.now();
 const soonest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.min(a, b));
 // The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
-const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
+const unread = (a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [{ from: e.from, at: e.at }] : []));
+const sentAt = Math.max(-Infinity, ...unread.map((n) => n.at));
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null, unread }, a.runners);
 // Waiting on a limit for the month: which, and who can raise it (1, never with a stop's or a wait for a place).
 const limit = a !== null && (head?.state.limited === true || head?.held?.limited === true) ? await machineLimitOf(s, { accountId: a.agent.id }) : undefined;
 // Restored by somebody who isn't given its token (restore.astro): who can make it one.

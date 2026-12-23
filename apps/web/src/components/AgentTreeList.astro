@@ -30,7 +30,7 @@ import { statusWords } from "../lib/status-html";
 import Time from "./Time.astro";
 import type { TeamAgent, TeamNode } from "../lib/account/team";
 import { unheardWhy } from "@githost/lib/unheard";
-import { UNHEARD } from "../lib/account/agent-state";
+import { standingWords } from "@githost/lib/standing";
 import { accountPath, agentShown, issuePath, plural } from "../lib/format";
 import { shows } from "../lib/account/spent-words.ts";
 import { usdDown, usdRow } from "../lib/money";
@@ -57,22 +57,21 @@ type Mark = "working" | "idle" | "unheard" | "stopped" | "chosen" | "revoked";
 /** `alarm`: the word in danger color (stopped by itself, out of budget; not where someone chose it); `attention`: in attention color (not getting messages). */
 function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean | "attention" } {
   if (a.revoked) return { mark: "revoked", word: "revoked", alarm: false };
-  const s = a.condition;
-  switch (s.state) {
-    case "running": return { mark: "working", word: null, alarm: false };
-    case "starting": return { mark: "working", word: "starting", alarm: false };
-    case "waiting": return { mark: "idle", word: (a.waits?.held ?? null) !== null ? "waiting" : "waiting for a place", alarm: false };
-    case "away": return { mark: "idle", word: "waiting", alarm: false };
-    case "asleep": return { mark: "idle", word: "resting", alarm: false };
-    case "stopping": return { mark: "idle", word: "stopping", alarm: false };
-    case "none": return { mark: s.why !== null ? "stopped" : "idle", word: s.why !== null ? "stopped" : "not running", alarm: s.why !== null };
-    case "unavailable": return { mark: "chosen", word: "not available", alarm: false };
-    case "exhausted": return { mark: "stopped", word: "budget spent", alarm: true };
-    // Running, but nothing takes what's sent to it: attention, not a stop (agent-state.ts's word).
-    case "unheard": if (s.since !== null && unheardWhy(s.since, Date.now()) === "recent") return { mark: "working", word: UNHEARD.toLowerCase(), alarm: false };
-      return { mark: "unheard", word: UNHEARD.toLowerCase(), alarm: "attention" };
-    case "stopped": if (s.chosen) return { mark: "chosen", word: "stopped", alarm: false };
-      return { mark: "stopped", word: (s.label ?? "stopped").toLowerCase(), alarm: true };
+  const s = a.stands;
+  // The line under it names whoever it waits for.
+  const word = s.is === "asking" ? "waiting" : standingWords(s, null).label.toLowerCase();
+  switch (s.is) {
+    case "working": return { mark: "working", word: null, alarm: false };
+    case "starting": return { mark: "working", word, alarm: false };
+    case "goal-not-done": return { mark: "idle", word, alarm: "attention" };
+    // Running, but nothing takes what's sent to it: attention, not a stop.
+    case "unheard": return s.since !== null && unheardWhy(s.since, Date.now()) === "recent" ? { mark: "working", word, alarm: false } : { mark: "unheard", word, alarm: "attention" };
+    case "stuck": return { mark: "stopped", word, alarm: true };
+    // Somebody's choice, or its person having left, which nobody chose.
+    case "stopped": return a.condition.chosen ? { mark: "chosen", word, alarm: false } : { mark: "stopped", word, alarm: true };
+    case "unavailable": return { mark: "chosen", word, alarm: false };
+    case "revoked": case "retired": return { mark: "revoked", word, alarm: false };
+    case "asking": case "says-done": case "waiting": case "goes-on": case "resting": case "ended": case "not-started": return { mark: "idle", word, alarm: false };
   }
 }
 /** Why it went wrong, where the state word doesn't already say it: the row says it once. */

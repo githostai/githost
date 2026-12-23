@@ -89,6 +89,7 @@ const row = (over: Partial<Row.Row> = {}): Row.Row => ({
   held: { state: "working", setBy: ID.ada, idleSince: null, claim: null },
   stop: null,
   incident: null,
+  offline: null,
   ...over,
 });
 
@@ -216,6 +217,50 @@ const MOMENTS: Readonly<
       run: rest({ rests: { on: ["check"], until: null, started: null } }),
     }),
     "Waiting",
+  ],
+  "a review of ines's it waits for": [
+    account(session(), resting({ clauses: [clause("review", "ines")] })),
+    row({
+      run: rest({
+        rests: { on: ["review"], until: null, started: null, who: ID.ines },
+      }),
+    }),
+    "Waiting for ines",
+  ],
+  "its computer is offline, and it moves later": [
+    account(session(ASLEEP), {
+      lost: { computer: "studio", since: 380, movesAt: NOW * 2 },
+    } as Partial<AccountRead>),
+    row({ run: ASLEEP_RUN, offline: { since: 380 } }),
+    "Waiting",
+  ],
+  "its computer is offline, with nowhere to move": [
+    account(session(ASLEEP), {
+      lost: { computer: "studio", since: 380, movesAt: null },
+    } as Partial<AccountRead>),
+    row({ run: ASLEEP_RUN, offline: { since: 380 } }),
+    "Waiting",
+  ],
+  "githost tries again by itself": [
+    account(
+      session({
+        ...ASLEEP,
+        asleepWhy: why("secrets-unread", NOW * 2),
+      } as never),
+    ),
+    row({
+      run: ASLEEP_RUN,
+      trying: { cause: "secrets-unread", since: 400, until: NOW * 2 },
+    }),
+    "Waiting",
+  ],
+  "it answered to somebody who has left the organization": [
+    account(undefined, { personLeft: true }),
+    row({
+      run: rest({ state: "none", resting: null, rests: undefined }),
+      creatorLeft: true,
+    }),
+    "Stopped",
   ],
   "it can't go on without ada's answer": [
     account(session(), resting({ asking: "ada" })),
