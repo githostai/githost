@@ -5,8 +5,9 @@
 // The repository (2); the pull's page read, with its reviews, its first threads and the viewer's
 // pending review (1); then, in parallel, a page of PULL_FILES_PAGE changed files with highlighting
 // (1), the threads from /threads (1, only for a later page or `?replies=1`) and the head's check-run
-// annotations (1, lib/ci/read.ts commitAnnotations); then the people they name (1) and the comments
-// as HTML (at most 3: link facts, account kinds and the render). At most 10.
+// annotations (1, lib/ci/read.ts commitAnnotations) and, for whoever's approval may count, its merge
+// box (1), for what approving does; then the people they name (1) and the comments
+// as HTML (at most 3: link facts, account kinds and the render). At most 11.
 // An open pull whose base branch was deleted costs two more: whether the branch is there, and the read
 // again from the commit kept as its base (lib/repo/pull-changes.ts).
 //
@@ -28,6 +29,7 @@ import FileTree from "../../../../../components/FileTree.astro";
 import Pagination from "../../../../../components/Pagination.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import { bodyBy } from "@githost/rest/bodies";
+import * as MergeClient from "@githost/repo/merge-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -44,7 +46,7 @@ import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { flash, load } from "../../../../../lib/page";
 import type { Sides } from "../../../../../lib/picture-diff";
-import { bodies, headOwners, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds, withHeadOwner } from "../../../../../lib/repo/collab";
+import { approvingOf, bodies, headOwners, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds, withHeadOwner } from "../../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { teamNames } from "../../../../../lib/repo/asked-teams";
 import { repoPage } from "../../../../../lib/repo/page";
@@ -122,6 +124,8 @@ if (Astro.request.method === "POST") {
 }
 
 const code = await s.code();
+/** The viewer's verdict counts toward merging. */
+const weighs = me !== null && viewerCan(repo, "pulls:review");
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { placed: true }));
   // The pull is there: a read that fails from here on is an error to try again, never "Not found".
@@ -130,7 +134,7 @@ const data = await load(Astro, async () => {
     const p = page.pull;
     const head = p.head.oid;
     // The threads shown: the page read's, or the later page asked for (read first, so its people are named).
-    const [ts, changes, notes, pending] = await Promise.all([
+    const [ts, changes, notes, pending, box] = await Promise.all([
       later === undefined && !replies ? page.threads : onRepo(s, "repo pull threads", (a) => PullsClient.listThreads(a, found.repoId, num, { cursor: later, limit: 100, placedAt: head })),
       pullChanges(
         { number: num, open: p.issue.state === "open" && p.merged === null, base: p.base, gone: p.commitsGone !== undefined },
@@ -146,6 +150,8 @@ const data = await load(Astro, async () => {
       // Your drafts, on the lines they're at now, where somebody has pushed since you wrote one. Sent or
       // discarded meanwhile (404), or unread, they're drawn as the page read had them: outdated.
       page.pending?.comments.some((c) => c.line !== null && c.at === null) === true ? onRepo(s, "repo pending review", (a) => PullsClient.pendingReview(a, found.repoId, num, head)).catch(() => page.pending) : page.pending,
+      // Whether approving it merges it, said beside Approve. Left out where it can't be read: the page is for its files.
+      weighs && p.issue.state === "open" && p.author.accountId !== s.viewerId ? onRepo(s, "repo merge box", (a) => MergeClient.readMergeBox(a, found.repoId, num)).catch(() => null) : null,
     ]);
     const lines = ts.items.flatMap((t) => t.comments);
     const drafts = pending?.comments ?? [];
@@ -157,7 +163,7 @@ const data = await load(Astro, async () => {
       // The teams asked to review it, for whose move it is (1, only where one was asked).
       teamNames(s, { id: found.view.repo.ownerId, login: name.split("/")[0] ?? "" }, page.pull.requestedTeams),
     ]);
-    return { page, pending, ts, who, owners, teams, changes, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
+    return { page, pending, ts, box, who, owners, teams, changes, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
   });
 });
 if (data instanceof Response) return data;
@@ -221,7 +227,7 @@ const total = listed.total ?? 0;
               <FileDiff split={dv.split} spacesHidden={dv.hidden} sides={sides} reach={{ kind: "pull", repo: name, number: pull.number }} change={lineChange} file={f} index={i} threads={onFile.get(f.filename) ?? []} here={here} can={can} head={pull.head.sha} author={pull.user.login} open={openFile === String(i) ? openAt.join(":") : null} annotations={notesOf(f.filename)} pending={draft?.id ?? null} owners={owners} load={`${view(f.filename)}#f${i}`} moreOf={replies ? undefined : withReplies} />
             ))}
           </Pagination>
-          <ReviewForm pull={pull} can={can} counts={viewerCan(repo, "pulls:review")} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />
+          <ReviewForm pull={pull} can={can} counts={weighs} approving={data.box === null ? undefined : approvingOf(data.box)} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />
         </section>
       </div>
     )}
@@ -233,7 +239,7 @@ const total = listed.total ?? 0;
         {threadsPaged && <p class="small muted">{pagedThreads.newer !== undefined && <a href={pagedThreads.newer}>Earlier</a>}{pagedThreads.newer !== undefined && pagedThreads.older !== undefined && " · "}{pagedThreads.older !== undefined && <a href={pagedThreads.older}>Later</a>}</p>}
       </section>
     )}
-    {files.length === 0 && (changes.read !== null || changes.unread.why === "fork") && <ReviewForm pull={pull} can={can} counts={viewerCan(repo, "pulls:review")} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />}
+    {files.length === 0 && (changes.read !== null || changes.unread.why === "fork") && <ReviewForm pull={pull} can={can} counts={weighs} approving={data.box === null ? undefined : approvingOf(data.box)} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />}
   </div>
 </Layout>
 <style>

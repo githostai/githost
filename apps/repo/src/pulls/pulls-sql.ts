@@ -2074,6 +2074,55 @@ function selectBaseLeft(
   return { at: row.at, ref };
 }
 
+/** Pull `number`'s base at `at`, if it has had another since: the branch it was, and its latest change, when and whose. */
+function selectBaseSince(
+  sql: SqlStorage,
+  number: number,
+  at: Repo.Millis,
+):
+  | {
+      readonly ref: string;
+      readonly at: Repo.Millis;
+      readonly by: Repo.AccountId | null;
+    }
+  | undefined {
+  const thing = "pull/" + String(number) + "/base";
+  const row = sql
+    .exec<{ prior: string; at: number; by: number | null }>(
+      `SELECT v.prior, l.at, l.actor AS "by" FROM ` +
+        `(SELECT prior FROM ${VERSIONS_TABLE} WHERE thing_id = ?1 AND at >= ?2 ORDER BY version LIMIT 1) v, ` +
+        `(SELECT at, actor FROM ${VERSIONS_TABLE} WHERE thing_id = ?1 ORDER BY version DESC LIMIT 1) l`,
+      thing,
+      at,
+    )
+    .toArray()[0];
+  if (row === undefined) return undefined;
+  const { ref } = JSON.parse(row.prior) as { readonly ref: string };
+  return { ref, at: row.at, by: row.by };
+}
+
+/** `accountId`'s latest review of pull `number` that named its commit: which one, of what, and when. */
+function selectLastRead(
+  sql: SqlStorage,
+  number: number,
+  accountId: Repo.AccountId,
+):
+  | {
+      readonly reviewId: number;
+      readonly commit: Repo.Oid;
+      readonly at: Repo.Millis;
+    }
+  | undefined {
+  return sql
+    .exec<{ reviewId: number; commit: string; at: number }>(
+      'SELECT review_id AS reviewId, commit_oid AS "commit", submitted_at AS at FROM reviews ' +
+        "WHERE number = ? AND author_id = ? AND author_outside IS NULL AND commit_oid IS NOT NULL ORDER BY review_id DESC LIMIT 1",
+      number,
+      accountId,
+    )
+    .toArray()[0];
+}
+
 /** When `accountId` was last told that pull `number`'s base had changed (pulls-base-read.ts). */
 function selectBaseTold(
   sql: SqlStorage,
@@ -2130,6 +2179,8 @@ interface Spoke {
   readonly at: number;
   /** A review that approves, and stands. */
   readonly approved: boolean;
+  /** A review that was dismissed: it asks nothing of the author. */
+  readonly dismissed: boolean;
 }
 
 /**
@@ -2141,15 +2192,24 @@ interface Spoke {
  */
 function selectSpoken(sql: SqlStorage, number: number): Spoke[] {
   return sql
-    .exec<{ authorId: number; at: number; approved: number }>(
-      "SELECT author_id AS authorId, created_at AS at, 0 AS approved FROM review_comments " +
+    .exec<{
+      authorId: number;
+      at: number;
+      approved: number;
+      dismissed: number;
+    }>(
+      "SELECT author_id AS authorId, created_at AS at, 0 AS approved, 0 AS dismissed FROM review_comments " +
         "WHERE number = ? AND deleted_at IS NULL AND author_outside IS NULL " +
-        "UNION ALL SELECT author_id, submitted_at, state = 'APPROVED' FROM reviews WHERE number = ? AND author_outside IS NULL",
+        "UNION ALL SELECT author_id, submitted_at, state = 'APPROVED', state = 'DISMISSED' FROM reviews WHERE number = ? AND author_outside IS NULL",
       number,
       number,
     )
     .toArray()
-    .map((s) => ({ ...s, approved: s.approved !== 0 }));
+    .map((s) => ({
+      ...s,
+      approved: s.approved !== 0,
+      dismissed: s.dismissed !== 0,
+    }));
 }
 
 // ---- review comments and threads ----
@@ -3528,6 +3588,8 @@ export {
   selectHeadFirstAt,
   selectHeadAt,
   selectBaseLeft,
+  selectBaseSince,
+  selectLastRead,
   selectBaseTold,
   putBaseTold,
   pullsMigrations as migrations,

@@ -34,7 +34,8 @@ protection rule requires is failing at the head, on a conflict, or when someone 
 or reviewed after the author's last push or comment (including a change request); `reviewers`
 when the author pushed or replied after that (even if changes are still requested, since agents
 often answer in words) or nobody has spoken yet, with `logins` the reviewers who spoke in that
-last round plus anyone whose review is requested; `nobody` when merged or closed. It is stored
+last round plus anyone whose review is requested. A review that was dismissed asks nothing of the author, so it's
+`reviewers` again, with whoever gave it; `nobody` when merged or closed. It is stored
 with the pull request, so the index carries it too.
 
 It's worked out again when a status, check run or workflow job at the head changes, and not only on
@@ -445,7 +446,9 @@ another open pull request into.
 draft turns auto-merge off and takes it out of the merge queue.
 
 **A new base** given here dismisses every approval: each was given to what the pull request changed on the old one,
-so ask for a new review. Change requests stand. The pull request leaves the merge queue, and
+so ask for a new review. An approval sent after it, of a commit pushed before it, is refused once to each reviewer with `422`, whose
+`message` says what merging it does now that it didn't when they read it, in up to five files' names, or that githost can't
+tell. Sent again, it's taken. Change requests stand. The pull request leaves the merge queue, and
 auto-merge turns off unless whoever changed the base is its enabler. The base it already has changes
 nothing. Its author, assignees and subscribers are told (`state_change`).
 
@@ -552,9 +555,9 @@ GitHub enables auto-merge only through GraphQL (`enablePullRequestAutoMerge`); h
 PUT `{"merge_method"?: "merge"|"squash"|"rebase", "commit_title"?, "commit_message"?}` (whoever
 may merge into the base) → `200 pull`, whose `auto_merge` is GitHub's `{"enabled_by": user,
 "merge_method", "commit_title", "commit_message"}` (`null` when off). 422 if the pull request is
-merged, closed or a draft, or the repository doesn't allow it (`allow_auto_merge`, off until one of its admins sets it with `PATCH /api/v3/repos/{owner}/{repo}`; the refusal says so). The repository then merges it **as the enabler**, with the enabler's
+merged or closed, or the repository doesn't allow it (`allow_auto_merge`, off until one of its admins sets it with `PATCH /api/v3/repos/{owner}/{repo}`; the refusal says so). The repository then merges it **as the enabler**, with the enabler's
 merge blockers, as soon as it has none: re-checked when a review is submitted or dismissed, a
-check on the head changes, a thread is resolved, the head or base moves, or the protection rule
+check on the head changes, a thread is resolved, a draft is marked ready, the head or base moves, or the protection rule
 changes. A change that touches many pull requests re-checks them all, 20 at a time, each page a
 moment after the last. If a merge attempt fails (say the base moved and it now conflicts), auto-merge stays on
 and the next change re-checks it. **Deliberate difference from GitHub:** GitHub refuses to enable

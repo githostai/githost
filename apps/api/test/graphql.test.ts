@@ -418,6 +418,7 @@ function graphqlRepo(s: Sent): Answer | undefined {
   if (s.method === "PUT" && path === pull + "/auto-merge") {
     const am: Pulls.AutoMerge = {
       enabledBy: MONA,
+      enabledAt: 1,
       method: "merge",
       commitTitle: null,
       commitMessage: null,

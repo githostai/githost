@@ -17,6 +17,8 @@ import { authorIds } from "@githost/github-shapes/people";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
+import type * as Merge from "@githost/repo/merge";
+import * as MergeClient from "@githost/repo/merge-client";
 import * as Pulls from "@githost/repo/pulls";
 import type { Answered } from "@githost/repo/sends";
 import * as PullsClient from "@githost/repo/pulls-client";
@@ -127,6 +129,43 @@ function pullView(
     created_at: iso(p.issue.createdAt),
     updated_at: iso(p.issue.updatedAt),
     url,
+  };
+}
+
+/** Whom mergingView names. */
+const mergingIds = (box: Merge.MergeBox): number[] => [
+  ...(box.autoMerge === null ? [] : [box.autoMerge.enabledBy.accountId]),
+  ...(box.baseSince === null || box.baseSince.by === null
+    ? []
+    : [box.baseSince.by]),
+];
+
+/** What its reader has to know before they approve: whether it merges then, and whether it's what they read. */
+function mergingView(
+  box: Merge.MergeBox,
+  named: Named,
+): Record<string, unknown> {
+  const { autoMerge, baseSince: was } = box;
+  return {
+    auto_merge:
+      autoMerge === null
+        ? null
+        : {
+            enabled_by: loginOf(named, autoMerge.enabledBy.accountId),
+            enabled_at: iso(autoMerge.enabledAt),
+            method: autoMerge.method,
+          },
+    approval_merges: box.approvalMerges,
+    base_since:
+      was === null
+        ? null
+        : {
+            base: { ref: was.ref, sha: was.oid },
+            changed_by: was.by === null ? null : loginOf(named, was.by),
+            changed_at: iso(was.at),
+            read_sha: was.read,
+            your_review: was.reviewId,
+          },
   };
 }
 
@@ -319,7 +358,7 @@ const pullRequest: Tool = {
   name: "pull_request",
   title: "A pull request",
   description:
-    "A pull request: title, body, state, head and base, mergeability and whose move it is, requested reviewers, the size of its diff, and what reviewers wrote: `reviews` (who, the verdict, their words) and `line_comments` (the file and line, what was said there, and whether it's resolved), both newest first, 20 of each. A `next` beside either means there are more: pass it back as `reviews_cursor` or `line_comments_cursor`, and the answer has that list's next page. Its conversation is `issue` with the same number: when `comments` isn't 0, read that too, which marks its notification read, if you have one. With no comments, this does.",
+    "A pull request: title, body, state, head and base, mergeability and whose move it is, requested reviewers, the size of its diff, and what reviewers wrote: `reviews` (who, the verdict, their words) and `line_comments` (the file and line, what was said there, and whether it's resolved), both newest first, 20 of each. A `next` beside either means there are more: pass it back as `reviews_cursor` or `line_comments_cursor`, and the answer has that list's next page. Its conversation is `issue` with the same number: when `comments` isn't 0, read that too, which marks its notification read, if you have one. With no comments, this does. Three more are for you, while it's open: `auto_merge`, who turned merging on, so it merges by itself once nothing holds it; `approval_merges`, true when your approval is all it waits for; and `base_since`, when it went into another branch as you last read it (or, if you never reviewed it, as it was pushed). To see what merging it does now that it didn't, call compare with base = `base_since.read_sha`, head = `head.sha`, onto = `base.ref` and was_onto = `base_since.base.sha`.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -338,8 +377,8 @@ const pullRequest: Tool = {
   annotations: { title: "A pull request", ...READ },
   purpose: COLLAB_PURPOSE,
   otherPurposes: [INBOX_PURPOSE],
-  // The directory batch, the pull, its reviews, its line comments, the names, the Inbox's mark.
-  bound: 6,
+  // The directory batch, the pull, its reviews, its line comments, its merge box, the names, the Inbox's mark.
+  bound: 7,
   write: false,
   async handler(a, ctx) {
     const r = repoName(a);
@@ -358,7 +397,7 @@ const pullRequest: Tool = {
     // A page of one list reads that list alone.
     const first = reviewsFrom === undefined && linesFrom === undefined;
     const asOf = Date.now();
-    const [pull, reviews, threads] = await Promise.all([
+    const [pull, reviews, threads, box] = await Promise.all([
       ctx.call("repo", (token) =>
         PullsClient.get(collab(ctx, token), repoId, number),
       ),
@@ -380,10 +419,16 @@ const pullRequest: Tool = {
             }),
           )
         : undefined,
+      first
+        ? ctx.call("repo", (token) =>
+            MergeClient.readMergeBox(collab(ctx, token), repoId, number),
+          )
+        : undefined,
     ]);
     const named = await namedByIds(ctx.directory, [
       ...pullIds(pull),
       ...reviewIds(reviews?.items ?? [], threads?.items ?? []),
+      ...(box === undefined ? [] : mergingIds(box)),
     ]);
     // What its notification is about may be in the conversation, which this doesn't give, or newer than
     // the page asked for: read there, or here with nothing said there.
@@ -403,6 +448,9 @@ const pullRequest: Tool = {
       );
     return toolResult(false, {
       ...pullView(pull, named, pageOf(ctx, names, number, true)),
+      ...(box === undefined || pull.issue.state !== "open"
+        ? {}
+        : mergingView(box, named)),
       ...(reviews === undefined
         ? {}
         : {
@@ -646,7 +694,7 @@ const reviewPullRequest: Tool = {
   name: "review_pull_request",
   title: "Review a pull request",
   description:
-    "Reviews a pull request as you: `event` APPROVE, REQUEST_CHANGES or COMMENT, with a `body`, and `comments` on the lines they're about (REQUEST_CHANGES and COMMENT need one or the other). Without `event`, the review stays pending, yours alone to see: add comments with its `review` id and no event, then submit it with `review` and an `event`; nobody is told until then. Point at the line wherever you can: whoever fixes it sees your words beside the code. Approving and requesting changes need review rights on the base branch, and the author can't approve their own. APPROVE needs `commit_id`, the head you read (pull_request's head.sha); a review of an older head is refused.",
+    "Reviews a pull request as you: `event` APPROVE, REQUEST_CHANGES or COMMENT, with a `body`, and `comments` on the lines they're about (REQUEST_CHANGES and COMMENT need one or the other). Without `event`, the review stays pending, yours alone to see: add comments with its `review` id and no event, then submit it with `review` and an `event`; nobody is told until then. Point at the line wherever you can: whoever fixes it sees your words beside the code. Approving and requesting changes need review rights on the base branch, and the author can't approve their own. APPROVE needs `commit_id`, the head you read (pull_request's head.sha), and `base`, the branch it went into as you read it (its base.ref); a review of an older head, or an approval for another branch than it has now, is refused, saying what's different. When pull_request says `approval_merges`, approving it merges it.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -707,6 +755,11 @@ const reviewPullRequest: Tool = {
         description:
           "The head commit you reviewed: the head.sha pull_request answered with when you read it. APPROVE needs it, a pending review's too. Otherwise the default is the current head.",
       },
+      base: {
+        type: "string",
+        description:
+          "The branch it went into as you read it: the base.ref pull_request answered with. APPROVE needs it, a pending review's too.",
+      },
       sent_id: SENT_ID,
       session: RUN,
     },
@@ -740,6 +793,11 @@ const reviewPullRequest: Tool = {
       return badArguments(
         "APPROVE needs commit_id, the commit you read: read the pull request with pull_request, and send the head.sha it answers with",
       );
+    const base = str(a, "base");
+    if (event === "APPROVE" && base === undefined)
+      return badArguments(
+        "APPROVE needs base, the branch it goes into as you read it: send the base.ref pull_request answered with beside that head.sha",
+      );
     if (a.review !== undefined) {
       const reviewId = positive(a, "review");
       if (typeof reviewId === "string") return badArguments(reviewId);
@@ -762,6 +820,7 @@ const reviewPullRequest: Tool = {
         event,
         body,
         commit,
+        base: event === "APPROVE" ? base : undefined,
         args: a,
       });
     }
@@ -793,6 +852,7 @@ const reviewPullRequest: Tool = {
           event,
           body,
           commitOid: commit,
+          ...(event === "APPROVE" ? { base } : {}),
           ...mentionsAmong(names, body, full),
           ...(lines.length === 0
             ? {}
@@ -813,6 +873,7 @@ const reviewPullRequest: Tool = {
       lines.length,
       [body, ...lines.map((c) => c.body)],
       full,
+      base,
     );
   },
 };
@@ -826,14 +887,18 @@ function reviewed(
   lineComments: number,
   said: readonly (string | undefined)[],
   full: string,
+  /** The branch an approval was given for. */
+  base?: string,
 ): ToolResult {
   const again = sentAgain(review);
+  const into = review.state === "APPROVED" ? base : undefined;
   const result = toolResult(
     false,
     {
       id: review.reviewId,
       state: review.state,
       commit_id: review.commitOid,
+      ...(into === undefined ? {} : { base: into }),
       submitted_at: iso(review.submittedAt),
       ...(lineComments === 0 ? {} : { line_comments: lineComments }),
       ...again.fields,
@@ -845,6 +910,7 @@ function reviewed(
           ": submit it with review and an event"
       : "reviewed: " +
           review.state.toLowerCase().replace("_", " ") +
+          (into === undefined ? "" : " for " + into) +
           again.words,
   );
   const notice =
@@ -927,6 +993,8 @@ async function submitPendingReview(
     readonly body: string | undefined;
     /** The commit an approval says was read. */
     readonly commit: string | undefined;
+    /** And the branch it went into then. */
+    readonly base: string | undefined;
     /** The tool's own, for its `sent_id`. */
     readonly args: ToolArgs;
   },
@@ -937,6 +1005,7 @@ async function submitPendingReview(
   const words = {
     event: submit.event,
     ...(submit.body === undefined ? {} : { body: submit.body }),
+    ...(submit.base === undefined ? {} : { base: submit.base }),
   };
   const send = async (
     more: Pick<
@@ -970,7 +1039,7 @@ async function submitPendingReview(
       return badArguments(
         "that sent_id submitted review " + String(before.reviewId),
       );
-    return reviewed(ctx, repo, number, before, 0, [], full);
+    return reviewed(ctx, repo, number, before, 0, [], full, submit.base);
   }
   if (draft.review.reviewId !== reviewId)
     return badArguments(
@@ -1000,7 +1069,7 @@ async function submitPendingReview(
     ...(mentions.length === 0 ? {} : { mentions }),
     ...(mentionedTeams.length === 0 ? {} : { mentionedTeams }),
   });
-  return reviewed(ctx, names, number, review, 0, said, full);
+  return reviewed(ctx, names, number, review, 0, said, full, submit.base);
 }
 
 export { openPullRequest, pullRequest, reviewPullRequest, updatePullRequest };

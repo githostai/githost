@@ -27,7 +27,7 @@ import { isGone } from "../../lib/cant-act";
 import MarkdownBox from "../MarkdownBox.astro";
 import SendId from "../SendId.astro";
 import type { Abilities, PendingSummary, Pull } from "../../lib/collab";
-import { sentenceName, type PageNaming } from "../../lib/collab";
+import { sentenceName, type Approving, type PageNaming } from "../../lib/collab";
 import { comparePath, pageWhere, short } from "../../lib/format";
 import Time from "../Time.astro";
 import Icon from "../Icon.astro";
@@ -39,6 +39,8 @@ interface Props {
   can: Abilities;
   /** The viewer's verdict counts toward merging: they may write here. */
   counts?: boolean;
+  /** Merging is on, and the viewer's approval is all it waits for: what approving does then (githost#972). */
+  approving?: Approving | undefined;
   id?: string | undefined;
   me?: string | null | undefined;
   /** Names to offer while typing whom to ask: whoever could review it. */
@@ -52,7 +54,7 @@ interface Props {
   /** The pull request, for the reach line under the note; absent, no line. */
   here?: ReachHere | undefined;
 }
-const { pull, can, counts = true, id = "review", me = null, reviewers = [], approved, earlier, pending = null, here } = Astro.props;
+const { pull, can, counts = true, approving, id = "review", me = null, reviewers = [], approved, earlier, pending = null, here } = Astro.props;
 // A draft unfolds the sheet: there is something to send.
 const folded = approved !== undefined && pending === null;
 const into = { number: pull.number, onto: pull.base.ref };
@@ -127,7 +129,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
                 <input type="radio" name="event" value="APPROVE" aria-keyshortcuts="A" required />
                 <span class="rf-icon" aria-hidden="true"><Icon name="check" /></span>
                 <span class="rf-name">Approve<kbd class="rf-key" aria-hidden="true">A</kbd></span>
-                <span class="rf-what">{counts ? "Ready to merge as it is." : "You think it's ready as it is."}</span>
+                <span class="rf-what">{approving !== undefined ? <>Merging is on: once you approve, {approving === "queue" ? <>this joins <span class="mono">{pull.base.ref}</span>'s merge queue.</> : "this merges by itself."}</> : counts ? "Ready to merge as it is." : "You think it's ready as it is."}</span>
               </label>
             )}
             {feedback && (

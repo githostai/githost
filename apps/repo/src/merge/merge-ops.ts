@@ -24,6 +24,7 @@ import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import type * as Protection from "../protection/protection.ts";
+import * as PullsBaseRead from "../pulls/pulls-base-read.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
@@ -34,7 +35,12 @@ import { mostSpecific } from "../repo/patterns.ts";
 import { recorded } from "../repo/acting.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
-import { evaluate, isBehind, type GateVerdicts } from "./merge-gate.ts";
+import {
+  evaluate,
+  isBehind,
+  type GateVerdicts,
+  type Verdict,
+} from "./merge-gate.ts";
 import * as MergeSql from "./merge-sql.ts";
 import type * as Merge from "./merge.ts";
 
@@ -86,6 +92,8 @@ function gate(
   access: Repo.ContextAccess,
   who: Merge.Who,
   number: number,
+  /** Asked as if this verdict had been given too, in place of its giver's own. */
+  given?: Verdict,
 ): Merge.Gate {
   const { sql } = access.context;
   const pull =
@@ -111,7 +119,7 @@ function gate(
       draft: pull.draft !== 0,
     },
     tip,
-    ...verdictsOf(sql, number),
+    ...withVerdict(verdictsOf(sql, number), given),
     pusher: PullsSql.selectPusher(sql, number, pull.revision),
     // The rule's required contexts, each read exactly, and the other failing ones (CiSql).
     checks: CiSql.checkStates(
@@ -137,6 +145,16 @@ function verdictsOf(sql: Repo.Context["sql"], number: number): GateVerdicts {
     verdicts: all.slice(0, PullsSql.MAX_VERDICTS),
     verdictsCut: all.length > PullsSql.MAX_VERDICTS,
   };
+}
+
+/** `held` with `given` in place of its giver's latest. */
+function withVerdict(
+  held: GateVerdicts,
+  given: Verdict | undefined,
+): GateVerdicts {
+  if (given === undefined) return held;
+  const others = held.verdicts.filter((v) => v.authorId !== given.authorId);
+  return { ...held, verdicts: [...others, given] };
 }
 
 // ---- mergeability ----
@@ -493,7 +511,7 @@ function headMoved(
   });
 }
 
-/** A review, a dismissal or a thread's resolution may have made pull `number` mergeable. */
+/** A review, a dismissal, a thread's resolution or a draft marked ready may have made pull `number` mergeable. */
 function reconsider(
   access: Repo.ContextAccess,
   number: number,
@@ -627,6 +645,7 @@ function enableAutoMerge(
     forbidden("auto-merge needs write access");
   const auto: Pulls.AutoMerge = {
     enabledBy: acting.actor,
+    enabledAt: now,
     method: enable.method,
     commitTitle: enable.commitTitle ?? null,
     commitMessage: enable.commitMessage ?? null,
@@ -808,9 +827,56 @@ function attemptDue(
   if (auto === null) return null;
   ensureChecked(access, number);
   const g = gate(access, { acting: null, bypass: false, reviewers }, number);
-  return g.mergeableState === "clean" || g.mergeableState === "unstable"
-    ? { auto, gate: g }
-    : null;
+  return isReady(g) ? { auto, gate: g } : null;
+}
+
+/** Nothing of the pull's own is in the way of its auto-merge. */
+const isReady = (g: Merge.Gate): boolean =>
+  g.mergeableState === "clean" || g.mergeableState === "unstable";
+
+/** Whether `who`'s approval, given now, is all that pull `number`'s auto-merge waits for (Merge.MergeBox.approvalMerges). */
+function approvalMerges(
+  access: Repo.ContextAccess,
+  who: Merge.Who,
+  teams: readonly number[],
+  number: number,
+): boolean {
+  const { sql } = access.context;
+  const { acting } = who;
+  const pull = PullsSql.selectRow(sql, number);
+  const issue = IssuesSql.selectRow(sql, number);
+  if (
+    acting === null ||
+    pull === undefined ||
+    issue?.state !== "open" ||
+    MergeSql.selectAutoMerge(sql, number) === null ||
+    !IssuesOps.atLeast(acting, "write") ||
+    !PullsOps.mayApprove(sql, acting, issue, pull)
+  )
+    return false;
+  const { accountId, ownerId } = acting.actor;
+  const asked = {
+    acting: null,
+    bypass: false,
+    reviewers:
+      who.reviewers === null
+        ? null
+        : new Map([...who.reviewers, [accountId, true] as const]),
+  };
+  return (
+    !isReady(gate(access, { ...asked, reviewers: who.reviewers }, number)) &&
+    isReady(
+      gate(access, asked, number, {
+        authorId: accountId,
+        authorOwnerId: ownerId,
+        authorChain: acting.act.chain,
+        countsAs: acting.act.roleFrom,
+        state: "APPROVED",
+        revision: pull.revision,
+        teams,
+      }),
+    )
+  );
 }
 
 /**
@@ -927,14 +993,28 @@ function mergeBox(
   access: Repo.ContextAccess,
   who: Merge.Who,
   number: number,
+  /** The caller's teams, as can() answered them. */
+  teams: readonly number[] = [],
 ): Merge.MergeBox {
   const g = gate(access, who, number);
+  const { sql } = access.context;
+  const pull = PullsSql.selectRow(sql, number);
+  const open = IssuesSql.selectRow(sql, number)?.state === "open";
   const writer = who.acting !== null && IssuesOps.atLeast(who.acting, "write");
   return {
     gate: g,
     notCounted: notCounted(access.context.sql, number, who.reviewers),
     allowed: allowedMethods(access.context.entity),
     autoMerge: MergeSql.selectAutoMerge(access.context.sql, number),
+    approvalMerges: approvalMerges(access, who, teams, number),
+    baseSince:
+      pull === undefined || !open
+        ? null
+        : PullsBaseRead.baseSince(
+            sql,
+            who.acting?.actor.accountId ?? null,
+            pull,
+          ),
     canMerge: writer && g.blockers.length === 0,
     canAutoMerge: writer && access.context.entity.settings.allowAutoMerge,
     suggestUpdate:

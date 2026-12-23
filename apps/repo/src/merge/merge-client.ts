@@ -2,6 +2,7 @@
 // each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import { pathSegment as seg } from "../client-url.ts";
 import * as ForksClient from "../forks/forks-client.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
@@ -18,9 +19,11 @@ async function readMergeBox(
   repoId: number,
   number: number,
 ): Promise<Merge.MergeBox> {
-  return (
+  const box = await (
     await callRepo(access, repoId, "GET", pullPath(number) + "/merge")
-  ).json<Merge.MergeBox>();
+  ).json<Older<Merge.MergeBox, "approvalMerges" | "baseSince">>();
+  // A repository still on 59 sends neither.
+  return { approvalMerges: false, baseSince: null, ...box };
 }
 
 /**
