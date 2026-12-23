@@ -154,10 +154,15 @@ async function getReach(
     null,
   );
   const reach = await response.json<Session.Reach>();
-  // For a few minutes after a deploy an object still on the version before this answers without it.
-  const { unheardAt }: { readonly unheardAt?: number | null | undefined } =
-    reach;
-  return { ...reach, unheardAt: unheardAt ?? null };
+  // For a few minutes after a deploy an object still on the version before this answers without them.
+  const {
+    unheardAt,
+    asks,
+  }: {
+    readonly unheardAt?: number | null | undefined;
+    readonly asks?: boolean | undefined;
+  } = reach;
+  return { ...reach, unheardAt: unheardAt ?? null, asks: asks ?? false };
 }
 
 /** `GET /session/list`: a page of the agent's sessions, newest first. */
