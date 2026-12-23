@@ -140,7 +140,9 @@ export default async function walk(w: Walk): Promise<void> {
   await ask(
     "@mara Should the tables use feet or meters? I recommend meters. I'm going on with the harbors meanwhile.",
   );
-  const WAITS = /tidewater Waiting for you|tidewater is waiting for you/;
+  // Said of it alone, or with the others: "Waiting for you: a, b, and tidewater."
+  const WAITS =
+    /tidewater (?:\(agent\) )?Waiting for you|aiting for you: [^.]*tidewater|tidewater is waiting for you/;
 
   /** What each place says, once it says `words` or 20 seconds have passed. */
   const says = async (
