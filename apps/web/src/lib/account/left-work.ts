@@ -347,3 +347,27 @@ export function leftWorkWords(
   const saved = left.saved ? `${SAVED(whose, left.wiki).line} ` : "";
   return { line: saved + rest, more: "See which", warn: true };
 }
+
+/**
+ * The files of one repository that weren't saved with the rest, and which: "1 file couldn't be saved, and is only
+ * in its folder on laptop. Over 90 MB each: recording.bin". `on`: its computer by name; null where the reader may not
+ * know it. `named`: whether this reader may read the files' names. Null for none. Which is in the runner's notes, after "file(s) left out," (githostd's ended.rs).
+ */
+export function leftOutWords(
+  k: Pick<Inbound.KeptWork, "leftOut" | "notes">,
+  on: string | null,
+  named: boolean,
+): string | null {
+  const count = k.leftOut ?? 0;
+  if (count === 0) return null;
+  const which = (named ? k.notes : []).flatMap((n) => {
+    const [, why] = n.split(/\bfile\(s\) left out, (?:or folder\(s\), as )?/);
+    return why === undefined || why === ""
+      ? []
+      : [why.charAt(0).toUpperCase() + why.slice(1)];
+  });
+  return [
+    `${counted(count, "file")} couldn't be saved, and ${count === 1 ? "is" : "are"} only in its folder${on === null ? "" : ` on ${on}`}`,
+    ...which,
+  ].join(". ");
+}
