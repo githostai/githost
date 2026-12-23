@@ -2421,7 +2421,8 @@ export class Timers {
     if (!unsaved || made === undefined || note === KEPT)
       return { result, note };
     const again = await this.save(made).catch(() => undefined);
-    if (again === undefined) return { result, note };
+    if (again === undefined)
+      return { result, note: this.known.has(made) ? KEPT : note };
     const now = `It was set again to save it in a file here, and its id is now ${again}: if it's due while you're asleep, Claude Code tells you that it was missed when you're next at work.`;
     return { result, note: note === undefined ? now : `${note} ${now}` };
   }
@@ -2443,11 +2444,16 @@ export class Timers {
               : NO_WAKE;
   }
 
-  /** Sets one again as Claude Code saves it in a file, in turn with the looks: its new id. */
+  /**
+   * Sets one again as Claude Code saves it in a file, in turn with the looks: its new id. Undefined where it stays
+   * as it is: githost has it by now, or it's due so soon that its cron, set again, could mean next year.
+   */
   private save(id: string): Promise<string | undefined> {
     const next = this.last.then(async () => {
       const held = (await this.dock.list()).find((t) => t.id === id);
-      if (held === undefined) return undefined;
+      if (held === undefined || this.known.has(id)) return undefined;
+      if (!held.repeats && held.dueAt < this.dock.now() + SOON_MS)
+        return undefined;
       const words = this.whole.get(id) ?? held.words;
       const { cron, repeats } = held;
       const now = await this.dock.set({ id, words, cron, repeats }, true);
@@ -2485,6 +2491,9 @@ const TIMER_TOOLS = ["CronCreate", "CronDelete", "ScheduleWakeup"];
 /** Whether Claude Code's Stop event says that the session has a timer set. */
 export const timersSet = (e: unknown): boolean =>
   isObj(e) && Array.isArray(e.session_crons) && e.session_crons.length > 0;
+
+/** A one-time timer due within this is run by the Claude Code that holds it, so a file would do nothing for it. */
+const SOON_MS = 60_000;
 
 const KEPT =
   "githost: githost keeps this timer, so it outlasts this session. If you're asleep when it's due, githost wakes you for it.";

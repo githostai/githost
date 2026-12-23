@@ -396,12 +396,16 @@ void describe("an agent's own timers", () => {
   });
 
   /** The agent sets one that's to be saved in a file: what it hears, and whether Claude Code was to save it. */
-  const saves = async (d: ReturnType<typeof dock>, id: string) => {
+  const saves = async (
+    d: ReturnType<typeof dock>,
+    id: string,
+    repeats = true,
+  ) => {
     let inFile = true;
     const { note } = await d.timers.around(
       (unsaved) => {
         inFile = !unsaved;
-        d.held.push(timer(id));
+        d.held.push(timer(id, { repeats }));
         return Promise.resolve(made(id));
       },
       { ...sets("Check " + id), saves: true },
@@ -438,6 +442,23 @@ void describe("an agent's own timers", () => {
       assert.deepEqual(d.kept.at(-1)?.gone, ["a"]);
       assert.equal(d.kept.at(-1)?.timers[0]?.words, "Check a");
     }
+  });
+
+  void test("one due within the minute isn't set again for the file, as its cron could mean next year by then", async () => {
+    const d = dock({ restore: [], refused: [], wakes: true }, new Error("no"));
+    await d.timers.look();
+    d.clock.now = timer("a").dueAt - 30_000;
+    const { note } = await saves(d, "a", false);
+    assert.match(note, /couldn't be kept/);
+    assert.deepEqual([d.held.map((t) => t.id), d.set], [["a"], []]);
+  });
+
+  void test("of two set side by side, one the other's look told githost of isn't saved in the file", async () => {
+    const d = dock({ restore: [], refused: [], wakes: true }, new Error("no"));
+    await d.timers.look();
+    const both = await Promise.all([saves(d, "a"), saves(d, "b")]);
+    for (const { note } of both) assert.match(note, /githost keeps this timer/);
+    assert.deepEqual([d.held.map((t) => t.id), d.set], [["a", "b"], []]);
   });
 
   void test("one is saved in the file as asked until githost has said it keeps them, and where a rule or a window means it won't", async () => {
