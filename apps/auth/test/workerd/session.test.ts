@@ -8494,9 +8494,11 @@ describe("what a move writes (#373)", () => {
     // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
     // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
     // next wake is held on its person (program#474).
+    // Every pass looks for an open question too (githost#841), 1 row: a taken one's words go when the session does,
+    // and the session's own row doesn't say there is one.
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 18, written: 5 },
-      { read: 18, written: 3 },
+      { read: 19, written: 5 },
+      { read: 19, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
     // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
@@ -8560,7 +8562,7 @@ describe("what a move writes (#373)", () => {
     await runDurableObjectAlarm(stubOf("agent"));
     expect((await runs()).slice(toldStart)).toHaveLength(2);
     // Two flags cleared, the state row, two events and the delivery's message (2).
-    expect(pass).toEqual({ read: 24, written: 7 });
+    expect(pass).toEqual({ read: 25, written: 7 });
   });
 });
 

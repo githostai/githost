@@ -25,6 +25,7 @@ import overflowed0003 from "../../migrations/session-overflowed/0003-cannot-star
 import link0001 from "../../migrations/session-link/0001-link.sql";
 import place0001 from "../../migrations/session-place/0001-githost.sql";
 import retiredWork0001 from "../../migrations/session-retired-work/0001-retired-work.sql";
+import question0001 from "../../migrations/session-question/0001-since.sql";
 import deletedWith0001 from "../../migrations/session-deleted-with/0001-deleted-with.sql";
 import left0001 from "../../migrations/session-left/0001-left.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
@@ -190,6 +191,8 @@ const fromMigrations: readonly Migration[] = [
     name: "deleted-with",
     sql: deletedWith0001,
   },
+  // Since when a question its plugin sent waits (githost#841): a column of Session, after session-deleted-with.
+  { aspect: "session-question", version: 1, name: "since", sql: question0001 },
 ];
 
 /**
@@ -226,7 +229,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, setup";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, setup, questionSince";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -796,7 +799,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1847,6 +1850,23 @@ function setSetupTold(
   );
 }
 
+/** Since when a question its plugin sent waits for somebody in a session, or null: whether that's new to it. */
+function setQuestionSince(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  since: number | null,
+): boolean {
+  return (
+    sql.exec(
+      "UPDATE Session SET questionSince = ? WHERE accountId = ? AND id = ? AND questionSince IS NOT ?",
+      since,
+      ref.accountId,
+      ref.id,
+      since,
+    ).rowsWritten > 0
+  );
+}
+
 /** Note the question Claude Code has open in a session, or that none is: whether that's new to it. */
 function setAsking(
   sql: SqlStorage,
@@ -2483,6 +2503,7 @@ export {
   setAsking,
   setSetup,
   setSetupTold,
+  setQuestionSince,
   machineAskIn,
   selectMachineAsk,
   setMachineAsk,

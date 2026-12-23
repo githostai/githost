@@ -15,8 +15,10 @@ import {
 const kept = (
   result: "nothing" | "skipped" | "failed" | null,
   repo = "atlas",
+  repository = `ada/${repo}`,
 ) => ({
   repo,
+  repository,
   ref: result === null ? "ended/ada/scribe/atlas" : null,
   sha: null,
   result,
@@ -89,6 +91,12 @@ void test("a retired agent's work in a codespace: waiting for its next start, tr
 void test("saved says where; a clone githost never had, or nothing left, says nothing", () => {
   assert.deepEqual(said("saved", [kept(null)]), {
     line: "What it hadn't pushed is saved.",
+    more: "See where",
+    warn: false,
+  });
+  // A wiki's readers see one branch of it, so a page kept on another is named (githost/program#477).
+  assert.deepEqual(said("saved", [kept(null), kept(null, "atlas.wiki")]), {
+    line: "What it hadn't pushed is saved, with changes to the wiki that aren't published.",
     more: "See where",
     warn: false,
   });

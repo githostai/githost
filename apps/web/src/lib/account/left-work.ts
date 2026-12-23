@@ -25,6 +25,8 @@ export interface LeftWork {
   readonly lost: boolean;
   /** Something was saved, on a branch. */
   readonly saved: boolean;
+  /** Some of that is its repository's wiki's, whose readers never see a branch: nobody finds it unless it's said. */
+  readonly wiki: boolean;
   /** Its codespace was deleted since, and what's known of what went with it; null while it stands. */
   readonly went: DeletedWith | null;
 }
@@ -46,6 +48,7 @@ export function leftWorkOf(d: {
       k.result === "failed" ||
       (k.result === "skipped" && d.retiredWork === "left"),
   );
+  const saved = kept.filter((k) => k.result === null && k.ref !== null);
   return {
     session: d.id,
     runner: d.runner,
@@ -54,7 +57,10 @@ export function leftWorkOf(d: {
     work: d.retiredWork,
     failed: failed.length > 0,
     lost: failed.some((k) => k.repo === Inbound.WHOLE_FOLDER),
-    saved: kept.some((k) => k.result === null && k.ref !== null),
+    saved: saved.length > 0,
+    wiki: saved.some(
+      (k) => k.repository?.toLowerCase().endsWith(".wiki") === true,
+    ),
     went: d.deletedWith,
   };
 }
@@ -226,8 +232,8 @@ export interface LeftWorkSaid {
   readonly warn: boolean;
 }
 
-const SAVED = (whose: string): LeftWorkSaid => ({
-  line: `What ${whose} hadn't pushed is saved.`,
+const SAVED = (whose: string, wiki: boolean): LeftWorkSaid => ({
+  line: `What ${whose} hadn't pushed is saved${wiki ? ", with changes to the wiki that aren't published" : ""}.`,
   more: "See where",
   warn: false,
 });
@@ -248,8 +254,9 @@ export function leftWorkWords(
   if (left.went !== null) {
     const { found } = left.went;
     if (found !== null && found.whole && !lostThere(found))
-      return left.saved ? SAVED(whose) : null;
-    if (found === null && left.saved && !left.failed) return SAVED(whose);
+      return left.saved ? SAVED(whose, left.wiki) : null;
+    if (found === null && left.saved && !left.failed)
+      return SAVED(whose, left.wiki);
     return { line: wentWords(short, left.went), more: null, warn: true };
   }
   const where =
@@ -310,5 +317,5 @@ export function leftWorkWords(
       more: why,
       warn: true,
     };
-  return left.saved ? SAVED(whose) : null;
+  return left.saved ? SAVED(whose, left.wiki) : null;
 }

@@ -9,4 +9,5 @@ docs:
 ---
 
 Each repository has a Members page listing everyone who holds a role on it, and where each role
-comes from: the owner, an organization, a team or a direct grant.
+comes from: the owner, an organization, a team or a direct grant. If you administer a repository, **Settings › Collaborators** lists
+them too, and you can change or remove a role there.

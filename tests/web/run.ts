@@ -2499,6 +2499,83 @@ jobs:
   );
 
   await check(
+    "pinned: what was decided is under the description, on an issue and a pull request, wherever the conversation is folded",
+    async () => {
+      const v3 = "/api/v3/repos/acceptance/atlas";
+      const auth = `Bearer ${builder.token}`;
+      const issue = await api<{ number: number }>("POST", `${v3}/issues`, {
+        auth,
+        body: { title: "Decided", body: "Friday or Monday?" },
+      });
+      const n = String(issue.number);
+      const say = async (body: string): Promise<number> =>
+        (
+          await api<{ id: number }>("POST", `${v3}/issues/${n}/comments`, {
+            auth,
+            body: { body },
+          })
+        ).id;
+      const pin = (id: number) =>
+        api("PUT", `${v3}/issues/comments/${String(id)}/pin`, { auth });
+      for (let i = 0; i < 24; i++) await say(`Before ${String(i)}.`);
+      const friday = await say("Friday it is.");
+      for (let i = 0; i < 24; i++) await say(`After ${String(i)}.`);
+      const path = `/acceptance/atlas/issues/${n}`;
+      const monday = await say(
+        `Monday, changing [Friday](${path}#issuecomment-${String(friday)}).\n\nThe pass has to run over a weekend first.`,
+      );
+      expect(
+        !(await b.get(path)).html.includes('id="pinned"'),
+        "nothing's pinned, and it says so",
+      );
+      await pin(monday);
+      await pin(friday);
+      const page = await b.get(path);
+      const top = page.html.slice(
+        page.html.indexOf('id="pinned"'),
+        page.html.indexOf('<ol class="conv-list"'),
+      );
+      const [first, second] = [
+        top.indexOf(`id="pinned-${String(friday)}"`),
+        top.indexOf(`id="pinned-${String(monday)}"`),
+      ];
+      expect(first !== -1 && second > first, "they aren't oldest first");
+      expect(
+        top.slice(first, second).includes("A later pin refers to this") &&
+          top.slice(first, second).includes("“Monday, changing Friday.”") &&
+          !top.slice(second).includes("A later pin refers to this"),
+        "the changed one doesn't lead to the change, or both do",
+      );
+      expect(
+        page.html.includes("2 pinned comments") &&
+          top.includes("Monday, changing Friday."),
+        "they aren't said by their first words",
+      );
+      const href = new RegExp(
+        `href="([^"]*timeline_after[^"]*#issuecomment-${String(friday)})"`,
+      ).exec(top)?.[1];
+      expect(href !== undefined, "the folded one has no link to its place");
+      const placed = await b.get(href.split("#")[0] ?? "");
+      expect(
+        placed.html.includes(`id="issuecomment-${String(friday)}"`),
+        "its link doesn't open where it is",
+      );
+      const v = await audit(path, page.html);
+      expect(v.length === 0, v.join("\n    "));
+      // Unpinned from the page, as its menu does.
+      const down = await b.post(path, {
+        action: "unpin-comment",
+        entry: String(friday),
+      });
+      expect(down.status === 303, `unpin: ${String(down.status)}`);
+      expect(
+        !(await b.get(path)).html.includes(`id="pinned-${String(friday)}"`),
+        "it's still pinned",
+      );
+    },
+  );
+
+  await check(
     "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back",
     async () => {
       const auth = `Bearer ${ada.token}`;
@@ -14620,6 +14697,42 @@ jobs:
         (await b.get(`${home}?confirm=stop`)).html,
       );
       expect(v.length === 0, `${home}?confirm=stop: ${v.join("\n    ")}`);
+      // And names the open issues it's still on (githost#907), which a stop leaves with it. An agent of its own:
+      // a first repository would give ada-runs's page more to read than it had above.
+      const sweeper = await api<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { body: { name: "ada-sweeps" } },
+      );
+      await api("POST", "/acceptance/repos", {
+        body: { name: "still-on", writers: [], readers: [] },
+      });
+      const its = encodeURIComponent(sweeper.login);
+      await api(
+        "PUT",
+        `/api/v3/repos/acceptance/still-on/collaborators/${its}`,
+        {
+          body: { permission: "push" },
+        },
+      );
+      for (const title of ["Sweep the runs", "Name the runs"])
+        await api("POST", "/api/v3/repos/acceptance/still-on/issues", {
+          body: { title, assignees: [sweeper.login] },
+        });
+      const stillOn = must(
+        /fetch\("(\/_server-islands\/StillOn\?[^"]+)"/.exec(
+          (await b.get("/agents/ada/ada-sweeps?confirm=stop")).html,
+        )?.[1],
+        "the stop question's StillOn island",
+      );
+      await until(
+        () => b.get(stillOn),
+        (p) =>
+          plain(p.html).includes("ada-sweeps is assigned 2 open issues") &&
+          p.html.includes('href="/acceptance/still-on/issues/1"') &&
+          p.html.includes("Name the runs"),
+        "the open issues it's still on",
+      );
       // Stopped, its page says by whom and why, with Start it again beside it. Sent without
       // `ran`, as for an agent githost never ran, it takes the stop off and starts nothing.
       const suspended = await b.post(home, {

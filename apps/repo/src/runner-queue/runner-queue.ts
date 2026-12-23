@@ -397,6 +397,12 @@ interface JobTakenOver {
   readonly at: string;
 }
 
+/** A repository's wiki, as a start is told of it. */
+interface JobWiki {
+  readonly url: string;
+  readonly bytes: number;
+}
+
 /** A saved key given to an agent whose machine runs: its id (`r12.7`), and the variable it's set as. */
 interface JobKey {
   readonly id: string;
@@ -448,6 +454,11 @@ interface Job {
    * agent's folder for the wakes after.
    */
   readonly devcontainer?: JobDevcontainer | undefined;
+  /**
+   * A start's, renew's or resume's whose repository has a wiki with pages: where it's cloned from, and what its
+   * packs come to. githostd clones it beside the code once the session runs, and tells the agent (githost/program#477).
+   */
+  readonly wiki?: JobWiki | undefined;
   /**
    * A start's, renew's, resume's or wake's: the machine's idle timeout as githost sets it, in minutes
    * (jobs/idle-timeout.ts), set as the job is taken and never stored: 0, never shut down for idleness;
@@ -928,6 +939,7 @@ export type {
   Goal,
   JobAgent,
   JobKey,
+  JobWiki,
   JobKit,
   KeptWork,
   Job,

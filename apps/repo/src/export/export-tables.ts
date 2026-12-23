@@ -80,6 +80,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     author_id: "account",
     author_owner_id: "account",
     deleted_by: "account",
+    pinned_by: "account",
   },
   reactions: { account_id: "account" },
   issue_events: { actor_id: "account", actor_owner_id: "account" },
@@ -292,6 +293,13 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "a deletion in progress: how far its purge has deleted its objects",
   repo_restore: "a restore of a deleted repository in progress",
   repo_transfer: "a transfer in progress",
+  lfs_objects:
+    "which files kept in Git LFS are here, whose contents the export leaves out",
+  lfs_missing:
+    "which files kept in Git LFS a push named and nobody has sent here",
+  lfs_purge:
+    "a deletion in progress: how far its purge has deleted its Git LFS files",
+  lfs_gone: "Git LFS files let go of, waiting to be deleted from R2",
   images_payers:
     "whose storage the source's images count against: a restored image counts with the repository",
 
@@ -494,6 +502,10 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   default_checks: "derived: worked out again from the branch's next checks",
   default_checks_links:
     "derived: the issues that name a failure, while it lasts",
+
+  // When each agent was last at work here, which a copy elsewhere can't say of itself.
+  agent_acted:
+    "derived: when each agent last did something in the source, and nobody has been at work in a restore yet",
 
   // Watches: the watches are exported; their index, pushes in flight and marks are not.
   watch_globs: "derived: rebuilt from watches.paths, as a watch's write does",
