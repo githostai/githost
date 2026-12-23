@@ -1,5 +1,5 @@
 // A deleted organization removed for good, once its time to be restored is over (githost/githost#862).
-// The job is this Account's, which outlives everything it removes. `deletion/end` begins it at the mark's
+// The job is this Account's, which goes last. `deletion/end` begins it at the mark's
 // `until`, and each part has its own step from there, so one that waits holds up no other.
 //   repositories  each told to go (org-removed), which each does only once its own Tenant agrees. A repository
 //                 purges itself in its own time, when its audit log, its secrets and its forks are done with
@@ -13,16 +13,25 @@
 //                 itself once who has to hear of it has.
 //   computers     each one's queue, an agent's container too, whose disk goes with it, and then its row here. It
 //                 begins when the last agent is gone, since an agent names its own container as it goes.
+//   tenant        its Inbox and its own Tenant. It begins when all of the above are done, since each asks the Tenant
+//                 whether this deletion is over and sends its audit log there.
+//   name          its login and its earlier ones are free for anyone. Then this Account empties itself
+//                 (account-domain.ts), and only the directory's row is left, under a login nobody can take, for
+//                 what its agents wrote elsewhere.
 //
 // Nothing here can meet a restore: a restore reads the clock after its last wait and refuses from `until`
 // on (deletion-ops.ts), and the job begins at `until`. Every call may be made again. A part goes through its
 // list from the start each time, since what's gone leaves it, so a call that failed is simply made again.
+import { releaseLogin } from "@githost/directory/accounts";
 import { primaryReads } from "@githost/directory/d1";
 import { projectsOwnedAfter } from "@githost/directory/project-reads";
 import { reposPaidByAfter } from "@githost/directory/read";
+import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as InboxClient from "@githost/repo/inbox";
 import * as Keys from "@githost/repo/keys";
 import * as KeysClient from "@githost/repo/keys-client";
 import * as ProjectsClient from "@githost/repo/projects-client";
@@ -31,8 +40,10 @@ import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
+import * as BillingSql from "../billing/billing-sql.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import { signService } from "../sign.ts";
+import * as StreamSql from "../stream/stream-sql.ts";
 import * as DeletionClient from "./deletion-client.ts";
 import type * as Deletion from "./deletion.ts";
 import * as DeletionSql from "./deletion-sql.ts";
@@ -67,10 +78,15 @@ const PARTS: readonly Deletion.RemovalPart[] = [
   "projects",
   "keys",
 ];
-/** What needs another part done, and begins in the act that finishes it. */
-const THEN: Readonly<
-  Partial<Record<Deletion.RemovalPart, Deletion.RemovalPart>>
-> = { agents: "computers" };
+/** What needs others done first, and begins in the act that finishes the last of them. */
+const AFTER: readonly {
+  readonly part: Deletion.RemovalPart;
+  readonly needs: readonly Deletion.RemovalPart[];
+}[] = [
+  { part: "computers", needs: ["agents"] },
+  { part: "tenant", needs: [...PARTS, "computers"] },
+  { part: "name", needs: ["tenant"] },
+];
 
 function queuePart(
   context: Account.Context,
@@ -114,6 +130,10 @@ function begin(
     queuePart(context, part, now);
 }
 
+/** Everything is done, the name too: this Account has nothing more to do, and empties itself. */
+const isOver = ({ sql, entity }: Account.Kept): boolean =>
+  entity.type === "Organization" && DeletionSql.countDone(sql, ["name"]) > 0;
+
 /** What a page of a part came to. */
 interface Told {
   /** The last one on it, from which the next goes on; null: that was the end of the list. */
@@ -144,8 +164,14 @@ async function step(
     }
     if (told?.none === true) {
       DeletionSql.finishPart(sql, part, now);
-      const next = THEN[part];
-      if (next !== undefined) begin(context, next, now);
+      for (const next of AFTER)
+        if (
+          next.needs.includes(part) &&
+          DeletionSql.countDone(sql, next.needs) === next.needs.length
+        )
+          begin(context, next.part, now);
+      // Its next step is there only to have this Account empty itself, should it stop before it does.
+      if (part === "name") queuePart(context, part, now + LOOK_MS);
       return;
     }
     DeletionSql.movePart(sql, part, 0, at.rounds + 1);
@@ -413,6 +439,64 @@ async function computers(
   };
 }
 
+/**
+ * Its Inbox and its Tenant (2), once this Account has nothing more for them and no plan of its goes on at Stripe,
+ * whose end only this Account asks for.
+ */
+async function tenant(
+  context: Account.Context,
+  mark: Deletion.Mark,
+): Promise<Told> {
+  const { env, entity, sql } = context;
+  const org = entity.accountId;
+  const waits: Told = { last: null, none: false, answered: true };
+  const { acked, lastSeq } = StreamSql.selectCursor(sql);
+  if (
+    acked < lastSeq ||
+    !AuditSql.drained(sql) ||
+    BillingSql.selectGoingOn(sql, org) !== undefined
+  )
+    return waits;
+  await InboxClient.delete(
+    {
+      InboxDomain: env.InboxDomain,
+      token: await signService({
+        keys: env.SERVICE_KEYS,
+        purpose: "delete",
+        aud: ["repo"],
+        acting: { for: org },
+        rid: crypto.randomUUID(),
+      }),
+    },
+    { accountId: org },
+  );
+  try {
+    const { answer } = await TenantClient.goWithOrg(
+      { TenantDomain: env.TenantDomain, token: await tokenOf(context) },
+      { tenantId: org },
+      mark.at,
+    );
+    if (answer === "going") return waits;
+  } catch (error) {
+    // Gone: its answer never got here.
+    if (!(error instanceof HttpError) || error.status !== 404) throw error;
+  }
+  return { ...waits, none: true };
+}
+
+/** Its login, freed in the directory (1). */
+async function name(
+  context: Account.Context,
+  mark: Deletion.Mark,
+): Promise<Told> {
+  const { accountId, login } = context.entity;
+  await releaseLogin(
+    { reads: context.directory, expected: DIRECTORY_MIGRATIONS },
+    { id: accountId, login, at: mark.at },
+  );
+  return { last: null, none: true, answered: true };
+}
+
 const TELL: Readonly<
   Record<
     Deletion.RemovalPart,
@@ -422,10 +506,10 @@ const TELL: Readonly<
       after: number,
     ) => Promise<Told>
   >
-> = { agents, repositories, projects, keys, computers };
+> = { agents, repositories, projects, keys, computers, tenant, name };
 
 export type {
   DeletionEndMessage as EndMessage,
   DeletionPartMessage as PartMessage,
 };
-export { PAGE, PART_COST, end, step };
+export { PAGE, PART_COST, end, isOver, step };

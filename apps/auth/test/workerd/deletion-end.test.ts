@@ -8,6 +8,7 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Account from "../../src/account/account.ts";
 import * as DeletionEnd from "../../src/deletion/deletion-end.ts";
+import * as QueueSql from "@githost/lib/queue-sql";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import type * as Deletion from "../../src/deletion/deletion.ts";
 import * as DeletionSql from "../../src/deletion/deletion-sql.ts";
@@ -576,5 +577,129 @@ describe("its computers", () => {
         spentBy(c, (context) => DeletionEnd.step(context, COMPUTERS, OVER)),
       ),
     );
+  });
+});
+
+describe("its Tenant, its name and its Account", () => {
+  const FIRST = [
+    "agents",
+    "repositories",
+    "projects",
+    "keys",
+    "computers",
+  ] as const;
+  const tenantSays = (answer: string, status = 200): Promise<void> =>
+    answers(
+      env.TenantDomain,
+      "t" + String(org),
+      "POST /org-removed",
+      status === 200 ? { answer } : { type: "x", message: "x" },
+      status,
+    );
+  const calls = async (
+    namespace: DurableObjectNamespace,
+    name: string,
+    method: string,
+    path: string,
+  ): Promise<number> =>
+    (await sentTo(namespace, name)).filter(
+      (s) => s.method === method && s.path === path,
+    ).length;
+  /** Everything before it is done, and it waits for its first step. */
+  const begun = (part: "tenant" | "name"): Promise<unknown> =>
+    inOrg((c) => DeletionSql.beginPart(c.sql, part, OVER));
+
+  beforeEach(async () => {
+    await mark();
+    // Nothing waits for its Tenant, as after its last alarm.
+    await inOrg((c) => {
+      c.sql.exec("UPDATE StreamCursor SET acked = lastSeq");
+      c.sql.exec("DELETE FROM audit_out");
+    });
+  });
+
+  it("begins its Tenant only when every other part is done, whichever is last", async () => {
+    await inOrg((c) => {
+      for (const part of FIRST) {
+        DeletionSql.beginPart(c.sql, part, OVER);
+        if (part !== "computers" && part !== "agents")
+          DeletionSql.finishPart(c.sql, part, OVER);
+      }
+      c.sql.exec("DELETE FROM OwnedAgent");
+      c.sql.exec("DELETE FROM Runner");
+    });
+    await step(OVER, "agents");
+    expect(await progress("tenant")).toBeUndefined();
+    await step(OVER, "computers");
+    expect(await progress("tenant")).toMatchObject({ startedAt: OVER });
+    expect(await queued("tenant")).toHaveLength(1);
+    expect(await progress("name")).toBeUndefined();
+  });
+
+  it("waits for its own news to arrive and for its plan to be over, then for its Tenant", async () => {
+    await begun("tenant");
+    await tenantSays("going");
+    await inOrg((c) =>
+      c.sql.exec("UPDATE StreamCursor SET lastSeq = lastSeq + 1"),
+    );
+    await step(OVER, "tenant");
+    const asked = (): Promise<number> =>
+      calls(env.TenantDomain, "t" + String(org), "POST", "/org-removed");
+    expect(await asked()).toBe(0);
+    await inOrg((c) => c.sql.exec("UPDATE StreamCursor SET acked = lastSeq"));
+    await step(OVER, "tenant");
+    expect(await asked()).toBe(1);
+    expect(await calls(env.InboxDomain, "i" + String(org), "DELETE", "/")).toBe(
+      1,
+    );
+    expect(await queued("tenant")).toMatchObject([{ failing: false }]);
+    await tenantSays("x", 503);
+    await step(OVER, "tenant");
+    expect(await queued("tenant")).toMatchObject([{ failing: true }]);
+    expect(await progress("name")).toBeUndefined();
+    // Gone, though its answer never got here.
+    await tenantSays("x", 404);
+    await step(OVER + HOUR, "tenant");
+    expect(await progress("tenant")).toMatchObject({ doneAt: OVER + HOUR });
+    expect(await queued("name")).toHaveLength(1);
+  });
+
+  it("frees its login last, and its Account is empty after the alarm that did", async () => {
+    const row = () =>
+      env.directory
+        .prepare("SELECT login, deleted_at FROM accounts WHERE id = ?")
+        .bind(org)
+        .first<{ login: string; deleted_at: number | null }>();
+    await env.directory
+      .prepare("UPDATE accounts SET deleted_at = ? WHERE id = ?")
+      .bind(DELETED, org)
+      .run();
+    const login = (await row())?.login ?? "";
+    await begun("name");
+    await inOrg((c) => {
+      c.sql.exec("DELETE FROM actor_queue");
+      QueueSql.enqueue(
+        c.sql,
+        { type: "deletion/part", part: "name" },
+        { priority: 1, scheduled: 0 },
+      );
+    });
+    const stub = env.AccountDomain.getByName(
+      Account.objectName({ accountId: org }),
+    );
+    await runInDurableObject(stub, async (instance) => {
+      if (instance instanceof AccountDomain) await instance.alarm();
+    });
+    expect(await row()).toEqual({
+      login: login + "_" + String(org),
+      deleted_at: DELETED,
+    });
+    const left = await runInDurableObject(stub, async (_i, state) => ({
+      alarm: await state.storage.getAlarm(),
+      tables: state.storage.sql
+        .exec("SELECT name FROM sqlite_master WHERE name = 'Account'")
+        .toArray(),
+    }));
+    expect(left).toEqual({ alarm: null, tables: [] });
   });
 });

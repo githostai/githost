@@ -31,6 +31,19 @@ function selectMark(
     .toArray()[0];
 }
 
+/** How many of the removal's parts are done, of `parts`. */
+function countDone(
+  sql: SqlStorage,
+  parts: readonly Deletion.RemovalPart[],
+): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM OrgRemovalPart WHERE doneAt IS NOT NULL AND part IN (SELECT value FROM json_each(?))",
+      JSON.stringify(parts),
+    )
+    .one().n;
+}
+
 /** Set the mark; a repeat keeps the first. Whether it was set now. */
 function insertMark(
   sql: SqlStorage,
@@ -250,6 +263,7 @@ function finishPart(
 }
 
 export {
+  countDone,
   beginPart,
   selectPart,
   movePart,
