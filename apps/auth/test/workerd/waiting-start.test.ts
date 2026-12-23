@@ -377,15 +377,31 @@ describe("a start with nowhere to run", () => {
     await start(wrote());
     await storeRunner("person", false);
     await Money.inAccount(OWNER, ({ sql }) => {
+      sql.exec("UPDATE Runner SET lastUsedAt = ? WHERE id = 'r1'", Date.now());
       WaitingStartQueue.look(sql);
     });
     expect(await triedAgain()).toBe(1);
     const { sessions: begun } = await sessions();
-    expect(begun).toHaveLength(1);
-    expect(begun[0]?.runner).not.toBe("tide");
+    expect(begun.map((s) => s.runner)).toEqual(["r1"]);
     await signsIn("tide", true);
     expect(await triedAgain()).toBe(0);
     expect((await sessions()).sessions).toHaveLength(1);
+  });
+
+  it("is held in the codespace for the sign-in, where the only computer is off", async () => {
+    await storeRunner("person", false);
+    await makesCodespace("tide", 1);
+    await Money.inAccount(OWNER, ({ sql }) => {
+      // It's up; the computer was never on.
+      sql.exec(
+        "UPDATE Runner SET lastUsedAt = ? WHERE id = 'tide'",
+        Date.now(),
+      );
+    });
+    await start(wrote());
+    await signsIn("tide", true);
+    await triedAgain();
+    expect((await sessions()).sessions.map((s) => s.runner)).toEqual(["tide"]);
   });
 
   it("starts with a key that comes while nobody has signed in to Claude in the codespace", async () => {
@@ -484,6 +500,7 @@ describe("a start with nowhere to run", () => {
 
   it("starts nothing once the agent is stopped, and its owner's pages stop naming it", async () => {
     await start(wrote());
+    expect((await told()).at(-1)).toContain("starts by itself once it can");
     expect(
       (
         await call(
@@ -494,6 +511,8 @@ describe("a start with nowhere to run", () => {
         )
       ).status,
     ).toBe(200);
+    // Notifications no longer says that it starts by itself.
+    expect((await told()).at(-1)).toMatch(/ was stopped$/);
     expect((await sessions()).waitsToStart).toBeNull();
     await agentSettles();
     expect(await waiting()).toEqual(NONE);

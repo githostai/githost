@@ -727,16 +727,18 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
     };
     assert.equal(waitsForAWay(h), true);
     assert.equal(signInAt([made])?.id, made.id);
-    assert.deepEqual(acts({ codespaces: [made], waits: true }), [
+    assert.deepEqual(acts({ codespaces: [made], first: true }), [
       `Open ${made.displayName}`,
       "Connect a computer",
       "Add an API key",
     ]);
-    // Before Start is pressed, it's a place to choose.
+    // One that has run, or whose place somebody chose, can be sent there to wait.
     assert.equal(ways({ codespaces: [made] }), null);
     const signed = { ...made, signedIn: true };
+    const shut = { ...signed, standingBy: false };
+    assert.equal(ways({ codespaces: [made, shut], first: true }), null);
     assert.equal(waitsForAWay({ ...h, codespaces: [made, signed] }), false);
-    assert.equal(ways({ codespaces: [signed], waits: true }), null);
+    assert.equal(ways({ codespaces: [signed], first: true }), null);
     assert.equal(waitsForAWay({ ...h, claude: kept }), false);
     assert.equal(waitsForAWay({ ...h, runners: [studio] }), false);
   });

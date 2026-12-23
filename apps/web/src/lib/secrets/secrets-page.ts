@@ -387,7 +387,7 @@ async function save(
       problems.value =
         text(f, "sealing") === "1"
           ? "Give it a value."
-          : "Give it a value. Your browser seals it before it's sent, which needs JavaScript.";
+          : "Nothing arrived. Paste it again once this page has loaded. If that keeps happening, turn on JavaScript: your browser seals the value before it's sent.";
   }
   const hosts = typed.hosts
     .split(/\s+/)

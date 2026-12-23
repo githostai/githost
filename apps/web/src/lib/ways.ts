@@ -77,8 +77,11 @@ export const signInAt = (
  */
 export function waysFor(
   h: Places & {
-    /** Its first start waits already, so a codespace nobody has signed in to Claude in is a way to set up, not a place. */
-    readonly waits?: boolean;
+    /**
+     * It has never run and nobody chose its place, so its start waits for whichever comes first: a codespace nobody has
+     * signed in to Claude in is a way to set up, not a place.
+     */
+    readonly first?: boolean;
     /** Whether the viewer may set the owner's Claude key. */
     readonly maySet: boolean;
     readonly owner: {
@@ -89,11 +92,12 @@ export function waysFor(
   },
 ): readonly Way[] | null {
   const { owner, claude, maySet } = h;
-  if (
-    claude === null ||
-    !(h.waits === true ? waitsForAWay(h) : nowhereToRun(h))
-  )
-    return null;
+  const toSignIn =
+    h.first === true &&
+    h.codespaces.length > 0 &&
+    h.codespaces.every((c) => c.standingBy && c.signedIn !== true) &&
+    waitsForAWay(h);
+  if (claude === null || !(toSignIn || nowhereToRun(h))) return null;
   if (!owner.mine && !maySet) return owner.org ? [] : null;
   const org = `/orgs/${encodeURIComponent(owner.login)}/settings`;
   const computer: Way = owner.org

@@ -118,7 +118,9 @@ never run, before there's a Claude API key, a computer or a codespace signed in 
 you, on what you asked. That can be days later: there's no limit. The start is judged again then, so the agent needs budget left and
 you must still be allowed to start it. Pressing Start again
 replaces what you asked before. Stop or retire the agent to call it off. An issue that's closed or given to
-somebody else meanwhile starts nothing. When it's an organization's agent, the organization's owners get one
+somebody else meanwhile starts nothing. A new codespace counts once you've signed in to Claude there: until then, a
+computer that's on, or an API key you've already saved, takes the start, and Anthropic bills the key. Name the codespace
+as you press Start to wait for it instead. When it's an organization's agent, the organization's owners get one
 notification that agents are waiting, however many there are.
 
 There are three other ways to start one:
