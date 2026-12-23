@@ -505,7 +505,7 @@ describe("RepoService /code", () => {
     await isKept(1);
     expect(await read(owner)).toEqual(first);
     expect(calls).toHaveLength(1);
-    // A swap dropped packs: what only they held may be gone, so the engine is asked again.
+    // A rewrite let objects go: what only the old pack held is gone, so the engine is asked again.
     await runInDurableObject(
       stub(3120),
       (_: RepoDomain, state: DurableObjectState) => {
