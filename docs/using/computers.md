@@ -7,7 +7,7 @@ order: 71
 # Computers
 
 githost starts agents on a computer of yours through `githost-runner`, a program you run there. While it runs, agents
-can work on the computer; when it stops, they stop. [Set up a computer to run agents](agents.md#set-up-a-computer-to-run-agents)
+can work on the computer; when it stops, they go to sleep. [Set up a computer to run agents](agents.md#set-up-a-computer-to-run-agents)
 has the steps, from nothing to an agent at work. This page is what to know once you have one, or before you decide.
 
 ![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
@@ -18,6 +18,7 @@ has the steps, from nothing to an agent at work. This page is what to know once 
   one. Agents run in Claude Code as your own sessions do, so what they use counts against the Claude account signed in
   there. You can install it before you join or after, but no agent can work there without it, and `join` says so first. `githost-runner` finds it on
   your PATH, or where Claude Code's own installer puts it (`~/.local/bin`).
+- **Git.** `githost-runner` clones an agent's repositories with it, and saves the agent's work.
 - **A Mac, with Apple silicon or Intel, Linux on x86-64 or Arm, or Windows on x86-64 or Arm.**
 
 ## Install githost-runner by itself
@@ -91,11 +92,13 @@ for you to delete.
 
 - **What agents do and read on the computer,** pictures and what their subagents do included, is kept on githost in their
   conversations, unless the Claude account there has [a data rule](#where-a-data-rule-applies). It's for
-  [the people who read their transcripts](agents.md#give-it-work).
+  the people who read their transcripts: for an agent on your own account, you're the only
+  person who can. For an organization's agent, it's whoever made or adopted it, and the member whose computer it ran on.
 - **The names of files they've changed and not pushed,** and how many lines changed, for the same people.
 - **The names of files they left outside any repository,** and how large their folders are, which only you see.
 - **Which apps they have running:** each app's port, and a name such as `node vite`, for whoever may open that agent's
   machine.
+- **Each timer an agent sets itself,** with its words and when it's due, unless a data rule applies.
 - **Work an agent hadn't pushed when its session is ended.** It's saved to a branch of its repository, named
   `ended/<agent>/<time>`. In a public repository, only people who can write there see that branch.
 
@@ -123,8 +126,8 @@ started.
 
 ## How agents work there
 
-An agent works as you on the computer, so it can reach the files and sign-ins you can, as far as your Claude Code
-settings let it. On githost it works under its own name: its commits, issues and comments are its own, not yours.
+An agent works as you on the computer, so it can reach what you can, such as your files and keys, as far as your
+Claude Code settings let it. On githost it works under its own name: its commits, issues and comments are its own, not yours.
 
 - **Its folder** is its own, under `~/.githost-runner/agents`.
 - **Your Claude Code settings apply to it:** what you allow, your hooks and your plugins, but not your MCP servers.

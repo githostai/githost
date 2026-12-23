@@ -86,6 +86,18 @@ function owned(
   };
 }
 
+/** Whether an account has any agent yet, revoked ones included. One call. */
+export const anyAgents = (s: Services, owner: AgentsOwner): Promise<boolean> =>
+  s.withSeal(async (on) => {
+    s.budget.spend("auth agents");
+    const page = await AgentsClient.listAgents(
+      await accountAccess(s, on),
+      { accountId: owner.id },
+      { after: null, limit: 1, creator: null },
+    );
+    return page.agents.length > 0;
+  });
+
 /**
  * A page of the owner's agents, by name, after `after`; with `stats`, each one's repositories and
  * latest acts from the owner's Tenant (null where it refuses the viewer: an org's member).
@@ -178,6 +190,8 @@ export interface SentAgent {
     readonly modelName: string;
   };
   readonly secrets: readonly string[];
+  /** The computer it was made to start on, by id, which its start form then has chosen. */
+  readonly on: string | null;
 }
 
 /** Why a new agent wasn't made: `why` for the form, unless it's beside the repositories it's about. */
@@ -311,6 +325,7 @@ export async function agentsAction(
       modelName: formText(form, "model-name").trim(),
     },
     secrets: texts("secret"),
+    on: formText(form, "on") || null,
   };
   const refuse = (formError: string, title = NOT_SAVED) => ({
     refused: { formError, title, sent },
@@ -414,6 +429,7 @@ export async function agentsAction(
         redirect: `${sessionsPath(made.agent.login, {
           start: "1",
           made: unset ? "no-model" : "1",
+          ...(sent.on !== null ? { on: sent.on } : {}),
         })}${[...named(notGiven, "without"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.key}`)}`)].join("")}`,
       };
     }

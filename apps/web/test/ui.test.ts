@@ -6500,7 +6500,12 @@ void describe("server rendering", () => {
     assert.match(addedHtml, /Sam(?:'|&#39;)s MacBook is added</);
     assert.match(
       addedHtml,
-      /href="\/agents"[^>]*>Start an agent on Sam(?:'|&#39;)s MacBook</,
+      /href="\/settings\/agents\?new=1&(?:amp;|#38;)?on=[^"]+"[^>]*>Start an agent on Sam(?:'|&#39;)s MacBook</,
+    );
+    // They have agents already, so one of those can be started instead.
+    assert.match(
+      addedHtml,
+      /Or <a href="\/agents">start one you already have</,
     );
     const refused = await post(joinPath, { action: "refuse" });
     const no = await refused.text();
@@ -6739,6 +6744,18 @@ void describe("server rendering", () => {
       made.headers.get("location") ?? "",
       /^\/agents\/ada\/deployer\?tab=sessions&start=1&made=/,
     );
+    // Made for a computer just added, its start form has that computer chosen.
+    assert.match(
+      await get("/settings/agents?new=1&on=r2"),
+      /<input type="hidden" name="on" value="r2"/,
+    );
+    const madeFor = await post("/settings/agents", {
+      action: "create",
+      login: "deployer",
+      name: "",
+      on: "r2",
+    });
+    assert.match(madeFor.headers.get("location") ?? "", /&made=1&on=r2$/);
     // A name in use is the form's error, as auth refuses it.
     const taken = await post("/settings/agents", {
       action: "create",

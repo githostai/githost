@@ -472,42 +472,45 @@ On a computer of yours, an agent uses the Claude Code signed in there, and none 
 Your agents can work on a computer of your own, in the Claude Code you're signed in to there. It takes a few minutes,
 and you go between two places: a terminal on that computer, and this site in a browser.
 
-**Before you start:** on that computer, install [Claude Code](https://code.claude.com/docs), run `claude`, and sign in.
-What your agents use counts against that Claude account.
+**Before you start:** on that computer, install Git and [Claude Code](https://code.claude.com/docs), run `claude`, and
+sign in. What your agents use counts against that Claude account.
 
 1. **Make a code.** In the browser, open **Settings › Computers** and choose **Add a computer**. githost shows a command
    with a code in it. For an organization's agents, start from the organization's **Settings › Runners** instead.
 
-2. **Run the command.** Copy it into a terminal on the computer. It installs `githost-runner`, the program that runs
-   your agents, and then asks a question. The command shown first needs [Homebrew](https://brew.sh). Under it are one for
-   a Mac or Linux without Homebrew, and one for Windows.
+2. **Run the command.** Only ever run a code you made on githost yourself: somebody else's lets their agents onto your
+   computer. Copy the command into a terminal on the computer. It installs `githost-runner`, the program that runs your
+   agents, then shows three words and asks if your agents may work there. The command shown first needs
+   [Homebrew](https://brew.sh). Under it are one for a Mac or Linux without Homebrew, and one for Windows.
 
-3. **Answer the question in the terminal.** The terminal and the browser each show three words. If they're the same, type
-   `y` and press Enter. What you're saying yes to:
+3. **Answer in the terminal.** If the browser shows three words too, check they're the same. If it shows none, it asks
+   you for them in the next step. Then type `y` and press Enter. That says yes to two things:
 
-   - Agents work as you on that computer. They run commands without asking first, unless your Claude Code settings there
-     say to ask.
-   - What they do and read there is kept on githost, unless [a data rule](computers.md#where-a-data-rule-applies) on your
-     Claude account covers it.
-   - Only run a code you made on githost yourself. Somebody else's lets their agents onto your computer.
+   - Agents work as you on that computer, so they can reach what you can, such as your files and keys. They run commands
+     without asking first, unless your Claude Code settings there say to ask.
+   - What your agents do and read there is kept on githost, unless
+     [a data rule](computers.md#where-a-data-rule-applies) on your Claude account covers it. For agents on your own
+     account, you're the only person who can open it.
 
-4. **Choose Add this computer in the browser.** If the page asks for the three words, type the ones in the terminal.
-   The terminal then says "Standing by for your agents."
+4. **Choose Add this computer in the browser.** If it asks for the three words, type the ones in the terminal. Leave
+   **Who else can start agents on it** empty, and only you can. The terminal then says "Standing by for your agents."
 
-5. **Start an agent.** On the same page, choose **Start an agent on** your computer. On the page that opens, make an
-   agent: a name is enough. Then say what it should do and what it may spend, check that **Where it runs** is your
-   computer, and start it. The terminal prints a line as the agent starts, and the agent's page shows what it's doing.
+5. **Start an agent.** On the same page, choose **Start an agent on** your computer. Give the agent a login, which is its
+   name, and the repository it should work in, and choose **Create agent**. Then say what it should do and what it may
+   spend, and start it. The terminal prints a line as the agent starts, and the agent's page shows what it's doing.
 
 **Leave that terminal open.** Agents work while `githost-runner` runs, and go to sleep when it stops. To stop it,
 press Ctrl-C. To have them carry on, run `githost-runner` again.
 
 **If something doesn't go as it says here:**
 
-- **The code ran out, or the words differed.** A code works once, for 15 minutes. Answer no if the words differ, then make a new code.
-- **`githost-runner` isn't found** when you run it again. Open a new terminal. Installed without Homebrew on a Mac or Linux, it's at
-  `~/.local/bin/githost-runner`.
-- **It says something about Claude Code** instead of standing by. Do what it says there. It goes on by itself once
-  Claude Code is installed, signed in and [new enough](computers.md#what-it-needs-there).
+- **The code ran out, or the words differ.** If they differ, answer no. Then make a new code. A code works once, for 15
+  minutes, and a wrong word typed in the browser ends it.
+- **The terminal can't find `githost-runner`** when you run it again. Installed without Homebrew on a Mac or Linux, it's
+  at `~/.local/bin/githost-runner`. On Windows, open a new terminal.
+- **The terminal says something about Claude Code** instead of standing by. Do what the message says, and
+  `githost-runner` goes on by itself once Claude Code is installed, signed in and
+  [new enough](computers.md#what-it-needs-there).
 - **The agent doesn't start.** Its page says what it's waiting for.
 
 [Computers](computers.md) has the rest: what joining changes, what githost is sent, who can start agents there, what
