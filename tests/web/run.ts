@@ -10759,6 +10759,20 @@ jobs:
       const pull = await api<Pull>("POST", `${R}/pulls`, {
         body: { title: "Grow a limb", head: "limb/one", base: "main" },
       });
+      await api("POST", `${R}/git/refs`, {
+        body: {
+          ref: "refs/heads/trunk",
+          sha: (
+            await api<{ object: { sha: string } }>(
+              "GET",
+              `${R}/git/ref/heads/main`,
+            )
+          ).object.sha,
+        },
+      });
+      const other = await api<Pull>("POST", `${R}/pulls`, {
+        body: { title: "Graft the limb", head: "limb/one", base: "trunk" },
+      });
       const list = await b.get(here);
       expect(
         list.html.includes("confirm=delete&amp;branch=limb%2Fone"),
@@ -10769,8 +10783,9 @@ jobs:
       expect(
         ask.html.includes("Delete limb/one?") &&
           ask.html.includes("Grow a limb") &&
-          ask.html.includes("so deleting the branch closes it"),
-        "the question doesn't name the pull request, or say that it closes",
+          ask.html.includes("Graft the limb") &&
+          ask.html.includes("so deleting the branch closes them"),
+        "the question doesn't name both pull requests, or say that they close",
       );
       v = await audit(confirm, ask.html);
       expect(v.length === 0, v.join("\n    "));
@@ -10785,11 +10800,12 @@ jobs:
         "the deleted branch isn't offered back",
       );
       // It closes as the repository works through what the push set off.
-      await until(
-        () => api<{ state: string }>("GET", `${R}/pulls/${pull.number}`),
-        (p) => p.state === "closed",
-        "its pull request closed",
-      );
+      for (const { number } of [pull, other])
+        await until(
+          () => api<{ state: string }>("GET", `${R}/pulls/${number}`),
+          (p) => p.state === "closed",
+          `its pull request #${number} closed`,
+        );
       // Never the default branch, whatever is posted.
       r = await b.post(here, { action: "delete", branch: "main" });
       expect(
