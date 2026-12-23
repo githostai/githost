@@ -3,7 +3,7 @@
 import { repoHtmlUrl } from "./repos.ts";
 import { iso } from "./time.ts";
 import { simpleUser } from "./users.ts";
-import type { Shaping } from "./people.ts";
+import { actor, type AuthorFacts, type Shaping } from "./people.ts";
 
 /** The parts of Repo's Releases.AssetVal the asset shape reads. */
 export interface AssetFacts {
@@ -28,7 +28,7 @@ export interface ReleaseFacts {
   readonly body: string | null;
   readonly draft: boolean;
   readonly prerelease: boolean;
-  readonly author: { readonly accountId: number };
+  readonly author: AuthorFacts;
   readonly assets: readonly AssetFacts[];
   readonly createdAt: number;
   readonly publishedAt: number | null;
@@ -93,7 +93,10 @@ export function releaseShape(s: Shaping, r: ReleaseFacts) {
     prerelease: r.prerelease,
     created_at: iso(r.createdAt),
     published_at: iso(r.publishedAt),
-    author: simpleUser(s.origin, s.people(r.author.accountId)),
+    author:
+      r.author.outside === undefined
+        ? simpleUser(s.origin, s.people(r.author.accountId))
+        : actor(s, r.author),
     assets: r.assets.map((a) => assetShape(s, a, r.tag)),
   };
 }

@@ -2199,6 +2199,16 @@ fn holds(repo: &gix::Repository, path: &Path, len: u64, id: ObjectId) -> bool {
     }
 }
 
+/// Whether the file at `path`, of `len` bytes, is the one kept in Git LFS that `id` holds a pointer to: git-lfs put it
+/// there, and nobody has changed it since.
+fn kept_in_lfs(repo: &gix::Repository, path: &Path, len: u64, id: ObjectId) -> bool {
+    repo.find_header(id)
+        .is_ok_and(|h| h.kind() == Kind::Blob && h.size() < 1024)
+        && repo
+            .find_object(id)
+            .is_ok_and(|held| crate::lfs::stands_for(&held.data, path, len))
+}
+
 fn snapshot(
     repo: &gix::Repository,
     root: &Path,
@@ -2285,7 +2295,7 @@ fn snapshot(
             let mode = 0o100644;
             let before = was.get(rel).filter(|(m, _)| m & 0o170000 == 0o100000);
             if let Some((_, id)) = before
-                && holds(repo, &path, md.len(), *id)
+                && (holds(repo, &path, md.len(), *id) || kept_in_lfs(repo, &path, md.len(), *id))
             {
                 snap.files.insert(rel.to_string(), (mode, *id));
                 return Ok(());

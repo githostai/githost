@@ -7,10 +7,12 @@
  * In a list that leaves merges out, a commit a merge landed names it as GitHub's commit view does:
  * its pull request ("#123"), or "merged in <merge>" where no pull request merged as it. Where it has
  * no checks of its own it shows the merge's, linked to them there: the checks ran on the merge.
+ * Where most came by pull request, one pushed straight to the branch says it had none (lib/code/commit-rows.ts).
  *
  * @example <CommitTable repo={name} commits={commits} caption="Commits on main, newest first" />
  */
 import type { Commit, CommitCheckState } from "../lib/api";
+import { type CommitRow, commitRows } from "../lib/code/commit-rows";
 import { commitPath, dayOf as dayFrom, pullPath, short, subject } from "../lib/format";
 import CommitWho from "./CommitWho.astro";
 import Icon from "./Icon.astro";
@@ -20,10 +22,12 @@ interface Props {
   repo: string;
   commits: Commit[];
   caption: string;
+  /** The branch whose history this is: who pushed a pull request's own commit to it merged it. */
+  branch?: string | undefined;
   /** Each commit's rolled-up checks (`api.ci.commitStates`): a mark beside its id, linked to them. */
   checks?: Record<string, CommitCheckState> | null;
 }
-const { repo, commits, caption, checks } = Astro.props;
+const { repo, commits, caption, checks, branch } = Astro.props;
 // A commit whose only failing checks were canceled says canceled, in gray: nobody's work failed.
 const canceledOnly = (s: CommitCheckState) => s.state === "failure" && s.canceled > 0 && s.canceled === s.failing;
 const word = (s: CommitCheckState) =>
@@ -33,16 +37,15 @@ const look = (s: CommitCheckState) => lookOf(canceledOnly(s) ? "cancelled" : s.s
 // follows history's order; the order is history's, never re-sorted by time.
 // The day in the reader's zone (lib/format.ts).
 const dayOf = (c: Commit) => dayFrom(c.committer.at);
-const days: { day: string; commits: Commit[] }[] = [];
-for (const c of commits) { const d = dayOf(c); if (days.at(-1)?.day !== d) days.push({ day: d, commits: [] }); days.at(-1)!.commits.push(c); }
+const days: { day: string; rows: CommitRow[] }[] = [];
+for (const r of commitRows(commits, branch)) { const d = dayOf(r.commit); if (days.at(-1)?.day !== d) days.push({ day: d, rows: [] }); days.at(-1)!.rows.push(r); }
 ---
 <section class="ct" aria-label={caption}>
-  {days.map(({ day, commits: cs }) => (
+  {days.map(({ day, rows }) => (
     <div class="ct-day">
       <h2 class="ct-h"><Icon name="git-commit" size={16} />Commits on {day}</h2>
       <ol class="ct-list">
-        {cs.map((c) => {
-          const msg = subject(c.message);
+        {rows.map(({ commit: c, title, merged, noPull }) => {
           const landing = c.landedIn;
           const own = checks?.[c.oid];
           // Its own checks first; else, the landing's, read on the merge's page.
@@ -51,13 +54,14 @@ for (const c of commits) { const d = dayOf(c); if (days.at(-1)?.day !== d) days.
           return (
             <li class="ct-row">
               <div class="ct-main">
-                <a class="ct-subj" href={commitPath(repo, c.oid)} title={msg}>{msg || "(no message)"}</a>
-                <CommitWho commit={c} />
+                <a class="ct-subj" href={commitPath(repo, c.oid)} title={subject(c.message)}>{title || "(no message)"}</a>
+                <CommitWho commit={c} merged={merged} />
               </div>
               <div class="ct-side">
-                {landing !== undefined && (c.landedPull !== undefined
+                {c.landedPull !== undefined
                   ? <a class="ct-landed" href={pullPath(repo, c.landedPull)} title={`Merged in pull request #${c.landedPull}`}>#{c.landedPull}</a>
-                  : <a class="ct-landed ct-sha" href={commitPath(repo, landing)} title={`Merged in ${short(landing)}`}>merged in {short(landing)}</a>)}
+                  : noPull ? <span class="ct-landed" title="Pushed straight to this branch">no pull request</span>
+                  : landing !== undefined && <a class="ct-landed ct-sha" href={commitPath(repo, landing)} title={`Merged in ${short(landing)}`}>merged in {short(landing)}</a>}
                 {st && <a class:list={["check-mark", `label-${look(st).v}`]} href={`${commitPath(repo, marked)}#checks`} title={marked === c.oid ? word(st) : `${word(st)}, on the merge ${short(landing ?? c.oid)}`}><Icon name={look(st).icon} /><span class="sr-only">{marked === c.oid ? word(st) : `${word(st)}, on the merge`}</span></a>}
                 <Oid oid={c.oid} href={commitPath(repo, c.oid)} />
               </div>

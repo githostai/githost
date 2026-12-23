@@ -38,6 +38,7 @@ pub mod kept_zip;
 pub mod kit;
 pub mod last_zips;
 mod left_here;
+pub mod lfs;
 pub mod machine_door;
 pub mod memory;
 pub mod own_codespace;

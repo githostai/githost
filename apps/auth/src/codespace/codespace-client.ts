@@ -14,29 +14,6 @@ import type * as Runner from "../runner/runner.ts";
 import type * as Session from "../session/session.ts";
 import * as Codespace from "./codespace.ts";
 
-/** A codespace as deploy 58 answers it: nothing said of files too large to save. */
-type OlderVal = Omit<Codespace.Val, "save"> & {
-  readonly save: Older<Codespace.Save, "left"> | null;
-};
-
-/**
- * `c` whole: for a few minutes after a deploy an object still on the version before this answers without
- * `unsaved`, or its save's `left`, and has nothing to say of it.
- */
-function whole<T extends OlderVal>(
-  c: T,
-): Omit<T, "save"> & Pick<Codespace.Val, "save" | "unsaved"> {
-  const {
-    unsaved,
-  }: { readonly unsaved?: Codespace.Val["unsaved"] | undefined } = c;
-  const { save } = c;
-  return {
-    ...c,
-    unsaved: unsaved ?? null,
-    save: save === null ? null : { ...save, left: save.left ?? null },
-  };
-}
-
 /** `GET /codespaces`: a page of the person's own, last used first, with counts of all of them. */
 async function listCodespaces(
   access: Client.AccountAccess,
@@ -55,12 +32,7 @@ async function listCodespaces(
     "/codespaces?" + params.toString(),
     null,
   );
-  const page = await response.json<
-    Omit<Codespace.Page, "codespaces"> & {
-      readonly codespaces: readonly OlderVal[];
-    }
-  >();
-  return { ...page, codespaces: page.codespaces.map((c) => whole(c)) };
+  return response.json<Codespace.Page>();
 }
 
 /** `GET /codespaces/use`: whether the person may make one on a repository now, and who decided if not. */
@@ -145,7 +117,7 @@ async function getCodespace(
     "/codespaces/" + encodeURIComponent(name),
     null,
   );
-  return whole(await response.json<OlderVal>());
+  return response.json<Codespace.Val>();
 }
 
 /** `GET /codespaces/:name?internal=1`: one, with its tunnel tokens for gh's `connection`. One subrequest. */
@@ -161,11 +133,9 @@ async function getWithTunnel(
     "/codespaces/" + encodeURIComponent(name) + "?internal=1",
     null,
   );
-  return whole(
-    await response.json<
-      OlderVal & { readonly tunnel: Session.CodespaceTunnel }
-    >(),
-  );
+  return response.json<
+    Codespace.Val & { readonly tunnel: Session.CodespaceTunnel }
+  >();
 }
 
 /**
@@ -238,7 +208,7 @@ async function makeCodespaces(
     "/codespaces",
     { json: body },
   );
-  return (await response.json<readonly OlderVal[]>()).map((c) => whole(c));
+  return response.json<readonly Codespace.Val[]>();
 }
 
 /** `PATCH /codespaces/:name`; 409 `deletes-now` unless `evenIfDue`. */
@@ -255,7 +225,7 @@ async function changeCodespace(
     "/codespaces/" + encodeURIComponent(name),
     { json: body },
   );
-  return whole(await response.json<OlderVal>());
+  return response.json<Codespace.Val>();
 }
 
 /**

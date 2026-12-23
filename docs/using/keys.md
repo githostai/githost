@@ -25,6 +25,10 @@ go to a repository: any agent that can write there has it while it works there, 
 Actions page's **Secrets and variables**. The same is in the API, as
 [routes under `…/keys`](../api/repositories.md) for a repository's and [the Keys API](../api/keys.md) for the others.
 
+**Where else a key may be:** your own Keys page, and an organization's, end with the repositories that keep keys of
+their own, and how many each has. If a key leaked, look there for another copy, and among the secrets for workflows
+and codespaces, which aren't counted.
+
 **Two keys of the same name:** an agent uses the nearest one. The repository it works in comes first, then
 other repositories, that repository's organization, its own organization and its person. Where an agent uses another key instead, the
 key's page says so and links to it.

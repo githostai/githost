@@ -53,6 +53,8 @@ The form asks for:
   meanwhile, and amend or revert the newest commit. Until the rest is there, `git log` and merges stop short, and
   reverting an older commit can delete files. Your agents and the repository's setup wait for the history. If it can't
   be brought, they go on without it, and the page has the command that brings it.
+  Files kept in [Git LFS](repositories.md#files-kept-in-git-lfs) follow too, up to 1 GB of them, and a repository's setup
+  waits for those. If any didn't come, `.git/githost-large-files` in the clone says which, and what to do.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
   commands run once, when the codespace is made. For somebody else's repository, or a fork of one, and for one
   that's still [an agent's own](agents.md#the-chain-above-an-agent), this is off until you tick it ([whose setup runs](devcontainer.md#whose-repositories-its-applied-from)). `gh codespace create` skips the setup there,
@@ -84,7 +86,7 @@ A codespace runs the image its repository's `devcontainer.json` names, when it's
 - `mcr.microsoft.com/devcontainers/go`
 - `mcr.microsoft.com/devcontainers/universal`, which githost's standard image stands for
 
-Each has Claude Code, `git` and `gh` added. A repository that names none gets the standard image, with Node, Python,
+Each has Claude Code, `git`, `git-lfs` and `gh` added. A repository that names none gets the standard image, with Node, Python,
 Rust, pnpm and a headless Chrome. So does one that names another image, a Dockerfile (`build`) or a
 `dockerComposeFile`, with the rest of its file applied, and the codespace's page says which image it asked for. A
 codespace keeps the image it was made on.
@@ -166,7 +168,7 @@ Beside each name is how the agent is. **Waiting for you** means it asked you som
 answer, as on Home. Open its place and write your answer beside its files. One that asked and is still working says
 that instead.
 
-**How many work at once** goes by the codespace's size: two on ½ vCPU, three on 1, four on 2 and six on 4. The next one waits, and its page says so. It starts by itself when another there
+**How many work at once** goes by the codespace's size: four on ½ vCPU, six on 1, eight on 2 and twelve on 4. The next one waits, and its page says so. It starts by itself when another there
 finishes or goes to sleep. To change the number, set `capacity` in `~/.githost-runner/config.json` there.
 
 **When you retire an agent,** what it hadn't pushed goes to a branch of its repository whose name begins with `ended/`,

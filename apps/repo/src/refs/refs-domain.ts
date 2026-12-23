@@ -371,7 +371,7 @@ async function routeKept(
     const kept = context.storage.transactionSync(() => {
       const tips = RefsSql.askExpireKept(context.sql, before, null, now);
       if (tips > 0) {
-        RefsActor.clearTitles(context.sql);
+        RefsActor.forgetTitles(context.sql, now);
         ReclaimOps.noteExpired(context.sql, now);
       }
       return tips;

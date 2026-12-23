@@ -2267,6 +2267,112 @@ describe("the Inbox's edge", () => {
     expect(many.heard.written).toBeLessThanOrEqual(most.written);
   });
 
+  it("says when a question asked in a message was answered: the one they wrote under, what their page showed, or what they'd read by then (githost#953)", async () => {
+    const inbox = await fresh("person");
+    const t0 = now();
+    /** `s` seconds on. */
+    const at = (s: number): number => t0 + s * 1_000;
+    const ask = async (id: string, s: number, from = A.agent) => {
+      fake.skew += at(s) - now();
+      await deliver(
+        inbox,
+        delivery(0, {
+          event: "message:" + id,
+          repo: null,
+          subject: { type: "Message", id, title: id, url: "/x" },
+          reason: "message",
+          actor: { accountId: from, kind: "Bot", ownerId: A.person },
+          state: { v: 1, now: { message: id }, was: { message: "" } },
+          at: at(s),
+        }),
+      );
+    };
+    const open = async (id: string, s: number): Promise<void> => {
+      await settle(inbox);
+      fake.skew += at(s) - now();
+      const thread = (
+        await threadsOf(inbox, "person", "?all=true&per_page=100")
+      ).threads.find((t) => t.subject.title === id);
+      await ok(
+        inbox,
+        "POST",
+        "/threads/" + String(thread?.threadId) + "/read",
+        as("person"),
+      );
+    };
+    /** They wrote at `s`; their Inbox hears of it a second later, as its queue may have it. */
+    const wrote = async (
+      s: number,
+      shown: { shownAt?: number; answers?: string } = {},
+    ): Promise<void> => {
+      fake.skew += at(s + 1) - now();
+      await ok(
+        inbox,
+        "POST",
+        "/answered",
+        { kind: "service", iss: "repo", purpose: "forward", for: "person" },
+        { from: A.agent, at: at(s), ...shown },
+      );
+    };
+    const answered = async (...ids: string[]): Promise<(number | null)[]> =>
+      (
+        (await ok(
+          inbox,
+          "GET",
+          "/asked?messages=" + ids.join(","),
+          as("person"),
+        )) as Inbox.AskedAnswer
+      ).messages.map((m) =>
+        m.answeredAt === null ? null : Math.round((m.answeredAt - t0) / 1_000),
+      );
+    // Opened, and not answered: then the other is, under it alone. The first still waits.
+    await ask("q1", 1);
+    await ask("q2", 2);
+    await ask("theirs", 2, A.stranger);
+    expect(await answered("q1", "q2")).toEqual([null, null]);
+    await open("q1", 100);
+    await wrote(110, { answers: "q2" });
+    expect(await answered("q1", "q2", "theirs")).toEqual([null, 110, null]);
+    // Naming another agent's answers nothing of theirs.
+    await wrote(111, { answers: "theirs" });
+    expect(await answered("theirs")).toEqual([null]);
+    // Each keeps its own answer, whatever is written later or opened again.
+    await wrote(120, { answers: "q1" });
+    await wrote(130, { answers: "q2" });
+    await open("q2", 140);
+    expect(await answered("q1", "q2")).toEqual([120, 110]);
+    // On the agent's page: what it had sent when the page was drawn, though its line hasn't settled; not what came since.
+    await ask("shown", 200);
+    await ask("since", 202);
+    await wrote(205, { shownAt: at(201) });
+    expect(await answered("shown", "since")).toEqual([205, null]);
+    // From their own Claude Code, say: what they'd read by then, and not what they open only after.
+    await open("since", 300);
+    await ask("unread", 301);
+    await wrote(310);
+    expect(await answered("since", "unread")).toEqual([310, null]);
+    await open("unread", 320);
+    expect(await answered("since", "unread")).toEqual([310, null]);
+    await wrote(330);
+    expect(await answered("unread")).toEqual([330]);
+    // Told late, an earlier word takes nothing back.
+    await wrote(325);
+    expect(await answered("unread")).toEqual([330]);
+    // As many as one read takes, each looked up whole.
+    const many = Array.from({ length: 50 }, (_, i) => "many" + String(i));
+    for (const id of many) await ask(id, 400);
+    await settle(inbox);
+    await wrote(500);
+    const cost = await ownRowsOf(stubOf(inbox), () => answered(...many));
+    const most = declared(INBOX_ROUTES, "GET", "/asked");
+    expect(cost.read).toBeLessThanOrEqual(most.read);
+    expect(cost.read).toBeGreaterThan(most.read / 2);
+    // A page can't have been drawn after they wrote on it, whatever it says.
+    await ask("ahead", 610);
+    await wrote(605, { shownAt: at(900) });
+    expect(await answered("ahead")).toEqual([null]);
+  });
+
   it("keeps a message in the timeline of each agent at either end, at its home, once the home answers", async () => {
     await addAccount(env.directory, { id: A.person, login: LOGINS.person });
     await env.directory
@@ -2357,6 +2463,50 @@ describe("the Inbox's edge", () => {
     await runQueue(bot);
     expect(await waiting()).toBe(0);
     fake.recordFails = null;
+  });
+
+  it("tells an agent's home which of its questions a message answers: the one it was written under, or those its writer's page showed (githost#955)", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO accounts (id, login, login_lc, type, created_at) VALUES (?, ?, ?, 'Organization', 1)",
+      )
+      .bind(A.org, LOGINS.org, LOGINS.org)
+      .run();
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'octo-bot', 'octo-bot')",
+      )
+      .bind(A.orgAgent, A.org)
+      .run();
+    const bot = await fresh("orgAgent");
+    fake.recorded = [];
+    fake.recordFails = null;
+    const t = now();
+    for (const [text, says] of [
+      ["Meters.", { answers: "0123456789abcdef" }],
+      ["Go on.", { shownAt: t - 60_000 }],
+      // A page can't have been drawn after they wrote on it.
+      ["Both.", { shownAt: t + 3_600_000 }],
+      ["Hello.", {}],
+    ] as const)
+      await ok(bot, "POST", "/messages", as("person"), {
+        text,
+        repoId: null,
+        ...says,
+      });
+    await settle(bot, 2 * 60_000);
+    const kept = fake.recorded.flatMap((r) => r.body.messages);
+    expect(
+      Object.fromEntries(
+        kept.map((m) => [m.text, [m.answers, m.covers === m.at || m.covers]]),
+      ),
+    ).toEqual({
+      "Meters.": ["0123456789abcdef", undefined],
+      "Go on.": [undefined, t - 60_000],
+      "Both.": [undefined, true],
+      "Hello.": [undefined, undefined],
+    });
   });
 
   it("keeps a message a person sent through their connector as theirs, and takes it from an organization's owner", async () => {
@@ -10216,7 +10366,9 @@ describe("what's ready (GET /ready)", () => {
         `/asked?messages=${messageId},nothing-here`,
         as("person"),
       )) as Inbox.AskedAnswer;
-    const it = [{ id: messageId, text: text.slice(0, 1_200) }];
+    const it = [
+      { id: messageId, text: text.slice(0, 1_200), answeredAt: null },
+    ];
     expect(await asked()).toEqual({ asked: [], messages: it });
     await settle(name);
     const [thread] = (await threadsOf(name, "person")).threads;
@@ -10700,7 +10852,10 @@ describe("what's ready (GET /ready)", () => {
         closed: true,
       },
     );
-    expect((await first()).over?.at).toBeGreaterThanOrEqual(closedAt);
+    const { over } = await first();
+    expect(over?.at).toBeGreaterThanOrEqual(closedAt);
+    // They wrote nothing there, so nothing says that they did.
+    expect(over?.answered).toBe(false);
     expect(kinds(await ready(name))).toEqual([]);
     // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
     expect(await asked(at(2))).toEqual({ messages: [], asked: [] });
