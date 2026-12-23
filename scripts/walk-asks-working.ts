@@ -331,7 +331,6 @@ export default async function walk(w: Walk): Promise<void> {
     to: "mara",
     text: "May I rename the harbors file?",
     asks: true,
-    session: id,
   });
   check("it asks by message", sent.isError !== true, sent);
   await turn(5, "idle");

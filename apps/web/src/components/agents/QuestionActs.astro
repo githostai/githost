@@ -16,9 +16,10 @@ interface Props {
   shown: string;
   /** The issue or pull request it asked on, as this site links it; null for a message. */
   on: string | null;
-  size?: "sm" | "md";
+  /** The way to answer is elsewhere on the page, so the close stands by itself, and looks like the button it is. */
+  alone?: boolean;
 }
-const { login, shown, on, size = "sm" } = Astro.props;
+const { login, shown, on, alone = false } = Astro.props;
 const closed = justClosed(Astro.url, login, on, Date.now());
 ---
 {closed ? <p class="qa-closed">Closed without an answer.</p> : (
@@ -27,7 +28,7 @@ const closed = justClosed(Astro.url, login, on, Date.now());
     <form method="post" action={`${agentPath(login)}/close`}>
       <input type="hidden" name="on" value={on ?? ""} />
       <input type="hidden" name="back" value={Astro.url.pathname + Astro.url.search} />
-      <Button type="submit" size={size} variant="invisible">Close without answering<span class="sr-only"> {shown}</span></Button>
+      <Button type="submit" size="sm" variant={alone ? "default" : "invisible"}>Close without answering<span class="sr-only"> {shown}</span></Button>
     </form>
   </div>
 )}

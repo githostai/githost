@@ -38,6 +38,7 @@ import Menu from "../Menu.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import { filled } from "../../lib/slots";
+import { justClosed } from "../../lib/account/closed-question.ts";
 
 interface Props {
   /** `owner/name`. */
@@ -195,6 +196,8 @@ const closes = (() => {
   const mine = asksNow?.login === viewer ? asksNow : restAsks;
   return mine === null ? undefined : mine.asked.kind === "message" ? { on: null } : mine.asked.kind === "mention" && mine.asked.on !== null ? { on: mine.asked.on.href } : undefined;
 })();
+/** They've just closed it: nothing to answer, though its account hasn't heard yet. */
+const closedNow = closes !== undefined && justClosed(Astro.url, login, closes.on, Date.now());
 const ending = live !== undefined && live.state === "stopping";
 // Starting again with no session yet, there's nothing to steer and nothing to press.
 const running = state.live && live !== undefined && !ending;
@@ -217,7 +220,7 @@ const low = budget !== null && !halted ? lowWords(budget, state.state === "runni
 const actsSlot = await filled(Astro.slots, "acts");
 // More only with something in it: a reader who may do nothing here sees no menu at all.
 const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (mayRetire && !retired) || (!gone && (keys !== null || holds || willHold));
-const hasActs = closes !== undefined || steer || (answerAt !== null && !gone) || mayRestore || hasMore || actsSlot !== "";
+const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore || actsSlot !== "";
 ---
 <header class="ah" data-live-part="header" data-state={heldHere?.words.head ?? state.label ?? state.state}>
   <div class="ah-top">
@@ -276,6 +279,7 @@ const hasActs = closes !== undefined || steer || (answerAt !== null && !gone) ||
           return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksLine.since} format="words" />.</>;
         })()}</p>
       )}
+      {closes !== undefined && <QuestionActs login={login} shown={short} on={closes.on} alone />}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       {/* When it goes on by itself. One that's only set, while it works, is among what it has running (AgentRuns). */}
@@ -314,8 +318,7 @@ const hasActs = closes !== undefined || steer || (answerAt !== null && !gone) ||
           {steer && !halted && (running
             ? !goalHere && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
             : !state.live && !startHere && <Button data-live-key="start" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : state.label === NOT_STARTED ? "Start it…" : "Start a session…"}</Button>)}
-          {closes !== undefined ? <QuestionActs login={login} shown={short} on={closes.on} size="md">{answers && answerAt !== null && <Button data-live-key="answer" href={answerAt} variant="primary" icon="comment">Answer</Button>}</QuestionActs>
-            : answers && answerAt !== null && <Button data-live-key="answer" href={keyAsk ?? answerAt} variant="primary" icon={keyAsk === null ? "comment" : "key"}>Answer</Button>}
+          {answers && !closedNow && answerAt !== null && <Button data-live-key="answer" href={keyAsk ?? answerAt} variant="primary" icon={keyAsk === null ? "comment" : "key"}>Answer</Button>}
           {/* On a phone the box can start below the first screen: one press is there. */}
           {answerAt !== null && !answers && !gone && <span class="ah-write" data-live-key="write"><Button href={answerAt} icon="comment">Write</Button></span>}
           {steer && !halted && asleep && !answers && (

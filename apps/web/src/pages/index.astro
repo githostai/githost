@@ -203,7 +203,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
     {!firstRun && home.failing === UNREAD && <CouldntRead what="whether your repositories' default branches pass" />}
     {past.length > 0 && <p class="hint ink-links">What they say and spend here leaves out {past.map((o, i) => <>{i > 0 && ", "}<a href={`/agents/tree?org=${encodeURIComponent(o)}`}>{o}'s agents</a></>)}.</p>}
   </header>
-  {note && <div class:list={["notice", note.kind, "flash"]} role={note.kind === "bad" ? "alert" : "status"} tabindex="-1" data-focus-on-load><strong>{note.kind === "ok" ? "Done." : "Not done."}</strong> {note.text}</div>}
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
   {/* No way to put it away: updating is what ends it (githost#664). */}
   {home.fix !== null && <Flash variant="danger" title={`githost ${home.fix} fixes a security fault in the version you run.`} live={false}><a href="/settings/instance/version">See how to update</a></Flash>}
   {/* Nor this one: it goes once nothing is stuck (githost#854). */}
