@@ -6544,7 +6544,9 @@ function agentsSpent(url: URL): Response {
       {
         accountId: 201,
         login: "ledger-bot",
+        retired: false,
         ...spent(12),
+        below: 5_000_000,
         on: [
           { goal: issue, ...spent(9) },
           { goal: "", ...spent(3) },
@@ -6553,7 +6555,9 @@ function agentsSpent(url: URL): Response {
       {
         accountId: 202,
         login: null,
+        retired: false,
         ...spent(5, 1),
+        below: 0,
         on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
       },
     ],

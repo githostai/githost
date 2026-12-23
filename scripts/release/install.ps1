@@ -60,16 +60,12 @@ function Get-Target {
     }
 }
 
-function Get-Release {
-    $headers = @{ 'User-Agent' = "$Program-install"; 'Accept' = 'application/vnd.github+json' }
-    if ($env:GITHOST_RUNNER_VERSION) {
-        return Invoke-RestMethod -Headers $headers "https://api.github.com/repos/$Repo/releases/tags/runner-v$($env:GITHOST_RUNNER_VERSION)"
-    }
-    # githost's server has releases of its own (v*), so the newest of githost-runner's is looked for by its tag.
-    $all = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/$Repo/releases?per_page=100"
-    $mine = $all | Where-Object { $_.tag_name -like 'runner-v*' -and -not $_.draft -and -not $_.prerelease }
-    if (-not $mine) { throw "No release of $Program was found on github.com/$Repo." }
-    return $mine | Sort-Object { [version]($_.tag_name -replace '^runner-v', '') } -Descending | Select-Object -First 1
+function Get-Newest {
+    # As Homebrew's formula names it. GitHub's API would say too, but answers an address only 60 times an hour, and
+    # everyone in an office or on a VPN may share one.
+    $formula = (New-Object System.Net.WebClient).DownloadString("https://raw.githubusercontent.com/githostai/homebrew-tap/HEAD/Formula/$Program.rb")
+    if ($formula -notmatch '(?m)^\s*version "([0-9][0-9.]*)"') { throw "Couldn't tell which $Program is the newest." }
+    return $Matches[1]
 }
 
 $target = Get-Target
@@ -80,12 +76,11 @@ if ($env:GITHOST_RUNNER_FROM) {
     $zipUrl = ([uri](Join-Path $env:GITHOST_RUNNER_FROM $zipName)).AbsoluteUri
     $sumsUrl = ([uri](Join-Path $env:GITHOST_RUNNER_FROM 'SHA256SUMS')).AbsoluteUri
 } else {
-    $release = Get-Release
-    $version = $release.tag_name -replace '^runner-v', ''
+    $version = if ($env:GITHOST_RUNNER_VERSION) { $env:GITHOST_RUNNER_VERSION } else { Get-Newest }
     $zipName = "$Program-$version-$target.zip"
-    $zipUrl = ($release.assets | Where-Object { $_.name -eq $zipName }).browser_download_url
-    $sumsUrl = ($release.assets | Where-Object { $_.name -eq 'SHA256SUMS' }).browser_download_url
-    if (-not $zipUrl -or -not $sumsUrl) { throw "$Program $version has no $zipName or SHA256SUMS." }
+    $from = "https://github.com/$Repo/releases/download/runner-v$version"
+    $zipUrl = "$from/$zipName"
+    $sumsUrl = "$from/SHA256SUMS"
 }
 
 $work = Join-Path ([System.IO.Path]::GetTempPath()) "$Program-install-$([guid]::NewGuid())"

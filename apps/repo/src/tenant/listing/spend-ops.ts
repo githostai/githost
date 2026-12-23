@@ -6,10 +6,12 @@
 // once the day turns the step also rolls forward the rows it didn't add to. GET /agents/spend sums a
 // reader's days from the team's row and each lead's.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { isAgentId } from "@githost/directory/read";
 import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as DirectorySql from "../directory/directory-sql.ts";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
 import * as Spent from "../spent/spent.ts";
 import * as SpentOps from "../spent/spent-ops.ts";
@@ -80,30 +82,70 @@ function spentThisQuarter(sql: SqlStorage, now: number): boolean {
   return (today?.quarters[quarter] ?? 0) > 0;
 }
 
+/**
+ * Add up what some agents spent, each of them once: to the agent's own row and each above it, the team's, and
+ * where the money went. In the caller's transaction. It's the one place that does, so Home and Spend agree.
+ */
+function addUp(
+  sql: SqlStorage,
+  spent: readonly SpendSql.Pending[],
+  now: number,
+): void {
+  const sums = new Map<number, number>();
+  const below = new Map<number, number>();
+  let team = 0;
+  for (const p of spent) {
+    // Itself and each agent above it; the owner's segment is the team's.
+    for (const id of CreatorPath.idsOf(p.path).slice(1)) {
+      sums.set(id, (sums.get(id) ?? 0) + p.pending);
+      if (id !== p.accountId) below.set(id, (below.get(id) ?? 0) + p.pending);
+    }
+    team += p.pending;
+  }
+  for (const [id, microUsd] of sums) SpendSql.add(sql, id, microUsd, now);
+  if (team > 0) SpendSql.addToTeam(sql, team, now);
+  SpentOps.heard(
+    sql,
+    spent.map((p) => ({
+      accountId: p.accountId,
+      microUsd: p.pending,
+      on: Spent.onOf(p.on),
+    })),
+    below,
+    now,
+  );
+}
+
+/**
+ * What an agent of this owner's tells after its row went (githost#388): retired, its session goes on until it's
+ * stopped, and then says what it came to. A telling's `on` is what was spent since the one before, so that's added up
+ * at once, for it and the agents above it. In the transaction of the event.
+ */
+function toldAfter(
+  context: Tenant.Context,
+  accountId: number,
+  on: readonly Spent.On[],
+  now: number,
+): void {
+  const { sql, entity } = context;
+  const pending = on.reduce((n, o) => n + o.microUsd, 0);
+  const account = DirectorySql.selectAccount(sql, accountId);
+  if (pending === 0 || account?.ownerId !== entity.tenantId) return;
+  const path = CreatorPath.creatorPath(
+    entity.tenantId,
+    DirectorySql.selectChain(sql, accountId) ?? [],
+    accountId,
+    isAgentId,
+  );
+  addUp(sql, [{ accountId, path, pending, on: JSON.stringify(on) }], now);
+}
+
 /** The listing/spend message: rows only, no calls. */
 function step(context: Tenant.Context, now: number): void {
   const { sql } = context;
   context.storage.transactionSync(() => {
     const pending = SpendSql.selectPending(sql, STEP_ROWS);
-    const sums = new Map<number, number>();
-    let team = 0;
-    for (const p of pending) {
-      // Itself and each agent above it; the owner's segment is the team's.
-      for (const id of CreatorPath.idsOf(p.path).slice(1))
-        sums.set(id, (sums.get(id) ?? 0) + p.pending);
-      team += p.pending;
-    }
-    for (const [id, microUsd] of sums) SpendSql.add(sql, id, microUsd, now);
-    if (team > 0) SpendSql.addToTeam(sql, team, now);
-    SpentOps.heard(
-      sql,
-      pending.map((p) => ({
-        accountId: p.accountId,
-        microUsd: p.pending,
-        on: Spent.onOf(p.on),
-      })),
-      now,
-    );
+    addUp(sql, pending, now);
     const more = SpentOps.prune(sql, now);
     SpendSql.clearPending(
       sql,
@@ -253,10 +295,12 @@ export {
   MAX_DAYS,
   MAX_LEADS,
   STEP_MS,
+  addUp,
   boundsOf,
   heard,
   home,
   spend,
   spendOf,
   step,
+  toldAfter,
 };

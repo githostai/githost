@@ -861,6 +861,8 @@ export interface Suggested {
   /** A person's login, or an agent's `owner/name`. */
   readonly login: string;
   readonly type: "User" | "Bot";
+  /** An agent's owner, where it was found among one owner's: whose list says who may be told of it. */
+  readonly ownerId?: number | undefined;
 }
 
 /** Past every login or name that starts with `prefix`: "~" sorts after every character one may hold. */
@@ -880,7 +882,10 @@ export function peopleStartingQuery(prefix: string): Query<Suggested[]> {
   };
 }
 
-/** `owner`'s agents whose name starts with `prefix`, by name: a range on (owner_id, name_lc)'s index. */
+/**
+ * `owner`'s agents whose name starts with `prefix`, by name: a range on (owner_id, name_lc)'s index. Part of a name is
+ * answered only to whoever may read the owner's list, which the caller asks (apps/web/src/lib/people-box/suggest-people.ts).
+ */
 export function agentsStartingQuery(
   owner: string,
   prefix: string,
@@ -888,8 +893,8 @@ export function agentsStartingQuery(
   const from = prefix.toLowerCase();
   return {
     sql:
-      "SELECT id, owner || '/' || name AS login, 'Bot' AS type FROM (" +
-      "SELECT g.id, a.login AS owner, g.name, g.name_lc, g.retired_at, g.revoked, g.placeholder " +
+      "SELECT id, owner || '/' || name AS login, 'Bot' AS type, ownerId FROM (" +
+      "SELECT g.id, a.id AS ownerId, a.login AS owner, g.name, g.name_lc, g.retired_at, g.revoked, g.placeholder " +
       "FROM accounts a JOIN agents g ON g.owner_id = a.id " +
       "WHERE a.login_lc = ? AND a.deleted_at IS NULL AND g.name_lc >= ? AND g.name_lc < ? " +
       "ORDER BY g.name_lc LIMIT ?) " +
@@ -904,7 +909,10 @@ export function agentsStartingQuery(
   };
 }
 
-/** An owner's live agents with `part` anywhere in their name, those that start so first: at most MAX_SUGGESTED. One query. */
+/**
+ * An owner's live agents with `part` anywhere in their name, those that start so first: at most MAX_SUGGESTED. One query.
+ * Who may be told of them is the caller's to ask, as for agentsStartingQuery.
+ */
 export async function agentsWithin(
   r: Reads,
   owner: string,
@@ -912,7 +920,7 @@ export async function agentsWithin(
 ): Promise<Suggested[]> {
   return query<Suggested>(r, {
     sql:
-      "SELECT g.id, a.login || '/' || g.name AS login, 'Bot' AS type " +
+      "SELECT g.id, a.login || '/' || g.name AS login, 'Bot' AS type, a.id AS ownerId " +
       "FROM accounts a JOIN agents g ON g.owner_id = a.id " +
       "WHERE a.login_lc = ?1 AND a.deleted_at IS NULL AND g.retired_at IS NULL AND g.revoked = 0 " +
       "AND g.placeholder = 0 AND instr(g.name_lc, ?2) > 0 " +
