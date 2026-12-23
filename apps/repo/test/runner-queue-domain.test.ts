@@ -3213,6 +3213,49 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     await settle();
   });
 
+  it("a computer its person stops in the middle of an agent's turn has nothing running at once, and wakes the agent when it's back", async () => {
+    const f = await buildWorld();
+    const { ws, frames } = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    // githost-runner is stopping: it says the agent was cut off, and githost asks for the wake while
+    // its socket is still open, so the wake goes down it with nobody left to take it.
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+      cut: "machine-stopped",
+    });
+    await ok(RN1, "POST", "/jobs", session("session"), {
+      spec: { kind: "wake", agent, session: "s-1" },
+      agentId: A.agent,
+      ownerId: A.person,
+    });
+    await settle();
+    expect(jobIds(frames)).toHaveLength(2);
+    const wake = jobIds(frames).at(-1);
+    ws.close(1000, "shutdown");
+    await settle();
+    const s = await inside(
+      (_instance, state) =>
+        SessionsSql.selectSession(state.storage.sql, "s-1")?.state,
+    );
+    expect(s).toBe("asleep");
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: LinkActor.stoppedWhy("studio"),
+    });
+    const back = await connect();
+    expect(jobIds(back.frames)).toEqual([wake]);
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "running",
+      why: null,
+    });
+    back.ws.close(1000, "shutdown");
+    await settle();
+  });
+
   it("gone past the grace, its running sessions are asleep and what it held waits for it", async () => {
     const f = await buildWorld();
     const { ws, frames } = await connect();
@@ -3244,6 +3287,32 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     // The start it held is queued again: handed when it comes back.
     const back = await connect();
     expect(jobIds(back.frames)).toEqual([held]);
+    back.ws.close(1000, "shutdown");
+    await settle();
+  });
+
+  it("an agent being woken on a computer that dropped is said to be asleep past the grace, and wakes when it's back", async () => {
+    const f = await buildWorld();
+    const { ws, frames } = await connect();
+    expect(jobIds(frames)).toEqual(["j-1"]);
+    ws.close(4003, "dropped");
+    await settle();
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        LinkActor.GRACE_MS,
+      );
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: LinkActor.lostWhy("studio"),
+    });
+    const back = await connect();
+    expect(jobIds(back.frames)).toEqual(["j-1"]);
     back.ws.close(1000, "shutdown");
     await settle();
   });
