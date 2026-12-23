@@ -663,7 +663,9 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
   void it("offers an organization's owner no codespace, which is one person's", () => {
     const owner = { login: "acme", org: true, mine: false };
     assert.deepEqual(acts({ owner }), ["Connect a computer", "Add an API key"]);
-    assert.equal(ways({ owner, maySet: false }), null);
+    // Nobody but an owner can set one up, so the page names them (githost#870).
+    assert.deepEqual(ways({ owner, maySet: false }), []);
+    assert.equal(ways({ owner, maySet: false, runners: [studio] }), null);
   });
 
   void it("sends a person to the key they keep where this agent isn't chosen for it", () => {

@@ -138,7 +138,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
     {refused !== null && refused.at === "form" && <p class="sf-said" role="status" data-focus-on-load tabindex="-1">{refused.why}</p>}
     <div role="status" data-sf-now></div>
-    {ways !== null && <WaysToRun ways={ways} short={short} waits={waits} />}
+    {ways !== null && <WaysToRun ways={ways} org={owner.org ? owner.login : null} short={short} waits={waits} />}
     {!waiting && <div class="field">
       <label for="start-message">What should it do?</label>
       <textarea id="start-message" name="message" rows="3" maxlength="10000" aria-describedby="start-message-hint">{values?.what ?? ""}</textarea>
@@ -178,7 +178,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     {unset && maySet && ways === null && (
       <p class="sf-plain" data-sf-githost>To run on githost it needs {whose} Claude API key, which githost never shows to an agent.{elsewhere !== undefined && <> <code>{elsewhere}</code> is limited to hosts or calls that leave out messages to Claude.</>} <a href={claudeKeyPath(owner, elsewhere)} target="_blank" rel="noopener">Set it</a> (it opens beside this page), then start {short} here.</p>
     )}
-    {unset && !maySet && (
+    {unset && !maySet && ways === null && (
       <p class="sf-plain" data-sf-githost>{owner.mine ? "You keep" : `${owner.login} keeps`} no Claude credential {elsewhere === undefined ? "yet" : "that agents can run on"}, so {owner.mine ? "your" : "its"} agents can't run on githost. {owner.org ? <a href={`/orgs/${encodeURIComponent(owner.login)}/people`}>Ask {owner.login}'s owners</a> : <>Sign in yourself to set one; a token isn't enough.</>}</p>
     )}
     {notFor !== null && ways === null && (
