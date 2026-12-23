@@ -24,17 +24,17 @@ export default async function walk({ page, base, shot, check }: Walk) {
         .locator(".sp-amt")
         .allTextContents();
       const sum = rows.reduce((n, r) => n + dollars(r), 0);
-      // Each row is rounded for itself: to a cent, or to a dollar from $1,000.
+      // Each row is rounded for itself to a cent, and the total to a dollar from $1,000.
       check(
         `${name}, ${list}: the rows add up to the total`,
-        Math.abs(sum - total) <= rows.length * 0.5 + 1,
+        Math.abs(sum - total) <= rows.length * 0.01 + 1,
         { sum, total },
       );
     }
     await shot(`spend-${name}`, true);
     await page.setViewportSize({ width: 390, height: 844 });
-    const wide = await page.evaluate(
-      () => document.documentElement.scrollWidth,
+    const wide = Number(
+      await page.evaluate("document.documentElement.scrollWidth"),
     );
     check(`${name}: fits a phone`, wide <= 390, wide);
     await shot(`spend-${name}-phone`, true);
