@@ -415,6 +415,49 @@ export function placeWords(
 }
 
 /**
+ * Where a start would go now, after "Sending this starts it" (githost#969): "on laptop", or "on laptop once it's
+ * online". Null where it has nowhere to go, which the page says in other words.
+ */
+export function startsWhere(
+  view: Place.View,
+  runners: readonly WhereRunner[],
+  codespaces: readonly WhereCodespace[],
+  whose: string,
+): string | null {
+  const next = view.next;
+  if (next === "no-computer") return null;
+  const on = placeWords(next, runners, codespaces, whose);
+  if (next.place !== "computer") return on;
+  if (
+    codespaces.some((c) =>
+      next.runner === null ? c.standingBy : c.id === next.runner,
+    )
+  )
+    return on;
+  const could = runners.filter(
+    (r) =>
+      r.kind !== "container" && (next.runner === null || r.id === next.runner),
+  );
+  if (could.length === 0 || could.some((r) => r.online)) return on;
+  return `${on} once ${could.length === 1 ? "it's" : "one is"} online`;
+}
+
+/** Where a session is or was, after "started by ada"; null where the viewer isn't told of that computer. */
+export function ranWhere(
+  session: { readonly runner: string; readonly place: string | null },
+  runners: readonly WhereRunner[],
+  codespaces: readonly WhereCodespace[],
+): string | null {
+  if (session.place === "githost") return "on githost";
+  const codespace = codespaces.find((c) => c.id === session.runner);
+  if (codespace !== undefined) return `on ${codespace.displayName}`;
+  const computer = runners.find(
+    (r) => r.id === session.runner && r.kind !== "container",
+  );
+  return computer === undefined ? null : `on ${computer.name}`;
+}
+
+/**
  * Whether an agent waiting for its computer `lost` has anywhere else to go now, by where it runs (`held`; null: nobody
  * has chosen, so anywhere of its owner's). `claude` null: not known here, so it may.
  */

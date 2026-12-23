@@ -1,5 +1,5 @@
 // What comes back from the hooks leaf, checked.
-// register.ts shares its isolate with the runtime (sandbox.ts),
+// A mod shares its isolate with the runtime (sandbox.ts),
 // so it can patch any builtin the runtime uses (Array.prototype.map, String.prototype.slice, …)
 // and answer anything at all. The runtime's caps and shapes are a courtesy to honest code; the
 // repo holds them here, and nothing the sandbox answers is trusted further than this file says.
@@ -16,7 +16,7 @@ import {
   EFFECT_CAPS,
   fetchProblem,
   type RegisteredHook,
-  type Registration,
+  type Mod,
   type Verdict,
 } from "@githost/hooks/types";
 
@@ -29,14 +29,14 @@ export const NAME_CHARS = 100;
 export const REF_GLOB_CHARS = 256;
 /**
  * Ref globs' characters over the whole registration, at most: matching costs this × the ref's
- * length per update (push.ts refMatches), so the cost is fixed whatever register.ts asks.
+ * length per update (push.ts refMatches), so the cost is fixed whatever a mod asks.
  */
 export const REF_GLOBS_TOTAL = 4096;
 /** Ref globs per hook, and path globs, at most (as push.ts MAX_GLOBS). */
 const GLOBS = 32;
 const MATCHERS = 64;
 /** Names githost speaks with itself: a hook can't take one. */
-const RESERVED = new Set(["githost", "register.ts"]);
+const RESERVED = new Set(["githost"]);
 const RAN: readonly Outcome[] = ["pass", "refuse", "threw", "not-reached"];
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -60,16 +60,20 @@ const startCopy = (v: string | StartPick): string | StartPick =>
       ? { assignee: [...v.assignee] }
       : { reviewer: [...v.reviewer] };
 
-/** One registered hook's problem, or null. `declares`: register.ts has a `permissions` export. */
-function hookProblem(h: unknown, declares: boolean): string | null {
+/** One registered hook's problem, or null. `declares`: its file has a `permissions` export. */
+function hookProblem(
+  h: unknown,
+  declares: boolean,
+  max = NAME_CHARS,
+): string | null {
   if (!isObject(h)) return "a hook isn't an object";
   if (
     typeof h.name !== "string" ||
     h.name === "" ||
-    h.name.length > NAME_CHARS ||
+    h.name.length > max ||
     RESERVED.has(h.name)
   )
-    return `a hook's name is 1 to ${NAME_CHARS} characters, and not githost or register.ts`;
+    return `a hook's name is 1 to ${NAME_CHARS} characters, and not githost`;
   if (!isHookEvent(h.event))
     return `${h.name}: githost has no such event for a hook`;
   if (h.from !== null && h.from !== "anyone")
@@ -114,7 +118,8 @@ function hookProblem(h: unknown, declares: boolean): string | null {
  */
 export function checkRegistered(got: unknown):
   | {
-      hooks: Omit<RegisteredHook, "module">[];
+      /** Each by its name in the file. */
+      hooks: RegisteredHook[];
       permissions: ModsPermissions | null;
     }
   | { error: string } {
@@ -127,7 +132,7 @@ export function checkRegistered(got: unknown):
   if (got.hooks.length > 4 * MATCHERS)
     return { error: `at most ${MATCHERS} hooks` };
   const names = new Set<string>();
-  const out: Omit<RegisteredHook, "module">[] = [];
+  const out: RegisteredHook[] = [];
   for (const h of got.hooks as unknown[]) {
     const p = hookProblem(h, got.permissions !== undefined);
     if (p !== null) return { error: p };
@@ -172,13 +177,18 @@ export function checkRegistered(got: unknown):
   };
 }
 
-/** A stored registration's problem (one written before these checks), or null. */
-export function registrationProblem(reg: Registration): string | null {
+/** A stored mod's problem (one written before these checks), or null. */
+export function registrationProblem(reg: Mod): string | null {
   if (!Array.isArray(reg.hooks) || reg.hooks.length > 4 * MATCHERS)
     return "its hooks aren't a list";
   const names = new Set<string>();
   for (const h of reg.hooks) {
-    const p = hookProblem(h, reg.permissions !== null);
+    // Stored with its file's name before its own (hookId).
+    const p = hookProblem(
+      h,
+      reg.permissions !== null,
+      NAME_CHARS + reg.file.length,
+    );
     if (p !== null) return p;
     if (names.has(h.name)) return `two hooks are named ${h.name}`;
     names.add(h.name);
@@ -212,7 +222,7 @@ const message = (v: unknown): string | null =>
 
 /**
  * The runtime's answer for `ref`, whose matched hooks are `names`: a refusal stands for one of
- * them (else for register.ts), its runs name only them, and logs and messages keep the runtime's
+ * them (else, by "", for their file), its runs name only them, and logs and messages keep the runtime's
  * caps. null: no usable answer for the ref (the caller refuses, failing closed).
  */
 export function checkRef(
@@ -233,7 +243,7 @@ export function checkRef(
     const by = r.verdict.by;
     verdict = {
       refuse: refuse === null || refuse === "" ? "refused" : refuse,
-      by: typeof by === "string" && names.includes(by) ? by : "register.ts",
+      by: typeof by === "string" && names.includes(by) ? by : "",
     };
   }
   const runs: CheckedRef["runs"] = [];

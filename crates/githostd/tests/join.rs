@@ -492,7 +492,7 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
     assert_eq!(heard.last(), Some(&json!(null)), "{heard:?}");
 
     // Finished in another terminal: the one left open here ends by itself (#870).
-    let c = Computer::new("signs-in-elsewhere");
+    let c = Computer::new("elsewhere");
     claude(
         &c,
         "(sleep 3; touch signed-in; echo '{}' > claude/.claude.json) > /dev/null 2>&1 < /dev/null & exec sleep 55",
@@ -519,9 +519,11 @@ fn without_claude_code_it_says_so_first_and_stands_by_once_its_there() {
     // Then installed where Claude Code's own installer puts it, which isn't on this terminal's PATH.
     let (ready, bin) = (c.0.join("claude-ready"), c.0.join(".local/bin"));
     std::fs::rename(c.0.join("bin/claude"), &ready).unwrap();
+    // githost-runner's installer uses the same folder.
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("githost-runner"), "").unwrap();
     let installs = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(8));
-        std::fs::create_dir_all(&bin).unwrap();
         std::fs::rename(ready, bin.join("claude")).unwrap();
     });
     let mut join = c.join(&g.url, "7QK2-M4XD-9TWH");
@@ -542,6 +544,13 @@ fn without_claude_code_it_says_so_first_and_stands_by_once_its_there() {
         "{said}"
     );
     assert!(!said.contains("Still connecting"), "{said}");
+    // What to type is what this terminal would find.
+    let told = unwrapped(&said);
+    assert!(
+        told.contains("until you run `~/.local/bin/githost-runner` again"),
+        "{said}"
+    );
+    assert!(!told.contains("`githost-runner"), "{said}");
     let heard: Vec<_> = g
         .calls("/api/runner/report")
         .iter()

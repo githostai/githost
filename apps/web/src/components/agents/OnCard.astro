@@ -86,8 +86,8 @@ const lines = [
   ...notes.map((n) => ({ id: n.id, answer: under?.get(n.id), from: n.from, via: n.via, at: n.at, words: n.text, heard: n.heard, on: null })),
   ...comments.map((x) => ({ id: "", answer: undefined, from: viewer, via: null, at: x.at, words: x.words, heard: x.heard, on: { name: `${x.repo}#${x.issue}`, href: `${issuePath(x.repo, x.issue)}#issuecomment-${x.commentId}` } })),
 ].sort((a, b) => b.at - a.at);
-// A line it hasn't taken yet, newest, with nothing said since: received at once; past REACH's
-// typical time, on its way; past its worst, githost couldn't bring it back (githost#145), or it's been
+// A line it hasn't taken yet, newest, with nothing said since: on its way, never "received",
+// which reads as if the agent had it; past REACH's typical time, still so; past its worst, githost couldn't bring it back (githost#145), or it's been
 // running all along and isn't taking what's sent to it, which only a restart mends (githost#280). A stopped
 // or unfunded one reads it when that's put right, said as that.
 const now = Date.now();
@@ -105,7 +105,7 @@ const sent = lines.find((n) => n.from === viewer && now - n.at < 60_000);
 const late = reaching && now - pending.at >= REACH.worstMs;
 const awake = live?.state === "running";
 const renew = `${sessionsPath(login, { confirm: "renew" })}#renew`;
-const pendingWords = (at: number): string => (now - at < REACH.typicalMs ? "Received" : "Received · on its way");
+const pendingWords = (at: number): string => (now - at < REACH.typicalMs ? "On its way" : "Still on its way, not read yet");
 // What went wrong is fixed from here, in one step: a failed or stopped one started again, an
 // exhausted one funded. The Sessions tab has the forms.
 // Where the header shows its state (showState false), the header has the act too, and its label
@@ -191,7 +191,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {box !== "" && <div class="on-box" data-live-keep="write" set:html={box} />}
 </section>}
 <script>
-  // A note on its way (githost#145): "on its way" past the typical time, githost's failure past the
+  // A note on its way (githost#145): "still on its way" past the typical time, githost's failure past the
   // worst. Once the agent acts, the page is written again with what it did (KeepsUp), and the note may
   // be another by then, so it's looked up each time.
   const show = (): void => {
@@ -203,7 +203,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
       note.classList.add("is-not");
       const failed = note.closest("[data-on]")?.querySelector<HTMLElement>("[data-failed]");
       if (failed !== null && failed !== undefined) failed.hidden = false;
-    } else if (age >= Number(note.dataset["typical"]) && note.textContent !== "Received · on its way") note.textContent = "Received · on its way";
+    } else if (age >= Number(note.dataset["typical"]) && note.textContent !== "Still on its way, not read yet") note.textContent = "Still on its way, not read yet";
   };
   show();
   setInterval(show, 1_000);

@@ -3,7 +3,7 @@
 //
 // `pushhooks/runs`, in this object's own actor queue: one send of the runs an event or a schedule set
 // off, queued in the transaction that recorded them as `running`. A message holds ids alone; the event
-// and the register.ts are read as the hook runs, so a file changed since runs as it is now.
+// and the mod are read as the hook runs, so a file changed since runs as it is now.
 //
 // The consumer (pushhooks-queue.ts) then asks twice, either side of the run:
 // - `begin`: whether it may run, what the hook sees, and the try's row, by which its calls are let
@@ -16,7 +16,11 @@ import type * as Acts from "../acts/acts.ts";
 import type { EventRequest } from "@githost/hooks/contract";
 import { CALLS_WALL_MS } from "@githost/hooks/contract";
 import type { ModSecret } from "@githost/hooks/contract";
-import type { FetchTarget, RegisteredHook } from "@githost/hooks/types";
+import {
+  fileOf,
+  type FetchTarget,
+  type RegisteredHook,
+} from "@githost/hooks/types";
 import { CLAIMS_MS } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -72,7 +76,7 @@ type Began =
   | {
       readonly state: "run";
       readonly attempt: number;
-      /** Where it may call: empty once register.ts says it calls nowhere. */
+      /** Where it may call: empty once its file says it calls nowhere. */
       readonly to: readonly FetchTarget[];
       /** What it may send outside, opened: only for a hook that may call there. */
       readonly secrets: readonly ModSecret[];
@@ -225,7 +229,7 @@ function held(
 }
 
 /**
- * Begin a run: whether whoever landed register.ts is suspended (their home, 1), and what the hook sees
+ * Begin a run: whether whoever landed the mod is suspended (their home, 1), and what the hook sees
  * (an event's ≤ 5, a schedule's 1). Throws when a call fails that may pass: the message comes again.
  */
 async function begin(
@@ -248,22 +252,23 @@ async function begin(
     });
     return { state: "done" };
   };
-  const reg = PushHooksSql.selectRegistration(sql);
-  const code = PushHooksSql.selectCode(sql);
-  const landed = PushHooksSql.selectLanding(sql);
-  const i = reg?.hooks.findIndex((h) => h.name === m.hook) ?? -1;
-  const hook = reg?.hooks[i];
-  if (
-    reg === null ||
-    code === null ||
-    reg.bundle === null ||
-    hook === undefined
-  )
-    return skip("register.ts has changed since, and has no such hook now");
-  const { bundle } = reg;
+  // By the run's row, whose hook is named with its file.
+  const name = PushHooksSql.selectHook(sql, m.run) ?? m.hook;
+  const file = fileOf(name);
+  const mod = PushHooksSql.selectMod(sql, file);
+  const code = PushHooksSql.selectCode(sql, file);
+  const landed = PushHooksSql.selectLanding(sql, file);
+  const i = mod?.hooks.findIndex((h) => h.name === name) ?? -1;
+  const hook = mod?.hooks[i];
+  if (mod === null || code === null || hook === undefined)
+    return skip(
+      mod === null
+        ? `${file} isn't here anymore`
+        : `${file} has changed since, and has no such hook now`,
+    );
   if (landed === null || landed.act.accountId === null)
     return skip(
-      "githost has no record of who put register.ts in place, who answers for it; push or merge it again",
+      `githost has no record of who put ${file} in place, who answers for it; change it and push or merge it again`,
     );
   const cut = await scheduleCutOff(access, {
     accountId: landed.act.accountId,
@@ -271,18 +276,18 @@ async function begin(
   });
   if (cut !== undefined)
     return skip(
-      `${landed.act.login ?? "an agent"}, who put register.ts in place, ${cut}`,
+      `${landed.act.login ?? "an agent"}, who put ${file} in place, ${cut}`,
     );
   const at: Now = { i, hook, landed };
   const got =
     m.of.kind === "event"
-      ? await prepareEvent(access, reg, at, m.of)
+      ? await prepareEvent(access, mod, at, m.of)
       : await prepareSchedule(access, at, m.of.at);
   if ("why" in got) return skip(got.why);
   // Opened before the transaction, which can't wait: a grant changed meanwhile goes with the next run.
   const secrets =
     hook.fetch?.includes("https") === true
-      ? await PushHooksSecrets.forRun(context)
+      ? await PushHooksSecrets.forRun(context, file)
       : [];
   const now = Date.now();
   return context.storage.transactionSync((): Began => {
@@ -300,7 +305,7 @@ async function begin(
       },
       now,
     );
-    PushHooksSql.setRunBundle(sql, m.run, bundle);
+    PushHooksSql.setRunBundle(sql, m.run, mod.bundle);
     // What it sends elsewhere githost can't see, so a hook that may call outside counts as having
     // asked for a change from the start: one githost loses track of ends stopped, never sent twice.
     if (hook.fetch?.includes("https") === true) CallsSql.markWrote(sql, m.run);
@@ -309,7 +314,7 @@ async function begin(
       attempt,
       to: hook.fetch ?? [],
       secrets,
-      request: requestOf(context, { bundle }, code, got.input),
+      request: requestOf(context, mod, code, got.input),
       hook: {
         name: hook.name,
         ...(hook.start === undefined ? {} : { start: hook.start }),

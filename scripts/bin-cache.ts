@@ -158,10 +158,6 @@ export interface CacheOptions {
   hash: (name: string) => string;
   toolchain: string;
   log: (s: string) => void;
-  /** How long a lock's heartbeat may be silent before it is taken over (STALE_MS). */
-  staleMs?: number;
-  /** How often this builder's heartbeat rewrites its lock (HEARTBEAT_MS). */
-  heartbeatMs?: number;
   pollMs?: number;
   /** How many entries of each binary to keep (KEEP by default). */
   keep?: number;
@@ -209,19 +205,19 @@ export function lookup(
 }
 
 /** Whether a lock's owner is gone: its heartbeat stopped, or its process exited (on this host). */
-function stale(lock: string, staleMs: number): boolean {
+function stale(lock: string): boolean {
   let owner: Owner;
   try {
     owner = JSON.parse(readFileSync(join(lock, "owner"), "utf8")) as Owner;
   } catch {
     // Taken a moment ago and not yet written, or written by a crashed taker: judge by the directory's age.
     try {
-      return Date.now() - statSync(lock).mtimeMs > staleMs;
+      return Date.now() - statSync(lock).mtimeMs > STALE_MS;
     } catch {
       return false;
     }
   }
-  if (Date.now() - owner.at > staleMs) return true;
+  if (Date.now() - owner.at > STALE_MS) return true;
   if (owner.host !== hostname()) return false;
   try {
     process.kill(owner.pid, 0);
@@ -312,7 +308,7 @@ export async function cachedBuild(
   o: CacheOptions,
   build: () => Promise<Record<string, string>>,
 ): Promise<CacheResult> {
-  const { staleMs = STALE_MS, heartbeatMs = HEARTBEAT_MS, pollMs = 2000 } = o;
+  const { pollMs = 2000 } = o;
   const hit = lookup(o);
   if (hit !== null) return { paths: hit, built: false };
   const id = createHash("sha256")
@@ -325,7 +321,7 @@ export async function cachedBuild(
   while (!tryLock(lock)) {
     const done = lookup(o);
     if (done !== null) return { paths: done, built: false };
-    if (stale(lock, staleMs)) {
+    if (stale(lock)) {
       o.log(`bin cache: taking over a stale build lock (${lock})`);
       rmSync(lock, { recursive: true, force: true });
       continue;
@@ -342,7 +338,7 @@ export async function cachedBuild(
     try {
       own(lock);
     } catch {}
-  }, heartbeatMs);
+  }, HEARTBEAT_MS);
   beat.unref();
   try {
     // Published while this one was taking the lock.
