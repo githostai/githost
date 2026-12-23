@@ -25,12 +25,21 @@ function put(sql: SqlStorage, start: WaitingStart.Start): void {
   );
 }
 
-/** End every wait of the agent's, or the one of `key` alone. */
-function end(sql: SqlStorage, agentId: number, key: string | null): void {
+/**
+ * End every wait of the agent's, or the one of `key` alone, that was asked for by `until` (null: whenever). An end can
+ * come late, and a start asked for since isn't what it ended.
+ */
+function end(
+  sql: SqlStorage,
+  agentId: number,
+  key: string | null,
+  until: number | null,
+): void {
   sql.exec(
-    "DELETE FROM WaitingStart WHERE agentId = ?1 AND (?2 IS NULL OR key = ?2)",
+    "DELETE FROM WaitingStart WHERE agentId = ?1 AND (?2 IS NULL OR key = ?2) AND (?3 IS NULL OR at <= ?3)",
     agentId,
     key,
+    until,
   );
 }
 
@@ -141,9 +150,13 @@ function dropAsked(sql: SqlStorage, what: "model" | "effort"): void {
   );
 }
 
-/** At the agent: what waited of `kind` is over, whichever it was. */
-function endKindHere(sql: SqlStorage, kind: WaitingStart.Kind): void {
-  sql.exec("DELETE FROM WaitsToStart WHERE kind = ?", kind);
+/** At the agent: what waited of `kind` is over, whichever it was, if it was asked for by `until`. */
+function endKindHere(
+  sql: SqlStorage,
+  kind: WaitingStart.Kind,
+  until: number,
+): void {
+  sql.exec("DELETE FROM WaitsToStart WHERE kind = ? AND at <= ?", kind, until);
 }
 
 /** At the agent: what of its own waits, the one to be tried first. */
@@ -155,13 +168,18 @@ function selectHere(sql: SqlStorage): readonly WaitingStart.Here[] {
     .toArray();
 }
 
-/** At the agent: every wait ends, or the one of `key` alone. True when there was one. */
-function endHere(sql: SqlStorage, key: string | null): boolean {
+/** At the agent: every wait ends, or the one of `key` alone, asked for by `until` (end). True when there was one. */
+function endHere(
+  sql: SqlStorage,
+  key: string | null,
+  until: number | null,
+): boolean {
   return (
     sql
       .exec(
-        "DELETE FROM WaitsToStart WHERE ?1 IS NULL OR key = ?1 RETURNING kind",
+        "DELETE FROM WaitsToStart WHERE (?1 IS NULL OR key = ?1) AND (?2 IS NULL OR at <= ?2) RETURNING kind",
         key,
+        until,
       )
       .toArray().length > 0
   );

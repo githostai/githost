@@ -88,7 +88,7 @@ function wordsOf(
         message:
           pick.name === null
             ? `There's no codespace where agents may work for ${login} to start in. Its person can make one, or let agents work in one they have`
-            : `Agents may work in none of your codespaces now. Press Let agents work here on ${pick.name}'s page, and start ${login} again`,
+            : `Agents may work in none of your codespaces now. Press Let agents work here on ${pick.name}'s page`,
       };
     case "shut":
       return {

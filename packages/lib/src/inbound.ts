@@ -1094,6 +1094,8 @@ interface InboundAskedStartMessage {
   readonly agentId: number;
   /** Who pressed Start: the start goes as them. */
   readonly by: InboundModStartPerson;
+  /** The issue or pull request it was given as its goal, for its owner's pages to name; null without one. */
+  readonly on: { readonly repo: string; readonly number: number } | null;
   /** When they did. */
   readonly at: number;
   readonly waited?: InboundWaited | undefined;
@@ -1104,9 +1106,15 @@ const ASKED_KEY = "asked";
 
 /** Is `v` an asked-start auth's `githost-mod-start` consumer accepts? */
 function isAskedStartMessage(v: unknown): v is InboundAskedStartMessage {
+  if (!isRecord(v)) return false;
+  const { on } = v;
   return (
-    isRecord(v) &&
     v["kind"] === "asked-start" &&
+    (on === null ||
+      (isRecord(on) &&
+        typeof on["repo"] === "string" &&
+        on["repo"].length <= 200 &&
+        isId(on["number"]))) &&
     v["key"] === ASKED_KEY &&
     isId(v["agentId"]) &&
     isPerson(v["by"]) &&

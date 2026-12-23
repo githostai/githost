@@ -33,10 +33,11 @@ interface Waiting {
   /** Who wrote to it, assigned it, or pressed Start. */
   readonly by: { readonly id: number; readonly login: string };
   readonly at: number;
-  /** The issue or pull request it was assigned; null for a message or a start by hand. */
+  /** The issue or pull request it was assigned, or Start was pressed on; null without one. */
   readonly on: {
     readonly repo: string;
     readonly number: number;
+    /** Assigned a pull request. A start by hand doesn't say which it is, and says false. */
     readonly pull: boolean;
   } | null;
 }
