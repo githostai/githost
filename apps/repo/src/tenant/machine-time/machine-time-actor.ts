@@ -4,6 +4,7 @@
 // machines whose places ran out, where more ran out together than one call takes (places-ops.ts LAPSE).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
+import type { UsageNoticeMessage } from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { mintRepoSeal } from "../../repo/mint.ts";
@@ -11,7 +12,7 @@ import * as RunnerQueueClient from "../../runner-queue/runner-queue-client.ts";
 import * as PlanConfig from "@githost/lib/plan-config";
 import * as PlacesOps from "../places/places-ops.ts";
 import type * as Tenant from "../tenant.ts";
-import type * as UsageActor from "../usage/usage-actor.ts";
+import * as UsageActor from "../usage/usage-actor.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import * as MachineTimeOps from "./machine-time-ops.ts";
 import * as MachineTimeSql from "./machine-time-sql.ts";
@@ -73,13 +74,19 @@ function lapse(context: Tenant.Context, now: number): void {
   released(context, gone, more, now);
 }
 
-/** Its people hear that the month is near its limit, or at it, once each (noticeDue). In the caller's transaction. */
+/**
+ * Its people hear that the month is near its limit, or at it, once each (noticeDue). Where neither is so and
+ * they were `told` of a limit that no longer holds, that's settled. In the caller's transaction.
+ */
 function queueNotice(
   sql: SqlStorage,
   rates: MachineTime.Rates,
   now: number,
+  told = false,
 ): void {
-  const due = MachineTimeOps.noticeDue(sql, rates, now);
+  const due =
+    MachineTimeOps.noticeDue(sql, rates, now) ??
+    (told ? easedOf(MachineTimeOps.state(sql, rates, now)) : null);
   if (due === null) return;
   QueueSql.enqueue<UsageActor.Message>(
     sql,
@@ -87,6 +94,16 @@ function queueNotice(
     { priority: Queue.PRIORITY_BACKGROUND },
   );
 }
+
+/** What settles what was said of a limit that changed: the month's use, and the limit it has now. */
+const easedOf = (
+  s: MachineTime.State,
+): Pick<UsageNoticeMessage, "period" | "level" | "used" | "included"> => ({
+  period: s.period,
+  level: 0,
+  used: s.usedMicros,
+  included: s.limitMicros,
+});
 
 /** Look again at `at`: sooner than one that waits already, or with it. In the caller's transaction. */
 function queueLifted(context: Tenant.Kept, at: number): void {
@@ -156,8 +173,10 @@ function limitsMoved(context: Tenant.Kept, now: number): void {
 
 /** Bring the payer's limits up to its plan, its login and PLANS; those a change may let go on hear it now. */
 function followPlan(context: Tenant.Kept, now: number): void {
-  if (UsageOps.followPlan(context.sql, UsageOps.payerOf(context)))
-    limitsMoved(context, now);
+  const before = UsageOps.limitsOf(context.sql);
+  if (!UsageOps.followPlan(context.sql, UsageOps.payerOf(context))) return;
+  UsageActor.enqueueEased(context.sql, before, now);
+  limitsMoved(context, now);
 }
 
 /** Apply Account's `account/plan`; those it may let go on hear it now. */
@@ -166,7 +185,9 @@ function assignPlan(
   assigned: string | null,
   now: number,
 ): void {
+  const before = UsageOps.limitsOf(context.sql);
   UsageOps.assignPlan(context.sql, UsageOps.payerOf(context), assigned);
+  UsageActor.enqueueEased(context.sql, before, now);
   limitsMoved(context, now);
 }
 

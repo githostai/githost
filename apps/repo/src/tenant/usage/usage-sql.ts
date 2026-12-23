@@ -555,6 +555,23 @@ function insertNotice(
   );
 }
 
+/** Forget `period`'s notices above `level`, so each is sent again if it's crossed again; whether there were any. */
+function deleteNoticesAbove(
+  sql: SqlStorage,
+  period: string,
+  level: 0 | 80 | 100,
+): boolean {
+  return (
+    sql
+      .exec<{ level: number }>(
+        "DELETE FROM ci_notices WHERE period = ? AND level > ? RETURNING level",
+        period,
+        level,
+      )
+      .toArray().length > 0
+  );
+}
+
 export type { TotalsRow, PeriodRow, RepoBytesRow, ReservationRow, AppliedKind };
 export {
   migrations,
@@ -563,6 +580,7 @@ export {
   upsertLimits,
   selectRepositoryCap,
   upsertRepositoryCap,
+  deleteNoticesAbove,
   selectTotals,
   selectImageBytes,
   setImageBytes,

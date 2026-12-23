@@ -3019,7 +3019,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 3 read and 5 written past the floor.
     rows: { read: 20, written: 9 },
     summary:
-      "At the payer: it crossed 80% or 100% of its plan's CI minutes (the githost-usage-notice consumer). Recorded once per metric, level and period; its queue delivers it to the account's people.",
+      "At the payer: it crossed 80% or 100% of its plan's storage or CI minutes, or of its limit on machine time, or what was said of one is no longer true (the githost-usage-notice consumer). Recorded once, unless something newer was said of that metric; its queue delivers it to the account's people, on one line a metric.",
   },
   {
     aspect: "notice",
@@ -3261,7 +3261,7 @@ const CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 1,
     summary:
-      "A payer crossed 80% or 100% of its plan's CI minutes: its Account records the notice once and queues it to its people.",
+      "A payer crossed 80% or 100% of a limit, or is under it again: its Account records the notice once and queues it to its people.",
   },
 ];
 

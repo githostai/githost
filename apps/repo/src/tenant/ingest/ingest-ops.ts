@@ -1290,7 +1290,11 @@ function applyEvent(
         e.cause,
       );
       // Its last facts may have come after the settle that took it off this payer.
-      UsageOps.forget(sql, e.repoId);
+      UsageActor.enqueueCrossing(
+        sql,
+        UsageOps.forget(sql, e.repoId),
+        Date.now(),
+      );
       FeedSql.removeRepoEvents(sql, e.repoId);
       ReviewsSql.removeRepoReviews(sql, e.repoId);
       ReviewsActor.removed(sql);

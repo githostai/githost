@@ -9,16 +9,20 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Tenant from "../tenant.ts";
 import * as UsageOps from "./usage-ops.ts";
+import type * as Usage from "./usage.ts";
 
-/** The payer crossed `level` percent of its storage, or of its CI minutes in `period`. */
+/**
+ * The payer crossed `level` percent of its storage, or of its CI minutes or machine time in `period`; 0: what
+ * its people were told of it is no longer true.
+ */
 interface UsageNoticeQueued {
   readonly type: "usage/notice";
   readonly metric: UsageNoticeMessage["metric"];
   readonly period: string;
-  readonly level: 80 | 100;
-  /** Used and included when the level was crossed: bytes, the period's CI minutes, or micro-dollars. */
+  readonly level: UsageNoticeMessage["level"];
+  /** Used and included when that was so: bytes, the period's CI minutes, or micro-dollars. */
   readonly used: number;
-  readonly included: number;
+  readonly included: UsageNoticeMessage["included"];
   readonly plan: string;
   /** machine: the agents that used the most. */
   readonly agents?: UsageNoticeMessage["agents"];
@@ -35,7 +39,7 @@ type UsageMessage = UsageNoticeQueued | UsageExpiredQueued;
 const usagePolicies: Queue.Policies<UsageMessage> = {
   "usage/notice": {
     kind: "must-not-be-lost",
-    why: "Queued with the change that crossed the level, which happens once: lost, the payer's people never hear that they are near or past it. A failed send throws, and the drain tries it again; auth keeps one notice per key.",
+    why: "Queued with the change that crossed the level, which happens once: lost, the payer's people never hear that they are near or past it, or go on being told so once it's over. A failed send throws, and the drain tries it again; auth keeps one notice per key.",
     cost: 1,
     // Measured in repo's own tests (rows-from-units.ts): at most 1 read and 1 written past the floor.
     rows: { read: 20, written: 4 },
@@ -69,6 +73,20 @@ function enqueueCrossing(
   );
 }
 
+/** The payer's limits were `before` and just changed: what that eased is settled. In the caller's transaction. */
+function enqueueEased(
+  sql: SqlStorage,
+  before: Usage.Limits,
+  now: number,
+): void {
+  for (const e of UsageOps.eased(sql, before, now))
+    QueueSql.enqueue<UsageNoticeQueued>(
+      sql,
+      { type: "usage/notice", level: 0, ...e, at: now },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
+}
+
 async function receiveUsageMessage(
   access: Queue.ReceiveAccess<Tenant.Context>,
   message: UsageMessage,
@@ -100,5 +118,6 @@ export type { UsageMessage as Message };
 export {
   usagePolicies as policies,
   enqueueCrossing,
+  enqueueEased,
   receiveUsageMessage as receive,
 };

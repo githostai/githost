@@ -873,20 +873,23 @@ const isUsageBy = (v: unknown): v is InboundUsageBy =>
   v["micros"] >= 0;
 
 /**
- * A payer crossed `level` percent of its plan's `metric` in `period` ("YYYY-MM"): its Account tells
- * its people: CI's and machine time's once per period and level, storage's once per crossing (keyed by
- * `at`). Machine time's limit is the operator's, not a plan's, and it names who used the most. The
- * Tenant sends each once, and a resend is the same notice.
+ * A payer crossed `level` percent of its plan's `metric` in `period` ("YYYY-MM"), and its Account tells
+ * its people; or, at level 0, what they were last told of `metric` is no longer true (storage was freed,
+ * a limit was raised or lifted), and what they were told is settled. The Tenant sends CI's and machine
+ * time's once per period and level for each limit, storage's once per crossing. Machine time's limit is
+ * the operator's or the account's own, not a plan's, and its notice names who used the most. The latest
+ * by `at` stands, and a resend is the same notice.
  */
 interface InboundUsageNoticeMessage {
   readonly kind: "usage-notice";
   readonly tenantId: number;
   readonly metric: InboundUsageMetric;
   readonly period: string;
-  readonly level: 80 | 100;
-  /** Used and included, in the metric's unit (CI: minutes; storage: bytes; machine: micro-dollars). */
+  readonly level: 0 | 80 | 100;
+  /** In the metric's unit (CI: minutes; storage: bytes; machine: micro-dollars). */
   readonly used: number;
-  readonly included: number;
+  /** As `used` is; null, only at level 0: there's no limit now. At level 0 it may be 0. */
+  readonly included: number | null;
   /** machine: the agents and codespaces that used the most, most first, at most USAGE_AGENTS. */
   readonly agents?: readonly InboundUsageBy[] | undefined;
   /** The plan's label, as the payer's limits carry it. */
@@ -903,13 +906,14 @@ function isUsageNoticeMessage(v: unknown): v is InboundUsageNoticeMessage {
     USAGE_METRICS.some((m) => m === v["metric"]) &&
     typeof v["period"] === "string" &&
     /^[0-9]{4}-[0-9]{2}$/.test(v["period"]) &&
-    (v["level"] === 80 || v["level"] === 100) &&
+    (v["level"] === 0 || v["level"] === 80 || v["level"] === 100) &&
     typeof v["used"] === "number" &&
     Number.isSafeInteger(v["used"]) &&
     v["used"] >= 0 &&
-    typeof v["included"] === "number" &&
-    Number.isSafeInteger(v["included"]) &&
-    v["included"] > 0 &&
+    ((v["included"] === null && v["level"] === 0) ||
+      (typeof v["included"] === "number" &&
+        Number.isSafeInteger(v["included"]) &&
+        v["included"] >= (v["level"] === 0 ? 0 : 1))) &&
     (v["agents"] === undefined ||
       (Array.isArray(v["agents"]) &&
         v["agents"].length <= USAGE_AGENTS &&
