@@ -15,7 +15,6 @@ import * as KeysSql from "./keys-sql.ts";
 
 const MAX_WORDS = 100;
 const RETRY_BASE_MS = 2_000;
-const RETRY_CAP_MS = 3_600_000;
 /** Where the tries that have failed in a row are counted. */
 const FAILED = "homes-failed";
 
@@ -67,7 +66,10 @@ async function sendWords(
       await KeysAlarm.by(
         storage,
         Date.now() +
-          Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(failed, 20)),
+          Math.min(
+            KeysAlarm.RETRY_CAP_MS,
+            RETRY_BASE_MS * 2 ** Math.min(failed, 20),
+          ),
       );
       return;
     }
@@ -79,4 +81,8 @@ async function sendWords(
   if (!KeysSql.homesHeard(sql)) await KeysAlarm.by(storage, Date.now());
 }
 
-export { ensureSending, sendWords };
+/** Whether its last try failed. */
+const failing = (storage: DurableObjectStorage): boolean =>
+  storage.kv.get<number>(FAILED) !== undefined;
+
+export { ensureSending, failing, sendWords };
