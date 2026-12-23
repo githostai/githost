@@ -243,6 +243,34 @@ function stoppedOf(
       };
 }
 
+/** A computer that's been offline a day or more, with agents asleep on it that have something of the reader's to do. */
+export interface AwayComputer {
+  readonly name: string;
+  readonly since: number;
+  /** By id, the first of them. */
+  readonly agents: readonly number[];
+}
+
+/**
+ * By computer, the longest gone first: its agents all wait for the one thing (githost#944). Without those that wait for
+ * the reader's answer or have stopped: the page says so of each, and they don't go on once the computer is back.
+ */
+export function awayOf(
+  away: readonly Listing.Away[],
+  held: ReadonlySet<number>,
+): AwayComputer[] {
+  const by = new Map<string, Listing.Away[]>();
+  for (const a of away.filter((x) => !held.has(x.accountId)))
+    by.set(a.computer, [...(by.get(a.computer) ?? []), a]);
+  return [...by]
+    .map(([name, on]) => ({
+      name,
+      since: Math.min(...on.map((a) => a.since)),
+      agents: on.map((a) => a.accountId),
+    }))
+    .toSorted((a, b) => a.since - b.since);
+}
+
 /** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
 export function ledOf(
   pages: readonly Listing.Led[],
@@ -254,6 +282,7 @@ export function ledOf(
   readonly more: boolean;
   /** Stopped or done and still a day or more: counted, not shown (the Agents page has them). */
   readonly quiet: number;
+  readonly away: readonly AwayComputer[];
 } {
   const all = pages
     .flatMap((p) => p.agents)
@@ -337,5 +366,13 @@ export function ledOf(
     agents: all.slice(0, shown),
     more: all.length > shown || pages.some((p) => p.more),
     quiet: pages.reduce((n, p) => n + p.quiet, 0),
+    away: awayOf(
+      pages.flatMap((p) => p.away),
+      new Set(
+        all
+          .filter((a) => a.stopped !== null || waitsSince(a) !== null)
+          .map((a) => a.agentId),
+      ),
+    ),
   };
 }
