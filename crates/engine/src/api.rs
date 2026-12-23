@@ -1375,7 +1375,7 @@ fn hooks_answer(db: impl super::pushhooks::Db, o: &Value, commands: &[(String, S
         let names: Vec<String> = w.iter().map(|w| w.name.clone()).collect();
         // As in receive: a fault refuses nothing by itself; the gateway fails closed on a cut.
         a.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ph::changes(db, &spec, w)))
-            .unwrap_or_else(|_| names.into_iter().map(|name| ph::RefChanges { name, changes: Vec::new(), cut: (0..n).collect() }).collect());
+            .unwrap_or_else(|_| names.into_iter().map(|name| ph::RefChanges { name, changes: Vec::new(), cut: (0..n).collect(), gone: false }).collect());
     }
     if let Some((name, old, new)) = super::default_update(commands, head_name) {
         a.githost = ph::githost(db, &name, old, new);

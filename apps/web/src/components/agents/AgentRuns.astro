@@ -25,6 +25,8 @@ interface Props {
   /** Who made it, for one with no session yet. */
   creator: string | null;
   newest?: Started | undefined;
+  /** Where that session is, after "started by ada": "on laptop"; null where the viewer isn't told. */
+  on?: string | null | undefined;
   /** Who it answers to, and the organization it's for. */
   person: string | null;
   org: string | null;
@@ -41,7 +43,7 @@ interface Props {
   revoked: boolean;
   retired: boolean;
 }
-const { login, viewer, creator, newest, person, org, app, tasks, timer, uses, setup, timeUsed, revoked, retired } = Astro.props;
+const { login, viewer, creator, newest, on = null, person, org, app, tasks, timer, uses, setup, timeUsed, revoked, retired } = Astro.props;
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
 const who = (l: string) => (l === viewer ? "you" : l);
 // Whose it is, to everyone signed in who sees the page, wherever the row doesn't already say so by naming them as
@@ -71,7 +73,7 @@ const setToday = set !== null && dayOf(set.at) === dayOf(Date.now());
   {(newest !== undefined || creator !== null || forWhom !== null || inOrg !== null) && (
     <div>
       <dt>{newest !== undefined ? "Session" : "Made by"}</dt>
-      <dd>{newest !== undefined ? <StartedBy s={newest} viewer={viewer} short lower /> : creator !== null && <a href={whoHref(creator)}>{who(creator)}</a>}{forWhom !== null && <>, for <a href={profilePath(forWhom)}>{who(forWhom)}</a></>}{inOrg !== null && <>, in <a href={orgPath(inOrg)}>{inOrg}</a></>}</dd>
+      <dd>{newest !== undefined ? <><StartedBy s={newest} viewer={viewer} short lower />{on !== null && `, ${on}`}</> : creator !== null && <a href={whoHref(creator)}>{who(creator)}</a>}{forWhom !== null && <>, for <a href={profilePath(forWhom)}>{who(forWhom)}</a></>}{inOrg !== null && <>, in <a href={orgPath(inOrg)}>{inOrg}</a></>}</dd>
     </div>
   )}
 </dl>

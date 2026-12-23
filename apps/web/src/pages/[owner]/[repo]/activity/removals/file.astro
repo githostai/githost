@@ -48,7 +48,7 @@ const stand = await lfsStand(Astro.locals.services, found.repoId, file);
 const use = stand.here ? stand.use : undefined;
 const more = (use?.files ?? 0) - 1;
 ---
-<Layout title={`Remove a file's contents · ${name}`} repo={{ name, tab: "code", code: "activity", detail: repo, openPulls: found.openPulls }}>
+<Layout title={`Remove a file's contents · ${name}`} repo={{ name, tab: "code", code: "files", detail: repo, openPulls: found.openPulls }}>
   <PageHeader title="Remove this file's contents for good">
     <Fragment slot="description"><code>{path}</code>, as this version of it is kept in Git LFS. It can't be undone.</Fragment>
   </PageHeader>

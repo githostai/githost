@@ -24,3 +24,15 @@ export function sessionWords(
     ? { words: `A conversation with ${short}`, said: false }
     : { words: cutTo(line, TITLE_WORDS), said: true };
 }
+
+/** Whether a session has used any tokens: a turn Claude refused is reported too, and used none. */
+export function usedTokens<
+  U extends {
+    models: readonly { uncached: number; cached: number; output: number }[];
+  },
+>(usage: U | null): usage is U {
+  return (
+    usage !== null &&
+    usage.models.some((m) => m.uncached + m.cached + m.output > 0)
+  );
+}

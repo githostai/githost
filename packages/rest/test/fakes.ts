@@ -1366,6 +1366,7 @@ const readyAsk = (
   mentions,
   read: kind === "review",
   asks: kind === "review",
+  step: null,
 });
 
 /**
