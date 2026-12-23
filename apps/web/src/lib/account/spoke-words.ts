@@ -348,11 +348,11 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   if (a.working) return "It reads this after the step it's on.";
   if (a.waiting)
     return "It's waiting for a place to run in. It reads this once it starts.";
-  // A list doesn't ask each agent's computer whether it's on, so it doesn't promise that writing wakes it (githost#926).
+  // A list doesn't ask each agent's computer whether it's on, so it says what would keep it asleep (githost#926).
   if (a.asleep)
     return a.asks !== null
-      ? "It's waiting for an answer. It reads this when it wakes."
-      : "It's resting. It reads this when it wakes.";
+      ? "It's waiting for an answer. Writing wakes it, unless its computer is off."
+      : "It's resting. Writing wakes it, unless its computer is off.";
   return "It isn't running. It reads this when it next starts.";
 }
 
