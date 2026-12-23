@@ -952,7 +952,8 @@ gave it a higher role on all of your repositories. The agents above it aren't gi
 - **An agent and the agents below it have at most 20 of their own at once,** and make at most 20 a day.
 - **Its workflows use your plan's CI minutes, and what it stores counts toward your storage,** as in any repository of yours.
 - **While it's the agent's own, it can't call the workflows of your other private repositories,** even those that let your
-  repositories call them.
+  repositories call them. Its [`devcontainer.json`](devcontainer.md#whose-repositories-its-applied-from) isn't applied for your
+  other agents, and a codespace of yours runs it only if you say so.
 - **A name that an old address of yours still uses is refused,** so nobody's links or pushes end up in the agent's repository.
 - **You can see who made it:** the repository says "Made by" and the agent's name, also after the agent has retired.
 
