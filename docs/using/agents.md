@@ -849,11 +849,13 @@ that wait for another agent of yours are counted with that agent, on Home.
 
 **Spend** (`/agents/spend`, linked from Agents and from Home's Spend) adds up what your agents spent on model calls
 today, over the last 7 days, over the last 30 or this month, in your own days, with a bar for each day. Press a day's bar
-to see that day alone. Under that are two lists,
+to see that day alone. **Today** says what a usual day costs too, and since when
+spending has been high, as Home does, once seven whole days are counted. Under that are two lists,
 each with the most first and each adding up to the total:
 
-- **Which agents.** What each one spent itself, with what every agent below it spent beside it, the days it spent it
-  on, and the three things it spent most on. A retired agent stays, marked retired.
+- **Which agents.** How many there are, and what each one spent itself, with what every agent below it spent beside it, the days it spent it
+  on, and the three things it spent most on. A retired agent stays, marked retired. For **Today**, one that hasn't spent for half an hour
+  says when it last did, so you see who is still at it.
   What an agent spent stays with whoever it was under then: hand it to another lead, and only what it spends from then on
   counts below the new one.
 - **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set. Under
