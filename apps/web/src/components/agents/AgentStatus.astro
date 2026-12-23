@@ -15,7 +15,7 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeAndRemedy, causeWords } from "@githost/auth/cause-words";
-import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, justAnswered, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
@@ -99,10 +99,8 @@ const issue = said?.issue ?? null;
 const writable = steer !== undefined && !a.retired;
 const box = writable ? steer.open : null;
 // Waiting for the viewer, with what it asked (githost#653): that leads the row, and their own last words give way to it.
-// What it asked in a message, the viewer has just answered: the list hears of the answer a moment after it's sent, and
-// until then the row would ask them again (githost#388).
 const sent = steer?.sent ?? null;
-const answered = sent?.as === "message" && a.asks !== null && a.asks.since <= sent.at && (a.asks.on === null || a.asks.on === "message");
+const answered = sent?.as === "message" && justAnswered(a, selfId, sent.at);
 const asksMe = asksYou(a, selfId) && !answered;
 // A start held on the reader's own codespace or computer: what to do there, and where (githost/program#474).
 // Or on anyone else's, or their organization's computer: what it waits for, and nobody's to answer here (githost#763).

@@ -130,7 +130,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const inList = () =>
     page.locator('[data-live-key="asking"]').locator(row).count();
-  check("in its place among those that ask", (await inList()) === 1);
+  check("among those that ask", (await inList()) === 1);
   await shot("answer-row-2-sent");
 
   // Every half second for the half minute in which it used to change under her.
@@ -149,7 +149,13 @@ export default async function walk(w: Walk): Promise<void> {
     saw,
   );
   check("her words came", wordsAt !== null, { ms: wordsAt });
-  check("and it's still in its place", (await inList()) === 1);
+  check("and it's still among them", (await inList()) === 1);
+  const held = await page.locator(".live-held").allInnerTexts();
+  check(
+    "nothing tells her that something changed, when all that did is her answer",
+    held.every((t) => !/changed|tide-table/.test(t)),
+    held,
+  );
   for (const width of [390, 1440])
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });
