@@ -173,20 +173,26 @@ function sinceOf(text: string, now: number): number {
 }
 
 /**
- * What everyone below `accountId` (TEAM: everyone) spent since `at`, whoever has retired included, for the page that
- * lists them (githost#388). 2 rows read. Who may read it is the caller's to say.
+ * What everyone below `accountId` (TEAM: everyone) spent since `at`, whoever has retired included, and
+ * what each of `listed` spent of it itself, for the page that lists them (githost#388). 2 rows read, and one each.
+ * Who may read it is the caller's to say.
  */
 function spentSince(
   sql: SqlStorage,
   accountId: number,
+  listed: readonly number[],
   at: number,
 ): Spent.Since {
+  const spent = (quarters: SpentSql.Quarters): number =>
+    sumIn(quarters, [at, Number.POSITIVE_INFINITY]).microUsd;
+  const own = SpentSql.ownOf(sql, listed);
   const quarters =
     accountId === SpentSql.TEAM
       ? SpentSql.team(sql)
       : SpentSql.belowOf(sql, accountId);
   return {
-    microUsd: sumIn(quarters, [at, Number.POSITIVE_INFINITY]).microUsd,
+    microUsd: spent(quarters),
+    own: listed.map((id) => spent(own.get(id) ?? {})),
     since: SpentSql.since(sql),
   };
 }

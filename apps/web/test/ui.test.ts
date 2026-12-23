@@ -2307,6 +2307,9 @@ void describe("server rendering", () => {
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
     );
+    // And each row is what that agent spent of it, not all it ever has.
+    assert.match(belowPage, /spent <\/span>\$96\.80</);
+    assert.match(belowPage, /spent <\/span>\$30\.40</);
     assert.match(belowPage, />csv-reader<\/a>[\s\S]*?>csv-writer<\/a>/);
     assert.equal(
       (await fetch(`${base}/agents/tree?under=ada%2Fnobody`, { headers }))

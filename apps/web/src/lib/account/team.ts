@@ -59,6 +59,8 @@ export interface TeamAgent {
   readonly waits: TeamWait | null;
   /** Notional dollars spent, all told; null before it has a budget or spends. */
   readonly spent: number | null;
+  /** Dollars it spent itself in the days the page's total is of; null where the page has no total. */
+  readonly recent: number | null;
   /** Its budget in dollars; null for none. */
   readonly budget: number | null;
   readonly revoked: boolean;
@@ -264,8 +266,9 @@ export async function readMembers(
     };
   };
   const agents = page.agents
-    .filter((a) => a.revokedAt === null)
-    .map((a): TeamAgent => {
+    .map((a, i) => ({ a, own: page.spent?.own[i] }))
+    .filter(({ a }) => a.revokedAt === null)
+    .map(({ a, own }): TeamAgent => {
       const st = a.status;
       return {
         id: a.accountId,
@@ -288,6 +291,7 @@ export async function readMembers(
         withheld: a.spendWithheld,
         waits: a.asks === null ? null : waitOf(a.asks),
         spent: a.spend === null ? null : micro(a.spend.spent),
+        recent: own === undefined ? null : micro(own),
         budget:
           a.spend === null || a.spend.budget === null
             ? null

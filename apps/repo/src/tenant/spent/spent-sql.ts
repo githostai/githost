@@ -165,6 +165,21 @@ const belowOf = (sql: SqlStorage, accountId: number): Quarters =>
       .toArray()[0]?.below,
   );
 
+/** What each of `ids` spent itself, those that spent nothing left out. A row read each, by its key. */
+const ownOf = (
+  sql: SqlStorage,
+  ids: readonly number[],
+): ReadonlyMap<number, Quarters> =>
+  new Map(
+    sql
+      .exec<{ id: number; quarters: string }>(
+        "SELECT account_id AS id, quarters FROM agent_spent WHERE account_id IN (SELECT value FROM json_each(?))",
+        JSON.stringify(ids),
+      )
+      .toArray()
+      .map((r) => [r.id, quartersOf(r.quarters)]),
+  );
+
 /** How many rows a read looks at: those most was spent by over the days kept, and on each of the last two. */
 interface Look {
   readonly kept: number;
@@ -276,6 +291,7 @@ export {
   belowOf,
   goals,
   nameOf,
+  ownOf,
   spentMigrations as migrations,
   prune,
   since,

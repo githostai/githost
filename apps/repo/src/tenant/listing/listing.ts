@@ -488,7 +488,7 @@ interface ListingPage {
   readonly total: number | null;
   /**
    * With `spentSince`, what everyone in the part of the tree asked for spent since then, on every page: retired
-   * and deleted ones too, whom no row is of. Absent for a reader who doesn't answer for them all.
+   * and deleted ones too, whom no row is of; and what each on this page spent of it itself. Absent for a reader who doesn't answer for them all.
    */
   readonly spent?: Spent.Since | undefined;
 }

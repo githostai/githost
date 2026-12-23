@@ -55,6 +55,8 @@ interface Spent {
 /** What some agents spent since an instant, and since when that's counted: later than asked, or null, where less is kept. */
 interface SpentSince {
   readonly microUsd: number;
+  /** What each agent listed spent of it itself, in the list's order: the rest is by those it doesn't list. */
+  readonly own: readonly number[];
   readonly since: number | null;
 }
 

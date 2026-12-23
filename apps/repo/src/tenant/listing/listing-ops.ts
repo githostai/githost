@@ -447,6 +447,7 @@ async function list(
           spent: SpentOps.spentSince(
             sql,
             root?.accountId ?? SpentSql.TEAM,
+            shown.map((r) => r.accountId),
             q.spentSince,
           ),
         }

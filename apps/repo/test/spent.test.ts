@@ -198,9 +198,13 @@ describe("where the money went", () => {
     };
     expect(await team("&below=lead")).toMatchObject({
       agents: [],
-      spent: { microUsd: 5_865 },
+      spent: { microUsd: 5_865, own: [] },
     });
-    expect(await team("")).toMatchObject({ spent: { microUsd: 6_865 } });
+    // Each listed one's own amount is a part of the total: the rest is the retired one's.
+    expect(await team("")).toMatchObject({
+      agents: [{ accountId: LEAD }],
+      spent: { microUsd: 6_865, own: [1_000] },
+    });
     expect(await team("", A.stranger)).toBe(404);
     // Home's day, and its maker's with everyone below it, say the same.
     const home = await read<Listing.Spending>("/agents/spend");

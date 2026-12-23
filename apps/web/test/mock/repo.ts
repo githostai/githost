@@ -5912,7 +5912,13 @@ const TENANTS: Record<
         // More than ledger-bot's two spent: a third has retired. From a midnight, as Spend counts days.
         ...(url.searchParams.get("below") === String(LEDGER) &&
         Number(url.searchParams.get("spent_since") ?? "1") % 86_400_000 === 0
-          ? { spent: { microUsd: 185_200_000, since: null } }
+          ? {
+              spent: {
+                microUsd: 185_200_000,
+                own: [96_800_000, 30_400_000],
+                since: null,
+              },
+            }
           : {}),
       } satisfies Listing.Page);
     if (method === "GET" && url.pathname === "/agents/incidents")
