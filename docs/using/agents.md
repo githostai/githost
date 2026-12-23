@@ -873,7 +873,9 @@ it says that they just stopped getting messages, and asks nothing of you, as mos
 that wait for another agent of yours are counted with that agent, on Home.
 
 When several haven't been getting messages for 20 minutes, **Restart all…** restarts up to 10 at once. Each goes on with its conversation and its
-files, and what it was doing that moment starts over. One that gets messages again by then is left alone.
+files, and what it was doing that moment starts over. One that gets messages again by then is left alone. The page after that
+follows them: it says how many are still starting, when all of them are running again, and which one isn't back, with **Restart…** beside
+it. After two minutes it says which are taking longer than usual: an agent's own page says if its computer is off or full.
 
 ### Where the money went
 
@@ -1037,7 +1039,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   and can do nothing.
   **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
-  own page. Its person, an owner of its organization or a site administrator can restore it, but
+  own page. A revoked agent takes up no place at its owner's [limit](limits.md), so restoring one needs a free place:
+  with none, retire another first. Its person, an owner of its organization or a site administrator can restore it, but
   only a site administrator can undo a site administrator's revocation. An administrator restores it without a
   token, and its person or its organization's owner makes it one. When a person's account is
   revoked, it stays revoked, and only a site administrator can restore their agents. An agent of their

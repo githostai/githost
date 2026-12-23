@@ -66,6 +66,11 @@ function service(f: AnyFixture, sent: Sent[]): Client.ServiceAccess {
   return { AuthService: stub(f, sent, null), token: TOKEN };
 }
 
+/** The same, for the call whose answer is read as a stream. */
+function streamService(f: AnyFixture, sent: Sent[]) {
+  return { AuthService: stub(f, sent, null), token: TOKEN };
+}
+
 function refOf(f: AnyFixture): Account.Ref {
   if (f.account === null) throw new Error(f.name + ": no account");
   return { accountId: ACCOUNTS[f.account] };
@@ -102,6 +107,7 @@ export {
   paramsOf,
   refOf,
   service,
+  streamService,
   str,
   str1,
 };

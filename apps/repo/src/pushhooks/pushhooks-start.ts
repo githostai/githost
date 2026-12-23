@@ -1,5 +1,5 @@
 // A hook's `$.start`: the agent its matcher names, asked of auth (docs/using/mods.md "Start an
-// agent"). The repository never calls auth, so the start goes by Workers Queue, `githost-mod-start`,
+// agent"). The repository tells auth by queue, so the start goes by Workers Queue, `githost-mod-start`,
 // and auth answers on POST /push-hooks/start-answer.
 //
 // Before anything is queued, in the transaction that records the run and with no call (`planStart`):
