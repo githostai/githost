@@ -331,7 +331,7 @@ pub fn waiting_in<'a>(root: &Path, known: impl Iterator<Item = &'a String>) -> V
     let tail = format!(".git/{LISTED}");
     known
         .filter_map(|rel| rel.strip_suffix(&tail))
-        .map(|repo| root.join(repo).join(".git"))
+        .map(|repo| root.join(crate::memory::path_of(repo)).join(".git"))
         .filter(|g| waiting(g))
         .collect()
 }
