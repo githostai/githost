@@ -237,12 +237,12 @@ async function answer(
           },
         });
   }
-  const { body: bytes } = req;
   const length = req.headers.get("content-length");
-  if (bytes === null || length === null)
+  if (req.body === null || length === null)
     return refuse(411, "Content-Length is required");
   const stored = await asked(
-    (access) => lfs.write(access, repo, { oid: what, ref }, bytes, length),
+    (access) =>
+      lfs.write(access, repo, { oid: what, ref }, requestBody(req), length),
     false,
   );
   return stored instanceof Response ? stored : json(200, {});

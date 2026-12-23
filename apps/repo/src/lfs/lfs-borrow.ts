@@ -69,11 +69,12 @@ function askFor(sql: SqlStorage, from: number): void {
 
 /**
  * Commits of this repository's own name these files, in the caller's transaction: what isn't here is
- * missing, and what came for a pull request counts from now.
+ * missing, and what came for a pull request counts from now. Answers those that are here.
  */
-function noteOwn(sql: SqlStorage, named: LfsSql.Named): void {
-  LfsSql.noteMissing(sql, named);
+function noteOwn(sql: SqlStorage, named: LfsSql.Named): LfsSql.Named {
+  const here = LfsSql.noteMissing(sql, named);
   StoredSql.addStoredBytes(sql, LfsSql.own(sql, named));
+  return here;
 }
 
 /**

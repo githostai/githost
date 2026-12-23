@@ -93,15 +93,17 @@ function markHere(
 /** Files that pointers name, each its SHA-256 and size. */
 type Named = readonly (readonly [oid: string, bytes: number])[];
 
-/** The files that commits of this repository's own name: those that aren't here are missing. */
-function noteMissing(sql: SqlStorage, named: Named): void {
-  for (const [oid, bytes] of named)
+/** The files that commits of this repository's own name: those that aren't here are missing. Answers those that are. */
+function noteMissing(sql: SqlStorage, named: Named): Named {
+  return named.filter(([oid, bytes]) => {
+    if (select(sql, oid)?.state === "here") return true;
     sql.exec(
-      "INSERT OR IGNORE INTO lfs_missing (oid, bytes) SELECT ?1, ?2 WHERE NOT EXISTS " +
-        "(SELECT 1 FROM lfs_objects WHERE oid = ?1 AND state = 'here')",
+      "INSERT OR IGNORE INTO lfs_missing (oid, bytes) VALUES (?, ?)",
       oid,
       bytes,
     );
+    return false;
+  });
 }
 
 const isMissing = (sql: SqlStorage, oid: string): boolean =>
