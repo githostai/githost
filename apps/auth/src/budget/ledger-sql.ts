@@ -13,6 +13,7 @@ import migration0003 from "../../migrations/ledger/0003-tables.sql";
 import marks0001 from "../../migrations/ledger-marks/0001-marks.sql";
 import carry0001 from "../../migrations/ledger-carry/0001-carry.sql";
 import asks0001 from "../../migrations/ledger-asks/0001-asks.sql";
+import spentOn0001 from "../../migrations/ledger-spent-on/0001-spent-on.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
@@ -24,6 +25,13 @@ const ledgerMigrations: readonly Migration[] = [
   { aspect: "ledger-carry", version: 1, name: "carry", sql: carry0001 },
   // Which person a line asks for money (githost#730): a column of SpendTold.
   { aspect: "ledger-asks", version: 1, name: "asks", sql: asks0001 },
+  // What it spent since its home was told, by goal (githost#388): a column of SpendTold.
+  {
+    aspect: "ledger-spent-on",
+    version: 1,
+    name: "spent-on",
+    sql: spentOn0001,
+  },
 ];
 
 const COLUMNS =
@@ -64,23 +72,34 @@ interface SpendTold {
   readonly own: number;
   /** When `own` began; null: nothing spent yet. */
   readonly ownSince: number | null;
+  /** What of `own` its home hasn't been told, by goal. */
+  readonly spentOn: Ledger.SpentOn;
 }
 
+// Written by `save` alone.
+const spentOnOf = (text: string | null | undefined): Ledger.SpentOn =>
+  JSON.parse(text ?? "{}") as Ledger.SpentOn;
+
 function selectTold(sql: SqlStorage, accountId: number): SpendTold | undefined {
-  return sql
+  const row = sql
     .exec<{
       toldAt: number | null;
       said: string | null;
       dueAt: number | null;
       own: number;
       ownSince: number | null;
+      spentOn: string | null;
     }>(
-      "SELECT toldAt, said, dueAt, own, ownSince FROM SpendTold WHERE accountId = ?",
+      "SELECT toldAt, said, dueAt, own, ownSince, spentOn FROM SpendTold WHERE accountId = ?",
       accountId,
     )
     .toArray()[0];
+  return row === undefined
+    ? undefined
+    : { ...row, spentOn: spentOnOf(row.spentOn) };
 }
 
+/** What was told, and when: with it, what it was told it spent it on. */
 function setTold(
   sql: SqlStorage,
   accountId: number,
@@ -89,7 +108,7 @@ function setTold(
 ): void {
   sql.exec(
     "INSERT INTO SpendTold (accountId, toldAt, said) VALUES (?, ?, ?) ON CONFLICT (accountId) " +
-      "DO UPDATE SET toldAt = excluded.toldAt, said = excluded.said",
+      "DO UPDATE SET toldAt = excluded.toldAt, said = excluded.said, spentOn = NULL",
     accountId,
     toldAt,
     said,
@@ -156,6 +175,7 @@ interface Counting {
   /** undefined: it has counted none. */
   readonly counted: readonly string[] | undefined;
   readonly marks: Marks;
+  readonly spentOn: Ledger.SpentOn;
 }
 
 /** The last report counted of each container's, by its stream: {stream: seq}. */
@@ -165,6 +185,8 @@ type Marks = Readonly<Record<string, number>>;
 interface Change {
   /** What the agent itself spent more. */
   readonly own?: number | undefined;
+  /** All it spent since its home was told, by goal, `own` included. */
+  readonly spentOn?: Ledger.SpentOn | undefined;
   readonly runs?: readonly Ledger.Run[] | undefined;
   readonly counted?: readonly string[] | undefined;
   readonly marks?: Marks | undefined;
@@ -176,8 +198,9 @@ function selectCounting(sql: SqlStorage, accountId: number): Counting {
       runs: string | null;
       counted: string | null;
       marks: string | null;
+      spentOn: string | null;
     }>(
-      "SELECT runs, counted, marks FROM SpendTold WHERE accountId = ?",
+      "SELECT runs, counted, marks, spentOn FROM SpendTold WHERE accountId = ?",
       accountId,
     )
     .toArray()[0];
@@ -188,6 +211,7 @@ function selectCounting(sql: SqlStorage, accountId: number): Counting {
         ? undefined
         : (JSON.parse(row.counted) as readonly string[]),
     marks: JSON.parse(row?.marks ?? "{}") as Marks,
+    spentOn: spentOnOf(row?.spentOn),
   };
 }
 
@@ -205,18 +229,19 @@ function setMarks(sql: SqlStorage, accountId: number, marks: Marks): void {
 function save(
   context: Account.Context,
   books: Ledger.Books,
-  { own = 0, runs, counted, marks }: Change = {},
+  { own = 0, spentOn, runs, counted, marks }: Change = {},
 ): void {
   const now = Date.now();
   const { rev } = context.sql
     .exec<{ rev: number }>(
-      "INSERT INTO SpendTold (accountId, own, ownSince, runs, counted, marks, books, rev) VALUES (?, ?, ?, ?, ?, ?, ?, 1) " +
+      "INSERT INTO SpendTold (accountId, own, ownSince, spentOn, runs, counted, marks, books, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) " +
         "ON CONFLICT (accountId) DO UPDATE SET own = own + excluded.own, " +
-        "ownSince = coalesce(ownSince, excluded.ownSince), runs = coalesce(excluded.runs, runs), " +
+        "ownSince = coalesce(ownSince, excluded.ownSince), spentOn = coalesce(excluded.spentOn, spentOn), runs = coalesce(excluded.runs, runs), " +
         "counted = coalesce(excluded.counted, counted), marks = coalesce(excluded.marks, marks), books = excluded.books, rev = rev + 1 RETURNING rev",
       context.entity.accountId,
       own,
       own > 0 ? now : null,
+      spentOn === undefined ? null : JSON.stringify(spentOn),
       runs === undefined ? null : JSON.stringify(runs),
       counted === undefined ? null : JSON.stringify(counted),
       marks === undefined ? null : JSON.stringify(marks),
