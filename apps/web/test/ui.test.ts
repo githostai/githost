@@ -4977,14 +4977,14 @@ void describe("server rendering", () => {
     const page = await first.text();
     assert.match(page, /Newest updates first/);
     // Branches and tags by default: the newest update heads the page, the 50th ends it, and the
-    // next page goes on below it. Pull request 3's review ref (65) waits behind "Every ref".
+    // next page goes on below it. Pull request 3's review ref (65) waits behind "githost's own too".
     assert.match(page, /<td class="num muted"[^>]*>66<\/td>/);
     assert.doesNotMatch(page, /<td class="num muted"[^>]*>65<\/td>/);
     assert.match(page, /<td class="num muted"[^>]*>16<\/td>/);
     assert.doesNotMatch(page, /<td class="num muted"[^>]*>15<\/td>/);
     assert.match(
       page,
-      /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>(?:<span[^>]*>)?Every ref</,
+      /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>(?:<span[^>]*>)?githost(?:'|&#39;)s own too</,
     );
     // What reached the default branch is one press away, by its short name.
     assert.match(
