@@ -595,6 +595,31 @@ const first = {
   match: ["key", "session", "why"],
 } satisfies Fixture<Inbound.MessageStartMessage, Session.ModStart>;
 
+/** A start by hand that waited is tried again after it was called off: nothing starts (githost#870). */
+const asked = {
+  name: "a start by hand that waited starts nothing once its wait is over",
+  method: "POST",
+  route: "/session/asked",
+  path: "/session/asked",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "asked-start",
+    for: "agent",
+  },
+  body: {
+    kind: "asked-start",
+    key: "asked",
+    agentId: ACCOUNTS.agent,
+    by: { id: ACCOUNTS.person, kind: "user", login: "mona" },
+    at: 0,
+  },
+  status: 200,
+  answer: { key: "asked", session: null, why: "it was called off" },
+  match: ["key", "session", "why"],
+} satisfies Fixture<Inbound.AskedStartMessage, Session.ModStart>;
+
 /** The agent tells its person owner it's asleep on r1 (fixtures.test.ts places r1 first). */
 const listed = {
   name: "an agent tells its owner its compact state and the runner it's on",
@@ -1285,6 +1310,7 @@ const SESSION_FIXTURES = {
   wakeCheck,
   mod,
   assign,
+  asked,
   first,
   listed,
   sessionToken,

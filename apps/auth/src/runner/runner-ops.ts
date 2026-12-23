@@ -102,10 +102,11 @@ function parsePickBody(body: unknown): Runner.PickBody {
     start !== undefined &&
     !(
       Inbound.isMessageStartMessage(start) ||
-      Inbound.isAssignStartMessage(start)
+      Inbound.isAssignStartMessage(start) ||
+      Inbound.isAskedStartMessage(start)
     )
   )
-    throw invalid("start: the message or assignment that asked for it");
+    throw invalid("start: the message, assignment or press that asked for it");
   if (
     resumes !== undefined &&
     resumes !== null &&

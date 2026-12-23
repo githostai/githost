@@ -6,15 +6,15 @@ import { onWords, spendWords } from "../src/lib/account/waiting.ts";
 void test("what a waiting agent starts on says who asked", () => {
   const mona = { id: 1, login: "mona" };
   const on = { repo: "harbor/host", number: 12, pull: false };
-  assert.equal(onWords({ by: mona, on: null }, "Mona"), "your message");
-  assert.equal(onWords({ by: mona, on: null }, "ines"), "mona's message");
+  assert.equal(onWords({ by: mona, on: null }, "Mona"), "what you asked");
+  assert.equal(onWords({ by: mona, on: null }, "ines"), "what mona asked");
   assert.equal(
     onWords({ by: mona, on }, "mona"),
-    "harbor/host#12, which you assigned",
+    "harbor/host#12, as you asked",
   );
   assert.equal(
     onWords({ by: mona, on }, "ines"),
-    "harbor/host#12, which mona assigned",
+    "harbor/host#12, as mona asked",
   );
 });
 

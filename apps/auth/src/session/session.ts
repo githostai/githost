@@ -546,6 +546,19 @@ type SessionStartWaits =
 type SessionOverflow = Exclude<SessionShort, "signing-in"> | "removed";
 
 /**
+ * POST /session's answer to a person where the agent has nowhere to run (githost#870): the start waits, with all it
+ * asked, and is made as them once there's a key, a computer or a codespace for it.
+ */
+interface SessionWaitingStart {
+  readonly id: null;
+  /** Since when: this start. */
+  readonly waitsToStart: number;
+  /** Why it can't run yet and what to do about it, and that as a word (PickRefused). */
+  readonly why: string;
+  readonly type: string;
+}
+
+/**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
  * once it's all done), and whether this was the same start asked again (`again`), answered with the
  * session it started.
@@ -2120,6 +2133,7 @@ export type {
   SessionStarted as Started,
   SessionShort as Short,
   SessionStartWaits as StartWaits,
+  SessionWaitingStart as WaitingStart,
   SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,

@@ -19,7 +19,7 @@ interface Props {
 const { ways, short, waits } = Astro.props;
 ---
 <div class="ways" data-sf-ways>
-  <p class="ways-h">{waits ? `${short} starts on what it was sent as soon as it can use Claude.` : needsAWay(short)}</p>
+  <p class="ways-h">{waits ? `${short} starts as soon as it can use Claude.` : needsAWay(short)}</p>
   <ul>
     {ways.map((w) => (
       <li>
