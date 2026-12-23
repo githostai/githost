@@ -5723,6 +5723,18 @@ const CASES: readonly Case[] = [
       ],
       [
         "GET",
+        "/api/v3/users/:agent/questions",
+        "/api/v3/users/mona/scout/questions",
+        undefined,
+      ],
+      [
+        "POST",
+        "/api/v3/users/:agent/questions/:id/answer",
+        "/api/v3/users/mona/scout/questions/0123456789abcdef0123/answer",
+        { digest: "ab".repeat(32), answer: "yes" },
+      ],
+      [
+        "GET",
         "/api/v3/users/:agent/usage/goals",
         "/api/v3/users/mona/scout/usage/goals",
         undefined,

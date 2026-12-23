@@ -74,6 +74,7 @@ import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
 import * as TimelineOps from "../timeline/timeline-ops.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
+import * as WordOps from "../wake/word-ops.ts";
 import * as WakeSql from "../wake/wake-sql.ts";
 import * as Asks from "./asks.ts";
 import * as Handed from "./handed.ts";
@@ -2281,6 +2282,8 @@ async function offer(
   );
   if (cleared === null) return 0;
   for (const ws of context.state.getWebSockets()) {
+    // Its wait ended with word of an answer: what's ready goes to the next one.
+    if (WordOps.told(ws)) continue;
     const delivery = hand(context, t, socketScope(ws), false, cleared);
     if (delivery === null) continue;
     const frame: Inbox.ChannelFrame = { kind: "ready", delivery };
