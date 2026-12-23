@@ -71,7 +71,7 @@ export function boxesOver<K extends string>(
   form: FormData,
   stored: Readonly<Record<K, boolean>>,
 ): Record<K, boolean> | null {
-  const out = { ...stored };
+  const out: Record<K, boolean> = { ...stored };
   for (const name of Object.keys(stored) as K[]) {
     const said = box(form, name);
     if (said === null) return null;

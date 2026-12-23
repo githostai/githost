@@ -242,11 +242,12 @@ async function teamsNow(
   r: FoundRepo,
   ids: readonly number[],
 ): Promise<TeamsAnswer["teams"] | null> {
-  return orNull(
+  const answer = await orNull(
     onTenant(s, "tenant teams which", (t) =>
       Tenant.teamsWhich(t, { tenantId: r.view.repo.tenantId }, { ids }),
     ),
   );
+  return answer?.teams ?? null;
 }
 
 /** Who may skip the rule, by name, and the teams that could be added. */
@@ -276,7 +277,7 @@ export async function skipView(
       r,
       rest.map((x) => x.id),
     )) ?? [])
-      names.set(t.teamId, t.slug);
+      names.set(t.teamId, t.name);
   const listed = new Set(rule.bypassTeams.map((t) => t.id));
   return {
     skippers: [

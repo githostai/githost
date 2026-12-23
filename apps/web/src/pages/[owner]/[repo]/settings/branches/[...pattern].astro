@@ -403,7 +403,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
             </Confirm>
           ) : (
             <div class="set-row skip-row">
-              <p class="gone-words">{under === null ? `Nothing protects ${pattern} without it.` : `The rule for ${shortName(under.pattern)} covers ${pattern} without it.`}</p>
+              <p class="gone-words">{under === null ? `Without this rule, nothing protects ${pattern}.` : `Without this rule, the one for ${shortName(under.pattern)} covers ${pattern}.`}</p>
               <Button size="sm" icon="trash" href={`${here}?confirm=delete#delete`}>Delete this rule</Button>
             </div>
           )}
@@ -454,10 +454,13 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
   form:has(#lands option[value="push"]:checked) .lands-approvals { display: none; }
   .skip-row {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-inline) var(--space-parts);
+  }
+  /* On a phone the button stays beside who it takes off, and goes under only where a name fills the line. */
+  @media (max-width: 33.99rem) {
+    .skip-row { flex-flow: row wrap; }
   }
   .skip-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
   .skip-team { display: inline-flex; align-items: center; gap: var(--space-inline); font-weight: var(--fw-medium); }
