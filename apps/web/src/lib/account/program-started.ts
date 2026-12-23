@@ -36,6 +36,7 @@ import {
 import {
   answerWords,
   doneCloses,
+  titleFrom,
   leadNameWrong,
   repoNameWrong,
   shownOf,
@@ -496,8 +497,12 @@ async function turnIssue(
 }
 
 /**
- * What the person says about it, as a comment on their issue that names the lead (2 calls). Said once it's finished, it's
- * what's next, so the issue Done closed opens again first (1). Pressed twice, `sendId` posts it once.
+ * What the person says about it, as a comment on their issue that names the lead (2 calls). `sendId` posts it once however
+ * often it's pressed.
+ *
+ * Said once it's finished, it starts another round. The issue Done closed opens again (1), and what's next is the lead's
+ * goal, on that issue as the first one was (1): with none, the page would go on saying "Finished" whenever the lead
+ * rests, and nobody could answer the round Done or Not yet.
  */
 export async function tellLead(
   s: Services,
@@ -507,9 +512,30 @@ export async function tellLead(
   sendId?: string,
 ): Promise<void> {
   const issue = repoIssueWrites(s, { repoId, full: now.full }, now.issue);
-  if (now.goal?.state === "done" && now.issueNow?.open === false)
+  const next = now.goal?.state === "done";
+  if (next && now.issueNow?.open === false)
     await turnIssue(issue, { state: "open" });
   await issue.comment(`@${now.lead} ${text}`, sendId);
+  if (!next) return;
+  try {
+    await onAccount(s, "auth set goal", (a) =>
+      GoalClient.setGoal(
+        a,
+        { accountId: now.agentId },
+        {
+          goal: {
+            sentence: titleFrom(text),
+            body: "",
+            issue: { repository: now.full, number: now.issue },
+          },
+        },
+      ),
+    );
+  } catch (e) {
+    // The lead has the words, and works on them either way.
+    if (!(e instanceof HttpError)) throw e;
+    console.error("program: what's next couldn't be its lead's goal", e);
+  }
 }
 
 /**
