@@ -69,7 +69,7 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     path: "/push-hooks/try",
     accepts: [principal, service(FRONTS, "collab")],
     // Counted in pushhooks-try.ts's header.
-    subrequests: 29,
+    subrequests: 31,
     // Up to 1,000 events looked back over for one of its name; the event's body; who asks, the file's
     // digest, and a hook's row while it calls out. What the hooks ask for is written and undone.
     rows: { read: 3000, written: 700 },

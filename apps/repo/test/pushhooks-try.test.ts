@@ -634,6 +634,49 @@ describe("a trial on the past", () => {
     }
   });
 
+  it("reads out nothing of a comment whose text was taken out of its history too, as a secret's would be", async () => {
+    const w = await world();
+    await w.send(CY, "POST", "/issues", { title: "One" });
+    const c = await w.send(CY, "POST", "/issues/1/comments", {
+      body: "the-secret",
+    });
+    const id = String(Reflect.get(Object(c), "commentId"));
+    await w.send(OCTO, "DELETE", `/issues/comments/${id}`);
+    const thing = `comment/${id}`;
+    const { items } = (await w.send(
+      OCTO,
+      "GET",
+      `/issues/versions?thing=${encodeURIComponent(thing)}`,
+    )) as { readonly items: readonly { readonly version: number }[] };
+    expect(items.length).toBeGreaterThan(0);
+    for (const { version } of items)
+      await w.send(OCTO, "POST", "/issues/versions/delete", {
+        thingId: thing,
+        version,
+      });
+    const hear = one("issue_comment", "hear", ($, e) => {
+      $.log(e.comment?.body);
+    });
+    expect(JSON.stringify(await month(w, hear))).not.toContain("the-secret");
+    const got = await w.ask(OCTO, hear, {
+      on: { event: "issue_comment.created" },
+    });
+    expect(got.text).not.toContain("the-secret");
+  });
+
+  it("goes on past an issue deleted since, to the newest that's here", async () => {
+    const w = await world();
+    await w.send(CY, "POST", "/issues", { title: "Here" });
+    await w.send(CY, "POST", "/issues", { title: "Gone" });
+    await w.send(OCTO, "DELETE", "/issues/2");
+    const greet = one("issues.opened", "greet", sayHello);
+    const t = await w.tried(greet, { event: "issues.opened" });
+    expect(t.on.title).toBe("Here");
+    expect(
+      (await month(w, greet)).map((p) => [p.events.length, p.gone]),
+    ).toEqual([[1, 1]]);
+  });
+
   it("takes reading what each hook hears, whether or not any of it happened", async () => {
     const w = await world();
     const mod = one("status", "say", () => undefined, {}, { contents: "read" });

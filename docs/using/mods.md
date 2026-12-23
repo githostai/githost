@@ -172,7 +172,7 @@ That answer is shortened. `payload` is everything the hook saw as `e`, so it's a
 - **`{"event": "issues.opened"}`** is the newest one that happened here. Say `number` for one about that issue or
   pull request, `ref` for a push to that branch, and `by` for one that somebody did. The answer's `on.id` names the event found:
   `{"id": 4127}` tries the same one again.
-- **A comment that has been deleted isn't read out,** so its events aren't found.
+- **An issue or comment that has been deleted isn't read out,** so its events aren't found.
 - **An event that hasn't happened is made up,** on the issue or pull request in `number`, and `on.from` says
   `made-up`. Where the event says something more, such as which label, put it in `payload`. A comment or review needs only `number`.
 - **`by` makes it somebody else's act:** `{"event": "issue_comment.created", "number": 12, "by": "bo"}`. `can_write` says

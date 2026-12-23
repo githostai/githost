@@ -217,7 +217,7 @@ function numberOf(ev: Events.Val): number | undefined {
 }
 
 /**
- * Whether what `ev` says somebody wrote has been deleted since. A comment's words are kept a while after, for
+ * Whether the issue or the comment `ev` is about has been deleted since. A comment's words are kept a while after, for
  * the webhook of its deletion, but no page shows them, so a trial doesn't read them out either.
  */
 function isDeleted(
@@ -226,6 +226,8 @@ function isDeleted(
   event: string,
 ): boolean {
   const id = Number(ev.subject.id);
+  if (event === "issues")
+    return IssuesSql.select(sql, entity.repoId, id) === undefined;
   if (event === "issue_comment")
     return IssuesSql.selectComment(sql, entity.repoId, id) === undefined;
   if (event === "pull_request_review_comment")
@@ -542,7 +544,7 @@ async function eventFor(
   if (found === undefined) {
     if (on.event === undefined || on.id !== undefined)
       return invalid(
-        "on.id: no such event is in this repository's log, which keeps 90 days, or the comment it was about has been deleted",
+        "on.id: no such event is in this repository's log, which keeps 90 days, or what it was about has been deleted",
       );
     got = await makeUp(access, on.event, on, named ?? asker);
   } else {

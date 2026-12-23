@@ -19,7 +19,8 @@
 // Calls, whatever the file or the event: the caller's role 1, the file 1 (and a fork's loan 1), the names of
 // `by` 1 and their role 1, /register 1, the event's body 3, a push's paths 1 and other work 1, /event 1,
 // /call 1, notices' readers 2, mentions 2, PICKS starts' names 1 each, and those agents' homes 4. The past: the
-// caller's role 1, the file 2, /register 1, everyone's roles 1, and PAST_EVENTS events 6 each.
+// caller's role 1, the file 2, /register 1, everyone's roles 1, and PAST_EVENTS events 6 each. A page keeps a
+// row of the log whole, so its last can bring one more: a new branch is a push (6) and a create (2). So 31.
 import {
   hooksService,
   call as leafCall,
