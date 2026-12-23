@@ -53,7 +53,7 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
   )}
   {ask.why !== "" && (
     <section class="set-sec" aria-labelledby="why-h">
-      <h2 id="why-h">Why {agent} asks</h2>
+      <h2 id="why-h">Why {agent} {over === null && !ask.gone ? "asks" : "asked"}</h2>
       <blockquote class="ask-why">{ask.why}</blockquote>
     </section>
   )}
@@ -75,7 +75,7 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
   )}
   {over === null && ask.gone && (
     <form method="post" action={here}>
-      <Button type="submit" name="action" value="decline">Take it off the list</Button>
+      <Button type="submit" name="action" value="decline">Take the ask off the list</Button>
     </form>
   )}
   {over === null && !ask.gone && !declining && (
