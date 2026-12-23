@@ -74,10 +74,10 @@ async function getPull(
   access: CollabAccess,
   repoId: number,
   number: number,
-): Promise<Pulls.Val> {
-  return (
-    await callRepo(access, repoId, "GET", pullPath(number))
-  ).json<Pulls.Val>();
+): Promise<Pulls.Val & Pulls.ApprovedChecks> {
+  return (await callRepo(access, repoId, "GET", pullPath(number))).json<
+    Pulls.Val & Pulls.ApprovedChecks
+  >();
 }
 
 /** `GET /pulls/:n/page`: the conversation tab's one read. `placed`: for a page that draws its threads on the diff at its head. */

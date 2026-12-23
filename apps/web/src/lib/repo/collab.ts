@@ -6,6 +6,7 @@
 // Every call here is one subrequest, spent on the page's budget as it's made, and carries the
 // viewer's seal through services.withSeal.
 
+import { checksStateOf } from "../approved-words";
 import { agentWaits, type AgentWaits } from "@githost/lib/causes";
 import {
   MAX_LOOKUP,
@@ -378,7 +379,10 @@ function groupCheckOf(c: MergeQueue.GroupCheck): GroupCheck {
 
 /** A pull as the pages draw it (lib/collab.ts Pull). `repo`: its repository, for a list's links. */
 export function pullOf(
-  p: Pulls.Stored | Pulls.Listed,
+  p:
+    | Pulls.Stored
+    | Pulls.Listed
+    | (Pulls.Stored & Partial<Pulls.ApprovedChecks>),
   who: People,
   repo: string | null = null,
   teams: TeamNames = new Map(),
@@ -415,6 +419,9 @@ export function pullOf(
     mergeable: p.mergeable === "unknown" ? null : p.mergeable === "clean",
     mergeable_state: mergeableStateOf(p),
     checks: listedChecksOf(p, repo),
+    approved_checks: checksStateOf(
+      "approvedChecks" in p ? p.approvedChecks : null,
+    ),
     merged_at: p.merged === null ? null : iso(p.merged.at),
     merged_by: p.merged === null ? null : who(p.merged.by.accountId),
     merge_commit_sha: p.merged?.oid ?? null,

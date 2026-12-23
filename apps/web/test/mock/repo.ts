@@ -890,11 +890,18 @@ draw();
 </html>
 `;
 
+/** A file kept in Git LFS, 4.2 MB: all that git holds of it. */
+const LFS_POINTER = `version https://git-lfs.github.com/spec/v1
+oid sha256:${"4d7a2146".repeat(8)}
+size 4404019
+`;
+
 function blob(p: Record<string, unknown>): Response {
   if (
     p.path !== "README.md" &&
     p.path !== "src/parse.ts" &&
     p.path !== "tally.html" &&
+    p.path !== "assets/film.md" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -904,7 +911,13 @@ function blob(p: Record<string, unknown>): Response {
       ? new Uint8Array([
           0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d,
         ])
-      : new TextEncoder().encode(p.path === "tally.html" ? WEB_PAGE : README);
+      : new TextEncoder().encode(
+          p.path === "tally.html"
+            ? WEB_PAGE
+            : p.path === "assets/film.md"
+              ? LFS_POINTER
+              : README,
+        );
   return new Response(bytes, {
     headers: {
       "content-type": "application/octet-stream",
