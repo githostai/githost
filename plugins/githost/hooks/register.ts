@@ -2422,7 +2422,7 @@ export class Timers {
       return { result, note };
     const again = await this.save(made).catch(() => undefined);
     if (again === undefined) return { result, note };
-    const now = `It's saved in a file here too, and for that it was set again: its id is now ${again}.`;
+    const now = `It was set again to save it in a file here, and its id is now ${again}: if it's due while you're asleep, Claude Code tells you that it was missed when you're next at work.`;
     return { result, note: note === undefined ? now : `${note} ${now}` };
   }
 
@@ -2457,7 +2457,7 @@ export class Timers {
       for (const kind of [this.own, this.stayed, this.unsure])
         if (kind.has(id)) kind.add(now);
       this.gone.push(id);
-      await this.dock.end(id);
+      await this.dock.end(id).catch(() => undefined);
       return now;
     });
     this.last = next.catch(() => undefined);
@@ -2497,7 +2497,7 @@ const NO_MORE =
 const NOT_KEPT =
   "githost: this timer couldn't be kept on githost just now, so for the moment it runs only while you're awake. It's tried again as each turn ends. If somebody is counting on it, tell them.";
 const REFUSED =
-  "githost: githost can't keep this timer, as its words are over 12,000 characters or you have 50 already. It runs only while you're awake, and is lost when you sleep. Set a shorter one, or tell whoever is counting on it.";
+  "githost: githost can't keep this timer, as its words are over 12,000 characters or you have 50 already. It runs only while you're awake. Set a shorter one, or tell whoever is counting on it.";
 const NO_WAKE =
   "githost: this window is on a person's own computer, where githost can't wake you. The timer runs while the window is open. If it's due after the window closes, you'll be told of it when you're next at work. If somebody is counting on the time, tell them so.";
 
