@@ -39,12 +39,15 @@ const orgStandsPolicies: Queue.Policies<OrgStandsMessage> = {
   },
 };
 
-/** Tell its repositories what it is now. In the caller's transaction, `stands.at` when it was done, by auth's clock. */
+/**
+ * Tell its repositories what it is now. In the caller's transaction, `stands.at` when it was done, by auth's
+ * clock. Idle, so its people's homes hear first: a page takes most of a drain's calls.
+ */
 function queue(sql: SqlStorage, stands: Forks.OwnerStands): void {
   QueueSql.enqueue<OrgStandsMessage>(
     sql,
     { type: "org/stands", stands, after: 0 },
-    { priority: Queue.PRIORITY_BACKGROUND },
+    { priority: Queue.PRIORITY_IDLE },
   );
 }
 
@@ -111,7 +114,7 @@ async function receiveOrgStandsMessage(
             attempt: only === undefined ? 0 : attempt + 1,
           },
           {
-            priority: Queue.PRIORITY_BACKGROUND,
+            priority: Queue.PRIORITY_IDLE,
             scheduled: now + Math.min(AGAIN_MAX_MS, AGAIN_MS * 2 ** attempt),
             failing: true,
           },
@@ -121,7 +124,7 @@ async function receiveOrgStandsMessage(
       QueueSql.enqueue<OrgStandsMessage>(
         sql,
         { type: "org/stands", stands, after: last.id },
-        { priority: Queue.PRIORITY_BACKGROUND },
+        { priority: Queue.PRIORITY_IDLE },
       );
   });
 }
