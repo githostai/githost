@@ -385,6 +385,24 @@ describe("an agent's question, answered on githost", () => {
       expect(
         await press(off, { answer, digest: await digestOf("") }),
       ).toMatchObject({ status: 409, body: { type: "not-here" } });
+    // A data rule keeps it there, or may: only that a question is open comes, and the check for a rule isn't asked of it.
+    for (const hidden of ["rule", "unsaid"]) {
+      const bare = { step: hidden, hidden, input: "", noRule: false };
+      expect(await asks(bare), hidden).toMatchObject({ status: 422 });
+      const ruled = await asked({ ...bare, tool: "" });
+      expect(await kept(ruled)).toMatchObject({
+        hidden,
+        tool: "",
+        reason: null,
+        folder: null,
+      });
+      expect(
+        await press(ruled, { answer: "no", digest: await digestOf("") }),
+      ).toMatchObject({ status: 409, body: { type: "not-here" } });
+    }
+    expect(await asks({ step: "bare", tool: "" })).toMatchObject({
+      status: 422,
+    });
     // Not what a command is given: nobody could have read it as one.
     const odd = await asked({ step: "toolu_4", input: '{"cmd":"ls"}' });
     expect(
@@ -612,6 +630,9 @@ describe("an agent's question, answered on githost", () => {
       body: { type: "stays-there" },
     });
     expect((await asks({ step: "toolu_2", noRule: true })).status).toBe(200);
+    // Nothing of what's asked: only that its person has something to answer there, and why it isn't here.
+    const ruled = { step: "toolu_3", tool: "", input: "", hidden: "unsaid" };
+    expect((await asks(ruled)).status).toBe(200);
   });
 
   it("asks eight at once at most, and an agent's own never push out what a person answered", async () => {

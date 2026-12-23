@@ -4,7 +4,10 @@
 // GitHub. Then its pull requests: a merged one with its review and line comments and no diff, one still open whose
 // branches are here, and one that isn't here and is listed. No request leaves the computer.
 //
-//   GITHOST_GITHUB_API=http://127.0.0.1:7799 LOOK_OUT=<folder> \
+// With an app to sign in at github.com, as below, nobody gives a token and githost asks as that app.
+//
+//   AUTH_GITHUB_CLIENT_ID=walk AUTH_GITHUB_CLIENT_SECRET=walk \
+//     GITHOST_GITHUB_API=http://127.0.0.1:7799 LOOK_OUT=<folder> \
 //     node scripts/look.ts --walk scripts/walk-copy-from-github.ts
 import { createServer, type ServerResponse } from "node:http";
 import type { Walk } from "./look.ts";
@@ -188,7 +191,10 @@ export default async function walk(w: Walk): Promise<void> {
     throw new Error("GITHOST_GITHUB_API says where the made-up GitHub is");
   let mood: Mood = "hold";
   let held: (() => void) | undefined;
+  /** Who asked, of every request. */
+  const asked = new Set<string>();
   const github = createServer((req, res: ServerResponse) => {
+    asked.add(req.headers.authorization ?? "nobody");
     const url = new URL(req.url ?? "/", at);
     const send = (
       status: number,
@@ -542,6 +548,17 @@ export default async function walk(w: Walk): Promise<void> {
     check(
       "nobody was notified",
       heard.every((n) => n.repository.name !== NAME),
+    );
+    const app = process.env["AUTH_GITHUB_CLIENT_ID"];
+    const secret = process.env["AUTH_GITHUB_CLIENT_SECRET"];
+    const who =
+      app === undefined || secret === undefined
+        ? "nobody"
+        : "Basic " + Buffer.from(`${app}:${secret}`).toString("base64");
+    check(
+      "every page was asked for as githost's app, where it has one",
+      asked.size === 1 && asked.has(who),
+      asked.size,
     );
   } finally {
     github.closeAllConnections();
