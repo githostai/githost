@@ -51,6 +51,8 @@ const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
 /** ada/tern, which nobody has started (its directory row is there too). */
 const TERN = 2 ** 40 + 42;
+/** ada/plover, whose one start ended with its codespace before it began (its directory row is there too). */
+const PLOVER = 2 ** 40 + 43;
 
 /** What builder-1's Claude Code asks (githost/githost#841): two open, the first as `ASK` says. */
 const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
@@ -293,6 +295,8 @@ function ownCodespaces(
           used: 0.1,
           signedIn: false,
           everSignedIn: false,
+          // plover's start waits there for her to sign in to Claude.
+          agents: 1,
           setup: { state: "cloning" },
           unsaved: {
             since: now - HOUR / 10,
@@ -2035,6 +2039,9 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
     },
   ),
   [`a${String(TERN)}`]: view(TERN, "ada/tern", "Bot", "tern", { ownerId: 101 }),
+  [`a${String(PLOVER)}`]: view(PLOVER, "ada/plover", "Bot", "plover", {
+    ownerId: 101,
+  }),
   [`a${String(TIDY)}`]: view(TIDY, "acceptance/tidy", "Bot", "tidy", {
     ownerId: 1,
   }),

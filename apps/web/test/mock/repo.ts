@@ -6288,11 +6288,14 @@ const TENANTS: Record<
         retainedSince: 0,
         unheard: 1,
       });
-    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
+    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing. Nor has
+    // ada/plover (PLOVER), which never began.
     if (
       method === "GET" &&
       url.pathname === "/timeline" &&
-      url.searchParams.get("accountId") === String(2 ** 40 + 40)
+      [2 ** 40 + 40, 2 ** 40 + 43].includes(
+        Number(url.searchParams.get("accountId")),
+      )
     )
       return json({
         latest: null,

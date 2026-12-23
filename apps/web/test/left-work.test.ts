@@ -11,6 +11,7 @@ import {
   leftWorkWords,
   retiringRevokedWords,
   savedOn,
+  wentUnbegunWords,
   wentWords,
 } from "../src/lib/account/left-work.ts";
 
@@ -333,6 +334,11 @@ void test("a deleted codespace: what went with it, counted, and what nobody coul
   );
   assert.match(went(null, "unused"), /slept for longer than it's kept/);
   assert.match(went(null, "access"), /no longer has access to its repository/);
+  // One it never began in had nothing of its (githost#983).
+  assert.equal(
+    wentUnbegunWords("scribe", { why: "person", at: 2, found: null }),
+    "The codespace scribe was going to start in was deleted before scribe began there.",
+  );
 });
 
 void test("once its codespace is deleted, nothing is said to be in its folder there, and what was saved first is still saved", () => {
