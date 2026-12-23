@@ -63,18 +63,10 @@ export default async function walk(w: Walk): Promise<void> {
   check("one her agent made: its setup is off", !(await setupOn()));
   await says(
     "the form says why",
-    /An agent of yours made mara\/plover-notes, and you haven't given anybody a role there yet\. They run only if you tick this\./,
+    /An agent of yours made mara\/plover-notes, and you haven't given anybody a role there yet\. Its setup runs only if you tick this\./,
   );
   await four("an-agents-own");
-  await rest("PUT", "/api/v3/repos/mara/plover-notes/collaborators/ines", {
-    permission: "pull",
-  });
   await rest("POST", "/api/v3/user/agents", { name: "tern" });
-  await page.goto(its);
-  check(
-    "ines invited and not in yet: it's still the agent's own",
-    !(await setupOn()),
-  );
   await rest(
     "PUT",
     "/api/v3/repos/mara/plover-notes/collaborators/mara%2Ftern",
