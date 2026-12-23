@@ -1,7 +1,7 @@
 ---
 title: "See what your workflows cost, and limit it"
 date: "2026-12-23"
-order: 2
+order: 3
 added: "2026-12-23T17:10:00Z"
 docs:
   label: "Machine time in a month"
