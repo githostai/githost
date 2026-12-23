@@ -3,10 +3,11 @@
 // service binding, which is the only way in: it has no public route, and nothing it holds needs a
 // claim to guard it.
 //
-// Four JSON routes, one Loader call each: POST /register, /pre-receive, /event and /call. /call runs one
+// Four JSON routes: POST /event and /call run one mod; /register and /pre-receive run each of a push's, at once,
+// each in a sandbox of its own. /call runs one
 // hook that may call githost's API, through a door made for that run (door.ts), for as long as
 // CALLS_WALL_MS; what else is said here holds for it too. Each loads the
-// repository's register.ts beside the runtime (sandbox.ts) with no network and no bindings, under
+// mod's file beside the runtime (sandbox.ts) with no network and no bindings, under
 // HOOK_LIMITS, raced against HOOKS_WALL_MS, and answers what the runtime said, unchecked: repo
 // checks it. A call that didn't run answers why (hooks off, timed out, threw), never a 5xx.
 import type {
@@ -30,7 +31,13 @@ import { openDoor, type Door } from "./door.ts";
 import type { HooksEnv } from "./env.ts";
 import { saidOf } from "./failure.ts";
 import { mainModule, RUNTIME_VERSION } from "./sandbox.ts";
-import { isFetchTarget, type DoorAnswer, type FetchTarget } from "./types.ts";
+import {
+  isFetchTarget,
+  isModFile,
+  MODS_MAX,
+  type DoorAnswer,
+  type FetchTarget,
+} from "./types.ts";
 
 /** The date hook isolates run at (config/worker-config.ts COMPATIBILITY_DATE). */
 const COMPATIBILITY_DATE = "2026-12-01";
@@ -39,7 +46,7 @@ class TimedOut extends Error {}
 
 /** `b`'s isolate, warm or loaded: no network, no bindings. Each call into it sets its own limits. */
 const isolate = (loader: WorkerLoader, b: HooksBundle): WorkerStub =>
-  loader.get(`${b.key}:${b.bundle}:${RUNTIME_VERSION}`, () =>
+  loader.get(`${b.key}:${b.file}:${b.bundle}:${RUNTIME_VERSION}`, () =>
     Promise.resolve({
       compatibilityDate: COMPATIBILITY_DATE,
       mainModule: "main.js",
@@ -185,11 +192,29 @@ const isModSecret = (v: unknown): v is ModSecret =>
 /** The request's bundle, or why it isn't one. */
 function bundleOf(body: unknown): HooksBundle | string {
   if (!isObject(body)) return "the body isn't a JSON object";
-  const { key, bundle, code } = body;
+  const { key, file, bundle, code } = body;
   if (typeof key !== "string" || key === "") return "key: a string";
+  if (typeof file !== "string" || !isModFile(file)) return "file: a mod's name";
   if (typeof bundle !== "string" || bundle === "") return "bundle: a string";
   if (typeof code !== "string") return "code: a string";
-  return { key, bundle, code };
+  return { key, file, bundle, code };
+}
+
+/** Several mods' bundles, each with its input, or why they aren't. */
+function bundlesOf(
+  body: unknown,
+): { readonly b: HooksBundle; readonly input: unknown }[] | string {
+  if (!isObject(body)) return "the body isn't a JSON object";
+  const { key, mods } = body;
+  if (!Array.isArray(mods) || mods.length > MODS_MAX)
+    return `mods: a list of at most ${MODS_MAX}`;
+  const out: { b: HooksBundle; input: unknown }[] = [];
+  for (const m of mods as unknown[]) {
+    const b = bundleOf(isObject(m) ? { ...m, key } : m);
+    if (typeof b === "string") return b;
+    out.push({ b, input: isObject(m) ? m.input : undefined });
+  }
+  return out;
 }
 
 export async function handle(req: Request, env: HooksEnv): Promise<Response> {
@@ -208,6 +233,15 @@ export async function handle(req: Request, env: HooksEnv): Promise<Response> {
     body = await req.json();
   } catch {
     return json({ message: "the body isn't JSON" }, 400);
+  }
+  if (path === ROUTES.register || path === ROUTES.preReceive) {
+    const mods = bundlesOf(body);
+    if (typeof mods === "string") return json({ message: mods }, 400);
+    return json(
+      await Promise.all(
+        mods.map(({ b, input }) => call(env.HookLoader, b, path, input)),
+      ),
+    );
   }
   const b = bundleOf(body);
   if (typeof b === "string") return json({ message: b }, 400);

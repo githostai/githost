@@ -1,4 +1,4 @@
-// A repository's `.githost/register.ts` (docs/contributing/mods.md) registers hooks that run,
+// A repository's mods (`.githost/mods/*.ts`, docs/contributing/mods.md) register hooks that run,
 // sandboxed: inside a push, which they can refuse, or when something has happened. Named
 // `pushhooks` apart from webhooks, which they need none of.
 // The types every piece shares: the engine's answer, the stored registration, a run's record.
@@ -36,11 +36,12 @@ export const isHookEvent = (v: unknown): v is HookEvent =>
 export const reactsTo = (h: RegisteredHook, event: string): boolean =>
   h.event === event || h.event === event.split(".")[0];
 
-/** A registered hook's matcher and identity, as stored (register.ts runs once to collect them). */
+/** A registered hook's matcher and identity, as stored (its file runs once to collect them). */
 export interface RegisteredHook {
-  /** The module that registered it: `register.ts` (later: installed modules, each its own identity). */
-  module: string;
-  /** Its name: the matcher's `name`, else the function's, else `<event>#<n>`; unique in the module. */
+  /**
+   * Its name here: its file's, then its own (hookId): `triage/unanswered`. Its own is the matcher's `name`,
+   * else the function's, else `<event>#<n>`, unique in the file.
+   */
   name: string;
   event: HookEvent;
   /** Refs it covers (exact names or globs, `*` within a segment, `**` across); null: every branch. */
@@ -85,7 +86,7 @@ export const FETCH_WORDS =
   'fetch: says where a hook can call, as ["githost"] (this repository\'s API), ["https"] (any public https address) or both';
 
 /**
- * Why a matcher's `fetch` can't be registered for `event`, or null. `declares`: register.ts has a
+ * Why a matcher's `fetch` can't be registered for `event`, or null. `declares`: its file has a
  * `permissions` export. Said again inside the sandbox (which ships as source); this is repo's check of
  * what the sandbox answered.
  */
@@ -106,7 +107,7 @@ export function fetchProblem(
   // Only githost's API acts as the repository's bot, so only it needs to be told what the bot may do.
   return declares || !fetch.includes("githost")
     ? null
-    : 'fetch: ["githost"] needs register.ts to say what its hooks may do, as export const permissions = { issues: "write" }';
+    : 'fetch: ["githost"] needs the file to say what its hooks may do, as export const permissions = { issues: "write" }';
 }
 
 /** How often a `schedule` hook runs: an hour at the shortest (program#361). */
@@ -115,7 +116,7 @@ export const EVERY: readonly Every[] = ["hour", "day", "week"];
 
 /**
  * When a `schedule` hook runs, in UTC: `every` hour at `at` ":MM", or every day, or every Monday, at
- * `at` "HH:MM". Stored with `at` filled in (":00", "00:00") when register.ts left it out.
+ * `at` "HH:MM". Stored with `at` filled in (":00", "00:00") when the file left it out.
  */
 export interface Schedule {
   every: Every;
@@ -235,7 +236,7 @@ export function startGlobMatches(glob: string, login: string): boolean {
   return new RegExp(`^${re}$`, "i").test(login);
 }
 
-/** What register.ts may declare for its mods (`export const permissions`), as a workflow declares its token's. */
+/** What a mod may declare it does here (`export const permissions`), as a workflow declares its token's. */
 export const MODS_PERMISSIONS = [
   "contents",
   "issues",
@@ -244,14 +245,14 @@ export const MODS_PERMISSIONS = [
 export type ModsPermissions = Readonly<
   Partial<Record<(typeof MODS_PERMISSIONS)[number], "read" | "write" | "none">>
 >;
-/** What a register.ts that declares none gives its mods: all a mod can do. */
+/** What a mod that declares nothing may do: all a mod can. */
 export const MODS_DEFAULT_PERMISSIONS: ModsPermissions = {
   contents: "write",
   issues: "write",
   pull_requests: "write",
 };
 
-/** Why `v` isn't a `permissions` register.ts may declare; null: it is. */
+/** Why `v` isn't a `permissions` a mod may declare; null: it is. */
 export function permissionsProblem(v: unknown): string | null {
   if (typeof v !== "object" || v === null || Array.isArray(v))
     return 'permissions is an object, as {issues: "write"}';
@@ -264,25 +265,35 @@ export function permissionsProblem(v: unknown): string | null {
   return null;
 }
 
-/** The repository's registration, from its default branch's `.githost/`. */
-export interface Registration {
-  /** The `.githost` tree it was made from. */
-  tree: string;
-  /** register.ts's blob id; null: no register.ts. */
-  bundle: string | null;
-  hooks: RegisteredHook[];
-  /** What register.ts declares its mods may do, the rest being none; null: it declares nothing. */
-  permissions: ModsPermissions | null;
-}
-
+/** Where a repository keeps its mods, on its default branch: each `.ts` file directly in it is one. */
+export const MODS_DIR = ".githost/mods";
 /**
- * A registration the push makes, written with its CAS (null: `.githost/` removed). `code` null with
- * the stored bundle unchanged keeps the stored code (a config-only change).
+ * Mods a repository may have, at most. A push asks githost's hooks Worker once, which runs each file that judges
+ * it in a sandbox of its own, so this is what a push can make of the 32 Worker calls Cloudflare allows a request.
  */
-export interface RegistrationWrite {
-  ref: string;
-  registration: Registration | null;
-  code: string | null;
+export const MODS_MAX = 10;
+/** A mod's file name: what a path, a message and an address can hold as it is. */
+const MOD_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.ts$/;
+export const isModFile = (name: string): boolean => MOD_FILE.test(name);
+
+/** A hook's name in its repository: `unanswered` in `triage.ts` is `triage/unanswered`. */
+export const hookId = (file: string, name: string): string =>
+  `${file.replace(/\.ts$/, "")}/${name}`;
+/** The file the hook called `id` is in. */
+export const fileOf = (id: string): string =>
+  `${id.slice(0, Math.max(0, id.indexOf("/")))}.ts`;
+/** What the hook called `id` is called in its file. */
+export const nameIn = (id: string): string => id.slice(id.indexOf("/") + 1);
+
+/** One mod: a file in MODS_DIR, as registered from the default branch. It shares nothing with another. */
+export interface Mod {
+  /** `triage.ts`. */
+  file: string;
+  /** Its blob id. */
+  bundle: string;
+  hooks: RegisteredHook[];
+  /** What it declares it may do, the rest being none; null: it declares nothing. */
+  permissions: ModsPermissions | null;
 }
 
 export type Outcome =
@@ -329,13 +340,6 @@ export interface RunCause {
   by: { accountId: number; login: string };
 }
 
-/** What a push hands the Repo DO about its hooks: every run, and the registration it makes. */
-export interface PushHooksWrite {
-  agent: string;
-  runs: Run[];
-  registration?: RegistrationWrite | undefined;
-}
-
 // ---- the engine's answer (crates/engine/src/pushhooks.rs) ----
 
 export interface EngineChange {
@@ -367,14 +371,21 @@ export type EngineConfig =
       warnings?: string[] | undefined;
     };
 
+export interface EngineMod {
+  name: string;
+  oid: string;
+  source?: string | undefined;
+  error?: string | undefined;
+}
+
 export interface EngineGithost {
   ref: string;
   tree?: string | undefined;
   outside: boolean;
-  /** register.ts: its blob, and its TypeScript (stripped here, on registering) or why not. */
-  register?:
-    | { oid: string; source?: string | undefined; error?: string | undefined }
-    | undefined;
+  /** Each mod: its file's name and blob, and its TypeScript (stripped here, on registering) or why not. */
+  mods?: EngineMod[] | undefined;
+  /** `.githost/register.ts`, where mods were before (githost#573): `changed` by this push, or not. */
+  register?: "same" | "changed" | undefined;
   config?: EngineConfig | undefined;
 }
 
@@ -450,7 +461,7 @@ export interface SandboxRefResult {
 export type SandboxRegisterResult =
   | {
       hooks: Omit<RegisteredHook, "module">[];
-      /** register.ts's `export const permissions`, unchecked; absent: it has none. */
+      /** The file's `export const permissions`, unchecked; absent: it has none. */
       permissions?: unknown;
     }
   | { error: string };
@@ -603,6 +614,6 @@ export interface SandboxEventResult {
     effects: Effect[];
   }[];
   logs: string[];
-  /** register.ts itself threw: every hook fails with this. */
+  /** The file itself threw: every hook fails with this. */
   error?: string;
 }

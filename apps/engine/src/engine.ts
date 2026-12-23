@@ -290,9 +290,17 @@ export interface HookGithost {
   tree?: string | undefined;
   /** Whether the push changes anything outside `.githost/` too. */
   outside: boolean;
-  register?:
-    | { oid: string; source?: string | undefined; error?: string | undefined }
+  /** The mods in `.githost/mods/`; absent: an engine older than them answered. */
+  mods?:
+    | {
+        name: string;
+        oid: string;
+        source?: string | undefined;
+        error?: string | undefined;
+      }[]
     | undefined;
+  /** `.githost/register.ts`, where mods were before (githost#573): `changed` by this push, or not. */
+  register?: "same" | "changed" | undefined;
   /** `.githost/config`, parsed (config.rs); absent: no config file. */
   config?: { [k: string]: unknown } | undefined;
 }

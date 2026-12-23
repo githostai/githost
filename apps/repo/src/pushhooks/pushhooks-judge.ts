@@ -3,21 +3,28 @@
 // count start read (commit counts them). Runs in RepoService on a push, between the engine's answer
 // and commit, and in RepoDomain on its own writes (pushhooks-write.ts). Pure but for the leaf.
 //
-// Subrequests: none when nothing matches; one /pre-receive when a program hook matches; one /register
-// when the update brings a new register.ts. Fixed, whatever the push carries.
+// Subrequests: none when nothing matches; one /pre-receive when a mod's hook matches, whichever mods' they are;
+// one /register when the update brings new mods. Fixed, whatever the push carries. The hooks Worker runs each
+// file in a sandbox of its own, MODS_MAX at most.
 import {
   register as leafRegister,
   judge as leafJudge,
   type HooksService,
 } from "@githost/hooks/client";
-import { HOOKS_WALL_MS } from "@githost/hooks/contract";
+import { HOOKS_WALL_MS, type HooksAnswer } from "@githost/hooks/contract";
 import {
+  hookId,
+  isModFile,
+  MODS_DIR,
+  MODS_MAX,
+  nameIn,
   reactsTo,
   type EngineConfig,
   type EngineGithost,
   type EngineHooks,
   type HookEvent,
-  type Registration,
+  type Mod,
+  type RegisteredHook,
   type Run,
   type SandboxRef,
   type Verdict as HookVerdict,
@@ -33,10 +40,10 @@ import {
   MAX_GLOBS,
   MAX_MATCHERS,
   MAX_SPEC,
-  MODULE,
   SKIP_OPTION,
+  type ModsWrite,
+  type ModWrite,
   type Registering,
-  type RegistrationWrite,
   type Verdict,
 } from "./pushhooks.ts";
 
@@ -49,40 +56,48 @@ import {
 const NEVER = "\u0000";
 
 /**
- * The engine's matchers for `reg`'s hooks of `event`: every hook in registration order, another
- * event's matching nothing. A registration that fails its checks sends none: judge() refuses for it,
- * and the engine still answers the .githost/ push that fixes it.
+ * The engine's matchers for a mod's hooks of `event`: every hook in registration order, another event's
+ * matching nothing. A mod that fails its checks sends none: judge() refuses for it.
  */
-function matchers(
-  reg: Registration,
-  event: HookEvent = "pre-receive",
-): HookSpec["m"] {
-  if (registrationProblem(reg) !== null) return [];
-  return reg.hooks.map((h) =>
+function matchers(mod: Mod, event: HookEvent): HookSpec["m"] {
+  if (registrationProblem(mod) !== null) return [];
+  return mod.hooks.map((h) =>
     h.event === event
       ? { p: h.paths ?? [], c: h.content }
       : { p: [NEVER], c: false },
   );
 }
 
-/** The engine's spec for `reg`, null without one: what ReceiveHead.hooks carries. */
-function specOf(
-  reg: Registration | null,
-  event: HookEvent = "pre-receive",
-): HookSpec | null {
-  return reg === null ? null : { m: matchers(reg, event) };
+/** One hook that judges pushes: its file, and its place there. */
+interface Judge {
+  readonly mod: Mod;
+  readonly i: number;
+  readonly h: RegisteredHook;
 }
 
-/** The spec's size as main measured it (its header): the cap a registration must fit. */
-function specSize(reg: Registration): number {
-  return encodeURIComponent(JSON.stringify({ m: matchers(reg) })).length;
+/** Every hook that judges a push, by file and then by place: what the push's spec numbers. */
+const judgesOf = (mods: readonly Mod[]): Judge[] =>
+  mods.flatMap((mod) =>
+    registrationProblem(mod) !== null
+      ? []
+      : mod.hooks.flatMap((h, i) =>
+          h.event === "pre-receive" ? [{ mod, i, h }] : [],
+        ),
+  );
+
+/** The engine's spec for the hooks that judge a push, null without one: what ReceiveHead.hooks carries. */
+function specOf(mods: readonly Mod[]): HookSpec | null {
+  const judges = judgesOf(mods);
+  return judges.length === 0
+    ? null
+    : { m: judges.map(({ h }) => ({ p: h.paths ?? [], c: h.content })) };
 }
 
 // ---- refs ----
 
 /**
  * A ref glob: `*` within a segment, `**` across; anything else literal. Matched in
- * O(pattern × ref) steps, never backtracking: the globs are register.ts's.
+ * O(pattern × ref) steps, never backtracking: the globs are a mod's.
  */
 function refMatches(pattern: string, ref: string): boolean {
   // can[j]: the pattern so far matches ref's first j characters.
@@ -170,13 +185,13 @@ function covers(p: Uint8Array, s: Uint8Array): boolean {
   return can[s.length] === 1;
 }
 
-/** The hooks of `reg` that hear `event`, by index: a push's, those whose `ref` covers the one it moved. */
+/** The hooks of `mod` that hear `event`, by index: a push's, those whose `ref` covers the one it moved. */
 function hearers(
-  reg: Registration,
+  mod: Mod,
   event: string,
   ref: string | null,
 ): number[] {
-  return reg.hooks.flatMap((h, i) =>
+  return mod.hooks.flatMap((h, i) =>
     reactsTo(h, event) &&
     (ref === null || h.ref === null || h.ref.some((p) => refMatches(p, ref)))
       ? [i]
@@ -232,6 +247,7 @@ function engineHooksOf(h: HookChanges | undefined): EngineHooks | undefined {
             ref: g.ref,
             tree: g.tree,
             outside: g.outside,
+            mods: g.mods,
             register: g.register,
             config: configOf(g.config),
           },
@@ -245,14 +261,14 @@ function pastRegistering(a: Registering, now: number): string {
   const left = Math.max(0, a.resets - now);
   const h = Math.floor(left / 3_600_000);
   const m = Math.ceil((left % 3_600_000) / 60_000);
-  return `this repository has registered ${String(a.count)} new register.ts today, the most a day (${String(a.limit)}). The count starts again at ${new Date(a.resets).toISOString().slice(11, 16)} UTC, in ${h > 0 ? `${String(h)} h ` : ""}${String(m)} min. Until then, removing .githost/register.ts still works, and an admin can push past today's hooks with -o ${SKIP_OPTION}=skip: neither registers anything.`;
+  return `this repository has registered ${String(a.count)} new or changed mods today, and ${String(a.limit)} is the most a day. The count starts again at ${new Date(a.resets).toISOString().slice(11, 16)} UTC, in ${h > 0 ? `${String(h)} h ` : ""}${String(m)} min. Until then, taking a mod out still works, and an admin can push past today's hooks with -o ${SKIP_OPTION}=skip: neither registers anything.`;
 }
 
 interface Registered {
-  readonly write: RegistrationWrite;
+  readonly write: ModsWrite;
   readonly warnings: readonly string[];
-  /** A new register.ts was loaded. */
-  readonly loaded: boolean;
+  /** Files loaded to register them: new ones, and changed ones. */
+  readonly loaded: number;
 }
 
 /** What the judge needs of the world: the leaf, the repository's key, and the clock. */
@@ -262,80 +278,107 @@ interface Leaf {
   readonly now: number;
 }
 
+/** Where a repository's mods were before MODS_DIR (githost#573), and the name the one there is stored by. */
+const OLD_FILE = "register.ts";
+
 /**
- * The registration an update of the default branch that changes `.githost/` makes: config parsed,
- * register.ts stripped and registered once in the leaf. A string: why it's refused.
+ * The mods an update of the default branch that changes `.githost/` leaves: config parsed, and each new or
+ * changed file stripped and registered, all in one call to the leaf. A file is unchanged where its name and
+ * its blob both are. A string: why the update is refused.
  */
 async function register(
   leaf: Leaf,
   g: EngineGithost,
-  current: Registration | null,
+  current: readonly Mod[],
   registering: Registering,
 ): Promise<Registered | string> {
   if (g.tree === undefined)
-    return {
-      write: { ref: g.ref, registration: null, code: null },
-      warnings: [],
-      loaded: false,
-    };
+    return { write: { ref: g.ref, mods: [] }, warnings: [], loaded: 0 };
+  // An engine from before MODS_DIR: never taken as a repository with none.
+  if (g.mods === undefined)
+    return "githost is being updated, and couldn't read the mods: push again in a minute";
   if (g.config !== undefined && "error" in g.config)
     return `.githost/config: ${g.config.error}`;
+  if (g.register === "changed")
+    return `mods are in ${MODS_DIR}/ now, each in a file of its own, and .githost/${OLD_FILE} isn't read anymore: move it there, as with git mv .githost/${OLD_FILE} ${MODS_DIR}/${OLD_FILE}`;
+  if (g.mods.length > MODS_MAX)
+    return `${MODS_DIR}/ has ${String(g.mods.length)} mods, and ${String(MODS_MAX)} is the most: put some in one file, or take some out`;
   const warnings = (g.config?.warnings ?? []).map(
     (w) => `.githost/config: ${w}`,
   );
-  let hooks: Registration["hooks"] = [];
-  let permissions: Registration["permissions"] = null;
-  let code: string | null = null;
-  let bundle: string | null = null;
-  let loaded = false;
+  const mods: ModWrite[] = [];
+  const fresh: { file: string; bundle: string; code: string }[] = [];
+  // Not moved yet: what the deploy carried over goes on, until the file moves or is deleted.
+  const old = current.find((m) => m.file === OLD_FILE);
   if (
-    g.register !== undefined &&
-    current !== null &&
-    g.register.oid === current.bundle
-  ) {
-    // register.ts unchanged (a config edit): its hooks stand, no leaf call; the stored code is kept.
-    hooks = current.hooks;
-    permissions = current.permissions;
-    bundle = current.bundle;
-  } else if (g.register !== undefined) {
-    if (g.register.source === undefined)
-      return g.register.error ?? "register.ts couldn't be read";
-    if (registering.count >= registering.limit)
-      return pastRegistering(registering, leaf.now);
+    g.register === "same" &&
+    old !== undefined &&
+    !g.mods.some((m) => m.name === OLD_FILE)
+  )
+    mods.push({ ...old, code: null });
+  for (const m of g.mods) {
+    if (!isModFile(m.name))
+      return `${MODS_DIR}/${m.name}: a mod's file name is letters, digits, ".", "_" and "-", at most 64 characters with its .ts`;
+    const had = current.find((c) => c.file === m.name && c.bundle === m.oid);
+    if (had !== undefined) {
+      mods.push({ ...had, code: null });
+      continue;
+    }
+    if (m.source === undefined)
+      return `${m.name}: ${m.error ?? "it couldn't be read"}`;
     // Only a registering update evaluates the stripper: no cost to any other request.
-    const stripped = (await import("./pushhooks-strip.ts")).strip(
-      g.register.source,
-    );
-    if ("error" in stripped) return stripped.error;
-    code = stripped.code;
-    bundle = g.register.oid;
-    loaded = true;
-    const got = await leafRegister(leaf.hooks, { key: leaf.key, bundle, code });
-    if (!got.ran) return `register.ts ${got.message}`;
-    // Checked, never trusted: register.ts shares the runtime's isolate.
-    const checked = checkRegistered(got.result);
-    if ("error" in checked) return `register.ts: ${checked.error}`;
-    hooks = checked.hooks.map((h) => ({ module: MODULE, ...h }));
-    permissions = checked.permissions;
+    const stripped = (await import("./pushhooks-strip.ts")).strip(m.source);
+    if ("error" in stripped) return `${m.name}: ${stripped.error}`;
+    fresh.push({ file: m.name, bundle: m.oid, code: stripped.code });
   }
-  const registration: Registration = {
-    tree: g.tree,
-    bundle,
-    hooks,
-    permissions,
-  };
-  const over = tooMany(registration);
+  if (registering.count + fresh.length > registering.limit)
+    return pastRegistering(registering, leaf.now);
+  if (fresh.length > 0) {
+    const answers = await leafRegister(leaf.hooks, {
+      key: leaf.key,
+      mods: fresh,
+    });
+    for (const [i, f] of fresh.entries()) {
+      const made = modOf(f.file, f.bundle, answers[i]);
+      if (typeof made === "string") return made;
+      mods.push({ ...made, code: f.code });
+    }
+  }
+  mods.sort((a, b) => (a.file < b.file ? -1 : 1));
+  const over = tooMany(mods);
   if (over !== null) return over;
-  return { write: { ref: g.ref, registration, code }, warnings, loaded };
+  return { write: { ref: g.ref, mods }, warnings, loaded: fresh.length };
 }
 
-/** Why a registration's matchers are more than a push can carry; null: they fit. */
-function tooMany(registration: Registration): string | null {
-  const m = matchers(registration);
-  return m.length > MAX_MATCHERS ||
-    m.some((x) => x.p.length > MAX_GLOBS) ||
-    specSize(registration) > MAX_SPEC
-    ? `register.ts registers too many matchers: at most ${String(MAX_MATCHERS)} hooks of ${String(MAX_GLOBS)} globs, ${String(MAX_SPEC)} bytes in all. Combine hooks, or use broader globs.`
+/**
+ * The mod a file is, from what the leaf answered of it; a string: why it isn't one. Checked, never trusted:
+ * the file shares the runtime's isolate.
+ */
+function modOf(
+  file: string,
+  bundle: string,
+  got: HooksAnswer | undefined,
+): Mod | string {
+  if (got === undefined) return `${file}: it wasn't answered for`;
+  if (!got.ran) return `${file}: ${got.message}`;
+  const checked = checkRegistered(got.result);
+  if ("error" in checked) return `${file}: ${checked.error}`;
+  return {
+    file,
+    bundle,
+    hooks: checked.hooks.map((h) => ({ ...h, name: hookId(file, h.name) })),
+    permissions: checked.permissions,
+  };
+}
+
+/** Why the mods have more hooks or globs than githost takes; null: they fit. */
+function tooMany(mods: readonly Mod[]): string | null {
+  const hooks = mods.flatMap((m) => m.hooks);
+  const spec = specOf(mods);
+  return hooks.length > MAX_MATCHERS ||
+    hooks.some((h) => (h.paths ?? []).length > MAX_GLOBS) ||
+    encodeURIComponent(JSON.stringify(spec)).length > MAX_SPEC
+    ? `too many hooks or globs: at most ${String(MAX_MATCHERS)} hooks over all the mods here, ${String(MAX_GLOBS)} globs a hook, and ${String(MAX_SPEC)} bytes of globs over the hooks that judge pushes. Combine hooks, or use broader globs.`
     : null;
 }
 
@@ -349,9 +392,9 @@ interface Update {
 
 interface JudgeInput {
   readonly leaf: Leaf;
-  /** The stored registration and its code; null: none. */
-  readonly reg: Registration | null;
-  readonly code: string | null;
+  /** The mods registered now, and the code of those that judge pushes, by file. */
+  readonly mods: readonly Mod[];
+  readonly codes: Readonly<Record<string, string>>;
   readonly engine: EngineHooks | undefined;
   readonly updates: readonly Update[];
   readonly pusher: { readonly name: string; readonly kind: string };
@@ -363,12 +406,14 @@ interface JudgeInput {
   readonly registering: Registering;
 }
 
+/** Who refuses: a hook, by its name here; a file that failed; or a `.githost/` githost can't take. */
+const whoOf = (by: string): string => (by.includes("/") ? `mod ${by}` : by);
+
 const refusalLine = (
   ref: string,
   v: { refuse: string; by: string },
 ): string => {
-  const who = v.by === MODULE ? MODULE : `${MODULE}'s hook ${v.by}`;
-  return `${who} refused ${ref}:\n  ${v.refuse.split("\n").join("\n  ")}`;
+  return `${whoOf(v.by)} refused ${ref}:\n  ${v.refuse.split("\n").join("\n  ")}`;
 };
 
 /** The most of a refusal's first line its `ng` reason carries. */
@@ -394,73 +439,76 @@ const reasonOf = (refuse: string): string => {
 const ngOf = (v: { refuse: string; by: string }): string => {
   const said = reasonOf(v.refuse);
   const base =
-    v.by === MODULE ? `refused: ${MODULE} failed` : `refused by hook ${v.by}`;
+    v.by.includes("/") ? `refused by mod ${v.by}` : `refused: ${v.by} failed`;
   return said === "" ? base : `${base}: ${said}`;
 };
 
-/** Judge `x.updates` by the stored registration, and register what the push changes in .githost/. */
+/** Judge `x.updates` by the mods registered now, and register what the push changes in .githost/. */
 async function judge(x: JudgeInput): Promise<Verdict> {
   const refused = new Map<string, string>();
   const lines: string[] = [];
   const runs: Run[] = [];
-  let registration: RegistrationWrite | null = null;
-  let registered = false;
+  let write: ModsWrite | null = null;
+  let registered = 0;
   const refuse = (ref: string, v: { refuse: string; by: string }): void => {
-    refused.set(ref, ngOf(v));
+    // Each that refuses is said; the reason git prints beside the ref is the first's.
+    if (!refused.has(ref)) refused.set(ref, ngOf(v));
     lines.push(refusalLine(ref, v));
   };
   const verdict = (): Verdict => ({
-    judgedBy:
-      x.reg === null ? null : { tree: x.reg.tree, bundle: x.reg.bundle },
+    judgedBy: versionOf(x.mods),
     refused: [...refused],
     lines,
     runs,
-    registration,
+    write,
     registered,
   });
   const g = x.engine?.githost;
-  // The registration this push makes, if it changes .githost/ on the default branch: code in the
+  // The mods this push leaves, if it changes .githost/ on the default branch: code in the
   // repository, so it's whoever's may push there.
   if (g !== undefined && x.updates.some((u) => u.ref === g.ref)) {
     let made: Registered | string;
     try {
-      made = await register(x.leaf, g, x.reg, x.registering);
+      made = await register(x.leaf, g, x.mods, x.registering);
     } catch (e) {
-      made = `register.ts couldn't run: ${e instanceof Error ? e.message : String(e)}`;
+      made = `they couldn't be registered: ${e instanceof Error ? e.message : String(e)}`;
     }
-    if (typeof made === "string") refuse(g.ref, { refuse: made, by: MODULE });
+    if (typeof made === "string") refuse(g.ref, { refuse: made, by: "the mods" });
     else {
-      registration = made.write;
+      write = made.write;
       registered = made.loaded;
       lines.push(...made.warnings);
     }
   }
-  const reg = x.reg;
-  if (reg === null) return verdict();
-  // A stored registration that fails the checks: register.ts doesn't load. Every judged update is
-  // refused but a repair (a push that changes only .githost/), whoever's: no push can make the
-  // stored one fail, so this lets no one past a rule, where a hook that throws on a push would.
-  const broken = registrationProblem(reg);
+  if (x.mods.length === 0) return verdict();
+  // A stored mod that fails the checks: its file doesn't load. Every judged update is refused but a repair (a
+  // push that changes only .githost/), whoever's: no push can make a stored one fail, so this lets no one past
+  // a rule, where a hook that throws on a push would.
+  const broken = x.mods.flatMap((m) => {
+    const p = registrationProblem(m);
+    return p === null ? [] : [`${m.file}: ${p}`];
+  })[0];
   const skipLine = (ref: string, recovery: boolean): string =>
     `hooks skipped for ${ref}: ${recovery ? "a push that changes only .githost/" : `-o ${SKIP_OPTION}=skip by an admin`}`;
-  if (broken !== null) {
+  if (broken !== undefined) {
     for (const u of x.updates) {
       if (!judged(u.ref, x.isPublic) || refused.has(u.ref)) continue;
       const recovery = g !== undefined && g.ref === u.ref && !g.outside;
       if (x.skip || recovery) lines.push(skipLine(u.ref, recovery));
       else
         refuse(u.ref, {
-          refuse: `the registered hooks are invalid (${broken}). Push a fix to .githost/ on its own, or an admin can push with -o ${SKIP_OPTION}=skip.`,
-          by: MODULE,
+          refuse: `a registered mod is invalid (${broken}). Push a fix to .githost/ on its own, or an admin can push with -o ${SKIP_OPTION}=skip.`,
+          by: "the mods",
         });
     }
     return verdict();
   }
   const byRef = new Map((x.engine?.refs ?? []).map((r) => [r.ref, r]));
+  const judges = judgesOf(x.mods);
   const toRun: SandboxRef[] = [];
   const run = (
     u: Update,
-    hook: string,
+    { mod, h }: Judge,
     outcome: Run["outcome"],
     message: string | null,
     ms = 0,
@@ -468,21 +516,20 @@ async function judge(x: JudgeInput): Promise<Verdict> {
     ref: u.ref,
     old: u.old,
     new: u.new,
-    hook,
+    hook: h.name,
     event: "pre-receive",
     outcome,
     message,
     ms,
-    bundle: reg.bundle,
+    bundle: mod.bundle,
   });
   for (const u of x.updates) {
     if (!judged(u.ref, x.isPublic) || refused.has(u.ref)) continue;
     const e = byRef.get(u.ref);
     const changes = e?.changes ?? [];
     const cut = new Set(e?.cut ?? []);
-    // The program's hooks that match: by ref, and by path (a hook without paths: every update).
-    const matched = reg.hooks.flatMap((h, i) =>
-      h.event === "pre-receive" &&
+    // The hooks that match: by ref, and by path (a hook without paths: every update).
+    const matched = judges.flatMap(({ h }, i) =>
       (h.ref === null ? true : h.ref.some((p) => refMatches(p, u.ref))) &&
       (h.paths === null || changes.some((c) => c.m.includes(i)) || cut.has(i))
         ? [i]
@@ -493,11 +540,11 @@ async function judge(x: JudgeInput): Promise<Verdict> {
     const recovery =
       x.admin && g !== undefined && g.ref === u.ref && !g.outside;
     if (matched.length > 0 && (x.skip || recovery)) {
-      for (const i of matched)
+      for (const j of matched.flatMap((i) => judges[i] ?? []))
         runs.push(
           run(
             u,
-            reg.hooks[i]?.name ?? "",
+            j,
             "skipped",
             recovery
               ? "an admin's push that changes only .githost/"
@@ -509,11 +556,12 @@ async function judge(x: JudgeInput): Promise<Verdict> {
     }
     // Fail closed on what a matched hook asked for and couldn't see, unless it takes part of a push.
     const blind = matched.flatMap((i) => {
-      const h = reg.hooks[i];
-      if (h === undefined || h.partial) return [];
+      const j = judges[i];
+      if (j === undefined || j.h.partial) return [];
+      const { h } = j;
       if (cut.has(i))
         return [
-          { h: h.name, why: "over 1,000 changed paths, or too large a tree" },
+          { j, why: "over 1,000 changed paths, or too large a tree" },
         ];
       const om = h.content
         ? changes.find((c) => c.m.includes(i) && c.omitted !== undefined)
@@ -521,7 +569,7 @@ async function judge(x: JudgeInput): Promise<Verdict> {
       if (om !== undefined)
         return [
           {
-            h: h.name,
+            j,
             why:
               om.omitted === "size"
                 ? `${om.path} is over 64 KiB`
@@ -536,11 +584,11 @@ async function judge(x: JudgeInput): Promise<Verdict> {
     if (first !== undefined) {
       for (const b of blind)
         runs.push(
-          run(u, b.h, "cut", `couldn't see all of this push: ${b.why}`),
+          run(u, b.j, "cut", `couldn't see all of this push: ${b.why}`),
         );
       refuse(u.ref, {
         refuse: `couldn't see all of this push: ${first.why}. Push in smaller pieces, or, if the hook can judge part of a push, set partial: true in its matcher.`,
-        by: first.h,
+        by: first.j.h.name,
       });
       continue;
     }
@@ -555,84 +603,129 @@ async function judge(x: JudgeInput): Promise<Verdict> {
     });
   }
   if (toRun.length === 0) return verdict();
-  const bundle = reg.bundle;
-  const answer =
-    bundle === null || x.code === null
-      ? ({
-          ran: false,
-          why: "threw",
-          message: "couldn't run: no register.ts is registered",
-          ms: 0,
-        } as const)
-      : await leafJudge(x.leaf.hooks, {
-          key: x.leaf.key,
-          bundle,
-          code: x.code,
-          input: { pusher: x.pusher, refs: toRun },
-        });
-  if (!answer.ran) {
-    const why =
-      answer.why === "timeout"
-        ? `timed out after ${String(HOOKS_WALL_MS / 1000)} s`
-        : answer.message;
-    for (const r of toRun) {
-      for (const i of r.hooks)
-        runs.push(
-          run(
-            r,
-            reg.hooks[i]?.name ?? "",
-            answer.why === "timeout" ? "timeout" : "threw",
-            why,
-            answer.ms,
-          ),
-        );
-      refuse(r.ref, {
-        refuse: `the hooks ${why}. An admin can push a fix to .githost/ on its own, or push with -o ${SKIP_OPTION}=skip.`,
-        by: MODULE,
-      });
-    }
-    return verdict();
-  }
-  // Inside the isolate the clock stands still between I/O, so a hook can't time itself: every run
-  // of this call records the call, isolate start included, as the leaf timed it.
-  for (const r of toRun) {
-    // Checked, never trusted: a refusal is a matched hook's, or register.ts's.
-    const got = checkRef(
-      answer.result,
-      r.ref,
-      r.hooks.flatMap((i) => reg.hooks[i]?.name ?? []),
-      HOOKS_WALL_MS,
+  // Each file runs apart, on the refs its own hooks matched, which its sandbox knows by their place there.
+  const asked = x.mods.flatMap((mod) => {
+    const at = new Map(
+      judges.flatMap((j, i) => (j.mod === mod ? [[i, j.i] as const] : [])),
     );
-    const v: HookVerdict =
-      got === null
-        ? { refuse: "the hooks gave no answer", by: MODULE }
-        : got.verdict;
-    for (const h of got?.runs ?? [])
-      runs.push(
-        run(
-          r,
-          h.hook,
-          h.outcome,
-          h.message,
-          h.outcome === "not-reached" ? 0 : answer.ms,
-        ),
+    const here = (is: readonly number[]): number[] =>
+      is.flatMap((i) => at.get(i) ?? []);
+    const refs = toRun.flatMap((r): SandboxRef[] =>
+      here(r.hooks).length === 0
+        ? []
+        : [
+            {
+              ...r,
+              hooks: here(r.hooks),
+              cut: here(r.cut),
+              changes: r.changes.flatMap((c) =>
+                here(c.m).length === 0 ? [] : [{ ...c, m: here(c.m) }],
+              ),
+            },
+          ],
+    );
+    return refs.length === 0 ? [] : [{ mod, refs }];
+  });
+  const answers = await leafJudge(x.leaf.hooks, {
+    key: x.leaf.key,
+    mods: asked.map(({ mod, refs }) => ({
+      file: mod.file,
+      bundle: mod.bundle,
+      // Without its code a file can't run, which refuses: no mod is passed over.
+      code: x.codes[mod.file] ?? "",
+      input: { pusher: x.pusher, refs },
+    })),
+  });
+  for (const [k, { mod, refs }] of asked.entries()) {
+    const answer = answers[k] ?? {
+      ran: false,
+      why: "threw",
+      message: "it wasn't answered for",
+      ms: 0,
+    };
+    for (const r of refs) {
+      const hooks = r.hooks.flatMap((i): Judge[] => {
+        const h = mod.hooks[i];
+        return h === undefined ? [] : [{ mod, i, h }];
+      });
+      if (!answer.ran) {
+        const why =
+          answer.why === "timeout"
+            ? `timed out after ${String(HOOKS_WALL_MS / 1000)} s`
+            : answer.message;
+        for (const j of hooks)
+          runs.push(
+            run(
+              r,
+              j,
+              answer.why === "timeout" ? "timeout" : "threw",
+              why,
+              answer.ms,
+            ),
+          );
+        refuse(r.ref, {
+          refuse: `its hooks ${why}. An admin can push a fix to .githost/ on its own, or push with -o ${SKIP_OPTION}=skip.`,
+          by: mod.file,
+        });
+        continue;
+      }
+      // Checked, never trusted: a refusal is a matched hook's, or its file's.
+      const got = checkRef(
+        answer.result,
+        r.ref,
+        hooks.map(({ h }) => nameIn(h.name)),
+        HOOKS_WALL_MS,
       );
-    lines.push(...(got?.logs ?? []).map((l) => `${MODULE}: ${l}`));
-    if (v !== null) refuse(r.ref, v);
+      const v: HookVerdict =
+        got === null
+          ? { refuse: "its hooks gave no answer", by: mod.file }
+          : got.verdict === null
+            ? null
+            : {
+                refuse: got.verdict.refuse,
+                by:
+                  got.verdict.by === ""
+                    ? mod.file
+                    : hookId(mod.file, got.verdict.by),
+              };
+      // Inside the isolate the clock stands still between I/O, so a hook can't time itself: every run of this
+      // call records the call, isolate start included, as the leaf timed it.
+      for (const h of got?.runs ?? []) {
+        const j = hooks.find((x) => nameIn(x.h.name) === h.hook);
+        if (j !== undefined)
+          runs.push(
+            run(
+              r,
+              j,
+              h.outcome,
+              h.message,
+              h.outcome === "not-reached" ? 0 : answer.ms,
+            ),
+          );
+      }
+      lines.push(...(got?.logs ?? []).map((l) => `${mod.file}: ${l}`));
+      if (v !== null) refuse(r.ref, v);
+    }
   }
   return verdict();
 }
+
+/** Which files these mods are, at which version: what a verdict was judged by. */
+const versionOf = (mods: readonly Mod[]): string[] =>
+  mods.map((m) => `${m.file} ${m.bundle}`);
 
 export type { JudgeInput, Leaf, Registered, Update };
 export {
   engineHooksOf,
   judge,
   judged,
-  matchers,
   hearers,
+  matchers,
+  modOf,
   mayCover,
   refMatches,
   register,
   specOf,
   tooMany,
+  versionOf,
 };

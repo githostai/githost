@@ -1,4 +1,4 @@
-// The code that runs inside the Dynamic Worker beside register.ts
+// The code that runs inside the Dynamic Worker beside the mod's file
 // (docs/contributing/mods.md, "How a hook runs"). It is shipped as source: `sandboxRuntime.toString()`, so the
 // function must be self-contained: no imports, nothing from outside its body (types are erased).
 // It never throws across the call: every hook's throw is caught here and returned as a run.
@@ -22,7 +22,7 @@ import {
   type Verdict,
 } from "./types.ts";
 
-/** What register.ts exports, as the runtime reads it. */
+/** What a mod's file exports, as the runtime reads it. */
 export interface ProgramModule {
   register?: unknown;
   permissions?: unknown;
@@ -50,7 +50,7 @@ export interface SandboxDoor {
 /** What a hook that reacts sees: the webhook's body, and which event it is. */
 type Happened = { readonly event: string } & Readonly<Record<string, unknown>>;
 
-/** The runtime, over the events register.ts may name (types.ts EVENTS, handed in as data). */
+/** The runtime, over the events a mod may name (types.ts EVENTS, handed in as data). */
 export function sandboxRuntime(events: readonly string[]): Runtime {
   type Next = (e?: PreReceiveEvent) => Promise<Verdict>;
   type HookFn = (
@@ -118,7 +118,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
     const actions = events.filter((x) => x.startsWith(`${base}.`));
     const can = (list: readonly string[]) =>
       list.map((x) => JSON.stringify(x)).join(", ");
-    return `on(${JSON.stringify(event)}): register.ts can use the events ${
+    return `on(${JSON.stringify(event)}): a mod can use the events ${
       actions.length > 0
         ? can([base, ...actions])
         : `${can(events.filter((x) => !x.includes(".")))}, and one action of an event, as in "issues.labeled"`
@@ -220,7 +220,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
       );
     if (!declares && targets.includes("githost"))
       throw new Error(
-        'fetch: ["githost"] needs register.ts to say what its hooks may do, as export const permissions = { issues: "write" }',
+        'fetch: ["githost"] needs the file to say what its hooks may do, as export const permissions = { issues: "write" }',
       );
     return targets;
   };
@@ -228,7 +228,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
   /** Run register(on), collecting the hooks in order. */
   const collect = async (mod: ProgramModule): Promise<Entry[]> => {
     if (typeof mod.register !== "function")
-      throw new Error("register.ts must export function register(on)");
+      throw new Error("the file must export function register(on)");
     const entries: Entry[] = [];
     const names = new Set<string>();
     const on = (event: unknown, a: unknown, b?: unknown) => {
@@ -408,7 +408,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
       entries = await collect(mod);
     } catch (e) {
       // repo knows the hooks' names: it fails each with this.
-      return { runs, logs, error: `register.ts threw: ${message(e)}` };
+      return { runs, logs, error: `the file threw: ${message(e)}` };
     }
     for (const i of hooks) {
       const h = entries[i];
@@ -645,10 +645,10 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
       try {
         entries = await collect(mod);
       } catch (e) {
-        const err = `register.ts threw: ${message(e)}`;
+        const err = `the file threw: ${message(e)}`;
         return input.refs.map((r) => ({
           ref: r.ref,
-          verdict: { refuse: err, by: "register.ts" },
+          verdict: { refuse: err, by: "" },
           runs: [],
           logs: [],
         }));
@@ -769,12 +769,12 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
 
 export const RUNTIME_SOURCE = sandboxRuntime.toString();
 
-/** Said of a register.ts that an earlier call was stopped loading, whose error is lost. */
+/** Said of a file that an earlier call was stopped loading, whose error is lost. */
 const STOPPED_LOADING =
   "stopped before it had loaded, most likely for the CPU it used";
 
 /**
- * The Dynamic Worker's main module: the runtime, then a fetch handler over register.ts with three
+ * The Dynamic Worker's main module: the runtime, then a fetch handler over the mod's file with three
  * JSON routes, POST /register, /pre-receive and /event (JSON,
  * not RPC, between the hooks Worker and what it loads). Each answers the runtime's result as JSON; the
  * runtime never throws across it (a hook's throw is a run), so a non-2xx is the module failing.
@@ -783,11 +783,11 @@ const STOPPED_LOADING =
  * and answers JSON all the same, so data is all that comes back.
  *
  * `__name`: esbuild's keepNames helper, which wrangler's bundle references inside functions; the
- * shipped source has no module around it to define it. register.ts is imported on the first call,
+ * shipped source has no module around it to define it. the mod's file is imported on the first call,
  * not as the isolate starts: its top level then runs inside a call, under the Loader's cpuMs,
- * rather than in a startup the docs don't say is capped. A top level that throws is register.ts throwing, said as
+ * rather than in a startup the docs don't say is capped. A top level that throws is the file throwing, said as
  * the runtime says it. One stopped for its CPU before it had loaded is null to every later call into the same
- * isolate, which would tell a pusher "register.ts: null" (githost/program#335).
+ * isolate, which would tell a pusher "the file: null" (githost/program#335).
  */
 const MAIN_SOURCE = `import { WorkerEntrypoint } from "cloudflare:workers";
 const __name = (f) => f;
@@ -813,7 +813,7 @@ export class Calls extends WorkerEntrypoint {
 `;
 
 /**
- * A short, stable fingerprint of everything the hooks Worker loads beside register.ts: part of
+ * A short, stable fingerprint of everything the hooks Worker loads beside a mod's file: part of
  * every Loader id, so a new runtime, or a new way of calling it, gets new isolates.
  */
 export const RUNTIME_VERSION = (() => {

@@ -1,6 +1,6 @@
 // The hooks Worker's four routes, as their callers and it agree on them (JSON in and out).
 // repo calls them through client.ts; the hooks Worker loads
-// the repository's register.ts beside the runtime (sandbox.ts) and returns what it answered,
+// each of the repository's mods beside the runtime (sandbox.ts) and returns what it answered,
 // unchecked: repo checks every answer (its pushhooks-check.ts), never trusting it.
 //
 // Additive only across deploys: a field is added, never
@@ -12,20 +12,32 @@ import type {
   SandboxEventInput,
 } from "./types.ts";
 
-/** Which repository's register.ts, and its code: the Loader caches by key, bundle and runtime. */
-export interface HooksBundle {
-  /** The repository's stable key (its id): part of the Loader's cache id. */
-  readonly key: string;
-  /** register.ts's blob id: a new one loads a new isolate. */
+/** One mod's code: the Loader caches by key, file, bundle and runtime. */
+export interface ModCode {
+  /** Its file's name, part of the Loader's cache id: two files that say the same share no sandbox. */
+  readonly file: string;
+  /** Its blob id: a new one loads a new isolate. */
   readonly bundle: string;
-  /** register.ts, stripped to JavaScript. Sent each call; only a cold load reads it. */
+  /** Its code, stripped to JavaScript. Sent each call; only a cold load reads it. */
   readonly code: string;
 }
 
-export type RegisterRequest = HooksBundle;
+/** Which repository's mod. */
+export interface HooksBundle extends ModCode {
+  /** The repository's stable key (its id): part of the Loader's cache id. */
+  readonly key: string;
+}
 
-export interface PreReceiveRequest extends HooksBundle {
-  readonly input: SandboxInput;
+/** The files a push brings, each loaded in a sandbox of its own. Answered in their order. */
+export interface RegisterRequest {
+  readonly key: string;
+  readonly mods: readonly ModCode[];
+}
+
+/** What a push asks of the mods that judge it, each in a sandbox of its own. Answered in their order. */
+export interface PreReceiveRequest {
+  readonly key: string;
+  readonly mods: readonly (ModCode & { readonly input: SandboxInput })[];
 }
 
 export interface EventRequest extends HooksBundle {
@@ -57,7 +69,7 @@ export interface ModSecret {
 /** Why a call didn't run: the wall clock, or the Loader or runtime failing. */
 export type NotRun = "timeout" | "threw";
 
-/** What a route answers, always 200 with one of these: a call that didn't run says why. */
+/** What a mod's call came to: one that didn't run says why. /register and /pre-receive answer a list of them. */
 export type HooksAnswer =
   | {
       readonly ran: true;
