@@ -52,7 +52,9 @@ export function alike(lines: readonly LogLine[]): Alike[] {
       first: Math.min(...at),
       last: Math.max(...at),
     }))
-    .sort((a, b) => b.count - a.count || a.first - b.first);
+    .sort((a, b) =>
+      b.count === a.count ? a.first - b.first : b.count - a.count,
+    );
 }
 
 /** The most lines one search gives: more than that, and what's counted is the newest of them. */
