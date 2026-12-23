@@ -1430,7 +1430,7 @@ describe("an ask by an agent that's gone (githost#873)", () => {
     await ok(
       as(person(OWNER), { asker: one.id, on: null, message: "close-1" }),
     );
-    // A page from the last release doesn't say which: that's settled as they press too.
+    // A page from the last release doesn't say which, and may show either: with two open, neither is closed.
     await ok(as(person(OWNER), { asker: one.id, on: null }));
     await settle(OWNER);
     // One that's over, or isn't this agent's question to them, closes nothing.

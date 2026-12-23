@@ -281,11 +281,13 @@ function closeQuestions(
   now: number,
 ): void {
   // Which question is settled as they press, so whatever has ended or been asked by the time this runs, no other is closed.
+  // A page that doesn't say which may show another than the oldest, so with several open nothing is closed.
+  const open =
+    closed.on === null && closed.asker !== null && closed.message === undefined
+      ? WaitingSql.selectQuestionsTo(sql, closed.asker, personId, 2)
+      : [];
   const message =
-    closed.on === null && closed.asker !== null
-      ? (closed.message ??
-        WaitingSql.selectQuestionsTo(sql, closed.asker, personId, 1)[0]?.id)
-      : undefined;
+    closed.message ?? (open.length === 1 ? open[0]?.id : undefined);
   if (closed.on === null && message === undefined) return;
   QueueSql.enqueue<CloseMessage>(
     sql,

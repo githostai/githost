@@ -2522,7 +2522,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "authorize")],
     subrequests: 0,
     summary:
-      "{asker, on}: a person closes what agents asked them, without answering (githost#886), themself or by Done in their Inbox. `on` {repoId, number} is an issue here, with `asker` the agent or null for every one that asked them there; `on` null is what `asker` asked in the message `message`, at its home: the oldest still open where that's left out. Queued: each agent hears it as a message from them, and its question ends. 204, also with nothing to close.",
+      "{asker, on}: a person closes what agents asked them, without answering (githost#886), themself or by Done in their Inbox. `on` {repoId, number} is an issue here, with `asker` the agent or null for every one that asked them there; `on` null is what `asker` asked in the message `message`, at its home: the one still open where that's left out, and none where several are. Queued: each agent hears it as a message from them, and its question ends. 204, also with nothing to close.",
     rows: { read: 4, written: 3 },
   },
   {

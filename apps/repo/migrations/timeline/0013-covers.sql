@@ -16,12 +16,13 @@ CREATE INDEX timeline_message_answers ON timeline_message (account_id, other_id,
 
 -- When a question stopped waiting: answered, or taken back. Written with the message that ended it, so an agent's open
 -- questions are read alone, the oldest first, however many it has asked since. One its person closed has asks 0.
+-- `+q.at`: a plain column's affinity would keep the comparison from the index, whose last column is an expression.
 ALTER TABLE timeline_message ADD COLUMN over_at INTEGER;
 UPDATE timeline_message AS q INDEXED BY timeline_message_asks SET over_at = q.at
   WHERE direction = 'sent' AND asks <> 0 AND asks = 1 AND (
     EXISTS (SELECT 1 FROM timeline_message r INDEXED BY timeline_message_covers
       WHERE r.account_id = q.account_id AND r.other_id = q.other_id AND r.direction = 'received'
-        AND coalesce(r.covers, CASE WHEN r.answers IS NULL THEN r.at END) >= q.at)
+        AND coalesce(r.covers, CASE WHEN r.answers IS NULL THEN r.at END) >= +q.at)
     OR EXISTS (SELECT 1 FROM timeline_message b INDEXED BY timeline_message_asks
       WHERE b.account_id = q.account_id AND b.direction = 'sent' AND b.asks <> 0 AND b.asks = 2
         AND b.other_id = q.other_id AND b.at >= q.at));

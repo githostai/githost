@@ -13828,7 +13828,27 @@ describe("the feed and reviews, as a reader sees them", () => {
     await say("n5", hours(0.141), false, "person");
     expect(await things()).toEqual([]);
     // The one that has waited longest is never pushed out by newer ones that were answered.
-    await say("old", hours(0.1409), true, "person", true);
+    // Kept, it's looked up among all they ever wrote by the index alone.
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_d: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) " +
+            "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text) " +
+            "SELECT 'before' || i, ?, 'received', ?, ? + i, ?, 'user', ?, 'agent', 'Go on.' FROM n",
+          A.agent,
+          A.person,
+          hours(300),
+          A.person,
+          A.agent,
+        ),
+    );
+    const keeping = await ownRowsOf(env.TenantDomain.getByName(home), () =>
+      say("old", hours(0.1409), true, "person", true),
+    );
+    const most = declared(TENANT_ROUTES, "POST", "/timeline/messages");
+    expect(keeping.read).toBeLessThanOrEqual(most.read);
+    expect(keeping.written).toBeLessThanOrEqual(most.written);
     for (let i = 0; i < 9; i++) {
       const at = 0.1408 - i / 100_000;
       await say("new" + String(i), hours(at), true, "member", true);

@@ -93,7 +93,8 @@ const MAX_ENDED = 50;
 /**
  * What a message just kept ends (githost#955). One the agent received ends the question it was written under, or those
  * asked by the time it covers; one that takes back ends all the agent had asked them; and a question whose answer came
- * first is over as it's kept.
+ * first is over as it's kept. `+q.at`: a plain column's affinity would keep the comparison from the index, whose last
+ * column is an expression, and it would read all they ever wrote to the agent.
  */
 function endQuestions(sql: SqlStorage, m: Timeline.Recorded): void {
   if (m.direction === "sent" && m.asks === true) {
@@ -103,7 +104,7 @@ function endQuestions(sql: SqlStorage, m: Timeline.Recorded): void {
         "WHERE r.account_id = q.account_id AND r.other_id = q.other_id AND r.direction = 'received' AND r.answers = q.message_id) " +
         "OR EXISTS (SELECT 1 FROM timeline_message r INDEXED BY timeline_message_covers " +
         "WHERE r.account_id = q.account_id AND r.other_id = q.other_id AND r.direction = 'received' " +
-        "AND coalesce(r.covers, CASE WHEN r.answers IS NULL THEN r.at END) >= q.at))",
+        "AND coalesce(r.covers, CASE WHEN r.answers IS NULL THEN r.at END) >= +q.at))",
       m.at,
       m.id,
       m.accountId,
