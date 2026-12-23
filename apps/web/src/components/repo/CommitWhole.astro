@@ -17,6 +17,7 @@ import { shownOwner } from "../../lib/collab";
 import { withParam } from "../../lib/paging";
 import { withView, type DiffChoice } from "../../lib/diff-view";
 import type { CommitRead } from "../../lib/repo/commit-read";
+import { ownCommit } from "../../lib/repo/own-commit";
 
 interface Props {
   /** owner/name. */
@@ -42,6 +43,8 @@ const pushedAt = c.pushedBy?.at ?? null;
 // The committed part only where it says something the authored one doesn't.
 const committerOther = c.committer.name !== c.author.name || c.committer.email !== c.author.email;
 const committedApart = committerOther || Math.abs(c.committer.at - c.author.at) >= 60_000;
+// Pushed by its own author, with nobody else as its committer: githost knows who that is, so it's no mere claim.
+const own = pusher !== null && !committerOther && ownCommit(c.author.email, pusher, Astro.url.origin);
 // The ref that carried it in, short ("main", "v1.2"), where repo knows it; else no "to".
 const pushedRef = c.pushedBy?.ref ?? null;
 const pushedTo: string | null =
@@ -62,8 +65,8 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     <div class="ch-card">
       <div class="ch-who">
         {/* What the commit itself claims: who wrote it and when, and when it was committed (into
-           this history) where that differs. */}
-        <p class="ch-line"><span class="ch-note">As the commit claims:</span> authored by <Who name={c.author.name} kind={pusher === c.author.name ? pusherKind : undefined} link={linked && pusher === c.author.name} size={16} /> on <span class="ch-when"><Time at={c.author.at} format="moment" /></span>{committedApart && <> · committed{committerOther && <> by {c.committer.name}</>} on <span class="ch-when"><Time at={c.committer.at} format="moment" /></span></>}<span class="ch-mail"> · {c.author.email}</span></p>
+           this history) where that differs. Its author is said outright where they're who pushed it. */}
+        <p class="ch-line">{own && pusher !== null ? <>Authored by <Who name={pusher} kind={pusherKind} link={linked} size={16} /></> : <><span class="ch-note">As the commit claims:</span> authored by <Who name={c.author.name} kind={pusher === c.author.name ? pusherKind : undefined} link={linked && pusher === c.author.name} size={16} /></>} on <span class="ch-when"><Time at={c.author.at} format="moment" /></span>{committedApart && <> · committed{committerOther && <> by {c.committer.name}</>} on <span class="ch-when"><Time at={c.committer.at} format="moment" /></span></>}<span class="ch-mail"> · {c.author.email}</span></p>
         {/* What the host recorded: the push that brought it here. This is what's verified. */}
         {pusher !== null ? (
           <p class="ch-line"><span class="ch-note">As the host recorded:</span> pushed by <Who name={pusher} kind={pusherKind} link={linked} forWhom={owner} size={16} />{pushedTo !== null && <> to {pushedTo}</>}{pushedAt !== null && <> on <span class="ch-when"><Time at={pushedAt} format="moment" /></span></>} · <span class="ch-verified" title="Recorded by the host as the push happened"><Icon name="shield-check" size={12} inline />verified</span>{sessionUrl && <> · <Session url={sessionUrl} commit={c.oid} /></>}</p>
