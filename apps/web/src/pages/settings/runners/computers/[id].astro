@@ -56,6 +56,11 @@ const used = uses.map((u) => ({ at: u.at, by: nameOf(u.agentId), ended: endedOf(
 const live = used.filter((u) => u.ended === null);
 /** A revoke takes the agents below with it. Those below one that retired carry on, under whoever was above it. */
 const retired = used.filter((u) => u.ended === "retired").length;
+/**
+ * Nothing to choose about transcripts: never answered, and nobody known there can send any. The page is drawn anew each time,
+ * so the question is back once another agent is used there.
+ */
+const settled = m.answer === "unasked" && m.usedAll && used.length > 0 && live.length === 0;
 /** Removing the computer loses who was used on it, so the question says whom to revoke first. */
 const named = live.flatMap((u) => (u.by === null ? [] : [u.by])).slice(0, 5);
 const unnamed = live.length - named.length;
@@ -69,7 +74,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
 <SettingsLayout title={m.name} current="runners">
   <div class="stack-lg tr">
     <PageHeader title={m.name}>
-      <Fragment slot="description">A computer your agents have worked on in Claude Code.{m.answer === "unasked" && <> You haven't said yet <a href="#transcripts">whether its transcripts come to githost</a>.</>}</Fragment>
+      <Fragment slot="description">A computer your agents have worked on in Claude Code.{m.answer === "unasked" && !settled && <> You haven't said yet <a href="#transcripts">whether its transcripts come to githost</a>.</>}</Fragment>
       <Button slot="actions" href="/settings/runners">All computers</Button>
     </PageHeader>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
@@ -87,6 +92,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
       {used.length > 0 && <MachineAgents name={m.name} used={used} />}
       {!m.usedAll && <p>{used.length === 0 ? "githost doesn't know which agents were used on it." : "Other agents may have been used on it too, longer ago."} Look through the tokens of <a href={agentsPath()}>your agents</a>, and end any you can't place.</p>}
     </section>
+    {settled ? <p class="tr-none" id="transcripts">No transcripts from {m.name} come to githost. If another of your agents is used on it, you can choose here whether they do.</p> : <>
     <header class="tr-head" id="transcripts">
       <h2 class="tr-h">Keep transcripts from {m.name} on githost?</h2>
       <p class="tr-d">
@@ -174,6 +180,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
       </div>
     </form>
     <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time, and choose differently for one agent on its own page, under Its transcripts.</p>
+    </>}
 
     <div class="set-sheet danger" id="danger">
       <ul class="set-rows">
@@ -209,6 +216,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
   .tr-known > p, .tr-known > h2 { margin: 0; }
   .tr-known > p + p { margin-top: var(--space-inline); }
   /* .sheet's own margin would win over the stack's, so the sheet takes the stack's space itself. */
+  .tr-none { margin: 0; color: var(--fg-muted); }
   .tr-facts { margin: var(--gap-section) 0 0; }
   .tr-facts > div { padding: var(--pad-sheet); }
   .tr-facts > div + div { border-top: 1px solid var(--border-muted); }

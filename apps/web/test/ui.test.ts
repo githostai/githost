@@ -6526,6 +6526,12 @@ void describe("server rendering", () => {
       studio,
       /The agent used on it can(?:&#39;|')t do anything anymore,/,
     );
+    // Nobody there can send a transcript, so the page doesn't ask about them.
+    assert.match(studio, /No transcripts from [\s\S]{0,40}? come to githost\./);
+    assert.doesNotMatch(
+      studio,
+      /Keep transcripts from|haven(?:&#39;|')t said yet/,
+    );
     // And what that covers, and what it doesn't.
     assert.match(studio, /Any agents it made were revoked too\./);
     assert.match(
