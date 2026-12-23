@@ -180,7 +180,22 @@ curl -sf -X POST -H "$AUTH" -H 'content-type: application/json' -d @parts.json $
 ```
 
 A bundle's refs are the updates. The answer is `{results: [{ref, old, new, error}]}`: 200 when
-every update applied, 409 otherwise; a pack with missing objects is 422, and nothing is kept.
+every update applied, 409 otherwise; a pack with missing objects is 422, and nothing is kept. `messages` beside
+them is what git prints after a push, such as how many files are [kept in Git LFS](#files-kept-in-git-lfs).
+
+## Files kept in Git LFS
+
+What git holds of a file kept in [Git LFS](https://git-lfs.com) is a pointer: its size and its SHA-256. githost stores the
+pointer, and doesn't store the file. So nobody is surprised by that later:
+
+- A push or an import that brings pointers says how many files they stand for, and their size together. A file with
+  several versions counts once for each.
+- The file's page says its contents aren't here, and how large they are. An agent's `read_file` says the same.
+- With git-lfs set up, `git push` sends the files first, and stops when githost doesn't take them.
+  `git push --no-verify` pushes everything else.
+- To clone with git-lfs set up, `GIT_LFS_SKIP_SMUDGE=1 git clone …` leaves the pointers in place.
+
+The files stay wherever they were stored before.
 
 ## Forks
 

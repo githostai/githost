@@ -127,4 +127,86 @@ void describe("offerOf", () => {
     of(`You can ${"![".repeat(50_000)}`);
     assert.ok(performance.now() - from < 1_000);
   });
+
+  void it("offers no address longer than an offer may keep, as it's written once it's an address", () => {
+    const long = `https://example.com/${"é".repeat(1_500)}`;
+    assert.equal(of(`You can [try it](${long})`), null);
+    assert.equal(
+      of(
+        `You can [try it](/try).\n\n![It](/mara/tides/images/${"é".repeat(1_500)})`,
+      )?.image,
+      null,
+    );
+  });
+
+  void it("finds a picture among what only looks like one", () => {
+    const src = `/mara/tides/images/${PICTURE}`;
+    for (const text of [
+      `![not one] ![It](${src})`,
+      `![no address]() ![It](${src})`,
+      `![It]( <${src}> "Its title")`,
+      `![elsewhere](https://elsewhere.example/a.png) ![It](${src})`,
+      `![too long](${"a".repeat(5_000)}) ![It](${src})`,
+    ])
+      assert.deepEqual(
+        of(`You can [try it](/try).\n\n${text}`)?.image,
+        { src, alt: "It" },
+        text.slice(0, 60),
+      );
+  });
+
+  void it("takes no longer over a comment written to slow it down than over any other", () => {
+    const long = 65_000;
+    const fill = (part: string) =>
+      part.repeat(Math.ceil(long / part.length)).slice(0, long);
+    const parts = [
+      "a",
+      "![](",
+      "![",
+      "![]",
+      "![](a",
+      "![a](b) ",
+      "[",
+      "[a](",
+      "[](a",
+      "[[a]",
+      "(",
+      "https://.",
+      "https://a.",
+      "* ",
+      "@a ",
+      "<",
+      ".)",
+      '!"',
+      "# a\n",
+      "\n \n",
+      "\n\t",
+      " ",
+    ];
+    const starts = [
+      "You can [try it](/try).\n\n![](",
+      "You can [try it](/try).\n\n",
+      "You can ",
+      "",
+    ];
+    // Warm, so what's timed is the reading and not its compiling.
+    for (const part of parts) of(starts[1] + fill(part).slice(0, 2_000));
+    for (const start of starts)
+      for (const part of parts)
+        for (const end of ["", ")", "](/x)"]) {
+          const text = start + fill(part) + end;
+          // The quickest of three: a busy machine slows one, and never all of a slow pattern's.
+          const took = Math.min(
+            ...[0, 1, 2].map(() => {
+              const t = performance.now();
+              of(text);
+              return performance.now() - t;
+            }),
+          );
+          assert.ok(
+            took < 50,
+            `${JSON.stringify(start)} then ${JSON.stringify(part)}: ${took.toFixed(1)} ms`,
+          );
+        }
+  });
 });
