@@ -802,7 +802,7 @@ void it("an agent whose computer is offline may go elsewhere only where somethin
   );
 });
 
-describe("where an agent's first words start it, and where its session is (githost#969)", () => {
+void describe("where an agent's first words start it, and where its session is (githost#969)", () => {
   const view = (next: Place.View["next"]): Place.View => ({
     chosen: null,
     holds: null,
@@ -812,21 +812,21 @@ describe("where an agent's first words start it, and where its session is (githo
   const any = { place: "computer", runner: null } as const;
   const says = (next: Place.View["next"], runners = [laptop]) =>
     startsWhere(view(next), runners, [], "your");
-  it("names the computer, or githost", () => {
+  void it("names the computer, or githost", () => {
     assert.equal(says(any), "on laptop");
     assert.equal(says({ place: "githost", runner: null }), "on githost");
   });
-  it("says what a start waits for when the computer is off", () => {
+  void it("says what a start waits for when the computer is off", () => {
     assert.equal(says(any, [studio]), "on studio once it's online");
     assert.equal(
       says({ place: "computer", runner: studio.id }, [studio, laptop]),
       "on studio once it's online",
     );
   });
-  it("says nothing with nowhere to start", () => {
+  void it("says nothing with nowhere to start", () => {
     assert.equal(says("no-computer"), null);
   });
-  it("names where a session is only to whoever is told of the computer", () => {
+  void it("names where a session is only to whoever is told of the computer", () => {
     const on = { runner: laptop.id, place: "computer" };
     assert.equal(ranWhere(on, [laptop], []), "on laptop");
     assert.equal(ranWhere(on, [], []), null);

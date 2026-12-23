@@ -458,7 +458,8 @@ if (Astro.request.method === "POST") {
         return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams({ done: `Renewed. The old session is stopping, its work kept; this one starts from ${name}'s record.` })}`, 303);
       }
       await agentAct(s, name, { kind: "wake" });
-      return back({ done: `Waking ${name}.` });
+      // To its page, whose status is what changes as it wakes.
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Waking ${name.slice(name.indexOf("/") + 1)}.`, then: "going" })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return back({ failed: `That didn't work: ${e.message}.` });
@@ -1491,9 +1492,9 @@ const haltRunner = live === undefined ? null : (() => {
       ) : sessions.length === 0 ? (
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
-        <ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
+        <div class="live-bit" data-live-part="sessions"><ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
           {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} resumed={fundedRecently(fundedAt, now) && x.id === st.session} beside={beganBeside(x, { only: sessions.length === 1, unchosen: place === null ? undefined : place.holds === null, elsewhere: codespaces.length > 0 || runners.some((r) => r.kind !== "container") })} />)}
-        </ul>
+        </ul></div>
       )}
     </section>
   )}
