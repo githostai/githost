@@ -546,6 +546,50 @@ describe("a schedule runs as the repository's mods", () => {
     },
   );
 
+  it("doesn't run while its repository is deleted or archived, and goes on after", async () => {
+    await withCollab(async (access) => {
+      const { context } = access;
+      const { sql } = context;
+      const live = context.entity;
+      const runs = () =>
+        queued(access).filter((q) => q.type === "pushhooks/schedule");
+      land(access, "b1", [hook("hourly", "hour", ":30")], T0);
+      const overdue = () =>
+        sql.exec("UPDATE push_hook_schedules SET due = ?", T0);
+
+      context.entity = { ...live, state: "deleted" };
+      overdue();
+      PushHooksSchedule.receiveTick(access, { type: "pushhooks/tick" });
+      expect(runs()).toEqual([]);
+      // One already queued when it was deleted: no leaf is there to ask, and nothing is recorded.
+      await PushHooksSchedule.receiveSchedule(access, {
+        type: "pushhooks/schedule",
+        file: "triage.ts",
+        bundle: "b1",
+        due: [{ hook: "triage/hourly", at: T0 }],
+        attempt: 1,
+      });
+      expect(sql.exec("SELECT * FROM push_hook_runs").toArray()).toEqual([]);
+      // The next is planned, so a restore needs nothing more.
+      const [next] = PushHooksSchedule.scheduled(sql);
+      expect(next?.next).toBeGreaterThan(Date.now());
+      expect(ticks(access)).toEqual([next?.next]);
+
+      context.entity = {
+        ...live,
+        settings: { ...live.settings, archived: true },
+      };
+      overdue();
+      PushHooksSchedule.receiveTick(access, { type: "pushhooks/tick" });
+      expect(runs()).toEqual([]);
+
+      context.entity = live;
+      overdue();
+      PushHooksSchedule.receiveTick(access, { type: "pushhooks/tick" });
+      expect(runs()).toHaveLength(1);
+    });
+  });
+
   it("doesn't run when githost doesn't know who landed the mod, asking no one", async () => {
     await withCollab(async (access0) => {
       const { access, leaf, asked } = standingWorld(access0, {

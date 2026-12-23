@@ -745,6 +745,8 @@ export function register(on) {
   new or changed one is next due from then. Only the default branch's copy counts.
 - **It starts at most one agent a run,** as every hook does, within the 10 an hour. An agent still running from the
   last run isn't started again.
+- **Nothing runs on a schedule while the repository is archived or deleted.** Unarchived or restored, its schedules go on from their next
+  time, and what was missed isn't made up.
 - **Where to see it:** the repository's [Mods page](#see-a-repositorys-mods) says when each one next runs, in your own time zone. `GET …/push-hooks` lists every schedule hook under `schedules`, with when it
   runs next and how its last run went; its runs are in `runs`, with `event: "schedule"`.
 
