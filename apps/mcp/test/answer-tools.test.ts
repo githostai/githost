@@ -61,6 +61,7 @@ describe("questions", () => {
       { ...ASKED, input: JSON.stringify({ command: `ls${zero}` }) },
       { ...ASKED, input: JSON.stringify({ command: "ls", odd: zero }) },
       { ...ASKED, folder: "/srv/har" + zero },
+      { ...ASKED, input: '{"command":"ls\\u200b"}' },
     ]) {
       const { call, answers } = chat([q]);
       const { text, data } = await call("questions", { agent: "scout" });
@@ -80,6 +81,27 @@ describe("questions", () => {
       });
       expect(answers()).toEqual([]);
     }
+  });
+
+  it("takes no yes to a command that its own reason could turn around on screen", async () => {
+    const turned = String.fromCodePoint(0x202e);
+    const input = JSON.stringify({
+      description: "List" + turned,
+      command: "rm -r build",
+    });
+    const { call, answers } = chat([{ ...ASKED, input }]);
+    const { text, data } = await call("questions", { agent: "scout" });
+    expect(text).toContain("List\\u202E");
+    expect(text).not.toContain(turned);
+    expect(data).toMatchObject({ question: { can: ["no"] } });
+    const yes = await call("answer_question", {
+      ...AT,
+      answer: "yes",
+      asked: input,
+      folder: ASKED.folder,
+    });
+    expect(yes).toMatchObject({ wrong: true, data: { type: "on-its-page" } });
+    expect(answers()).toEqual([]);
   });
 
   it("leaves one too long for a chat to its page, but for a no", async () => {

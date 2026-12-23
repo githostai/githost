@@ -47,9 +47,12 @@ const wordsOf = (runs: AskedTool): string[] => [
 function notInChat(q: Question.View): string | undefined {
   if (q.input === null || !q.can.includes("yes")) return undefined;
   if (q.input.length > CHAT_MOST) return "It's too long to read in a chat.";
-  const seen = [...wordsOf(askedTool(q.tool, q.input)), q.folder ?? ""].every(
-    (t) => withCodes(t) === t,
-  );
+  const seen = [
+    ...wordsOf(askedTool(q.tool, q.input)),
+    q.folder ?? "",
+    // The app shows it as it was sent, where a character in the agent's own reason can turn the command around.
+    q.input,
+  ].every((t) => withCodes(t) === t);
   return seen
     ? undefined
     : "It holds characters that can't be seen, shown here as codes such as \\u200B.";
