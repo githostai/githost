@@ -240,10 +240,11 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo", "auth"], "audit")],
     subrequests: 0,
     summary:
-      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?}]}, `signIn` the email of the way to sign in an entry is about. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
+      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?, key?}]}, `signIn` the email of the way to sign in an entry is about, `key` what the key it's on is called. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
     // Its items are the entries (2 read, 7 written: the row, its five indexes and the sequence) and the
     // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
-    // the emails of how a person signs in, the same.
+    // the emails of how a person signs in and the names of keys, the same: an entry has
+    // one of those two, never both.
     rows: {
       read: 2,
       // The day's check of the names, queued with the first (audit-names.ts), and the word that a Claude
@@ -259,11 +260,11 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "admin")],
     // The agent's read, and the directory once for the names the page lacks (audit-read.ts).
     subrequests: 2,
-    // Reads at most 1000 rows a page, as its summary says; measured at 116 past the floor in repo's
-    // own tests (rows-from-units.ts), on a short log.
-    rows: { read: 1020, written: 0 },
+    // At most 1,000 entries looked at (a row each), and the names of the 100 it answers: about 11 rows for a key's use,
+    // which names a giver, an agent, a key and its repository (1,207 for a page of 100, tenant-domain.test.ts).
+    rows: { read: 2_200, written: 0 },
     summary:
-      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
+      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
   {
     aspect: "directory",
@@ -426,13 +427,15 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/reach/agent-keys/:accountId/uses",
     accepts: [principal],
-    subrequests: KEY_REPOS + KEY_ACCOUNTS + 1,
+    subrequests: KEY_REPOS + KEY_ACCOUNTS + 2,
     summary:
-      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), and on the first page by the person or organization that gave it one by name (at most 4, and `moreAccounts` when there are others), each key with when the agent last used it; the repositories, those accounts and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave one out.",
+      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), and on the first page by the person or organization that gave it one by name (at most 4, and `moreAccounts` when there are others) and what the agent's organization gave the repositories it may write in (`through`, 1), each key with when the agent last used it; the repositories, those accounts and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave one out, save what the organization gave its repositories: `through` is null where that can't be asked.",
     // Measured 12 read with 5 repositories and 16 with 120 (a page of KEY_REPOS), none of whose keys objects
     // had a key for it; each of the page's repositories that has one also has the reader's role on it judged
     // (about 10 rows), so 8 of them at most.
-    rows: { read: 100, written: 0 },
+    // What its organization gave repositories is the most of it: each of up to 300 is ranked for the agent and for the
+    // reader, and named (30 rows each: 9,000 read for 300, by an agent with a role on every repository). A quarter more.
+    rows: { read: 11_400, written: 0 },
   },
   {
     aspect: "reach",
@@ -2238,8 +2241,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted; `every`, an agent's role on every repository of the home's, new ones included (null: none). An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
-    rows: { read: 20, written: 0 },
+      "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted, each with whether it's public and whether the reader changes that role there; `every`, an agent's role on every repository of the home's, new ones included (null: none). An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
+    // Up to 1,000 of the home's looked through (about 3 rows each: 3,126 for an agent with a role in a few of 1,000), and
+    // each of the page's ranked for the agent and for the reader (887 for a page of 50 of 60).
+    rows: { read: 4_500, written: 0 },
   },
   {
     aspect: "views",
@@ -2248,11 +2253,12 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [
       service(["api"], "codespaces-start"),
       service(["auth"], "repo-stands"),
+      service(["auth"], "session"),
       service(["auth"], "codespaces-claude"),
     ],
     subrequests: 0,
     summary:
-      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755). And to auth, as a repository it has a role on is deleted: whether it has another to work in (githost#628); and as it picks where one starts, which it works in (works-in.ts).",
+      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755). And to auth, as a repository it has a role on is deleted: whether it has another to work in (githost#628); and as it starts with no repository named, which one to clone (githost#938); and as it picks where one starts, which it works in (works-in.ts).",
     rows: { read: 2000, written: 0 },
   },
   {

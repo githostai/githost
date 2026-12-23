@@ -15,7 +15,12 @@ path = "src/main.rs"
 
 [dependencies]
 # revision: where a branch left the default one, and its commits since (changes.rs).
-gix = { version = "0.91", default-features = false, features = ["sha1", "index", "excludes", "revision"] }
+gix = { version = "0.91", default-features = false, features = [
+  "sha1",
+  "index",
+  "excludes",
+  "revision",
+] }
 # git's own line diff, for how many lines a file changed by, and which (changes.rs). The one gix itself uses.
 gix-imara-diff = { version = "0.3", features = ["unified_diff"] }
 # Finding files and searching them (find.rs), with ripgrep's own parts: what a project ignores, read as git
@@ -31,9 +36,15 @@ regex = "1.13"
 # The pictures in a conversation, which Claude Code keeps as base64 (pictures.rs).
 base64 = "0.23"
 # rustls: githost.ai is https. Without it every call there fails ("TLS required").
-ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
+ureq = { version = "3", default-features = false, features = [
+  "json",
+  "rustls",
+] }
 # A computer's socket to githost (socket.rs): its jobs pushed down it, on the rustls ureq already brings.
-tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+tungstenite = { version = "0.30", default-features = false, features = [
+  "handshake",
+  "rustls-tls-webpki-roots",
+] }
 flate2 = "1"
 # The downloads of what a retired agent left (kept_zip.rs).
 rawzip = "0.5"
@@ -43,9 +54,25 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha1 = "0.11.0"
 tar = "0.4.47"
-tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "process", "fs"] }
-russh = { version = "0.66.2", default-features = false, features = ["ring", "flate2"] }
-tonic = { version = "0.14.11", default-features = false, features = ["transport", "codegen", "router"] }
+tokio = { version = "1.54.2", features = [
+  "rt-multi-thread",
+  "net",
+  "io-util",
+  "sync",
+  "time",
+  "macros",
+  "process",
+  "fs",
+] }
+russh = { version = "0.66.2", default-features = false, features = [
+  "ring",
+  "flate2",
+] }
+tonic = { version = "0.14.11", default-features = false, features = [
+  "transport",
+  "codegen",
+  "router",
+] }
 tonic-prost = "0.14.11"
 prost = "0.14.6"
 tokio-tungstenite = "0.30.0"

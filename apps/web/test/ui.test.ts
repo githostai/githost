@@ -588,6 +588,15 @@ void describe("server rendering", () => {
       text(section("spend-h")),
       /\$12\.50 left in your agents' budgets/,
     );
+    // Its own line, each amount linked to the Usage page it's from.
+    assert.match(
+      text(section("spend-h")),
+      /On cloud machines this month: \$4\.20 of your own and \$12\.40 for acceptance\./,
+    );
+    assert.match(
+      section("spend-h"),
+      /href="\/orgs\/acceptance\/settings\/billing#machines"/,
+    );
     // What a merge got done (githost#218), newest first, each issue with its repository and pull
     // request; one in a repository the viewer doesn't read isn't there, title and all.
     const done = section("done-h");
@@ -1178,7 +1187,7 @@ void describe("server rendering", () => {
     assert.match(may, /Works in the repositories below\./);
     assert.match(
       may,
-      />acceptance\/atlas<\/a>[\s\S]*?Reads<[\s\S]*?aria-label="Take away… acceptance\/atlas from builder-1"/,
+      />acceptance\/atlas<\/a>[\s\S]*?Read<[\s\S]*?aria-label="Take away… acceptance\/atlas from builder-1"/,
     );
     assert.match(may, /Can make agents, and start and steer them/);
     assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
@@ -3557,7 +3566,7 @@ void describe("server rendering", () => {
     // One range per response, cut after its last whole line; Show more of the log opens the next.
     assert.match(long, /Compiling part 1</);
     assert.doesNotMatch(long, /Compiling part 2/);
-    assert.match(long, /Showing the first 34 B of its 5(\.0)? MB log/);
+    assert.match(long, /Showing the first 34 B of its 5\.2 MB log/);
     assert.match(
       long,
       /href="[^"]*jobs\/21\?log=34&(amp;)?log_line=3#log-chunk"[^>]*>Show more of the log</,
@@ -3585,7 +3594,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(job, /Go to the end/);
     const last = await (await get(end[1].replaceAll("&amp;", "&"))).text();
     assert.match(last, /<h2[^>]*>The end of the log</);
-    assert.match(last, /The last 1(\.0)? MB of a 5(\.0)? MB log/);
+    assert.match(last, /The last 1(\.0)? MB of a 5\.2 MB log/);
     // It opens mid-line: the cut line goes, and the next is this part's first.
     assert.match(last, /id="L1"[\s\S]*Compiling part \d{6}</);
     // A job whose runner died keeps what it posted, and says why it stops there.
@@ -5754,6 +5763,12 @@ void describe("server rendering", () => {
     const page = await get("/acceptance/atlas/issues/5");
     const side = page.split('id="side-assignees"')[1]?.split("</section>")[0];
     assert.match(side ?? "", /It was last at work here 4 days ago\./);
+    // And in the line that stands for the sidebar on a phone.
+    const facts = page.split("facts-line issue-facts")[1]?.split("</p>")[0];
+    assert.match(
+      facts ?? "",
+      /Assigned to [^<]* \(last at work here 4 days ago\)/,
+    );
     const list = await get("/acceptance/atlas/issues?state=all");
     const rows = list.split('class="lr ').slice(1);
     assert.equal(rows.filter((r) => said.test(r)).length, 1);
@@ -6453,6 +6468,18 @@ void describe("server rendering", () => {
       laptop,
       /<a href="\/settings\/tokens\?for=ada%2Fbuilder-1"[^>]*>(?:<span>)?See its tokens</,
     );
+    assert.match(
+      laptop,
+      /<a href="\/agents\/ada\/builder-1\?confirm=revoke#revoke"[^>]*>(?:<span>)?Revoke…</,
+    );
+    // One whose only agent is revoked: that it's over, and nothing left to press but removing it.
+    const studio = await get("/settings/runners/computers/studio-0001");
+    assert.match(
+      studio,
+      /The agent used on it can(?:&#39;|')t do anything anymore,/,
+    );
+    assert.match(studio, /ada\/old-bot[\s\S]*?>Revoked</);
+    assert.doesNotMatch(studio, /See its tokens|somebody may have/);
     // One no agent has used since githost kept when: only when it was first.
     const desktop = await get("/settings/runners/computers/desktop-0001");
     assert.match(desktop, /First used/);
@@ -8257,7 +8284,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       there,
-      /<a[^>]*href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Choose whether it comes to githost<\/a>/,
+      /<a[^>]*href="\/settings\/runners\/computers\/laptop-0001#transcripts"[^>]*>Choose whether it comes to githost<\/a>/,
     );
     // Nothing has come, so there's nothing to delete.
     assert.doesNotMatch(there, /Delete this transcript/);
@@ -10707,7 +10734,10 @@ void describe("server rendering", () => {
     const page = `${base}/settings/runners/computers/laptop-0001`;
     const cookie = `githost_session=${SESSION}`;
     const html = await (await fetch(page, { headers: { cookie } })).text();
-    assert.match(html, /Keep transcripts from Ada.s laptop on githost\?/);
+    assert.match(
+      html,
+      /Keep transcripts from Ada(?:&#39;|')s laptop on githost\?/,
+    );
     assert.match(html, /Until you choose, they stay on the computer\./);
     // One agent's own answer can have sent some already, so it never says none was.
     assert.match(html, /An agent you.ve chosen for by itself/);

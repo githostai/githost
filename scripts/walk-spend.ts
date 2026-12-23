@@ -20,6 +20,32 @@ export default async function walk({ page, base, shot, check }: Walk) {
     /high since|usual/i.test(card),
     /.{0,120}(?:high since|usual).{0,120}/i.exec(card)?.[0] ?? card.slice(-600),
   );
+  // What cloud machines used is a line of its own, and each amount opens the Usage page it's from (githost#919).
+  const line = page
+    .locator("#spend-h")
+    .locator("xpath=ancestor::section[1]//p[contains(., 'On cloud machines')]");
+  check(
+    "Home says what cloud machines used this month",
+    (await line.count()) === 1,
+    card.slice(-600),
+  );
+  for (let i = 0, n = await line.locator("a").count(); i < n; i++) {
+    const amount = await line.locator("a").nth(i).innerText();
+    await line.locator("a").nth(i).click();
+    await page.waitForURL("**/settings/billing**");
+    const said = (await page.locator("#machines").innerText()).replace(
+      /\s+/g,
+      " ",
+    );
+    const usd = /\$[\d,.]+/.exec(amount)?.[0] ?? "none";
+    check(
+      `its Usage page says ${usd} too`,
+      said.includes(usd),
+      said.slice(0, 200),
+    );
+    await shot(`machines-${String(i)}`, true);
+    await page.goto(base);
+  }
   const high = page.locator("h1 a", { hasText: "the usual" });
   check("the heading's words on spending are a link", (await high.count()) > 0);
   if ((await high.count()) > 0) {

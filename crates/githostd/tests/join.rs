@@ -254,8 +254,13 @@ fn unwrapped(said: &str) -> String {
 fn nothing_changed(c: &Computer) {
     assert!(!c.home().join("runner-token").exists());
     assert!(!c.home().join("config.json").exists());
-    let claude = std::fs::read_to_string(c.0.join("claude/.claude.json")).unwrap();
-    assert_eq!(claude, r#"{"numStartups": 1}"#);
+    // Where Claude Code is installed, the join has asked it whether it starts, and it counts that start here itself.
+    let claude = std::fs::read(c.0.join("claude/.claude.json")).unwrap();
+    let claude: serde_json::Value = serde_json::from_slice(&claude).unwrap();
+    let trusted = claude["projects"]
+        .as_object()
+        .is_some_and(|p| p.values().any(|x| x["hasTrustDialogAccepted"] == true));
+    assert!(!trusted, "{claude}");
 }
 
 #[cfg(unix)]
@@ -452,7 +457,7 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
         let text = format!(
             "#!/bin/sh\ncd '{}'\ncase \"$1 $2\" in\n\
              'auth login') echo THE SIGN-IN; {login} ;;\n\
-             'auth status') [ -e signed-in ] || {{ echo '{{\"loggedIn\": false}}'; exit 1; }} ;;\n\
+             'auth status') [ -e signed-in ] && echo '{{\"loggedIn\": true}}' || {{ echo '{{\"loggedIn\": false}}'; exit 1; }} ;;\n\
              *) echo '2.9999.0 (Claude Code)' ;;\nesac\n",
             c.0.display()
         );

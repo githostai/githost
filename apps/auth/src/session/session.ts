@@ -816,7 +816,20 @@ interface SessionTasks {
   }[];
 }
 
+/** The computer a sleeping agent runs on, while it's offline (githost#926). */
+interface SessionOffline {
+  /** The computer, by name. */
+  readonly computer: string;
+  /** Since when, in ms. */
+  readonly since: number;
+}
+
 interface SessionList {
+  /**
+   * It sleeps on a computer that's offline now, as that computer's queue says. Null: it doesn't, or githost couldn't
+   * ask. `lost` is for one the computer's going stopped, or something has woken since.
+   */
+  readonly offline: SessionOffline | null;
   /** Its live session waits for a computer that's offline; null when it doesn't. */
   readonly lost: SessionLost | null;
   readonly sessions: readonly SessionDetail[];
@@ -2273,6 +2286,7 @@ export type {
   SessionReach as Reach,
   SessionList as List,
   SessionLost as Lost,
+  SessionOffline as Offline,
   SessionById as ById,
   SessionDetail as Detail,
   SessionRenewedBy as RenewedBy,

@@ -164,6 +164,12 @@ async function getReach(
   };
 }
 
+/** A list as an object on the version before answers it: whether its computer is offline isn't known then. */
+const wholeList = (list: Older<Session.List, "offline">): Session.List => ({
+  ...list,
+  offline: list.offline ?? null,
+});
+
 /** `GET /session/list`: a page of the agent's sessions, newest first. */
 async function listSessions(
   access: Client.AccountAccess,
@@ -177,7 +183,7 @@ async function listSessions(
     "/session/list" + query(q),
     null,
   );
-  return response.json<Session.List>();
+  return wholeList(await response.json<Older<Session.List, "offline">>());
 }
 
 /** `GET /session/:id`: one of the agent's sessions, with its usage, what renewed it and who deleted its transcript. */
@@ -1100,6 +1106,7 @@ export {
   getSession,
   getReach,
   listSessions,
+  wholeList,
   getSessionToken,
   getEnds,
   machineLimited,

@@ -55,14 +55,15 @@ const AGENT_SIZE_MEMORY: Readonly<Record<AgentSize, number>> = {
 };
 
 /**
- * How many agents a person's own codespace of each size takes at once until its person says otherwise: 2 GiB
- * of memory for each. A guess: nobody has measured what one needs with a build beside it.
+ * How many agents a person's own codespace of each size takes at once until its person says otherwise: 1 GiB of
+ * memory for each. Measured on the smallest (githost/program#489): four builds at once had about half its memory, each
+ * took four times as long, and its terminals stayed quick. The larger sizes follow from that, unmeasured.
  */
 const AGENT_SIZE_ROOM: Readonly<Record<AgentSize, number>> = {
-  "standard-1": 2,
-  "standard-2": 3,
-  "standard-3": 4,
-  "standard-4": 6,
+  "standard-1": 4,
+  "standard-2": 6,
+  "standard-3": 8,
+  "standard-4": 12,
 };
 
 const isAgentSize = (v: unknown): v is AgentSize =>

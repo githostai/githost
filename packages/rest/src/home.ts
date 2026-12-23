@@ -556,7 +556,25 @@ export async function home(
     .flatMap(({ a }) => a.toTry.offers)
     .toSorted((x, y) => y.closedAt - x.closedAt);
   const own = offers.filter((o) => o.openedBy === me);
+  const login = loginIn(r);
   return {
+    // What each owner's cloud machines used this month, the person's own first, then the most. Never a bill: nobody is
+    // charged by it.
+    machines: r.read
+      .flatMap(({ owner, a }) =>
+        a.machines.usedMicros === 0
+          ? []
+          : [
+              {
+                owner: login(owner),
+                yours: owner === me,
+                usd: a.machines.usedMicros / 1e6,
+              },
+            ],
+      )
+      .toSorted((x, y) =>
+        x.yours === y.yours ? y.usd - x.usd : x.yours ? -1 : 1,
+      ),
     done: {
       closed: closed.map((o) => ({
         repository_id: o.repoId,
@@ -757,3 +775,4 @@ export async function homeStatuses(
 /** What `home` answers. */
 export type Home = Awaited<ReturnType<typeof home>>;
 export type Spend = Home["spend"];
+export type Machines = Home["machines"];

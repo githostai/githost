@@ -54,7 +54,7 @@ function removedId(access: Tenant.ContextAccess): number | undefined {
     : undefined;
 }
 
-/** S(api, codespaces-start), S(auth, repo-stands), S(auth, codespaces-claude) or S(repo, authorize): the agent the claim is for. */
+/** S(api, codespaces-start), S(auth, repo-stands), S(auth, session), S(auth, codespaces-claude) or S(repo, authorize): the agent the claim is for. */
 function claimedAgentId(access: Tenant.ContextAccess): number {
   const o = access.opened;
   if (
@@ -62,6 +62,7 @@ function claimedAgentId(access: Tenant.ContextAccess): number {
     (o.claims.purpose === "codespaces-start" ||
       o.claims.purpose === "repo-stands" ||
       o.claims.purpose === "codespaces-claude" ||
+      o.claims.purpose === "session" ||
       o.claims.purpose === "authorize") &&
     o.claims.acting.kind === "for"
   )
