@@ -87,7 +87,7 @@ function onItsPage(
       return {
         words: "It has a question open for you in its session.",
         label: "Answer",
-        at: "",
+        at: "#question",
       };
     case "key":
       return { words: "It asked you for a key.", label: "See which", at: "" };
@@ -219,7 +219,10 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
     return {
       ...itsPage("session"),
       words: questionLine(a.asleep),
-      act: { label: "Answer", href: page + (a.asleep ? "#write-text" : "") },
+      act: {
+        label: "Answer",
+        href: page + (a.asleep ? "#write-text" : "#question"),
+      },
     };
   const there = askedIn(
     from,

@@ -409,6 +409,13 @@ void test("there's no usual day until seven whole ones are counted", () => {
   assert.equal(usualOf(spend(WEEK, 14, "2026-12-11T09:00:00Z")), null);
   assert.equal(usualOf(spend(WEEK, 14, "2026-12-10T09:00:00Z"))?.usd, 4.6);
   assert.equal(usualOf(spend([0, 0, 0, 0, 0, 0, 3], 9)), null);
+  // High for days, it says since which; the first such day has only itself to say.
+  assert.equal(
+    usualOf(spend([4, 4, 4, 4, 14, 14, 14], 14))?.since,
+    "2026-12-15",
+  );
+  assert.equal(usualOf(spend([4, 4, 4, 14, 4, 4, 4], 14))?.since, null);
+  assert.equal(usualOf(spend([4, 4, 4, 4, 14, 14, 14], 4))?.since, null);
   // A few cents is never three times anything worth saying.
   const cents = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
   assert.equal(usualOf(spend(cents, 0.4))?.high, false);

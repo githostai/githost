@@ -585,6 +585,8 @@ export interface Usual {
   /** Today so far, in usual days. */
   readonly times: number;
   readonly high: boolean;
+  /** The first day of the run of such days that today goes on with, as YYYY-MM-DD: null where today is the first, or isn't high. */
+  readonly since: string | null;
 }
 
 /** What a usual day costs; null until seven whole days are counted, or where there's nothing to compare. */
@@ -602,7 +604,12 @@ export function usualOf(spend: Spend): Usual | null {
   const usd = before.map((d) => d.usd).sort((a, b) => a - b)[3] ?? 0;
   if (usd <= 0) return null;
   const times = spend.today_usd / usd;
-  return { usd, times, high: times >= HIGH && spend.today_usd >= SMALL_USD };
+  const high = times >= HIGH && spend.today_usd >= SMALL_USD;
+  // Four of the seven are a usual day or less, so a run that ends today always began within them.
+  const run = high
+    ? before.slice(before.findLastIndex((d) => d.usd < HIGH * usd) + 1)
+    : [];
+  return { usd, times, high, since: run[0]?.date ?? null };
 }
 
 /** The reader's day a moment is in, as YYYY-MM-DD. */

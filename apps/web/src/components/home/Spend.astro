@@ -35,6 +35,7 @@ const outWords = out === null || out > WEEK ? null : out < 3_600_000 ? "less tha
 const lead = s.leads[0];
 const most = usual?.high === true && lead !== undefined && lead.today_usd * 2 >= s.today_usd ? lead : null;
 const day = (date: string, weekday: "narrow" | "long") => new Intl.DateTimeFormat("en-US", { weekday, timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+const dateOf = (date: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 const short = (login: string) => login.split("/").at(-1) ?? login;
 const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owner);
 ---
@@ -47,7 +48,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
           <div>
             {today && <p class="sp-big">{usd(s.today_usd)} <span>today so far</span></p>}
             {usual !== null && (usual.high
-              ? <p class="sp-high">{timesWords(usual.times).replace(/^./, (c) => c.toUpperCase())}, about {usd(usual.usd)} a day</p>
+              ? <p class="sp-high">{timesWords(usual.times).replace(/^./, (c) => c.toUpperCase())}, about {usd(usual.usd)} a day{usual.since !== null && `. High since ${dateOf(usual.since)}`}</p>
               : <p>A usual day is about {usd(usual.usd)}</p>)}
           </div>
           {shows(top) && (
