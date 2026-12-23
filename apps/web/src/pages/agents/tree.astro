@@ -17,7 +17,7 @@ import { myOrgs } from "../../lib/account/orgs";
 import { viewerOwner } from "../../lib/account/people-index";
 import { agentNamed } from "../../lib/account/sessions";
 import { SPENT_DAYS, hasAgents, nestTeam, readMembers, tallyOf } from "../../lib/account/team";
-import { usdDown } from "../../lib/money";
+import { usdDown, usdRow } from "../../lib/money";
 import { plural } from "../../lib/format";
 import { agentShown, agentPath, loginParam } from "../../lib/format";
 import { keyAt, keyLinks } from "../../lib/paging";
@@ -87,7 +87,7 @@ const description = belowShort !== null ? `The agents ${belowShort} started, and
         <p class="tr-note">Nobody on this page.</p>
       ) : (
         <div class="tr-sheet">
-          <p class="tr-sum">{page.next !== null && "On this page: "}{plural(page.agents.length, "agent")}{all !== null ? all.usd > 0 && <> · {usdDown(all.usd)} spent {all.since === null ? `in the last ${SPENT_DAYS} days` : <>since <Time at={all.since} format="date" /></>}{(page.next !== null || at.after !== null) && " by the whole team"}, retired agents included</> : spent > 0 && <> · {usdDown(spent)} spent{hidden && <> by the {seen} whose spend you can see</>}</>}{unheard > 0 && <> · <span class="tr-unheard">{unheard} {unheard === 1 ? "hasn't" : "haven't"} heard you</span></>}{stopped > 0 && <> · <span class="tr-stopped">{stopped} stopped</span></>}{chosen > 0 && <> · {chosen} stopped by choice</>}</p>
+          <p class="tr-sum">{page.next !== null && "On this page: "}{plural(page.agents.length, "agent")}{all !== null ? all.usd > 0 && <> · {usdRow(all.usd)} spent {all.since === null ? `in the last ${SPENT_DAYS} days` : <>since <Time at={all.since} format="date" /></>}{(page.next !== null || at.after !== null) && " by the whole team"}, retired agents included</> : spent > 0 && <> · {usdDown(spent)} spent{hidden && <> by the {seen} whose spend you can see</>}</>}{unheard > 0 && <> · <span class="tr-unheard">{unheard} {unheard === 1 ? "hasn't" : "haven't"} heard you</span></>}{stopped > 0 && <> · <span class="tr-stopped">{stopped} stopped</span></>}{chosen > 0 && <> · {chosen} stopped by choice</>}</p>
           <AgentTreeList nodes={nestTeam(page.agents)} owner={owner.login} full teams top />
         </div>
       )}
