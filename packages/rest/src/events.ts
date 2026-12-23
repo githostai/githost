@@ -306,6 +306,8 @@ const OUR_ITEM_KINDS = new Set([
   "issues.restored",
   "issues.comment_edited",
   "issues.comment_deleted",
+  "issues.comment_pinned",
+  "issues.comment_unpinned",
   "issues.comment_restored",
   "pulls.renamed",
   "pulls.milestoned",
