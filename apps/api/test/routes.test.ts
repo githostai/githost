@@ -6089,6 +6089,8 @@ describe("each route's subrequest bound", () => {
       // The repository by name, then its object.
       "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       // The repository by name, then its object (mod-secrets-ops.ts).
+      "/api/v3/repos/:owner/:repo/mods/try":
+        CALLER + PushHooksRest.BOUNDS.tryMod,
       "/api/v3/repos/:owner/:repo/mods/secrets": CALLER + 2,
       "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
@@ -6488,8 +6490,6 @@ describe("each route's subrequest bound", () => {
         CALLER + CommitsRest.BOUNDS.getCommit,
       "GET /api/v3/repos/:owner/:repo/provenance/:ref":
         CALLER + CommitsRest.BOUNDS.getProvenance,
-      "POST /api/v3/repos/:owner/:repo/mods/try":
-        CALLER + PushHooksRest.BOUNDS.tryMod,
       "GET /api/v3/repos/:owner/:repo/push-hooks":
         CALLER + PushHooksRest.BOUNDS.listPushHooks,
       "GET /api/v3/repos/:owner/:repo/commits":

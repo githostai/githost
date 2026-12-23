@@ -2,8 +2,7 @@
 // pushhooks-routes.ts, each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
-import type { Trial } from "./pushhooks-try.ts";
-import type { Listing, ModSecretGrant } from "./pushhooks.ts";
+import type { Listing, ModSecretGrant, Trial } from "./pushhooks.ts";
 
 /** `GET /push-hooks?per_page=&before=`: the registration, the day's count, a page of runs. */
 async function listPushHooks(

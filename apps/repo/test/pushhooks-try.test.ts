@@ -23,8 +23,11 @@ import { EVENTS } from "@githost/hooks/types";
 import type { Principal } from "@githost/lib/claims";
 import { describe, expect, it } from "vitest";
 import { STOPPED } from "../src/pushhooks/pushhooks-stop.ts";
-import type { Trial, TriedHook } from "../src/pushhooks/pushhooks-try.ts";
-import { TRIED_PER_DAY } from "../src/pushhooks/pushhooks.ts";
+import {
+  TRIED_PER_DAY,
+  type Trial,
+  type TriedHook,
+} from "../src/pushhooks/pushhooks.ts";
 import type { Role } from "../src/repo/actions.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import { addAccount, addRepo } from "./directory.ts";
