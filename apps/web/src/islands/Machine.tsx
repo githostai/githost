@@ -59,8 +59,7 @@ import { Ago } from "./Ago.tsx";
 import { ENDING, useFollowing } from "./Following.tsx";
 import { HistoryLine } from "./workspace/HistoryLine.tsx";
 import StandingIn from "./workspace/Starting.tsx";
-import { CrashLine } from "./workspace/CrashLine.tsx";
-import { UnsavedLine } from "./workspace/UnsavedLine.tsx";
+import { DiskLines } from "./workspace/DiskLines.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
 import { useLimit } from "./workspace/useLimit.ts";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
@@ -429,7 +428,7 @@ export default function Machine(props: Props): ReactNode {
         });
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
   const own = whose.agent === undefined;
-  // After a crash they're as of its last save, which the page says once it's open (workspace/CrashLine.tsx).
+  // After a crash they're as of its last save, which the page says once it's open (workspace/DiskLines.tsx).
   const asLeft = (props.crashes ?? []).length === 0;
   const backTo = props.backTo ?? (own ? "your codespaces" : short);
   const mark = (
@@ -1552,15 +1551,13 @@ function Open({
       )}
       {isOwn(whose) && (
         <div role="status">
-          <CrashLine
+          <DiskLines
             whose={whose}
             short={short}
-            crashes={crashes}
+            disk={{ crashes, unsaved }}
+            up={up.kind === "up"}
             starts={starts}
           />
-          {up.kind === "up" && (
-            <UnsavedLine whose={whose} short={short} unsaved={unsaved} />
-          )}
         </div>
       )}
       {whose.codespace !== undefined && up.kind === "up" && (
