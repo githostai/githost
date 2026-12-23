@@ -1,4 +1,4 @@
-// `node scripts/live.ts [--stand-in <login>] [--slow] <walk.ts>...`: runs a walk, signed in, on a deployed githost. It's
+// `node scripts/live.ts [--stand-in <login>] [--slow] [--webkit] <walk.ts>...`: runs a walk, signed in, on a deployed githost. It's
 // scripts/look.ts's --walk for the real thing: look.ts seeds a githost of its own with a made-up team, and is the one
 // to use whenever that will do.
 //
@@ -16,6 +16,8 @@
 // - LOOK_OUT=<folder> is where pictures go, as PNG; without it, a new folder, named at the end.
 // - With --slow, a walk can slow its own browser's connection to githost, as a train's is: `slow(700)` adds 700 ms each
 //   way from then on, and `slow(0)` takes it off (scripts/slow-line.ts).
+// - With --webkit it's Safari's engine, on a stand-in only, since what keeps somebody's unread things unread needs Chrome.
+//   Press with `locator.tap()`: where $PROGRAM_WEBKIT says it starts, a mouse press can land off the page.
 // - A walk that uses only `page`, `context`, `base`, `shot` and `check` runs under look.ts too.
 //
 // What it does so that each walk needn't:
@@ -42,6 +44,7 @@ import {
   type BrowserContext,
   chromium,
   type Page,
+  webkit,
 } from "playwright-core";
 import { env } from "./env.ts";
 import type { Opened } from "./live-end.ts";
@@ -139,11 +142,13 @@ async function main(): Promise<void> {
   const walks: string[] = [];
   let standIn: string | undefined;
   let slowed = false;
+  let safari = false;
   const args = process.argv.slice(2);
   for (let i = 0; i < args.length; i++) {
     const a = args[i] ?? "";
     if (a === "--stand-in") standIn = args[++i];
     else if (a === "--slow") slowed = true;
+    else if (a === "--webkit") safari = true;
     else if (a.startsWith("--")) throw new Said(`no such option: ${a}`);
     else walks.push(a);
   }
@@ -153,9 +158,11 @@ async function main(): Promise<void> {
   hide(given);
   if (walks.length === 0)
     throw new Said(
-      "usage: node scripts/live.ts [--stand-in login] [--slow] <walk.ts>...",
+      "usage: node scripts/live.ts [--stand-in login] [--slow] [--webkit] <walk.ts>...",
     );
   if (given === undefined) throw new Said("GITHOST_WALK_TOKEN isn't set");
+  if (safari && standIn === undefined)
+    throw new Said("--webkit walks as a stand-in: give --stand-in too");
   const origin = new URL(env("GITHOST_WALK_ORIGIN") ?? "https://githost.ai")
     .origin;
 
@@ -237,12 +244,17 @@ async function main(): Promise<void> {
         );
     }
 
-    const endpoint = env("PROGRAM_BROWSER");
+    const endpoint = env(safari ? "PROGRAM_WEBKIT" : "PROGRAM_BROWSER");
     hide(endpoint);
-    browser =
-      endpoint === undefined
-        ? await chromium.launch({ channel: "chrome" })
-        : await chromium.connectOverCDP(endpoint, { timeout: 180_000 });
+    const patience = { timeout: 180_000 };
+    if (endpoint === undefined)
+      browser = safari
+        ? await webkit.launch()
+        : await chromium.launch({ channel: "chrome" });
+    else
+      browser = safari
+        ? await webkit.connect(endpoint, patience)
+        : await chromium.connectOverCDP(endpoint, patience);
     if (slowed) {
       const { protocol, hostname, port } = new URL(origin);
       // Chrome sends plain http, and anything on loopback, past a proxy.
@@ -259,7 +271,7 @@ async function main(): Promise<void> {
             hasTouch: true,
             isMobile: true,
           }
-        : { viewport: { width: 1440, height: 900 } }),
+        : { viewport: { width: 1440, height: 900 }, hasTouch: safari }),
       colorScheme: "light",
       deviceScaleFactor: 1,
       timezoneId: env("LOOK_ZONE") ?? "America/Chicago",
@@ -303,9 +315,10 @@ async function main(): Promise<void> {
           return await call(token, method, path, body);
         },
         keep: async (name, full, of) => {
-          const png = await capture(of, { full }).catch(() =>
-            capture(of, { full }),
-          );
+          // capture.ts is Chrome's screencast, which keeps no display awake. WebKit's own screenshots don't either.
+          const png = safari
+            ? await of.screenshot({ fullPage: full })
+            : await capture(of, { full }).catch(() => capture(of, { full }));
           writeFileSync(join(dir, `${mark}${name}.png`), png);
           console.log(`live: ${join(dir, `${mark}${name}.png`)}`);
         },

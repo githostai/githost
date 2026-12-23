@@ -3533,6 +3533,27 @@ void describe("server rendering", () => {
       old,
       /Runs can be re-run for 30 days, and this one is older\./,
     );
+    // Its job never started, at the month's limit on machines. Where to raise it is a link, on the run's page and the
+    // job's (githost#919).
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "RepoDomain",
+      "githost-web",
+    );
+    const billing = "/orgs/acceptance/settings/billing#machines";
+    await ns.get(ns.idFromName("r7")).fetch("https://repo/__billing", {
+      method: "PUT",
+      body: base + billing,
+    });
+    for (const path of ["runs/14", "jobs/26"])
+      assert.ok(
+        (
+          await (await get("/acceptance/atlas/actions/" + path)).text()
+        ).includes(
+          `Billing, for acceptance: <a href="${billing}">${base}${billing}</a>`,
+        ),
+        path,
+      );
     const approve = await post(13, "approve");
     assert.match(approve.headers.get("location") ?? "", /done=Approved/);
     const notHeld = await post(11, "approve");
@@ -4277,7 +4298,7 @@ void describe("server rendering", () => {
       rel,
       /href="\/acceptance\/atlas\/releases\/download\/v0\.1\/atlas\.tar\.gz"/,
     );
-    assert.match(rel, /1\.2 KB|1,234/);
+    assert.match(rel, /1\.2 kB|1,234/);
     assert.match(rel, /Source code \(zip\)/);
     assert.match(rel, /href="\/acceptance\/atlas\/commit\/[0-9a-f]{40}"/);
     // The same, and the tag's commit.
@@ -4303,7 +4324,7 @@ void describe("server rendering", () => {
     assert.equal(draftPage.status, 200);
     const d = await draftPage.text();
     assert.match(d, />atlas-0\.2\.tar\.gz<\/span>/);
-    assert.match(d, /Uploading · 2(\.0)? KB|Uploading · 2,048/);
+    assert.match(d, /Uploading · 2 kB|Uploading · 2,048/);
     assert.doesNotMatch(d, /download\/v0\.2\/atlas-0\.2\.tar\.gz/);
     assert.equal(
       (await get("/releases/download/v0.2/atlas-0.2.tar.gz")).status,
@@ -11153,6 +11174,44 @@ void describe("server rendering", () => {
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
   });
 
+  void test("Billing at a machine limit of $0 names no day it lifts, since it holds as the month turns (githost#919)", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "TenantDomain",
+      "githost-web",
+    );
+    const reached = async (limit: number): Promise<string> => {
+      await ns
+        .get(ns.idFromName("t101"))
+        .fetch("https://tenant/__machine-limit", {
+          method: "PUT",
+          body: String(limit),
+        });
+      const page = await fetch(`${base}/settings/billing`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      return (
+        /December(?:'|&#39;)s limit is reached\.[\s\S]*?Agents then/
+          .exec(await page.text())?.[0]
+          .replace(/<[^>]+>/g, "")
+          .replace(/\s+/g, " ") ?? ""
+      );
+    };
+    try {
+      assert.match(
+        await reached(4_000_000),
+        /machine until [^.]*2026[^.]*, or until your limit is raised\. Agents/,
+      );
+      assert.match(
+        await reached(0),
+        /machine until your limit is raised\. A limit of \$0 holds as the month turns too\. Agents/,
+      );
+      assert.equal(await reached(20_000_000), "");
+    } finally {
+      await reached(20_000_000);
+    }
+  });
+
   void test("a limit reached this month is said once on each codespace page, with the way to raise it (githost#739)", async () => {
     const limited = await startWorkers({
       workers: [
@@ -11598,7 +11657,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       ledger,
-      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\.<\/p>\s*<p[^>]*>2 files were too large to save: model\.bin and tides\/all\.csv\./,
+      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed was saved there on [\s\S]*?, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/20261219T090000Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\.<\/p>\s*<p[^>]*>2 files were too large to save: model\.bin and tides\/all\.csv\./,
     );
     assert.doesNotMatch(
       ledger,

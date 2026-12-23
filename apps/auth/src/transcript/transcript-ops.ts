@@ -40,6 +40,7 @@ import * as Machine from "../machine/machine.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import * as Session from "../session/session.ts";
+import * as PermissionOps from "../question/permission-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
@@ -597,6 +598,7 @@ async function deleteTranscript(
       now + Transcript.GONE_GRACE_MS,
     );
     TasksSql.dropAll(context.sql, ref);
+    PermissionOps.deletedWith(context, session, now);
     scheduleAfterChange(context);
   });
 }
