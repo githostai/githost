@@ -3557,7 +3557,7 @@ void describe("server rendering", () => {
     // One range per response, cut after its last whole line; Show more of the log opens the next.
     assert.match(long, /Compiling part 1</);
     assert.doesNotMatch(long, /Compiling part 2/);
-    assert.match(long, /Showing the first 34 B of its 5(\.0)? MB log/);
+    assert.match(long, /Showing the first 34 B of its 5\.2 MB log/);
     assert.match(
       long,
       /href="[^"]*jobs\/21\?log=34&(amp;)?log_line=3#log-chunk"[^>]*>Show more of the log</,
@@ -3585,7 +3585,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(job, /Go to the end/);
     const last = await (await get(end[1].replaceAll("&amp;", "&"))).text();
     assert.match(last, /<h2[^>]*>The end of the log</);
-    assert.match(last, /The last 1(\.0)? MB of a 5(\.0)? MB log/);
+    assert.match(last, /The last 1(\.0)? MB of a 5\.2 MB log/);
     // It opens mid-line: the cut line goes, and the next is this part's first.
     assert.match(last, /id="L1"[\s\S]*Compiling part \d{6}</);
     // A job whose runner died keeps what it posted, and says why it stops there.
