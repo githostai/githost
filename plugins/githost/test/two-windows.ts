@@ -238,7 +238,7 @@ async function main(): Promise<void> {
   assert.equal(session("back-a"), runOf(a));
   assert.equal(session("back-b"), runOf(b));
   // The window it left said so, in its own words.
-  assert.match(screen("A"), /in another window now/);
+  assert.match(screen("A"), /isn't\s*live\s*in\s*this\s*window\s*any\s*more/);
   console.log("two windows: every check held");
   await stub.close();
   process.exit(0);

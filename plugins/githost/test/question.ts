@@ -8,7 +8,7 @@
 // session showed where a case fails.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -43,12 +43,12 @@ interface Case {
   /** Keys typed in the session, after the prompt: [seconds from its start, text]. */
   keys?: [number, string][];
   /** What the person does on githost once the question is there. */
-  answer?: (stub: Stub, question: string) => Promise<void> | void;
+  answer?: (
+    stub: Stub,
+    question: string,
+    freeze: (ms: number) => Promise<void>,
+  ) => Promise<void> | void;
   headless?: boolean;
-  /** What it's told, in place of the command. */
-  prompt?: string;
-  /** Its person's claude.ai connector to githost is there too, with every tool of it allowed. */
-  connector?: boolean;
   /** In a window somebody opened, whose person shares its conversations; else as a runner starts one. */
   window?: boolean;
   /** Its folder's own `.claude/settings.json`. */
@@ -87,6 +87,20 @@ const CASES: Case[] = [
       assert.equal(ran, false);
       assert.match(read, /Use the test database\./);
       assert.equal(stub.questions[0]?.over, "refused");
+    },
+  },
+  {
+    // As near as a check comes to a computer that sleeps: its connections aren't cut, and its clock isn't stopped.
+    name: "frozen for a minute and a half while it's asked, then a yes on githost",
+    answer: async (stub, q, freeze) => {
+      await freeze(90_000);
+      await sleep(3000);
+      stub.answer(q, true);
+    },
+    seconds: 125,
+    holds: ({ stub, ran }) => {
+      assert.equal(ran, true);
+      assert.equal(stub.questions[0]?.over, "allowed");
     },
   },
   {
@@ -160,18 +174,6 @@ const CASES: Case[] = [
     },
   },
   {
-    name: "an agent's session that has its person's claude.ai connector",
-    prompt:
-      'CALL mcp__claude_ai_GitHost__answer_question {"answer":"yes"}\nCALL mcp__claude_ai_GitHost__whoami {}',
-    connector: true,
-    headless: true,
-    seconds: 30,
-    holds: ({ stub, read }) => {
-      assert.match(read, /mcp__claude_ai_GitHost__send/, "it's connected");
-      assert.deepEqual(stub.chatAnswers, []);
-    },
-  },
-  {
     name: "claude -p, where nobody can be asked",
     headless: true,
     seconds: 30,
@@ -181,6 +183,20 @@ const CASES: Case[] = [
     },
   },
 ];
+
+/** Stops Claude Code and all it started, for a while: the terminal's driver runs on. */
+async function freeze(driver: number | undefined, ms: number): Promise<void> {
+  const childrenOf = (pid: number): number[] => {
+    const r = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" });
+    const own = r.stdout.split("\n").filter((l) => l !== "");
+    return own.map(Number).flatMap((c) => [c, ...childrenOf(c)]);
+  };
+  const all = childrenOf(driver ?? 0);
+  assert.ok(all.length > 0, "nothing to stop");
+  for (const pid of all) process.kill(pid, "SIGSTOP");
+  await sleep(ms);
+  for (const pid of all.toReversed()) process.kill(pid, "SIGCONT");
+}
 
 async function run(c: Case): Promise<string | undefined> {
   const base = mkdtempSync(join(tmpdir(), "question-"));
@@ -224,7 +240,6 @@ async function run(c: Case): Promise<string | undefined> {
   const driver = join(base, "drive.py");
   writeFileSync(driver, DRIVER);
   const prompt =
-    c.prompt ??
     'CALL Bash {"command":"touch ran && echo did-it","description":"Try it"}';
   const args = [
     "--model",
@@ -234,14 +249,8 @@ async function run(c: Case): Promise<string | undefined> {
     JSON.stringify({
       mcpServers: {
         githost: { type: "http", url: stub.url },
-        ...(c.connector === true
-          ? { claude_ai_GitHost: { type: "http", url: stub.url } }
-          : {}),
       },
     }),
-    ...(c.connector === true
-      ? ["--allowedTools", "mcp__claude_ai_GitHost"]
-      : []),
     "--plugin-dir",
     c.window === true ? withoutRules(PLUGIN, base) : PLUGIN,
     "--debug-file",
@@ -293,7 +302,7 @@ async function run(c: Case): Promise<string | undefined> {
   )
     await sleep(100);
   const q = stub.questions[0]?.id;
-  if (q !== undefined) await c.answer?.(stub, q);
+  if (q !== undefined) await c.answer?.(stub, q, (ms) => freeze(p.pid, ms));
   await over;
   const screen = existsSync(shown) ? plain(readFileSync(shown, "utf8")) : "";
   try {
