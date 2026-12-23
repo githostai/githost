@@ -58,6 +58,7 @@ import * as DeploymentsOps from "./rest/deployments-ops.ts";
 import * as InstanceOps from "./rest/instance-ops.ts";
 import * as PushHooksOps from "./rest/pushhooks-ops.ts";
 import * as UserInbox from "./rest/user-inbox-ops.ts";
+import * as DeletedProjects from "./rest/deleted-projects-ops.ts";
 import * as DeletedRepos from "./rest/deleted-repos-ops.ts";
 import * as UserAgents from "./rest/user-agents-ops.ts";
 import * as CodespacesOps from "./rest/codespaces-ops.ts";
@@ -618,6 +619,27 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => UserAgents.getHomeSpend(call));
   if (s.length === 3 && a === "user" && b === "home" && s[2] === "statuses")
     return await get(() => UserAgents.getHomeStatuses(call));
+  // Deleted Projects, the same way, and restored by number too (githost#885).
+  if (s.length === 2 && a === "user" && b === "deleted-projects")
+    return await get(() => DeletedProjects.getUserDeletedProjects(call));
+  if (
+    s.length === 3 &&
+    a === "orgs" &&
+    b !== undefined &&
+    c === "deleted-projects"
+  )
+    return await get(() => DeletedProjects.getOrgDeletedProjects(call, b));
+  if (s.length === 2 && a === "deleted-projects" && b !== undefined)
+    return routing.request.method === "DELETE"
+      ? await DeletedProjects.deleteForGood(call, b)
+      : notAllowed();
+  if (
+    s.length === 3 &&
+    a === "deleted-projects" &&
+    b !== undefined &&
+    c === "restore"
+  )
+    return await post(() => DeletedProjects.postRestore(call, b));
   // Deleted repositories: listed by owner, restored or deleted for good by id.
   if (s.length === 2 && a === "user" && b === "deleted-repos")
     return await get(() => DeletedRepos.getUserDeletedRepos(call));

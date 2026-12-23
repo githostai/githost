@@ -2174,6 +2174,60 @@ const REST_ROUTES: readonly Route[] = [
       "202: a deleted repository gone for good now, its storage and name freed soon after, by its owner or an owner of its organization themselves, signed in, on their full-access token or in an app they connected (403 for an agent or a fine-grained token): rest purgeDeletedRepo (the Repo's POST /purge 1). 409 for one that isn't deleted, 404 for someone with no reach.",
   },
   {
+    aspect: "projects",
+    method: "GET",
+    path: "/api/v3/user/deleted-projects",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own (githost#885): the caller's deleted Projects still restorable, newest deletion first, ?per_page=&after=: rest viewerDeletedProjects (the caller's login 1, the directory's list 1). 403 for a fine-grained token, 401 for anonymous.",
+  },
+  {
+    aspect: "projects",
+    method: "GET",
+    path: "/api/v3/orgs/:org/deleted-projects",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "An organization's, for its owners; 404 for anyone else: rest listDeletedProjects (the org 1, the Tenant's membersWhich 1, the directory's list 1). 403 for a fine-grained token, 401 for anonymous.",
+  },
+  {
+    aspect: "projects",
+    method: "POST",
+    path: "/api/v3/deleted-projects/:id/restore",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 1,
+    summary:
+      "A deleted Project back as it was, by an admin of it, an agent too; 404 to anyone else, and once it can't be restored (the Project's POST /restore 1). The Project.",
+  },
+  {
+    aspect: "projects",
+    method: "DELETE",
+    path: "/api/v3/deleted-projects/:id",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 1,
+    summary:
+      "204: a deleted Project gone for good now, by a person who is its admin, themselves (403 for an agent or a fine-grained token): the Project's DELETE /deleted (1). 404 to anyone else, and for one that isn't deleted.",
+  },
+  {
+    aspect: "projects",
+    method: "POST",
+    path: "/api/v3/orgs/:org/projectsV2/:project_number/restore",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "POST /deleted-projects/:id/restore by the number it keeps: its id from the directory (1), then the Project (1).",
+  },
+  {
+    aspect: "projects",
+    method: "POST",
+    path: "/api/v3/users/:username/projectsV2/:project_number/restore",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "POST /deleted-projects/:id/restore by the number it keeps: its id from the directory (1), then the Project (1).",
+  },
+  {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/user/notices",
