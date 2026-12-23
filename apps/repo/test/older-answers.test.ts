@@ -1,7 +1,6 @@
-// What the Tenant's client answers when the Tenant is still on the version before this one, as some are for a
-// few minutes after a deploy: Home's read without what there is to try, which deploy 57 didn't send, and without the
-// month's days, what needs a person without where it asked, and a person's Inbox without which comment asked them,
-// which 58 didn't.
+// What a client answers when the object it asked is still on the version before this one, as some are for a few
+// minutes after a deploy: Home's read without the month's days, what needs a person without where it asked, and a
+// person's Inbox without which comment asked them. Deploy 58 sends none of these.
 
 import { describe, expect, it } from "vitest";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
@@ -25,11 +24,14 @@ const home = (answer: unknown) =>
   );
 
 describe("a Tenant on the version before", () => {
-  it("has nothing to try, and no month's days", async () => {
-    const answer = { spend: {}, done: { closed: [], more: false } };
+  it("has no month's days", async () => {
+    const answer = {
+      spend: {},
+      done: { closed: [], more: false },
+      toTry: { offers: [], more: false },
+    };
     expect(await home(answer)).toEqual({
       ...answer,
-      toTry: { offers: [], more: false },
       month: [],
     });
   });

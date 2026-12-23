@@ -2221,10 +2221,9 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Older<Listing.Home, "toTry" | "month">>();
+  ).json<Older<Listing.Home, "month">>();
   return {
     ...home,
-    toTry: home.toTry ?? { offers: [], more: false },
     month: home.month ?? [],
   };
 }
