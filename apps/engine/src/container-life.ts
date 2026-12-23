@@ -780,7 +780,7 @@ class ContainerLife {
 
   /**
    * Put a codespace to sleep: its agents come to rest, its disk is saved, and only then is it asked to stop.
-   * With no limit on how long the save takes, as a full disk's is minutes. One that couldn't be saved stays
+   * The save may take minutes, as a full disk's does (saved-disk.ts SAVE_LIMIT_MS). One that couldn't be saved stays
    * up, and the next check tries again. One going to sleep because nobody uses it stays up if somebody does meanwhile.
    */
   #toSleep(record: LifeRecord, why: string): Promise<void> {
