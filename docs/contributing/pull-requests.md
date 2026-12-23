@@ -116,6 +116,7 @@ GitHub deletes a private repository's private forks with it, and so does githost
 - **The fork decides by its own row.** The parent's `forks` table has each fork's visibility from when it was made, so every fork is told, and a public one stays.
 - **`fork_parent_told` keeps what was decided as the parent went:** the fork stays, goes with it, or had been deleted by its own people. A fork made private later isn't taken when the parent goes for good.
 - **A fork that went with its parent isn't purged by its own clock.** It waits for its parent's word, because that word may be a restore still on its way as the window ends. The parent's purge keeps its own packs until every fork has heard.
+- **An organization's deletion goes the same way** ([githost/githost#862](https://githost.ai/githost/githost/issues/862)). It deletes none of its repositories by themselves, so its Tenant walks them (`tenant/org-stands`), and each that isn't public tells its forks with `org` set. A repository already deleted by itself isn't in the walk, so its forks stay deleted when the organization is back. A fork inside the same organization is left alone, since its own Tenant went too. `fork_tellings` numbers what a repository tells its forks, because an organization's deletion is no event in the repository's log.
 - **Nobody is recorded as deleting it,** because whoever deletes a repository may restore it, and the parent's owner has no say in the fork.
 
 ## A pull request from a fork

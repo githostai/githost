@@ -38,6 +38,26 @@ export function ruleWords(rule: Protection.Rule): string[] {
   return out;
 }
 
+/** What a change needs to get in under a rule, in a line, for the list of them; the rest is on the rule's own page. */
+export function ruleInShort(rule: Protection.Rule): string {
+  if (rule.lock) return "Locked: nothing can be pushed to it";
+  const r = rule.reviews;
+  const checks = rule.checks?.contexts.length ?? 0;
+  const needs = [
+    ...(r !== null && r.count > 0
+      ? [r.count === 1 ? "1 approval" : `${String(r.count)} approvals`]
+      : []),
+    ...(checks > 0
+      ? [checks === 1 ? "1 check" : `${String(checks)} checks`]
+      : []),
+  ];
+  const how =
+    (r === null ? "A push or a pull request" : "A pull request") +
+    (needs.length > 0 ? ` with ${needs.join(" and ")}` : "") +
+    (rule.mergeQueue !== null ? ", through the merge queue" : "");
+  return rule.blockCreations ? `${how}. New branches are refused` : how;
+}
+
 /** The line of ruleWords that the rule's check names follow. */
 export const beforeChecks = (line: string): boolean =>
   line.startsWith("These checks have to pass");

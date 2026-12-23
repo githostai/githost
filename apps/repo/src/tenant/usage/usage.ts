@@ -168,6 +168,8 @@ interface Counters {
  */
 interface DeletionFacts {
   readonly repositories: number;
+  /** Those that aren't public, whose private forks go with it. */
+  readonly notPublic: number;
   /** Its live agents, and those with a session open. */
   readonly agents: number;
   readonly working: number;
