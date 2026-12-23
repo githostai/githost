@@ -5,6 +5,7 @@ import * as QuestionClient from "@githost/auth/question-client";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import { shownOf, type Asked } from "./asked-to-run";
+import { repliesIn } from "./own-question";
 import { agentNamed, onAccount } from "./sessions";
 
 /** An answer's words run to this many characters (auth's MAX_WORDS). */
@@ -48,13 +49,24 @@ async function answerAsked(
   if (
     typeof id !== "string" ||
     id === "" ||
-    (pressed !== "allow" && pressed !== "refuse")
+    (pressed !== "allow" && pressed !== "refuse" && pressed !== "reply")
   )
     return null;
   const digest = form.get("read");
   const typed = form.get("words");
   const words = typeof typed === "string" ? typed.trim() : "";
-  const answer: Question.Answer = pressed === "allow" ? "yes" : "no";
+  const answer: Question.Answer =
+    pressed === "allow" ? "yes" : pressed === "refuse" ? "no" : "reply";
+  const given = answer === "reply" ? repliesIn(form) : null;
+  if (answer === "reply" && given === null) return null;
+  if (given !== null && given.missing !== null)
+    return {
+      question: id,
+      failed:
+        given.replies.length === 1
+          ? "Nothing was sent: choose one, or write your own answer."
+          : `Nothing was sent: question ${String(given.missing + 1)} has no answer yet.`,
+    };
   if (words.length > WORDS_MAX)
     return {
       question: id,
@@ -67,7 +79,7 @@ async function answerAsked(
         digest: typeof digest === "string" ? digest : "",
         answer,
         words: answer === "no" && words !== "" ? words : null,
-        replies: null,
+        replies: given?.replies ?? null,
       }),
     );
     return { question: id };

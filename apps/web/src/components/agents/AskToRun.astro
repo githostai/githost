@@ -44,8 +44,8 @@ const open = stands.kind === "open" || stands.kind === "unreached";
 const runs = askedTool(ask.tool, ask.input);
 const { may, hidden } = ask;
 /** A question of its own, in place of something it wants to run. */
-const asks = runs.kind === "question";
-const mayAnswer = open && (asks ? may.reply : may.allow || may.refuse);
+const asks = askedTool(ask.tool, null).kind === "question";
+const mayAnswer = open && (may.allow || may.reply || may.refuse);
 /** The only question it asks is the card's heading. */
 const [only] = runs.asks;
 const titled = only !== undefined && runs.asks.length === 1;
@@ -70,7 +70,7 @@ const upFirst = (t: string): string => t.slice(0, 1).toUpperCase() + t.slice(1);
 const ID = `ask-${ask.id}`;
 const mark = stands.kind === "allowed" ? "check-circle" : !open ? "info" : asks ? "comment" : runs.path === null ? "terminal" : "pencil";
 ---
-<section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={answerable ? "" : undefined} data-question={ask.id} data-live-key={`question ${ask.id} ${stands.kind} ${!answerable ? "" : asks ? "reply" : may.allow ? "yes no" : "no"}`}>
+<section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={answerable ? "" : undefined} data-question={ask.id} data-live-key={`question ${ask.id} ${stands.kind} ${!answerable ? "" : may.reply ? "reply no" : may.allow ? "yes no" : "no"}`}>
   <header class="ask-head">
     <span class:list={["ask-mark", stands.kind === "allowed" ? "is-allowed" : open && "is-open"]}><Icon name={mark} /></span>
     <div class="ask-title">
@@ -115,16 +115,17 @@ const mark = stands.kind === "allowed" ? "check-circle" : !open ? "info" : asks 
   )}
   {answerable && asks && (
     <div class="ask-form">
-      {hidden === "masked" && <p class="ask-note"><Icon name="lock" /><span>Part of this looks like a secret, so {there} kept it back.</span></p>}
-      <form class="ask-own" id={`${ID}-form`} method="post" action={action}>
+      {!may.reply && <p class="ask-note"><Icon name="info" /><span>{hidden === "long" ? "This question is too long to send whole." : "githost can't show all of this question."} Answer it on {there}, or close it here.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>}
+      {may.reply && hidden === "masked" && <p class="ask-note"><Icon name="lock" /><span>Part of this looks like a secret, so {there} kept it back.</span></p>}
+      {may.reply && <form class="ask-own" id={`${ID}-form`} method="post" action={action}>
         <input type="hidden" name="question" value={ask.id} />
         <input type="hidden" name="asks" value={String(runs.asks.length)} />
         {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
         <OwnQuestion short={short} asks={runs.asks} answerable id={ID} titled={titled} />
-      </form>
-      <p class="ask-about">Kept as a message to {short}, with the question.</p>
+      </form>}
+      {may.reply && <p class="ask-about">Kept as a message to {short}, with the question.</p>}
       <div class="ask-acts">
-        <div class="ask-yes"><Button type="submit" form={`${ID}-form`} name="answer" value="reply">Answer</Button></div>
+        {may.reply && <div class="ask-yes"><Button type="submit" form={`${ID}-form`} name="answer" value="reply">Answer</Button></div>}
         {may.refuse && (
           <details class="ask-no">
             <summary class="btn">Close it…</summary>

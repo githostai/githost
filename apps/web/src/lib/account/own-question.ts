@@ -1,10 +1,5 @@
 // An answer to a question of the agent's own, as its card's form sends it (OwnQuestion.astro, githost/githost#948).
-
-/** The answer to one of the questions asked at once: the choices by their place, the person's own words, or both. */
-interface Reply {
-  readonly picked: readonly number[];
-  readonly words: string | null;
-}
+import type * as Question from "@githost/auth/question";
 
 /** As many as Claude Code may ask at once, and more: a form that says otherwise isn't the card's. */
 const MOST = 16;
@@ -14,15 +9,13 @@ const pickName = (i: number): string => `pick-${String(i)}`;
 const wordsName = (i: number): string => `words-${String(i)}`;
 
 /** One reply for each question, in order; null where the form isn't the card's. `missing`: the first with no answer. */
-function repliesIn(
-  form: FormData,
-): {
-  readonly replies: readonly Reply[];
+function repliesIn(form: FormData): {
+  readonly replies: readonly Question.Reply[];
   readonly missing: number | null;
 } | null {
   const count = Number(form.get("asks"));
   if (!Number.isInteger(count) || count < 1 || count > MOST) return null;
-  const replies: Reply[] = [];
+  const replies: Question.Reply[] = [];
   for (let i = 0; i < count; i++) {
     const typed = form.get(wordsName(i));
     const words = typeof typed === "string" ? typed.trim() : "";
@@ -42,4 +35,3 @@ function repliesIn(
 }
 
 export { pickName, repliesIn, wordsName };
-export type { Reply };

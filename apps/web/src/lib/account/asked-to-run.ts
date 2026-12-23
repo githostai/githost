@@ -197,7 +197,6 @@ function shownOf(
   const q = byName ?? oldest;
   if (q === undefined || stale) return null;
   const tried = viewer.tried && q === byName;
-  const can: readonly string[] = q.can;
   return {
     ask: {
       id: q.id,
@@ -209,9 +208,9 @@ function shownOf(
       hidden: q.hidden,
       since: q.askedAt,
       may: {
-        allow: can.includes("yes"),
-        refuse: can.includes("no"),
-        reply: can.includes("reply"),
+        allow: q.can.includes("yes"),
+        refuse: q.can.includes("no"),
+        reply: q.can.includes("reply"),
       },
       tried,
       stands: standsOf(q, viewer.id, tried),

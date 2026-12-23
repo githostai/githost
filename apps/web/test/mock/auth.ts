@@ -123,7 +123,7 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   },
   search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
 };
-let answer: { yes: boolean; at: number; id: string } | null = null;
+let answer: { said: Question.Answer; at: number; id: string } | null = null;
 let firstRead = 0;
 /** Pressed, an answer is on its way for 3 seconds, then taken for 3, then it has worked. */
 function askedList(which: string): Question.List {
@@ -172,19 +172,23 @@ function askedList(which: string): Question.List {
     if (answer === null || answer.id !== q.id) return q;
     const given: Question.View = {
       ...q,
-      answer: answer.yes ? "yes" : "no",
+      answer: answer.said,
       answeredBy: 101,
       answeredAt: answer.at,
       can: [],
     };
     const ms = now - answer.at;
     return which === "missed"
-      ? { ...given, state: "missed", can: ["yes", "no"] }
+      ? { ...given, state: "missed", can: q.can }
       : ms < 3_000
         ? { ...given, state: "sending" }
         : ms < 6_000
           ? { ...given, state: "taken" }
-          : over(given, answer.yes ? "allowed" : "refused", answer.at + 6_000);
+          : over(
+              given,
+              answer.said === "no" ? "refused" : "allowed",
+              answer.at + 6_000,
+            );
   });
   return {
     open: all.filter((q) => q.state !== "over"),
@@ -892,19 +896,18 @@ export class AccountDomain {
     const answering = /^\/questions\/([^/]+)\/answer$/.exec(path);
     if (answering !== null) {
       const body: unknown = await request.json();
-      const pressed =
-        typeof body === "object" &&
-        body !== null &&
-        Reflect.get(body, "answer") === "yes"
-          ? "yes"
-          : "no";
+      const sent: unknown =
+        typeof body === "object" && body !== null
+          ? Reflect.get(body, "answer")
+          : null;
+      const pressed = sent === "yes" || sent === "reply" ? sent : "no";
       const q = askedList(this.env.ASK).open.find((o) => o.id === answering[1]);
       if (q === undefined || !q.can.includes(pressed))
         return json(
           JSON.stringify({ type: "answered", message: "answered already" }),
           409,
         );
-      answer = { yes: pressed === "yes", at: Date.now(), id: q.id };
+      answer = { said: pressed, at: Date.now(), id: q.id };
       return json(JSON.stringify({ question: q, there: true }));
     }
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
