@@ -61,9 +61,12 @@ export interface Doing {
 
 /** What a session does, as its own page has it; null where nothing has said. */
 export function doingOf(
-  s: Pick<AgentSession, "id" | "state" | "since" | "usage"> | undefined,
+  s:
+    | Pick<AgentSession, "id" | "state" | "since" | "usage" | "unheardSince">
+    | undefined,
 ): Doing | null {
-  if (s === undefined) return null;
+  // Nothing takes its messages, so what it last said it was doing says nothing of now.
+  if (s === undefined || s.unheardSince !== null) return null;
   const working = workingSince(s);
   if (working !== null) return { session: s.id, working: true, since: working };
   const resting = restingSince(s);

@@ -195,6 +195,22 @@ function sinceOf(text: string, now: number): number {
 }
 
 /**
+ * What the agents below `accountId` spent since `at`, as spentSince counts it for the page that lists them. 2 rows
+ * read. Who may read it is the caller's to say.
+ */
+const belowSince = (
+  sql: SqlStorage,
+  accountId: number,
+  at: number,
+): Spent.Below => ({
+  microUsd: sumIn(SpentSql.belowOf(sql, accountId), [
+    at,
+    Number.POSITIVE_INFINITY,
+  ]).microUsd,
+  since: SpentSql.since(sql),
+});
+
+/**
  * What everyone below `accountId` (TEAM: everyone) spent since `at`, whoever has retired included, and
  * what each of `listed` spent of it itself, for the page that lists them (githost#388). 2 rows read, and one each.
  * Who may read it is the caller's to say.
@@ -261,6 +277,7 @@ function readOf(
 }
 
 export {
+  belowSince,
   MAX_DAYS,
   READ_ROWS,
   SHOWN,

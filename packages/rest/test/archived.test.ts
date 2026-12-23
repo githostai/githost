@@ -6,6 +6,7 @@ import {
   archivedRefs,
   askRemoval,
   confirmRemoval,
+  removeLfsFile,
   removalOf,
   archivedRemovals,
   keptSeq,
@@ -188,5 +189,18 @@ void describe("archived refs", () => {
       "mona",
     );
     assert.equal(collabCalls.at(-1)?.path, "/refs/kept/removals/4/confirm");
+  });
+
+  void it("a file kept in Git LFS is removed by its SHA-256, and anything else is no file", async () => {
+    const { deps, collabCalls } = world(mona);
+    const oid = "a1".repeat(32);
+    await removeLfsFile(deps, "mona", "kiosk", oid, false);
+    assert.equal(collabCalls.at(-1)?.path, "/lfs/files/" + oid);
+    const asked = collabCalls.length;
+    await assert.rejects(
+      removeLfsFile(deps, "mona", "kiosk", oid.toUpperCase(), false),
+      status(404),
+    );
+    assert.equal(collabCalls.length, asked);
   });
 });

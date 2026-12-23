@@ -284,11 +284,37 @@ const REACH: Readonly<Record<Repo.Visibility, number>> = {
 const ACCEPTANCE_ORG_ID = 1;
 
 /**
- * PATCH /: an edit. A rename claims the new name in D1's directory first (repo is its one writer),
+ * Whether the caller is the agent that made this repository, and its owner's Tenant says it's still its own to delete
+ * (githost#883; 1 call, for the owner's agents alone). Writing there, it may then do what `itsOwn` lets it (can.ts).
+ */
+async function stillItsOwn(access: Repo.ContextAccess): Promise<boolean> {
+  const { entity, ports } = access.context;
+  const caller = callerOf(access);
+  // Only its owner's agents are ever recorded as having made it.
+  if (caller?.kind !== "agent" || caller.owner !== entity.ownerId) return false;
+  const made = await ports.tenant.madeBy(entity.tenantId, entity.repoId);
+  return made !== null && made.mayDelete && made.agentId === caller.id;
+}
+
+/**
+ * Whether an edit changes only what the repository says of itself. Everything else, a new field included, is an
+ * administrator's: its name, who can see it, its default branch and its settings.
+ */
+function onlyDescribes(edit: Repo.Edit): boolean {
+  const { description, homepage, topics, settings, ...rest } = edit;
+  return (
+    [description, homepage, topics].some((v) => v !== undefined) &&
+    Object.keys(settings ?? {}).length === 0 &&
+    Object.values(rest).every((v) => v === undefined)
+  );
+}
+
+/**
+ * PATCH /: an edit, an administrator's; or what it says of itself, by the agent that made it (stillItsOwn). A rename claims the new name in D1's directory first (repo is its one writer),
  * so a name the owner already uses is refused before anything here changes; if the row's own write
  * then fails, the directory holds the new name and a repeated rename settles it. A new
- * default branch's register.ts is registered as a push of it would be. At most 4 subrequests: can(),
- * the directory, and for a new default branch the engine and the hooks leaf. An edit that hides it
+ * default branch's register.ts is registered as a push of it would be. At most 4 subrequests: can(), the
+ * maker (for a description, which needs none of the rest) or the directory, and for a new default branch the engine and the hooks leaf. An edit that hides it
  * from some who could read it (a narrower visibility, its wiki off, or its statuses for its people
  * again) tells the owner's Tenant
  * before it answers, one call more (replication-ops.ts tellTenantNow): every listing and search asks
@@ -299,7 +325,8 @@ async function editRepo(
   edit: Repo.Edit,
   now: number,
 ): Promise<Repo.Val> {
-  const { subject, act } = await can(access, "members:admin");
+  const itsOwn = onlyDescribes(edit) && (await stillItsOwn(access));
+  const { subject, act } = await can(access, "members:admin", { itsOwn });
   notAWiki(access.context);
   if (edit.name !== undefined && !validName(edit.name))
     return invalid("name", "Invalid repository name");
@@ -439,14 +466,7 @@ async function removeRepo(
   onlyItsOwn = false,
 ): Promise<void> {
   const { context } = access;
-  const caller = callerOf(access);
-  const { tenantId } = context.entity;
-  // Only its owner's agents are ever recorded as having made it.
-  const made =
-    caller?.kind === "agent" && caller.owner === context.entity.ownerId
-      ? await context.ports.tenant.madeBy(tenantId, context.entity.repoId)
-      : null;
-  const itsOwn = made !== null && made.mayDelete && made.agentId === caller?.id;
+  const itsOwn = await stillItsOwn(access);
   if (onlyItsOwn && !itsOwn) {
     // Said only to one who may read it: to anyone else it isn't there.
     await can(access, "contents:read");

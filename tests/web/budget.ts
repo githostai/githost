@@ -159,6 +159,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/preview.astro": 8, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's fixed calls
   "[owner]/[repo]/activity.astro": 10, // 5; asking to restore a deleted name +1 (whether it's in use again); a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
   "[owner]/[repo]/import.astro": 7, // the shell's 2, the repository (2), then whoever began the copy (1) and what is still open on GitHub (1); a POST's one write redirects, or once it's refused the page says why
+  "[owner]/[repo]/activity/removals/file.astro": 6, // the shell's 2, the repository (2) and how the file stands (1), and on a POST that's refused the removal before it (1)
   "[owner]/[repo]/activity/removals/index.astro": 6, // the shell's 2, the repository (2), and on a POST the ask (1) before the redirect
   "[owner]/[repo]/activity/removals/[id].astro": 7, // the shell's 2, the repository (2), then a GET's removal and its commit (2), or a POST's confirm (1)
   "[owner]/[repo]/pull/[n]/[...rest].ts": 2, // a redirect: the shell's

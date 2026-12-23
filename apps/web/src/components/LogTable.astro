@@ -98,9 +98,10 @@ const columns = 5 + Number(!oneRef) + Number(anyKept);
   </tbody>
 </DataTable>
 <style>
-  /* A day, over its updates: quiet, as the feed's are. */
+  /* A day, over its updates: quiet, as the feed's are. Its words are smaller, not its line, so its row is as tall as theirs. */
   :global(.log-table table.data tr.log-day) { background: var(--bg-subtle); }
-  :global(.log-table table.data tr.log-day > th) { font-size: var(--text-meta); font-weight: var(--fw-semibold); color: var(--fg-muted); text-align: start; }
+  :global(.log-table table.data tr.log-day > th) { font-weight: var(--fw-semibold); color: var(--fg-muted); text-align: start; }
+  :global(.log-table table.data tr.log-day > th > time) { font-size: var(--text-meta); }
   .log-table :global(td.refcell) { white-space: nowrap; }
   /* What the commit it moved to says it did, over the ids that say which. */
   .title { display: block; min-width: 14rem; max-width: 32rem; white-space: normal; overflow-wrap: anywhere; }
